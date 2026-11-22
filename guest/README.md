@@ -129,7 +129,11 @@ UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm t
    and `KW_DISTRO_DIR` from the driver.
 3. `distro/NAME/rootfs/`: at least an executable `/sbin/init` (or what it
    links to), or `/usr/local/sbin/kw-init`, which the base execs first
-   (where a package manager may replace `/sbin/init`: Debian). The base has mounted `/dev`, `/proc`, `/sys`, `/run`, `/tmp`
+   (where a package manager may replace `/sbin/init`: Debian). When the
+   root's `/bin/sh` cannot run under `chroot`, the base's root check runs
+   `kw-init --check` there instead: a kw-init that answers it exits 0 at
+   once (Android's), and any kw-init must exit without starting anything
+   when it is not PID 1 (Debian's tests `$$`). The base has mounted `/dev`, `/proc`, `/sys`, `/run`, `/tmp`
    and `/data`; init runs `/usr/lib/kw/rc`, `/usr/lib/kw/welcome` and
    `/usr/lib/kw/net`, keeps `/usr/bin/kwbox tty login` on hvc0 (the console's
    shell, as the image's user) and `/usr/bin/kwbox tty serve` running, and at
