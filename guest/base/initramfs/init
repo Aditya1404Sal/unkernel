@@ -23,8 +23,9 @@
 #   4. the upper layer: /data/distros/NAME/{upper,work} with a data disk,
 #      else (no data disk, safe mode, kw.root=initramfs) a tmpfs at /kw/tmp;
 #   5. the root: overlay of /kw/layer (the kw tools and runtime, on top) and
-#      /kw/distro under that upper layer, checked (the merged /bin/sh runs,
-#      its init is executable and is not one from before kwbox), then
+#      /kw/distro under that upper layer, checked (the merged /bin/sh runs
+#      and its init is executable, or a static kw-init --check passes; that
+#      init is not one from before kwbox), then
 #      pivot_root with this root at /run/kw-lower, /dev /proc /sys /run
 #      /data moved along and a tmpfs on /tmp.
 #
@@ -188,7 +189,10 @@ root() {
 # Sets $bad.
 check() {
 	bad=
-	if chroot /mnt /bin/sh -c '[ -x /usr/local/sbin/kw-init ] || [ -x /sbin/init ]' 2>/dev/null; then
+	# A root whose /bin/sh cannot run before its own init (Android's is
+	# dynamic, its linker in an APEX): a static kw-init checks it instead.
+	if chroot /mnt /bin/sh -c '[ -x /usr/local/sbin/kw-init ] || [ -x /sbin/init ]' 2>/dev/null ||
+		chroot /mnt /usr/local/sbin/kw-init --check 2>/dev/null; then
 		grep -qs '^[^#]*/usr/bin/kwtty' /mnt/usr/local/sbin/kw-init /mnt/etc/inittab || return 0
 		bad="its init runs /usr/bin/kwtty, from before kwbox (now /usr/bin/kwbox tty)"
 		return 1
