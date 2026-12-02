@@ -7,6 +7,12 @@ kw_defconfig, the configuration unkernel builds, and kw_smp.config, the
 fragment merged over it for the SMP kernel (make kw_defconfig
 kw_smp.config: SMP, NR_CPUS 16).
 
+android.config is the fragment of the android variant, merged over both
+when kernel/build.sh runs with KW_EXTRA_CONFIG=android.config (for
+LineageOS): what Android needs that the defaults lack, and the defaults'
+options it goes without, each group with a comment that says why. The
+KW_ANDROID_* options it turns on are off in every other build.
+
 kw_defconfig is a hand-written list of explicit choices, never
 savedefconfig output: Kconfig drops options whose dependencies are not
 met without a word, so check .config after a change. Its comments say
@@ -33,12 +39,62 @@ calls.
 
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/configs/kw_defconfig  | 270 ++++++++++++++++++++++++++++++++
- arch/wasm/configs/kw_smp.config |  32 ++++
- 2 files changed, 302 insertions(+)
+ arch/wasm/configs/android.config |  43 +++++
+ arch/wasm/configs/kw_defconfig   | 270 +++++++++++++++++++++++++++++++
+ arch/wasm/configs/kw_smp.config  |  32 ++++
+ 3 files changed, 345 insertions(+)
+ create mode 100644 arch/wasm/configs/android.config
  create mode 100644 arch/wasm/configs/kw_defconfig
  create mode 100644 arch/wasm/configs/kw_smp.config
 
+diff --git a/arch/wasm/configs/android.config b/arch/wasm/configs/android.config
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/configs/android.config
+@@ -0,0 +1,43 @@
++# The android variant: merged over kw_defconfig (and kw_smp.config) when
++# kernel/build.sh runs with KW_EXTRA_CONFIG=android.config, for LineageOS
++# 24 (Android 17): what Android needs that the defaults lack, and the
++# defaults' options it goes without.
++CONFIG_ANDROID_BINDER_IPC=y
++CONFIG_ANDROID_BINDERFS=y
++CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
++CONFIG_SECURITY=y
++CONFIG_SECURITY_NETWORK=y
++CONFIG_AUDIT=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_SECURITY_SELINUX_DEVELOP=y
++CONFIG_LSM="lockdown,selinux"
++CONFIG_BPF_SYSCALL=y
++CONFIG_CGROUP_BPF=y
++# The whole bpf(2), so not kw_smp.config's one for cgroup device filters
++# only (BPF_CGDEV_ONLY needs !BPF_SYSCALL).
++# CONFIG_BPF_CGDEV_ONLY is not set
++# Nor kw_smp.config's other Kubernetes options, so that the number of
++# CPUs does not change the kernel's options: Android gains nothing from
++# them here (every cpu group gets the same shares, system_server's moves
++# into them fail, lmkd uses PSI), and MEMCG costs RAM.
++# CONFIG_MEMCG is not set
++# CONFIG_CPUSETS is not set
++# CONFIG_CGROUP_SCHED is not set
++# CONFIG_CFS_BANDWIDTH is not set
++# CONFIG_KEYS is not set
++# CONFIG_BRIDGE_NETFILTER is not set
++# CONFIG_VXLAN is not set
++# CONFIG_NFT_CT is not set
++# CONFIG_NFT_MASQ is not set
++# CONFIG_NETFILTER_XT_MATCH_COMMENT is not set
++# CONFIG_NETFILTER_XT_MATCH_STATISTIC is not set
++# CONFIG_NF_CONNTRACK_PROCFS is not set
++# No Bluetooth: Android has no controller here, and with the Bluetooth
++# core its HAL waits for one for ever (binder calls to it hang).
++# CONFIG_BT is not set
++# CONFIG_BT_KWBT is not set
++CONFIG_IPV6=y
++CONFIG_IPV6_MULTIPLE_TABLES=y
++CONFIG_XFRM_USER=y
++CONFIG_NETFILTER=y
++CONFIG_NETFILTER_NETLINK_LOG=y
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
 --- /dev/null
