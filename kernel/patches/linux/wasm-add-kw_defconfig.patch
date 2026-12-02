@@ -39,10 +39,10 @@ calls.
 
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/configs/android.config |  43 +++++
+ arch/wasm/configs/android.config |  78 +++++++++
  arch/wasm/configs/kw_defconfig   | 270 +++++++++++++++++++++++++++++++
  arch/wasm/configs/kw_smp.config  |  32 ++++
- 3 files changed, 345 insertions(+)
+ 3 files changed, 380 insertions(+)
  create mode 100644 arch/wasm/configs/android.config
  create mode 100644 arch/wasm/configs/kw_defconfig
  create mode 100644 arch/wasm/configs/kw_smp.config
@@ -51,7 +51,7 @@ diff --git a/arch/wasm/configs/android.config b/arch/wasm/configs/android.config
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/configs/android.config
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,78 @@
 +# The android variant: merged over kw_defconfig (and kw_smp.config) when
 +# kernel/build.sh runs with KW_EXTRA_CONFIG=android.config, for LineageOS
 +# 24 (Android 17): what Android needs that the defaults lack, and the
@@ -95,6 +95,41 @@ new file mode 100644
 +CONFIG_XFRM_USER=y
 +CONFIG_NETFILTER=y
 +CONFIG_NETFILTER_NETLINK_LOG=y
++# Android's network stack: the legacy iptables and ip6tables tables,
++# matches and targets netd uses, and AF_KEY (synchronizeKernelRCU).
++CONFIG_NETFILTER_XTABLES=y
++CONFIG_NETFILTER_XTABLES_LEGACY=y
++CONFIG_NF_CONNTRACK=y
++CONFIG_NF_NAT=y
++CONFIG_IP_NF_IPTABLES=y
++CONFIG_IP_NF_IPTABLES_LEGACY=y
++CONFIG_IP_NF_FILTER=y
++CONFIG_IP_NF_MANGLE=y
++CONFIG_IP_NF_RAW=y
++CONFIG_IP_NF_NAT=y
++CONFIG_IP_NF_TARGET_REJECT=y
++CONFIG_IP_NF_TARGET_MASQUERADE=y
++CONFIG_IP_NF_MATCH_RPFILTER=y
++CONFIG_IP6_NF_IPTABLES=y
++CONFIG_IP6_NF_IPTABLES_LEGACY=y
++CONFIG_IP6_NF_FILTER=y
++CONFIG_IP6_NF_MANGLE=y
++CONFIG_IP6_NF_RAW=y
++CONFIG_IP6_NF_TARGET_REJECT=y
++CONFIG_IP6_NF_MATCH_RPFILTER=y
++CONFIG_NETFILTER_XT_MARK=y
++CONFIG_NETFILTER_XT_CONNMARK=y
++CONFIG_NETFILTER_XT_TARGET_CT=y
++CONFIG_NETFILTER_XT_TARGET_IDLETIMER=y
++CONFIG_NETFILTER_XT_TARGET_NFLOG=y
++CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
++CONFIG_NETFILTER_XT_MATCH_BPF=y
++CONFIG_NETFILTER_XT_MATCH_LIMIT=y
++CONFIG_NETFILTER_XT_MATCH_OWNER=y
++CONFIG_NETFILTER_XT_MATCH_POLICY=y
++CONFIG_NETFILTER_XT_MATCH_STATE=y
++CONFIG_NETFILTER_XT_MATCH_U32=y
++CONFIG_NET_KEY=y
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
 --- /dev/null
