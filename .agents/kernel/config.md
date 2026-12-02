@@ -245,6 +245,17 @@ so system_server starts no Bluetooth service and the Bluetooth app never
 starts: the HAL stays registered and idle, nothing crashes, and `service
 list` answers (2026-12-02).
 
+It has what Android's network stack needs: the legacy iptables and
+ip6tables netd sets its firewall, accounting, idle timer and tethering
+chains up with (xtables, conntrack and NAT; the filter, mangle and raw
+tables, nat for IPv4 only; the targets and matches netd uses; netd exits
+when that fails, which restarts zygote) and NET_KEY (the AF_KEY socket
+system_server's synchronizeKernelRCU opens; it dies without the family).
+netd's quota2 match has no source in Linux 7.3, so its quota rules fail
+(the global data alert at boot, data limits when set); netd logs that
+and keeps running. kw_defconfig has netfilter's core (Docker's bridge,
+above), so these lines cost less than they would on their own.
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -256,6 +267,7 @@ patch is a diff.
 | Patch | gzip | raw | UP kernel | SMP kernel |
 | --- | ---: | ---: | ---: | ---: |
 | the variant's own lines (`android.config`) | +460,564 B | +1,343,681 B | +1,528,980 B | +1,213,085 B |
+| the iptables tables, matches and AF_KEY netd needs | +37,330 B | +109,576 B | +106,115 B | +99,156 B |
 
 ## Measuring an option
 
