@@ -514,15 +514,14 @@ export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
 	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	if (decoder.decode(bytes.subarray(0, MAGIC.length)) !== MAGIC) throw new Error("not an unkernel snapshot");
 	let p = MAGIC.length;
-	const hlen = dv.getUint32(p, true);
+	const hlen = headerLength(dv.getUint32(p, true));
 	p += 4;
-	const h = JSON.parse(decoder.decode(bytes.subarray(p, p + hlen)));
+	const h = checkHeader(JSON.parse(decoder.decode(bytes.subarray(p, p + hlen))));
 	p += hlen;
-	if (h.version !== 1 && h.version !== 2) throw new Error(`unsupported snapshot version ${h.version}`);
 	const input = bytes.slice(p, p + h.inputBytes);
 	p += h.inputBytes;
 	const gpuBytes = gpuLength(h);
-	// A short blob would only be refused later, by the renderer.
+	// As decodeSnapshotStream's "the stream ended early": a short blob would only be refused later, by the renderer.
 	if (gpuBytes && gpuBytes > bytes.length - p) throw new Error(`snapshot: the file ended early (gpuBytes ${gpuBytes}, ${Math.max(0, bytes.length - p)} bytes left)`);
 	const gpu = bytes.slice(p, p + gpuBytes);
 	p += gpuBytes;
@@ -538,9 +537,37 @@ export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
 	return fromHeader(h, memory, input, gpu);
 }
 
+/** A header's length at most: the largest seen is under 200 KB (a LineageOS machine's, 2026-12-03). */
+const MAX_HEADER_BYTES = 16 << 20;
+/** Console input the guest had not read yet, at most (a terminal's paste, not a file). */
+const MAX_INPUT_BYTES = 16 << 20;
+
+function headerLength(n: number): number {
+	if (n > MAX_HEADER_BYTES) throw new Error(`snapshot: a header of ${n} bytes (at most ${MAX_HEADER_BYTES})`);
+	return n;
+}
+
+/**
+ * The header's numbers that the decoders allocate from, checked before they
+ * do, so that a damaged or hostile header is refused rather than answered
+ * with an allocation of many GiB: the version, the memory (whole 64 KiB
+ * chunks, at most 4 GiB, or 16 GiB, V8's bound, for memory64), the input
+ * and the chunk count (at most the memory's chunks).
+ */
+function checkHeader(h: ReturnType<typeof JSON.parse>): ReturnType<typeof JSON.parse> {
+	if (!h || typeof h !== "object") throw new Error("snapshot: the header is not an object");
+	if (h.version !== 1 && h.version !== 2) throw new Error(`unsupported snapshot version ${h.version}`);
+	const n = h.memoryBytes;
+	if (!Number.isSafeInteger(n) || n <= 0 || n % CHUNK || n > (h.memory64 ? 2 ** 34 : 2 ** 32)) throw new Error(`snapshot: bad memoryBytes ${n}`);
+	if (!Number.isSafeInteger(h.inputBytes) || h.inputBytes < 0 || h.inputBytes > MAX_INPUT_BYTES) throw new Error(`snapshot: bad inputBytes ${h.inputBytes}`);
+	if (!Number.isSafeInteger(h.chunks) || h.chunks < 0 || h.chunks > n / CHUNK) throw new Error(`snapshot: bad chunks ${h.chunks}`);
+	return h;
+}
+
 /**
  * The header's gpuBytes (absent in older files: 0): a whole number of bytes,
- * at most 2 GiB - 1 (the renderer refuses to save a larger blob).
+ * at most 2 GiB - 1 (the renderer refuses to save a larger blob), so a
+ * stream is not asked for a buffer no snapshot needs.
  */
 function gpuLength(h: ReturnType<typeof JSON.parse>): number {
 	if (h.gpuBytes === undefined) return 0;
@@ -552,4 +579,55 @@ function fromHeader(h: ReturnType<typeof JSON.parse>, memory: Uint8Array, input:
 	const ttys = Array.isArray(h.ttys) ? (h.ttys as TtySessionSnapshot[]).filter((t) => t && typeof t.id === "string") : [];
 	return { version: 1, fingerprint: h.fingerprint, cpus: Number.isInteger(h.cpus) && h.cpus > 1 ? h.cpus : 1, memory64: h.memory64, memory, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
 		disks: Array.isArray(h.disks) ? h.disks : [], devices: h.devices && typeof h.devices === "object" ? h.devices : {}, ...(ttys.length ? { ttys } : {}), ...(gpu?.length ? { gpu } : {}) };
+}
+
+/**
+ * decodeSnapshot() of an encoded snapshot as it arrives (a download, a
+ * DecompressionStream): each chunk goes straight to its place in the
+ * memory, so the encoded bytes are never held whole and the memory is the
+ * only full-size buffer (its zero chunks stay untouched; shared from 2 GiB,
+ * as decodeSnapshot's: newSnapshotMemory). `onBytes` gets the bytes read so
+ * far.
+ */
+export async function decodeSnapshotStream(stream: ReadableStream<Uint8Array>, { onBytes }: { onBytes?: (n: number) => void } = {}): Promise<KernelSnapshot> {
+	const reader = stream.getReader();
+	let cur: Uint8Array = new Uint8Array(0), pos = 0, total = 0;
+	const fill = async (dst: Uint8Array) => {
+		for (let off = 0; off < dst.length;) {
+			if (pos === cur.length) {
+				const r = await reader.read();
+				if (r.done) throw new Error("snapshot: the stream ended early");
+				cur = r.value;
+				pos = 0;
+				onBytes?.(total += cur.length);
+				continue;
+			}
+			const n = Math.min(dst.length - off, cur.length - pos);
+			dst.set(cur.subarray(pos, pos + n), off);
+			pos += n;
+			off += n;
+		}
+		return dst;
+	};
+	try {
+		if (decoder.decode(await fill(new Uint8Array(MAGIC.length))) !== MAGIC) throw new Error("not an unkernel snapshot");
+		const word = new Uint8Array(4), wv = new DataView(word.buffer);
+		await fill(word);
+		const h = checkHeader(JSON.parse(decoder.decode(await fill(new Uint8Array(headerLength(wv.getUint32(0, true)))))));
+		const input = await fill(new Uint8Array(h.inputBytes));
+		const gpu = await fill(new Uint8Array(gpuLength(h)));
+		const memory = newSnapshotMemory(h.memoryBytes);
+		const used = new Uint8Array(Math.ceil(h.memoryBytes / CHUNK));
+		for (let i = 0; i < h.chunks; i++) {
+			await fill(word);
+			const c = wv.getUint32(0, true);
+			if (c >= used.length || (c + 1) * CHUNK > memory.byteLength) throw new Error(`snapshot: chunk ${c} is outside the memory`);
+			await fill(memory.subarray(c * CHUNK, (c + 1) * CHUNK));
+			used[c] = 1;
+		}
+		usedChunks.set(memory, used);
+		return fromHeader(h, memory, input, gpu);
+	} finally {
+		void reader.cancel().catch(() => {});
+	}
 }

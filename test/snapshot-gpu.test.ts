@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // The renderer blob (gpuBytes) in the KWSNAP1 file: an opaque optional
-// section between the input and the memory chunks. And what a worker posts
+// section between the input and the memory chunks, which makes the file
+// version 2; both decoders' checks of the header before they allocate from
+// it (decodeSnapshot, decodeSnapshotStream). And what a worker posts
 // to its owner (toOwner): the gpu bytes transferred, an ArrayBuffer memory
 // transferred, a shared one (newSnapshotMemory, from 2 GiB) by reference,
 // which encodes as an ArrayBuffer copy does.
@@ -9,7 +11,7 @@
 //   node --test test/snapshot-gpu.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHARED_SNAPSHOT_BYTES, copySnapshotMemory, decodeSnapshot, encodeSnapshot, newSnapshotMemory, receivedSnapshot, sentSnapshot, type KernelSnapshot } from "../js/core/snapshot.ts";
+import { SHARED_SNAPSHOT_BYTES, copySnapshotMemory, decodeSnapshot, decodeSnapshotStream, encodeSnapshot, newSnapshotMemory, receivedSnapshot, sentSnapshot, type KernelSnapshot } from "../js/core/snapshot.ts";
 import { toOwner } from "../js/core/worker-serve.ts";
 
 const CHUNK = 65536;
@@ -154,27 +156,92 @@ test("toOwner: an ArrayBuffer memory is transferred, a shared one crosses by ref
 	}
 });
 
-test("a hostile gpuBytes: negative, fractional, past 2 GiB or past the file, refused", () => {
+function pieces(bytes: Uint8Array, n: number): ReadableStream<Uint8Array> {
+	let p = 0;
+	return new ReadableStream({
+		pull(c) {
+			if (p >= bytes.length) return c.close();
+			c.enqueue(bytes.slice(p, p + n));
+			p += n;
+		},
+	});
+}
+
+test("stream decode keeps gpu bytes", async () => {
+	const gpu = Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+	const s = snap(gpu);
+	const out = await decodeSnapshotStream(pieces(encodeSnapshot(s), 7));
+	assert.deepEqual(out.gpu, gpu);
+	assert.deepEqual(out.memory, s.memory);
+	assert.deepEqual(out.input, s.input);
+});
+
+test("a hostile gpuBytes: negative, fractional, past 2 GiB or past the file, refused by both decoders", async () => {
 	const s = snap();
 	const gpu = Uint8Array.of(1, 2, 3, 4);
 	for (const bad of [-1, -4, 1.5, 0.25, "4", null, 2 ** 31, Number.MAX_SAFE_INTEGER]) {
 		const bytes = handBuilt(s, { ...baseHeader(s), gpuBytes: bad }, gpu);
 		assert.throws(() => decodeSnapshot(bytes), { message: `snapshot: bad gpuBytes ${bad}` }, String(bad));
+		await assert.rejects(decodeSnapshotStream(pieces(bytes, 7)), { message: `snapshot: bad gpuBytes ${bad}` }, String(bad));
 	}
 	// larger than what follows the input: the gpu bytes, both chunks and one byte more
 	const rest = 4 + 2 * (4 + CHUNK);
 	const tooLarge = handBuilt(s, baseHeader(s, rest + 1), gpu);
 	assert.throws(() => decodeSnapshot(tooLarge), { message: `snapshot: the file ended early (gpuBytes ${rest + 1}, ${rest} bytes left)` });
+	await assert.rejects(decodeSnapshotStream(pieces(tooLarge, 7)), { message: "snapshot: the stream ended early" });
 });
 
-test("a file cut inside its gpu bytes is refused", () => {
+test("a file cut inside its gpu bytes is refused by both decoders", async () => {
 	const gpu = new Uint8Array(1000).map((_, i) => i);
 	const bytes = encodeSnapshot(snap(gpu));
 	const { end } = headerOf(bytes);
 	for (const at of [end + 2, end + 2 + 1, end + 2 + 999]) {
 		const cut = bytes.slice(0, at);
 		assert.throws(() => decodeSnapshot(cut), { message: `snapshot: the file ended early (gpuBytes 1000, ${at - end - 2} bytes left)` }, String(at));
+		await assert.rejects(decodeSnapshotStream(pieces(cut, 64)), { message: "snapshot: the stream ended early" }, String(at));
 	}
 	// cut one byte later, inside the first chunk: the gpu bytes are whole
 	assert.deepEqual(decodeSnapshot(bytes).gpu, gpu);
+});
+
+test("a hostile header is refused by both decoders before they allocate from it", async () => {
+	const s = snap();
+	const refused = async (bytes: Uint8Array, message: string, what: string) => {
+		assert.throws(() => decodeSnapshot(bytes), { message }, what);
+		await assert.rejects(decodeSnapshotStream(pieces(bytes, 7)), { message }, what);
+	};
+	// a length word past 16 MiB: the stream would have allocated it before reading a byte of it
+	for (const n of [(16 << 20) + 1, 0xffffffff]) {
+		const bytes = handBuilt(s, baseHeader(s));
+		new DataView(bytes.buffer).setUint32(8, n, true);
+		await refused(bytes, `snapshot: a header of ${n} bytes (at most ${16 << 20})`, `length ${n}`);
+	}
+	for (const bad of [2 ** 40, 2 ** 32 + CHUNK, CHUNK + 1, 0, -CHUNK, 1.5, "196608", null])
+		await refused(handBuilt(s, { ...baseHeader(s), memoryBytes: bad }), `snapshot: bad memoryBytes ${bad}`, `memoryBytes ${bad}`);
+	// memory64 allows up to 16 GiB, not more
+	await refused(handBuilt(s, { ...baseHeader(s), memory64: true, memoryBytes: 2 ** 34 + CHUNK }), `snapshot: bad memoryBytes ${2 ** 34 + CHUNK}`, "memory64");
+	for (const bad of [-1, 1.5, (16 << 20) + 1, 2 ** 40, "2", null])
+		await refused(handBuilt(s, { ...baseHeader(s), inputBytes: bad }), `snapshot: bad inputBytes ${bad}`, `inputBytes ${bad}`);
+	for (const bad of [4, -1, 0.5, "2"])
+		await refused(handBuilt(s, { ...baseHeader(s), chunks: bad }), `snapshot: bad chunks ${bad}`, `chunks ${bad}`);
+	await refused(handBuilt(s, { ...baseHeader(s), version: 3 }), "unsupported snapshot version 3", "version 3");
+	const notObject = new TextEncoder().encode("null");
+	const bytes = handBuilt(s, baseHeader(s));
+	const { end } = headerOf(bytes);
+	const nullHeader = new Uint8Array(12 + notObject.length + (bytes.length - end));
+	nullHeader.set(bytes.subarray(0, 8));
+	new DataView(nullHeader.buffer).setUint32(8, notObject.length, true);
+	nullHeader.set(notObject, 12);
+	nullHeader.set(bytes.subarray(end), 12 + notObject.length);
+	await refused(nullHeader, "snapshot: the header is not an object", "null");
+	// the same file with sane numbers decodes
+	assert.deepEqual(decodeSnapshot(handBuilt(s, baseHeader(s))).memory, s.memory);
+});
+
+test("stream decode of a file without gpuBytes gives no gpu", async () => {
+	const s = snap();
+	const out = await decodeSnapshotStream(pieces(encodeSnapshot(s), 7));
+	assert.equal(out.gpu, undefined);
+	assert.deepEqual(out.memory, s.memory);
+	assert.deepEqual(out.input, s.input);
 });

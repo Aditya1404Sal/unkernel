@@ -23,7 +23,7 @@
 // snapshot, lets S1's clients go and runs a new kmscube). The result has
 // the renderer's status (vm.gl.status) at boot, at gl.ready and at the end,
 // and when the page fetched virgl.mjs and virgl.wasm (resource timing).
-import { createKernel, decodeSnapshot, encodeSnapshot } from "/dist/web.mjs";
+import { createKernel, decodeSnapshotStream, encodeSnapshot } from "/dist/web.mjs";
 
 const q = new URLSearchParams(location.search);
 const skip = new Set((q.get("skip") || "").split(",").filter(Boolean));
@@ -685,9 +685,8 @@ async function restoreSaved(vmOpts, result) {
 	let t = performance.now();
 	const r = await fetch("/file/gsnap.kwsnap");
 	if (!r.ok || !r.body) throw new Error(`no saved snapshot: GET /file/gsnap.kwsnap gave ${r.status}`);
-	const file = new Uint8Array(await r.arrayBuffer());
-	const bytes = file.length;
-	const snap = decodeSnapshot(file);
+	let bytes = 0;
+	const snap = await decodeSnapshotStream(r.body, { onBytes: (n) => (bytes = n) });
 	out.file = { bytes, ms: performance.now() - t };
 	out.blobBytes = snap.gpu?.length ?? 0;
 	out.resources = snap.gpu?.length ? blobResources(snap.gpu) : null;
