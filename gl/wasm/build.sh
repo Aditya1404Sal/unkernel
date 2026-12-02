@@ -14,7 +14,12 @@
 # GL entry points made from WebGL2 (buffer types and maps, indexed blend,
 # base vertex draws); gl-missing.txt, the rest of what WebGL2 lacks, made
 # into logging stubs by gen-gl-missing.py; kw_virgl.c, the GL context hooks
-# and the vtest I/O layer.
+# and the vtest I/O layer; kw_journal.c and kw_snap.c, what snapshot sessions
+# keep (per-context journals, the capset profile, tables) and their save and
+# restore (a KWGPU1 blob). The module's build
+# id (kw_vgpu_build_id) is a hash of the virglrenderer source (the tree of
+# kw-wasm and any change to it: the branch's commit ids change with each
+# `git am`) and of this directory's files but test/.
 #
 #   gl/wasm/build.sh [toolchain|source|lib|module|all|native]   (default: all)
 #
@@ -189,20 +194,29 @@ build_module() {
 		-I"$src/src/drm" -I"$src/src/drm/drm-uapi"
 		"-ffile-prefix-map=$root/=")
 	mkdir -p "$o"
+	local build_id
+	build_id=$( {
+		git -C "$src" rev-parse 'HEAD^{tree}'
+		git -C "$src" diff HEAD
+		(cd "$here" && find . -path ./test -prune -o -type f \( -name '*.[ch]' -o -name '*.js' -o -name '*.py' \
+			-o -name '*.txt' -o -name '*.ini' -o -name '*.sh' \) -print | LC_ALL=C sort | xargs sha256sum)
+	} | sha256sum | cut -c1-16)
+	cflags+=(-DKW_VGPU_BUILD_ID="\"$build_id\"")
+	echo "build id $build_id"
 	# The GL entry points virglrenderer names that emscripten does not bind:
 	# a stub each, from the list and the prototypes of epoxy/gl.h.
 	python3 -I "$here/gen-gl-missing.py" "$here/gl-missing.txt" \
 		<(emcc -E -P -DGL_GLEXT_PROTOTYPES=1 -I"$here/epoxy/include" -x c - <<<'#include <epoxy/gl.h>') \
 		>"$o/kw_gl_missing.c.tmp"
 	mv "$o/kw_gl_missing.c.tmp" "$o/kw_gl_missing.c"
-	for f in "$here/kw_virgl.c" "$here/epoxy/epoxy.c" "$o/kw_gl_missing.c" \
+	for f in "$here/kw_virgl.c" "$here/kw_journal.c" "$here/kw_snap.c" "$here/epoxy/epoxy.c" "$o/kw_gl_missing.c" \
 		"$src/vtest/vtest_renderer.c" "$src/vtest/util.c"; do
 		emcc "${cflags[@]}" -c "$f" -o "$o/$(basename "${f%.c}").o"
 	done
 	# MODULARIZE + EXPORT_ES6: `import createVirgl from './virgl.mjs'`;
 	# post.js adds the JS helpers (Module.virgl: init(gl), open, feed, ...).
 	emcc -O2 -o "$out/virgl.mjs" \
-		"$o/kw_virgl.o" "$o/epoxy.o" "$o/kw_gl_missing.o" "$o/vtest_renderer.o" "$o/util.o" \
+		"$o/kw_virgl.o" "$o/kw_journal.o" "$o/kw_snap.o" "$o/epoxy.o" "$o/kw_gl_missing.o" "$o/vtest_renderer.o" "$o/util.o" \
 		"$m/src/libvirglrenderer.a" "$m/src/libvirgl.a" \
 		"$m/src/gallium/libgallium.a" "$m/src/mesa/libmesa.a" \
 		-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createVirgl \
@@ -210,7 +224,7 @@ build_module() {
 		-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
 		-sGL_EMULATE_GLES_VERSION_STRING_FORMAT=1 -sGL_EXTENSIONS_IN_PREFIXED_FORMAT=1 \
 		-sGL_SUPPORT_AUTOMATIC_ENABLE_EXTENSIONS=1 \
-		-sEXPORTED_FUNCTIONS=_kw_virgl_init,_kw_virgl_open,_kw_virgl_close,_kw_virgl_feed,_kw_virgl_poll,_kw_virgl_reply_ptr,_kw_virgl_reply_len,_kw_virgl_consume,_kw_virgl_state,_kw_virgl_stats,_kw_vgpu_command,_kw_vgpu_capset,_kw_vgpu_format,_kw_vgpu_fence,_kw_vgpu_fences_done,_kw_vgpu_gl_errors,_kw_vgpu_info,_kw_vgpu_blit,_kw_vgpu_present,_kw_vgpu_read,_malloc,_free \
+		-sEXPORTED_FUNCTIONS=_kw_virgl_init,_kw_virgl_open,_kw_virgl_close,_kw_virgl_feed,_kw_virgl_poll,_kw_virgl_reply_ptr,_kw_virgl_reply_len,_kw_virgl_consume,_kw_virgl_state,_kw_virgl_stats,_kw_vgpu_command,_kw_vgpu_capset,_kw_vgpu_format,_kw_vgpu_fence,_kw_vgpu_fences_done,_kw_vgpu_gl_errors,_kw_vgpu_info,_kw_vgpu_blit,_kw_vgpu_present,_kw_vgpu_read,_kw_vgpu_set_profile,_kw_vgpu_covers,_kw_vgpu_build_id,_kw_vgpu_save,_kw_vgpu_save_ptr,_kw_vgpu_save_len,_kw_vgpu_save_free,_kw_vgpu_restore,_kw_vgpu_snap_stats,_malloc,_free \
 		-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32 \
 		'-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$GL' \
 		--js-library "$here/kw_gl.js" --post-js "$here/post.js" ${KW_LDFLAGS:-}
