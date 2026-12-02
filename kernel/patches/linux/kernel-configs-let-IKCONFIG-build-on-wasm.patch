@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aditya Salunkhe <aditya.salunkh919@gmail.com>
+Date: Tue, 1 Dec 2026 01:56:15 +0530
+Subject: [PATCH] kernel/configs: let IKCONFIG build on wasm
+
+kernel/configs.o did not build for wasm: its inline asm puts the config
+data in .rodata with .pushsection, which the wasm assembler does not
+have, so the data symbols land in the code section and clang stops
+("data symbols must live in a data section"). On wasm the data goes into
+a data section of its own (.rodata.kernel_config_data), with no
+.popsection; other architectures are unchanged, and nothing changes
+while IKCONFIG is off.
+
+Android reads the kernel's configuration from /proc/config.gz
+(system_server's isVmapStack after a process death, the VINTF check), so
+the android variant (arch/wasm/configs/android.config) turns IKCONFIG and
+IKCONFIG_PROC on.
+---
+ kernel/configs.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/kernel/configs.c b/kernel/configs.c
+--- a/kernel/configs.c
++++ b/kernel/configs.c
+@@ -21,7 +21,12 @@
+  * a binary kernel image or a module. See scripts/extract-ikconfig.
+  */
+ asm (
++#ifdef CONFIG_WASM
++/* The wasm assembler has no .pushsection: a data section of its own. */
++"	.section .rodata.kernel_config_data, \"\", @	\n"
++#else
+ "	.pushsection .rodata, \"a\"		\n"
++#endif
+ "	.ascii \"IKCFG_ST\"			\n"
+ "	.global kernel_config_data		\n"
+ "kernel_config_data:				\n"
+@@ -29,7 +34,9 @@ asm (
+ "	.global kernel_config_data_end		\n"
+ "kernel_config_data_end:			\n"
+ "	.ascii \"IKCFG_ED\"			\n"
++#ifndef CONFIG_WASM
+ "	.popsection				\n"
++#endif
+ );
+ 
+ #ifdef CONFIG_IKCONFIG_PROC

@@ -52,7 +52,8 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   device filters only), 9p `metatimeout`, the kthread park
   points and those of kauditd and psimon, the cgroup freezer's trap
   left for a park cycle, the random vmfork reseed, the sched, kthread, workqueue and
-  csd hooks for tasks that stay on their CPU, the `cond_resched()` poll, the switch for NET_DEVMEM, the
+  csd hooks for tasks that stay on their CPU, the `cond_resched()` poll, IKCONFIG's
+  config data on wasm, the switch for NET_DEVMEM, the
   configurable default conntrack hash size and number of dummy
   devices, the switches for
   DRM_PANEL_BRIDGE, DRM_DDC and DRM_HDMI_INFOFRAMES, the virtio-gpu
