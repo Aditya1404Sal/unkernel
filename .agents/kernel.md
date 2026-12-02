@@ -60,7 +60,8 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   `arch/wasm` but its configs, with hvc_wasm: UP and SMP, the arm64 user
   ABI, parking and snapshots, pc sampling); each driver, with its SMP
   part (kwblk, kwnet, kwfb, kwinput, sysrq, kwsnd, kwcam, kwvsock, kwshm,
-  kwvirtio, kwserial, kwbt, kwusb); and last `kw_defconfig` with `kw_smp.config`.
+  kwvirtio, kwserial, kwbt, kwusb); and last `kw_defconfig` with `kw_smp.config`
+  and the android variant's `android.config` (config.md).
 - A fix or an extension of a piece is a `git commit --fixup` of its patch,
   autosquashed: an arch, arm64 or kwemu ABI change is a fixup of `wasm:
   add the Wasm (WebAssembly) architecture`, a config change one of `wasm:

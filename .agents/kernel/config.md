@@ -166,7 +166,8 @@
 ## What is off
 
 - IPV6, modules, swap, kallsyms and BPF_SYSCALL are off (the SMP kernel
-  has BPF_CGDEV_ONLY, above); KEYS is off in the UP kernel. SECCOMP and SECCOMP_FILTER are on (filters run on the BPF
+  has BPF_CGDEV_ONLY, above; the android variant has IPV6 and BPF_SYSCALL,
+  below); KEYS is off in the UP kernel. SECCOMP and SECCOMP_FILTER are on (filters run on the BPF
   interpreter; syscalls a filter always allows skip it).
 - IKCONFIG/IKCONFIG_PROC: clang crashes on `kernel/configs.o`.
 
@@ -182,6 +183,79 @@ has moved a lot:
 | IO_URING | +192 KB | +71 KB | 16 KiB | liburing, PostgreSQL |
 | IPV6 | +467 KB | +170 KB | 52 KiB | `::1` ping worked; out of scope for now |
 | BPF_SYSCALL + CGROUP_BPF | +903 KB | +313 KB | 112 KiB | `docker run` (runc/crun device cgroup) worked with it |
+
+## The android variant
+
+`arch/wasm/configs/android.config` is merged over the kernel's fragments
+when build.sh runs with `KW_EXTRA_CONFIG=android.config` (give it its own
+`KW_BUILD`; kernel.md), and `check_config` covers its lines too. It is
+for LineageOS 24 (Android 17): binder and binderfs, SELinux (permissive)
+with its LSM and audit lines, the whole bpf(2) with cgroup programs for
+netd's BPF objects, IPv6 with multiple tables, XFRM_USER, and NETFILTER
+with nflog. The `KW_ANDROID_*` options below, each from a patch of its
+own, are off in every other build.
+
+It is built beside the default build, from the same kernel tree and
+base, once the main build has made the toolchain (`./setup.sh`, or
+`kernel/build.sh all`):
+
+```sh
+for s in kernel smp datadisk base; do KW_BUILD=vendor/build-android KW_EXTRA_CONFIG=android.config kernel/build.sh $s; done
+```
+
+A checkout that built an older series keeps its kernel tree's
+`kw-arm64-user` branch, which build.sh never applies again, and that
+tree has no `android.config`: build.sh then stops and says so. Rename
+the branch first (`git -C vendor/src/linux-wasm-kernel branch -m
+kw-arm64-user old`, and the next build applies the series again) or give
+`KSRC` a new tree.
+
+Its bundle, `vendor/build-android/bundle/unkernel.wasm` (the UP kernel,
+the patch to the SMP kernel, the base initramfs and the data disk
+template; not copied to `web/kernel/`), boots the android image
+(guest/README.md, The android image). Its build id hashes
+`KW_EXTRA_CONFIG` too (kernel.md, Build stamps), so a snapshot of the
+variant never restores on the default build of the same tree, nor the
+reverse.
+
+With the whole bpf(2) (BPF_SYSCALL), the variant turns kw_smp.config's
+BPF_CGDEV_ONLY off (`# CONFIG_BPF_CGDEV_ONLY is not set`), as that one
+needs BPF_SYSCALL off: otherwise `check_config` fails the SMP build. It
+turns kw_smp.config's other Kubernetes options off too (MEMCG, CPUSETS,
+CGROUP_SCHED, CFS_BANDWIDTH, KEYS, BRIDGE_NETFILTER, VXLAN, NFT_CT,
+NFT_MASQ, NETFILTER_XT_MATCH_COMMENT, NETFILTER_XT_MATCH_STATISTIC,
+NF_CONNTRACK_PROCFS), so that the number of CPUs does not change the
+kernel's options: its SMP kernel has those of its UP kernel (cgroup
+controllers: pids alone), besides what SMP itself brings. With the
+controllers, on 4 CPUs, Android gained nothing (2026-12-02):
+libprocessgroup gave every cpu group the same shares, system_server's
+moves of app threads into them failed (164 in a Node boot; none without
+them), lmkd watches PSI rather than memcg, and MEMCG costs 8 bytes of
+struct page per page (4 MiB at 2 GiB).
+
+And it turns kw_defconfig's Bluetooth off (BT, BT_KWBT): Android has no
+Bluetooth controller here, and with the Bluetooth core its Bluetooth HAL
+opens an HCI socket and waits for an hci device for ever, so binder calls
+to it, and `service list`, hang. Without the core the HAL and the
+Bluetooth app aborted at their start and were restarted in a loop, and
+`service list` answered. The LineageOS image also declares the Bluetooth
+features unavailable (`<unavailable-feature>` for
+android.hardware.bluetooth and bluetooth_le in `/vendor/etc/permissions`),
+so system_server starts no Bluetooth service and the Bluetooth app never
+starts: the HAL stays registered and idle, nothing crashes, and `service
+list` answers (2026-12-02).
+
+Cost, each patch added in turn on the ones before it (first the
+variant's own lines against the default build), all on one tree and one
+base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
+(the UP kernel and the SMP patch), and the raw size of each kernel's
+`vmlinux32.wasm`. The bundle's deltas under about 3 KB gzip and 1 KB raw
+are noise: each build has another build id in its banner, and the SMP
+patch is a diff.
+
+| Patch | gzip | raw | UP kernel | SMP kernel |
+| --- | ---: | ---: | ---: | ---: |
+| the variant's own lines (`android.config`) | +460,564 B | +1,343,681 B | +1,528,980 B | +1,213,085 B |
 
 ## Measuring an option
 
