@@ -43,8 +43,13 @@ kernel (SMP, below).
   `woke_up`, idle), `rescuer_thread`, `smpboot_thread_fn`, devtmpfsd
   (`devtmpfs_work_fn`), oom_reaper, kcompactd (`kcompactd_loop`), kswapd
   (`kswapd_loop`), khvcd, kjournald2 (`kjournald2_loop`), ext4lazyinit
-  (`ext4_lazyinit_thread`, at its loop top) and on SMP the TREE_RCU
-  grace-period kthread (`rcu_gp_kthread_loop`). Waits that a wakeup does not
+  (`ext4_lazyinit_thread`, at its loop top), on SMP the TREE_RCU
+  grace-period kthread (`rcu_gp_kthread_loop`), psimon, the thread a
+  privileged PSI trigger starts (`psi_rtpoll_loop`, which takes its wakeup
+  after the wait, so a park does not consume one; patch `psi: add a park
+  point to psimon`), and in kernels with CONFIG_AUDIT kauditd
+  (`kauditd_thread`, at its loop top; patch `audit: add a park point to
+  kauditd`). Waits that a wakeup does not
   end (`wait_event*()`) also end on `kw_park_pending()`, and the loop then
   skips its work. **A new kernel thread (a driver, a config option) needs
   a park point too**, or every cycle fails with EBUSY naming it; `cat

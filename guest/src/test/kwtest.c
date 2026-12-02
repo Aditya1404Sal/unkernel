@@ -3695,6 +3695,26 @@ static void park_checks(void)
 }
 
 /*
+ * A privileged PSI trigger (a window under 2 s) starts a psimon thread to
+ * poll it, which must park at its park point like any kernel thread.
+ */
+static void park_psi_check(void)
+{
+	static const char trig[] = "some 150000 1000000";
+	struct park_info p = { 0 };
+	int fd = open("/proc/pressure/memory", O_RDWR), w = -1, cyc = -1;
+
+	if (fd >= 0) {
+		w = write(fd, trig, sizeof(trig));
+		cyc = park_cycle(&p);
+		close(fd);
+	}
+	CHECK(fd >= 0 && w == sizeof(trig) && !cyc && !p.result,
+	      "park: with a PSI trigger (psimon): result %d, blocker %s (trigger %s)",
+	      p.result, p.blocker, fd < 0 ? strerror(errno) : w < 0 ? "refused" : "set");
+}
+
+/*
  * SMP (more than one CPU online): threads on several CPUs hammer shared
  * counters through atomic adds and compare-and-swap loops (both LDXR/STXR
  * without LSE) and a pthread mutex (exclusives plus futex wait and wake
@@ -5198,6 +5218,7 @@ int main(int argc, char **argv)
 	shm_checks();
 	fb_checks();
 	park_checks();
+	park_psi_check();
 	smp_checks();
 	lse_smp_checks();
 	excl_smp_checks();
