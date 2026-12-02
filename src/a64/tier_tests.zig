@@ -239,6 +239,35 @@ test "a64 tier: kernel rewrite + flush, COW copy, set_pgd, and a rewrite made vi
     try t.expectEqual(@as(u64, 5), try go(&m));
 }
 
+test "a64 tier: IC IVAU through a tagged address (TBI) makes a rewrite visible" {
+    var m = try Machine.init(t.allocator);
+    defer m.deinit();
+    m.map(0x10000, m.frame(), R | X);
+    // x9 = 0xb400_0000_0001_0000: the code page through bionic's heap pointer tag.
+    m.code(0x20000, &.{ A.movz(9, 1, 1), A.movk(9, 0xb400, 3), A.icivau(9), A.isb, A.svc });
+    const put = struct {
+        fn f(mm: *Machine, imm: u32) void {
+            const w = [_]u32{ A.addi(0, 0, imm), A.svc };
+            @memcpy(mm.at(0x10000)[0..8], std.mem.sliceAsBytes(&w));
+        }
+    }.f;
+    const go = struct {
+        fn f(mm: *Machine) !u64 {
+            mm.regs.x[0] = 0;
+            mm.regs.pc = 0x10000;
+            try expectEv(mm, mach.EV_SYSCALL, mm.run(100));
+            return mm.regs.x[0];
+        }
+    }.f;
+    put(&m, 1);
+    try t.expectEqual(@as(u64, 1), try go(&m));
+    put(&m, 2);
+    try t.expectEqual(@as(u64, 1), try go(&m));
+    m.regs.pc = 0x20000;
+    try expectEv(&m, mach.EV_SYSCALL, m.run(100));
+    try t.expectEqual(@as(u64, 2), try go(&m));
+}
+
 test "a64 tier: IC IVAU on another CPU makes this CPU's decoded code stale (code epoch)" {
     var m = try Machine.init(t.allocator);
     defer m.deinit();
