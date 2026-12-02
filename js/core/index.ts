@@ -79,7 +79,7 @@ export type { FsSource, Mount, MountErrorCode, MountOptions, MountSpec, MountSta
 export { CMD_PORT, CommandError } from "./commands.ts";
 export type { CommandErrorCode, CommandsOption, HostCommand, HostCommandContext, HostCommandResult } from "./commands.ts";
 // Guest graphics (gx.ts).
-export { Deframer, GL_FORWARDER, GL_PORT, GlHost, MUX, StreamHost, VA_PORT, VK_PORT, VaHost, VkHost, frame } from "../../graphics/js/index.ts";
+export { Deframer, GL_FORWARDER, GL_PORT, GlHost, GpuRestoreError, MUX, StreamHost, VA_PORT, VK_PORT, VaHost, VkHost, frame } from "../../graphics/js/index.ts";
 export type {
 	GlOption, GlOptions, GlRendererStatus, GlStats, StreamHostStats, VaContextStats, VaOption, VaOptions, VaStats, VaStatus, VirglTotals,
 	VkExternalRef, VkGpuAdapter, VkGpuDevice, VkOption, VkOptions, VkRendererStatus, VkStats, VtestRenderer,

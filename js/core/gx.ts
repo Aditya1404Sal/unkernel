@@ -7,14 +7,14 @@
 // device (virtio.ts VirtioDeviceFactory), and worker mode carries its
 // messages unread ("gx", worker-protocol.ts).
 
-import { Gx, GxHandle, GxNoProgramError, GxWorker, type GxAssets, type GxChannel, type GxDeviceStats, type GxHosts, type GxOptions, type GxRun } from "../../graphics/js/index.ts";
+import { GPU_COMMANDS, GPU_SAVE_WAIT_MS, GpuRestoreError, Gx, GxHandle, GxNoProgramError, GxWorker, NO_SESSION_RENDERER, glSnapshots, type GxAssets, type GxChannel, type GxDeviceStats, type GxHosts, type GxOptions, type GxRun, type GxSavedState, type VirglDeviceState } from "../../graphics/js/index.ts";
 import type { CameraFrameStore } from "./camera.ts";
 import { guestRun, noKwbox } from "./mounts.ts";
 import { PtyError } from "./tty.ts";
 import type { Vsock } from "./vsock.ts";
 
-export { Gx, GxHandle, GxWorker };
-export type { GxAssets, GxChannel, GxDeviceStats, GxHosts, GxOptions };
+export { GPU_COMMANDS, GPU_SAVE_WAIT_MS, GpuRestoreError, Gx, GxHandle, GxWorker, NO_SESSION_RENDERER, glSnapshots };
+export type { GxAssets, GxChannel, GxDeviceStats, GxHosts, GxOptions, GxSavedState, VirglDeviceState };
 
 /** Once the kernel runs: its guest for gx (`vsock` undefined: none, or raw). */
 export function startGx(gx: Gx, vsock: Vsock | undefined, camera: CameraFrameStore | undefined): void {

@@ -7,14 +7,16 @@
 
 // The seam.
 export { Gx } from "./gx.ts";
+export { glSnapshots } from "./gl.ts";
 export type { GxAssets, GxContext, GxDeviceStats, GxOptions } from "./gx.ts";
 export { GxWorker } from "./worker.ts";
 export { GxHandle } from "./handle.ts";
 export type { GxHosts } from "./handle.ts";
-export { GxNoProgramError } from "./host.ts";
+export { GPU_COMMANDS, GPU_SAVE_WAIT_MS, GpuRestoreError, GxNoProgramError, NO_SESSION_RENDERER } from "./host.ts";
+export type { VirglDeviceState } from "./gl-gpu.ts";
 export type {
 	GxCameraFrame, GxCameraFrames, GxCameraStats, GxCameraVideoFrame, GxChannel, GxConnection, GxDeviceContext, GxDeviceFactory, GxDisplay, GxDisplayMode, GxDisplaySize, GxDisplaySource,
-	GxFrame, GxGuest, GxListener, GxLog, GxRun, GxRunResult, GxVirtioDevice, GxVirtqBuffer, GxVirtqChain, GxVirtqueue, GxVsock,
+	GxFrame, GxGuest, GxListener, GxLog, GxRun, GxRunResult, GxSavedState, GxVirtioDevice, GxVirtqBuffer, GxVirtqChain, GxVirtqueue, GxVsock,
 } from "./host.ts";
 
 // What a machine's user sees of each API.

@@ -21,7 +21,7 @@ import { attachOn, connectOn, execOn, spawnOn, ttySessions, watchDefaultUser, ty
 import { fetchOver } from "./http.ts";
 import { CommandTable, parseCommands, type CommandsOption, type HostCommand } from "./commands.ts";
 import { MountTable, parseMounts, snapshotMountMismatch, type FsSource, type Mount, type MountOptions, type MountsOption } from "./mounts.ts";
-import { GxHandle, type Gx, type GxAssets, type GxDeviceStats, type GxHosts, type GxOptions } from "./gx.ts";
+import { GpuRestoreError, GxHandle, type Gx, type GxAssets, type GxDeviceStats, type GxHosts, type GxOptions } from "./gx.ts";
 import { CODE_CACHE_MIB, Kernel, bundledBoot, moduleIsMemory64, type ExitResult, type KernelStats, type MemoryStage, type NetDevice } from "./kernel.ts";
 import { BootError, kernelFetchOf, loadBytes, loadKernelModule, type BytesSource, type DownloadProgress, type FetchInit, type KernelSource } from "./load.ts";
 import { NetStack, type NetBackend, type NetStats, type NetTunnel } from "./net.ts";
@@ -71,7 +71,12 @@ export interface CreateKernelOptions extends GxOptions {
 	 * it are opened again by path (a file gone meanwhile answers ESTALE);
 	 * nothing of their files is in the snapshot. Other `mounts` are
 	 * mounted as at boot. `cpus` defaults to the snapshot's CPU count, and
-	 * another count rejects (every task resumes on the CPU it ran on).
+	 * another count rejects (every task resumes on the CPU it ran on). A
+	 * snapshot with GPU state (`gpu` bytes: a GPU snapshot session's) needs
+	 * `gpu` and `gl: { snapshots: true }`; its renderer state is put back
+	 * before the guest runs, and if the renderer refuses it createKernel
+	 * rejects with that GpuRestoreError (not a BootError) and nothing is
+	 * left running: boot fresh then, the renderer may be half restored.
 	 */
 	restore?: KernelSnapshot;
 	/**
@@ -1018,7 +1023,10 @@ export class KernelInstance extends GxHandle implements KernelHandle {
 	 * the snapshot while the kernel waits at that point, and the kernel
 	 * stops only once it succeeded (with `hold`, or waits on there until
 	 * told to stop or go on); if it fails the guest goes on
-	 * (SnapshotOptions, SnapshotCommitError).
+	 * (SnapshotOptions, SnapshotCommitError). With `gl: { snapshots: true }`
+	 * and `gpu` the GL programs' 3D state is kept too (`gpu`,
+	 * GlOptions.snapshots); a renderer that cannot save then rejects it
+	 * with the reason, and the guest goes on.
 	 */
 	snapshot(opts: SnapshotOptions = {}): Promise<KernelSnapshot> {
 		const why = this.#mounts.snapshotBlocker();
@@ -1383,6 +1391,8 @@ export async function bootLocalKernel(
 	} catch (e) {
 		const err = e as Error;
 		instance.stop({ code: 1, reason: err.message });
+		// A refused renderer restore as it is: the caller boots fresh (its renderer may be half restored).
+		if (e instanceof GpuRestoreError) throw e;
 		throw new BootError(err.name === "MemoryAllocationError" ? "memory" : "boot", err.message, { cause: e });
 	} finally {
 		if (onAbort) signal!.removeEventListener("abort", onAbort);

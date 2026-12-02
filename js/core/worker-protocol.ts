@@ -130,8 +130,8 @@ export interface WorkerBootSpec {
 	console?: SharedArrayBuffer;
 	/**
 	 * Resume this snapshot instead of booting (CreateKernelOptions.restore);
-	 * its memory is transferred. The worker builds the disks and devices from
-	 * the spec and checks them against it, as inline.
+	 * its memory and its gpu bytes are transferred. The worker builds the
+	 * disks and devices from the spec and checks them against it, as inline.
 	 */
 	restore?: KernelSnapshot;
 	/**
@@ -141,6 +141,16 @@ export interface WorkerBootSpec {
 	vsockKeep?: string[];
 	/** Sample guest pcs (CreateKernelOptions.profile); the worker starts the sampler thread itself. */
 	profile?: ProfileOptions;
+}
+
+/**
+ * Bytes to post with their buffer transferred: `b` itself when it is the
+ * whole of an ArrayBuffer, else a copy (a view into a larger buffer, such
+ * as a module's heap or a file read whole, must not be detached).
+ */
+export function ownedBytes(b: Uint8Array): [Uint8Array, ArrayBuffer[]] {
+	const c = b.buffer instanceof ArrayBuffer && b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : b.slice();
+	return [c, [c.buffer as ArrayBuffer]];
 }
 
 /**
@@ -243,7 +253,8 @@ export type FromWorker =
 	| { t: "log"; msg: string }
 	| { t: "progress"; p: BootProgress }
 	| { t: "started"; cmdline: string; memoryMiB: number; memory64: boolean; stats: InstanceStats; disks: DiskState[]; skipped: SkippedDisk[]; distro?: DistroInfo }
-	| { t: "boot-error"; stage: string; message: string }
+	/** The boot failed; `gpuRestore`: the renderer refused the snapshot's GPU state (the GpuRestoreError's reason). */
+	| { t: "boot-error"; stage: string; message: string; gpuRestore?: string }
 	| { t: "stats"; stats: InstanceStats; disks: DiskState[] }
 	| { t: "synced"; id: number; ok: boolean }
 	/** A disk failed to save a flush (CowDisk onError). */
@@ -319,14 +330,16 @@ export type FromWorker =
 	| { t: "shm-detach"; id: number }
 	/**
 	 * A "snapshot" with `commit` at the kernel's consistent point, its disks
-	 * durable: the snapshot (memory transferred) for the owner to commit; the
-	 * kernel waits for "snapshot-commit". `vsockIn`: the vsock packets the
-	 * kernel had taken at the snapshot point, of those the owner sent.
+	 * durable: the snapshot (gpu bytes transferred; memory transferred, or
+	 * shared from 2 GiB) for the owner to commit; the kernel waits for
+	 * "snapshot-commit". `vsockIn`: the vsock packets the kernel had taken
+	 * at the snapshot point, of those the owner sent.
 	 */
 	| { t: "snapshot-held"; id: number; snapshot: KernelSnapshot; vsockIn: number }
 	/**
-	 * The answer to "snapshot": the snapshot (its memory transferred; none
-	 * after "snapshot-held", whose snapshot it confirms), or why it failed
+	 * The answer to "snapshot": the snapshot (its gpu bytes transferred, its
+	 * memory transferred or shared from 2 GiB; none after
+	 * "snapshot-held", whose snapshot it confirms), or why it failed
 	 * (`commitFailed`: a SnapshotCommitError, the kernel went on unless it
 	 * ended). Always posted before "exit", for every "snapshot" (a snapshot
 	 * with stop or a commit ends the kernel).

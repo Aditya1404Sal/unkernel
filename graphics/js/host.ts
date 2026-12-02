@@ -10,6 +10,8 @@
 // thread; when not, a GxChannel each way carries messages only gx reads
 // (gx.ts Gx.connect(), worker.ts GxWorker).
 
+import type { VirglDeviceState } from "./gl-gpu.ts";
+
 /** Called with one line, without its newline. */
 export type GxLog = (msg: string) => void;
 
@@ -175,6 +177,32 @@ export interface GxVirtqueue {
 	push(chain: GxVirtqChain, len: number): void;
 }
 
+/** What a GPU snapshot session saves at the snapshot point: the device's own records (JSON), and the renderer's blob. */
+export interface GxSavedState {
+	state: VirglDeviceState;
+	blob: Uint8Array;
+}
+
+/** blocker() while commands are in flight (a GPU snapshot session's snapshot point waits for them instead). */
+export const GPU_COMMANDS = "virtio-gpu commands";
+/** A GpuRestoreError's reason: a snapshot with GPU state, and no renderer of a session to put it into. */
+export const NO_SESSION_RENDERER = "this machine's virtio-gpu has no 3D renderer in a GPU snapshot session (gl: { snapshots: true } and gpu, where WebGL2 is)";
+/** How long a session's renderer save waits for its queued commands, fences and a busy module (GpuRenderer.save(), ms). */
+export const GPU_SAVE_WAIT_MS = 2000;
+
+/**
+ * The renderer's state in a snapshot could not be restored (`reason`): the
+ * restore is refused, and the machine it was given to is not started.
+ */
+export class GpuRestoreError extends Error {
+	readonly reason: string;
+	constructor(reason: string, opts: { cause?: unknown } = {}) {
+		super(`gpu restore: ${reason}`, opts.cause === undefined ? undefined : { cause: opts.cause });
+		this.name = "GpuRestoreError";
+		this.reason = reason;
+	}
+}
+
 /** A virtio device model: the embedder's transport owns its status, features, queues and interrupts. */
 export interface GxVirtioDevice {
 	/** Its name in the embedder's statistics. */
@@ -195,6 +223,19 @@ export interface GxVirtioDevice {
 	blocker(): string;
 	/** The part of blocker() that lasts while a guest program runs, or "". */
 	held(): string;
+	/**
+	 * A GPU snapshot session (GlOptions.snapshots): at the snapshot point
+	 * the embedder waits for the commands in flight (drainCommands()) and
+	 * keeps save3d()'s result; a restore gives it to restore3d() before the
+	 * guest runs.
+	 */
+	readonly snapshots?: boolean;
+	/** True once every command in flight is answered, false if one is still out after `ms`. */
+	drainCommands?(ms: number): Promise<boolean>;
+	/** The 3D state, or null where there is none; rejects with the reason when it cannot be saved now. */
+	save3d?(): Promise<GxSavedState | null>;
+	/** Put save3d()'s result back into a new device; rejects with GpuRestoreError, and the machine is then not to be started. */
+	restore3d?(state: VirglDeviceState | undefined, blob: Uint8Array | undefined): Promise<void>;
 	/**
 	 * GxDisplay.wantedSize() may have changed: tell the guest if it did.
 	 * `force`: tell it anyway (after a restore, whose guest read a size this

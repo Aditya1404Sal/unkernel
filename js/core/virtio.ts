@@ -28,6 +28,7 @@
 // descriptors, no event index, no packed rings, no ACCESS_PLATFORM.
 
 import type { DisplayHost } from "./display.ts";
+import type { GxSavedState, VirglDeviceState } from "./gx.ts";
 
 const VIRTIO_F_VERSION_1 = 1n << 32n;
 
@@ -288,6 +289,14 @@ export interface VirtioDeviceModel {
 	blocker?(): string;
 	/** The part of blocker() that lasts while a guest program runs (not commands in flight), or "". */
 	held?(): string;
+	/** A GPU snapshot session: a snapshot keeps the device's 3D state through the next three (graphics/js/host.ts GxVirtioDevice). */
+	readonly snapshots?: boolean;
+	/** True once every command in flight is answered, false if one is still out after `ms`. */
+	drainCommands?(ms: number): Promise<boolean>;
+	/** The 3D state at the snapshot point, or null (none). */
+	save3d?(): Promise<GxSavedState | null>;
+	/** Put save3d()'s result back before the guest resumes; rejects with GpuRestoreError. */
+	restore3d?(state: VirglDeviceState | undefined, blob: Uint8Array | undefined): Promise<void>;
 	/**
 	 * DisplayHost.wantedSize() may have changed: a device that offers the
 	 * guest a display tells it when it did (`force`: anyway). True when told.
@@ -514,12 +523,31 @@ export class VirtioHost {
 		return this.#devices.map((d) => d.model.held?.() ?? "").filter(Boolean).join(", ");
 	}
 
-	/** Each device's transport state (the models keep nothing a snapshot needs while blocker() is ""). */
+	/**
+	 * Each device's transport state (the models keep nothing a snapshot
+	 * needs while blocker() is "", except a GPU snapshot session's 3D state,
+	 * which the kernel takes from VirtioDeviceModel.save3d()).
+	 */
 	saveState(): VirtioTransportSnapshot[] {
 		return this.#devices.map((d) => ({
 			status: d.status, features: d.features.toString(), isr: d.isr,
 			queues: d.queues.map((q) => q?.saveState() ?? null),
 		}));
+	}
+
+	/**
+	 * After a restore with GPU state: each live device's used-buffer
+	 * interrupt, raised once. The snapshot point answered the commands in
+	 * flight, so their answers are in the saved memory, but the restore
+	 * dropped the host's pending interrupt requests (Kernel.loadSnapshot()),
+	 * so the guest would not look at them; a spurious one is harmless.
+	 */
+	interruptAll(): void {
+		const live = this.#devices.filter((d) => d.status & VIRTIO_STATUS_DRIVER_OK);
+		for (const d of live) d.isr |= INT_VRING;
+		if (!live.length) return;
+		this.stats.interrupts++;
+		this.#raise();
 	}
 
 	/** A restored snapshot: the kernel does not set its queues up again. */

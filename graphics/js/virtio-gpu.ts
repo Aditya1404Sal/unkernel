@@ -38,7 +38,8 @@
 // where the renderer runs, which presents it; GlHost), and SET_SCANOUT,
 // RESOURCE_FLUSH and RESOURCE_UNREF of it also go to the backend.
 
-import type { GxDeviceFactory, GxDisplay, GxDisplayMode, GxDisplaySize, GxVirtioDevice, GxVirtqBuffer, GxVirtqChain, GxVirtqueue } from "./host.ts";
+import type { VirglDeviceState } from "./gl-gpu.ts";
+import { GPU_COMMANDS, GpuRestoreError, NO_SESSION_RENDERER, type GxDeviceFactory, type GxDisplay, type GxDisplayMode, type GxDisplaySize, type GxSavedState, type GxVirtioDevice, type GxVirtqBuffer, type GxVirtqChain, type GxVirtqueue } from "./host.ts";
 
 /** DRM fourcc of XRGB8888 ("XR24"), the format of every scanout. */
 const FOURCC_XRGB8888 = 0x34325258;
@@ -97,6 +98,9 @@ export const GPU_RESP = {
 	ERR_INVALID_CONTEXT_ID: 0x1204,
 	ERR_INVALID_PARAMETER: 0x1205,
 } as const;
+
+/** held() of a backend that claims a session but cannot save one (GpuBackend.snapshots without saveState). */
+const NO_SAVE_STATE = "virtio-gpu 3D state (its backend has snapshots but no saveState)";
 
 const FLAG_FENCE = 1;
 const FLAG_INFO_RING_IDX = 2;
@@ -165,6 +169,26 @@ export interface GpuBackend {
 	reset?(): void;
 	/** Why a snapshot cannot be taken now (state only the renderer holds), or "". */
 	blocker?(): string;
+	/**
+	 * A GPU snapshot session (VirglGpuBackend's `snapshots`): the kernel's
+	 * snapshot point waits for the commands in flight and keeps
+	 * saveState()'s result, and a restore puts it back before the guest
+	 * runs (Kernel.snapshotPoint(), Kernel.boot()).
+	 */
+	readonly snapshots?: boolean;
+	/**
+	 * A GPU snapshot session's 3D state at the snapshot point: the records
+	 * that make its contexts and resources again, and the renderer's blob;
+	 * null when there is nothing to save. Rejects when the renderer cannot
+	 * save now (busy, a context in error ...: the reason in the message).
+	 */
+	saveState?(): Promise<GxSavedState | null>;
+	/**
+	 * Put saveState()'s result back, into a new device before its guest
+	 * resumes. Rejects with GpuRestoreError: the machine is then not to be
+	 * started (its renderer may be half restored).
+	 */
+	restoreState?(state: VirglDeviceState, blob: Uint8Array | undefined, ctx: GpuBackendContext): Promise<void>;
 }
 
 export interface VirtioGpuOptions {
@@ -225,6 +249,10 @@ export class VirtioGpu implements GxVirtioDevice {
 	/** Bumped by reset(): answers from before it are dropped. */
 	#epoch = 0;
 	#notifyFn: (() => void) | null = null;
+	/** drainCommands() calls waiting for the last command in flight to be answered. */
+	#idle: Array<() => void> = [];
+	/** What the backend is given besides a command. */
+	#ctx: GpuBackendContext;
 
 	constructor(opts: VirtioGpuOptions) {
 		this.#memory = opts.memory;
@@ -232,6 +260,7 @@ export class VirtioGpu implements GxVirtioDevice {
 		this.#backend = opts.backend;
 		this.#onFlush = opts.onFlush;
 		this.#log = opts.log ?? (() => {});
+		this.#ctx = { memory: this.#memory, backing: (id) => this.#resources.get(id)?.backing ?? null };
 	}
 
 	features(): bigint {
@@ -292,11 +321,12 @@ export class VirtioGpu implements GxVirtioDevice {
 		this.#stalled = false;
 		this.#fenceTail = null;
 		this.#pending = 0;
+		this.#wakeIdle();
 		this.#backend?.reset?.();
 	}
 
 	blocker(): string {
-		return [this.#pending ? "virtio-gpu commands" : "", this.held()].filter(Boolean).join(", ");
+		return [this.#pending ? GPU_COMMANDS : "", this.held()].filter(Boolean).join(", ");
 	}
 
 	/**
@@ -306,13 +336,74 @@ export class VirtioGpu implements GxVirtioDevice {
 	 * flight are blocker()'s too, but pass).
 	 */
 	held(): string {
-		const back = this.#backend?.blocker?.() ?? "";
+		const b = this.#backend;
+		// Its blocker() leaves 3D state to a save it does not have: refused, never saved without it.
+		const back = [b?.blocker?.() ?? "", b?.snapshots && !b.saveState ? NO_SAVE_STATE : ""].filter(Boolean).join(", ");
 		return this.#resources.size && !back.includes("virtio-gpu resources") ? ["virtio-gpu resources", back].filter(Boolean).join(", ") : back;
 	}
 
 	/** Resources the 2D model holds (for tests and stats). */
 	get resourceCount(): number {
 		return this.#resources.size;
+	}
+
+	/** The backend is in a GPU snapshot session (GpuBackend.snapshots) and can save it (saveState). */
+	get snapshots(): boolean {
+		const b = this.#backend;
+		return !!(b?.snapshots && b.saveState);
+	}
+
+	/**
+	 * The kernel's snapshot point in a GPU snapshot session (every task
+	 * parked, so no command is added): resolves true once every command in
+	 * flight has been answered (its answer in the guest's memory, its chain
+	 * in the used ring), false if one is still out after `ms`. Answering
+	 * one that held the queue takes the commands queued behind it, which
+	 * may make state held() names (a 2D resource): ask blocker() again.
+	 */
+	drainCommands(ms: number): Promise<boolean> {
+		if (!this.#pending) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const done = () => {
+				clearTimeout(timer);
+				resolve(true);
+			};
+			const timer = setTimeout(() => {
+				this.#idle = this.#idle.filter((f) => f !== done);
+				resolve(false);
+			}, ms);
+			this.#idle.push(done);
+		});
+	}
+
+	#wakeIdle(): void {
+		if (this.#pending) return;
+		const w = this.#idle;
+		this.#idle = [];
+		for (const f of w) f();
+	}
+
+	/** The backend's 3D state at the snapshot point (GpuBackend.saveState()), or null (none, or nothing to save). */
+	save3d(): Promise<GxSavedState | null> {
+		return this.#backend?.saveState?.() ?? Promise.resolve(null);
+	}
+
+	/**
+	 * A restored snapshot's 3D state, before the guest resumes: the
+	 * backend makes its contexts and resources again and the renderer's
+	 * blob fills them (GpuBackend.restoreState()); then the display takes
+	 * the saved scanout's mode (the renderer presents the picture), as the
+	 * guest's SET_SCANOUT gave it, so the page shows the restored frame
+	 * rather than kwfb's until the guest sets a scanout again. Rejects with
+	 * GpuRestoreError.
+	 */
+	async restore3d(state: VirglDeviceState | undefined, blob: Uint8Array | undefined): Promise<void> {
+		const b = this.#backend;
+		if (!b?.snapshots || !b.restoreState) throw new GpuRestoreError(NO_SESSION_RENDERER);
+		await b.restoreState(state!, blob, this.#ctx);
+		const s = scanoutOf(state?.scanout);
+		const size = s && b.resource(s.id);
+		if (s && size && s.rect.x + s.rect.width <= size.width && s.rect.y + s.rect.height <= size.height) this.#setScanout3d(s);
 	}
 
 	/** The scanout's mode, or null while nothing is scanned out. */
@@ -365,6 +456,8 @@ export class VirtioGpu implements GxVirtioDevice {
 			if (epoch !== this.#epoch) return;
 			this.#pending--;
 			this.#answer(q, chain, req, r);
+			// After the commands a stall held back are taken (#drain, in the same task).
+			if (!this.#pending && this.#idle.length) queueMicrotask(() => this.#wakeIdle());
 		};
 		if (fenced) {
 			const tail = (this.#fenceTail ?? Promise.resolve()).then(() => safe).then(done);
@@ -543,10 +636,7 @@ export class VirtioGpu implements GxVirtioDevice {
 		const b = this.#backend;
 		if (!b) throw new GpuError(code, "no backend");
 		this.stats.backend++;
-		return b.command(req, {
-			memory: this.#memory,
-			backing: (id) => this.#resources.get(id)?.backing ?? null,
-		});
+		return b.command(req, this.#ctx);
 	}
 
 	#size(): GxDisplaySize {
@@ -673,6 +763,23 @@ export function virtioGpu(makeBackend?: (log: (msg: string) => void) => GpuBacke
 		gpu.configNotifier = () => ctx.configChanged();
 		return gpu;
 	};
+}
+
+/** A saved SET_SCANOUT (VirglDeviceState.scanout, base64) as the resource and rectangle it showed, or null. */
+function scanoutOf(saved: string | null | undefined): { id: number; rect: Rect } | null {
+	if (!saved) return null;
+	let t = "";
+	try {
+		t = atob(saved);
+	} catch {
+		return null;
+	}
+	if (t.length < HDR + 24) return null;
+	const b = Uint8Array.from(t, (c) => c.charCodeAt(0));
+	const dv = new DataView(b.buffer);
+	const rect = { x: dv.getUint32(HDR, true), y: dv.getUint32(HDR + 4, true), width: dv.getUint32(HDR + 8, true), height: dv.getUint32(HDR + 12, true) };
+	const id = dv.getUint32(HDR + 20, true);
+	return dv.getUint32(0, true) === GPU_CMD.SET_SCANOUT && dv.getUint32(HDR + 16, true) === 0 && id && rect.width && rect.height ? { id, rect } : null;
 }
 
 /** A response of `size` bytes with only the type set. */

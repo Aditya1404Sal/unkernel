@@ -30,7 +30,7 @@ import { attachOn, connectOn, execOn, spawnOn, ttySessions, type AttachOptions, 
 import { fetchOver } from "./http.ts";
 import { CommandTable, type HostCommand, type parseCommands } from "./commands.ts";
 import { MountTable, type FsSource, type Mount, type MountOptions, type parseMounts } from "./mounts.ts";
-import { GxHandle, type Gx } from "./gx.ts";
+import { GpuRestoreError, GxHandle, NO_SESSION_RENDERER, type Gx } from "./gx.ts";
 import { CameraBridge, FrameClient, RemoteEvdev, SoundBridge, SoundInBridge } from "./worker-devices.ts";
 import { SharedOwner, newSharedControl, sharedMemoryAvailable, type KernelTransport } from "./worker-shared.ts";
 import type { CreateKernelOptions, InstanceStats, KernelHandle, Platform, BootProgress, VsockOption } from "./instance.ts";
@@ -42,9 +42,9 @@ import { ConsoleRing, ConsoleRingReader, newConsoleRing } from "./console-ring.t
 import { createSoundRing } from "./sound-ring.ts";
 import { createSoundInRing } from "./sound-in-ring.ts";
 import { ConsoleOutput, errorText } from "./output.ts";
-import { SHARED_SNAPSHOT_BYTES, SnapshotCommitError, newSnapshotMemory, receivedSnapshot, restoreSnapshotMemory, sentSnapshot, snapshotTransfer, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
+import { SHARED_SNAPSHOT_BYTES, SnapshotCommitError, newSnapshotMemory, receivedSnapshot, restoreSnapshotMemory, sentSnapshot, snapshotHoldsGpu, snapshotTransfer, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
 import { exportParts, type DiskExport } from "./disk-export.ts";
-import type { DiskOp, FromWorker, ToWorker, WorkerBootSpec, WorkerEndpoint, WorkerExit, WorkerSource } from "./worker-protocol.ts";
+import { ownedBytes, type DiskOp, type FromWorker, type ToWorker, type WorkerBootSpec, type WorkerEndpoint, type WorkerExit, type WorkerSource } from "./worker-protocol.ts";
 
 /** How long stop() waits for the worker to confirm (it first lets saves in flight commit, up to 10 s) before it ends the worker anyway. */
 const STOP_GRACE_MS = 12000;
@@ -99,18 +99,21 @@ function toWorkerDisks(specs: DiskSpec[], platform: Platform): [DiskSpec[], Arra
  * where a structured clone took about 340 ms; Node 24, 2026-11-15), unless
  * `transfer`, which hands over the caller's buffer (it is detached then).
  * A shared memory (newSnapshotMemory) is posted as it is, never copied or
- * detached.
+ * detached. Its gpu bytes: a copy transferred, or with `transfer` the
+ * caller's buffer when they are the whole of it.
  */
 function toWorkerRestore(s: KernelSnapshot | undefined, transfer: boolean): [KernelSnapshot | undefined, ArrayBuffer[]] {
 	if (!s) return [undefined, []];
+	const [gpu, gpuTransfer] = s.gpu ? ownedBytes(transfer ? s.gpu : s.gpu.slice()) : [undefined, []];
+	const withGpu = (x: KernelSnapshot) => (gpu ? { ...x, gpu } : x);
 	const m = s.memory;
-	if (!(m.buffer instanceof ArrayBuffer)) return [sentSnapshot(s), []];
+	if (!(m.buffer instanceof ArrayBuffer)) return [sentSnapshot(withGpu(s)), gpuTransfer];
 	const whole = m.byteOffset === 0 && m.byteLength === m.buffer.byteLength;
-	if (transfer && whole && m.byteLength < SHARED_SNAPSHOT_BYTES) return [sentSnapshot(s), [m.buffer]];
+	if (transfer && whole && m.byteLength < SHARED_SNAPSHOT_BYTES) return [sentSnapshot(withGpu(s)), [m.buffer, ...gpuTransfer]];
 	// A sparse copy (shared from 2 GiB): the snapshot's zero pages stay untouched in it.
 	const memory = newSnapshotMemory(m.byteLength);
 	restoreSnapshotMemory(memory, m, 0);
-	return [sentSnapshot({ ...s, memory }), snapshotTransfer(memory)];
+	return [sentSnapshot(withGpu({ ...s, memory })), [...snapshotTransfer(memory), ...gpuTransfer]];
 }
 
 function hasScheme(s: string): boolean {
@@ -445,7 +448,8 @@ export class WorkerKernel extends GxHandle implements KernelHandle {
 			this.#resolveStarted();
 			break;
 		case "boot-error":
-			this.#rejectStarted(new BootError(m.stage as BootFailStage, m.message));
+			// A refused renderer restore as inline: the GpuRestoreError itself (its reason the whole cause).
+			this.#rejectStarted(m.gpuRestore !== undefined ? new GpuRestoreError(m.gpuRestore) : new BootError(m.stage as BootFailStage, m.message));
 			this.#finish({ code: 1, reason: m.message, kind: "fatal" });
 			break;
 		case "stats":
@@ -1248,6 +1252,9 @@ export async function createKernelInWorker(platform: Platform, opts: CreateKerne
 	const canShare = opts.shared !== false && sharedMemoryAvailable();
 	if (opts.shared === true && !canShare)
 		throw new BootError("support", "createKernel({ worker: true, shared: true }): SharedArrayBuffer cannot be used here (a browser page must be cross-origin isolated: COOP same-origin and COEP require-corp)");
+	// The renderer is this thread's: without one (no WebGL2 here) the snapshot's GPU state has nowhere to
+	// go, so refused before a worker or the kernel's download.
+	if (snapshotHoldsGpu(opts.restore) && !gx?.snapshots) throw new GpuRestoreError(NO_SESSION_RENDERER);
 	const shared = canShare ? newSharedControl() : undefined;
 	// More than one CPU: their console output comes here through a shared ring (unused if the kernel gets one CPU).
 	const consoleRing = shared && (opts.cpus ?? 1) > 1 ? newConsoleRing() : undefined;

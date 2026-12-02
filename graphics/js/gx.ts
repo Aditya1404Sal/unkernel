@@ -13,7 +13,7 @@
 //   gx.shutdown()              the kernel exited
 
 import { inlineGpuLink, VirglGpuBackend } from "./gl-gpu.ts";
-import { prepareGl, startGl, type GlHost, type GlModuleSource, type GlOption, type GlPrep } from "./gl.ts";
+import { dropGl, prepareGl, startGl, type GlHost, type GlModuleSource, type GlOption, type GlPrep } from "./gl.ts";
 import type { GxHosts } from "./handle.ts";
 import type { GxChannel, GxDeviceFactory, GxFrame, GxGuest, GxLog } from "./host.ts";
 import { prepareVa, startVa, type VaHost, type VaOption, type VaPrep } from "./va.ts";
@@ -48,7 +48,9 @@ export interface GxOptions {
 	 * (Debian: Mesa from apt). true, or options. Needs vsock and WebGL2:
 	 * where there is none (Node) it is ignored with a log line, unless
 	 * `renderer` gives one. With `gpu` the same renderer gives the virtio-gpu
-	 * device 3D (see gpu). Default false.
+	 * device 3D (see gpu), and `gl: { snapshots: true }` lets a snapshot
+	 * keep the GL programs' state (GlOptions.snapshots; a snapshot with GPU
+	 * state restores only so). Default false.
 	 */
 	gl?: GlOption;
 	/**
@@ -108,6 +110,8 @@ export class Gx implements GxHosts {
 	readonly needsDisplay: boolean;
 	/** For a kernel on another thread: what GxWorker.devices() takes there (structured-cloneable). */
 	readonly workerSpec: unknown;
+	/** There is a GPU snapshot session's renderer here (GlOptions.snapshots): a snapshot's GPU state can go back into it. */
+	readonly snapshots: boolean;
 	#log: GxLog;
 	#glPrep: GlPrep | undefined;
 	#vkPrep: VkPrep | undefined;
@@ -126,8 +130,10 @@ export class Gx implements GxHosts {
 		this.#vaPrep = prepareVa(opts.va, vsock, log);
 		const gpu = this.#glPrep?.gpu;
 		this.needsDisplay = !!opts.gpu;
-		this.devices = opts.gpu ? [virtioGpu(gpu && ((l) => new VirglGpuBackend(inlineGpuLink(gpu), l)))] : [];
-		this.workerSpec = { gpu: gpu ? "virgl" : opts.gpu ? "2d" : false } satisfies GxWorkerSpec;
+		// A GPU snapshot session's device side is one too (gl-gpu.ts), or snapshots are refused as before.
+		const snapshots = this.snapshots = !!gpu && !!this.#glPrep?.session;
+		this.devices = opts.gpu ? [virtioGpu(gpu && ((l) => new VirglGpuBackend(inlineGpuLink(gpu), l, { snapshots })))] : [];
+		this.workerSpec = { gpu: gpu ? "virgl" : opts.gpu ? "2d" : false, ...(snapshots ? { snapshots } : {}) } satisfies GxWorkerSpec;
 	}
 
 	/** The video encoder can take the camera's frames by id: the embedder keeps them (GxGuest.camera) where it has a camera. */
@@ -168,6 +174,15 @@ export class Gx implements GxHosts {
 	frame(out?: Uint8ClampedArray): GxFrame | null | undefined {
 		const gpu = this.#glPrep?.gpu;
 		return gpu?.scanout ? gpu.frame(out) : undefined;
+	}
+
+	/**
+	 * The machine does not start after all (its boot or a renderer restore
+	 * failed): let the renderer's WebGL2 context go now, as browsers cap live
+	 * ones and the caller may boot again at once.
+	 */
+	drop(): void {
+		dropGl(this.#glPrep);
 	}
 
 	/** The kernel exited. */
