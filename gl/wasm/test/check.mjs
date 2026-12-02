@@ -10,8 +10,9 @@
 // js/core/gl-gpu.ts, passed to the page), and the capset profile of snapshot
 // sessions gives capsets the real ones cover, and a snapshot session's renderer
 // state saved into a KWGPU1 blob comes back in another instance (kw_vgpu_save,
-// kw_vgpu_restore); 1 otherwise; 2 when it could not run (no build, no
-// browser, timeout). Prints the page's JSON result.
+// kw_vgpu_restore), and a YV12 buffer is kept as three R8 planes that refuse
+// what they cannot do without a context error; 1 otherwise; 2 when it could
+// not run (no build, no browser, timeout). Prints the page's JSON result.
 //
 //   node gl/wasm/test/check.mjs [--out DIR] [--browser BIN] [--gl-flags FLAGS] [--timeout S] [--keep-log] [--glcheck]
 //                               [--dump-capsets FILE] [--saved-capsets FILE]
@@ -140,6 +141,6 @@ if (dumpCapsets && res.dump) {
 }
 delete res.dump;
 console.log(JSON.stringify(res, (k, v) => (k === 'extensions' ? v.join(' ') : v), 2));
-console.log(res.ok ? `PASS: loaded, initialised on WebGL2, answered GET_CAPS2 and GET_CAPSET, answered a busy wait ahead and parked a second, served two inline clients, drove virgl.Renderer, drove virgl.gpu (virtio-gpu), set the capset profile of snapshot sessions${res.profile?.saved ? ` (and covers the one of ${res.profile.saved.from})` : ''}, saved a renderer's guest state and restored it (KWGPU1, ${res.snapshot.save.bytes} bytes)${res.stages.transfer ? '' : ' (the plain TRANSFER_PUT/GET probe failed)'}`
+console.log(res.ok ? `PASS: loaded, initialised on WebGL2, answered GET_CAPS2 and GET_CAPSET, answered a busy wait ahead and parked a second, served two inline clients, drove virgl.Renderer, drove virgl.gpu (virtio-gpu), set the capset profile of snapshot sessions${res.profile?.saved ? ` (and covers the one of ${res.profile.saved.from})` : ''}, saved a renderer's guest state and restored it (KWGPU1, ${res.snapshot.save.bytes} bytes), kept a YV12 buffer as three R8 planes${res.stages.transfer ? '' : ' (the plain TRANSFER_PUT/GET probe failed)'}`
   : `FAIL: ${res.error || 'see stages'}`);
 process.exit(res.ok ? 0 : 1);

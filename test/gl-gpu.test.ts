@@ -6,7 +6,8 @@
 // first when it does, what blocks a snapshot (3D
 // resources, contexts that submitted commands; not a context that only had
 // buffers attached, as a Wayland relay's), and how a restored device makes
-// such a context again in the renderer when a command first names it. And
+// such a context again in the renderer when a command first names it; a
+// YV12 write packed as the buffer is (zeros past it for an odd height). And
 // the renderer side (GpuRenderer) against fake renderer cores: a lost
 // WebGL2 context, the stale ids it leaves, a new renderer for the next new
 // GL context, twice, and without `renew` a final loss; video() (a
@@ -135,6 +136,53 @@ test("a context that submitted blocks a snapshot until it is destroyed", async (
 	assert.equal(b.blocker(), "virtio-gpu contexts");
 	b.command(cmd(GPU_CMD.CTX_DESTROY, 2), ctx);
 	assert.equal(b.blocker(), "");
+});
+
+test("a YV12 write goes as the buffer is; an odd height's last block row ends in zeros", async () => {
+	// kw_vgpu_format(YV12): blocks of 32x2 pixels and 96 bytes (gl/wasm/kw_virgl.c)
+	const formats = new Uint32Array(512);
+	formats[163] = 32 | 2 << 8 | 96 << 16;
+	const sent: GpuRequest[] = [];
+	const link: GpuLink = {
+		init: Promise.resolve({ capsets: [], formats }),
+		start() {},
+		call(req) {
+			sent.push(req);
+			return { code: 0 };
+		},
+		post(req) {
+			sent.push(req);
+		},
+		reset() {},
+		// a reused buffer: what the packing does not write shows
+		buffer: (n) => new Uint8Array(n).fill(0xaa),
+	};
+	const b = new VirglGpuBackend(link);
+	await link.init;
+	// a 40x5 YV12 buffer as minigbm lays it out: Y rows of S = 64 bytes, then
+	// V and U, ceil(5 / 2) = 3 rows of 32 bytes each; 512 bytes in all, and
+	// guest memory past them that is not the buffer's
+	const mem = new WebAssembly.Memory({ initial: 1 });
+	const bytes = new Uint8Array(mem.buffer);
+	for (let i = 0; i < 512; i++) bytes[4096 + i] = 1 + (i % 251);
+	bytes.fill(0xee, 4096 + 512, 4096 + 1024);
+	const gctx: GpuBackendContext = { memory: () => mem, backing: () => null };
+	b.command(cmd(GPU_CMD.RESOURCE_CREATE_3D, 0, [5, 2, 163, 8, 40, 5, 1, 1, 0, 0, 0]), gctx);
+	b.command(cmd(GPU_CMD.RESOURCE_ATTACH_BACKING, 0, [5, 1, 4096, 0, 512, 0]), gctx);
+	b.command(cmd(GPU_CMD.CTX_CREATE, 1), gctx);
+	// the whole buffer, stride 0, as minigbm writes it
+	await b.command(cmd(GPU_CMD.TRANSFER_TO_HOST_3D, 1, [0, 0, 0, 40, 5, 1, 0, 0, 5, 0, 0, 0]), gctx);
+	const req = sent.at(-1)!;
+	const dv = new DataView(req.cmd.buffer, req.cmd.byteOffset);
+	assert.equal(dv.getUint32(0, true), GPU_CMD.TRANSFER_TO_HOST_3D);
+	// 3 block rows of 2 x 96 bytes (3 x S) from offset 0: the buffer's bytes
+	// in order, then the S bytes the last row has past it, zeros
+	assert.equal(dv.getBigUint64(24 + 24, true), 0n);
+	assert.equal(dv.getUint32(24 + 40, true), 192);
+	assert.equal(dv.getUint32(24 + 44, true), 576);
+	assert.equal(req.data!.length, 576);
+	assert.deepEqual(req.data!.subarray(0, 512), bytes.subarray(4096, 4096 + 512));
+	assert.deepEqual(req.data!.subarray(512), new Uint8Array(64));
 });
 
 test("a restored device makes a context from before the restore again, once", async () => {

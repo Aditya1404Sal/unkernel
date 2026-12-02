@@ -1,0 +1,431 @@
+From c2d8905b888364c30ecde25b35cd58eb2903efe0 Mon Sep 17 00:00:00 2001
+From: Aditya Salunkhe <aditya.salunkh919@gmail.com>
+Date: Wed, 2 Dec 2026 13:57:43 +0530
+Subject: [PATCH] vrend: keep YV12 as three R8 planes on a host without YUV
+ textures
+
+vrend samples YV12 and NV12 only through GBM buffers and EGL images
+(aux_plane_egl_image). A host with neither, such as WebGL2, does not
+offer them, so minigbm stores a YV12 buffer as one R8 resource three
+half-height planes tall. Mesa's virgl imports such a buffer as three R8
+plane resources that share it and drops their plane offsets, so every
+plane is sampled from the top of the one texture: U = V = Y, and video
+shows green and pink.
+
+On such a host, offer YV12 for sampling (no rendering, no readback) and
+keep a YV12 resource as one R8 texture a plane: the resource's own for
+Y, and two of half its size each way, rounded up, for V and U. Mesa's
+virgl encodes a plane resource's plane in its sampler view's first
+layer, so an R8 view of a YV12 resource samples the plane its first
+layer names (0 Y, 1 V, 2 U, the buffer's order); Mesa's lowered YUV
+sampling then converts with the matrix and range of the buffer's
+dataspace, as it does on any driver.
+
+A write takes the whole buffer as Android lays YV12 out (minigbm's
+DRM_FORMAT_YVU420_ANDROID): Y rows of the width aligned to 32 bytes,
+then V, then U, in rows of half that stride, half as many as Y's,
+rounded up. A write whose guest memory is shorter than that, past its
+offset, is a context error, as in vrend's other transfers.
+
+What would touch the Y texture alone is refused without a context
+error, since the guest asked for nothing malformed: any other transfer
+(EINVAL), a copy, a blit, a texture clear, an inline write or a copy
+transfer (skipped), and a render target (a surface with no texture, so
+draws and clears to it are dropped). The one exception is a transfer
+sent as VIRGL_CCMD_TRANSFER3D in a command buffer: the decoder reports
+every command that fails with EINVAL as a context error, so that one
+still puts its context in error. A guest sends that command only where
+the capsets offer VIRGL_CAP_TRANSFER (Mesa's encoded transfers). A view
+of plane 0 in another format than R8 samples Y. Each kind is logged
+once a resource.
+---
+ src/vrend/vrend_formats.c  |  12 +++
+ src/vrend/vrend_renderer.c | 210 ++++++++++++++++++++++++++++++++++++-
+ src/vrend/vrend_renderer.h |   6 ++
+ 3 files changed, 225 insertions(+), 3 deletions(-)
+
+diff --git a/src/vrend/vrend_formats.c b/src/vrend/vrend_formats.c
+index f31304c..4fa17e2 100644
+--- a/src/vrend/vrend_formats.c
++++ b/src/vrend/vrend_formats.c
+@@ -624,6 +624,18 @@ void vrend_build_format_list_gles(void)
+ 
+ }
+ 
++/* YV12 on a host that cannot sample it through GBM and EGL images: one R8
++ * texture a plane (the resource's own for Y, two more for V and U), which
++ * the guest samples as R8 views that name the plane, as Mesa's lowered YUV
++ * sampling does; sampling only, no rendering, no readback. */
++void vrend_build_format_list_yuv_planes(void)
++{
++  static struct vrend_format_table yv12 =
++     { VIRGL_FORMAT_YV12, GL_R8, GL_RED, GL_UNSIGNED_BYTE, NO_SWIZZLE, view_class_8, 0, 0 };
++
++  vrend_insert_format(&yv12, VIRGL_BIND_SAMPLER_VIEW, 0);
++}
++
+ /* glTexStorage may not support all that is supported by glTexImage,
+  * so add a flag to indicate when it can be used.
+  */
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index a6e631c..a07d70c 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -425,6 +425,9 @@ struct global_renderer_state {
+     * are multisample renderbuffers, which can be rendered to, cleared and
+     * blitted (resolved) from, but not sampled */
+    bool ms_renderbuffers : 1;
++   /* YV12 kept as three R8 textures, one a plane: no GBM to sample it
++    * through EGL images (vrend_build_format_list_yuv_planes) */
++   bool yuv_planes : 1;
+    /* the host refuses a draw with a texture unit that GLES leaves
+     * undefined (WebGL 2): a used unit holds no texture rather than one
+     * attached to the draw framebuffer or of another base type than its
+@@ -1342,9 +1345,39 @@ vrend_surface_reference(struct vrend_surface **ptr, struct vrend_surface *surf)
+    *ptr = surf;
+ }
+ 
++/* What a YV12 texture kept as planes does not do: refused without a context
++ * error (a well formed request that this host does not serve), or for a view
++ * of another format than R8, served from the Y plane; logged the first time
++ * for each kind and resource. */
++enum yuv_planes_op {
++   YUV_PLANES_TRANSFER,
++   YUV_PLANES_COPY,
++   YUV_PLANES_BLIT,
++   YUV_PLANES_CLEAR,
++   YUV_PLANES_RENDER_TARGET,
++   YUV_PLANES_VIEW,
++};
++
++static void PRINTFLIKE(3, 4)
++vrend_yuv_planes_log_once(struct vrend_resource *res, enum yuv_planes_op op, const char *fmt, ...)
++{
++   va_list va;
++
++   if (res->yuv_planes_logged & (1u << op))
++      return;
++   res->yuv_planes_logged |= 1u << op;
++   va_start(va, fmt);
++   virgl_logv(VIRGL_LOG_LEVEL_ERROR, fmt, va);
++   va_end(va);
++}
++
+ static void vrend_destroy_sampler_view(struct vrend_sampler_view *samp)
+ {
+-   if (samp->texture->gl_id != samp->gl_id)
++   /* a view of a YV12 plane (vrend_create_sampler_view) uses the resource's
++    * plane texture, which the resource deletes */
++   if (samp->texture->gl_id != samp->gl_id &&
++       samp->gl_id != samp->texture->yuv_planes[0] &&
++       samp->gl_id != samp->texture->yuv_planes[1])
+       glDeleteTextures(1, &samp->gl_id);
+    vrend_resource_reference(&samp->texture, NULL);
+    free(samp);
+@@ -2423,7 +2456,14 @@ int vrend_create_surface(struct vrend_context *ctx,
+    surf->gl_id = res->gl_id;
+    surf->nr_samples = nr_samples;
+ 
+-   if (!has_bit(res->storage_bits, VREND_STORAGE_GL_BUFFER) &&
++   if (res->yuv_planes[0]) {
++      /* a surface names no plane: one of YV12 kept as planes gets no
++       * texture, so draws and clears to it change nothing */
++      vrend_yuv_planes_log_once(res, YUV_PLANES_RENDER_TARGET,
++                                "%s: YV12 %ux%u as a render target: refused, draws to it are dropped (logged once)\n",
++                                __func__, res->base.width0, res->base.height0);
++      surf->gl_id = 0;
++   } else if (!has_bit(res->storage_bits, VREND_STORAGE_GL_BUFFER) &&
+          has_bit(res->storage_bits, VREND_STORAGE_GL_IMMUTABLE) &&
+          has_feature(feat_texture_view)) {
+       /* We don't need texture views for buffer objects.
+@@ -2880,7 +2920,27 @@ int vrend_create_sampler_view(struct vrend_context *ctx,
+       view->srgb_decode = GL_SKIP_DECODE_EXT;
+    }
+ 
+-   if (!has_bit(view->texture->storage_bits, VREND_STORAGE_GL_BUFFER)) {
++   /* A plane of a YV12 texture kept as planes: an R8 view whose first layer
++    * is the plane (Mesa's virgl encodes a plane resource's plane there); 0
++    * is Y, the resource's own texture, then V and U, in the buffer's order.
++    * A view of another format samples the Y plane (logged once). */
++   if (res->yuv_planes[0] && view->target == GL_TEXTURE_2D) {
++      const unsigned plane = view->u.tex.first_layer;
++
++      if (plane > 2 || (plane && view->format != VIRGL_FORMAT_R8_UNORM)) {
++         vrend_resource_reference(&view->texture, NULL);
++         FREE(view);
++         virgl_error("%s: no plane %u of YV12 as %s\n", __func__, plane, util_format_name(format));
++         return EINVAL;
++      }
++      if (!plane && view->format != VIRGL_FORMAT_R8_UNORM)
++         vrend_yuv_planes_log_once(res, YUV_PLANES_VIEW,
++                                   "%s: YV12 %ux%u viewed as %s: the Y plane only (logged once)\n",
++                                   __func__, res->base.width0, res->base.height0, util_format_name(format));
++      if (plane)
++         view->gl_id = res->yuv_planes[plane - 1];
++      view->u.tex.first_layer = view->u.tex.last_layer = 0;
++   } else if (!has_bit(view->texture->storage_bits, VREND_STORAGE_GL_BUFFER)) {
+       enum virgl_formats format;
+       bool needs_view = false;
+ 
+@@ -5069,6 +5129,12 @@ int vrend_clear_texture(struct vrend_context* ctx,
+ {
+    GLenum format, type;
+ 
++   if (res->yuv_planes[0]) {
++      vrend_yuv_planes_log_once(res, YUV_PLANES_CLEAR, "%s: YV12 %ux%u: refused (logged once)\n",
++                                __func__, res->base.width0, res->base.height0);
++      return 0;
++   }
++
+    enum virgl_formats fmt = res->base.format;
+    format = tex_conv_table[fmt].glformat;
+    type = tex_conv_table[fmt].gltype;
+@@ -8111,6 +8177,13 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
+       vrend_build_format_list_gl();
+    }
+ 
++   if (!vrend_format_can_sample(VIRGL_FORMAT_YV12) &&
++       vrend_format_can_sample(VIRGL_FORMAT_R8_UNORM)) {
++      vrend_build_format_list_yuv_planes();
++      vrend_state.yuv_planes = true;
++      virgl_info("host has no YUV textures: YV12 is kept as three R8 planes\n");
++   }
++
+    vrend_check_texture_storage(tex_conv_table);
+ 
+    if (has_feature(feat_multisample)) {
+@@ -8584,6 +8657,14 @@ static int check_resource_valid(const struct vrend_renderer_resource_create_args
+       }
+    }
+ 
++   if (args->format == VIRGL_FORMAT_YV12 && vrend_state.yuv_planes &&
++       (args->target != PIPE_TEXTURE_2D || args->last_level || args->array_size > 1 ||
++        args->nr_samples > 1 || !args->height)) {
++      snprintf(errmsg, 256, "YV12 kept as planes is a 2D texture of one level (target %d, levels %d)",
++               args->target, args->last_level + 1);
++      return -1;
++   }
++
+    if (args->flags & VIRGL_RESOURCE_Y_0_TOP) {
+       if (args->target != PIPE_TEXTURE_2D && args->target != PIPE_TEXTURE_RECT) {
+          snprintf(errmsg, 256, "VIRGL_RESOURCE_Y_0_TOP only supported for 2D or RECT textures");
+@@ -9330,6 +9411,24 @@ static int vrend_resource_alloc_texture(struct vrend_resource *gr,
+    return 0;
+ }
+ 
++/* The V and U planes of a YV12 texture kept as planes, half the size of
++ * the Y plane (gl_id) each way, rounded up. */
++static void vrend_resource_alloc_yuv_planes(struct vrend_resource *gr)
++{
++   const GLsizei w = DIV_ROUND_UP(gr->base.width0, 2);
++   const GLsizei h = DIV_ROUND_UP(gr->base.height0, 2);
++
++   glGenTextures(2, gr->yuv_planes);
++   for (int i = 0; i < 2; i++) {
++      glBindTexture(GL_TEXTURE_2D, gr->yuv_planes[i]);
++      if (has_feature(feat_texture_storage))
++         glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, w, h);
++      else
++         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
++   }
++   glBindTexture(GL_TEXTURE_2D, 0);
++}
++
+ static struct vrend_resource *
+ vrend_resource_create(const struct vrend_renderer_resource_create_args *args)
+ {
+@@ -9374,6 +9473,9 @@ vrend_renderer_resource_create(const struct vrend_renderer_resource_create_args
+    } else {
+       const enum virgl_formats format = gr->base.format;
+       ret = vrend_resource_alloc_texture(gr, format, image_oes);
++      if (!ret && format == VIRGL_FORMAT_YV12 && vrend_state.yuv_planes &&
++          has_bit(gr->storage_bits, VREND_STORAGE_GL_TEXTURE))
++         vrend_resource_alloc_yuv_planes(gr);
+    }
+ 
+    if (ret) {
+@@ -9386,6 +9488,8 @@ vrend_renderer_resource_create(const struct vrend_renderer_resource_create_args
+ 
+ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+ {
++   if (res->yuv_planes[0])
++      glDeleteTextures(2, res->yuv_planes);
+    if (has_bit(res->storage_bits, VREND_STORAGE_GL_TEXTURE)) {
+       glDeleteTextures(1, &res->gl_id);
+    } else if (has_bit(res->storage_bits, VREND_STORAGE_GL_RENDERBUFFER)) {
+@@ -10462,6 +10566,68 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+    return 0;
+ }
+ 
++/* A write to a YV12 texture kept as planes: the whole buffer, as the guest
++ * lays YV12 out (Android's YV12, minigbm's DRM_FORMAT_YVU420_ANDROID): Y
++ * rows of S = the width aligned to 32 bytes, then V, then U, rows of S / 2
++ * bytes, half as many as Y's (rounded up). The box starts at 0, 0, is as
++ * tall as the texture and as wide but for the alignment; stride and layer
++ * stride are not used. Any other transfer (a read: no readback) is refused
++ * with EINVAL, and as a virtio-gpu transfer the context goes on (as a
++ * VIRGL_CCMD_TRANSFER3D in a command buffer it is still a context error:
++ * the decoder reports every command that fails with EINVAL); a buffer too
++ * short for the write is a context error, as in vrend's other transfers. */
++static int vrend_transfer_yuv_planes(struct vrend_context *ctx,
++                                     struct vrend_resource *res,
++                                     const struct iovec *iov, int num_iovs,
++                                     const struct vrend_transfer_info *info,
++                                     int transfer_mode)
++{
++   const struct pipe_box *box = info->box;
++   const uint32_t w = res->base.width0, h = res->base.height0;
++   const uint32_t s = align(w, 32), cw = DIV_ROUND_UP(w, 2), ch = DIV_ROUND_UP(h, 2);
++   const GLuint ids[3] = { res->gl_id, res->yuv_planes[0], res->yuv_planes[1] };
++   const uint32_t pw[3] = { w, cw, cw }, ph[3] = { h, ch, ch }, ps[3] = { s, s / 2, s / 2 };
++   const uint64_t size = (uint64_t)s * h + (uint64_t)s * ch;
++   const uint64_t iovsize = vrend_get_iovec_size(iov, num_iovs);
++   char *data, *tmp = NULL;
++   uint64_t at = 0;
++
++   if (transfer_mode != VIRGL_TRANSFER_TO_HOST || info->level || box->x || box->y || box->z ||
++       box->width <= 0 || (uint32_t)align(box->width, 32) != s || (uint32_t)box->height != h ||
++       box->depth != 1) {
++      vrend_yuv_planes_log_once(res, YUV_PLANES_TRANSFER,
++                                "%s: a %s of YV12 %ux%u with box %d,%d %dx%d (level %d): refused, only writes of the whole buffer (logged once)\n",
++                                __func__, transfer_mode == VIRGL_TRANSFER_TO_HOST ? "write" : "read", w, h,
++                                box->x, box->y, box->width, box->height, info->level);
++      return EINVAL;
++   }
++   if (iovsize < info->offset || iovsize - info->offset < size) {
++      vrend_report_context_error(ctx, VIRGL_ERROR_CTX_TRANSFER_IOV_BOUNDS, res->gl_id);
++      return EINVAL;
++   }
++   if (num_iovs == 1) {
++      data = (char *)iov[0].iov_base + info->offset;
++   } else {
++      data = tmp = malloc(size);
++      if (!tmp)
++         return ENOMEM;
++      vrend_read_from_iovec(iov, num_iovs, info->offset, tmp, size);
++   }
++
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++   for (int p = 0; p < 3; p++) {
++      glPixelStorei(GL_UNPACK_ROW_LENGTH, ps[p]);
++      glBindTexture(GL_TEXTURE_2D, ids[p]);
++      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw[p], ph[p], GL_RED, GL_UNSIGNED_BYTE, data + at);
++      at += (uint64_t)ps[p] * ph[p];
++   }
++   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++   glBindTexture(GL_TEXTURE_2D, 0);
++   free(tmp);
++   return 0;
++}
++
+ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+                                             struct vrend_resource *res,
+                                             const struct vrend_transfer_info *info,
+@@ -10499,6 +10665,9 @@ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+    }
+ #endif
+ 
++   if (res->yuv_planes[0])
++      return vrend_transfer_yuv_planes(ctx, res, iov, num_iovs, info, transfer_mode);
++
+    if (!resource_contains_box(res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_TRANSFER_IOV_BOUNDS, res->gl_id);
+       return EINVAL;
+@@ -10571,6 +10740,13 @@ int vrend_transfer_inline_write(struct vrend_context *ctx,
+       return EINVAL;
+    }
+ 
++   /* a command of the stream: skipped, the rest of the buffer goes on */
++   if (res->yuv_planes[0]) {
++      vrend_yuv_planes_log_once(res, YUV_PLANES_TRANSFER, "%s: YV12 %ux%u: refused (logged once)\n",
++                                __func__, res->base.width0, res->base.height0);
++      return 0;
++   }
++
+    if (!resource_contains_box(res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+       return EINVAL;
+@@ -10603,6 +10779,12 @@ int vrend_renderer_copy_transfer3d(struct vrend_context *ctx,
+                                    struct vrend_resource *src_res,
+                                    const struct vrend_transfer_info *info)
+ {
++   if (dst_res->yuv_planes[0]) {
++      vrend_yuv_planes_log_once(dst_res, YUV_PLANES_TRANSFER, "%s: YV12 %ux%u: refused (logged once)\n",
++                                __func__, dst_res->base.width0, dst_res->base.height0);
++      return 0;
++   }
++
+    if (!resource_contains_box(dst_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+       return EINVAL;
+@@ -10660,6 +10842,12 @@ int vrend_renderer_copy_transfer3d_from_host(struct vrend_context *ctx,
+                                              struct vrend_resource *src_res,
+                                              const struct vrend_transfer_info *info)
+ {
++   if (src_res->yuv_planes[0]) {
++      vrend_yuv_planes_log_once(src_res, YUV_PLANES_TRANSFER, "%s: YV12 %ux%u: refused (logged once)\n",
++                                __func__, src_res->base.width0, src_res->base.height0);
++      return 0;
++   }
++
+    if (!resource_contains_box(src_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_RESOURCE_OUT_OF_RANGE, src_handle);
+       return EINVAL;
+@@ -11171,6 +11359,14 @@ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
+       return;
+    }
+ 
++   if (src_res->yuv_planes[0] || dst_res->yuv_planes[0]) {
++      struct vrend_resource *yuv = src_res->yuv_planes[0] ? src_res : dst_res;
++
++      vrend_yuv_planes_log_once(yuv, YUV_PLANES_COPY, "%s: %s YV12 %ux%u: refused (logged once)\n", __func__,
++                                yuv == src_res ? "from" : "to", yuv->base.width0, yuv->base.height0);
++      return;
++   }
++
+    if (!resource_contains_box(src_res, src_box, src_level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, src_handle);
+       return;
+@@ -11791,6 +11987,14 @@ void vrend_renderer_blit(struct vrend_context *ctx,
+    if (ctx->in_error)
+       return;
+ 
++   if (src_res->yuv_planes[0] || dst_res->yuv_planes[0]) {
++      struct vrend_resource *yuv = src_res->yuv_planes[0] ? src_res : dst_res;
++
++      vrend_yuv_planes_log_once(yuv, YUV_PLANES_BLIT, "%s: %s YV12 %ux%u: refused (logged once)\n", __func__,
++                                yuv == src_res ? "from" : "to", yuv->base.width0, yuv->base.height0);
++      return;
++   }
++
+    if (unlikely(info->src.format >= VIRGL_FORMAT_MAX ||
+                 tex_conv_table[info->src.format].format == VIRGL_FORMAT_NONE)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_FORMAT, info->src.format);
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index 6ecd190..2f1fcca 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -108,6 +108,11 @@ struct vrend_resource {
+    uint64_t mipmap_offsets[VR_MAX_TEXTURE_2D_LEVELS];
+    void *gbm_bo, *egl_image;
+    void *aux_plane_egl_image[VIRGL_GBM_MAX_PLANES];
++   /* YV12 kept as planes (vrend_build_format_list_yuv_planes): the V and U
++    * planes' textures; gl_id is the Y plane's */
++   GLuint yuv_planes[2];
++   /* the kinds of vrend_yuv_planes_log_once() logged for it, a bit each */
++   uint8_t yuv_planes_logged;
+ #ifdef WIN32
+    ID3D11Texture2D *d3d_tex2d;
+ #endif
+@@ -517,6 +522,7 @@ GLint64 vrend_renderer_get_timestamp(void);
+ void vrend_build_format_list_common(void);
+ void vrend_build_format_list_gl(void);
+ void vrend_build_format_list_gles(void);
++void vrend_build_format_list_yuv_planes(void);
+ void vrend_build_emulated_format_list_gles(void);
+ void vrend_check_texture_storage(struct vrend_format_table *table);
+ void vrend_check_texture_multisample(struct vrend_format_table *table,
+-- 
+2.53.0
+

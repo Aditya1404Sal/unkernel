@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // kw_snap.c's save and restore on the host, no GL: vrend's transfers, its
-// format table and the module's helpers are stubbed here. A round trip, the
-// restore's refusals, damaged contents and uploads that go wrong, contents
-// that overlap (refused at once), then hostile blobs: cut at every section
-// edge, every header and table word set to extreme values, and seeded random
-// flips, words and cuts, each in an allocation of exactly its length. Each
-// must answer 0 or a negative code, with no sanitizer report (a read a few
-// bytes past a blob included). From the top of the tree, with
+// format table and the module's helpers are stubbed here. A round trip, a
+// save refused while a YV12 resource is alive, the restore's refusals,
+// damaged contents and uploads that go wrong, contents that overlap (refused
+// at once), then hostile blobs: cut at every section edge, every header and
+// table word set to extreme values, and seeded random flips, words and cuts,
+// each in an allocation of exactly its length. Each must answer 0 or a
+// negative code, with no sanitizer report (a read a few bytes past a blob
+// included). From the top of the tree, with
 // virglrenderer's source and its configured build (gl/wasm/build.sh source,
 // then lib: the build's config.h and generated headers):
 //
@@ -313,6 +314,26 @@ static void round_trip(void)
 	}
 	kw_snap_ctx_destroyed(2);
 	// the restored session saves the same blob
+	assert(kw_vgpu_save() == 0 && kw_vgpu_save_len() == len && !memcmp(kw_vgpu_save_ptr(), blob, len));
+	ok++;
+}
+
+// YV12: the profile offers it for sampling but not for readback, so a save
+// with a YV12 resource alive is refused, and taken again once it is gone
+static void yv12(void)
+{
+	static const struct virgl_renderer_resource_create_args a = {
+		19, PIPE_TEXTURE_2D, VIRGL_FORMAT_YV12, 8, 64, 6, 1, 1, 0, 0, 0 };
+	uint32_t caps[KW_VGPU_CAPSET_VIRGL2_SIZE / 4], ver;
+	const union virgl_caps *c = (const union virgl_caps *)caps;
+
+	assert(kw_vgpu_capset(2, (uint8_t *)caps, sizeof(caps), &ver) > 0);
+	assert(c->v1.sampler.bitmask[VIRGL_FORMAT_YV12 / 32] >> (VIRGL_FORMAT_YV12 % 32) & 1);
+	assert(!(c->v2.supported_readback_formats.bitmask[VIRGL_FORMAT_YV12 / 32] >> (VIRGL_FORMAT_YV12 % 32) & 1));
+	kw_snap_res_created(&a);
+	kw_snap_attached(1, a.handle);
+	assert(kw_vgpu_save() == -KW_VGPU_ENOTSUP);
+	kw_snap_res_unref(a.handle);
 	assert(kw_vgpu_save() == 0 && kw_vgpu_save_len() == len && !memcmp(kw_vgpu_save_ptr(), blob, len));
 	ok++;
 }
@@ -644,6 +665,7 @@ int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	round_trip();
+	yv12();
 	refusals();
 	contents();
 	overlapping_contents();
