@@ -213,9 +213,15 @@ parts that are easy to get wrong.
   are any, so a snapshot without them encodes as before and an older file
   decodes with no `gpu`. A `gpuBytes` that is not a whole number from 0 to
   2 GiB - 1 is refused (`snapshot: bad gpuBytes ...`), and so are gpu
-  bytes that run past the end (`snapshot: the file ended early ...`).
-  `GpuRestoreError` (`reason`) is what a refused renderer restore throws.
-  `snapshot()` is on `KernelHandle`.
+  bytes that run past the end (`snapshot: the file ended early ...`;
+  `decodeSnapshotStream`: `the stream ended early`). Both decoders check
+  the header before they allocate from it, so that a damaged or hostile
+  file is refused rather than met with an allocation of many GiB: a
+  header of at most 16 MiB, version 1 or 2, `memoryBytes` whole 64 KiB
+  chunks up to 4 GiB (16 GiB with `memory64`), `inputBytes` up to 16 MiB
+  and `chunks` up to the memory's (`snapshot: bad ...`). `GpuRestoreError`
+  (`reason`) is what a refused renderer restore throws. `snapshot()` is on
+  `KernelHandle`.
   With `gl: { snapshots: true }` and `gpu` (a GPU snapshot session; gl.md,
   The machine) the consistent point first waits for the virtio-gpu
   commands in flight (at most 2 s) and for the renderer's state
