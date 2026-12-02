@@ -1206,6 +1206,14 @@ export class Kernel {
 
 	/** The snapshot itself, at the consistent point once nothing is in flight: copy the memory, seal the disks, keep the devices' state. */
 	#take(w: SnapshotWaiter, gpu: { state: VirglDeviceState; blob: Uint8Array } | null, freeMap?: bigint, freeBits?: bigint): number | Promise<number> {
+		// The memory first: a copy that cannot be allocated refuses the snapshot before any disk is sealed.
+		let copy: { memory: Uint8Array; freeBytes: number };
+		try {
+			copy = copySnapshotMemory(this.u8(), freeBits ? this.u8().subarray(Number(freeMap), Number(freeMap) + Math.ceil(Number(freeBits) / 8)) : null, Number(freeBits ?? 0));
+		} catch (e) {
+			w.reject(new Error(`snapshot: the memory could not be copied (${(e as Error)?.message ?? e})`));
+			return -EBUSY;
+		}
 		// The disks' content at this point (no request in flight) becomes
 		// durable; their next writes start a new generation.
 		const sealed: Array<{ state: DiskSnapshotState; done: Promise<void> }> = [];
@@ -1220,7 +1228,7 @@ export class Kernel {
 		pending.reduce((off, c) => (input.set(c, off), off + c.length), 0);
 		const snap: KernelSnapshot = {
 			version: 1, fingerprint: this.fingerprint, cpus: this.cpus, memory64: this.memory64,
-			...copySnapshotMemory(this.u8(), freeBits ? this.u8().subarray(Number(freeMap), Number(freeMap) + Math.ceil(Number(freeBits) / 8)) : null, Number(freeBits ?? 0)),
+			...copy,
 			monotonicMs: this.wasi.monotonicMs(),
 			consoleSize: this.consoleSize, input, disks: sealed.map((s) => s.state),
 			devices: this.saveDevices(gpu && this.virtio.probed ? gpu.state : undefined),

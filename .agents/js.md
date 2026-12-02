@@ -654,7 +654,13 @@ parts that are easy to get wrong.
   `KernelInstance.snapshot()` and answers `snapshot-result` with the
   memory transferred (no second copy; shared from 2 GiB, `newSnapshotMemory()`,
   which crosses by reference, and the file it encodes to is the same as
-  from an ArrayBuffer: `test/snapshot-gpu.test.ts`). Every `snapshot` is answered before
+  from an ArrayBuffer: `test/snapshot-gpu.test.ts`). A shared copy cannot
+  be detached: it is freed only once both threads have collected their
+  objects for it, the owner's and the worker's, so back to back snapshots
+  of such a machine can hold two copies for a while (the page cannot make
+  the worker's engine collect). A copy that cannot be allocated refuses
+  the snapshot (`snapshot: the memory could not be copied (...)`), before
+  any disk is sealed, and the guest goes on. Every `snapshot` is answered before
   `exit`: the exit waits for the snapshots in progress (at most 60 s of
   awake time, `awakeTimeout()`), answers any still open as failed, then
   waits for saves in flight (at most 10 s of awake time). With a wall-clock
@@ -681,7 +687,10 @@ parts that are easy to get wrong.
   `transferRestore: true` (WorkerOption) the caller's buffer is handed
   over and detached, for a snapshot read for one boot (the CLI's
   `--restore`, the page); a shared memory (2 GiB or more) is posted as it
-  is. A snapshot from either mode resumes in either
+  is, and with `transferRestore` the caller's view is replaced by an empty
+  one. The worker drops its reference once the kernel's memory holds the
+  snapshot, so a restored tab keeps one copy, not two.
+  A snapshot from either mode resumes in either
   (`test/api.test.ts`: a worker's snapshot resumed inline and in a worker,
   one with a data disk resumed in a worker, saved again there and resumed
   inline).
