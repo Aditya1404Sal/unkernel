@@ -280,6 +280,13 @@ isVmapStack, which aborts without the file; the VINTF check). On wasm
 the wasm assembler has no `.pushsection` (patch `kernel/configs: let
 IKCONFIG build on wasm`).
 
+`KW_ANDROID_MEMFD_ASHMEM` (patch `mm: let memfd files answer Android's
+ashmem ioctls`): memfd files answer Android's ashmem ioctls
+(`mm/memfd_ashmem.c`), so libcutils uses memfd for ashmem; mainline has
+no `/dev/ashmem`, and without either system_server, surfaceflinger's
+gralloc and audioserver fail to create shared memory. Nothing is ever
+purged: PIN answers not purged, and a range is always pinned.
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -294,6 +301,7 @@ patch is a diff.
 | the iptables tables, matches and AF_KEY netd needs | +37,330 B | +109,576 B | +106,115 B | +99,156 B |
 | the DMA-BUF system heap | +868 B | +5,698 B | +6,296 B | +6,343 B |
 | `kernel/configs: let IKCONFIG build on wasm`, with IKCONFIG and IKCONFIG_PROC | +29,022 B | +26,622 B | +13,210 B | +12,916 B |
+| `mm: let memfd files answer Android's ashmem ioctls` (KW_ANDROID_MEMFD_ASHMEM) | +1,747 B | +2,266 B | +1,007 B | +1,000 B |
 
 ## Measuring an option
 

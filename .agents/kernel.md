@@ -48,7 +48,8 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   LLVM, the mm changes (`VMALLOC_FLAT`, FUSE readdir replies of one page
   with it, percpu-km with it, BPF arena
   maps left out with it, the `folio_ref_add()` skip, `drop_caches()`
-  for callers in the kernel), `BPF_CGDEV_ONLY` (a bpf(2) for cgroup
+  for callers in the kernel, Android's ashmem ioctls on memfd files),
+  `BPF_CGDEV_ONLY` (a bpf(2) for cgroup
   device filters only), 9p `metatimeout`, the kthread park
   points and those of kauditd and psimon, the cgroup freezer's trap
   left for a park cycle, the random vmfork reseed, the sched, kthread, workqueue and
