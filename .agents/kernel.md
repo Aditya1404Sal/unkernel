@@ -50,7 +50,7 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   maps left out with it, the `folio_ref_add()` skip, `drop_caches()`
   for callers in the kernel, Android's ashmem ioctls on memfd files),
   `BPF_CGDEV_ONLY` (a bpf(2) for cgroup
-  device filters only), 9p `metatimeout`, the kthread park
+  device filters only), BPF ring buffers under `VMALLOC_FLAT`, 9p `metatimeout`, the kthread park
   points and those of kauditd and psimon, the cgroup freezer's trap
   left for a park cycle, the random vmfork reseed, the sched, kthread, workqueue and
   csd hooks for tasks that stay on their CPU, the `cond_resched()` poll, IKCONFIG's

@@ -157,6 +157,7 @@ static int failures;
 #include <linux/fib_rules.h>
 #include <linux/veth.h>
 #include <linux/audit.h>
+#include <linux/bpf.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
@@ -1977,6 +1978,223 @@ static void seccomp_checks(void)
 	      WIFEXITED(status) ? WEXITSTATUS(status) : 0x100 | WTERMSIG(status),
 	      WIFSIGNALED(st_kill) && WTERMSIG(st_kill) == SIGSYS ? "ok" : "BAD",
 	      c == 'w' && WIFSIGNALED(st_strict) && WTERMSIG(st_strict) == SIGKILL ? "ok" : "BAD");
+}
+
+/*
+ * BPF ring buffers (KW_ANDROID_BPF_RINGBUF_FLAT, the android variant): a
+ * socket filter copies a record from an array map into a 4 KiB ring with
+ * bpf_ringbuf_output() on every datagram. The records' lengths make about
+ * one per lap run past the end of the data, which the kernel writes into
+ * its shadow and copies to the start at commit. Every byte is read through
+ * the consumer's mapping (the data pages twice in a row): once consuming
+ * each record, once in overwrite mode (BPF_F_RB_OVERWRITE), where the
+ * newest record is read each time and at the end every record the ring
+ * still holds. Skipped where bpf(2) has no ring buffers (the default build).
+ */
+#define RB_DATA 4096
+#define RB_MAXREC 1536
+#define RB_RECS 96
+#define RB_I(c, d, s, o, i) \
+	((struct bpf_insn){ .code = (c), .dst_reg = (d), .src_reg = (s), .off = (o), .imm = (i) })
+
+/* The value the filter copies: len bytes from seq on. */
+struct rb_val {
+	uint32_t len, seq;
+	uint8_t b[RB_MAXREC - 4];
+};
+
+static long rb_bpf(int cmd, union bpf_attr *a)
+{
+	return syscall(SYS_bpf, cmd, a, sizeof(*a));
+}
+
+static uint8_t rb_byte(uint32_t seq, uint32_t j)
+{
+	return (uint8_t)(seq * 37 + j * 11 + (j >> 8));
+}
+
+static int rb_map(unsigned int type, unsigned int key, unsigned int val, unsigned int n, unsigned int flags)
+{
+	union bpf_attr a;
+
+	memset(&a, 0, sizeof(a));
+	a.map_type = type;
+	a.key_size = key;
+	a.value_size = val;
+	a.max_entries = n;
+	a.map_flags = flags;
+	return rb_bpf(BPF_MAP_CREATE, &a);
+}
+
+/* r0 = arr[0]; if (r0 && r0->len <= RB_MAXREC) bpf_ringbuf_output(rb, &r0->seq, r0->len, 0); return 0 */
+static int rb_prog(int arr, int rb)
+{
+	const struct bpf_insn p[] = {
+		RB_I(BPF_ST | BPF_MEM | BPF_W, BPF_REG_10, 0, -4, 0),
+		RB_I(BPF_LD | BPF_DW | BPF_IMM, BPF_REG_1, BPF_PSEUDO_MAP_FD, 0, arr),
+		RB_I(0, 0, 0, 0, 0),
+		RB_I(BPF_ALU64 | BPF_MOV | BPF_X, BPF_REG_2, BPF_REG_10, 0, 0),
+		RB_I(BPF_ALU64 | BPF_ADD | BPF_K, BPF_REG_2, 0, 0, -4),
+		RB_I(BPF_JMP | BPF_CALL, 0, 0, 0, BPF_FUNC_map_lookup_elem),
+		RB_I(BPF_JMP | BPF_JEQ | BPF_K, BPF_REG_0, 0, 8, 0),
+		RB_I(BPF_LDX | BPF_MEM | BPF_W, BPF_REG_3, BPF_REG_0, 0, 0),
+		RB_I(BPF_JMP | BPF_JGT | BPF_K, BPF_REG_3, 0, 6, RB_MAXREC),
+		RB_I(BPF_ALU64 | BPF_MOV | BPF_X, BPF_REG_2, BPF_REG_0, 0, 0),
+		RB_I(BPF_ALU64 | BPF_ADD | BPF_K, BPF_REG_2, 0, 0, 4),
+		RB_I(BPF_LD | BPF_DW | BPF_IMM, BPF_REG_1, BPF_PSEUDO_MAP_FD, 0, rb),
+		RB_I(0, 0, 0, 0, 0),
+		RB_I(BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_4, 0, 0, 0),
+		RB_I(BPF_JMP | BPF_CALL, 0, 0, 0, BPF_FUNC_ringbuf_output),
+		RB_I(BPF_ALU64 | BPF_MOV | BPF_K, BPF_REG_0, 0, 0, 0),
+		RB_I(BPF_JMP | BPF_EXIT, 0, 0, 0, 0),
+	};
+	static char log[4096];
+	union bpf_attr a;
+	int fd, e;
+
+	memset(&a, 0, sizeof(a));
+	a.prog_type = BPF_PROG_TYPE_SOCKET_FILTER;
+	a.insns = (uintptr_t)p;
+	a.insn_cnt = sizeof(p) / sizeof(p[0]);
+	a.license = (uintptr_t)"GPL";
+	fd = rb_bpf(BPF_PROG_LOAD, &a);
+	if (fd < 0) {
+		e = errno;
+		a.log_buf = (uintptr_t)log;
+		a.log_size = sizeof(log);
+		a.log_level = 1;
+		rb_bpf(BPF_PROG_LOAD, &a);
+		printf("bpf ringbuf: program refused (%s): %.300s\n", strerror(e), log);
+	}
+	return fd;
+}
+
+/* Is the record at @pos record @seq of @len bytes, every byte as written? */
+static int rb_rec_ok(const uint8_t *data, unsigned long pos, uint32_t seq, uint32_t len)
+{
+	const uint8_t *r = data + (pos & (RB_DATA - 1));
+	uint32_t hlen = __atomic_load_n((const uint32_t *)r, __ATOMIC_ACQUIRE), rseq, j;
+
+	memcpy(&rseq, r + 8, 4);
+	if (hlen != len || rseq != seq)
+		return 0;
+	for (j = 0; j + 4 < len; j++)
+		if (r[12 + j] != rb_byte(seq, j))
+			return 0;
+	return 1;
+}
+
+/*
+ * RB_RECS records through one ring, each read as it lands; @over: overwrite
+ * mode, never consumed, then every record it holds. Returns the number of
+ * bad records (-1: no ring); *cross: records that ran past the end, *held:
+ * the records the overwrite ring held at the end.
+ */
+static int rb_run(int over, int *cross, int *held)
+{
+	struct rb_val v;
+	long pg = sysconf(_SC_PAGESIZE);
+	int arr, rb, prog = -1, sv[2] = { -1, -1 }, bad = 0, i;
+	unsigned long *cons = MAP_FAILED, *prod = MAP_FAILED, pos, end, op;
+	const uint8_t *data;
+	uint32_t len, seq, j;
+
+	*cross = *held = 0;
+	arr = rb_map(BPF_MAP_TYPE_ARRAY, 4, sizeof(v), 1, 0);
+	rb = rb_map(BPF_MAP_TYPE_RINGBUF, 0, 0, RB_DATA, over ? BPF_F_RB_OVERWRITE : 0);
+	if (arr >= 0 && rb >= 0) {
+		prog = rb_prog(arr, rb);
+		cons = mmap(NULL, pg, PROT_READ | PROT_WRITE, MAP_SHARED, rb, 0);
+		prod = mmap(NULL, pg + 2 * RB_DATA, PROT_READ, MAP_SHARED, rb, pg);
+	}
+	if (prog < 0 || cons == MAP_FAILED || prod == MAP_FAILED || socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) ||
+	    setsockopt(sv[1], SOL_SOCKET, SO_ATTACH_BPF, &prog, sizeof(prog))) {
+		printf("bpf ringbuf: no ring (%s)\n", strerror(errno));
+		bad = -1;
+		goto out;
+	}
+	data = (const uint8_t *)prod + pg;
+	for (i = 0; i < RB_RECS; i++) {
+		union bpf_attr a;
+		uint32_t key = 0;
+
+		v.len = len = 8 + (uint32_t)i * 389 % (RB_MAXREC - 7);
+		v.seq = i;
+		for (j = 0; j + 4 < len; j++)
+			v.b[j] = rb_byte(i, j);
+		memset(&a, 0, sizeof(a));
+		a.map_fd = arr;
+		a.key = (uintptr_t)&key;
+		a.value = (uintptr_t)&v;
+		pos = __atomic_load_n(prod, __ATOMIC_ACQUIRE);
+		/* The filter runs in send(): the record is committed when it returns. */
+		if (rb_bpf(BPF_MAP_UPDATE_ELEM, &a) || send(sv[0], "", 1, 0) != 1) {
+			bad++;
+			continue;
+		}
+		end = __atomic_load_n(prod, __ATOMIC_ACQUIRE);
+		if (end - pos != ((len + 8 + 7) & ~7UL) || !rb_rec_ok(data, pos, i, len))
+			bad++;
+		if ((pos & (RB_DATA - 1)) + 8 + len > RB_DATA)
+			(*cross)++;
+		if (!over)
+			__atomic_store_n(cons, end, __ATOMIC_RELEASE);
+	}
+	if (over) {
+		/* overwrite_pos follows producer_pos and pending_pos on their page */
+		op = __atomic_load_n(&prod[2], __ATOMIC_ACQUIRE);
+		end = __atomic_load_n(prod, __ATOMIC_ACQUIRE);
+		seq = j = 0;
+		for (pos = op; pos != end && pos - op < RB_DATA; pos += (len + 8 + 7) & ~7UL) {
+			const uint8_t *r = data + (pos & (RB_DATA - 1));
+
+			len = __atomic_load_n((const uint32_t *)r, __ATOMIC_ACQUIRE);
+			memcpy(&seq, r + 8, 4);
+			if (len > RB_MAXREC || !rb_rec_ok(data, pos, seq, len) || (pos != op && seq != j + 1))
+				bad++;
+			j = seq;
+			(*held)++;
+		}
+		if (pos != end || seq != RB_RECS - 1 || *held < 2)
+			bad++;
+	}
+out:
+	if (sv[0] >= 0)
+		close(sv[0]);
+	if (sv[1] >= 0)
+		close(sv[1]);
+	if (prod != MAP_FAILED)
+		munmap(prod, pg + 2 * RB_DATA);
+	if (cons != MAP_FAILED)
+		munmap(cons, pg);
+	if (prog >= 0)
+		close(prog);
+	if (rb >= 0)
+		close(rb);
+	if (arr >= 0)
+		close(arr);
+	return bad;
+}
+
+static void bpf_ringbuf_checks(void)
+{
+	int fd = rb_map(BPF_MAP_TYPE_RINGBUF, 0, 0, RB_DATA, 0), cross, held, bad;
+
+	if (fd < 0 && (errno == ENOSYS || errno == EINVAL)) {
+		CHECK(1, "bpf ringbuf: no ring buffer maps (%s; skipped, the android variant has them)",
+		      strerror(errno));
+		return;
+	}
+	if (fd >= 0)
+		close(fd);
+	bad = rb_run(0, &cross, &held);
+	CHECK(!bad && cross >= RB_RECS / 16,
+	      "bpf ringbuf: %d records of 8 to %d bytes through a %d-byte ring, %d past its end, %d bad",
+	      RB_RECS, RB_MAXREC, RB_DATA, cross, bad);
+	bad = rb_run(1, &cross, &held);
+	CHECK(!bad && cross >= RB_RECS / 16,
+	      "bpf ringbuf: overwrite mode, %d past the end, %d records held at the end, %d bad",
+	      cross, held, bad);
 }
 
 /*
@@ -5324,6 +5542,7 @@ int main(int argc, char **argv)
 #ifdef __aarch64__
 	config_checks();
 	seccomp_checks();
+	bpf_ringbuf_checks();
 	ptrace_checks();
 	net_config_checks();
 	uaccess_checks();
