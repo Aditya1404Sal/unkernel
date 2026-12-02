@@ -68,6 +68,10 @@ static const char *lost;  // kw_snap_lost
 // is known to report less than both (D3D11, Vulkan or GL under Chrome or
 // Edge); otherwise, where the two differ, the lower of them. gl.md, Snapshots
 // with live GL state, has the values side by side, with the reasons.
+// Sampling also offers YV12: vrend keeps it as R8 planes on every WebGL2
+// (virglrenderer patch "vrend: keep YV12 as three R8 planes on a host
+// without YUV textures"); it is not read back, so a save with a YV12
+// resource alive is refused (res_kind).
 
 #define F(x) VIRGL_FORMAT_##x
 static const uint16_t sampler_formats[] = {
@@ -88,7 +92,7 @@ static const uint16_t sampler_formats[] = {
 	F(R16G16B16X16_UINT), F(R16G16B16X16_SINT), F(R10G10B10A2_UINT), F(BPTC_RGBA_UNORM),
 	F(BPTC_SRGBA), F(BPTC_RGB_FLOAT), F(BPTC_RGB_UFLOAT), F(ETC2_RGB8), F(ETC2_SRGB8), F(ETC2_RGB8A1),
 	F(ETC2_SRGB8A1), F(ETC2_RGBA8), F(ETC2_SRGBA8), F(ETC2_R11_UNORM), F(ETC2_R11_SNORM),
-	F(ETC2_RG11_UNORM), F(ETC2_RG11_SNORM), F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM),
+	F(ETC2_RG11_UNORM), F(ETC2_RG11_SNORM), F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM), F(YV12),
 };
 
 static const uint16_t render_formats[] = {
