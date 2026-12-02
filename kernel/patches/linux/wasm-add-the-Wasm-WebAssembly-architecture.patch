@@ -175,11 +175,21 @@ pc and the file and offset behind it into its own ring in the exported
 struct kw_prof, which the host reads. With sampling off the cost is one
 load per kw_run().
 
+Options of the android variant (arch/wasm/configs/android.config), off
+in every other build:
+
+- KW_ANDROID_EFFICIENT_UNALIGNED selects HAVE_EFFICIENT_UNALIGNED_ACCESS:
+  wasm loads and stores are correct at any alignment (an instruction's
+  alignment is only a hint; atomics still need natural alignment, and
+  code under that symbol uses plain accesses for unaligned data), and the
+  BPF verifier then allows the misaligned packet access of Android's
+  rawip programs.
+
 Co-developed-by: Joel Severin <joel.severin@icemanor.se>
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
  arch/wasm/Kbuild                         |    1 +
- arch/wasm/Kconfig                        |  119 ++
+ arch/wasm/Kconfig                        |  132 +++
  arch/wasm/Kconfig.debug                  |    1 +
  arch/wasm/Makefile                       |   64 ++
  arch/wasm/include/asm/Kbuild             |   11 +
@@ -284,7 +294,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  174 +++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10855 insertions(+)
+ 106 files changed, 10868 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -399,7 +409,7 @@ diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/Kconfig
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,132 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +
 +menu "Wasm-specific options"
@@ -448,6 +458,8 @@ new file mode 100644
 +	select GENERIC_SMP_IDLE_THREAD if SMP
 +	select ARCH_USE_QUEUED_RWLOCKS if SMP
 +	select ARCH_TASKS_STAY_ON_CPU if SMP
++	# The android variant only (KW_ANDROID_EFFICIENT_UNALIGNED below).
++	select HAVE_EFFICIENT_UNALIGNED_ACCESS if KW_ANDROID_EFFICIENT_UNALIGNED
 +
 +# arm64 ELF userspace runs on the kwemu software CPU with real page tables
 +# (fork, mmap, copy-on-write). The original linux-wasm NOMMU mode (programs
@@ -477,6 +489,17 @@ new file mode 100644
 +# and the snapshots built on it (kernel.md, Parking).
 +config KW_PARK
 +	def_bool y
++
++# On only in the android variant (arch/wasm/configs/android.config).
++config KW_ANDROID_EFFICIENT_UNALIGNED
++	bool "Efficient unaligned access (android variant)"
++	help
++	  Wasm loads and stores are correct at any alignment (an
++	  instruction's alignment is only a hint), so this selects
++	  HAVE_EFFICIENT_UNALIGNED_ACCESS. Among others, the BPF verifier
++	  then allows misaligned packet access, which Android's rawip
++	  programs (offload.o, clatd.o) need. Wasm atomics still need
++	  natural alignment. Only for the android variant; if unsure, say N.
 +
 +config 64BIT
 +	def_bool y
