@@ -42,7 +42,8 @@
 # banner (linux_banner, `uname -v`) has fixed stamps instead of the user,
 # host, build count and time: (unkernel@unkernel), the build id as the build
 # "number" (#<12 hex digits>: a hash of the kernel tree with its uncommitted
-# changes, the kwemu sources, the wasm-ld patches and the zig version, so
+# changes, the kwemu sources, the wasm-ld patches, the zig version and
+# KW_EXTRA_CONFIG's fragment list when it has one, so
 # every other build of the kernel module has another banner, which is what a
 # snapshot is matched against), and the date of the newest commit (author
 # date) on the kernel tree. KBUILD_BUILD_USER, _HOST, _VERSION and
@@ -282,7 +283,8 @@ digest_files() {
 kernel_stamps() {
 	[ -z "${stamps_done:-}" ] || return 0
 	stamps_done=1
-	local id when
+	local id when extra
+	read -ra extra <<<"${KW_EXTRA_CONFIG:-}"
 	id="$(
 		{
 			echo "tree $(git -C "$ksrc" rev-parse 'HEAD^{tree}')"
@@ -290,6 +292,9 @@ kernel_stamps() {
 			(cd "$ksrc" && git --no-optional-locks ls-files -z -o --exclude-standard | xargs -0r sha256sum)
 			digest_files "$root" src include build.zig build.zig.zon kernel/patches/llvm kernel/tools/fake-llvm
 			echo "zig $("${zig:-zig}" version 2>/dev/null) jit ${KWEMU_JIT:-1} stats ${KWEMU_STATS:-0}"
+			# A variant of the same tree is another kernel (no fragment: the id as
+			# before). The list as build_kernel splits it: spacing gives no other id.
+			[ ${#extra[@]} -eq 0 ] || echo "extra config ${extra[*]}"
 		} | sha256sum | cut -c1-12
 	)"
 	when="$({

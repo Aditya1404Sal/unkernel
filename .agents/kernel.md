@@ -510,7 +510,9 @@ the quick loop and never builds SMP.
   (`unkernel`), `_VERSION` (the build id: 12 hex digits of a hash of the
   kernel tree's HEAD tree, its uncommitted and untracked changes, the
   repository's `src`, `include`, `build.zig*`, `kernel/patches/llvm` and
-  `kernel/tools/fake-llvm`, the zig version and the JIT and stats options)
+  `kernel/tools/fake-llvm`, the zig version, the JIT and stats options,
+  and `KW_EXTRA_CONFIG`'s fragment list when it has one, split into
+  words as the build splits it, so spacing gives no other id)
   and `_TIMESTAMP` (the newest author date on the tree, which a fresh `git
   am` reproduces), unless the environment sets them. The banner reads
   `Linux version 7.3.4+ (unkernel@unkernel) (clang ..., LLD ...) #<id>
