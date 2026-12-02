@@ -169,7 +169,10 @@
   has BPF_CGDEV_ONLY, above; the android variant has IPV6 and BPF_SYSCALL,
   below); KEYS is off in the UP kernel. SECCOMP and SECCOMP_FILTER are on (filters run on the BPF
   interpreter; syscalls a filter always allows skip it).
-- IKCONFIG/IKCONFIG_PROC: clang crashes on `kernel/configs.o`.
+- IKCONFIG/IKCONFIG_PROC (the android variant has them, below): the
+  compressed config, about 13 KB in each kernel that does not compress
+  again. `kernel/configs.o` builds for wasm since patch `kernel/configs:
+  let IKCONFIG build on wasm`.
 
 Measured 2026-11-14, one per build (base `vmlinux32.wasm` 6.83 MB raw,
 2.21 MB gzip -9; RAM from the boot "Memory:" line); remeasure if the tree
@@ -270,6 +273,13 @@ screenrecord video through `c2.android.avc.decoder`, its YV12 frames in
 their colours on the page since the renderer keeps YV12 as three planes
 (gl.md, Patches, 24).
 
+And /proc/config.gz (IKCONFIG and IKCONFIG_PROC): Android reads it
+(after an app process dies, system_server calls libandroid_runtime's
+isVmapStack, which aborts without the file; the VINTF check). On wasm
+`kernel/configs.c` puts the config data in a data section of its own, as
+the wasm assembler has no `.pushsection` (patch `kernel/configs: let
+IKCONFIG build on wasm`).
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -283,6 +293,7 @@ patch is a diff.
 | the variant's own lines (`android.config`) | +460,564 B | +1,343,681 B | +1,528,980 B | +1,213,085 B |
 | the iptables tables, matches and AF_KEY netd needs | +37,330 B | +109,576 B | +106,115 B | +99,156 B |
 | the DMA-BUF system heap | +868 B | +5,698 B | +6,296 B | +6,343 B |
+| `kernel/configs: let IKCONFIG build on wasm`, with IKCONFIG and IKCONFIG_PROC | +29,022 B | +26,622 B | +13,210 B | +12,916 B |
 
 ## Measuring an option
 
