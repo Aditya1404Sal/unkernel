@@ -39,10 +39,10 @@ calls.
 
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/configs/android.config |  86 ++++++++++
+ arch/wasm/configs/android.config |  89 ++++++++++
  arch/wasm/configs/kw_defconfig   | 270 +++++++++++++++++++++++++++++++
  arch/wasm/configs/kw_smp.config  |  32 ++++
- 3 files changed, 388 insertions(+)
+ 3 files changed, 391 insertions(+)
  create mode 100644 arch/wasm/configs/android.config
  create mode 100644 arch/wasm/configs/kw_defconfig
  create mode 100644 arch/wasm/configs/kw_smp.config
@@ -51,7 +51,7 @@ diff --git a/arch/wasm/configs/android.config b/arch/wasm/configs/android.config
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/configs/android.config
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,89 @@
 +# The android variant: merged over kw_defconfig (and kw_smp.config) when
 +# kernel/build.sh runs with KW_EXTRA_CONFIG=android.config, for LineageOS
 +# 24 (Android 17): what Android needs that the defaults lack, and the
@@ -138,6 +138,9 @@ new file mode 100644
 +# (libandroid_runtime's isVmapStack in system_server, the VINTF check).
 +CONFIG_IKCONFIG=y
 +CONFIG_IKCONFIG_PROC=y
++# The options of patches of their own, off in every other build.
++# Android's ashmem as ioctls on memfd files (mainline has no /dev/ashmem).
++CONFIG_KW_ANDROID_MEMFD_ASHMEM=y
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
 --- /dev/null
