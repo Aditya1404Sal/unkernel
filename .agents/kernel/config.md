@@ -287,6 +287,17 @@ no `/dev/ashmem`, and without either system_server, surfaceflinger's
 gralloc and audioserver fail to create shared memory. Nothing is ever
 purged: PIN answers not purged, and a range is always pinned.
 
+`KW_ANDROID_BPF_RINGBUF_FLAT` (patch `bpf: let ring buffers work under
+VMALLOC_FLAT`): a BPF ring buffer maps its data pages twice in a row in
+the kernel, which VMALLOC_FLAT cannot, so every ring buffer map failed
+with ENOMEM (netd.o's packet trace ring; the memevents and uprobestats
+objects). With the option a ring is one contiguous block with a shadow
+of its data pages: the part of a record that runs past the end goes into
+the shadow and is copied to the start of the data at commit; user space
+maps the data pages twice in a row as before. Rings of up to 1 MiB. User
+ring buffers map too, but no program can drain one: the drain helper's
+callback needs a JIT, and wasm has none.
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -302,6 +313,7 @@ patch is a diff.
 | the DMA-BUF system heap | +868 B | +5,698 B | +6,296 B | +6,343 B |
 | `kernel/configs: let IKCONFIG build on wasm`, with IKCONFIG and IKCONFIG_PROC | +29,022 B | +26,622 B | +13,210 B | +12,916 B |
 | `mm: let memfd files answer Android's ashmem ioctls` (KW_ANDROID_MEMFD_ASHMEM) | +1,747 B | +2,266 B | +1,007 B | +1,000 B |
+| `bpf: let ring buffers work under VMALLOC_FLAT` (KW_ANDROID_BPF_RINGBUF_FLAT) | +367 B | +656 B | +871 B | +851 B |
 
 ## Measuring an option
 

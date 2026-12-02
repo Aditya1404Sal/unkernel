@@ -85,6 +85,11 @@ What it covers beyond syscalls:
   pages.
 - `config:` checks options (config.md); `input handlers` that no input
   handler besides evdev and sysrq is registered.
+- `bpf ringbuf:` (the android variant; skipped where bpf(2) has no ring
+  buffers): a socket filter copies records of 8 to 1536 bytes into a 4 KiB
+  ring with `bpf_ringbuf_output()`, about one a lap running past the end
+  (`KW_ANDROID_BPF_RINGBUF_FLAT` copies that part at commit); every byte is
+  read through the mapping, consuming each record and in overwrite mode.
 - `smp:` (more than one CPU): three threads count to 900000 through atomic
   adds, a CAS loop and a pthread mutex, and must have run on two CPUs.
 - `lse smp:` (needs HWCAP_ATOMICS; on one CPU too, where preemption
