@@ -99,6 +99,10 @@
 #                  (what `stats` sets; ignored with KWEMU=)
 #   JOBS=n         parallelism (default: nproc)
 #   KSRC=dir       kernel source tree, e.g. a git worktree (default: vendor/src/linux-wasm-kernel)
+#   KW_EXTRA_CONFIG="f..."  more fragments from arch/wasm/configs, merged after the kernel's
+#                  own into both kernels (a kernel variant; give it its own KW_BUILD). A
+#                  changed list makes .config again; the variant's bundle is not copied
+#                  to web/kernel/
 #   KOUT=dir       UP kernel build output (default: vendor/build/kernel)
 #   KOUT_SMP=dir   SMP kernel build output (default: vendor/build/kernel-smp)
 #   LINUX_REPO=url where a fresh kernel tree fetches $LINUX_BASE from (default: kernel.org)
@@ -332,13 +336,23 @@ check_config() {
 # kernel (kw_defconfig + kw_smp.config, kwemu with atomics) into KOUT_SMP,
 # from the same tree, then lowered (vmlinux32.wasm).
 build_kernel() {
-	local variant="${1:-up}" out="$kout" frags=(kw_defconfig) f stale= kwemu
+	local variant="${1:-up}" out="$kout" frags=(kw_defconfig) extra=() f stale= kwemu
 	if [ "$variant" = smp ]; then
 		out="$kout_smp"
 		frags+=(kw_smp.config)
 	fi
+	# Extra fragments (arch/wasm/configs), merged last: a kernel variant.
+	read -ra extra <<<"${KW_EXTRA_CONFIG:-}"
+	frags+=("${extra[@]}")
 	[ -x "$toolchain/wasm-ld" ] || build_toolchain
 	prepare_kernel_tree
+	for f in "${frags[@]}"; do
+		[ -f "$ksrc/arch/wasm/configs/$f" ] && continue
+		echo "$ksrc has no arch/wasm/configs/$f. If kernel/patches/linux adds it, the tree holds an older series" >&2
+		echo "  (an existing kw-arm64-user is never re-applied): rename that branch (git -C $ksrc branch -m kw-arm64-user old)" >&2
+		echo "  to re-apply the series, or set KSRC to a new tree" >&2
+		exit 1
+	done
 	kernel_stamps
 	kwemu="$(kwemu_obj "$variant")" || exit 1
 	local make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
@@ -346,15 +360,19 @@ build_kernel() {
 		CROSS_COMPILE=wasm64-unknown-unknown- HOSTCC=gcc KWEMU="$kwemu")
 	# The wrapper (python3) and Kbuild find clang/wasm-ld through REAL_LLVM.
 	mkdir -p "$out"
-	# (Re)configure when there is no .config or a fragment changed since, and
+	# (Re)configure when there is no .config, the fragment list is not the
+	# one it was made from (.kw_fragments) or a fragment changed since, and
 	# then check the result.
 	[ -f "$out/.config" ] || stale=1
+	[ "$(cat "$out/.kw_fragments" 2>/dev/null)" = "${frags[*]}" ] || stale=1
 	for f in "${frags[@]}"; do
 		[ "$ksrc/arch/wasm/configs/$f" -nt "$out/.config" ] && stale=1
 	done
 	if [ -n "$stale" ]; then
+		rm -f "$out/.kw_fragments"
 		"${make_cmd[@]}" "${frags[@]}"
 		check_config "$out" "${frags[@]}" || exit 1
+		echo "${frags[*]}" >"$out/.kw_fragments"
 	fi
 	"${make_cmd[@]}" -j"$jobs" vmlinux
 	echo "kernel ($variant): $out/vmlinux"
@@ -446,12 +464,15 @@ smp_bundle_args() {
 # data disk template and the patch to the SMP kernel bundled in custom
 # sections; the runtime boots it when given no initrd of its own.
 # $1: the bundle's file name (default unkernel.wasm; another name, the
-# stats bundle, gets no SMP patch and no web/kernel/ copy).
+# stats bundle, gets no SMP patch and no web/kernel/ copy). A variant's
+# (KW_EXTRA_CONFIG) gets no web/kernel/ copy either: the page runs the
+# default kernel.
 bundle_base() {
 	local name="${1:-unkernel.wasm}" out="$build/bundle" cpio="$base_out/base.cpio" web=1
 	if [ -n "${KW_BASE_OUT:-}" ]; then
 		out="$base_out" web=
 	fi
+	[ -z "${KW_EXTRA_CONFIG:-}" ] || web=
 	[ -f "$cpio" ] || { echo "bundle: no $cpio (run '$0 base')" >&2; return 1; }
 	[ -f "$kout/vmlinux32.wasm" ] || { echo "bundle: no $kout/vmlinux32.wasm (run '$0 lower')" >&2; return 1; }
 	mkdir -p "$out"
