@@ -256,6 +256,20 @@ netd's quota2 match has no source in Linux 7.3, so its quota rules fail
 and keeps running. kw_defconfig has netfilter's core (Docker's bridge,
 above), so these lines cost less than they would on their own.
 
+And the DMA-BUF system heap (DMABUF_HEAPS and DMABUF_HEAPS_SYSTEM):
+`/dev/dma_heap/system`. codec2 allocates its buffers there (the vendor
+sets `debug.c2.use_dmabufheaps`; without the heap codec2 falls back to
+ION, which this kernel does not have either, and media.swcodec
+dereferenced the missing allocator at every start), and minigbm takes
+each graphics buffer's reserved region from it (a memfd before). User
+mappings go through `remap_pfn_range()`; a kernel `vmap()` of a heap
+buffer works only for physically contiguous pages under VMALLOC_FLAT,
+and no importer here asks for one. On the LineageOS image media.swcodec
+stays up (it died 40 times in a Node run before) and the gallery plays a
+screenrecord video through `c2.android.avc.decoder`, its YV12 frames in
+their colours on the page since the renderer keeps YV12 as three planes
+(gl.md, Patches, 24).
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -268,6 +282,7 @@ patch is a diff.
 | --- | ---: | ---: | ---: | ---: |
 | the variant's own lines (`android.config`) | +460,564 B | +1,343,681 B | +1,528,980 B | +1,213,085 B |
 | the iptables tables, matches and AF_KEY netd needs | +37,330 B | +109,576 B | +106,115 B | +99,156 B |
+| the DMA-BUF system heap | +868 B | +5,698 B | +6,296 B | +6,343 B |
 
 ## Measuring an option
 
