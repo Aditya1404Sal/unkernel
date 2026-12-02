@@ -58,7 +58,9 @@ What it covers beyond syscalls:
   (self-looping blocks with page faults, a thread, a COW child, SIGALRM);
   the FP hash comes from a native build (`fphot()`).
 - `park:` park cycles through `/proc/kwpark` (UP and SMP; parking.md),
-  one with a privileged PSI trigger's psimon thread.
+  one with a privileged PSI trigger's psimon thread, and the cgroup v2
+  freezer: two frozen children counting in a busy loop stay still across
+  a cycle that completes and one that a stopped child makes fail.
 - AF_VSOCK: with the host device (the CLI's default) the guest CID is 3 and
   a connect to host port 9 is refused (ECONNRESET); with `--no-vsock`
   `connect()` fails with ENODEV.
