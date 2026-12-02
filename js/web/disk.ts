@@ -372,11 +372,12 @@ export async function resetHttpDisk(name: string): Promise<void> {
  * seen (HttpBase strict). For a caller that needs the disk before
  * booting (snapshotDiskMismatch(); the distro is the snapshot's first disk);
  * createKernel({ distro: url }) opens it the same way. The disk's `stats`
- * say what was fetched.
+ * say what was fetched. `sha256` (the image's, hex) is the stamp a snapshot
+ * records instead of the URL, size and ETag (distro.ts).
  */
-export async function openDistroDisk(url: string, { chunkSize, prefetch, log }: { chunkSize?: number; prefetch?: number | false; log?: (msg: string) => void } = {}): Promise<DistroDisk> {
+export async function openDistroDisk(url: string, { chunkSize, prefetch, log, sha256 }: { chunkSize?: number; prefetch?: number | false; log?: (msg: string) => void; sha256?: string } = {}): Promise<DistroDisk> {
 	const abs = typeof location === "object" && location?.href ? new URL(url, location.href).href : url;
-	return DistroDisk.open(new BaseDisk(await HttpBase.open(abs, { chunkSize, prefetch, log, strict: true })), { name: abs, log });
+	return DistroDisk.open(new BaseDisk(await HttpBase.open(abs, { chunkSize, prefetch, log, strict: true })), { name: abs, log, sha256 });
 }
 
 
