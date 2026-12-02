@@ -298,6 +298,13 @@ maps the data pages twice in a row as before. Rings of up to 1 MiB. User
 ring buffers map too, but no program can drain one: the drain helper's
 callback needs a JIT, and wasm has none.
 
+`KW_ANDROID_EFFICIENT_UNALIGNED` (in the arch patch): arch/wasm selects
+HAVE_EFFICIENT_UNALIGNED_ACCESS, as wasm loads and stores are correct at
+any alignment (atomics still need natural alignment). Without it the BPF
+verifier refuses misaligned packet access, and the tethering offload.o
+and clatd.o rawip programs, which read the IP header at offset 2 of a
+4-aligned packet, fail with their objects.
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -314,6 +321,7 @@ patch is a diff.
 | `kernel/configs: let IKCONFIG build on wasm`, with IKCONFIG and IKCONFIG_PROC | +29,022 B | +26,622 B | +13,210 B | +12,916 B |
 | `mm: let memfd files answer Android's ashmem ioctls` (KW_ANDROID_MEMFD_ASHMEM) | +1,747 B | +2,266 B | +1,007 B | +1,000 B |
 | `bpf: let ring buffers work under VMALLOC_FLAT` (KW_ANDROID_BPF_RINGBUF_FLAT) | +367 B | +656 B | +871 B | +851 B |
+| KW_ANDROID_EFFICIENT_UNALIGNED (in the arch patch) | -3,597 B | -9,263 B | -8,653 B | -8,653 B |
 
 ## Measuring an option
 
