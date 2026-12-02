@@ -50,9 +50,9 @@ renderbuffers, which cannot be sampled (patch 17).
 | --- | --- |
 | `gl/patches/virglrenderer/` | the one series on virglrenderer 1.3.0 (tag commit ca50e00), both builds; see Patches |
 | `gl/wasm/` | the wasm module: `build.sh` (emscripten pinned in `pins.sh`; also the `native` build), `kw_virgl.c`/`.h` (C API, GL context hooks, vtest I/O, the virtio-gpu entry `kw_vgpu_*`), `kw_journal.c`/`.h` and `kw_snap.c`/`.h` (snapshot sessions: journals, the capset profile, tables; see Snapshots with live GL state), `kw_gl.js` (GL entry points made from WebGL2), `gl-missing.txt` (the stubs), `epoxy/` (libepoxy stand-in), `post.js` (`Module.virgl`, the page's renderer, `Module.virgl.gpu`); see WebGL2 |
-| `gl/wasm/test/check.mjs` | loads the module in headless Chromium: init on WebGL2, caps, busy waits (one answered ahead of its fence, one parked), two inline clients, `Module.virgl.Renderer`, `Module.virgl.gpu` (capset, the capsets' versions and sizes against the SDK's `VIRGL_CAPSETS`, a packed transfer each way, present, a fence), the capset profile of snapshot sessions (a second instance), a snapshot session's renderer state saved and restored (KWGPU1, three more instances) |
+| `gl/wasm/test/check.mjs` | loads the module in headless Chromium: init on WebGL2, caps, busy waits (one answered ahead of its fence, one parked), two inline clients, `Module.virgl.Renderer`, `Module.virgl.gpu` (capset, the capsets' versions and sizes against the SDK's `VIRGL_CAPSETS`, a packed transfer each way, present, a fence), the capset profile of snapshot sessions (a second instance), a snapshot session's renderer state saved and restored (KWGPU1, three more instances), a YV12 buffer kept as three R8 planes (patch 24: its plane views, and what it refuses without a context error; one more instance) |
 | `gl/wasm/test/journal-test.c` | the journal on the host, no GL; see Snapshots with live GL state |
-| `gl/wasm/test/snap-test.c`, `host/` | `kw_snap.c`'s save and restore on the host, no GL (`host/`: stand-ins for two headers): a round trip, the restore's refusals, hostile blobs; see Save and restore |
+| `gl/wasm/test/snap-test.c`, `host/` | `kw_snap.c`'s save and restore on the host, no GL (`host/`: stand-ins for two headers): a round trip, a save refused while a YV12 resource is alive, the restore's refusals, hostile blobs; see Save and restore |
 | `gl/bridge/` | `vtest-bridge.c` (vtest socket to WebSocket or byte stream, fd termination) and the page that hosts a renderer: the wasm module or the relay to a native server; `README.md` has the wire dialect and the renderer interface |
 | `test/gl/vtest-check.sh` | the check suite on this host; see Testing |
 | `test/gl/bridge-check.sh` | the same suite with every byte through the page in headless Chromium; `--wasm` against the wasm renderer |
@@ -61,7 +61,7 @@ renderbuffers, which cannot be sampled (patch 17).
 | `js/core/gl.ts`, `gl-stream.ts` | the SDK's host side: `createKernel({ gl })`, `GlHost` (`vm.gl`), `StreamHost`; see unkernel |
 | `js/core/gl-gpu.ts` | virtio-gpu 3D: `VirglGpuBackend` (device side), `GpuRenderer` (`vm.gl.gpu`); see The DRM path |
 | `test/gl/drm-page.js`, `drm.html`, `test/gpu/prime.c`, `test/gpu/window-image.c`, `test/gpu/int-attrib.c`, `test/gpu/msaa.c`, `test/gpu/feedback.c` | `unkernel-check.mjs --drm`: the DRM path in headless Chromium |
-| `test/gl-gpu.test.ts` | `VirglGpuBackend` against a fake link: the snapshot blocker, contexts made again after a restore, a GPU snapshot session's records (a create the renderer refused: kept, not made again; a reset forgets answers still to come), `saveState()` and `restoreState()`; `GpuRenderer` against fake renderers: a lost context, stale ids, new renderers, `save()` (fences, busy, reasons) and `restore()`; `VirtioGpu` and `VirtioHost`: the snapshot point's drain, the scanout and the interrupt after a restore; `Kernel.snapshotPoint()` on a kernel without a kernel (its second look at every device, its limits, a stop meanwhile); `prepareGl()`'s session wiring and `dropGl()` on a stub `OffscreenCanvas` (`pnpm test:gl-gpu`) |
+| `test/gl-gpu.test.ts` | `VirglGpuBackend` against a fake link: the snapshot blocker, contexts made again after a restore, a YV12 write's packing (the buffer as it is; zeros past it for an odd height), a GPU snapshot session's records (a create the renderer refused: kept, not made again; a reset forgets answers still to come), `saveState()` and `restoreState()`; `GpuRenderer` against fake renderers: a lost context, stale ids, new renderers, `save()` (fences, busy, reasons) and `restore()`; `VirtioGpu` and `VirtioHost`: the snapshot point's drain, the scanout and the interrupt after a restore; `Kernel.snapshotPoint()` on a kernel without a kernel (its second look at every device, its limits, a stop meanwhile); `prepareGl()`'s session wiring and `dropGl()` on a stub `OffscreenCanvas` (`pnpm test:gl-gpu`) |
 | `test/api.test.ts` (GPU snapshot sessions) | the machine's side of `gl: { snapshots: true }` on Node, no WebGL: a fake `GpuBackend` inline, and in worker mode the worker's own device side over a fake `GpuRenderer` on the owner; see The machine (`gl.snapshots`) |
 | `test/gl/debian-disk.mjs` | makes the prepared data disk once (Mesa and the test programs installed in Debian's upper layer) |
 | `test/gl/unkernel-check.mjs`, `unkernel.html`, `unkernel-page.js` | the whole path in unkernel in headless Chromium; see Testing |
@@ -263,6 +263,53 @@ In order, each with its reason in the commit message:
     retires a fence, so with the guest idle and its last fence retired a
     result stays unwritten however long the host waits; a save (Save and
     restore, below) must see it written or refuse.
+24. YV12 kept as three R8 planes on a host without YUV textures. vrend
+    samples YV12 and NV12 only through GBM buffers and EGL images, so on
+    WebGL2 minigbm stored a YV12 buffer as one R8 resource three
+    half-height planes tall, and the guest's Mesa (which imports a YUV
+    buffer as one R8 resource a plane and drops a classic resource's plane
+    offsets) sampled every plane from its top: U = V = Y, video green and
+    pink (an Android guest's video players and screen recorder). Now YV12
+    is offered for sampling only (no rendering, no readback): the
+    resource's R8 texture is Y, two R8 textures of half its size each way
+    (rounded up) are V and U.
+    Mesa's virgl encodes a plane resource's plane in its sampler view's
+    first layer (0, 1, 2 in the buffer's order: Y, V, U), and an R8 view of
+    a YV12 resource samples that plane's texture; the guest's shader does
+    the conversion, with the matrix and range of the buffer's dataspace
+    (BT.601 or BT.709, limited). A write takes the whole buffer as Android
+    lays YV12 out (minigbm's `DRM_FORMAT_YVU420_ANDROID`: Y rows of the
+    width aligned to 32 bytes, then V, then U, in rows of half that stride,
+    half as many rows, rounded up). `kw_vgpu_format()` gives YV12 blocks
+    of 32x2 pixels and 96 bytes, so the page's packing of such a write
+    (from offset 0, the guest's stride 0) is the buffer's bytes as they
+    are; for an odd height the last block row runs one luma stride past
+    the buffer, which the page fills with zeros.
+    The limits, each logged once a resource by vrend: transfers, inline
+    writes and copy transfers share one log bit, and copies, blits,
+    clears, render targets and plane 0 views have one each (kw's own
+    `virtio-gpu transfer ... error 22` line still prints for every refused
+    virtio-gpu transfer). What such a resource would do on its Y texture
+    alone is refused without a context error: the guest asked for nothing
+    malformed, and a context in error is one that no later save can take.
+    - A read (no readback), a write of part of the buffer, at an offset or
+      of another level: EINVAL. (A TRANSFER3D in a command buffer, which
+      the virtio-gpu capsets do not offer, is still a context error: the
+      decoder stops the buffer at a command that fails and reports one
+      that fails with EINVAL.)
+    - A copy or a blit from or to it, a texture clear, an inline write, a
+      copy transfer: skipped.
+    - A render target (a surface names no plane): made with no texture, so
+      draws and clears to it are dropped.
+    A view of plane 0 in another format than R8 (a guest that samples YV12
+    without lowering it) samples Y alone. A view of a plane above 2, or of
+    plane 1 or 2 in another format than R8, is malformed: a context error,
+    as is a virtio-gpu transfer whose guest memory is shorter than the
+    buffer (vrend's other transfers' rule). These refusals come before
+    vrend's own checks, so a malformed request of the kinds above (a box
+    past the resource's edges, an inline write shorter than its box, a
+    copy, blit or copy transfer out of range) is refused or skipped as
+    above, with no context error.
 
 ## Single GL context
 
@@ -1306,11 +1353,12 @@ is known to report less than both; otherwise, where the two differ, the
 lower one. A profile number names this shape of capsets, not one fixed
 list: a blob's exact lists are those of the build that saved it, which a
 restore checks first (another build id: -116 ESTALE), then the profile
-number, then the coverage. The values:
+number, then the coverage. So profile 1's sampler list has YV12 (patch
+24) under the same number; the counts below have it:
 
 | Capset field | SwiftShader (ANGLE, Vulkan) | Mac GPU (ANGLE, Metal) | Profile 1 |
 | --- | --- | --- | --- |
-| sampler / render / readback / multisample formats | 97 / 64 / 62 / 36 | 108 / 70 / 68 / 42 | 97 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`) |
+| sampler / render / readback / multisample formats | 98 / 64 / 62 / 36 | 109 / 70 / 68 / 42 | 98 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`). The sampler counts include YV12, which vrend offers wherever it samples R8 (patch 24; `check.mjs`, 2026-12-02); it is not read back, so a save with a YV12 resource alive is refused |
 | depth-stencil / vertex buffer formats | none | none | none |
 | scanout formats | every one | every one | as given |
 | `max_samples` | 4 | 8 | 4 |
@@ -2179,12 +2227,13 @@ about):
   by the build id (Snapshot sessions). The uniform buffer size floors that
   `check.mjs` asks of the profile (16384) fail on a host that reports less.
 - Formats profile 1 offers that no save keeps (`kw_snap.c`'s sampler list
-  against `res_kind`; Save and restore): 30 of its 97 sampler formats. The
+  against `res_kind`; Save and restore): 31 of its 98 sampler formats. The
   18 compressed ones (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC; the
   ten ETC2); eleven uncompressed ones not in the readback list (R8, R8G8,
   R8G8B8A8, R8G8B8X8 and L8 SNORM; R9G9B9E5_FLOAT; R32G32B32 FLOAT, UINT and
-  SINT; B10G10R10A2 and B10G10R10X2 UNORM); and R8G8_R8B8_422_UNORM. A save
-  refuses, -95, while one texture in such a format lives. ETC2 is mandatory
+  SINT; B10G10R10A2 and B10G10R10X2 UNORM); R8G8_R8B8_422_UNORM; and YV12
+  (patch 24: a video open in a player). A save refuses, -95, while one
+  texture in such a format lives. ETC2 is mandatory
   in OpenGL ES 3.0 and a 10-bit BGRA config a likely pick, so a guest's
   apps may meet it first; an app's ETC2 textures are not measured. The choice (mask them
   out of the profile, where Mesa then decompresses ETC2 itself, to be

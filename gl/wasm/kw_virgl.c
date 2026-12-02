@@ -957,10 +957,17 @@ int kw_vgpu_real_capset(uint32_t id, uint8_t *out, uint32_t cap, uint32_t *max_v
 
 // A virgl format's blocks, for packing transfers: block width | block
 // height << 8 | bytes per block << 16, or 0 for a format it does not know.
+// YV12 (planes one after another; vrend takes a write of the whole buffer):
+// 32x2 pixels of 96 bytes, so that minigbm's write of a whole buffer (offset
+// 0, stride 0, the box as wide as the buffer but for its 32-pixel alignment)
+// packs block rows of 3 x the luma stride (ALIGN(width, 32)) one after
+// another: the buffer as it is.
 EMSCRIPTEN_KEEPALIVE uint32_t kw_vgpu_format(uint32_t format)
 {
 	const struct util_format_description *d;
 
+	if (format == VIRGL_FORMAT_YV12)
+		return 32 | 2 << 8 | 96 << 16;
 	if (format >= VIRGL_FORMAT_MAX_EXTENDED)
 		return 0;
 	d = util_format_description((enum pipe_format)format);

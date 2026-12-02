@@ -139,7 +139,7 @@ int kw_vgpu_read(uint32_t res, uint32_t x, uint32_t y, uint32_t w, uint32_t h, u
 // implementation can be restored on another, and keeps a journal of each
 // context and tables of the contexts and resources.
 #define KW_VGPU_PROFILE_NONE 0      // the real capsets; no journal, no tables (the default)
-#define KW_VGPU_PROFILE_WEBGL2_V1 1 // the profile of 2026-11-24 (kw_snap.c)
+#define KW_VGPU_PROFILE_WEBGL2_V1 1 // kw_snap.c's lists (2026-11-24, YV12 since 2026-12-02); a build id pins them
 // The snapshot functions fail with these negative errno numbers, Linux's,
 // which the page and the SDK compare against (emscripten's <errno.h>, which
 // the other functions here use, numbers them its own way: EINVAL is 28).
