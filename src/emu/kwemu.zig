@@ -69,6 +69,9 @@ const invalid_tag = std.math.maxInt(u64);
 /// Write-TLB tag flag: the page holds decoded code, so stores must take the
 /// slow path (which invalidates the affected blocks). Never matches a vpn.
 const code_flag: u64 = 1 << 63;
+/// A data-TLB tag without an address's top byte (vpn bits 44..51) and
+/// without `code_flag`: the page a tagged fill (TBI) belongs to.
+const vpn_untagged: u64 = (1 << 44) - 1;
 
 /// Data TLB entry: host address = va +% add.
 const Tlb = extern struct { tag: u64, add: u64 };
@@ -442,8 +445,10 @@ pub const Cpu = extern struct {
         while (true) : (vpn += 1) {
             const i: usize = @intCast(vpn & (tlb_n - 1));
             const d: usize = @intCast(vpn & (dtlb_n - 1));
-            if (self.priv.tlb_r[d].tag == vpn) self.priv.tlb_r[d].tag = invalid_tag;
-            if (self.priv.tlb_w[d].tag & ~code_flag == vpn) {
+            // A data entry filled through a tagged address (TBI) sits in its
+            // page's slot under the tagged vpn: compare without the tag.
+            if (self.priv.tlb_r[d].tag & vpn_untagged == vpn) self.priv.tlb_r[d].tag = invalid_tag;
+            if (self.priv.tlb_w[d].tag & vpn_untagged == vpn) {
                 self.rmapUnlink(d);
                 self.priv.tlb_w[d].tag = invalid_tag;
             }
@@ -476,8 +481,9 @@ pub const Cpu = extern struct {
     /// filter says so): new code written for the first time costs only the
     /// two exec-TLB ways of va's own page. No permission check and no fault
     /// (an unmapped va has no decoded code that could still be trusted: its
-    /// unmap was flushed).
-    pub fn icInvalidate(self: *Cpu, va: u64) void {
+    /// unmap was flushed). Its top byte is ignored, as a data address's.
+    pub fn icInvalidate(self: *Cpu, addr: u64) void {
+        const va = untag(addr);
         gx(self, Gx.ic_inval, 1);
         const vpn = va >> page_shift;
         for (self.priv.tlb_x[2 * @as(usize, @intCast(vpn & (tlb_n - 1))) ..][0..2]) |*e| {
@@ -550,14 +556,19 @@ pub const Cpu = extern struct {
         return error.PageFault;
     }
 
-    /// Walk the page table for `va` and fill the TLB. Returns the host
-    /// address of the page.
-    noinline fn translate(self: *Cpu, va: u64, access: core.Access) core.Error!u64 {
+    /// Walk the page table for `addr` and fill the TLB. Returns the host
+    /// address of the page. A data address is walked without its top byte
+    /// (TBI) and filled under its page number as accessed, tag and all, so
+    /// the next access through the same tag hits every TLB check (flushRange
+    /// drops such an entry with its page); instruction addresses are not
+    /// untagged.
+    noinline fn translate(self: *Cpu, addr: u64, access: core.Access) core.Error!u64 {
         switch (access) {
             .read => count(self, "walks_r", 1),
             .write => count(self, "walks_w", 1),
             .exec => count(self, "walks_x", 1),
         }
+        const va = if (access == .exec) addr else untag(addr);
         // User addresses are the whole 48 bits the four levels index (as
         // arm64's TTBR0 with 48-bit VAs): no sign-extended upper half.
         if (va >> 48 != 0) return self.fault(va, access);
@@ -582,7 +593,7 @@ pub const Cpu = extern struct {
         if (pte & need != need) return self.fault(va, access);
         if (pte & (pte_w | pte_r) == pte_w) return self.fault(va, access); // reserved
         const host = self.phys_base +% (((pte >> 10) & ppn_mask) << page_shift);
-        const vpn = va >> page_shift;
+        const vpn = addr >> page_shift;
         const i: usize = @intCast(vpn & (tlb_n - 1));
         const add = host -% (vpn << page_shift);
         switch (access) {
@@ -613,6 +624,14 @@ pub const Cpu = extern struct {
         const d = &self.priv.dlog;
         if (d.n < dlog_len) d.e[@intCast(d.n)] = x;
         if (d.n <= dlog_len) d.n += 1;
+    }
+
+    /// Top-byte-ignore (arm64 TBI0, which Linux sets for user space): a
+    /// data address's bits 63..56 are replaced by bit 55 before it is
+    /// walked (Android's scudo tags its chunk headers, and bionic its heap
+    /// pointers when the kernel has the tagged address ABI).
+    inline fn untag(va: u64) u64 {
+        return @bitCast(@as(i64, @bitCast(va << 8)) >> 8);
     }
 
     /// Host address of `va` for a read (no straddle handling).

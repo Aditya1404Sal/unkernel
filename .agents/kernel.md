@@ -413,8 +413,16 @@ MTE, PAC, BTI, GCS or POE.
   1 << 48 (256 TiB), arm64's 48-bit VA: all four levels' index bits, with
   no sign-extended upper half (kwemu faults any address at or above
   1 << 48), so large reservations such as .NET's 256 GiB GC regions range
-  and Ladybird's 4 TiB GC cage fit. kwemu has no top-byte-ignore, so tagged pointers fault (SIGSEGV),
-  and there is no tagged address ABI (`PR_SET_TAGGED_ADDR_CTRL`).
+  and Ladybird's 4 TiB GC cage fit. kwemu ignores the top byte of data
+  addresses (TBI, as arm64 Linux user space has it; Android's scudo stores
+  its chunk headers through pointers tagged 2), IC IVAU's too, and fills
+  its data TLBs under the tagged page number, so a tagged access hits as
+  an untagged one does (a flush of the page drops every tag's entry). All
+  tags of a page share its slot, so two tags used on one page refill each
+  other's entry (no cost seen in a LineageOS boot; a malloc-heavy load is
+  not measured). Instruction addresses are not untagged. There is no
+  tagged address ABI (`PR_SET_TAGGED_ADDR_CTRL`), so a syscall given a
+  tagged pointer fails with EFAULT.
   Randomisation is Linux's default (`randomize_va_space` 2); the base's
   `/init` turns it off unless `kw.aslr=1` (kernel/guest.md). Without it
   `arch_setup_new_exec()` (process.c) lowers the top-down `mmap_base`
@@ -429,7 +437,9 @@ MTE, PAC, BTI, GCS or POE.
   is seen by every CPU (smp.md, MM).
 - The exclusive monitor belongs to the CPU, not the task, and every entry
   to user mode clears it (The kwemu contract), as ERET does on arm64 and
-  qemu-user does.
+  qemu-user does. It compares the address with its tag: a load-exclusive
+  through one tag and a store-exclusive through another always fail,
+  where hardware lets them pass (nothing known does that).
 - ptrace (ptrace.c): arm64's regsets NT_PRSTATUS (pstate is NZCV and
   EL0t), NT_PRFPREG, NT_ARM_TLS and NT_ARM_SYSTEM_CALL (the syscall
   number apart from x8, as arm64's `syscallno`), which also make the core

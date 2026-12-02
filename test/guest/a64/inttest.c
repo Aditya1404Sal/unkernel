@@ -263,6 +263,18 @@ static void mem(void) {
     }
     for (unsigned i = 0; i < sizeof buf; i++) mix(buf[i]);
     report("st/pair");
+    /* top-byte-ignore: Linux user space may tag its data pointers (bits 63..56) */
+    for (unsigned i = 0; i < 4; i++) {
+        u64 tag = (u64)(i == 3 ? 0xff : i + 1) << 56, r1, r2, r3, r4, v, st;
+        unsigned char *tp = (unsigned char *)((u64)(buf + 128 + 16 * i) | tag);
+        __asm__ volatile("str %6, [%8]\n\tldr %0, [%8]\n\tstp %7, %6, [%8, #16]\n\tldp %1, %2, [%8, #16]\n\t"
+                         "ldrb %w3, [%8, #3]\n1:\tldxr %4, [%8]\n\tadd %4, %4, #1\n\tstxr %w5, %4, [%8]\n\tcbnz %w5, 1b"
+                         : "=&r"(r1), "=&r"(r2), "=&r"(r3), "=&r"(r4), "=&r"(v), "=&r"(st)
+                         : "r"(vals[i + 5]), "r"(vals[i + 9]), "r"(tp) : "memory");
+        mix(r1); mix(r2); mix(r3); mix(r4); mix(v); mix(st);
+    }
+    for (unsigned i = 128; i < 208; i++) mix(buf[i]);
+    report("tbi");
     /* literal pool, prfm */
     u64 lit, lit2;
     __asm__ volatile("ldr %0, 1f\n\tldrsw %1, 2f\n\tprfm pldl1keep, [%0]\n\tb 3f\n\t.balign 8\n1:\t.quad 0x0123456789abcdef\n2:\t.word 0x80000001\n3:"

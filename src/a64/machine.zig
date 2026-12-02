@@ -96,6 +96,11 @@ pub const Machine = struct {
         m.slot(va).* = ((pa >> 12) << 10) | prot | U | A | D | V;
         m.cpu.flushAll();
     }
+    /// Point the read-write page at `va` to `pa` without a TLB flush (a
+    /// kernel's PTE change before its flush of the page).
+    pub fn remap(m: *Machine, va: u64, pa: u64) void {
+        m.slot(va).* = ((pa >> 12) << 10) | R | W | U | A | D | V;
+    }
     pub fn unmap(m: *Machine, va: u64) void {
         m.slot(va).* = 0;
         m.cpu.flushAll();

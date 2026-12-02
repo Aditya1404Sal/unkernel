@@ -293,6 +293,78 @@ test "a64 run: faults are precise (pair store across a page end, writeback, load
     try t.expectEqualSlices(u8, &(.{0} ** 8), m.at(0x20ff0)[0..8]);
 }
 
+test "a64 run: data addresses ignore their top byte (TBI), as arm64 Linux user space has it" {
+    inline for (.{ false, true }) |ref| {
+        var m = try Machine.init(t.allocator);
+        defer m.deinit();
+        m.mapData(0x20000, 2);
+        m.regs.x[1] = 0x0200_0000_0002_0ff8; // tag 2 (scudo's chunk headers); the pair crosses a page end
+        m.regs.x[2] = 0x1111_1111_1111_1111;
+        m.regs.x[3] = 0x2222_2222_2222_2222;
+        m.regs.x[11] = 0xff00_0000_0002_0010; // tag 0xff, bit 55 clear
+        m.code(0x10000, &.{
+            0xa9000c22, // stp x2, x3, [x1]
+            0xa9401825, // ldp x5, x6, [x1]
+            0xf9400024, // ldr x4, [x1]
+            0xf9000163, // str x3, [x11]
+            0xc85f7d67, // ldxr x7, [x11]
+            0xc8087d62, // stxr w8, x2, [x11]
+            0xf8220169, // ldadd x2, x9, [x11]
+            0xf940016a, // ldr x10, [x11]
+            mach.svc0,
+        });
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), if (ref) m.runRef(100) else m.run(100));
+        try t.expectEqual(@as(u64, 0x1111_1111_1111_1111), std.mem.readInt(u64, m.at(0x20ff8)[0..8], .little));
+        try t.expectEqual(@as(u64, 0x2222_2222_2222_2222), std.mem.readInt(u64, m.at(0x21000)[0..8], .little));
+        try t.expectEqual(m.regs.x[2], m.regs.x[5]);
+        try t.expectEqual(m.regs.x[3], m.regs.x[6]);
+        try t.expectEqual(m.regs.x[2], m.regs.x[4]);
+        try t.expectEqual(m.regs.x[3], m.regs.x[7]);
+        try t.expectEqual(@as(u64, 0), m.regs.x[8]); // the exclusive pair held
+        try t.expectEqual(m.regs.x[2], m.regs.x[9]);
+        try t.expectEqual(@as(u64, 0x2222_2222_2222_2222), m.regs.x[10]);
+        // A tagged address of an unmapped page faults at the untagged address.
+        m.regs.x[1] = 0x0200_0000_0003_0000;
+        m.code(0x11000, &.{ 0xf9400024, mach.svc0 }); // ldr x4, [x1]
+        try t.expectEqual(@as(u32, mach.EV_FAULT), if (ref) m.runRef(10) else m.run(10));
+        try t.expectEqual(@as(u64, 0x30000), m.cpu.ev.addr);
+        // Bit 55 set: the address is in the upper half once untagged, and faults.
+        m.regs.x[1] = 0x0080_0000_0002_0000;
+        m.regs.pc = 0x11000;
+        try t.expectEqual(@as(u32, mach.EV_FAULT), if (ref) m.runRef(10) else m.run(10));
+        try t.expectEqual(@as(u64, 0xff80_0000_0002_0000), m.cpu.ev.addr);
+    }
+}
+
+test "a64 run: a tagged data address fills the TLB under its tag; a flush of its page drops that entry" {
+    inline for (.{ false, true }) |ref| {
+        var m = try Machine.init(t.allocator);
+        defer m.deinit();
+        m.mapData(0x20000, 1);
+        const pa2 = m.frame();
+        std.mem.writeInt(u64, m.at(0x20000)[0..8], 1, .little);
+        std.mem.writeInt(u64, m.bytes(pa2)[0..8], 2, .little);
+        m.regs.x[1] = 0xb400_0000_0002_0000; // bionic's heap pointer tag
+        m.code(0x10000, &.{ 0xf9400024, 0xf9000025, mach.svc0 }); // ldr x4, [x1]; str x5, [x1]
+        m.regs.x[5] = 7;
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), if (ref) m.runRef(10) else m.run(10));
+        try t.expectEqual(@as(u64, 1), m.regs.x[4]);
+        // The page moves: until the flush, the translation through the tag stays (as on hardware) ...
+        m.remap(0x20000, pa2);
+        m.regs.pc = 0x10000;
+        m.regs.x[5] = 8;
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), if (ref) m.runRef(10) else m.run(10));
+        try t.expectEqual(@as(u64, 7), m.regs.x[4]);
+        // ... and the kernel's flush of the untagged page drops it, for loads and stores.
+        m.cpu.flushRange(0x20000, 0x21000);
+        m.regs.pc = 0x10000;
+        m.regs.x[5] = 9;
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), if (ref) m.runRef(10) else m.run(10));
+        try t.expectEqual(@as(u64, 2), m.regs.x[4]);
+        try t.expectEqual(@as(u64, 9), std.mem.readInt(u64, m.bytes(pa2)[0..8], .little));
+    }
+}
+
 test "a64 run: tpidr_el0, nzcv, fpcr, dczid, dc zva, ldr literal, q-register loads" {
     var m = try Machine.init(t.allocator);
     defer m.deinit();
