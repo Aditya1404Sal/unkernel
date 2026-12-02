@@ -493,7 +493,8 @@ the quick loop and never builds SMP.
   `KW_SMP=1` (and `all`) makes a missing or mismatched SMP kernel an error;
   `KW_SMP=0` leaves it out. The patch takes about 15 s to make, so it is
   cached in `vendor/build/kernel-smp/up.kwpatch` while both kernels stay
-  the same. The bundle is copied to `web/kernel/` for `pnpm dev`.
+  the same. The bundle is copied to `web/kernel/` for `pnpm dev` (not a
+  variant's, below).
 - **Build stamps.** Kernels are reproducible: the same tree, kwemu sources
   and toolchain give the same bytes, and so the same patch (checked
   2026-11-17). `kernel_stamps` exports `KBUILD_BUILD_USER` and `_HOST`
@@ -515,8 +516,13 @@ the quick loop and never builds SMP.
   The CLI, `pnpm build` and the tests read `vendor/build`, so pass them
   paths (`--kernel`, `--distro`, `UNKERNEL_TEST_KERNEL`,
   `UNKERNEL_TEST_DISTRO_DIR`). `KWEMU=path` takes a prebuilt
-  kwemu as is, `KWEMU=none` links a stub. The header of `build.sh` lists
-  the rest.
+  kwemu as is, `KWEMU=none` links a stub. `KW_EXTRA_CONFIG="a.config
+  ..."` merges more fragments from `arch/wasm/configs` after the kernel's
+  own, in both kernels (a kernel variant); `.config` is made again when
+  the list (kept in `.kw_fragments` beside it) or a fragment changes, and
+  a fragment the tree lacks stops the build. Give a variant its own
+  `KW_BUILD`, or it replaces the default build's outputs; its bundle is
+  not copied to `web/kernel/`. The header of `build.sh` lists the rest.
 
 ## Kernel tests
 
