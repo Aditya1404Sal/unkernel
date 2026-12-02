@@ -367,7 +367,8 @@ upstream when the mirror fails; elsewhere from the upstreams only.
 and `NAME.ext4` (`KW_DISTRO_OUT` elsewhere, `KW_DISTRO_FORMATS` picks),
 `NAME.id` (the image id) and then the index `distros.json` (guest/README.md),
 which a release publishes with the `.erofs` images for `fetchDistro()`
-(js.md).
+(js.md). A distro with a file `by-name` is built only when named and
+writes to a folder of its own.
 Both formats come from one tar stream (`guest/tools/mktree.py`) with the
 upstream tarball's owners, modes and hard links and fixed times, so no
 step needs root and a rebuild is byte-identical. `guest/lib/image.sh` has

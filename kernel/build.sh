@@ -595,7 +595,7 @@ all)
 	build_datadisk || true   # without mke2fs: a bundle without the data disk
 	"$root/guest/build.sh" base
 	bundle_base
-	"$root/guest/build.sh" distro   # every distro, then distros.json
+	"$root/guest/build.sh" distro   # every distro but the by-name ones (android), then distros.json
 	;;
 *) echo "usage: $0 [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|patches|all]" >&2; exit 2 ;;
 esac
