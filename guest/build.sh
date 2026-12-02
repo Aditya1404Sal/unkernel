@@ -9,7 +9,8 @@
 #                                     bundles it into unkernel.wasm
 #   guest/build.sh distro [NAME...]   the distro images NAME.erofs and
 #                                     NAME.ext4 (distro/NAME/build.sh),
-#                                     default: every distro; then index
+#                                     default: every distro but those built
+#                                     by name only; then index
 #   guest/build.sh index              distros.json next to the images: the
 #                                     index of every image there, with the
 #                                     base bundle's ABI and base id
@@ -17,10 +18,12 @@
 #   guest/build.sh list               the distros and their pinned versions
 #
 # A distro is a directory distro/NAME/ with build.sh and pins.sh; nothing
-# here lists them. Environment (see README.md): KW_BUILD, KW_BASE_OUT,
-# KW_DISTRO_OUT, KW_DISTRO_FORMATS, KW_EROFS_COMPRESS, KW_EROFS_OPTS,
-# KW_RELEASE, NAME_TARBALL=file. A distro's build.sh gets KW_DISTRO (its
-# name) and KW_DISTRO_DIR (its directory).
+# here lists them. One with a file by-name is built only when named and
+# writes its image elsewhere, so no index follows its build.
+# Environment (see README.md): KW_BUILD, KW_BASE_OUT, KW_DISTRO_OUT,
+# KW_DISTRO_FORMATS, KW_EROFS_COMPRESS, KW_EROFS_OPTS, KW_RELEASE,
+# NAME_TARBALL=file. A distro's build.sh gets KW_DISTRO (its name) and
+# KW_DISTRO_DIR (its directory).
 set -euo pipefail
 
 guest="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +37,8 @@ distros() {
 		echo "${d##*/}"
 	done
 }
+
+by_name() { [ -e "$guest/distro/$1/by-name" ]; }
 
 # run_distro NAME: build its images.
 run_distro() {
@@ -59,15 +64,21 @@ index() {
 case $what in
 base) "$guest/base/build.sh" ;;
 distro)
-	[ $# -gt 0 ] || set -- $(distros)
-	for n; do run_distro "$n"; done
-	index
+	if [ $# = 0 ]; then
+		for n in $(distros); do by_name "$n" || set -- "$@" "$n"; done
+	fi
+	indexed=0
+	for n; do
+		run_distro "$n"
+		by_name "$n" || indexed=1
+	done
+	[ "$indexed" = 0 ] || index
 	;;
 index) index ;;
 list)
 	for n in $(distros); do
 		v=$(N=$(echo "$n" | tr a-z A-Z); . "$guest/distro/$n/pins.sh"; eval echo "\${${N}_VERSION:-?}")
-		echo "$n $v"
+		echo "$n $v$(by_name "$n" && echo " (by name)")"
 	done
 	;;
 *)
