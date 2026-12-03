@@ -72,7 +72,10 @@ renderbuffers, which cannot be sampled (patch 17).
 
 `vendor/` is not a record: commit on `kw-wasm` and re-export the series
 (`gl/wasm/build.sh` has the command). `build.sh` never re-applies an
-existing `kw-wasm`; it warns when its commit count and the series differ.
+existing `kw-wasm`, and compares it with the series patch by patch: it
+stops when the branch is the series' first patches without the later ones
+(applied before they came; rename the branch to re-apply the series) and
+warns when it differs otherwise (commits not exported, a patch changed).
 
 ```sh
 gl/wasm/build.sh             # toolchain, source, the module (a few min the first time)
