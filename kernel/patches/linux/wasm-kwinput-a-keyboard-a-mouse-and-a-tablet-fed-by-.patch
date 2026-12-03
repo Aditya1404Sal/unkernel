@@ -19,11 +19,20 @@ BTN_TOUCH, no tool bits and no INPUT_PROP_DIRECT. udev and libinput take
 it as a mouse with absolute motion, and X's evdev driver as an absolute
 pointer that it scales to the screen, i.e. the framebuffer mode.
 
+With kwinput.touch=1 on the command line (a bool parameter, read only in
+sysfs) the tablet is a one-finger touchscreen instead: BTN_TOUCH and
+INPUT_PROP_DIRECT in place of the three buttons, and the host's BTN_LEFT
+on it is reported as BTN_TOUCH, so the host sends the same events either
+way. Android takes such a device as a touchscreen, so its host can give
+it taps and swipes with no pointer lock and no mouse pointer on its
+screen. Off by default: libinput and X would take the tablet as a
+touchscreen too, which a desktop does not want.
+
 The host queues events and raises WASM_IRQ_INPUT (5) in wasm_host_irqs,
 polled like the other host interrupts. The handler pulls them into a
 static buffer with wasm_driver_input_read() (12 bytes each: device 0, 1
-or 2, type, code, value) and reports them as they are; the host adds the
-EV_SYN reports.
+or 2, type, code, value) and reports them as they are (but for the
+touchscreen's finger); the host adds the EV_SYN reports.
 
 The input_dev open and close callbacks, which run when the first program
 opens a device through evdev and when the last closes it, report the set
@@ -36,16 +45,16 @@ the three devices share: CPU 0 runs each to the end. The events already
 arrive through CPU 0's interrupt, and input_event() reaches evdev's
 readers on any CPU.
 ---
- drivers/input/Kconfig   |   9 ++
+ drivers/input/Kconfig   |  10 ++
  drivers/input/Makefile  |   1 +
- drivers/input/kwinput.c | 233 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 243 insertions(+)
+ drivers/input/kwinput.c | 253 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 264 insertions(+)
  create mode 100644 drivers/input/kwinput.c
 
 diff --git a/drivers/input/Kconfig b/drivers/input/Kconfig
 --- a/drivers/input/Kconfig
 +++ b/drivers/input/Kconfig
-@@ -152,6 +152,15 @@ config INPUT_EVDEV
+@@ -152,6 +152,16 @@ config INPUT_EVDEV
  	  To compile this driver as a module, choose M here: the
  	  module will be called evdev.
  
@@ -57,6 +66,7 @@ diff --git a/drivers/input/Kconfig b/drivers/input/Kconfig
 +	  like QEMU's usb-tablet) whose events come from the JavaScript
 +	  host of a unkernel instance (js/core/input.ts). They are
 +	  registered only when the host has a display (FB_KWFB).
++	  kwinput.touch=1 makes the tablet a one-finger touchscreen.
 +
  config INPUT_KUNIT_TEST
  	tristate "KUnit tests for Input" if !KUNIT_ALL_TESTS
@@ -76,7 +86,7 @@ diff --git a/drivers/input/kwinput.c b/drivers/input/kwinput.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/input/kwinput.c
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,253 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwinput: keyboard and mouse events from the JavaScript host (unkernel).
@@ -95,6 +105,11 @@ new file mode 100644
 + *    or a stylus as a mouse (ID_INPUT_MOUSE) with absolute motion, and X's
 + *    evdev driver as an absolute pointer scaled to the screen.
 + * Separate devices, so that each classifies the usual way.
++ *
++ * kwinput.touch=1 makes the tablet a one-finger touchscreen for systems
++ * that want one (Android): BTN_TOUCH and INPUT_PROP_DIRECT in place of the
++ * buttons, and the host's BTN_LEFT on it is reported as BTN_TOUCH. Off by
++ * default, as desktops (libinput, X) would take it as a touchscreen too.
 + *
 + * The host queues events and raises WASM_IRQ_INPUT in wasm_host_irqs; like
 + * the other host interrupts it is polled when user mode returns to the
@@ -118,6 +133,7 @@ new file mode 100644
 +#include <linux/input.h>
 +#include <linux/interrupt.h>
 +#include <linux/module.h>
++#include <linux/moduleparam.h>
 +#include <asm/irq.h>
 +#include <asm/wasm.h>
 +
@@ -152,6 +168,10 @@ new file mode 100644
 +static struct kwinput_event kwinput_buf[KWINPUT_BATCH];
 +static u32 kwinput_open_mask;
 +
++static bool kwinput_touch;
++module_param_named(touch, kwinput_touch, bool, 0444);
++MODULE_PARM_DESC(touch, "Make the tablet a one-finger touchscreen");
++
 +static irqreturn_t kwinput_irq(int irq, void *dev_id)
 +{
 +	long n, i;
@@ -160,10 +180,15 @@ new file mode 100644
 +		n = wasm_driver_input_read(kwinput_buf, KWINPUT_BATCH);
 +		for (i = 0; i < n; i++) {
 +			const struct kwinput_event *e = &kwinput_buf[i];
++			unsigned int code = e->code;
 +
++			/* With touch, the tablet's left button is the finger. */
++			if (kwinput_touch && e->dev == KWINPUT_TABLET &&
++			    e->type == EV_KEY && code == BTN_LEFT)
++				code = BTN_TOUCH;
 +			if (e->dev < KWINPUT_NDEV)
 +				input_event(kwinput_dev[e->dev], e->type,
-+					    e->code, e->value);
++					    code, e->value);
 +		}
 +	} while (n == KWINPUT_BATCH);
 +	return IRQ_HANDLED;
@@ -270,9 +295,14 @@ new file mode 100644
 +	input_set_abs_params(tablet, ABS_X, 0, KWINPUT_ABS_MAX, 0, 0);
 +	input_set_abs_params(tablet, ABS_Y, 0, KWINPUT_ABS_MAX, 0, 0);
 +	input_set_capability(tablet, EV_REL, REL_WHEEL);
-+	input_set_capability(tablet, EV_KEY, BTN_LEFT);
-+	input_set_capability(tablet, EV_KEY, BTN_RIGHT);
-+	input_set_capability(tablet, EV_KEY, BTN_MIDDLE);
++	if (kwinput_touch) {
++		input_set_capability(tablet, EV_KEY, BTN_TOUCH);
++		__set_bit(INPUT_PROP_DIRECT, tablet->propbit);
++	} else {
++		input_set_capability(tablet, EV_KEY, BTN_LEFT);
++		input_set_capability(tablet, EV_KEY, BTN_RIGHT);
++		input_set_capability(tablet, EV_KEY, BTN_MIDDLE);
++	}
 +
 +	kwinput_dev[KWINPUT_KEYBOARD] = kbd;
 +	kwinput_dev[KWINPUT_MOUSE] = mouse;

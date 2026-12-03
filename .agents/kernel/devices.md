@@ -105,6 +105,12 @@ INPUT_PROP_DIRECT, so udev and libinput call it a mouse with absolute
 motion and X's evdev an absolute pointer). Device numbers 0, 1, 2 in the
 events and the open mask.
 
+- `kwinput.touch=1` (a bool parameter, 0444, off by default) makes the
+  tablet a one-finger touchscreen: BTN_TOUCH and INPUT_PROP_DIRECT instead
+  of the three buttons, and the host's BTN_LEFT on it is reported as
+  BTN_TOUCH, so the host's calls stay the same. Android takes it as its
+  touchscreen (an Android guest needs it); the other distros leave it off,
+  as libinput and X would take the tablet as a touchscreen too.
 - `wasm_driver_input_init()`; `wasm_driver_input_state(mask)` from the open
   and close callbacks; `wasm_driver_input_read(buf, max)` pulls 12-byte
   events (device, type, code, value) after the host raises IRQ 5. The host

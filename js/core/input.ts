@@ -7,7 +7,9 @@
 // desktops (X) read the tablet, so the host pointer moves in and out of
 // the picture freely. Absolute positions are normalised: 0..1 across the
 // picture, sent as ABS_X/ABS_Y over 0..ABS_MAX (X scales them to its
-// screen, i.e. the framebuffer mode).
+// screen, i.e. the framebuffer mode). A kernel booted with kwinput.touch=1
+// makes the tablet a one-finger touchscreen (Android's): the calls stay the
+// same, and tabletButton(BTN_LEFT) is the finger.
 //
 // Events are Linux input events (type, code, value; key codes from
 // <linux/input-event-codes.h>). They are queued here, IRQ 5 (IRQ_INPUT) is
