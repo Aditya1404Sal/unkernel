@@ -180,12 +180,19 @@ in every other build:
   code under that symbol uses plain accesses for unaligned data), and the
   BPF verifier then allows the misaligned packet access of Android's
   rawip programs.
+- KW_ANDROID_IRQ_WORK_RAISE raises irq_work by a self-IPI on SMP kernels:
+  KW_IPI_IRQ_WORK, bit 28 of a CPU's word next to the four IPIs, which
+  kw_handle_ipis() takes with irq_work_run(), so queued work runs when
+  interrupts are enabled again rather than at the next tick (the BPF
+  memory allocator refills its per-CPU caches by irq_work). A restore
+  clears the words, so __kw_resume() raises it again on every online
+  CPU. A UP kernel has no IPI words and keeps the tick.
 
 Co-developed-by: Joel Severin <joel.severin@icemanor.se>
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
  arch/wasm/Kbuild                         |    1 +
- arch/wasm/Kconfig                        |  132 +++
+ arch/wasm/Kconfig                        |  146 +++
  arch/wasm/Kconfig.debug                  |    1 +
  arch/wasm/Makefile                       |   64 ++
  arch/wasm/include/asm/Kbuild             |   11 +
@@ -203,8 +210,8 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/futex.h            |   70 ++
  arch/wasm/include/asm/hwcap.h            |   25 +
  arch/wasm/include/asm/io.h               |   23 +
- arch/wasm/include/asm/irq.h              |   59 +
- arch/wasm/include/asm/irq_work.h         |   15 +
+ arch/wasm/include/asm/irq.h              |   65 ++
+ arch/wasm/include/asm/irq_work.h         |   26 +
  arch/wasm/include/asm/irqflags.h         |   98 ++
  arch/wasm/include/asm/kw_emu.h           |  246 +++++
  arch/wasm/include/asm/kwcpu.h            |   23 +
@@ -261,15 +268,15 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/irq.c                   |  307 ++++++
  arch/wasm/kernel/irqflags.c              |   10 +
  arch/wasm/kernel/kwemu_stub.c            |   51 +
- arch/wasm/kernel/park.c                  | 1275 ++++++++++++++++++++++
- arch/wasm/kernel/process.c               |  549 ++++++++++
+ arch/wasm/kernel/park.c                  | 1284 ++++++++++++++++++++++
+ arch/wasm/kernel/process.c               |  549 +++++++++
  arch/wasm/kernel/prof.c                  |  314 ++++++
  arch/wasm/kernel/ptrace.c                |  297 +++++
  arch/wasm/kernel/random.c                |   19 +
  arch/wasm/kernel/reboot.c                |   46 +
  arch/wasm/kernel/setup.c                 |   70 ++
  arch/wasm/kernel/signal.c                |  324 ++++++
- arch/wasm/kernel/smp.c                   |  204 ++++
+ arch/wasm/kernel/smp.c                   |  216 ++++
  arch/wasm/kernel/sync.c                  |   35 +
  arch/wasm/kernel/sys.c                   |   27 +
  arch/wasm/kernel/syscall_table.c         |   24 +
@@ -290,7 +297,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  174 +++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10724 insertions(+)
+ 106 files changed, 10776 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -405,7 +412,7 @@ diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/Kconfig
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,146 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +
 +menu "Wasm-specific options"
@@ -496,6 +503,20 @@ new file mode 100644
 +	  then allows misaligned packet access, which Android's rawip
 +	  programs (offload.o, clatd.o) need. Wasm atomics still need
 +	  natural alignment. Only for the android variant; if unsure, say N.
++
++# On only in the android variant (arch/wasm/configs/android.config).
++config KW_ANDROID_IRQ_WORK_RAISE
++	bool "irq_work raised by a self-IPI (android variant)"
++	help
++	  irq_work_queue() sets KW_IPI_IRQ_WORK in this CPU's word of
++	  pending interrupts, so the work runs as soon as interrupts are
++	  enabled again instead of at the next tick (10 ms at HZ=100). The
++	  BPF memory allocator refills its per-CPU caches by irq_work: from
++	  the tick alone, quick inserts into a BPF_F_NO_PREALLOC hash map (as
++	  Android's netd maps get) empty the cache and fail with -ENOMEM.
++	  SMP kernels only: a UP kernel has no IPI words and keeps running
++	  irq_work from the tick. Only for the android variant; if unsure,
++	  say N.
 +
 +config 64BIT
 +	def_bool y
@@ -1320,7 +1341,7 @@ diff --git a/arch/wasm/include/asm/irq.h b/arch/wasm/include/asm/irq.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/irq.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,65 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_IRQ_H
@@ -1355,7 +1376,13 @@ new file mode 100644
 +#define KW_IPI_STOP			26
 +/* No handler: ends a blocking wait for a lock or a csd (wait.c). */
 +#define KW_IPI_KICK			27
++#ifdef CONFIG_KW_ANDROID_IRQ_WORK_RAISE
++/* arch_irq_work_raise(): run this CPU's irq_work (smp.c). */
++#define KW_IPI_IRQ_WORK			28
++#define KW_IPI_MASK			(31U << KW_IPI_RESCHEDULE)
++#else
 +#define KW_IPI_MASK			(15U << KW_IPI_RESCHEDULE)
++#endif
 +
 +#include <asm-generic/irq.h>
 +
@@ -1384,12 +1411,22 @@ diff --git a/arch/wasm/include/asm/irq_work.h b/arch/wasm/include/asm/irq_work.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/irq_work.h
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,26 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_IRQ_WORK_H
 +#define _ASM_WASM_IRQ_WORK_H
 +
++#if defined(CONFIG_KW_ANDROID_IRQ_WORK_RAISE) && defined(CONFIG_SMP)
++/*
++ * arch_irq_work_raise() sets KW_IPI_IRQ_WORK in this CPU's word (smp.c),
++ * taken when interrupts are enabled again.
++ */
++static inline bool arch_irq_work_has_interrupt(void)
++{
++	return true;
++}
++#else
 +/*
 + * There is no self-IPI to raise: queued irq_work runs from the timer tick
 + * (irq_work_tick()), and NO_HZ keeps the tick while some is pending.
@@ -1398,6 +1435,7 @@ new file mode 100644
 +{
 +	return false;
 +}
++#endif
 +
 +#endif /* _ASM_WASM_IRQ_WORK_H */
 diff --git a/arch/wasm/include/asm/irqflags.h b/arch/wasm/include/asm/irqflags.h
@@ -6058,7 +6096,7 @@ diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/park.c
-@@ -0,0 +1,1275 @@
+@@ -0,0 +1,1284 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Parking: bring every task to a point where all of its state is in guest
@@ -7082,6 +7120,15 @@ new file mode 100644
 +
 +	kw_host_reset(wasm_kw_cpu);
 +	kw_irq_words_reset();
++#ifdef CONFIG_KW_ANDROID_IRQ_WORK_RAISE
++	/*
++	 * A raise of irq_work queued before the snapshot point may have been
++	 * in a word cleared now (CPU 0's by the host): raise it again on
++	 * every CPU, as irq_work_queue() does not while its list is not empty.
++	 */
++	for_each_online_cpu(cpu)
++		kw_irq_raise(cpu, BIT(KW_IPI_IRQ_WORK));
++#endif
 +	kw_stack_drops_reset();
 +	memset(kw_park_slots, 0, sizeof(kw_park_slots));
 +	cpumask_clear(&kw_park_back);
@@ -8992,7 +9039,7 @@ diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/smp.c
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,216 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SMP: one instance of the kernel module per CPU, each in its own host
@@ -9015,6 +9062,7 @@ new file mode 100644
 +#include <linux/cpu.h>
 +#include <linux/delay.h>
 +#include <linux/interrupt.h>
++#include <linux/irq_work.h>
 +#include <linux/memblock.h>
 +#include <linux/sched/mm.h>
 +#include <linux/sched/task_stack.h>
@@ -9161,12 +9209,23 @@ new file mode 100644
 +	}
 +}
 +
++#ifdef CONFIG_KW_ANDROID_IRQ_WORK_RAISE
++void arch_irq_work_raise(void)
++{
++	kw_irq_raise(smp_processor_id(), BIT(KW_IPI_IRQ_WORK));
++}
++#endif
++
 +void kw_handle_ipis(u32 bits)
 +{
 +	if (bits & BIT(KW_IPI_RESCHEDULE))
 +		scheduler_ipi();
 +	if (bits & BIT(KW_IPI_CALL_FUNC))
 +		generic_smp_call_function_interrupt();
++#ifdef CONFIG_KW_ANDROID_IRQ_WORK_RAISE
++	if (bits & BIT(KW_IPI_IRQ_WORK))
++		irq_work_run();
++#endif
 +	if (bits & BIT(KW_IPI_STOP))
 +		kw_ipi_stop();
 +}

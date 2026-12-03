@@ -153,6 +153,15 @@ times, all resumed in place, and restarted 6 kthreads on 2 CPUs, 21 on 4.
   interrupts run on CPU 0); the others are `kw_irq_words[]`. IPIs are bits
   24-27 (`KW_IPI_*`, irq.h; 27, the kick, has no handler: it only ends a
   blocked wait).
+- The android variant adds bit 28, `KW_IPI_IRQ_WORK`
+  (`KW_ANDROID_IRQ_WORK_RAISE`, in the arch patch): `arch_irq_work_raise()`
+  sets it in its own CPU's word and `kw_handle_ipis()` runs
+  `irq_work_run()`, so queued irq_work runs when interrupts are enabled
+  again rather than at the next tick (BPF's memory allocator refills its
+  caches by irq_work). Like bits 24-27 it is taken before the parking
+  rendezvous completes, and a restore clears the words (CPU 0's by the
+  host), so `__kw_resume()` raises it again on every CPU: a raise in that
+  window is not lost.
 - The timer is a per-CPU clockevent (IRQ 0 is a percpu-devid interrupt)
   with a per-CPU expiry.
 - Polling widens: a CPU also takes what is pending when it enables

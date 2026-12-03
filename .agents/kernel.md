@@ -321,8 +321,8 @@ Node's `node:wasi`.
   room to send, a controller attached or detached; on SMP also another
   CPU's sends for CPU 0).
   Bits without a handler are cleared and
-  ignored. SMP adds a word per CPU and IPI bits 24-27
-  (smp.md).
+  ignored. SMP adds a word per CPU and IPI bits 24-27, and 28 in the
+  android variant (smp.md).
 - The timer is a one-shot deadline, checked against the host monotonic
   clock.
 - Everything is checked when a slice ends, in `arch_cpu_idle`
@@ -348,7 +348,8 @@ Node's `node:wasi`.
 - irq_work runs from the timer tick: `arch_irq_work_has_interrupt()` is
   false, since nothing could raise the interrupt (otherwise irq_work never
   runs and every Tiny SRCU `synchronize_srcu()` hangs: inotify `close()`,
-  systemd).
+  systemd). The android variant's SMP kernels raise it by a self-IPI
+  (smp.md).
 - A single long stay in the kernel (one big syscall) delays these checks
   until it returns or calls `cond_resched()` (status.md; what SMP polls
   besides: smp.md).

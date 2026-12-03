@@ -39,10 +39,10 @@ calls.
 
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/configs/android.config |  94 +++++++++++
+ arch/wasm/configs/android.config |  97 +++++++++++
  arch/wasm/configs/kw_defconfig   | 270 +++++++++++++++++++++++++++++++
  arch/wasm/configs/kw_smp.config  |  32 ++++
- 3 files changed, 396 insertions(+)
+ 3 files changed, 399 insertions(+)
  create mode 100644 arch/wasm/configs/android.config
  create mode 100644 arch/wasm/configs/kw_defconfig
  create mode 100644 arch/wasm/configs/kw_smp.config
@@ -51,7 +51,7 @@ diff --git a/arch/wasm/configs/android.config b/arch/wasm/configs/android.config
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/configs/android.config
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,97 @@
 +# The android variant: merged over kw_defconfig (and kw_smp.config) when
 +# kernel/build.sh runs with KW_EXTRA_CONFIG=android.config, for LineageOS
 +# 24 (Android 17): what Android needs that the defaults lack, and the
@@ -146,6 +146,9 @@ new file mode 100644
 +# Efficient unaligned access (the BPF verifier then takes the rawip
 +# programs' misaligned packet access).
 +CONFIG_KW_ANDROID_EFFICIENT_UNALIGNED=y
++# irq_work raised by a self-IPI on SMP (BPF's allocator refills its
++# caches by irq_work).
++CONFIG_KW_ANDROID_IRQ_WORK_RAISE=y
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
 --- /dev/null
