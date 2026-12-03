@@ -324,13 +324,26 @@ allocates with it: without it every `sk_storage` element failed with
 ENOMEM, netd's cgroup getsockopt program could not answer its test
 option, and netd's boot check aborted (`netd1shot-fail` reboot).
 
+`KW_ANDROID_VIRTGPU_ABGR` (patch `drm/virtio: take ABGR8888 and XBGR8888
+framebuffers with virgl`): virtio-gpu framebuffers in ABGR8888 and
+XBGR8888 with virgl, for blob and 3D resources, which Android's composer
+uses, and the primary plane's blend mode "None" (devices.md, virtio-gpu).
+
 Cost, each patch added in turn on the ones before it (first the
-variant's own lines against the default build), all on one tree and one
-base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
-(the UP kernel and the SMP patch), and the raw size of each kernel's
-`vmlinux32.wasm`. The bundle's deltas under about 3 KB gzip and 1 KB raw
-are noise: each build has another build id in its banner, and the SMP
-patch is a diff.
+variant's own lines against the default build): gzip -9 and raw size of
+the bundle `unkernel.wasm` (the UP kernel and the SMP patch), and the
+raw size of each kernel's `vmlinux32.wasm`. The rows were measured on
+one tree and one base on 2026-12-03, but for the ring buffer and ABGR
+rows (2026-12-04, on a later tree of the same work). The whole variant's
+row is of the head's two bundles (2026-12-04): unlike the rows above,
+their tree has the tagged address ABI, and the drm_crtc backport that
+follows. A bundle's delta of a few KB is noise: each build has another
+build id in its banner, and the SMP patch is a diff; the tagged address
+ABI (about 6.4 KB per kernel, no variant option) moved the whole
+variant's delta by 5.7 KB gzip and 10.8 KB raw. With the options off,
+the default build's code does not change but for line numbers: its
+`.config` gains only `is not set` lines, and the ABGR patch moves the
+line numbers in five WARN_ON()s of drm/virtio.
 
 | Patch | gzip | raw | UP kernel | SMP kernel |
 | --- | ---: | ---: | ---: | ---: |
@@ -343,6 +356,8 @@ patch is a diff.
 | KW_ANDROID_EFFICIENT_UNALIGNED (in the arch patch) | -3,597 B | -9,263 B | -8,653 B | -8,653 B |
 | KW_ANDROID_IRQ_WORK_RAISE (in the arch patch) | -19 B | -709 B | 0 B | -58 B |
 | `slab: let kmalloc_nolock() work without NMIs` (KW_ANDROID_KMALLOC_NOLOCK) | +364 B | +485 B | -28 B | -28 B |
+| `drm/virtio: take ABGR8888 and XBGR8888 framebuffers with virgl` (KW_ANDROID_VIRTGPU_ABGR) | -43 B | +585 B | +451 B | +442 B |
+| The whole variant against the default build, both of the head (2026-12-04) | +521,236 B | +1,468,634 B | +1,649,116 B | +1,325,794 B |
 
 ## Measuring an option
 

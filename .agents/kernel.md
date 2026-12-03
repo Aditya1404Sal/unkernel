@@ -59,7 +59,8 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   configurable default conntrack hash size and number of dummy
   devices, the switches for
   DRM_PANEL_BRIDGE, DRM_DDC and DRM_HDMI_INFOFRAMES, the virtio-gpu
-  damage-clip backports and capset wait); the arch (everything in
+  damage-clip backports and capset wait, and ABGR8888 and XBGR8888
+  framebuffers with virgl); the arch (everything in
   `arch/wasm` but its configs, with hvc_wasm: UP and SMP, the arm64 user
   ABI, parking and snapshots, pc sampling); each driver, with its SMP
   part (kwblk, kwnet, kwfb, kwinput, sysrq, kwsnd, kwcam, kwvsock, kwshm,
