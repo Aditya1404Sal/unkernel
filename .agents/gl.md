@@ -2012,7 +2012,7 @@ false`): Android has no vtest client.
   first 1590 ms, and 869 to 1238 ms in the swipe); a SIGSTOP of SurfaceFlinger and the composer
   took none (a stopped task never parks: `did not park` at the 2 s
   limit); `input keyevent KEYCODE_SLEEP` took all 13 but quieted in 2.3
-  to 2.4 s. A right click after each save changed the screen, and
+  to 2.4 s. A long press after each save changed the screen, and
   system_server, SurfaceFlinger and the composer kept their pids.
 - **The wake**: a still screen presents nothing, so after a restore (and
   after a refused save) the page runs `service call SurfaceFlinger 1004`

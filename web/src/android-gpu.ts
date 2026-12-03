@@ -22,9 +22,10 @@ export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 
 
 /**
  * LineageOS's command line (its virtio device words; its PID 1, the image's own kw-init, mounts selinuxfs and runs
- * init's selinux_setup itself).
+ * init's selinux_setup itself). kwinput.touch=1, a kernel parameter (before `--`), makes kwinput's tablet Android's
+ * touchscreen (android-input.ts).
  */
-export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on -- androidboot.hardware=virtio androidboot.selinux=permissive " +
+export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on kwinput.touch=1 -- androidboot.hardware=virtio androidboot.selinux=permissive " +
 	"androidboot.verifiedbootstate=orange androidboot.lcd_density=320 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1";
 
 /**

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's APK install (src/android-apk.ts) without a DOM or a kernel: the code paths read
 // from `cmd package list packages -f` (codePaths), Android's reason from `cmd package install`'s output
-// (androidReason), and the install the page refuses before any guest command (apkInstall: one at a time), against
-// a fake machine and fake page elements.
+// (androidReason), and the installs the page refuses before any guest command (apkInstall: one at a time, and none
+// while the page is busy), against a fake machine and fake page elements.
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
@@ -61,7 +61,7 @@ test("androidReason: the text in Failure [...], brackets inside it kept; else th
 });
 
 /** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK. */
-function page() {
+function page(busy?: () => string | undefined) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const statuses: Array<[string, string]> = [];
 	let change: (() => void) | undefined;
@@ -70,7 +70,7 @@ function page() {
 	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
 	const apk = apkInstall({
 		zone: zone as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, input: input as unknown as HTMLInputElement,
-		status: (k, v) => statuses.push([k, v]), log: () => {},
+		status: (k, v) => statuses.push([k, v]), log: () => {}, busy,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
@@ -92,4 +92,25 @@ test("a second file while one installs is refused, with no guest command for it"
 	assert.match(p.apk.runs[1]!.message!, /^Notes\.apk: refused, one install at a time \(Etar\.apk is installing\); try again when it is done$/);
 	assert.equal(p.statuses.at(-1)![0], "apk refused");
 	assert.equal(p.button.textContent, "Installing…");
+});
+
+test("a file while the page is busy (a Save runs) is refused, with no guest command", async () => {
+	let why: string | undefined = "a Save runs, and no new input reaches Android while it does; try again if the session goes on";
+	const p = page(() => why);
+	const { vm, calls } = fakeVm(() => done("", 1, "no list here"));
+	p.apk.ready(vm);
+	p.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.runs[0]!.result, "refused");
+	assert.deepEqual(calls, [], "nothing reached Android");
+	assert.equal(p.apk.runs[0]!.message, `Etar.apk: refused, ${why}`);
+	assert.deepEqual(p.statuses.at(-1)![0], "apk refused");
+	assert.equal(p.button.textContent, "Install APK", "the button stays as it was");
+	// Once the page is no longer busy, a file installs (here it fails at the list, after asking Android for it).
+	why = undefined;
+	p.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.runs[1]!.result, "failed");
+	assert.deepEqual(calls, [["cmd", "package", "list", "packages", "-f"]]);
+	assert.match(p.apk.runs[1]!.message!, /cmd package list packages -f: no list here$/);
 });
