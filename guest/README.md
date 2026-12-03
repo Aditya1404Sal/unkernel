@@ -200,6 +200,7 @@ with each output at the path the test and the page read by default:
 ```sh
 for s in kernel smp datadisk base; do KW_BUILD=vendor/build-android KW_EXTRA_CONFIG=android.config kernel/build.sh $s; done
 sudo env ZIG=$(command -v zig) guest/build.sh distro android
+node --test --test-name-pattern=LineageOS test/distro.test.ts   # test:distro's android row: a boot to sys.boot_completed in Node
 gl/wasm/build.sh
 pnpm install
 pnpm -C web dev --host 127.0.0.1                                 # then http://127.0.0.1:8080/android.html (.agents/web.md, The android page)
