@@ -420,9 +420,12 @@ MTE, PAC, BTI, GCS or POE.
   an untagged one does (a flush of the page drops every tag's entry). All
   tags of a page share its slot, so two tags used on one page refill each
   other's entry (no cost seen in a LineageOS boot; a malloc-heavy load is
-  not measured). Instruction addresses are not untagged. There is no
-  tagged address ABI (`PR_SET_TAGGED_ADDR_CTRL`), so a syscall given a
-  tagged pointer fails with EFAULT.
+  not measured). Instruction addresses are not untagged. The kernel has
+  arm64's tagged address ABI (`PR_SET_TAGGED_ADDR_CTRL`, without MTE;
+  uaccess.h, process.c): a task that opts in may pass tagged pointers to
+  syscalls (bionic then tags its heap pointers with 0xb4), others get
+  EFAULT, and the memory-management syscalls untag for every task, as on
+  arm64.
 - New code: user space makes it visible with DC CVAU and IC IVAU (CTR_EL0
   has IDC = DIC = 0); there is no cache-flush syscall. IC IVAU on one CPU
   is seen by every CPU (smp.md, MM).
@@ -432,13 +435,13 @@ MTE, PAC, BTI, GCS or POE.
   through one tag and a store-exclusive through another always fail,
   where hardware lets them pass (nothing known does that).
 - ptrace (ptrace.c): arm64's regsets NT_PRSTATUS (pstate is NZCV and
-  EL0t), NT_PRFPREG, NT_ARM_TLS and NT_ARM_SYSTEM_CALL (the syscall
-  number apart from x8, as arm64's `syscallno`), which also make the core
-  dump notes; single-step in software (traps.c: `kw_run()` with a budget
-  of 1, a stepped SVC reported at its exit); no hardware breakpoints or
-  watchpoints. The kernel's writes into user code (POKETEXT,
-  `/proc/PID/mem`) flush the page (`flush_icache_user_page`, tlb.c). No
-  modules, swap or kallsyms (config.md).
+  EL0t), NT_PRFPREG, NT_ARM_TLS, NT_ARM_SYSTEM_CALL (the syscall number
+  apart from x8, as arm64's `syscallno`) and NT_ARM_TAGGED_ADDR_CTRL,
+  which also make the core dump notes; single-step in software (traps.c:
+  `kw_run()` with a budget of 1, a stepped SVC reported at its exit); no
+  hardware breakpoints or watchpoints. The kernel's writes into user code
+  (POKETEXT, `/proc/PID/mem`) flush the page (`flush_icache_user_page`,
+  tlb.c). No modules, swap or kallsyms (config.md).
   A wasm trap in the kernel ends the session.
 
 ## Two builds: wasm64 and lowered

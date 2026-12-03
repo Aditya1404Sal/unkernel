@@ -73,6 +73,16 @@ vDSO:
   runs kw_run() with a budget of 1 and reports SIGTRAP/TRAP_TRACE, as
   arm64's software step does.
 - core dumps: the notes come from the regsets (CORE_DUMP_USE_REGSET).
+- tagged addresses: kwemu ignores the top byte of data addresses, and
+  arm64's tagged address ABI (without MTE) lets a task pass tagged
+  pointers to syscalls: PR_SET_TAGGED_ADDR_CTRL and
+  PR_GET_TAGGED_ADDR_CTRL (TIF_TAGGED_ADDR, kept by fork, cleared by
+  exec), the abi.tagged_addr_disabled sysctl and the
+  NT_ARM_TAGGED_ADDR_CTRL regset. The memory-management syscalls untag
+  their addresses for every task; access_ok() takes a tagged pointer only
+  from a task that opted in or from a kernel thread, in an out-of-line
+  check that only an address failing the plain one reaches; the kernel's
+  user accesses ignore the tag, as arm64's TBI0 does.
 
 Time, interrupts and the host:
 
@@ -197,7 +207,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/park.h             |   74 ++
  arch/wasm/include/asm/pgalloc.h          |   42 +
  arch/wasm/include/asm/pgtable.h          |  535 +++++++++
- arch/wasm/include/asm/processor.h        |   98 ++
+ arch/wasm/include/asm/processor.h        |  104 ++
  arch/wasm/include/asm/ptrace.h           |   72 ++
  arch/wasm/include/asm/random.h           |    8 +
  arch/wasm/include/asm/seccomp.h          |   17 +
@@ -207,10 +217,10 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/string.h           |   30 +
  arch/wasm/include/asm/syscall.h          |   95 ++
  arch/wasm/include/asm/syscall_wrapper.h  |   55 +
- arch/wasm/include/asm/thread_info.h      |   48 +
+ arch/wasm/include/asm/thread_info.h      |   51 +
  arch/wasm/include/asm/time.h             |   19 +
  arch/wasm/include/asm/tlbflush.h         |   30 +
- arch/wasm/include/asm/uaccess.h          |  108 ++
+ arch/wasm/include/asm/uaccess.h          |  142 +++
  arch/wasm/include/asm/unistd.h           |   13 +
  arch/wasm/include/asm/vmalloc.h          |    6 +
  arch/wasm/include/asm/wasi.h             |  143 +++
@@ -242,9 +252,9 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/irqflags.c              |   10 +
  arch/wasm/kernel/kwemu_stub.c            |   51 +
  arch/wasm/kernel/park.c                  | 1275 ++++++++++++++++++++++
- arch/wasm/kernel/process.c               |  500 +++++++++
+ arch/wasm/kernel/process.c               |  549 ++++++++++
  arch/wasm/kernel/prof.c                  |  314 ++++++
- arch/wasm/kernel/ptrace.c                |  263 +++++
+ arch/wasm/kernel/ptrace.c                |  297 +++++
  arch/wasm/kernel/random.c                |   19 +
  arch/wasm/kernel/reboot.c                |   46 +
  arch/wasm/kernel/setup.c                 |   70 ++
@@ -262,7 +272,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/lib/delay.c                    |   20 +
  arch/wasm/lib/multi3.c                   |   25 +
  arch/wasm/mm/Makefile                    |    6 +
- arch/wasm/mm/fault.c                     |  367 +++++++
+ arch/wasm/mm/fault.c                     |  377 +++++++
  arch/wasm/mm/init.c                      |   47 +
  arch/wasm/mm/sigpage.c                   |   63 ++
  arch/wasm/mm/tlb.c                       |  391 +++++++
@@ -270,7 +280,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  174 +++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10575 insertions(+)
+ 106 files changed, 10711 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -2706,7 +2716,7 @@ diff --git a/arch/wasm/include/asm/processor.h b/arch/wasm/include/asm/processor
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/processor.h
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,104 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_PROCESSOR_H
@@ -2801,6 +2811,12 @@ new file mode 100644
 +
 +#define KSTK_EIP(tsk)	(task_pt_regs(tsk)->user.pc)
 +#define KSTK_ESP(tsk)	(task_pt_regs(tsk)->user.sp)
++
++/* PR_{SET,GET}_TAGGED_ADDR_CTRL prctl (arm64's tagged address ABI) */
++long set_tagged_addr_ctrl(struct task_struct *task, unsigned long arg);
++long get_tagged_addr_ctrl(struct task_struct *task);
++#define SET_TAGGED_ADDR_CTRL(arg)	set_tagged_addr_ctrl(current, arg)
++#define GET_TAGGED_ADDR_CTRL()		get_tagged_addr_ctrl(current)
 +
 +#endif /* __ASSEMBLER__ */
 +
@@ -3301,7 +3317,7 @@ diff --git a/arch/wasm/include/asm/thread_info.h b/arch/wasm/include/asm/thread_
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/thread_info.h
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,51 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_THREAD_INFO_H
@@ -3348,6 +3364,9 @@ new file mode 100644
 +/* ptrace single-step: kw_run() one instruction at a time (traps.c) */
 +#define TIF_SINGLESTEP		18
 +#define _TIF_SINGLESTEP		(1 << TIF_SINGLESTEP)
++/* PR_SET_TAGGED_ADDR_CTRL: syscalls take tagged user addresses (arm64's) */
++#define TIF_TAGGED_ADDR		19
++#define _TIF_TAGGED_ADDR	(1 << TIF_TAGGED_ADDR)
 +
 +#endif /* _ASM_WASM_THREAD_INFO_H */
 diff --git a/arch/wasm/include/asm/time.h b/arch/wasm/include/asm/time.h
@@ -3413,7 +3432,7 @@ diff --git a/arch/wasm/include/asm/uaccess.h b/arch/wasm/include/asm/uaccess.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/uaccess.h
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,142 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_UACCESS_H
@@ -3425,10 +3444,44 @@ new file mode 100644
 + * pages in through handle_mm_fault() like a hardware page fault would.
 + */
 +
++#include <linux/bitops.h>
 +#include <linux/compiler.h>
 +#include <linux/types.h>
 +#include <linux/unaligned.h>
 +#include <asm/errno.h>
++
++/*
++ * arm64's top-byte-ignore: bits 63..56 of a user address are a tag that
++ * kwemu does not translate (sign-extended from bit 55, as arm64 does, so an
++ * upper-half address stays out of range). Memory-management syscalls always
++ * strip it; access_ok() takes a tagged pointer only from a task that turned
++ * the tagged address ABI on (PR_SET_TAGGED_ADDR_CTRL, TIF_TAGGED_ADDR), and
++ * from a kernel thread (asynchronous I/O for such a task), as on arm64.
++ */
++#define __untagged_addr(addr)	\
++	((__force __typeof__(addr))sign_extend64((__force u64)(addr), 55))
++
++#define untagged_addr(addr)	({					\
++	u64 __addr = (__force u64)(addr);				\
++	__addr &= __untagged_addr(__addr);				\
++	(__force __typeof__(addr))__addr;				\
++})
++
++static inline int __access_ok(const void __user *ptr, unsigned long size);
++int kw_access_ok_tagged(const void __user *addr, unsigned long size);
++
++/*
++ * An untagged address passes or fails as before; only one that fails (a tag,
++ * or out of range) takes the out-of-line check, which keeps every call site
++ * as small as the generic access_ok().
++ */
++static inline int access_ok(const void __user *addr, unsigned long size)
++{
++	if (likely(__access_ok(addr, size)))
++		return 1;
++	return kw_access_ok_tagged(addr, size);
++}
++#define access_ok access_ok
 +
 +unsigned long raw_copy_from_user(void *to, const void __user *from,
 +				 unsigned long n);
@@ -7262,7 +7315,7 @@ diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/process.c
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,549 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Tasks and context switching.
@@ -7283,9 +7336,11 @@ new file mode 100644
 +#include <linux/sched/task.h>
 +#include <linux/sched/task_stack.h>
 +#include <linux/printk.h>
++#include <linux/prctl.h>
 +#include <linux/proc_fs.h>
 +#include <linux/seq_file.h>
 +#include <linux/slab.h>
++#include <linux/sysctl.h>
 +#include <asm/entry.h>
 +#include <asm/kw_emu.h>
 +#include <asm/kwcpu.h>
@@ -7676,7 +7731,54 @@ new file mode 100644
 +
 +void flush_thread(void)
 +{
++	/* exec: the tagged address ABI is off again, as on arm64. */
++	clear_thread_flag(TIF_TAGGED_ADDR);
 +}
++
++/*
++ * The relaxed ABI that lets user space pass tagged addresses to syscalls
++ * (based on arch/arm64/kernel/process.c, without MTE): fork keeps it, exec
++ * turns it off. kwemu always ignores the top byte of data addresses.
++ */
++static unsigned int tagged_addr_disabled;
++
++long set_tagged_addr_ctrl(struct task_struct *task, unsigned long arg)
++{
++	if (arg & ~PR_TAGGED_ADDR_ENABLE)
++		return -EINVAL;
++	/* abi.tagged_addr_disabled refuses new opt-ins only. */
++	if (arg & PR_TAGGED_ADDR_ENABLE && tagged_addr_disabled)
++		return -EINVAL;
++	update_ti_thread_flag(task_thread_info(task), TIF_TAGGED_ADDR,
++			      arg & PR_TAGGED_ADDR_ENABLE);
++	return 0;
++}
++
++long get_tagged_addr_ctrl(struct task_struct *task)
++{
++	return test_ti_thread_flag(task_thread_info(task), TIF_TAGGED_ADDR) ?
++	       PR_TAGGED_ADDR_ENABLE : 0;
++}
++
++static const struct ctl_table tagged_addr_sysctl_table[] = {
++	{
++		.procname	= "tagged_addr_disabled",
++		.mode		= 0644,
++		.data		= &tagged_addr_disabled,
++		.maxlen		= sizeof(int),
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
++};
++
++static int __init tagged_addr_init(void)
++{
++	if (!register_sysctl("abi", tagged_addr_sysctl_table))
++		return -EINVAL;
++	return 0;
++}
++core_initcall(tagged_addr_init);
 +
 +int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 +{
@@ -8086,14 +8188,16 @@ diff --git a/arch/wasm/kernel/ptrace.c b/arch/wasm/kernel/ptrace.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/ptrace.c
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,297 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * ptrace and core dump register sets in arm64's layouts (based on
 + * arch/arm64/kernel/ptrace.c): NT_PRSTATUS (struct user_pt_regs),
 + * NT_PRFPREG (struct user_fpsimd_state), NT_ARM_TLS and
-+ * NT_ARM_SYSTEM_CALL. They read and write the task's struct kw_regs in
-+ * pt_regs, which holds its whole user context whenever it is stopped.
++ * NT_ARM_SYSTEM_CALL, and NT_ARM_TAGGED_ADDR_CTRL (the tagged address
++ * ABI's setting, as PR_GET_TAGGED_ADDR_CTRL). The others read and write
++ * the task's struct kw_regs in pt_regs, which holds its whole user context
++ * whenever it is stopped.
 + * There is no SVE, SME, PAC, MTE, GCS, POE or FPMR state, and no hardware
 + * breakpoints or watchpoints (NT_ARM_HW_BREAK, NT_ARM_HW_WATCH).
 + *
@@ -8272,11 +8376,35 @@ new file mode 100644
 +	return 0;
 +}
 +
++static int tagged_addr_ctrl_get(struct task_struct *target,
++				const struct user_regset *regset,
++				struct membuf to)
++{
++	long ctrl = get_tagged_addr_ctrl(target);
++
++	return membuf_write(&to, &ctrl, sizeof(ctrl));
++}
++
++static int tagged_addr_ctrl_set(struct task_struct *target,
++				const struct user_regset *regset,
++				unsigned int pos, unsigned int count,
++				const void *kbuf, const void __user *ubuf)
++{
++	long ctrl = get_tagged_addr_ctrl(target);
++	int ret;
++
++	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, &ctrl, 0, -1);
++	if (ret)
++		return ret;
++	return set_tagged_addr_ctrl(target, ctrl);
++}
++
 +enum aarch64_regset {
 +	REGSET_GPR,
 +	REGSET_FPR,
 +	REGSET_TLS,
 +	REGSET_SYSTEM_CALL,
++	REGSET_TAGGED_ADDR_CTRL,
 +};
 +
 +static const struct user_regset aarch64_regsets[] = {
@@ -8312,6 +8440,14 @@ new file mode 100644
 +		.align = sizeof(int),
 +		.regset_get = system_call_get,
 +		.set = system_call_set,
++	},
++	[REGSET_TAGGED_ADDR_CTRL] = {
++		USER_REGSET_NOTE_TYPE(ARM_TAGGED_ADDR_CTRL),
++		.n = 1,
++		.size = sizeof(long),
++		.align = sizeof(long),
++		.regset_get = tagged_addr_ctrl_get,
++		.set = tagged_addr_ctrl_set,
 +	},
 +};
 +
@@ -10382,7 +10518,7 @@ diff --git a/arch/wasm/mm/fault.c b/arch/wasm/mm/fault.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/mm/fault.c
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,377 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Page faults and user memory access.
@@ -10622,7 +10758,8 @@ new file mode 100644
 + */
 +void *kw_user_addr(const void __user *uaddr, size_t len, bool write)
 +{
-+	unsigned long addr = (unsigned long)uaddr;
++	/* The tag ignored, as arm64's TBI0 does for the kernel's user accesses. */
++	unsigned long addr = untagged_addr((unsigned long)uaddr);
 +	struct mm_struct *mm = current->mm;
 +	int rounds = 0, code;
 +
@@ -10685,6 +10822,15 @@ new file mode 100644
 +			return NULL;
 +	}
 +}
++
++/* access_ok() for an address that failed the plain check (asm/uaccess.h). */
++int kw_access_ok_tagged(const void __user *addr, unsigned long size)
++{
++	if (!(current->flags & PF_KTHREAD) && !test_thread_flag(TIF_TAGGED_ADDR))
++		return 0;
++	return __access_ok(untagged_addr(addr), size);
++}
++EXPORT_SYMBOL(kw_access_ok_tagged);
 +
 +static inline unsigned long chunk_len(unsigned long addr, unsigned long n)
 +{
