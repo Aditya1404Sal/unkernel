@@ -398,10 +398,11 @@ test("gpuGl: the module, a snapshot session unless snapshots is false, and no vt
 	assert.deepEqual(gpuGl(module, false), { module, forwarder: false });
 });
 
-test("LINEAGE_CMDLINE: the virtio device words, no screen copier and nothing of another image's", () => {
-	assert.equal(LINEAGE_CMDLINE, "console=hvc0 rdinit=/init printk.devkmsg=on -- androidboot.hardware=virtio androidboot.selinux=permissive " +
+test("LINEAGE_CMDLINE: the virtio device words, the touchscreen, no screen copier and nothing of another image's", () => {
+	assert.equal(LINEAGE_CMDLINE, "console=hvc0 rdinit=/init printk.devkmsg=on kwinput.touch=1 -- androidboot.hardware=virtio androidboot.selinux=permissive " +
 		"androidboot.verifiedbootstate=orange androidboot.lcd_density=320 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1");
 	assert.doesNotMatch(LINEAGE_CMDLINE, /unk_fb_mode|redroid/);
+	assert.ok(LINEAGE_CMDLINE.indexOf("kwinput.touch=1") < LINEAGE_CMDLINE.indexOf(" -- "), "a kernel parameter: before init's arguments");
 });
 
 test("paint(): drawFrame first each animation frame, forced until a present is drawn; true once per present drawn", () => {

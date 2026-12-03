@@ -28,6 +28,10 @@
 // set after a boot completes, after a restore's wake and whenever the scheme changes (`cmd uimode night`, setNight).
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
+// Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
+// and a release of the mouse, a finger or a pen are one finger (android-input.ts), a right click is Back, the wheel
+// scrolls (a short swipe at the pointer; Ctrl and the wheel zoom the page); no pointer lock. Keys go to Android while
+// the screen has focus. While a Save runs, no new input reaches Android, and a dropped APK is refused.
 // Sound: Android plays through kwsnd's card (ALSA hw:0,0, which its audio HAL finds) to this page's Web Audio, one
 // AudioOut (createAudioOut) for the page's life: a boot gets the card, a restore exactly when its snapshot has one
 // (soundOf). Nothing is heard until the first tap, click or key on the page starts the output, and what Android played
@@ -40,7 +44,7 @@ import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
 import { probeWebGl2 } from "../../js/core/gl.ts";
 import { createKernelOn, type KernelHandle } from "../../js/core/instance.ts";
-import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domButtonToLinux, domCodeToLinux } from "../../js/core/input.ts";
+import { BTN_LEFT, domCodeToLinux } from "../../js/core/input.ts";
 import { decodeSnapshotStream, type KernelSnapshot } from "../../js/core/snapshot.ts";
 import type { SoundEvent, SoundSink, SoundState } from "../../js/core/sound.ts";
 import { checkSupport } from "../../js/core/support.ts";
@@ -51,6 +55,7 @@ import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuStatus, guestGles, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
+import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
 	GPU_DATA, MiB, SCREEN_CHECK_MS, alongside, fetchManifest, fetchOk, firstLine, nightOf, notRestored, planOf, retriesOf, saveRefusalText, screenCheck, screenFailStatus,
 	screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf, startOf, visibleFor, wakeAfterRestore, type Night, type NotRestored,
@@ -97,7 +102,12 @@ function mark(name: string) {
 	if (marks[name] === undefined) marks[name] = Math.round(performance.now());
 }
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
-const apk = apkInstall({ zone: $("left"), button: $<HTMLButtonElement>("apk"), input: $<HTMLInputElement>("apkfile"), status, log: (m) => log(m) });
+// While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
+const apk = apkInstall({
+	zone: $("left"), button: $<HTMLButtonElement>("apk"), input: $<HTMLInputElement>("apkfile"), status, log: (m) => log(m),
+	busy: () => (marks.saved !== undefined ? "this session ended with its Save; reload the page to install" :
+		touch.saving ? "a Save runs, and no new input reaches Android while it does; try again if the session goes on" : undefined),
+});
 page.apk = apk.runs;
 
 // The console: the last 400 lines, and the milestones from the guest's boot, home watcher and look lines.
@@ -423,8 +433,9 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		},
 		onDisplay: (d) => status("display", d ? `${d.width}x${d.height} open` : "closed"),
 		onInput: (st) => {
-			status("input", `keyboard ${st.keyboard ? "open" : "-"}, mouse ${st.mouse ? "open" : "-"}`);
+			status("input", `keyboard ${st.keyboard ? "open" : "-"}, touchscreen ${st.tablet ? "open" : "-"}, mouse ${st.mouse ? "open" : "-"}`);
 			if (st.mouse) mark("mouse_open");
+			if (st.tablet) mark("touch_open");
 		},
 	}) as WorkerKernel;
 }
@@ -732,6 +743,15 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 	if (marks.home_screen_line !== undefined) ready();
 	else onHome.push(ready);
 	button.onclick = async () => {
+		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
+		// Android as a tap: no save then, and no new press while one runs. A wheel step's swipe ends here.
+		touch.end();
+		if (touch.fingerDown) {
+			facts.save = { outcome: "refused", error: "a finger is down on the screen" };
+			status("save", `refused: a finger is down on the screen: lift it, then save; the session goes on (${secs()} s)`);
+			return;
+		}
+		touch.saving = true;
 		button.disabled = true;
 		const f: GpuSaveFacts = {};
 		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
@@ -755,12 +775,14 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 			log(`[host] android: the save was refused: ${why}`);
 			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
 			button.disabled = ended;
+			touch.saving = false;
 		}
 	};
 }
 
 // One paint per animation frame: the renderer's new present first (scanoutPainter), kwfb's frames until Android's
-// first page flip. A right click starts a probe: the time until the screen changes (>5% of samples) is recorded.
+// first page flip. A press or a right click on the screen starts a probe: the time until the screen changes (>5% of
+// samples) is recorded.
 let probe: { ref: Uint8ClampedArray; t: number; n: number } | null = null;
 let lastImage: ImageData | null = null;
 // Once a present is on the canvas, the probe compares the canvas's pixels (read only while a probe runs).
@@ -791,7 +813,7 @@ function paint(vm: WorkerKernel) {
 		status("screen", `first frame at ${secs()} s (${what})`);
 	};
 	const touchable = () => {
-		if (marks.touchable === undefined && vm.evdev?.mouseOpen) {
+		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
 			status("touchable", `${secs()} s after the link was opened`);
 		}
@@ -854,64 +876,96 @@ function paint(vm: WorkerKernel) {
 	requestAnimationFrame(step);
 }
 
-// Mouse: relative motion under pointer lock (Android uses the relative mouse). Without the lock a
-// right click still goes to Android (a long press on the home screen: the launcher's menu).
-// Keyboard: while the pointer is locked or the canvas has focus. Whatever is held is released when the
+/** The machine the screen's input goes to (inputs()). */
+let inputVm: KernelHandle | null = null;
+const keyTap = (code: number) => {
+	inputVm?.evdev?.key(code, true);
+	setTimeout(() => inputVm?.evdev?.key(code, false), 60);
+};
+/** Android's touchscreen: the screen's one finger and the wheel's swipes (android-input.ts); `saving` while a Save runs. */
+const touch = new TouchScreen({
+	tablet: (x, y) => inputVm?.evdev?.moveTo(x, y),
+	finger: (down) => inputVm?.evdev?.tabletButton(BTN_LEFT, down),
+	back: () => keyTap(KEY_BACK),
+});
+
+// Touch: Pointer Events on the screen go to `touch` (TouchScreen, android-input.ts). A press of the mouse's main
+// button, a finger or a pen captures its pointer, so a drag that leaves the screen goes on and its release lifts the
+// finger; a pointercancel, a lost capture, the window's blur and a hidden tab lift it too. Only the pointer that
+// pressed last moves the finger. A right click of the mouse is Back (a long press of a finger stays a long press). A
+// wheel's steps are a short swipe at the pointer (wheelSwipe), as Android would show its mouse pointer for REL_WHEEL;
+// Ctrl and the wheel, and a trackpad's pinch, stay the browser's zoom. While a Save runs, no press, right click, wheel
+// step, key or Back and Home button reaches Android. No pointer lock: the visitor's pointer stays theirs.
+// Keyboard: while the canvas has focus (a press on the screen gives it). Whatever is held is released when the
 // window loses focus or the tab is hidden.
 function inputs(vm: KernelHandle) {
-	const ev = () => vm.evdev;
-	const locked = () => document.pointerLockElement === canvas;
-	const scale = () => canvas.width / Math.max(1, canvas.offsetWidth);
-	canvas.addEventListener("click", () => {
-		canvas.focus();
-		if (!locked()) void canvas.requestPointerLock();
-	});
+	inputVm = vm;
+	/** The pointer whose press holds the finger. */
+	let active: number | null = null;
+	// 0..1 across the canvas's picture (its content box: the border left out).
+	const point = (e: MouseEvent) => {
+		const r = canvas.getBoundingClientRect();
+		return { x: (e.clientX - r.left - canvas.clientLeft) / Math.max(1, canvas.clientWidth), y: (e.clientY - r.top - canvas.clientTop) / Math.max(1, canvas.clientHeight) };
+	};
+	const lift = (e?: PointerEvent) => {
+		if (e && e.pointerId !== active) return;
+		active = null;
+		touch.input({ kind: "cancel", x: 0, y: 0 });
+	};
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-	canvas.addEventListener("mousedown", (e) => {
-		if (locked() || e.button !== 2) return;
-		e.preventDefault();
-		startProbe();
-		ev()?.button(BTN_RIGHT, true);
-	});
-	document.addEventListener("mousemove", (e) => { if (locked()) ev()?.move(e.movementX * scale(), e.movementY * scale()); });
-	document.addEventListener("mousedown", (e) => {
-		const b = domButtonToLinux(e.button);
-		if (locked() && b !== undefined) {
-			e.preventDefault();
-			if (b === BTN_RIGHT) startProbe();
-			ev()?.button(b, true);
+	canvas.addEventListener("pointerdown", (e) => {
+		canvas.focus();
+		if (touch.saving) return;
+		if (e.pointerType === "mouse" && e.button === 2) {
+			startProbe();
+			touch.input({ kind: "context", ...point(e) });
+			return;
 		}
+		if (e.button !== 0) return;
+		active = e.pointerId;
+		canvas.setPointerCapture(e.pointerId);
+		startProbe();
+		touch.input({ kind: "down", ...point(e) });
 	});
-	document.addEventListener("mouseup", (e) => {
-		const b = domButtonToLinux(e.button);
-		if (b !== undefined) ev()?.button(b, false);
+	canvas.addEventListener("pointermove", (e) => { if (e.pointerId === active) touch.input({ kind: "move", ...point(e) }); });
+	canvas.addEventListener("pointerup", (e) => {
+		if (e.pointerId !== active) return;
+		active = null;
+		touch.input({ kind: "up", ...point(e) });
 	});
-	document.addEventListener("pointerlockchange", () => {
-		if (!locked()) for (const b of [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]) ev()?.button(b, false);
-	});
+	canvas.addEventListener("pointercancel", lift);
+	canvas.addEventListener("lostpointercapture", lift);
+	// A drag that starts on the screen selects no text beside it.
+	document.addEventListener("selectstart", (e) => { if (active !== null) e.preventDefault(); });
 	canvas.addEventListener("wheel", (e) => {
-		if (!locked()) return;
+		if (e.ctrlKey) return;
 		e.preventDefault();
-		if (e.deltaY) ev()?.wheel(e.deltaY < 0 ? 1 : -1);
+		// In pixels: a line (Firefox's mouse wheel, 3 a notch) is a third of a notch, a page the screen's height.
+		const px = e.deltaMode === 1 ? (e.deltaY * WHEEL_PIXELS) / 3 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
+		touch.input({ kind: "wheel", ...point(e), deltaY: px });
 	}, { passive: false });
 	const onKey = (down: boolean) => (e: KeyboardEvent) => {
-		if (!locked() && document.activeElement !== canvas) return;
+		if (document.activeElement !== canvas) return;
 		const code = domCodeToLinux(e.code);
 		if (code === undefined) return;
 		e.preventDefault();
-		ev()?.key(code, down);
+		// A key's release still goes: one held at the click is not kept down.
+		if (!down || !touch.saving) vm.evdev?.key(code, down);
 	};
 	document.addEventListener("keydown", onKey(true));
 	document.addEventListener("keyup", onKey(false));
 	// A key or button held when the window loses focus (another app, a screenshot shortcut) gets no keyup here:
 	// release everything held, else Android keeps Meta or Shift down and later letters become shortcuts.
-	window.addEventListener("blur", () => ev()?.releaseAll());
+	const releaseAll = () => {
+		lift();
+		vm.evdev?.releaseAll();
+	};
+	window.addEventListener("blur", releaseAll);
 	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState === "hidden") ev()?.releaseAll();
+		if (document.visibilityState === "hidden") releaseAll();
 	});
-	const tap = (code: number) => { ev()?.key(code, true); setTimeout(() => ev()?.key(code, false), 60); };
-	$("back").onclick = () => tap(KEY_BACK);
-	$("home").onclick = () => tap(KEY_HOMEPAGE);
+	$("back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
+	$("home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
 	$("sync").onclick = () => void vm.sync({ timeout: 10000 }).then((ok) => status("sync", ok ? `flushed (${secs()} s)` : "no flush within 10 s"));
 	$("stop").onclick = () => void vm.stop({ reason: "stopped from the page" });
 }

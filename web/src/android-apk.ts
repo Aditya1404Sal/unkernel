@@ -13,8 +13,9 @@
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
 // The status line `apk` shows each stage, and Android's own text when the install fails (the
 // Failure [...] of cmd package install). One install at a time: a file that comes while one runs
-// is refused, with a message (`apk refused`). A drop anywhere else on the page is swallowed, so the
-// browser never navigates away from the running Android to show the file.
+// is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
+// start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
+// never navigates away from the running Android to show the file.
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { Subprocess } from "../../js/core/tty.ts";
@@ -23,7 +24,7 @@ export interface ApkRun {
 	file: string;
 	size: number;
 	via: "drop" | "button";
-	/** running, then opened, no-icon (installed, no launcher activity), failed, or refused (another install ran). */
+	/** running, then opened, no-icon (installed, no launcher activity), failed, or refused (another install ran, or busy). */
 	result: "running" | "opened" | "no-icon" | "failed" | "refused";
 	/** When the file came (the drop or the pick), when the send started, and when each stage ended. */
 	at: number;
@@ -48,6 +49,8 @@ interface Options {
 	input: HTMLInputElement;
 	status: (key: string, value: string) => void;
 	log: (m: string) => void;
+	/** Why no install may start now (a Save runs), with what to do instead; undefined when one may. */
+	busy?: () => string | undefined;
 }
 
 const INSTALL_TIMEOUT_MS = 600_000;
@@ -140,16 +143,19 @@ export function apkInstall(o: Options) {
 		}
 	}
 
+	function refuse(r: ApkRun, why: string) {
+		r.result = "refused";
+		r.message = `${r.file}: refused, ${why}`;
+		o.status("apk refused", `${r.message} (at ${s(r.at)} s)`);
+		o.log(`[apk] ${r.message}`);
+	}
+
 	async function install(file: File, via: ApkRun["via"]) {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
-		if (current) {
-			r.result = "refused";
-			r.message = `${file.name}: refused, one install at a time (${current.file} is installing); try again when it is done`;
-			o.status("apk refused", `${r.message} (at ${s(r.at)} s)`);
-			o.log(`[apk] ${r.message}`);
-			return;
-		}
+		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`);
+		const busy = o.busy?.();
+		if (busy) return refuse(r, busy);
 		if (!vm) {
 			r.result = "failed";
 			r.message = neverWhy ? `no Android runs on this visit (${neverWhy}), so there is nothing to install into` :

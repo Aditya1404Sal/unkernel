@@ -50,8 +50,8 @@ their top):
   hci0: Web Bluetooth's devices through an emulated LE controller), `wayland.ts` and `wayland/` (the guest's Wayland apps: wland
   on vsock and kwshm), `sw.ts` (the service worker's registration and the
   update check), `profile.ts` (`/profile.html`), `android.ts`,
-  `android-manifest.ts`, `android-gpu.ts` and `android-apk.ts`
-  (`/android.html`: The android page, below).
+  `android-manifest.ts`, `android-gpu.ts`, `android-input.ts` and
+  `android-apk.ts` (`/android.html`: The android page, below).
 - The desktop: `wm.ts` (the window manager), `wmsnap.ts` (the tiles'
   geometry), `wmfx.ts` (the windows' effects), `appwindows.ts` (which
   launcher app a window stands for, and what the chrome calls it),
@@ -2718,8 +2718,9 @@ parameters); `src/android-manifest.ts` holds its rules without a DOM
 (how a visit starts, a restore's checks, night mode, the quiet and the
 wake), which `web/test/android-manifest.test.ts` runs in Node;
 `src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
-options, the scanout's painter, Save); `src/android-apk.ts` the APK
-install (`web/test/android-apk.test.ts`).
+options, the scanout's painter, Save); `src/android-input.ts` the touch
+input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
+the APK install (`web/test/android-apk.test.ts`).
 
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
@@ -2749,6 +2750,22 @@ install (`web/test/android-apk.test.ts`).
   read lazily over HTTP with no prefetch (it has no distro header), and
   LineageOS's command line. The status line `home screen` is the image's
   `unkwatch: home screen` line.
+- **Input**: LineageOS boots with `kwinput.touch=1`, so kwinput's tablet
+  is Android's touchscreen (kernel/devices.md, kwinput), and the
+  screen's Pointer Events are one finger (`TouchScreen`, by
+  `touchActions()`): a press, a drag and a release of the mouse's main
+  button, a finger or a pen. The pointer is captured during a press; a
+  cancel, a lost capture, the window's blur or a hidden tab lifts the
+  finger. A right click is Back, a wheel step a short swipe at the
+  pointer (`wheelSwipe()`; a press during it is a finger of its own, and
+  steps during a held press are dropped at its release), Ctrl and the
+  wheel or a trackpad's pinch stay the browser's zoom, and keys go to
+  Android while the screen has focus. No pointer lock. The page is
+  touchable once the touchscreen is open. A Save ends a wheel swipe and
+  refuses while a finger is down (the snapshot would keep it, and its
+  release would reach the restored Android as a tap); while it runs, no
+  press, right click, wheel step, key or Back and Home button reaches
+  Android.
 - **Network**: Wisp, the SDK's NetStack in the worker, without the
   main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
   `KW_WISP` servers, `?wisp=0` none.
@@ -2760,8 +2777,8 @@ install (`web/test/android-apk.test.ts`).
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
   installed (`cmd package install -g -S SIZE`, the file on its stdin,
-  through the exec path) and opened, one at a time; it lasts until the
-  page is reloaded.
+  through the exec path) and opened, one at a time and none while a
+  Save runs; it lasts until the page is reloaded.
 - **Save** (a fresh boot's session, from the home screen on;
   `saveGpuSnapshot()`): `quietForSnapshot()`, then `vm.snapshot({
   dropCaches: true, commit, hold })`: the commit exports the data disk,
@@ -2834,13 +2851,14 @@ server). They use the newest Playwright Chromium in `~/.cache/ms-playwright`
 unless `--chrome PATH` or `CHROME=` is given. There is no WebKit test
 script.
 
-`open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts` and
-`android-apk.test.ts` are no browser tests: plain unit tests of
-`src/open.ts`, `src/autosuspend.ts` and the android page's rules
-(`src/android-manifest.ts`, the parts of `src/android-gpu.ts` that need
-no browser, and `src/android-apk.ts`): `node --test
-web/test/open.test.ts web/test/autosuspend.test.ts
-web/test/android-manifest.test.ts web/test/android-apk.test.ts`.
+`open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
+`android-input.test.ts` and `android-apk.test.ts` are no browser tests:
+plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
+page's rules (`src/android-manifest.ts`, the parts of
+`src/android-gpu.ts` that need no browser, `src/android-input.ts` and
+`src/android-apk.ts`): `node --test web/test/open.test.ts
+web/test/autosuspend.test.ts web/test/android-manifest.test.ts
+web/test/android-input.test.ts web/test/android-apk.test.ts`.
 
 ## Engines
 
