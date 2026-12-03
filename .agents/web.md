@@ -49,7 +49,9 @@ their top):
   guest's `/dev/ttyACM0..3`), `bluetooth.ts` (the adapter behind the guest's
   hci0: Web Bluetooth's devices through an emulated LE controller), `wayland.ts` and `wayland/` (the guest's Wayland apps: wland
   on vsock and kwshm), `sw.ts` (the service worker's registration and the
-  update check), `profile.ts` (`/profile.html`).
+  update check), `profile.ts` (`/profile.html`), `android.ts`,
+  `android-manifest.ts`, `android-gpu.ts` and `android-apk.ts`
+  (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
   `:root[data-desktop="<id>"]` and React parts that take the place of the
@@ -119,9 +121,12 @@ border, corners filled, opaque) and `apple-touch-icon.png` are `assets/logo.svg`
 and scaled nearest neighbour (`magick -filter point`).
 `web/vite.config.ts` holds the COOP/COEP headers (Nitro route rules, plus
 the dev server's own responses), `__KW_BUILD__`, `virtual:unkernel-kernel`
-(the kernel's URLs, the GL renderer's URL and the list of images), the dev
-server's `/distros/` and `/_gl/` middleware, and the build step that copies
-the images into the output (below).
+(the kernel's URLs, the GL renderer's URL and the list of images),
+`virtual:unkernel-android` (what the android page runs), the dev
+server's `/distros/`, `/_gl/` and `/_android/` middleware, and the build
+step that copies the images into the output (below). `web/android.html`
+is the android page's document, a page input of the build as
+`profile.html` is.
 
 ## The page's kernel and distro images
 
@@ -2709,6 +2714,101 @@ app and waits until it is ready, without captions, so apk and npm
 installs come from the data disk on later tours. `KW.showcase` has
 `skip()`, `pause()` and `resume()`.
 
+## The android page
+
+`/android.html` runs LineageOS 24 (Android 17), the android image
+(guest/README.md, The android image), on the kernel's android variant
+(kernel/config.md, The android variant), in GPU mode only: Android's Mesa
+draws with its virgl driver, which the GL renderer runs on the page's
+WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
+which the page draws as the renderer presents it (gl.md, LineageOS on the
+android page). It is a page of its own, not the desktop's and not listed
+on it: the phone's screen at 720x1280 and 320 dpi, Back, Home, Install
+APK, Sync disk, Stop and Save snapshot, status lines, a help text and the
+console's log. `src/android.ts` is the page (its header lists the URL
+parameters); `src/android-manifest.ts` holds its rules without a DOM
+(how a visit starts, a restore's checks, night mode, the quiet and the
+wake), which `web/test/android-manifest.test.ts` runs in Node;
+`src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
+options, the scanout's painter, Save); `src/android-apk.ts` the APK
+install (`web/test/android-apk.test.ts`).
+
+- **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
+  `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
+  (default `vendor/build-android/bundle/unkernel.wasm`), the image
+  `KW_ANDROID_DISTRO` (default `vendor/build/android/android.erofs`, its
+  id from `android.id` beside it) and the page's GL renderer, which must
+  be local files (`KW_GL=<dir>`, or `vendor/build/gl-wasm/` with a local
+  kernel): the page compares the renderer by SHA-256, and a release's
+  renderer on the mirror comes without them. Without one of the three
+  the page has no Android and says why, as does the dev server's or the
+  build's log line `android page:`. Neither file is the main page's or
+  goes into a build's output (the image is almost 900 MB): the dev server
+  serves them itself, `/_android/unkernel.wasm` and
+  `/distros/android.erofs` (`serveAndroid()`, revalidated as a local
+  image is), and a build takes only what the page checks of them (their
+  sizes and SHA-256s, the kernel's build id, the image id) and the URLs
+  a deployment serves them at, `KW_ANDROID_KERNEL_URL` and
+  `KW_ANDROID_DISTRO_URL` (absolute, or relative to the page; the image
+  with Range requests, one strong ETag and CORP, as `/distros/` files
+  have). A build without both has no Android.
+- **A visit** (`startOf()`): without WebGL2 nothing starts and the page
+  says so; a page that serves no Android says why; `?restore=URL`
+  restores; else LineageOS boots fresh: 4 CPUs, 2048 MiB, worker mode, a
+  GPU snapshot session (`?snapshots=0`: none, and no Save), a new data
+  disk (the IndexedDB store `kwdisk:android-gpu1`, reset by each fresh
+  boot; the Web Lock `kwdisk:android` keeps it to one tab), the image
+  read lazily over HTTP with no prefetch (it has no distro header), and
+  LineageOS's command line. The status line `home screen` is the image's
+  `unkwatch: home screen` line.
+- **Network**: Wisp, the SDK's NetStack in the worker, without the
+  main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
+  `KW_WISP` servers, `?wisp=0` none.
+- **Night mode** (`nightOf()`, `setNight()`): `?dark=1` or `?dark=0`,
+  else the visitor's `prefers-color-scheme`, set with `cmd uimode night
+  yes|no` through the exec path once boot completes, after a restore's
+  wake and whenever the scheme changes; the image's look follows it.
+- **Sound**: kwsnd's card, played through the page's Web Audio from the
+  first tap, click or key on the page (`?sound=0`: no card).
+- **An APK** dropped on the screen or picked with Install APK is
+  installed (`cmd package install -g -S SIZE`, the file on its stdin,
+  through the exec path) and opened, one at a time; it lasts until the
+  page is reloaded.
+- **Save** (a fresh boot's session, from the home screen on;
+  `saveGpuSnapshot()`): `quietForSnapshot()`, then `vm.snapshot({
+  dropCaches: true, commit, hold })`: the commit exports the data disk,
+  the hold encodes the snapshot, gzips both, hashes them and writes the
+  manifest, then the machine stops. The page downloads `home.kwsnap.gz`,
+  `data.kwsparse.gz` and `manifest.json` (format
+  `unkernel-android-snapshot 1`: the kernel's banner, the machine's CPUs,
+  memory and devices, and the size and SHA-256 of each file and of the
+  kernel, image and renderer it ran). A refused save says why in plain
+  words (`saveRefusalText()`), and the machine goes on.
+- **A restore** (`?restore=` of a manifest on the page's origin, its
+  files beside it, no redirect, fetched within 20 s): `planOf()`
+  refuses, before any download, a manifest of another format than
+  `unkernel-android-snapshot 1`, one whose machine is no machine (CPUs
+  and memory not positive integers), one of another kernel build (the
+  `#id` of its banner), image or renderer (`virgl.wasm`, `virgl.mjs`),
+  by SHA-256, or of another network (the page must have one exactly when
+  the snapshot has one), and LineageOS boots fresh with the reason. Else
+  the page decodes the snapshot as it downloads
+  (`decodeSnapshotStream()`), seeds the data disk and restores on its
+  own kernel, image and renderer, with the snapshot's own CPUs and
+  memory; memory the browser could not allocate, a failed download of
+  the snapshot or the data disk (a network failure, a server's error),
+  or the SDK's refusal gets one more try (0.5 s after the first, when
+  that one started a kernel worker), and a file that is not there (an
+  HTTP 4xx) or any other failure boots fresh, the status line `snapshot`
+  saying why. A kernel or data disk that fails to download stops the
+  snapshot's download. Then `wakeAfterRestore()`: the scanout wake
+  (`SCANOUT_WAKE`) and, when the snapshot has a network, its renewal
+  (`NETWORK_RENEW`: eth0 down and up, so Android makes a new network and
+  validates it at once); then for 5 s the renderer must refuse none of
+  Android's commands and a new picture must reach the page
+  (`screenCheck()`), else the status line `snapshot` says so with a link
+  that boots fresh.
+
 ## Running and deploying
 
 - `pnpm dev`: Vite on port 8080, all interfaces (`server.host: true` in
@@ -2746,9 +2846,13 @@ server). They use the newest Playwright Chromium in `~/.cache/ms-playwright`
 unless `--chrome PATH` or `CHROME=` is given. There is no WebKit test
 script.
 
-`open.test.ts` and `autosuspend.test.ts` are no browser tests: plain unit
-tests of `src/open.ts` and `src/autosuspend.ts` (`node --test
-web/test/open.test.ts web/test/autosuspend.test.ts`).
+`open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts` and
+`android-apk.test.ts` are no browser tests: plain unit tests of
+`src/open.ts`, `src/autosuspend.ts` and the android page's rules
+(`src/android-manifest.ts`, the parts of `src/android-gpu.ts` that need
+no browser, and `src/android-apk.ts`): `node --test
+web/test/open.test.ts web/test/autosuspend.test.ts
+web/test/android-manifest.test.ts web/test/android-apk.test.ts`.
 
 ## Engines
 

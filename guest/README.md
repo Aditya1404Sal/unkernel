@@ -125,7 +125,7 @@ UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm t
 for QEMU's arm64 virt machine of github.com/jqssun/android-lineage-qemu
 (pinned in `pins.sh`: its UTM zip, 1.1 GB, and the seven preinstalled
 apps from F-Droid), as one erofs root that the base mounts like any image.
-It boots only on the kernel's android variant, so
+It boots only on the kernel's android variant and in the android page, so
 it is built only by name (the file `by-name`: not by `guest/build.sh
 distro` alone, `kernel/build.sh all` or a release) and goes to its own
 folder, `$KW_BUILD/android/` (`KW_ANDROID_OUT`), where no `distros.json`,
@@ -191,6 +191,23 @@ look.sh gives SystemUI's clock a seed colour in the light look and
 restarts a SystemUI that started in the other look while the lock screen
 is on (the date takes its colour once, when SystemUI starts); a switch
 logs `kwlook: LOOK set in N s` once that restart is done too.
+
+It boots only on the kernel's android variant (.agents/kernel/config.md,
+The android variant), and the android page also needs the GL renderer
+(`gl/wasm/build.sh`; .agents/gl.md). After the main build (`./setup.sh`),
+with each output at the path the test and the page read by default:
+
+```sh
+for s in kernel smp datadisk base; do KW_BUILD=vendor/build-android KW_EXTRA_CONFIG=android.config kernel/build.sh $s; done
+sudo env ZIG=$(command -v zig) guest/build.sh distro android
+gl/wasm/build.sh
+pnpm install
+pnpm -C web dev --host 127.0.0.1                                 # then http://127.0.0.1:8080/android.html (.agents/web.md, The android page)
+```
+
+`--host 127.0.0.1` keeps the dev server on this computer (`pnpm dev`
+listens on all interfaces), as it serves the image: 892 MB of other
+people's binaries (below).
 
 A published `android.erofs` carries other people's work under their
 licences: LineageOS (Apache-2.0, with GPL and other parts; the image's

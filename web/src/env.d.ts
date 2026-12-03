@@ -30,3 +30,17 @@ declare module "virtual:unkernel-kernel" {
 	export const vkShaderUrl: URL | null;
 	export const distros: { name: string; url: string; size: number; imageId?: string }[];
 }
+
+/**
+ * The android page's kernel, image and GL renderer files (vite.config.ts,
+ * web/scripts/kernel.ts androidSource()): URLs relative to the page, and what
+ * the page checks of them; null, and why, when the page has no Android.
+ */
+declare module "virtual:unkernel-android" {
+	export const android: {
+		kernel: { url: string; size: number; sha256: string; buildId: string };
+		distro: { url: string; size: number; sha256: string; imageId: string | null };
+		gl: { virgl: { file: string; size: number; sha256: string }; glue: { file: string; sha256: string } };
+	} | null;
+	export const androidWhy: string;
+}

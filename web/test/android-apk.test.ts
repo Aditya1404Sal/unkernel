@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the android page's APK install (src/android-apk.ts) without a DOM or a kernel: the code paths read
+// from `cmd package list packages -f` (codePaths), Android's reason from `cmd package install`'s output
+// (androidReason), and the install the page refuses before any guest command (apkInstall: one at a time), against
+// a fake machine and fake page elements.
+//
+//   node --test web/test/android-apk.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import type { ExecResult } from "../../js/core/tty.ts";
+import { androidReason, apkInstall, codePaths } from "../src/android-apk.ts";
+
+/** A machine whose exec answers with `answer` and records each call. */
+function fakeVm(answer: (cmd: string, args: string[]) => Promise<ExecResult>) {
+	const calls: string[][] = [];
+	const vm = {
+		exec: (cmd: string, args: string[]) => {
+			calls.push([cmd, ...args]);
+			return answer(cmd, args);
+		},
+		spawn: () => Promise.reject(new Error("no spawn in this test")),
+	};
+	return { vm: vm as unknown as KernelHandle, calls };
+}
+const done = (stdout: string, exitCode = 0, stderr = ""): Promise<ExecResult> => Promise.resolve({ stdout, stderr, exitCode } as ExecResult);
+
+test("codePaths: each package's code path, the path's own '=' kept, other lines left out", async () => {
+	const { vm, calls } = fakeVm(() => done([
+		"package:/data/app/~~AbC1==/ws.xsoh.etar-XyZ2==/base.apk=ws.xsoh.etar",
+		"package:/system/app/Calculator/Calculator.apk=org.fossify.math\r",
+		"package:/data/app/~~q=w==/odd=name-1==/base.apk=com.example.odd",
+		"",
+		"WARNING: linker: something unrelated",
+		"package:=no.path",
+	].join("\n")));
+	const m = await codePaths(vm);
+	assert.deepEqual(calls, [["cmd", "package", "list", "packages", "-f"]]);
+	assert.deepEqual([...m], [
+		["ws.xsoh.etar", "/data/app/~~AbC1==/ws.xsoh.etar-XyZ2==/base.apk"],
+		["org.fossify.math", "/system/app/Calculator/Calculator.apk"],
+		["com.example.odd", "/data/app/~~q=w==/odd=name-1==/base.apk"],
+	]);
+});
+
+test("codePaths: a failed list is an error with Android's text", async () => {
+	const { vm } = fakeVm(() => done("", 255, "Failure calling service package: Broken pipe (32)\n"));
+	await assert.rejects(codePaths(vm), /cmd package list packages -f: Failure calling service package: Broken pipe \(32\)$/);
+	const { vm: quiet } = fakeVm(() => done("", 1));
+	await assert.rejects(codePaths(quiet), /cmd package list packages -f: exit 1$/);
+});
+
+test("androidReason: the text in Failure [...], brackets inside it kept; else the whole output", () => {
+	assert.equal(androidReason("Performing Streamed Install\nFailure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package ws.xsoh.etar signatures do not match newer version; ignoring!]\n"),
+		"INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package ws.xsoh.etar signatures do not match newer version; ignoring!");
+	assert.equal(androidReason("Failure [INSTALL_PARSE_FAILED_NOT_APK: Failed to parse /data/app/vmdl1.tmp/base.apk: Failed to load asset path [x]]"),
+		"INSTALL_PARSE_FAILED_NOT_APK: Failed to parse /data/app/vmdl1.tmp/base.apk: Failed to load asset path [x]");
+	assert.equal(androidReason("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]  \nsome later line"), "INSTALL_FAILED_INSUFFICIENT_STORAGE");
+	assert.equal(androidReason("  Error: Unknown option: -Q\n"), "Error: Unknown option: -Q", "no Failure [...]: the output");
+});
+
+/** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK. */
+function page() {
+	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
+	const statuses: Array<[string, string]> = [];
+	let change: (() => void) | undefined;
+	const input = { files: null as unknown, value: "", click: () => {}, addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
+	const button = { disabled: false, textContent: "Install APK", addEventListener: () => {} };
+	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
+	const apk = apkInstall({
+		zone: zone as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, input: input as unknown as HTMLInputElement,
+		status: (k, v) => statuses.push([k, v]), log: () => {},
+	});
+	const pick = (f: File) => {
+		input.files = [f];
+		change!();
+	};
+	return { apk, statuses, pick, button };
+}
+const apkFile = (name: string) => new File([new Uint8Array(4096)], name);
+
+test("a second file while one installs is refused, with no guest command for it", async () => {
+	const p = page();
+	const { vm, calls } = fakeVm(() => new Promise<ExecResult>(() => {})); // the first install's list never ends
+	p.apk.ready(vm);
+	p.pick(apkFile("Etar.apk"));
+	p.pick(apkFile("Notes.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(p.apk.runs.map((r) => r.result), ["running", "refused"]);
+	assert.equal(calls.length, 1, "only the first install's list");
+	assert.match(p.apk.runs[1]!.message!, /^Notes\.apk: refused, one install at a time \(Etar\.apk is installing\); try again when it is done$/);
+	assert.equal(p.statuses.at(-1)![0], "apk refused");
+	assert.equal(p.button.textContent, "Installing…");
+});

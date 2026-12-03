@@ -1985,6 +1985,46 @@ with a session (up to +10.7 %). The control moves more with no journal in
 its path (vtest off screen −18 % to +46 %), so three runs do not resolve a
 difference of a few percent here. Reported; nothing changed.
 
+### LineageOS on the android page
+
+The android page (web.md, The android page) runs LineageOS 24 in a GPU
+snapshot session (`gpuGl()` in `web/src/android-gpu.ts`: `snapshots:
+true`, so capset profile 1 and the renderer loaded before the boot;
+`?snapshots=0` boots in plain GPU mode, without Save). Android's Mesa
+draws through its virgl driver on `/dev/dri/renderD128` (apps and
+SurfaceFlinger's GLES composition), and its composer, drm_hwcomposer,
+page-flips framebuffers of 3D resources on the virtio-gpu scanout (in
+Android's RGBA formats, which the android variant's virtio-gpu takes:
+kernel/devices.md, virtio-gpu's framebuffers). The page draws the renderer's presents
+(`scanoutPainter()`: `drawFrame()`, no read-back), and the manifest's
+`gpu.display` is `scanout`. No vtest forwarder runs (`forwarder:
+false`): Android has no vtest client.
+
+- **The quiet** (`quietForSnapshot()` in `web/src/android-manifest.ts`):
+  no guest command; the page waits until the renderer has run no command
+  and the scanout's `seq` has not changed for 500 ms (within 5 s), then
+  calls `vm.snapshot()`. What the composer has in flight at a park is
+  not in its code (a nonblocking commit's `commit_tail()` waits for its
+  fences uninterruptibly), so the quiet was chosen by measurement
+  (2026-12-01, an earlier build of the image and the page, one boot; for
+  each way, 10 saves at a still home screen and 3 started 0.5 s into a
+  drawer swipe): this rule took all 13 (quiet 508 to 518 ms still, the
+  first 1590 ms, and 869 to 1238 ms in the swipe); a SIGSTOP of SurfaceFlinger and the composer
+  took none (a stopped task never parks: `did not park` at the 2 s
+  limit); `input keyevent KEYCODE_SLEEP` took all 13 but quieted in 2.3
+  to 2.4 s. A right click after each save changed the screen, and
+  system_server, SurfaceFlinger and the composer kept their pids.
+- **The wake**: a still screen presents nothing, so after a restore (and
+  after a refused save) the page runs `service call SurfaceFlinger 1004`
+  (`SCANOUT_WAKE`): SurfaceFlinger composites once and the composer flips
+  one frame, which the page's screen check counts. At a still home screen
+  it made exactly one present in 3 of 3 tries; `input keyevent
+  KEYCODE_WAKEUP` and `cmd statusbar collapse` made none (2026-12-01).
+- **Video**: Android's video players and its screen recorder hold YV12
+  resources, which a save refuses while they live (Patches, 24), so Save
+  is for a screen with nothing playing, and the sound card is saved
+  idle.
+
 ## The page
 
 Guest GL (Settings > Display and sound; on by default on Debian where the display

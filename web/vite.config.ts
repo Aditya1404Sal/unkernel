@@ -33,6 +33,15 @@
 // (server/distros.ts) and Vercel's CDN serves them as static files,
 // immutable either way.
 //
+// The android page (/android.html, src/android.ts): LineageOS on the
+// kernel's android variant, from virtual:unkernel-android (scripts/kernel.ts
+// androidSource(): KW_ANDROID_KERNEL, KW_ANDROID_DISTRO). The dev server
+// answers its kernel and image itself (serveAndroid(): /_android/unkernel.wasm,
+// and /distros/android.erofs as server/range.ts answers images); the main
+// page never lists them, and a build copies neither (the image is almost 900
+// MB): it is told where a deployment serves them (KW_ANDROID_KERNEL_URL,
+// KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
+//
 // A local wland build (.agents/web.md, Wayland desktop): KW_WLAND_PKG=<dir>
 // (a copy of a wland checkout's package.json, LICENSE, README.md and dist/)
 // makes a build import `wland` and its subpaths from there instead of
@@ -51,13 +60,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { copyFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
-import { pageSource, servedName } from "./scripts/kernel.ts";
-import { kernelPlugin } from "./scripts/kernel-plugin.ts";
+import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName } from "./scripts/kernel.ts";
+import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
 import { IMMUTABLE } from "./server/range.ts";
 
 const require = createRequire(import.meta.url);
@@ -170,8 +180,9 @@ export default defineConfig({
 	},
 	build: { target: "esnext" },
 	// profile.html: the defaults profiler (src/profile.ts), smp-probe.html: the
-	// SMP slowdown probe (src/smp-probe.ts), and jit-probe.html: chaining off
-	// against on (src/jit-probe.ts), pages of their own. Nitro
+	// SMP slowdown probe (src/smp-probe.ts), jit-probe.html: chaining off
+	// against on (src/jit-probe.ts), and android.html: LineageOS (src/android.ts),
+	// pages of their own. Nitro
 	// builds the client environment from index.html alone (its renderer
 	// template), so they are a second client environment, which it builds
 	// into the same public directory.
@@ -179,7 +190,7 @@ export default defineConfig({
 	// the pages' bundles are a part of it).
 	environments: {
 		client: { build: { license: { fileName: BUNDLED_LICENSES } } },
-		pages: { consumer: "client", build: { rollupOptions: { input: { profile: path.join(import.meta.dirname, "profile.html"), "smp-probe": path.join(import.meta.dirname, "smp-probe.html"), "jit-probe": path.join(import.meta.dirname, "jit-probe.html") } } } },
+		pages: { consumer: "client", build: { rollupOptions: { input: { profile: path.join(import.meta.dirname, "profile.html"), "smp-probe": path.join(import.meta.dirname, "smp-probe.html"), "jit-probe": path.join(import.meta.dirname, "jit-probe.html"), android: path.join(import.meta.dirname, "android.html") } } } },
 	},
 	// The SDK's worker mode (?worker=1): js/web/worker.ts starts a module worker.
 	worker: { format: "es" },
@@ -191,6 +202,36 @@ export default defineConfig({
 			async config(_, { command }) {
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp) } };
+			},
+		},
+		{
+			// src/android.ts's android (scripts/kernel.ts AndroidPage, or null)
+			// and androidWhy (why none), and the dev server's android page files
+			// (serveAndroid()); before kernelPlugin(), whose /distros/ answers
+			// would refuse /distros/android.erofs.
+			name: "unkernel:android",
+			configureServer(server) {
+				server.middlewares.use(serveAndroid);
+				// The android page's kernel and image, and the GL renderer whose SHA-256s it checks, rebuilt or built
+				// after the server started: its next load reads them again.
+				void Promise.all([androidSource(true), pageSource(true)]).then(([a, s]) => {
+					console.log(`[kernel] ${describeAndroid(a)}`);
+					const watched = [a.files.kernel, a.files.distro, ...(s.gl ? [s.gl.mjs, s.gl.wasm] : [])];
+					server.watcher.add(watched);
+					const onFile = (file: string) => {
+						if (!watched.includes(file)) return;
+						const mod = server.environments.client.moduleGraph.getModuleById("\0virtual:unkernel-android");
+						if (mod) server.environments.client.moduleGraph.invalidateModule(mod);
+					};
+					server.watcher.on("change", onFile);
+					server.watcher.on("add", onFile);
+				}, (e: unknown) => console.error(`[kernel] android page: ${(e as Error).message}`));
+			},
+			resolveId: (id) => (id === "virtual:unkernel-android" ? `\0${id}` : null),
+			async load(id) {
+				if (id !== "\0virtual:unkernel-android") return null;
+				const a = await androidSource(this.environment.mode === "dev");
+				return `export const android = ${JSON.stringify(a.page)};\nexport const androidWhy = ${JSON.stringify(a.why)};`;
 			},
 		},
 		// src/sdk.ts's kernelUrl and kernelSmpUrl, glUrl and vkShaderUrl, and
@@ -212,13 +253,13 @@ export default defineConfig({
 		},
 		{
 			// Nitro's dev renderer answers every page with index.html: profile.html,
-			// smp-probe.html and jit-probe.html here (a build emits them as pages of their own,
-			// build.rollupOptions above).
+			// smp-probe.html, jit-probe.html and android.html here (a build emits them as
+			// pages of their own, build.rollupOptions above).
 			name: "unkernel:profile-page",
 			configureServer(server) {
 				server.middlewares.use((req, res, next) => {
 					const url = (req.url ?? "").split("?")[0]!;
-					if (url !== "/profile.html" && url !== "/smp-probe.html" && url !== "/jit-probe.html") return next();
+					if (url !== "/profile.html" && url !== "/smp-probe.html" && url !== "/jit-probe.html" && url !== "/android.html") return next();
 					readFile(path.join(import.meta.dirname, url.slice(1)), "utf8")
 						.then((html) => server.transformIndexHtml(url, html))
 						.then((html) => {
@@ -321,6 +362,8 @@ export default defineConfig({
 						await utimes(to, st.atime, st.mtime);
 					}
 					console.log(`[kernel] distro images in ${path.relative(process.cwd(), dir)}/: ${s.distros.map((d) => `${servedName(d)} (${(d.size / 1048576).toFixed(1)} MiB)`).join(", ")}`);
+					// Not copied: the deployment serves them at the URLs the page was built with.
+					console.log(`[kernel] ${describeAndroid(await androidSource(false))}`);
 					if (output.preset.startsWith("vercel")) await vercelImmutable(path.join(output.dir, "config.json"));
 				},
 			},
@@ -346,4 +389,20 @@ async function vercelImmutable(file: string): Promise<void> {
 	});
 	await writeFile(file, `${JSON.stringify(config, null, 2)}\n`);
 	console.log(`[kernel] ${path.relative(process.cwd(), file)}: /distros/ files immutable (hit phase)`);
+}
+
+/**
+ * The dev server's android page files (scripts/kernel.ts androidFiles()):
+ * /_android/unkernel.wasm, the android variant's bundle, revalidated, and
+ * /distros/android.erofs, the LineageOS image, as /distros/ images are
+ * answered. A 404 while a file is not there.
+ */
+function serveAndroid(req: IncomingMessage, res: ServerResponse, next: () => void): void {
+	const url = (req.url ?? "").split("?")[0]!;
+	if (url !== ANDROID_KERNEL_PATH && url !== ANDROID_DISTRO_PATH) return next();
+	const files = androidFiles();
+	// The 404 names the file as serveGl's does, not where the dev server looked for it.
+	const name = path.basename(url);
+	if (url === ANDROID_DISTRO_PATH) return sendImage(req, res, files.distro, name, `no ${name} on this dev server (the LineageOS image: KW_ANDROID_DISTRO)`);
+	sendRevalidated(req, res, files.kernel, `no ${name} on this dev server (the kernel's android variant: KW_ANDROID_KERNEL)`).catch(failed(res));
 }
