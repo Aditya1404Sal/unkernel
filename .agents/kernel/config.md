@@ -315,6 +315,15 @@ nothing and irq_work still runs from the tick: Android booted on one CPU
 would meet netd's ENOMEM again (from the code; not run). Android runs on
 4 CPUs here.
 
+`KW_ANDROID_KMALLOC_NOLOCK` (patch `slab: let kmalloc_nolock() work
+without NMIs`): `kmalloc_nolock()` refused every non-debug cache on wasm
+(no 128-bit cmpxchg, so SLUB updates slab freelists under `slab_lock()`,
+which an NMI could interrupt); wasm has no NMIs and takes `slab_lock()`
+with interrupts off, so the option lets it through. BPF's local storage
+allocates with it: without it every `sk_storage` element failed with
+ENOMEM, netd's cgroup getsockopt program could not answer its test
+option, and netd's boot check aborted (`netd1shot-fail` reboot).
+
 Cost, each patch added in turn on the ones before it (first the
 variant's own lines against the default build), all on one tree and one
 base (2026-12-03): gzip -9 and raw size of the bundle `unkernel.wasm`
@@ -333,6 +342,7 @@ patch is a diff.
 | `bpf: let ring buffers work under VMALLOC_FLAT` (KW_ANDROID_BPF_RINGBUF_FLAT) | +367 B | +656 B | +871 B | +851 B |
 | KW_ANDROID_EFFICIENT_UNALIGNED (in the arch patch) | -3,597 B | -9,263 B | -8,653 B | -8,653 B |
 | KW_ANDROID_IRQ_WORK_RAISE (in the arch patch) | -19 B | -709 B | 0 B | -58 B |
+| `slab: let kmalloc_nolock() work without NMIs` (KW_ANDROID_KMALLOC_NOLOCK) | +364 B | +485 B | -28 B | -28 B |
 
 ## Measuring an option
 
