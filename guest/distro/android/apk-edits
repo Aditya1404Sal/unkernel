@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# The APKs the android image ships changed (build.sh, tools/apk.py apply),
+# each signed again with KW_ANDROID_KEY: PackageManager reads a system
+# partition app's certificates with no former signer to match on a first
+# boot, WebViewUpdateService takes a system app as a provider whoever signed
+# it, and an overlay preinstalled on /product may overlay any value its
+# target declares in no <overlayable> (the product partition's policy, which
+# needs no signature), as these values are.
+#
+#   PATH ORIGINAL EDITED SCHEMES TOKEN...
+#
+# ORIGINAL and EDITED: SHA-256 of the input's file and of the unsigned edit
+# (apk.py edit prints it). Tokens: a PREFIX takes its entries out, +GLOB
+# stores deflated entries, arsc:EDIT changes resources.arsc (tools/arsc.py),
+# when:PACKAGE applies the line only when the image leaves PACKAGE out.
+#
+# The kept overlays whose values name a package the image leaves out, less
+# those values: a dropped value falls back to the target's own ("" for
+# calendar_component_name, com.android.localtransport/.LocalTransport for
+# def_backup_transport, what an image without Seedvault has), and
+# config_pluginAllowlist keeps its other two items. Settings' also hides the
+# entries of two left-out apps, "Safety & emergency" (EmergencyInfo) and
+# System > "System updates" (Updater), and gives System's then empty "Update
+# device" category an empty title, so it draws no heading.
+product/overlay/SettingsProvider__lineage_virtio_arm64only__auto_generated_rro_product.apk c2edb410e5201aad52952095a1af10f614b1564b22c74c78c59b6713ce8e3f98 8eea9ad41711b77e1f2bdc6dc7a8d8f741d786d6e80a9a1f615d0183ad1d3b9b v2,v3 when:com.stevesoltys.seedvault arsc:drop:string/def_backup_transport
+product/overlay/SystemUI__lineage_virtio_arm64only__auto_generated_rro_product.apk 44b93e19ff6b48d3fca5febef697f37676397ef7d5ce577461cd7f5f0fb60307 fbf1c2edea6e5692cdf65deb0624492151bb8587eda6212328327fe1153fec45 v2,v3 when:org.lineageos.etar when:com.android.systemui.plugin.globalactions.wallet arsc:drop:string/calendar_component_name arsc:drop-item:array/config_pluginAllowlist=com.android.systemui.plugin.globalactions.wallet
+product/overlay/DeviceDiagnostics__lineage_virtio_arm64only__auto_generated_rro_product.apk 4e8ca1920fc19920c487d99aa5cecf2a690112c28e5a7a0e9c93f0166f6a9fef d1847d0108f8ae0b08bb4d578e641c0c4750ee50f0ad6abd894702df247731c6 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+product/overlay/IntentResolver__lineage_virtio_arm64only__auto_generated_rro_product.apk 8248d19fe8d8820cad0ecb9d5cdafae93ccca938d9d1733fc566005c5dbd3490 5045c59917fabeeade0c4d10fc5906d786fc9e3a7da54118113274593b610eeb v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+product/overlay/Launcher3QuickStep__lineage_virtio_arm64only__auto_generated_rro_product.apk 54d992ef0b597c23d0044d2b3716f06630c2f9290c1c8cb024769dd62cf140fb e90a9bbd28180596a6492ead8d74770734f1861615ec939ee76026ad6e6d3649 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+product/overlay/LineageParts__lineage_virtio_arm64only__auto_generated_rro_product.apk 9eb57d997e8dd3964c91b98c41bb7c999691b163281bbd2cbce89c450e6a0ee4 39fe5f494fc479d9e3114b72a2665bf2878af07b985b3ac6a5df8fd9b0d4cf99 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+product/overlay/Settings__lineage_virtio_arm64only__auto_generated_rro_product.apk e140b290abe185ee1d8647f6700ba60b916132245f8cbf4818dda7291c0d349d 96bd18bba3c50a60917a0e263f12729050514b3aac0fb81678a8ddf3f222caed v2,v3 when:org.lineageos.etar when:com.android.emergency when:org.lineageos.updater arsc:drop:string/calendar_component_name arsc:set:bool/config_show_emergency_settings=false arsc:set:bool/config_show_system_update_settings=false arsc:set:string/update_device_category_title=
+product/overlay/StorageManager__lineage_virtio_arm64only__auto_generated_rro_product.apk 3f59b9e7db5fb502aee73db159291695499db8369809fe7bca67446ceb76f8b7 9e4e4ccd4d122328c0b4250b06858708f02503851f5b144a8eb46d64c53d1ecf v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+product/overlay/TeleService__lineage_virtio_arm64only__auto_generated_rro_product.apk 903996a3bb250ef14a277ac82a3b0d4f51b0e0d75995d6a61c144c86e03366cb dcb9b976f29351ac93c420ee9291c854a5ea6be37518a2426726f2adc9f3cee8 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+# WebView without its 32-bit libraries: the guest is arm64 only (no 32-bit
+# zygote), so nothing loads them; its dex, 64-bit libraries and resources
+# stay byte for byte (its preopted odex and vdex name the dex's CRC).
+product/app/webview/webview.apk 08ceb1e387a17d84610072c7851b183e2fa3ca4e16513c808b125f565ffc70d3 db4b0b59a36c60abe102b26d497ab1e1cf9482b36f2b66705927ee5961e238e2 v3 lib/armeabi-v7a/
+# Fennec: its classes*.dex stored and aligned, so ART reads them in place
+# instead of writing a 32 MB copy to /data/dalvik-cache on every fresh data
+# disk; its lib/ out (build.sh extracts the libraries into the app's
+# lib/arm64, and nothing reads the APK's copies); F-Droid's v1 signature
+# files out (Android checks v2 and v3 alone for this minSdk 26 app).
+product/app/org.mozilla.fennec_fdroid/org.mozilla.fennec_fdroid.apk 657e5cdc11fae8e14676a4f96c82f665bac792f6f989e2838700e7356656e0d8 54cb970a6b6aa97bc01e359d5fdfc7c6a566f9ca7874e8c40ada3d55835416a1 v2,v3 lib/ META-INF/D0EF7A98.SF META-INF/D0EF7A98.RSA META-INF/MANIFEST.MF +classes*.dex

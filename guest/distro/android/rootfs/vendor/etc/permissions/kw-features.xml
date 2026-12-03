@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No Bluetooth on unkernel (its kernel has none): without the features system_server starts no Bluetooth service,
+     so Android's Bluetooth stack never starts. -->
+<permissions>
+    <unavailable-feature name="android.hardware.bluetooth" />
+    <unavailable-feature name="android.hardware.bluetooth_le" />
+</permissions>

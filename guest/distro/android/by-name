@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# Built only by name: `guest/build.sh distro android`. `guest/build.sh
+# distro` with no names, `kernel/build.sh distro` and `all` (a release's
+# build) leave it out: it builds as root from a 1.1 GB input, and its image
+# boots only on the kernel's android variant, in its own folder.

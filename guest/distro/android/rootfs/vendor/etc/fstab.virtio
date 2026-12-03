@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# The android image's default fstab, in place of the vendor's: the image is
+# one read-only root and kw-init binds /data, so it has only a raw entry
+# (raw entries are never mounted), so that the file exists for vold, init
+# and libfstab.
+
+/dev/block/by-name/misc /misc emmc defaults defaults

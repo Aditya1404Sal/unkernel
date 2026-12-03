@@ -1,0 +1,527 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# The android image: LineageOS 24.0 (Android 17) as one read-only erofs
+# root, $KW_ANDROID_OUT/android.erofs (default vendor/build/android/). It
+# boots only on the kernel's android variant, so it stays out
+# of the distro directory (distros.json, the main page and the web build
+# list what is there) and is built only by name (the file by-name):
+# `guest/build.sh distro android`, on Linux, as root (loop mounts of the
+# input's partitions, SELinux labels).
+#
+#   input            pins.sh: the UTM zip of a LineageOS build for QEMU's
+#                    virt machine; its disk's logical partitions
+#                    (tools/super.py), copied into one root as Android's
+#                    system-as-root has it: system at /, each other
+#                    partition at its mount point, no lost+found
+#   kw-init          /usr/local/sbin/kw-init, PID 1 before Android's init
+#                    (kw-init.c); /usr/lib/kw-distro "android", /run (the
+#                    base moves its /run there), /usr/lib/kw-image
+#   rootfs/          added as they are (install_tree): zz-kw-android.rc (the
+#                    kw layer's exec service, the boot watcher, the setup
+#                    LineageSetupWizard would do, early properties), the
+#                    apps' permissions and app-ops, Fennec as the browser,
+#                    no Bluetooth features, a /data-less fstab
+#   left out         LineageSetupWizard (provision.sh sets what it would),
+#                    the apps and APEXes of ANDROID_TRIM (duplicates of kept
+#                    apps, or for hardware the guest does not have), what
+#                    else names their packages (tools/trim.py: XML entries
+#                    and files, overlays; apk-edits: kept overlays' values),
+#                    and virt.apex's payload but VIRT_KEEP
+#   APEXes           virt.apex's payload as zstd erofs (its lz4 payload
+#                    does not mount on this kernel: erofs' lz4 maps scattered
+#                    pages, and there is no vmap), every compressed APEX
+#                    expanded (tools/apex.py)
+#   patches          init, netbpfload, libmeminfo (tools/patch-bins.py)
+#   apps             pins.sh's ANDROID_APPS as system apps in
+#                    /product/app/PACKAGE, ANDROID_APPS_LIBS' libraries
+#                    extracted into the app's lib/arm64
+#   APK edits        apk-edits (tools/apk.py): changed and signed again with
+#                    KW_ANDROID_KEY
+#   labels           the SELinux labels of what the build put in; the rest
+#                    keep the input's
+#   cgroups.json     every v1 controller optional (the kernel has no blkio,
+#                    cpu, cpuset: Android 17's SetupCgroups stops at the first
+#                    that does not mount, and never mounts the v2 root)
+#
+# Then one tar of the root (sorted, every file's time ANDROID_EPOCH, numeric
+# owners, every xattr) and mkfs.erofs from it (zstd level 22, 128 KiB
+# clusters, fragments; tools/erofs-utils.sh's build), checked by fsck.erofs
+# and an extraction compared with the root. No distro header, no boot
+# layout. Out: android.erofs, android.erofs.sha256, android.id and
+# image.json (the id, the sizes, the inputs, what the build changed, the
+# signing certificate's SHA-256). The image id is
+# android-ANDROID_VERSION-<16 hex digits> of the root (tools/tree-id.py),
+# the UUID derived from it: an identical rebuild with the same key gives the
+# same bytes.
+#
+# Environment:
+#   KW_ANDROID_INPUTS=DIR   the inputs (pins.sh's file names) from DIR, never
+#                           fetched; a missing or different file stops the
+#                           build before any other step. Unset: fetched into
+#                           vendor/downloads (an app from F-Droid's repo, else
+#                           its archive); one that cannot be downloaded, or
+#                           whose SHA-256 differs, stops it, each saying so
+#   KW_ANDROID_KEY=FILE     the signing key and certificate, PKCS#12 (an RSA
+#                           key: RSASSA-PKCS1-v1_5 signatures are the same
+#                           bytes for the same input), KW_ANDROID_KEY_PASS its
+#                           password (none when unset); a release passes the
+#                           maintainer's. Unset: a local test key, made once
+#                           as $KW_BUILD/android-test-key.p12
+#   KW_ANDROID_OUT=DIR      the output folder (default $KW_BUILD/android); its
+#                           work/ folder holds the stage while it builds
+#   KW_ANDROID_TRIM="P..."  the stage paths to leave out instead of
+#                           ANDROID_TRIM (set and empty: none), for a bisect
+#   KW_ANDROID_KEEP=1       keep the work folder (stage, tar, partitions)
+#   KW_EROFS_COMPRESS, KW_EROFS_OPTS   as guest/lib/image.sh's (default
+#                           zstd,level=22 and -C131072 -Efragments)
+#   JOBS=n                  mkfs.erofs's workers (default: nproc)
+set -euo pipefail
+
+. "$(dirname "$0")/../../lib/env.sh"   # root, build, guest, dl, zig, cc_guest, fetch_verified
+. "$guest/lib/stage.sh"                # install_tree
+. "$guest/distro/android/pins.sh"      # ANDROID_*
+here="$guest/distro/android"
+tools="$here/tools"
+umask 022
+
+die() { echo "android: $*" >&2; exit 1; }
+say() { echo "== android: $* (+$((SECONDS - t0)) s)"; }
+t0=$SECONDS
+
+[ "$(uname -s)" = Linux ] || die "builds on Linux (loop mounts, SELinux xattrs)"
+[ "$(id -u)" = 0 ] || die "runs as root (loop mounts of the input's partitions, SELinux labels): sudo env ZIG=... guest/build.sh distro android"
+need_zig
+for t in mount umount mountpoint blkid setpriv tar openssl python3 sha256sum; do
+	command -v "$t" >/dev/null || die "needs $t"
+done
+[ -n "${KW_ANDROID_INPUTS:-}" ] || command -v curl >/dev/null || die "needs curl to fetch the inputs (or KW_ANDROID_INPUTS)"
+tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --pax-option)"
+
+# The stage paths the image leaves out: each a duplicate of a kept app or for
+# a device the guest does not have, none on a class path. compos stays: its
+# service-compos.jar is on SYSTEMSERVERCLASSPATH.
+ANDROID_TRIM="
+	product/app/Aperture product/app/ApertureLensLauncher
+	product/app/Recorder
+	product/app/Jelly
+	product/app/Etar
+	product/app/ExactCalculator
+	system_ext/priv-app/Seedvault system_ext/priv-app/Updater system_ext/priv-app/EmergencyInfo
+	system_ext/priv-app/QuickAccessWallet product/app/PhotoTable system/app/EasterEgg system/priv-app/DeviceAsWebcam
+	system_ext/apex/com.android.hardware.biometrics.fingerprint.virtual.apex
+	vendor/apex/com.android.hardware.wpa_supplicant.mainline_common.apex
+	vendor/apex/com.android.hardware.drm.clearkey.apex vendor/apex/com.android.hardware.cas.apex
+	system/apex/com.android.apex.cts.shim.apex"
+# What virt.apex's payload keeps (fnmatch on its paths; its links into
+# /system/lib64 stay): its manifest, the class-path jars and etc/classpaths
+# (derive_classpath), its aconfig flag files, the app that defines the AVF
+# permissions, the preinstall list (trim.py drops the left-out apps'
+# entries), the library its manifest provides (libavf) and the JNI libraries
+# framework-virtualization.jar loads with the two they link, and
+# virtualizationservice with its .rc: the APEX's VirtualizationSystemService,
+# which system_server starts whatever the device's features, waits after each
+# uninstall for android.system.virtualizationmaintenance, a lazy service only
+# that .rc declares. Out: virtmgr, crosvm and the other programs, their .rc
+# and VINTF files, the microdroid images and firmware, VmTerminalApp and
+# EmptyPayloadApp. There is no hypervisor (ro.boot.hypervisor.* unset), so
+# AVF reports no VM capability either way.
+VIRT_KEEP="apex_manifest.pb javalib/*.jar etc/classpaths/* etc/aconfig_flags.pb etc/flag.* etc/package.map
+	app/android.system.virtualmachine.res@*/* etc/sysconfig/*.xml lib64/libavf.so lib64/libvirtualizationservice_jni.so
+	lib64/libvirtualmachine_jni.so lib64/android.system.virtualization*-ndk.so
+	bin/virtualizationservice etc/virtualizationservice.rc"
+PARTS="system system_ext product vendor odm vendor_dlkm system_dlkm"
+VIRT=system/apex/com.android.virt.apex
+TETHERING=system/apex/com.android.tethering.apex
+KW_EROFS_COMPRESS="${KW_EROFS_COMPRESS:-zstd,level=22}"
+KW_EROFS_OPTS="${KW_EROFS_OPTS:--C131072 -Efragments}"
+
+set -f                                  # words, not patterns
+read -r -a trim <<<"$(echo ${KW_ANDROID_TRIM-$ANDROID_TRIM})"
+read -r -a virt_keep <<<"$(echo $VIRT_KEEP)"
+set +f
+[ "${#trim[@]}" = 0 ] || trim=("${trim[@]%/}")
+
+out="$(realpath -m "${KW_ANDROID_OUT:-$build/android}")"
+work="$out/work"
+S="$work/stage"
+img="$out/android.erofs"
+
+# uuid_of TEXT: a UUID from TEXT, as guest/lib/image.sh derives an image's.
+uuid_of() { printf '%s' "$1" | sha256sum | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*/\1-\2-4\3-8\4-\5/'; }
+# mount_ro IMG DIR: a read-only loop mount of an ext4 (no journal replay) or erofs image.
+mount_ro() {
+	local t
+	t=$(blkid -o value -s TYPE "$1" || true)
+	mkdir -p "$2"
+	case "$t" in
+	ext4) mount -o loop,ro,noload "$1" "$2" ;;
+	erofs) mount -t erofs -o loop,ro "$1" "$2" ;;
+	*) die "$1: file system '$t' (ext4 or erofs expected)" ;;
+	esac
+}
+# owned DIR|FILE...: given to the one who ran the build through sudo (the
+# outputs, the test key and the folders they need), so that their builds
+# and tools can use them.
+owned() { [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" "$@"; }
+unmount_all() {
+	local m
+	for m in "$work"/mnt/* "$work"/apex-mnt/*; do
+		if mountpoint -q "$m" 2>/dev/null; then umount "$m"; fi
+	done
+}
+trap unmount_all EXIT
+
+# fetch FILE SHA256 URL...: FILE from the first URL that serves it, kept
+# when it is there with the pinned SHA-256. A URL that cannot be fetched is
+# passed over; one that serves another file stops the build. Not
+# fetch_verified (env.sh): that takes one URL and gives one message for both.
+fetch() {
+	local f=$1 sum=$2 u got
+	shift 2
+	if [ -f "$f" ] && [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$sum" ]; then return; fi
+	[ -d "$dl" ] || { mkdir -p "$dl"; owned "$dl"; }
+	for u in "$@"; do
+		rm -f "$f.part"
+		curl -fL --retry 3 -o "$f.part" "$u" >&2 || { echo "android: $u: could not download it" >&2; continue; }
+		got=$(sha256sum < "$f.part" | cut -d' ' -f1)
+		[ "$got" = "$sum" ] || { rm -f "$f.part"; die "$u: sha256 $got, not the pinned $sum"; }
+		mv "$f.part" "$f"
+		owned "$f"
+		return
+	done
+	rm -f "$f.part"
+	die "could not download ${f##*/} (sha256 $sum) from $*"
+}
+# input FILE SHA256 SIZE URL...: the path of a pinned input, checked: from
+# $KW_ANDROID_INPUTS (never fetched) or vendor/downloads (fetched from the
+# first URL that serves it). SIZE may be empty.
+input() {
+	local f=$1 sum=$2 size=$3 p have
+	shift 3
+	if [ -n "${KW_ANDROID_INPUTS:-}" ]; then
+		p="$KW_ANDROID_INPUTS/$f"
+		[ -f "$p" ] || die "no $p (KW_ANDROID_INPUTS): get it from $1 (sha256 $sum)"
+		have=$(stat -L -c %s "$p")
+		[ -z "$size" ] || [ "$have" = "$size" ] || die "$p: $have B, not the pinned $size B: get it from $1 (sha256 $sum)"
+		have=$(sha256sum < "$p" | cut -d' ' -f1)
+		[ "$have" = "$sum" ] || die "$p: sha256 $have, not the pinned $sum: get it from $1"
+	else
+		p="$dl/$f"
+		fetch "$p" "$sum" "$@"
+	fi
+	echo "$p"
+}
+
+# 1. The inputs, all of them checked before any other step: an app no longer
+# in F-Droid's repo comes from its archive.
+say "1 inputs"
+zip=$(input "$ANDROID_ZIP_NAME" "$ANDROID_SHA256" "$ANDROID_SIZE" "$ANDROID_URL")
+declare -A app_file
+for a in "${ANDROID_APPS[@]}"; do
+	read -r f sum <<<"$a"
+	app_file[$f]=$(input "$f" "$sum" "" "$ANDROID_APPS_URL/$f" "$ANDROID_APPS_ARCHIVE_URL/$f")
+done
+echo "inputs: $zip and ${#ANDROID_APPS[@]} apps checked"
+# erofs-utils as the one who ran the build through sudo, so that a rebuild of
+# it in vendor/toolchain is theirs, as the rest of vendor is.
+if [ -n "${SUDO_UID:-}" ]; then
+	erofs=$(setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups \
+		env HOME="$(getent passwd "$SUDO_UID" | cut -d: -f6)" ZIG="$zig" "$guest/tools/erofs-utils.sh")
+else
+	erofs=$("$guest/tools/erofs-utils.sh")
+fi
+
+# The signing key: KW_ANDROID_KEY, or the local test key (made once).
+if [ -n "${KW_ANDROID_KEY:-}" ]; then
+	key=$KW_ANDROID_KEY
+	[ -f "$key" ] || die "no $key (KW_ANDROID_KEY)"
+	test_key=false
+else
+	key="$build/android-test-key.p12"
+	test_key=true
+	if [ ! -f "$key" ]; then
+		[ -d "$build" ] || { mkdir -p "$build"; owned "$build"; }
+		(
+			umask 077
+			t=$(mktemp -d "$build/android-test-key.XXXXXX")
+			trap 'rm -rf "${t:?}"' EXIT
+			openssl req -x509 -newkey rsa:2048 -nodes -keyout "$t/key.pem" -out "$t/cert.pem" -days 10950 \
+				-subj "/CN=unkernel android local test key" 2>/dev/null
+			openssl pkcs12 -export -inkey "$t/key.pem" -in "$t/cert.pem" -name android -passout pass: -out "$t/key.p12"
+			mv "$t/key.p12" "$key"
+		)
+		owned "$key"
+		echo "android: KW_ANDROID_KEY is not set: made a local test key, $key (a release build passes the maintainer's key)"
+	else
+		echo "android: KW_ANDROID_KEY is not set: signing with the local test key $key (a release build passes the maintainer's key)"
+	fi
+	unset KW_ANDROID_KEY_PASS
+fi
+
+# 2. The zip's disk, checked.
+say "2 disk"
+unmount_all
+rm -rf "${work:?}"
+[ -d "$out" ] || { mkdir -p "$out"; owned "$out"; }
+mkdir -p "$work/lp" "$work/bin"
+python3 -I -c 'import shutil, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z, z.open(sys.argv[2]) as s, open(sys.argv[3], "wb") as o:
+    shutil.copyfileobj(s, o, 1 << 20)' "$zip" "$ANDROID_MEMBER" "$work/disk.qcow2"
+[ "$(stat -c %s "$work/disk.qcow2")" = "$ANDROID_MEMBER_SIZE" ] || die "$ANDROID_MEMBER: not $ANDROID_MEMBER_SIZE B"
+echo "$ANDROID_MEMBER_SHA256  $work/disk.qcow2" | sha256sum -c --status || die "$ANDROID_MEMBER: not the pinned disk ($ANDROID_MEMBER_SHA256)"
+
+# 3. Its logical partitions.
+say "3 partitions"
+# shellcheck disable=SC2086
+python3 -I "$tools/super.py" "$work/disk.qcow2" "$work/lp" $PARTS
+rm -f "$work/disk.qcow2"
+
+# 4. The partitions, read only, copied into the stage.
+say "4 stage"
+for p in $PARTS; do mount_ro "$work/lp/$p.img" "$work/mnt/$p"; done
+mkdir "$S"
+cp -a "$work/mnt/system/." "$S/"
+# the system image's fallback links in the mount points (odm/etc -> /vendor/odm/etc, ...) go: the partitions are there
+for p in $PARTS; do
+	[ "$p" = system ] && continue
+	find "$S/$p" -mindepth 1 -delete
+	cp -a "$work/mnt/$p/." "$S/$p/"
+done
+unmount_all
+rm -rf "$work/lp"
+removed=()
+while IFS= read -r d; do
+	removed+=("${d#"$S"}")
+	rm -rf "$d"
+done < <(find "$S" -mindepth 1 -maxdepth 2 -type d -name lost+found | LC_ALL=C sort)
+[ "${#removed[@]}" -gt 0 ] || die "no lost+found in the stage"
+
+# 5. PID 1 and the image's own files.
+say "5 kw-init and rootfs"
+"${cc_guest[@]}" -Wall -Wextra -o "$work/kw-init" "$here/kw-init.c"
+# the folders this adds (labelled in step 11; the input's keep their labels)
+mapfile -t newdirs < <(cd "$here/rootfs" && { printf '%s\n' usr usr/lib usr/local usr/local/sbin; find . -mindepth 1 -type d -printf '%P\n'; } |
+	LC_ALL=C sort -u | while IFS= read -r d; do [ -e "$S/$d" ] || echo "/$d"; done)
+install -D -m 0755 -o 0 -g 0 "$work/kw-init" "$S/usr/local/sbin/kw-init"
+mkdir -p "$S/usr/lib" "$S/run"
+echo android > "$S/usr/lib/kw-distro"
+install_tree "$here/rootfs" "$S"
+
+# 6. What the image leaves out, each one there: LineageSetupWizard, the trims
+# and virt.apex's payload but VIRT_KEEP (apex.py cut takes the payload's tar
+# down to VIRT_KEEP, its headers as they are; the rest goes to $T/cut, the
+# kept XML files to $T/xml; step 7 makes the payload of it). Before they go,
+# trim.py takes their packages (an APEX's payload, mounted here, and the cut
+# hold APKs too) and removes what else names one.
+say "6 removals"
+T="$work/virt-apex"
+mkdir -p "$T"
+python3 -I "$tools/apex.py" fs "$S/$VIRT" "$T/fs.img"
+mount_ro "$T/fs.img" "$work/mnt/virt"
+tar --sort=name --numeric-owner --xattrs --xattrs-include='*' -C "$work/mnt/virt" -cf "$T/full.tar" .
+unmount_all
+rm -f "$T/fs.img"
+python3 -I "$tools/apex.py" cut "$T/full.tar" "$T/fs.tar" "$T/cut" "$T/xml" "${virt_keep[@]}"
+rm -f "$T/full.tar"
+mapfile -t virtcut < <(find "$T/cut" ! -type d -printf '%P\n' | LC_ALL=C sort)
+gone=(system_ext/priv-app/LineageSetupWizard ${trim[@]+"${trim[@]}"})
+roots=("--apk-root=$VIRT payload cut=$T/cut" "--xml-root=$VIRT payload=$T/xml")
+n=0
+for t in "${gone[@]}"; do
+	case "$t" in /* | *..* | "") die "removal: $t is not a stage path" ;; esac
+	[ -e "$S/$t" ] || die "removal: no /$t"
+	case "$t" in
+	*.apex)
+		python3 -I "$tools/apex.py" fs "$S/$t" "$work/payload-$n.img"
+		mount_ro "$work/payload-$n.img" "$work/apex-mnt/payload-$n"
+		roots+=("--apk-root=$t payload=$work/apex-mnt/payload-$n")
+		n=$((n + 1))
+		;;
+	esac
+done
+python3 -I "$tools/trim.py" "$S" "$work/trim.json" "${gone[@]}" "${roots[@]}"
+unmount_all
+rm -f "$work"/payload-*.img
+for t in "${gone[@]}"; do
+	rm -rf "${S:?}/$t"
+	removed+=("/$t")
+done
+
+# 7. virt.apex keeps its payload (its jars are on the boot class path), made
+# from step 6's tar with trim.py's XML edits, as zstd erofs with a UUID of
+# its contents and the image's time; then every compressed APEX expanded,
+# with its .capex's SELinux label (apexd and zygote are denied an
+# unlabelled one).
+say "7 APEXes"
+python3 -I "$tools/apex.py" edit "$T/fs.tar" "$T/xml"
+"$erofs/mkfs.erofs" --quiet --tar=f -U "$(uuid_of "android/virt.apex/$(sha256sum < "$T/fs.tar" | cut -d' ' -f1)")" \
+	-T "$ANDROID_EPOCH" --mkfs-time -zzstd,level=9 -C65536 "$T/new.img" "$T/fs.tar"
+python3 -I "$tools/apex.py" put "$S/$VIRT" "$T/new.img"
+capex=()
+for d in system/apex system_ext/apex product/apex vendor/apex; do
+	[ -d "$S/$d" ] || continue
+	python3 -I "$tools/apex.py" expand "$S/$d" > "$work/capex.txt"
+	while IFS= read -r c; do capex+=("/$d/$c"); done < "$work/capex.txt"
+done
+echo "capex expanded: ${#capex[@]}"
+
+# 8. The binary patches (each checks its input's sha256 and bytes).
+say "8 binary patches"
+cp "$S/system/bin/init" "$work/bin/init"
+cp "$S/system/lib64/libmeminfo.so" "$work/bin/libmeminfo.so"
+python3 -I "$tools/apex.py" fs "$S/$TETHERING" "$work/tethering.img"
+mount_ro "$work/tethering.img" "$work/apex-mnt/tethering"
+cp "$work/apex-mnt/tethering/bin/netbpfload" "$work/bin/netbpfload"
+unmount_all
+rm -f "$work/tethering.img"
+python3 -I "$tools/patch-bins.py" init "$work/bin/init" "$work/bin/init.patched"
+python3 -I "$tools/patch-bins.py" netbpfload "$work/bin/netbpfload" "$work/bin/netbpfload.patched"
+python3 -I "$tools/patch-bins.py" libmeminfo "$work/bin/libmeminfo.so" "$work/bin/libmeminfo.so.patched"
+install -m 0755 -o 0 -g 2000 "$work/bin/init.patched" "$S/system/bin/init"
+# written into the image's file, which keeps its mode, owner and SELinux label
+cat "$work/bin/libmeminfo.so.patched" > "$S/system/lib64/libmeminfo.so"
+# bound over the tethering APEX's at post-fs-data (zz-kw-android.rc)
+install -m 0755 -o 0 -g 0 "$work/bin/netbpfload.patched" "$S/usr/lib/kw-android/netbpfload"
+patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo)
+
+# 9. The preinstalled apps, system apps the platform scans at every boot. A
+# system app's libraries are never extracted (PackageManager takes them from
+# its lib/ folder or, stored, from the APK): ANDROID_APPS_LIBS' compressed
+# lib/arm64-v8a/*.so go into the app's lib/arm64, its nativeLibraryDir.
+say "9 apps"
+apps=()
+applabels=()
+for a in "${ANDROID_APPS[@]}"; do
+	read -r f _ <<<"$a"
+	pkg=${f%_*.apk}
+	install -D -m 0644 -o 0 -g 0 "${app_file[$f]}" "$S/product/app/$pkg/$pkg.apk"
+	apps+=("${f%.apk}")
+	applabels+=("/product/app/$pkg" "/product/app/$pkg/$pkg.apk")
+done
+for pkg in "${ANDROID_APPS_LIBS[@]}"; do
+	python3 -I - "$S" "product/app/$pkg" > "$work/libs-$pkg.txt" <<'EOF'
+import os, shutil, sys, zipfile
+stage, rel = sys.argv[1:3]
+apk = os.path.join(stage, rel, os.path.basename(rel) + ".apk")
+pre = "lib/arm64-v8a/"
+with zipfile.ZipFile(apk) as z:
+    names = sorted(n for n in z.namelist() if n.startswith(pre) and n.endswith(".so") and "/" not in n[len(pre):])
+    if not names:
+        sys.exit(f"{apk}: no {pre}*.so")
+    for d in ("lib", "lib/arm64"):
+        os.mkdir(os.path.join(stage, rel, d))
+        os.chmod(os.path.join(stage, rel, d), 0o755)
+        print(f"/{rel}/{d}")
+    for n in names:
+        p = os.path.join(stage, rel, "lib/arm64", n[len(pre):])
+        with z.open(n) as s, open(p, "wb") as o:
+            shutil.copyfileobj(s, o, 1 << 20)
+        os.chmod(p, 0o644)
+        print(f"/{rel}/lib/arm64/{n[len(pre):]}")
+EOF
+	mapfile -t libs < "$work/libs-$pkg.txt"
+	applabels+=("${libs[@]}")
+	echo "$pkg: $((${#libs[@]} - 2)) libraries in /product/app/$pkg/lib/arm64"
+done
+echo "apps: ${apps[*]}"
+
+# 10. The APKs the image ships changed, signed with the key.
+say "10 APK edits"
+python3 -I "$tools/apk.py" apply "$S" "$here/apk-edits" "$key" "$work/trim.json" "$work/apk.json"
+
+# 11. SELinux labels of the files and folders the build put in (the policy
+# is loaded: init's selinux_setup); the rest keep the input's. Their owner is
+# root, their modes 0644 and 0755 (umask, install_tree). /usr holds the
+# image's kw files (kw-init, kw-distro, kw-image, kw-android), /usr/local is
+# the image's alone in the overlay root.
+say "11 labels"
+mapfile -t added < <(cd "$here/rootfs" && find . -type f ! -name '*.license' -printf '/%P\n' | LC_ALL=C sort)
+python3 -I - "$S" "${added[@]}" "${newdirs[@]}" -- "${applabels[@]}" <<'EOF'
+import os, sys
+s = sys.argv[1]
+sep = sys.argv.index("--")
+added, apps = sys.argv[2:sep], sys.argv[sep + 1:]
+L = {p: "vendor_configs_file" if p.startswith("/vendor/") else "system_file" for p in added}
+L.update({p: "system_file" for p in apps})
+L.update({"/system/bin/init": "init_exec", "/usr/lib/kw-android/netbpfload": "bpfloader_exec",
+          "/system/etc/cgroups.json": "system_file"})
+L.update({p: "system_file" for p in ("/usr/lib/kw-distro", "/usr/local/sbin/kw-init")})
+for p, t in sorted(L.items()):
+    os.setxattr(s + p, "security.selinux", f"u:object_r:{t}:s0\0".encode())
+print("labelled", len(L), "paths")
+EOF
+
+# 12. cgroups.json: every v1 controller optional, as memory already is.
+say "12 cgroups.json"
+python3 -I -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); [c.__setitem__("Optional", True) for c in j["Cgroups"]]; open(p, "w").write(json.dumps(j, indent=2) + "\n")' \
+	"$S/system/etc/cgroups.json"
+
+# 13. The image id, from the root as it is now.
+say "13 image id"
+id=$(python3 -I "$tools/tree-id.py" "$S" "android-$ANDROID_VERSION")
+echo "$id" > "$S/usr/lib/kw-image"
+python3 -I -c 'import os, sys; os.setxattr(sys.argv[1], "security.selinux", b"u:object_r:system_file:s0\0")' "$S/usr/lib/kw-image"
+uuid=$(uuid_of "$id")
+du -sb "$S" | awk '{ printf "stage: %d B (%.1f MiB)\n", $1, $1 / 1048576 }'
+echo "image id $id, uuid $uuid"
+
+# 14. One tar of the stage: sorted, fixed times, numeric owners, every xattr.
+say "14 tar"
+tar --sort=name --format=pax --pax-option=delete=atime,delete=ctime --mtime=@"$ANDROID_EPOCH" --numeric-owner \
+	--xattrs --xattrs-include='*' -C "$S" -cf "$work/android.tar" .
+
+# 15. The erofs, checked: fsck, and its extraction is the stage.
+say "15 mkfs.erofs"
+rm -f "$img" "$img.tmp" "$img.sha256" "$out/android.id" "$out/image.json"
+# shellcheck disable=SC2086
+"$erofs/mkfs.erofs" --quiet --workers="${JOBS:-$(nproc)}" --tar=f -L kwroot -U "$uuid" -T "$ANDROID_EPOCH" --mkfs-time \
+	-z"$KW_EROFS_COMPRESS" $KW_EROFS_OPTS "$img.tmp" "$work/android.tar"
+"$erofs/fsck.erofs" "$img.tmp" >/dev/null || { "$erofs/fsck.erofs" "$img.tmp"; exit 1; }
+rm -rf "$work/x"
+"$erofs/fsck.erofs" --extract="$work/x" --preserve --xattrs "$img.tmp" >/dev/null
+# fsck.erofs gives a file its owner after its xattrs, and the chown clears
+# security.capability: a file the stage gives one is extracted again on its
+# own, without its owner, and the copy's capability set on the extraction.
+while IFS= read -r p; do
+	rm -f "$work/cap"
+	"$erofs/fsck.erofs" --extract="$work/cap" --path="/$p" --no-preserve-owner --xattrs "$img.tmp" >/dev/null
+	python3 -I -c 'import os, sys; n = "security.capability"; os.setxattr(sys.argv[2], n, os.getxattr(sys.argv[1], n))' \
+		"$work/cap" "$work/x/$p" || die "android.erofs: /$p has no security.capability"
+done < <(cd "$S" && find . -type f -printf '%P\n' | python3 -I -c 'import os, sys
+for p in sys.stdin.read().splitlines():
+    if "security.capability" in os.listxattr(p): print(p)')
+rm -f "$work/cap"
+back=$(python3 -I "$tools/tree-id.py" "$work/x" "android-$ANDROID_VERSION")
+[ "$back" = "$id" ] || die "android.erofs does not read back as the stage: its id is $back, the stage's $id"
+rm -rf "$work/x"
+mv "$img.tmp" "$img"
+sha=$(sha256sum "$img" | cut -d' ' -f1)
+bytes=$(stat -c %s "$img")
+echo "$sha  android.erofs" > "$img.sha256"
+python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
+	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
+	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "/$VIRT" "${capex[*]}" "$work/trim.json" \
+	"${virtcut[*]}" "$work/apk.json" "$test_key" <<'EOF'
+import json, sys
+(out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
+ capex, tc, virtcut, apk, test_key) = sys.argv[1:]
+tc, apk = json.load(open(tc)), json.load(open(apk))
+j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch": int(epoch), "uuid": uuid, "erofs": erofs,
+     "input": {"zip": {"name": zname, "url": zurl, "bytes": int(zbytes), "sha256": zsha},
+               "member": {"name": mname, "bytes": int(mbytes), "sha256": msha}},
+     "patches": json.loads(patches), "removed": removed.split() + tc["removed"], "apps": apps.split(),
+     "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
+     "apexRepacked": repacked.split(), "virtPayloadCut": virtcut.split(), "capexExpanded": capex.split(),
+     "apkEdited": [a["path"] for a in apk["apks"]], "certificate": apk["certificate"], "testKey": test_key == "true"}
+open(out, "w").write(json.dumps(j, indent=2) + "\n")
+EOF
+# The id, written last: it says the image is complete.
+echo "$id" > "$out/android.id"
+owned "$img" "$img.sha256" "$out/image.json" "$out/android.id"
+if [ "${KW_ANDROID_KEEP:-0}" = 1 ]; then
+	echo "kept: $work"
+else
+	rm -rf "${work:?}"
+fi
+say "done: $img, $id, $bytes B, sha256 $sha"
