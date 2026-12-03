@@ -30,8 +30,9 @@
 #
 # Everything is reproducible from a clean vendor/: the inputs are pins.sh,
 # the patches and the files in this directory. An existing kw-wasm branch is
-# never re-applied (rename or delete it to re-apply the series); a commit
-# there is exported with
+# never re-applied (rename or delete it to re-apply the series): `source`
+# stops when it lacks the series' later patches and warns when it differs
+# otherwise. A commit there is exported with
 #   git -C vendor/src/virglrenderer-wasm format-patch -N -o "$PWD/gl/patches/virglrenderer" $VIRGLRENDERER_COMMIT..kw-wasm
 #
 # Two builds of the same inputs are byte for byte the same, wherever the
@@ -114,11 +115,26 @@ prepare_source() {
 		git_am "$src" "$root"/gl/patches/virglrenderer/*.patch
 		git -C "$src" checkout -q -b kw-wasm
 	fi
-	local npatch ncommit
-	npatch=$(ls "$root"/gl/patches/virglrenderer/*.patch | wc -l)
-	ncommit=$(git -C "$src" rev-list --count "$VIRGLRENDERER_COMMIT..kw-wasm")
-	if [ "$npatch" != "$ncommit" ]; then
-		echo "warning: kw-wasm in $src has $ncommit commits on $VIRGLRENDERER_TAG, gl/patches/virglrenderer has $npatch patches" >&2
+	# kw-wasm against the series, commit by commit (patch ids): a branch that
+	# is the series' first patches and lacks the rest (applied before newer
+	# patches came) builds a module without them, so stop; any other
+	# difference (commits not exported yet, a patch changed since) warns.
+	local patches commits i=0
+	patches=("$root"/gl/patches/virglrenderer/*.patch)
+	commits=($(git -C "$src" rev-list --reverse "$VIRGLRENDERER_COMMIT..kw-wasm"))
+	while [ "$i" -lt "${#commits[@]}" ] && [ "$i" -lt "${#patches[@]}" ] &&
+		[ "$(git -C "$src" show --no-renames "${commits[i]}" | git patch-id --stable | cut -d' ' -f1)" = \
+		  "$(git patch-id --stable <"${patches[i]}" | cut -d' ' -f1)" ]; do
+		i=$((i + 1))
+	done
+	if [ "$i" = "${#commits[@]}" ] && [ "$i" -lt "${#patches[@]}" ]; then
+		echo "kw-wasm in $src has the first $i of the ${#patches[@]} patches of gl/patches/virglrenderer, not $(basename "${patches[i]}") and those after it;" >&2
+		echo "  rename the branch (git -C $src branch -m kw-wasm old) to re-apply the series" >&2
+		exit 1
+	fi
+	if [ "$i" != "${#commits[@]}" ] || [ "$i" != "${#patches[@]}" ]; then
+		echo "warning: kw-wasm in $src differs from gl/patches/virglrenderer from commit $((i + 1)) on (${#commits[@]} commits on $VIRGLRENDERER_TAG, ${#patches[@]} patches);" >&2
+		echo "  export your commits (above), or rename the branch (git -C $src branch -m kw-wasm old) to re-apply the series" >&2
 	fi
 }
 
