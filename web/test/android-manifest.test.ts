@@ -25,7 +25,7 @@ import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
-import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
+import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
 	GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, retriesOf, saveRefusalText, schemeRefusal, screenCheck,
@@ -805,6 +805,15 @@ test("LINEAGE_CMDLINE: the virtio device words, the touchscreen, no screen copie
 		"androidboot.verifiedbootstate=orange androidboot.lcd_density=320 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1");
 	assert.doesNotMatch(LINEAGE_CMDLINE, /unk_fb_mode|redroid/);
 	assert.ok(LINEAGE_CMDLINE.indexOf("kwinput.touch=1") < LINEAGE_CMDLINE.indexOf(" -- "), "a kernel parameter: before init's arguments");
+});
+
+test("lineageCmdline: the visitor's look as an init argument after LINEAGE_CMDLINE, none for a restore or no scheme", () => {
+	const light = lineageCmdline(nightOf(null, false));
+	assert.equal(light, `${LINEAGE_CMDLINE} androidboot.kw_look=light`);
+	assert.equal(lineageCmdline(nightOf("1", false)), `${LINEAGE_CMDLINE} androidboot.kw_look=dark`);
+	assert.equal(lineageCmdline(nightOf(null, undefined)), LINEAGE_CMDLINE);
+	assert.equal(lineageCmdline(null), LINEAGE_CMDLINE);
+	assert.ok(light.indexOf("androidboot.kw_look") > light.indexOf(" -- "), "after init's separator");
 });
 
 test("paint(): drawFrame first each animation frame, forced until a present is drawn; true once per present drawn", () => {

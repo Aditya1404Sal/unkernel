@@ -16,8 +16,8 @@ import { gzipBlob } from "../../js/core/kwsparse.ts";
 import { encodeSnapshot, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
-	GPU_DATA, MiB, SNAPSHOT_FORMAT, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen, type ManifestFile, type Scheme,
-	type Served,
+	GPU_DATA, MiB, SNAPSHOT_FORMAT, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen, type ManifestFile, type Night,
+	type Scheme, type Served,
 } from "./android-manifest.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
@@ -30,6 +30,15 @@ export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 
  */
 export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on kwinput.touch=1 -- androidboot.hardware=virtio androidboot.selinux=permissive " +
 	"androidboot.verifiedbootstate=orange androidboot.lcd_density=320 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1";
+
+/**
+ * LINEAGE_CMDLINE for a boot whose visitor wants `night` (nightOf's; null: a restore, whose look is its snapshot's,
+ * or no scheme, the image's default, dark): androidboot.kw_look names the look a fresh data disk starts in, set before
+ * SystemUI and the launcher start (guest/distro/android, look.sh first).
+ */
+export function lineageCmdline(night: Night | null): string {
+	return night ? `${LINEAGE_CMDLINE} androidboot.kw_look=${night.mode === "yes" ? "dark" : "light"}` : LINEAGE_CMDLINE;
+}
 
 /**
  * The painter of the scanout, called once an animation frame: the renderer's latest present drawn into `ctx`
