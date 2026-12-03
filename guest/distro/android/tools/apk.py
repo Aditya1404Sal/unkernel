@@ -27,10 +27,11 @@
                                     checked; prints the signer certificate's
                                     SHA-256
     apk.py apply STAGE SPEC KEY.p12 PACKAGES.json OUT.json
-                                    each line of SPEC, PATH ORIG EDITED
-                                    SCHEMES TOKEN...: STAGE/PATH checked
-                                    against ORIG (SHA-256), edited (checked
-                                    against EDITED), signed, verified and
+                                    each line of SPEC (but # lines),
+                                    PATH ORIG EDITED SCHEMES TOKEN...:
+                                    STAGE/PATH checked against ORIG
+                                    (SHA-256), edited (checked against
+                                    EDITED), signed, verified and
                                     written in place (its mode, owner and
                                     SELinux label stay); a when:PACKAGE token
                                     skips the line unless trim.py's
@@ -462,8 +463,8 @@ def apply(stage, spec, key, packages, out):
     signer = Signer(key)
     done = []
     for line in open(spec):
-        f = line.split("#", 1)[0].split()
-        if not f:
+        f = line.split()
+        if not f or f[0].startswith("#"):                       # a comment line (a token may hold a #)
             continue
         if len(f) < 5:
             die(f"{spec}: a short line: {line.strip()}")

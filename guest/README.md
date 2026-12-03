@@ -32,7 +32,7 @@ kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 | `src/` | the guest programs in the base's kw layer: `kwtty`, `kw9p`, `kwvsock`, `kwshm`, `kwwasi`, `kwcmd`, `kwhotplug`, linked as one program with `kwbox.c` (`/usr/bin/kwbox`: `kwbox TOOL ARGS`); `glimmer`, which every distro image gets (`install_common`, `lib/stage.sh`); `src/test/`: `kwtest`, `kwbench`, `abitest` (base-test.cpio) |
 | `base/` | `build.sh`, `pins.sh` (static busybox), `initramfs/` (the cpio root: `/init`, the base shell), `rootfs/` (the kw layer, `/kw/layer`: on top of every distro's root; `build.sh` adds guest Vulkan's ICD to it from `vk/icd/build.sh`: `/usr/lib/kw/libvulkan_kw.so` and `/usr/share/vulkan/icd.d/kw_icd.json`) |
 | `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image); Debian: `tools/` (apt-lz4); `by-name`: built only when named (android) |
-| `distro/android/` | the LineageOS image (below): `kw-init.c` (its PID 1), `apk-edits` (the APKs it changes and signs again), `tools/`: `super.py` (a qcow2 disk's logical partitions), `apex.py` (APEX payloads), `trim.py` (what names a left-out package), `patch-bins.py`, `apk.py` (APK edits, APK Signature Scheme v2/v3 with openssl), `arsc.py` (resources.arsc edits), `tree-id.py` (the image id) |
+| `distro/android/` | the LineageOS image (below): `kw-init.c` (its PID 1), `apk-edits` (the APKs it changes and signs again), `tools/`: `super.py` (a qcow2 disk's logical partitions), `apex.py` (APEX payloads), `trim.py` (what names a left-out package), `patch-bins.py`, `apk.py` (APK edits, APK Signature Scheme v2/v3 with openssl), `arsc.py` (resources.arsc edits), `tree-id.py` (the image id), `wallpaper.py` (the looks' wallpapers), `rro.py` (an overlay from `overlays/`); `overlays/` (DeskClock's), `src/` (the wallpaper setter of `rootfs/usr/lib/kw-android/kw-wallpaper.dex`) |
 
 `distros.json` (written by `guest/build.sh distro` and `index`, and
 refreshed by `kernel/build.sh base`, `kernel`, `smp`, `lower` and
@@ -152,8 +152,9 @@ that fails says so apart from a file that is not the pinned one.
 A missing input or one whose size or SHA-256 differs stops the build
 before any other step, with its URL and pinned SHA-256. The build changes
 some APKs (`apk-edits`: overlays without values that name left-out apps,
-WebView without its 32-bit libraries, Fennec with its dex stored) and
-signs them again with `KW_ANDROID_KEY` (PKCS#12, an RSA key,
+WebView without its 32-bit libraries, Fennec with its dex stored, the
+first boot's palette from the wallpaper), adds one (`overlays/`) and
+signs them with `KW_ANDROID_KEY` (PKCS#12, an RSA key,
 `KW_ANDROID_KEY_PASS` its password); without it, with a local test key
 that it makes once, `$KW_BUILD/android-test-key.p12`, and says so. A
 release passes the maintainer's key; no key is in the tree. The image id
@@ -164,6 +165,32 @@ key gives another id. `KW_ANDROID_TRIM` replaces the list of left-out
 paths (for a bisect), `KW_ANDROID_KEEP=1` keeps `work/` (the stage, the tar),
 `JOBS` sets mkfs.erofs's workers, `KW_EROFS_COMPRESS` and `KW_EROFS_OPTS`
 its compression (default `zstd,level=22` and `-C131072 -Efragments`).
+
+The image has two looks that follow Android's night mode (quick settings'
+dark theme, or `cmd uimode night yes|no` through the exec path):
+`rootfs/usr/lib/kw-android/look.sh` sets the wallpaper, the colour style
+(from the wallpaper's colours), themed or coloured icons and the icon
+shape whenever the mode changes. Light: a pastel gradient
+(`tools/wallpaper.py dawn`), Tonal spot, coloured icons, squircle. Dark:
+AOSP's default wallpaper cropped to its dark half (made at build time from
+the image's framework-res), Expressive, themed icons, circle, Lineage's
+black theme. A fresh data disk starts in the look that
+`androidboot.kw_look` names on the kernel command line (light, else
+dark): the default
+wallpaper (`ro.config.wallpaper`) is that look's, and provision.sh's
+`look.sh first`, from post-fs-data on, sets its colour style, night mode
+and black theme before SystemUI starts and its icons once the user is
+unlocked. The looks' state is root's, in `/data/local/tmp/kw` (0700). The
+wallpaper is set through the wallpaper service from uid 1000 by
+`kw-wallpaper.dex` (`src/KwWallpaper.java`): the build host may have no
+JDK, so the dex is in the tree, with the commands that rebuild it byte for
+byte in the source, and the build checks its SHA-256. DeskClock's overlay
+(`overlays/deskclock.xml`, compiled by `tools/rro.py` without aapt2) gives
+its widget's time a dark tone on light wallpapers; on the lock screen,
+look.sh gives SystemUI's clock a seed colour in the light look and
+restarts a SystemUI that started in the other look while the lock screen
+is on (the date takes its colour once, when SystemUI starts); a switch
+logs `kwlook: LOOK set in N s` once that restart is done too.
 
 A published `android.erofs` carries other people's work under their
 licences: LineageOS (Apache-2.0, with GPL and other parts; the image's
@@ -189,7 +216,10 @@ Known limits:
   example the recipe's scripts writing their lines to `/dev/kmsg` from
   the shell domain, kwbox tty's socket and capability checks, and
   overlayfs checking the lower erofs with kw-init's credentials (from
-  before the policy was loaded).
+  before the policy was loaded). `ro.kw.first_look`, which
+  `zz-kw-android.rc` sets at early-init for the first look's wallpaper,
+  has no `property_contexts` entry and takes the default context, which
+  the permissive policy allows; an enforcing build needs a check.
 - An app the fetch finds in neither F-Droid's repo nor its archive
   fails, naming both URLs (the pins refuse any other
   file) and `pins.sh` needs its new URL.

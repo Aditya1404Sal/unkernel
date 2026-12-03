@@ -10,6 +10,8 @@ with values set (apk.py's arsc: tokens; guest/distro/android/build.sh):
                                target's own value applies again)
     drop-item:TYPE/NAME=TEXT   an array's string items equal to TEXT (the
                                items after it move up)
+    set-item:TYPE/NAME=OLD>NEW an array's string items equal to OLD made
+                               NEW, NEW added to the value pool
     set:bool/NAME=true|false   the value in every configuration that has
                                one, or, when the overlay has none, a new
                                default-configuration value (its name added to
@@ -146,6 +148,17 @@ def drop_items(e, keep):
     return bytes(head) + b"".join(kept)
 
 
+def set_items(e, old, new):
+    """A map entry with its string items whose pool index old() accepts naming pool index new."""
+    size = struct.unpack_from("<H", e, 0)[0]
+    out = bytearray(e)
+    for i in range(struct.unpack_from("<I", e, 12)[0]):
+        at = size + 12 * i
+        if e[at + 7] == TYPE_STRING and old(struct.unpack_from("<I", e, at + 8)[0]):
+            struct.pack_into("<I", out, at + 8, new)
+    return bytes(out)
+
+
 def set_value(chunks, types, keys, tname, name, dtype, data):
     """NAME's TNAME value (DTYPE, DATA) set in each configuration that has it, else added to the default
     configuration."""
@@ -216,8 +229,10 @@ def edit(arsc, edits):
         tname, _, name = target.partition("/")
         bad_set = verb == "set" and ("=" not in arg or tname not in ("bool", "string") or
                                      tname == "bool" and text not in ("true", "false"))
-        if verb not in ("drop", "drop-item", "set") or not name or verb == "drop" and text or \
-                verb == "drop-item" and not text or bad_set:
+        old, _, new = text.partition(">")
+        bad_item = verb == "set-item" and (not old or not new)
+        if verb not in ("drop", "drop-item", "set", "set-item") or not name or verb == "drop" and text or \
+                verb == "drop-item" and not text or bad_set or bad_item:
             sys.exit(f"arsc.py: bad edit {x}")
         if verb == "set" and tname == "bool":
             done[x] = set_value(chunks, types, keys, "bool", name, TYPE_BOOL, NO32 if text == "true" else 0)
@@ -235,6 +250,13 @@ def edit(arsc, edits):
                 if verb == "drop":
                     del c["entries"][i]
                     done[x] += 1
+                elif verb == "set-item":
+                    if new not in strs:
+                        strs.append(new)
+                    e2 = set_items(e, lambda s: strs[s] == old, strs.index(new))
+                    if e2 != e:
+                        c["entries"][i] = e2
+                        done[x] += 1
                 else:
                     new = drop_items(e, lambda it: not (it[7] == TYPE_STRING and strs[struct.unpack_from("<I", it, 8)[0]] == text))
                     if new != e:
