@@ -139,6 +139,55 @@ export function kernelPlugin(options: KernelPluginOptions = {}): Plugin {
 	};
 }
 
+/** The isolation headers a dev server's own file answers carry (a cross-origin isolated page loads them). */
+const ISOLATION = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cross-origin-resource-policy": "same-origin" };
+
+/**
+ * `file` as it is on disk, revalidated (no-cache, an ETag from its size and
+ * mtime: a build rewrites it in place), with the isolation headers; `missing`
+ * is the 404's text when `file` is null or not there.
+ */
+export async function sendRevalidated(req: IncomingMessage, res: ServerResponse, file: string | null, missing: string): Promise<void> {
+	const st = file ? await stat(file).catch(() => null) : null;
+	if (!file || !st?.isFile()) {
+		res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...ISOLATION });
+		return void res.end(`${missing}\n`);
+	}
+	const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+	const headers = { "content-type": file.endsWith(".wasm") ? "application/wasm" : "text/javascript; charset=utf-8", "cache-control": "no-cache", etag, ...ISOLATION };
+	if (req.headers["if-none-match"] === etag) {
+		res.writeHead(304, headers);
+		return void res.end();
+	}
+	res.writeHead(200, { ...headers, "content-length": String(st.size) });
+	if (req.method === "HEAD") return void res.end();
+	const stream = createReadStream(file);
+	stream.on("error", () => res.destroy());
+	stream.pipe(res);
+}
+
+/** The image `file` (null: none) as `name`, answered by server/range.ts's distroReply(); `missing` is the 404's text. */
+export function sendImage(req: IncomingMessage, res: ServerResponse, file: string | null, name: string, missing: string): void {
+	const r = distroReply(file, name, req.method ?? "GET", (h) => {
+		const v = req.headers[h];
+		return Array.isArray(v) ? v.join(", ") : v;
+	}, missing);
+	res.writeHead(r.status, r.headers);
+	if (typeof r.body === "string") return void res.end(r.body);
+	if (!r.body) return void res.end();
+	const stream = createReadStream(r.body.file, { start: r.body.start, end: r.body.end });
+	stream.on("error", () => res.destroy());
+	stream.pipe(res);
+}
+
+/** A dev server middleware's failure: a 500 with its message. */
+export function failed(res: ServerResponse) {
+	return (e: unknown) => {
+		res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+		res.end(`${(e as Error).message}\n`);
+	};
+}
+
 /**
  * The dev server's /_gl/virgl.mjs and /_gl/virgl.wasm: the page's GL
  * renderer files (kernel.ts), as they are on disk (gl/wasm/build.sh
@@ -151,30 +200,11 @@ function serveGl(req: IncomingMessage, res: ServerResponse, next: () => void): v
 	const vk = url.startsWith("/_vk/");
 	if (!vk && !url.startsWith("/_gl/")) return next();
 	const name = url.slice("/_gl/".length);
-	void pageSource(true).then(async (s) => {
+	void pageSource(true).then((s) => {
 		const file = vk ? (s.vk && name === VK_FILE ? s.vk.wasm : null)
 			: !s.gl ? null : name === GL_FILES[0] ? s.gl.mjs : name === GL_FILES[1] ? s.gl.wasm : null;
-		const isolation = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cross-origin-resource-policy": "same-origin" };
-		if (!file) {
-			res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...isolation });
-			return void res.end(`no ${name} on this dev server (${vk ? s.vkWhy : s.glWhy})\n`);
-		}
-		const st = await stat(file);
-		const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
-		const headers = { "content-type": file.endsWith(".wasm") ? "application/wasm" : "text/javascript; charset=utf-8", "cache-control": "no-cache", etag, ...isolation };
-		if (req.headers["if-none-match"] === etag) {
-			res.writeHead(304, headers);
-			return void res.end();
-		}
-		res.writeHead(200, { ...headers, "content-length": String(st.size) });
-		if (req.method === "HEAD") return void res.end();
-		const stream = createReadStream(file);
-		stream.on("error", () => res.destroy());
-		stream.pipe(res);
-	}).catch((e: unknown) => {
-		res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-		res.end(`${(e as Error).message}\n`);
-	});
+		return sendRevalidated(req, res, file, `no ${name} on this dev server (${vk ? s.vkWhy : s.glWhy})`);
+	}).catch(failed(res));
 }
 
 /**
@@ -190,18 +220,6 @@ function serveDistros(req: IncomingMessage, res: ServerResponse, next: () => voi
 	try { name = decodeURIComponent(name); } catch {}
 	void pageSource(true).then((s) => {
 		const file = s.distros.find((d) => d.url === url)?.file ?? null;
-		const r = distroReply(file, name, req.method ?? "GET", (h) => {
-			const v = req.headers[h];
-			return Array.isArray(v) ? v.join(", ") : v;
-		}, `no distro image ${name} on this dev server (${s.distros.map((d) => d.url).join(", ")})`);
-		res.writeHead(r.status, r.headers);
-		if (typeof r.body === "string") return void res.end(r.body);
-		if (!r.body) return void res.end();
-		const stream = createReadStream(r.body.file, { start: r.body.start, end: r.body.end });
-		stream.on("error", () => res.destroy());
-		stream.pipe(res);
-	}, (e: unknown) => {
-		res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-		res.end(`${(e as Error).message}\n`);
-	});
+		sendImage(req, res, file, name, `no distro image ${name} on this dev server (${s.distros.map((d) => d.url).join(", ")})`);
+	}, failed(res));
 }
