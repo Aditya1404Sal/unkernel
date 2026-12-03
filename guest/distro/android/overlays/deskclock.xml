@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DeskClock's digital widget draws its time (and the backed style's date) in the palette's light primary container
+     tone also on a light wallpaper; these styles take the dark on-primary-container tone of the same palette instead.
+     Each is the original's values flattened (an overlay names no target style as a parent), textColor changed. -->
+<overlay package="kw.overlay.deskclock" target="com.android.deskclock" priority="1" sdk="37">
+  <resources>
+    <dimen name="kw_big_font_size">32sp</dimen>
+    <dimen name="kw_label_font_size">16sp</dimen>
+    <style name="TextAppearance.DigitalAppWidget.TextClockPrimary.TransparentLightBg" parent="">
+      <item name="android:fontFamily">sans-serif</item>
+      <item name="android:textSize">@dimen/kw_big_font_size</item>
+      <item name="android:textColor">@android:color/system_on_primary_container_light</item>
+      <item name="android:letterSpacing">-0.04</item>
+      <item name="android:fontFeatureSettings">pnum</item>
+    </style>
+    <style name="TextAppearance.DigitalAppWidget.TextClockPrimary.LightBg" parent="">
+      <item name="android:fontFamily">sans-serif-light</item>
+      <item name="android:textSize">@dimen/kw_big_font_size</item>
+      <item name="android:textColor">@android:color/system_on_primary_container_light</item>
+      <item name="android:letterSpacing">-0.04</item>
+      <item name="android:fontFeatureSettings">pnum</item>
+    </style>
+    <style name="TextAppearance.DigitalAppWidget.Label.LightBg" parent="">
+      <item name="android:fontFamily">sans-serif</item>
+      <item name="android:textSize">@dimen/kw_label_font_size</item>
+      <item name="android:textColor">@android:color/system_on_primary_container_light</item>
+      <item name="android:fontFeatureSettings">pnum</item>
+    </style>
+  </resources>
+  <resources config="sw320dp">
+    <dimen name="kw_big_font_size">60sp</dimen>
+  </resources>
+  <resources config="sw360dp">
+    <dimen name="kw_big_font_size">70sp</dimen>
+  </resources>
+  <resources config="sw600dp">
+    <dimen name="kw_big_font_size">115sp</dimen>
+    <dimen name="kw_label_font_size">18sp</dimen>
+  </resources>
+  <resources config="sw720dp">
+    <dimen name="kw_big_font_size">152sp</dimen>
+  </resources>
+</overlay>

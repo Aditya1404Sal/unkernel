@@ -527,10 +527,12 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   (the host's exec),
   `unkwatch` (`/usr/lib/kw-android/watch.sh`: boot events, crashes, errors
   and a status line on the kernel log every second until `unkwatch: home
-  screen`, then every 2 minutes), after boot completed `provision.sh`
-  (what the left-out LineageSetupWizard sets, no lock screen, Fennec as
-  the browser role, FOSS Browser's redirects off on a fresh data disk)
-  and `kw-apps.sh` (app-ops); early properties
+  screen`, then every 2 minutes), from
+  post-fs-data `kwprovision` (`provision.sh`: what the left-out
+  LineageSetupWizard sets, as soon as the settings service answers, and a
+  fresh data disk's first look; once the boot completed no lock screen,
+  Fennec as the browser role, FOSS Browser's redirects off on a fresh data
+  disk), after boot completed `kw-apps.sh` (app-ops); early properties
   (`sys.use_memfd`: no ashmem device; the music stream's first volume; no
   lock screen; `ro.hw_timeout_multiplier`); the vendor's module loader
   replaced by `/system/bin/true` (no modules); `nonencrypted` triggered
@@ -550,7 +552,52 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   bytes as apksigner's with `--alignment-preserved`) with `KW_ANDROID_KEY`
   or the local test key, what the build added is labelled
   (`system_file`, `vendor_configs_file`, `init_exec`, `bpfloader_exec`)
-  and `cgroups.json` makes every v1 controller optional. The image: one
+  and `cgroups.json` makes every v1 controller optional. Two looks follow
+  the night mode (`look.sh`, the service `kwlook` that provision.sh starts
+  once the boot completed; the state is root's, in `/data/local/tmp/kw`,
+  0700 from post-fs-data: `look`, the look applied, and `ui`, SystemUI's
+  first pid, its start time and the look it started in; the log `kwlook:`
+  lines): light, a pastel gradient made by code, Tonal spot, coloured
+  icons, squircle; dark, AOSP's own default wallpaper cropped at build
+  time, Expressive, themed icons, circle, Lineage's black theme. A fresh
+  data disk starts in `androidboot.kw_look`'s (light, else dark):
+  `ro.config.wallpaper` is that look's
+  wallpaper (early-init sets it from `ro.kw.first_look`, a property with
+  no `property_contexts` entry: it takes the default context, which the
+  permissive image allows; an enforcing build needs a check), and
+  `look.sh first` sets the colour style, the clock seed, the night mode
+  and the black theme before SystemUI starts (at 23.0 to 23.5 s of a boot
+  in Chrome, SystemUI at 43 to 46 s), then the icons once the user is
+  unlocked (`sys.user.0.ce_available`; 30 s at most then, so that a
+  launcher that keeps crashing, as in a boot with no GPU, holds up neither
+  the provisioning nor a switch), so SystemUI and the launcher start in it
+  (Chrome, 2026-12-04). SystemUI still applies its palette twice on a
+  fresh data disk: from the fallback wallpaper's colours at its start (the
+  target supports desktop mode, so the fallback is GradientColorWallpaper)
+  and again once the wallpaper service has the default wallpaper's, 2 to
+  6 s later; a launcher started in between is relaunched once. Lineage's
+  framework overlay's `theming_defaults` is edited to
+  `*|EXPRESSIVE|home_wallpaper`, which SystemUI writes when the setup is
+  not done at its start. The wallpaper goes through the wallpaper
+  service's setWallpaper as uid 1000 (the oneshot services `kwwall_light`
+  and `kwwall_dark`: `kw-wallpaper.dex`, built from `src/KwWallpaper.java`
+  with javac and d8 and kept in the tree), which name the look in
+  `debug.kw.wallpaper` once it is set, or `failed`: look.sh waits for that
+  (60 s at most) and keeps the look as it was on a failure; a wallpaper
+  file moved into `/data/system/users/0` shows but keeps the old colours,
+  so the palette would not follow it. DeskClock's overlay
+  (`overlays/deskclock.xml`, compiled by `tools/rro.py`) gives the
+  widget's time and the backed style's date the palette's dark
+  on-primary-container tone on light wallpapers (7.5:1 on the light look,
+  1.1:1 before; Chrome, 2026-12-03). On the lock screen the light look
+  gives SystemUI's clock a seed colour (`lock_screen_custom_clock_face`,
+  the light palette's accent2_800; 6.5:1 in Chrome on 2026-12-04, 3.2:1
+  before it on 2026-12-03), and look.sh restarts a SystemUI that started
+  in the other look while the lock screen is on, since the date takes its
+  colour once, at SystemUI's start (8.3:1 on 2026-12-04, 2.2:1 before it
+  on 2026-12-03), and logs the switch's
+  `kwlook: LOOK set in N s` once that restart is done.
+  A fresh data disk also gets Show taps off (provision.sh). The image: one
   sorted tar with every xattr and the pin's time, mkfs.erofs zstd level 22
   (`KW_EROFS_COMPRESS`), fsck and a read-back (the extraction, owners,
   modes and xattrs too, has the stage's id); no distro

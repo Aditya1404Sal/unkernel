@@ -32,6 +32,11 @@ product/overlay/LineageParts__lineage_virtio_arm64only__auto_generated_rro_produ
 product/overlay/Settings__lineage_virtio_arm64only__auto_generated_rro_product.apk e140b290abe185ee1d8647f6700ba60b916132245f8cbf4818dda7291c0d349d 96bd18bba3c50a60917a0e263f12729050514b3aac0fb81678a8ddf3f222caed v2,v3 when:org.lineageos.etar when:com.android.emergency when:org.lineageos.updater arsc:drop:string/calendar_component_name arsc:set:bool/config_show_emergency_settings=false arsc:set:bool/config_show_system_update_settings=false arsc:set:string/update_device_category_title=
 product/overlay/StorageManager__lineage_virtio_arm64only__auto_generated_rro_product.apk 3f59b9e7db5fb502aee73db159291695499db8369809fe7bca67446ceb76f8b7 9e4e4ccd4d122328c0b4250b06858708f02503851f5b144a8eb46d64c53d1ecf v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
 product/overlay/TeleService__lineage_virtio_arm64only__auto_generated_rro_product.apk 903996a3bb250ef14a277ac82a3b0d4f51b0e0d75995d6a61c144c86e03366cb dcb9b976f29351ac93c420ee9291c854a5ea6be37518a2426726f2adc9f3cee8 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name
+# Lineage's framework overlay: the first boot's palette from the wallpaper's
+# colours, in the dark look's style (rootfs/usr/lib/kw-android/look.sh),
+# instead of a teal preset; SystemUI writes theming_defaults' "*" entry into
+# theme_customization_overlay_packages while the setup is not done.
+product/overlay/framework-res__lineage_virtio_arm64only__auto_generated_rro_product.apk efccdec0a14e9f926230629ec631441c6c796750e3e07adeff2b5190ea451bf2 a98250694541995d2fb2887a9897ca0d99b727ef123565f9123e3f75a50102c2 v2,v3 arsc:set-item:array/theming_defaults=*|TONAL_SPOT|#63a3ad>*|EXPRESSIVE|home_wallpaper
 # WebView without its 32-bit libraries: the guest is arm64 only (no 32-bit
 # zygote), so nothing loads them; its dex, 64-bit libraries and resources
 # stay byte for byte (its preopted odex and vdex name the dex's CRC).

@@ -19,7 +19,8 @@
 #                    base moves its /run there), /usr/lib/kw-image
 #   rootfs/          added as they are (install_tree): zz-kw-android.rc (the
 #                    kw layer's exec service, the boot watcher, the setup
-#                    LineageSetupWizard would do, early properties), the
+#                    LineageSetupWizard would do, the looks, early
+#                    properties), the
 #                    apps' permissions and app-ops, Fennec as the browser,
 #                    no Bluetooth features, a /data-less fstab
 #   left out         LineageSetupWizard (provision.sh sets what it would),
@@ -38,6 +39,12 @@
 #                    extracted into the app's lib/arm64
 #   APK edits        apk-edits (tools/apk.py): changed and signed again with
 #                    KW_ANDROID_KEY
+#   looks            the light and dark looks' wallpapers, made here
+#                    (tools/wallpaper.py: a gradient, and a crop of AOSP's
+#                    default wallpaper), and DeskClock's overlay
+#                    (overlays/deskclock.xml, tools/rro.py), signed with the
+#                    key; look.sh switches the looks with the night mode
+#                    and keeps the lock screen's clock and date readable
 #   labels           the SELinux labels of what the build put in; the rest
 #                    keep the input's
 #   cgroups.json     every v1 controller optional (the kernel has no blkio,
@@ -430,14 +437,41 @@ echo "apps: ${apps[*]}"
 say "10 APK edits"
 python3 -I "$tools/apk.py" apply "$S" "$here/apk-edits" "$key" "$work/trim.json" "$work/apk.json"
 
-# 11. SELinux labels of the files and folders the build put in (the policy
+# 11. The looks (rootfs/usr/lib/kw-android/look.sh). Light: a gradient made by
+# code. Dark: AOSP's default wallpaper (framework-res's sw720dp one, which
+# Lineage's overlay hides), the rectangle of its dark half the look was
+# chosen with. And DeskClock's overlay, signed with the key.
+say "11 looks"
+# kw-wallpaper.dex, the one prebuilt file: the commands in src/KwWallpaper.java
+# make exactly these bytes.
+dex_sha256=3c051791527138efc54dd9197c0d310367059c91e5d070077495805ccb487f5f
+echo "$dex_sha256  $S/usr/lib/kw-android/kw-wallpaper.dex" | sha256sum -c --status ||
+	die "kw-wallpaper.dex: not the pinned dex (sha256 $dex_sha256); rebuild it from src/KwWallpaper.java"
+w=$S/product/media/wallpaper
+install -d -m 0755 -o 0 -g 0 "$w"
+python3 -I "$tools/wallpaper.py" dawn "$w/kw-light.png"
+python3 -I - "$S/system/framework/framework-res.apk" "$work/aosp-wallpaper.png" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z, open(sys.argv[2], "wb") as o:
+    o.write(z.read("res/drawable-sw720dp-nodpi-v13/default_wallpaper.png"))
+EOF
+python3 -I "$tools/wallpaper.py" crop "$work/aosp-wallpaper.png" "$w/kw-dark.png" 1046 420 1114 1980
+python3 -I "$tools/rro.py" "$here/overlays/deskclock.xml" "$work/kw-deskclock.apk"
+python3 -I "$tools/apk.py" sign "$key" v2,v3 "$work/kw-deskclock.apk" "$S/product/overlay/kw-deskclock.apk"
+chmod 0644 "$w/kw-light.png" "$w/kw-dark.png" "$S/product/overlay/kw-deskclock.apk"
+looklabels=(/product/media/wallpaper /product/media/wallpaper/kw-light.png /product/media/wallpaper/kw-dark.png
+	/product/overlay/kw-deskclock.apk)
+python3 -I -c 'import hashlib, json, sys; s = sys.argv[2]; json.dump({p: hashlib.sha256(open(s + p, "rb").read()).hexdigest() for p in sys.argv[3:]}, open(sys.argv[1], "w"), indent=1)' \
+	"$work/looks.json" "$S" "${looklabels[@]:1}"
+
+# 12. SELinux labels of the files and folders the build put in (the policy
 # is loaded: init's selinux_setup); the rest keep the input's. Their owner is
 # root, their modes 0644 and 0755 (umask, install_tree). /usr holds the
 # image's kw files (kw-init, kw-distro, kw-image, kw-android), /usr/local is
 # the image's alone in the overlay root.
-say "11 labels"
+say "12 labels"
 mapfile -t added < <(cd "$here/rootfs" && find . -type f ! -name '*.license' -printf '/%P\n' | LC_ALL=C sort)
-python3 -I - "$S" "${added[@]}" "${newdirs[@]}" -- "${applabels[@]}" <<'EOF'
+python3 -I - "$S" "${added[@]}" "${newdirs[@]}" -- "${applabels[@]}" "${looklabels[@]}" <<'EOF'
 import os, sys
 s = sys.argv[1]
 sep = sys.argv.index("--")
@@ -452,13 +486,13 @@ for p, t in sorted(L.items()):
 print("labelled", len(L), "paths")
 EOF
 
-# 12. cgroups.json: every v1 controller optional, as memory already is.
-say "12 cgroups.json"
+# 13. cgroups.json: every v1 controller optional, as memory already is.
+say "13 cgroups.json"
 python3 -I -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); [c.__setitem__("Optional", True) for c in j["Cgroups"]]; open(p, "w").write(json.dumps(j, indent=2) + "\n")' \
 	"$S/system/etc/cgroups.json"
 
-# 13. The image id, from the root as it is now.
-say "13 image id"
+# 14. The image id, from the root as it is now.
+say "14 image id"
 id=$(python3 -I "$tools/tree-id.py" "$S" "android-$ANDROID_VERSION")
 echo "$id" > "$S/usr/lib/kw-image"
 python3 -I -c 'import os, sys; os.setxattr(sys.argv[1], "security.selinux", b"u:object_r:system_file:s0\0")' "$S/usr/lib/kw-image"
@@ -466,13 +500,13 @@ uuid=$(uuid_of "$id")
 du -sb "$S" | awk '{ printf "stage: %d B (%.1f MiB)\n", $1, $1 / 1048576 }'
 echo "image id $id, uuid $uuid"
 
-# 14. One tar of the stage: sorted, fixed times, numeric owners, every xattr.
-say "14 tar"
+# 15. One tar of the stage: sorted, fixed times, numeric owners, every xattr.
+say "15 tar"
 tar --sort=name --format=pax --pax-option=delete=atime,delete=ctime --mtime=@"$ANDROID_EPOCH" --numeric-owner \
 	--xattrs --xattrs-include='*' -C "$S" -cf "$work/android.tar" .
 
-# 15. The erofs, checked: fsck, and its extraction is the stage.
-say "15 mkfs.erofs"
+# 16. The erofs, checked: fsck, and its extraction is the stage.
+say "16 mkfs.erofs"
 rm -f "$img" "$img.tmp" "$img.sha256" "$out/android.id" "$out/image.json"
 # shellcheck disable=SC2086
 "$erofs/mkfs.erofs" --quiet --workers="${JOBS:-$(nproc)}" --tar=f -L kwroot -U "$uuid" -T "$ANDROID_EPOCH" --mkfs-time \
@@ -502,10 +536,10 @@ echo "$sha  android.erofs" > "$img.sha256"
 python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
 	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
 	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "/$VIRT" "${capex[*]}" "$work/trim.json" \
-	"${virtcut[*]}" "$work/apk.json" "$test_key" <<'EOF'
+	"${virtcut[*]}" "$work/apk.json" "$test_key" "$work/looks.json" <<'EOF'
 import json, sys
 (out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
- capex, tc, virtcut, apk, test_key) = sys.argv[1:]
+ capex, tc, virtcut, apk, test_key, looks) = sys.argv[1:]
 tc, apk = json.load(open(tc)), json.load(open(apk))
 j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch": int(epoch), "uuid": uuid, "erofs": erofs,
      "input": {"zip": {"name": zname, "url": zurl, "bytes": int(zbytes), "sha256": zsha},
@@ -513,7 +547,8 @@ j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch"
      "patches": json.loads(patches), "removed": removed.split() + tc["removed"], "apps": apps.split(),
      "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
      "apexRepacked": repacked.split(), "virtPayloadCut": virtcut.split(), "capexExpanded": capex.split(),
-     "apkEdited": [a["path"] for a in apk["apks"]], "certificate": apk["certificate"], "testKey": test_key == "true"}
+     "apkEdited": [a["path"] for a in apk["apks"]], "looks": json.load(open(looks)), "certificate": apk["certificate"],
+     "testKey": test_key == "true"}
 open(out, "w").write(json.dumps(j, indent=2) + "\n")
 EOF
 # The id, written last: it says the image is complete.
