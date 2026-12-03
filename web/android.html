@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Aditya Salunkhe -->
+<!--
+  /android.html: LineageOS 24 (Android 17) on the kernel's android variant, in GPU mode on this browser's WebGL2
+  (src/android.ts). Its kernel and image are what the page serves (vite.config.ts, scripts/kernel.ts androidSource()).
+-->
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>Android on unkernel</title>
+		<style>
+			:root { color-scheme: dark; --bg: #000; --fg: #ddd; --dim: #888; --line: #333; }
+			html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 ui-monospace, Menlo, monospace; }
+			body { display: flex; gap: 12px; padding: 12px; box-sizing: border-box; }
+			#left { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+			#fb { height: calc(100vh - 80px); aspect-ratio: 720 / 1280; background: #111; border: 1px solid var(--line); image-rendering: auto; cursor: pointer; }
+			#keys { display: flex; flex-wrap: wrap; gap: 6px; }
+			#left.drop #fb { outline: 3px dashed #8f8; outline-offset: 3px; }
+			button:disabled { color: var(--dim); cursor: default; }
+			button { background: #222; color: var(--fg); border: 1px solid var(--line); padding: 4px 10px; font: inherit; cursor: pointer; }
+			#right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+			#message { color: #fc8; border: 1px solid #fc8; padding: 8px; white-space: pre-wrap; }
+			#status { color: #8f8; white-space: pre-wrap; }
+			#help { color: var(--dim); white-space: pre-wrap; }
+			#saved a, #fresh a { color: #8cf; }
+			#log { flex: 1; overflow: auto; margin: 0; padding: 6px; border: 1px solid var(--line); white-space: pre-wrap; word-break: break-all; font-size: 11px; color: #bbb; }
+			@media (max-width: 700px) { body { flex-direction: column; } #fb { height: auto; width: 100%; } }
+		</style>
+	</head>
+	<body>
+		<div id="left">
+			<canvas id="fb" width="720" height="1280" tabindex="0"></canvas>
+			<div id="keys">
+				<button id="back">Back</button>
+				<button id="home">Home</button>
+				<button id="apk">Install APK</button>
+				<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
+				<button id="sync">Sync disk</button>
+				<button id="stop">Stop</button>
+				<button id="save" hidden>Save snapshot (ends this session)</button>
+			</div>
+		</div>
+		<div id="right">
+			<div id="message" hidden></div>
+			<div id="status">loading…</div>
+			<div id="saved" hidden></div>
+			<div id="fresh" hidden></div>
+			<div id="help"><span id="help-what">LineageOS 24 (Android 17), booted fresh in GPU mode: Android draws with Mesa's virgl driver on this browser's WebGL2, and the page shows the GPU's scanout</span>. Its image has seven open-source apps from F-Droid: Calculator, Notes and File Manager (Fossify), 2048 (Privacy Friendly), Etar (calendar) and FOSS Browser, all GPL-3.0 (f-droid.org/packages/&lt;package&gt; links their source), and Fennec F-Droid (Firefox, MPL-2.0), its default browser and the browser icon on its home screen; FOSS Browser is in its app list, set to open YouTube and Twitter links as they are. Click the screen to take the mouse (pointer lock; Esc gives it back): Android shows a mouse pointer, a left click taps where it points, the wheel scrolls, keys type. A right click is a long press on the home screen (also without the lock).
+In a fresh boot the launcher starts at about 53 to 57 s (the status line home screen) and its icons show 6 to 8 s later (measured 2026-12-04), on a data disk of its own that each fresh boot starts again. This browser needs WebGL2: without it the page says so and starts nothing.
+Drop an APK on the phone (or pick one with Install APK): Android installs it and opens it; the status line apk shows each stage, or Android's own error. One install at a time. An installed app is gone after a reload.
+The look follows this computer's colour scheme: dark mode gives Android's dark look, light mode its light look (Android's night mode, set once the boot completes or a restore wakes, and again when the scheme changes; ?dark=1 or ?dark=0 picks one).
+?wisp=URL picks the Wisp server that gives Android its network (without it, the servers this build was made with, if any; ?wisp=0: no network). ?sound=0 boots without the sound card. ?snapshots=0 boots without the snapshot session, for comparison (no Save snapshot then).
+Sound: Android's sound plays on this page once you tap, click or press a key on it (the status line sound says "idle: nothing playing" while Android plays nothing, "tap the phone to hear it" when it plays before that, and "on" after); what it played before is not kept. A snapshot saved with sound restores with it.
+Save snapshot (once the home screen is up) saves this machine and ends the session: the page downloads home.kwsnap.gz, data.kwsparse.gz and manifest.json (the status line save shows each stage; a refused save says why and the session goes on). Put the three files in one folder on a site that serves this page, and ?restore=URL of that manifest.json restores it, in seconds, on a page that serves the same kernel, image and GL renderer. A manifest of another kernel build, image or renderer, or a snapshot with a network opened without ?wisp= (or the reverse), is refused before anything is downloaded; a file that fails to download, a renderer that refuses the snapshot's GPU state or memory that cannot be allocated fails the restore (the page tries some of these once more). Each time the status line snapshot says why and the page boots LineageOS fresh instead. A manifest must be on this site (not redirected), its files beside it. Once restored, the page watches the screen for 5 s: if the renderer refuses Android's commands or no new picture arrives, the status line snapshot says so and a link boots it fresh.
+Memory: Chrome's peak, all its processes, in headless Chrome 158 on a Mac: 4586 to 4607 MiB in a fresh boot, 6255 to 6406 MiB at a restore and 8722 MiB at a Save (2026-12-02). With less memory free a restore can fail (the page tries it once more, then boots fresh) or the browser can end the tab.</div>
+			<pre id="log"></pre>
+		</div>
+		<script type="module" src="/src/android.ts"></script>
+	</body>
+</html>

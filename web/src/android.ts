@@ -1,0 +1,923 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The android page (/android.html): LineageOS 24 (Android 17) on the kernel's android variant, in GPU mode, with the
+// internet (Wisp), sound, seven open-source apps in its image and the APKs a visitor drops on it. What it runs is
+// what the page serves (virtual:unkernel-android, web/scripts/kernel.ts androidSource(): the variant's bundle, the
+// LineageOS image read lazily with Range requests, and the SHA-256s of the GL renderer, virtual:unkernel-kernel's
+// glUrl). Android's Mesa draws with its virgl driver, which the renderer runs on this page's WebGL2, and the page
+// draws the virtio-gpu scanout as the renderer presents it (android-gpu.ts). Without WebGL2 nothing runs and the page
+// says so (startOf); a page that serves no Android says why.
+//
+// Query: none boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
+// 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
+// this site), which must have been saved on what this page serves: a manifest of another kernel build, image or GL
+// renderer, or one whose network is not this page's (?wisp= exactly when the snapshot has a network), is refused
+// before anything is downloaded (planOf), and the page boots fresh instead. Any other failure of the restore boots
+// fresh too, the status line `snapshot` saying why; memory the browser could not allocate and the failures of kind
+// "failed" (a download of the snapshot or the data disk, the SDK's checks) only after a second try, RETRY_PAUSE_MS
+// after the first if that one started a kernel worker. After a restore, Android is woken (its still screen made to
+// present once, its network renewed: wakeAfterRestore), and for SCREEN_CHECK_MS the renderer must refuse no command
+// and a new picture must reach the page (screenCheck); else the status line `snapshot` says so, with a link that boots
+// fresh. ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
+// network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
+// ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
+// guest's cached DNS answers name the same hosts.
+// Save (a fresh boot's snapshot session, from the home screen on) saves the machine and ends the session: the page
+// downloads home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts). The look: Android's night mode follows
+// this computer's colour scheme (dark: the image's dark look, light: its light one; ?dark=1 or ?dark=0 picks one),
+// set after a boot completes, after a restore's wake and whenever the scheme changes (`cmd uimode night`, setNight).
+// An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
+// the page is reloaded.
+// Sound: Android plays through kwsnd's card (ALSA hw:0,0, which its audio HAL finds) to this page's Web Audio, one
+// AudioOut (createAudioOut) for the page's life: a boot gets the card, a restore exactly when its snapshot has one
+// (soundOf). Nothing is heard until the first tap, click or key on the page starts the output, and what Android played
+// before that is not kept (holdSeconds 0). ?sound=0 leaves the card out of a boot (a snapshot that has one keeps it,
+// its output dropped); ?soundtap=1 keeps what the card plays for a check (page.soundTap.take(): each state change and
+// chunk with its page time; page.soundTap.pcm(from, n): up to 60 s of its PCM, in base64 pieces); page.audio gives the
+// output's state and stats. window.android (state, marks, facts, taps) is what the page saw, for a check driving it.
+import { android, androidWhy } from "virtual:unkernel-android";
+import { glUrl } from "virtual:unkernel-kernel";
+import type { NetSpec } from "../../js/core/devices.ts";
+import { probeWebGl2 } from "../../js/core/gl.ts";
+import { createKernelOn, type KernelHandle } from "../../js/core/instance.ts";
+import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domButtonToLinux, domCodeToLinux } from "../../js/core/input.ts";
+import { decodeSnapshotStream, type KernelSnapshot } from "../../js/core/snapshot.ts";
+import type { SoundEvent, SoundSink, SoundState } from "../../js/core/sound.ts";
+import { checkSupport } from "../../js/core/support.ts";
+import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { createAudioOut, type AudioOut, type AudioOutState } from "../../js/web/audio.ts";
+import { webCpuBlocker } from "../../js/web/cpu.ts";
+import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
+import { webPlatform } from "../../js/web/platform.ts";
+import { apkInstall } from "./android-apk.ts";
+import { LINEAGE_CMDLINE, gpuGl, gpuStatus, guestGles, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
+import {
+	GPU_DATA, MiB, SCREEN_CHECK_MS, alongside, fetchManifest, fetchOk, firstLine, nightOf, notRestored, planOf, retriesOf, saveRefusalText, screenCheck, screenFailStatus,
+	screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf, startOf, visibleFor, wakeAfterRestore, type Night, type NotRestored,
+	type Plan, type ScreenSample, type Served,
+} from "./android-manifest.ts";
+
+const q = new URLSearchParams(location.search);
+/** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
+const PAGE = new URL(location.href);
+/** What the page serves; the renderer's URL is the page's GL renderer (null: none, and so no Android). */
+const served: Served | null = android && glUrl ? android : null;
+const unserved = android ? "this page has no GL renderer (virgl.mjs and virgl.wasm: gl/wasm/build.sh, or KW_GL=<dir>)" : androidWhy;
+const gpuSnapshots = q.get("snapshots") !== "0";
+const soundParam = q.get("sound") !== "0";
+const soundTapParam = q.get("soundtap") === "1";
+const darkParam = q.get("dark");
+const wispParam = q.get("wisp");
+const wispServers = wispParam === "0" ? [] : wispParam ? wispParam.split(",").map((x) => x.trim()).filter(Boolean) : [...__KW_WISP__];
+// browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
+const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
+/** LineageOS's screen, and the machine a fresh boot gets (a restore gets its snapshot's CPUs and memory). */
+const W = 720, H = 1280, DPI = 320;
+const CPUS = 4, MEMORY_MIB = 2048;
+const KEY_BACK = 158, KEY_HOMEPAGE = 172;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("fb");
+const statusEl = $("status"), logEl = $("log");
+// Times are ms since the navigation started (performance.now()'s origin): link to home.
+const secs = () => (performance.now() / 1000).toFixed(1);
+const state: Record<string, string> = { stage: "starting" };
+const marks: Record<string, number> = {};
+const facts: Record<string, unknown> = {};
+const taps: number[] = [];
+const page: Record<string, unknown> = { state, marks, facts, taps };
+(globalThis as { android?: unknown }).android = page;
+/** One more entry of the list facts[key]. */
+const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
+function status(k: string, v: string) {
+	state[k] = v;
+	statusEl.textContent = Object.entries(state).map(([a, b]) => `${a}: ${b}`).join("\n");
+}
+function mark(name: string) {
+	if (marks[name] === undefined) marks[name] = Math.round(performance.now());
+}
+// Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
+const apk = apkInstall({ zone: $("left"), button: $<HTMLButtonElement>("apk"), input: $<HTMLInputElement>("apkfile"), status, log: (m) => log(m) });
+page.apk = apk.runs;
+
+// The console: the last 400 lines, and the milestones from the guest's boot, home watcher and look lines.
+const lines: string[] = [];
+let partial = "";
+const dec = new TextDecoder();
+function onOutput(bytes: Uint8Array) {
+	const parts = (partial + dec.decode(bytes, { stream: true })).split("\n");
+	partial = parts.pop()!;
+	for (const l of parts) {
+		lines.push(l.replace(/\r$/, ""));
+		milestone(l);
+	}
+	if (lines.length > 400) lines.splice(0, lines.length - 400);
+	scheduleLog();
+}
+const log = (m: string) => {
+	if (/\[net\] wisp connected/.test(m)) {
+		mark("wisp_connected");
+		netState.server = m.replace(/^.*\[net\] /, "");
+		netStatus();
+	}
+	onOutput(new TextEncoder().encode(`${m}\n`));
+};
+let logQueued = false;
+function scheduleLog() {
+	if (logQueued) return;
+	logQueued = true;
+	requestAnimationFrame(() => {
+		logQueued = false;
+		const atEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+		logEl.textContent = lines.join("\n");
+		if (atEnd) logEl.scrollTop = logEl.scrollHeight;
+	});
+}
+
+// The sound card's output, one for the page's life: soundOf gives it to each machine the page runs (a second try, a
+// fresh boot instead). The first tap, click or key on the page starts it; holdSeconds 0 keeps nothing from before.
+let audioWhy = "";
+const audioOut: AudioOut | null = soundParam ? createAudioOut({
+	holdSeconds: 0,
+	log: (m) => {
+		audioWhy = /^\[audio\] (.*): no sound$/.exec(m)?.[1] ?? audioWhy;
+		log(m);
+	},
+	onChange: (s) => status("sound", soundText(s)),
+}) : null;
+if (audioOut) page.audio = { stats: () => audioOut.stats(), state: () => audioOut.state };
+function soundText(s: AudioOutState): string {
+	if (s === "waiting") return "tap the phone to hear it";
+	if (s === "running") return "on";
+	if (s === "unavailable") return `unavailable: ${audioWhy || "no Web Audio here"}`;
+	// "idle" also comes back after sound has played: the guest plays nothing now, and the browser may suspend the output.
+	return s === "closed" ? "off" : "idle: nothing playing";
+}
+// ?soundtap=1: what the card plays, kept for a check (page.soundTap.take()), in front of the AudioOut.
+const TAP_KEEP_S = 60;
+const soundSink: SoundSink | null = audioOut && soundTapParam ? soundTap(audioOut) : audioOut;
+/**
+ * A sink in front of `out` that keeps each state change and chunk with its time on the page's clock (when the main
+ * thread got it; a chunk's `seg` counts the card's opens, so an xrun's prepare stays in its stream), and a copy of up
+ * to TAP_KEEP_S of the PCM. take() returns them with the PCM's byte count and starts over; pcm(from, n) gives the
+ * taken PCM in base64, a piece at a time (a DevTools client may refuse one large answer).
+ */
+function soundTap(out: AudioOut): SoundSink {
+	let events: Array<{ t: number; event: SoundEvent; state: SoundState }> = [];
+	let chunks: Array<{ t: number; seg: number; frames: number; rate: number; channels: number; format: number; kept: boolean }> = [];
+	let pcm: Uint8Array[] = [];
+	let keptS = 0, seg = 0;
+	let taken = new Uint8Array(0);
+	page.soundTap = {
+		take() {
+			taken = new Uint8Array(pcm.reduce((n, b) => n + b.length, 0));
+			let o = 0;
+			for (const b of pcm) {
+				taken.set(b, o);
+				o += b.length;
+			}
+			const t = { events, chunks, keptS, bytes: taken.length };
+			events = [];
+			chunks = [];
+			pcm = [];
+			keptS = 0;
+			return t;
+		},
+		pcm(from: number, n: number) {
+			const piece = taken.subarray(from, from + n);
+			let bin = "";
+			for (let i = 0; i < piece.length; i += 0x8000) bin += String.fromCharCode(...piece.subarray(i, i + 0x8000));
+			return btoa(bin);
+		},
+	};
+	return {
+		rate: out.rate,
+		onState(s, ev) {
+			if (ev === "open") seg++;
+			events.push({ t: performance.now(), event: ev, state: { ...s, format: s.format && { ...s.format } } });
+			out.onState?.(s, ev);
+		},
+		onChunk(c) {
+			const kept = keptS < TAP_KEEP_S;
+			chunks.push({ t: performance.now(), seg, frames: c.frames, rate: c.format.rate, channels: c.format.channels, format: c.format.format, kept });
+			if (kept) {
+				pcm.push(c.data.slice());
+				keptS += c.frames / c.format.rate;
+			}
+			return out.onChunk?.(c);
+		},
+	};
+}
+/** The status line `sound` for a machine given `sound` (soundOf), from `restore` or booted. */
+function soundStatus(sound: SoundSink | boolean, restore: KernelSnapshot | undefined) {
+	if (sound === true) status("sound", "off (?sound=0): the snapshot's sound card plays to nothing");
+	else if (sound && audioOut) status("sound", soundText(audioOut.state));
+	else status("sound", !soundParam ? "off (?sound=0)" : restore ? "none: this snapshot has no sound card" : "none");
+}
+
+// Android's night mode for the visitor (nightOf): ?dark=, else this computer's colour scheme, followed while the page
+// is open. Set once the machine answers commands (nightVm: after a boot completes, after a restore's wake).
+const darkQuery = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+let nightVm: KernelHandle | null = null;
+let nightSeq = 0;
+const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
+async function applyNight(vm: KernelHandle) {
+	nightVm = vm;
+	const n = nightOf(darkParam, darkQuery?.matches);
+	if (!n) return status("look", "Android's own (this browser names no colour scheme)");
+	const seq = ++nightSeq, t = performance.now();
+	status("look", `${lookOf(n)} (${n.why}): setting Android's night mode ${n.mode}`);
+	const why = await setNight(vm, n.mode);
+	if (seq !== nightSeq) return; // a newer change has its own line
+	const ms = Math.round(performance.now() - t);
+	record("night", { mode: n.mode, why: n.why, at: Math.round(t), ms, ...(why ? { error: why } : {}) });
+	if (why) return status("look", `${lookOf(n)} (${n.why}) not set: ${why}`);
+	mark("night_set");
+	status("look", `${lookOf(n)} (${n.why}): Android's night mode ${n.mode} at ${secs()} s; the image's look follows it`);
+}
+darkQuery?.addEventListener("change", () => {
+	if (nightVm && darkParam !== "1" && darkParam !== "0") void applyNight(nightVm);
+});
+
+let bootCompleted: (() => void) | null = null;
+const onBoot: Array<() => void> = [];
+const onHome: Array<() => void> = [];
+function milestone(l: string) {
+	const ev = /I (boot_progress_\w+)/.exec(l);
+	if (ev) status("android", `${ev[1]} (${secs()} s)`);
+	if (/processing action \(sys\.boot_completed=1/.test(l)) {
+		status("boot completed", `${secs()} s`);
+		for (const f of onBoot.splice(0)) f();
+		const f = bootCompleted;
+		bootCompleted = null;
+		if (f) setTimeout(f, 20000);
+	}
+	if (/unkwatch: home screen/.test(l)) {
+		status("home screen", `${secs()} s`);
+		mark("home_screen_line");
+		for (const f of onHome.splice(0)) f();
+	}
+	// The image's look service (look.sh): `kwlook: dark set in 9 s` once a look is on.
+	const look = /kwlook: (\w+) set in (\d+) s/.exec(l);
+	if (look) {
+		mark("look_set");
+		record("looks", { look: look[1], s: Number(look[2]), at: Math.round(performance.now()) });
+		status("look applied", `${look[1]} in ${look[2]} s (at ${secs()} s)`);
+	}
+	if (/Kernel panic/.test(l)) status("stage", "kernel panic (see the log)");
+}
+
+// The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet),
+// the guest's DNS answers and TCP connections (stats, from the worker's NetStack), and once whether
+// Android validated the network (dumpsys connectivity through vm.exec).
+const netState = { server: "", android: "", traffic: "" };
+function netStatus() {
+	if (!net) return status("network", "none (no ?wisp=URL, or ?wisp=0)");
+	status("network", [netState.server, netState.android, netState.traffic].filter(Boolean).join("; "));
+}
+function probeWisp(url: string) {
+	const t = performance.now();
+	netState.server = `Wisp ${url}: connecting`;
+	netStatus();
+	let ws: WebSocket;
+	try {
+		ws = new WebSocket(url);
+	} catch (e) {
+		netState.server = `Wisp ${url}: DOWN (${(e as Error).message})`;
+		return netStatus();
+	}
+	ws.binaryType = "arraybuffer";
+	const timer = setTimeout(() => ws.close(), 10000);
+	ws.onmessage = () => {
+		netState.server = `Wisp ${url}: up (${Math.round(performance.now() - t)} ms)`;
+		facts.wisp = { url, handshakeMs: Math.round(performance.now() - t) };
+		clearTimeout(timer);
+		ws.close();
+		netStatus();
+	};
+	ws.onclose = () => {
+		if (netState.server.endsWith("connecting")) {
+			netState.server = `Wisp ${url}: DOWN (no answer)`;
+			netStatus();
+		}
+	};
+}
+// A snapshot is taken with Android's network probes refused (no session of a real site in it), so a restore starts
+// unvalidated until Android probes again; the wake renews the network (wakeRestored), and Android validates in
+// seconds: ask every 20 s, 3 minutes at most.
+async function androidNet(vm: KernelHandle, tries = 10) {
+	try {
+		const r = await vm.exec("sh", ["-c", "dumpsys connectivity | grep -m1 -oE 'NetworkAgentInfo.*(VALIDATED|PARTIAL_CONNECTIVITY)' | grep -oE 'VALIDATED|PARTIAL_CONNECTIVITY' | head -n 1"]);
+		const v = `${r.stdout}`.trim();
+		const again = v !== "VALIDATED" && tries > 1;
+		const last = v !== "VALIDATED" && !again ? " (the page asked for about 3 minutes and asks no more)" : "";
+		netState.android = v === "VALIDATED" ? "Android: online (validated)" : `Android: ${v || "not validated"}${again ? " yet" : ""}${last}`;
+		facts.androidNet = v || "none";
+		if (again) setTimeout(() => void androidNet(vm, tries - 1), 20000);
+	} catch (e) {
+		netState.android = `Android: unknown (${(e as Error).message})`;
+	}
+	netStatus();
+}
+
+// The data disk: the snapshot's, checked against the manifest's SHA-256, then seeded into the plan's store (never a
+// name a manifest picks: planOf) with the uid and generation the snapshot recorded.
+async function seedData(p: Plan) {
+	const { m } = p;
+	const r = await fetchOk(p.dataUrl, "data disk");
+	const bytes = new Uint8Array(await r.arrayBuffer());
+	mark("data_downloaded");
+	const bad = shaMismatch("data disk", p.dataUrl, await sha256Hex(bytes), m.data.sha256);
+	if (bad) throw bad;
+	const res = await importDataDisk(bytes, { ...p.disk, size: m.data.diskSize, uid: m.data.uid, gen: m.data.gen, log });
+	mark("data_seeded");
+	facts.data = { bytes: bytes.length, blocks: res.blocks, uid: res.uid };
+	status("data disk", `kwdisk:${p.disk.name}-${p.disk.version}: ${res.blocks} blocks (${MiB(res.blocks * 4096)} MiB) from ${MiB(bytes.length)} MiB (${secs()} s)`);
+}
+
+// The kernel this page serves, checked against the SHA-256 the page was built with (a dev server's bundle rebuilt
+// since the page loaded is another kernel), once: a restore's second try and a fresh boot instead reuse it
+// (createKernel copies the bytes it is given).
+let kernel: Promise<Uint8Array<ArrayBuffer>> | undefined;
+function kernelBytes(s: Served): Promise<Uint8Array<ArrayBuffer>> {
+	return kernel ??= (async () => {
+		const url = new URL(s.kernel.url, PAGE);
+		const bytes = new Uint8Array(await (await fetchOk(url)).arrayBuffer());
+		const got = await sha256Hex(bytes);
+		if (got !== s.kernel.sha256) throw new Error(`the kernel this page serves (${url.pathname}) has sha256 ${got.slice(0, 12)}…, the page was made for ${s.kernel.sha256.slice(0, 12)}… (rebuilt since?): reload the page`);
+		mark("kernel_downloaded");
+		return bytes;
+	})().catch((e: unknown) => {
+		kernel = undefined;
+		throw e;
+	});
+}
+
+// The snapshot, decoded as it arrives (gzip through DecompressionStream); `say` puts its progress on the status line
+// `snapshot`; `signal` stops the download.
+async function loadSnapshot(p: Plan, say: (s: string) => void, signal: AbortSignal): Promise<KernelSnapshot> {
+	const { m } = p;
+	const r = await fetchOk(p.snapshotUrl, "snapshot", signal);
+	let got = 0;
+	const counted = r.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(c, ctl) {
+			got += c.length;
+			ctl.enqueue(c);
+		},
+	}));
+	const body = m.snapshot.encoding === "gzip" ? counted.pipeThrough(new DecompressionStream("gzip") as unknown as TransformStream<Uint8Array, Uint8Array>) : counted;
+	let shown = 0;
+	// From 2 GiB the memory is shared (newSnapshotMemory): the worker gets it by reference.
+	const snap = await decodeSnapshotStream(body, {
+		onBytes: (n) => {
+			if (n - shown < 32 << 20) return;
+			shown = n;
+			say(`${MiB(got)} of ${MiB(m.snapshot.size)} MiB downloaded, ${MiB(n)} MiB decoded (${secs()} s)`);
+		},
+	});
+	mark("snapshot_decoded");
+	facts.snapshot = { bytes: got, raw: m.snapshot.rawSize };
+	say(`${MiB(got)} MiB downloaded, ${MiB(m.snapshot.rawSize)} MiB decoded: ${snap.memory.byteLength / 1048576} MiB, ${snap.cpus} CPUs (${secs()} s)`);
+	return snap;
+}
+
+// The guest's GLES line (dumpsys SurfaceFlinger, through the exec path), once at the home screen.
+async function readGles(vm: KernelHandle, gpu: AndroidGpuFacts, tries = 6) {
+	try {
+		gpu.guestGles = await guestGles(vm);
+		status("gles", gpu.guestGles || "dumpsys SurfaceFlinger has no GLES line");
+	} catch (e) {
+		if (tries > 1) setTimeout(() => void readGles(vm, gpu, tries - 1), 10000);
+		else status("gles", `unknown (${(e as Error).message})`);
+	}
+}
+
+/** The machines create() has started (each in a kernel worker of its own), for the pause before a second try. */
+let started = 0;
+
+/**
+ * The machine, booted (no `restore`: CPUS and MEMORY_MIB) or restored (the snapshot's CPUs and memory, whatever its
+ * manifest says), in worker mode in GPU mode, on the page's kernel, image and GL renderer, with the sound card when
+ * soundOf says so.
+ */
+async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan }): Promise<WorkerKernel> {
+	mark("create");
+	started++;
+	const sound = soundOf(restore?.snap, soundSink);
+	soundStatus(sound, restore?.snap);
+	const kernelUrl = new URL(s.kernel.url, PAGE);
+	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
+	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
+		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : CPUS, kernel: await kernelBytes(s),
+		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
+		vsock: true, cmdline: LINEAGE_CMDLINE, restore: restore?.snap, transferRestore: true, sound,
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256 },
+		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
+		...(net ? { net } : {}),
+		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
+		display: { width: W, height: H, dpi: DPI },
+		onOutput, log,
+		onProgress: (pr) => {
+			status("stage", `${pr.stage} (${secs()} s)`);
+			mark(`p_${pr.stage}`);
+		},
+		onDisplay: (d) => status("display", d ? `${d.width}x${d.height} open` : "closed"),
+		onInput: (st) => {
+			status("input", `keyboard ${st.keyboard ? "open" : "-"}, mouse ${st.mouse ? "open" : "-"}`);
+			if (st.mouse) mark("mouse_open");
+		},
+	}) as WorkerKernel;
+}
+
+/** A fresh boot on a reset data disk: the plain link, or instead of a restore (`instead`: why). */
+async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
+	const session = gpuSnapshots ? "" : ", no snapshot session";
+	$("help-what").textContent = `LineageOS 24 (Android 17) booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
+		`Mesa's virgl driver on this browser's WebGL2, the screen drawn from the GPU's scanout${session})${instead ? `, instead of the restore: ${instead}` : ""}`;
+	// The image is read lazily, so one served cut short would show only as the guest's read errors: its size first.
+	const distroUrl = new URL(s.distro.url, PAGE);
+	const head = await fetch(distroUrl, { method: "HEAD" }).catch(() => null);
+	const length = head?.ok ? head.headers.get("content-length") : null;
+	const cut = sizeMismatch("image", distroUrl, length === null ? null : Number(length), s.distro.size);
+	if (cut) throw cut;
+	await resetDataDisk(GPU_DATA);
+	status("stage", `booting: ${CPUS} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (kwdisk:${GPU_DATA.name}-${GPU_DATA.version})`);
+	return create(s);
+}
+
+/**
+ * A restore of the plan's snapshot (planOf has refused a manifest of another build or network before this). A failure
+ * leaves nothing that runs or that the page refers to: before create() only unreferenced bytes (the snapshot's
+ * download cancelled), and createKernel ends a worker it started and drops a renderer it made (dropGl). A second try
+ * (`again`: why the first failed, said before each of its status lines `snapshot`) downloads the snapshot and the data
+ * disk again and seeds the data disk again, which replaces it whole.
+ */
+async function restoreFrom(s: Served, p: Plan, again = ""): Promise<WorkerKernel> {
+	const { m } = p;
+	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
+	$("help-what").textContent = "A pre-booted LineageOS 24 (Android 17) at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)";
+	say(`saved on ${m.gpu.renderer || "an unnamed WebGL2"}, of this page's kernel, image and renderer: downloading (${secs()} s)`);
+	status("stage", `restoring${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB, snapshot ${MiB(m.snapshot.size)} MiB, data ${MiB(m.data.size)} MiB`);
+	// The kernel downloads while the snapshot and the data disk do. All settle before anything goes on: a fresh boot
+	// after a failure resets the disk this seeds. A failed kernel or data disk stops the snapshot's download.
+	const snap = await alongside([kernelBytes(s), seedData(p)], (signal) => loadSnapshot(p, say, signal));
+	const mismatch = snapshotMismatch(m, snap, !!net);
+	if (mismatch) throw mismatch;
+	return create(s, { snap, plan: p });
+}
+
+/**
+ * One tab at a time owns the Android data disk (the Web Lock kwdisk:android), until this page's machine ends:
+ * resolves to the lock's release. It asks up to five times, 250 ms apart, so that a reload does not depend on the
+ * old document's lock being gone first; a request the browser rejects fails the page with its reason.
+ */
+async function oneTab(): Promise<() => void> {
+	if (!navigator.locks) return () => {};
+	for (let tries = 1; ; tries++) {
+		let release = () => {};
+		const held = await new Promise<boolean>((resolve, reject) => {
+			navigator.locks.request("kwdisk:android", { ifAvailable: true }, (l) => {
+				resolve(!!l);
+				return l ? new Promise<void>((r) => { release = r; }) : undefined;
+			}).catch(reject);
+		}).catch((e: unknown) => {
+			throw new Error(`the one-tab lock (Web Locks, kwdisk:android) was refused: ${firstLine(e)}`, { cause: e });
+		});
+		if (held) return release;
+		if (tries >= 5) throw new Error("another tab runs Android (its data disk is in use)");
+		await new Promise((r) => setTimeout(r, 250));
+	}
+}
+
+/**
+ * The pause before a restore's second try (retriesOf): a first try that failed in the kernel worker has it ended
+ * (terminate()), which the browser does asynchronously, and the worker's memory is free only once it has gone. Chrome
+ * 158 tore such a worker down 2 ms after terminate() (its Web Locks released, 2026-12-02); this is far more than that
+ * and little against the second try's seconds.
+ */
+const RETRY_PAUSE_MS = 500;
+
+/** A visit that cannot run Android here (startOf: no WebGL2, or nothing served): the reason, and nothing started. */
+function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
+	facts.start = kind;
+	const why = kind === "no-webgl2" ? "this browser gives the page no WebGL2" : "this page serves no Android";
+	status("stage", `not started: ${why} (the box above says more)`);
+	apk.never(why);
+	$("help-what").textContent = "LineageOS 24 (Android 17), not started on this visit (the box above says why)";
+	const box = $("message");
+	box.hidden = false;
+	box.textContent = text;
+	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;
+}
+
+async function main() {
+	const support = await checkSupport();
+	if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join("; ")}`);
+	const start = startOf(q.get("restore"), probeWebGl2(), served, unserved, PAGE);
+	if (start.kind === "no-webgl2" || start.kind === "unserved") return cannotRun(start.kind, start.text);
+	facts.start = start.kind;
+	const s = served!;
+	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
+	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
+	const blocker = webCpuBlocker({ worker: true });
+	if (blocker) throw new Error(`${CPUS} CPUs: ${blocker}`);
+	const releaseLock = await oneTab();
+	if (net) probeWisp(wispServers[0]!);
+	else netStatus();
+
+	let vm: WorkerKernel, plan: Plan | undefined, tries = 1;
+	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
+	// reason on the status line `snapshot`.
+	const fallBack = async (why: NotRestored): Promise<WorkerKernel> => {
+		mark("fallback");
+		const twice = tries > 1 ? " after two tries" : "";
+		facts.restore = { outcome: "fallback", kind: why.kind, why: why.message, ...(tries > 1 ? { tries } : {}) };
+		status("snapshot", `not restored${twice}: ${why.message}; booting LineageOS fresh instead (the status line home screen shows when it is up)`);
+		log(`[host] android: the snapshot was not restored (${why.kind}): ${why.message}; booting fresh`);
+		try {
+			return await boot(s, "the snapshot could not be restored here (the status line snapshot says why)");
+		} catch (e) {
+			throw new Error(`the snapshot was not restored${twice} (${why.message}), and the fresh boot failed too: ${firstLine(e)}`, { cause: e });
+		}
+	};
+	if (start.kind === "boot") vm = start.instead ? await fallBack(start.instead) : await boot(s);
+	else {
+		try {
+			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from. Its
+			// plan refuses another kernel build, image, renderer or network before anything is downloaded.
+			const { m, url } = await fetchManifest(start.manifest);
+			mark("manifest");
+			plan = planOf(m, url, PAGE, s, !!net);
+			const p = plan;
+			mark("planned");
+			const before = started;
+			try {
+				vm = await restoreFrom(s, p);
+			} catch (e) {
+				// A failure that may pass a second time (retriesOf) is tried once more, from nothing the first try left
+				// (restoreFrom): RETRY_PAUSE_MS later if the first try started a kernel worker, else at once.
+				const why = notRestored(e);
+				if (!retriesOf(why)) throw why;
+				tries = 2;
+				// The first try's end. A mark keeps its first time, so the stages both tries pass keep the first try's.
+				mark("retry");
+				const pause = started > before ? RETRY_PAUSE_MS : 0;
+				const again = `not restored: ${why.message}; trying the restore once more`;
+				status("snapshot", pause ? `${again} in ${pause / 1000} s` : again);
+				log(`[host] android: the snapshot was not restored (${why.kind}): ${why.message}; trying the restore once more${pause ? ` in ${pause} ms` : ""}`);
+				if (pause) await new Promise((r) => setTimeout(r, pause));
+				vm = await restoreFrom(s, p, again);
+			}
+		} catch (e) {
+			// Every failure boots fresh, with its reason. The failed restore's renderer is gone already: createKernel
+			// drops it (dropGl) on any failure after it made one, and none is made before.
+			plan = undefined;
+			vm = await fallBack(notRestored(e));
+		}
+	}
+	// The machine ended (a save stops it): its data disk is free for another tab.
+	void vm.exited.then(() => {
+		releaseLock();
+		log("[host] android: the machine has ended; another tab may run Android now");
+	});
+	running(vm, s, plan, tries);
+}
+
+/**
+ * The machine runs: the screen, the inputs, the status lines; a restore's wake and screen check (`plan`: what it
+ * restored, `tries` 2 after a second try); a fresh boot's Save button.
+ */
+function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: number) {
+	const booted = !plan;
+	mark("running");
+	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
+	(globalThis as { vm?: KernelHandle }).vm = vm;
+	facts.display = "scanout";
+	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
+	// after a restore).
+	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
+	else apk.ready(vm);
+	void vm.exited.then((r) => status("stage", `exited: ${r.reason} (code ${r.code})`));
+	paint(vm);
+	inputs(vm);
+	// The host renderer (WebGL2's implementation, once loaded), the capset profile, and the guest's GLES line at the
+	// home screen (at once after a restore).
+	const gpu: AndroidGpuFacts = { renderer: "", guestGles: "", profile: vm.gl?.gpu?.snapshots ? 1 : 0 };
+	facts.gpu = gpu;
+	void vm.gl?.loaded.then(() => { gpu.renderer = vm.gl?.status.webgl ?? ""; }, () => {});
+	status("gpu", gpuStatus(vm, gpu));
+	if (!booted || marks.home_screen_line !== undefined) void readGles(vm, gpu);
+	else onHome.push(() => void readGles(vm, gpu));
+	if (plan) {
+		const start = screenSample(vm);
+		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start));
+	} else if (gpu.profile) saveButton(vm, s, gpu);
+	let losses = 0;
+	setInterval(() => {
+		const st = vm.stats();
+		status("disk", `${st.block.reads} reads (${MiB(st.block.bytesRead)} MiB), ${st.block.writes} writes (${MiB(st.block.bytesWritten)} MiB)`);
+		status("uptime", `${(st.uptimeMs / 1000).toFixed(0)} s`);
+		status("gpu", gpuStatus(vm, gpu));
+		// A lost WebGL2 context takes every GPU object of the guest's with it (GpuRenderer's #loseContext).
+		const g = vm.gl?.stats.gpu;
+		if (g && g.losses > losses) {
+			losses = g.losses;
+			mark("context_lost");
+			facts.contextLost = { at: Math.round(performance.now()), losses: g.losses };
+			status("context", `the WebGL2 context was lost at ${secs()} s (the browser dropped it): Android's GPU objects went with it, so its screen and apps fail until they restart; reload the page to start again`);
+		}
+		facts.block = st.block;
+		if (st.net) {
+			netState.traffic = `guest: ${st.net.dns} DNS answers, ${st.net.tcpOpened} TCP connections`;
+			facts.net = st.net;
+			netStatus();
+		}
+	}, 2000);
+	// Whether Android sees the network as up: from 8 s after a restore, after a boot once it is completed (the exec
+	// path serves from then on), until validated (androidNet).
+	if (net) {
+		const check = () => void androidNet(vm);
+		if (!booted) setTimeout(check, 8000);
+		else bootCompleted = check;
+	}
+}
+
+/**
+ * After a restore, the quiet's undo, as after a refused save: SurfaceFlinger composites once, so a still screen
+ * presents a new picture (marks.woke); then Android's night mode for the visitor and, with a network, the network's
+ * renewal (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried
+ * three times; a renewal that fails or does not answer is not tried again (facts.networkError): the status line
+ * `network` says whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore
+ * records `tries`.
+ */
+async function wakeRestored(vm: WorkerKernel, plan: Plan, tries: number) {
+	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${plan.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
+	facts.restore = { outcome: "restored", ...(tries > 1 ? { tries } : {}) };
+	status("snapshot", `${restored}; waking it`);
+	let woke = restored;
+	const r = await wakeAfterRestore(vm, !!net, (why) => {
+		if (why) {
+			facts.wakeError = why;
+			woke = `${restored}, but its wake failed, so a still screen shows no new picture: ${why}`;
+		} else {
+			mark("woke");
+			woke = `${restored}, woken at ${secs()} s`;
+		}
+		status("snapshot", net ? `${woke}; renewing the network` : woke);
+		void applyNight(vm);
+	});
+	if (!net) return;
+	if (r.network) {
+		facts.networkError = r.network;
+		status("snapshot", `${woke}; ${r.network}; the status line network says whether Android validates it`);
+	} else {
+		mark("network_renewed");
+		status("snapshot", `${woke}; network renewed at ${secs()} s`);
+	}
+}
+
+/**
+ * The check after a restore resumes (screenCheck), SCREEN_CHECK_MS of a visible page after its wake: on a failure the
+ * status line `snapshot` adds why to what it said, and a link boots LineageOS fresh.
+ */
+async function checkScreen(vm: WorkerKernel, start: ScreenSample) {
+	await visibleFor(SCREEN_CHECK_MS, () => document.hidden);
+	const end = screenSample(vm);
+	const why = screenCheck(start, end);
+	facts.screenCheck = { pass: !why, why, start, end };
+	mark("screen_checked");
+	if (!why) return;
+	status("snapshot", screenFailStatus(state.snapshot ?? "restored", `${why} (${secs()} s)`));
+	log(`[host] android: the restored screen failed its check: ${why}`);
+	const fresh = new URL(location.href);
+	fresh.searchParams.delete("restore");
+	const a = document.createElement("a");
+	a.href = fresh.href;
+	a.textContent = "boot LineageOS fresh";
+	const box = $("fresh");
+	box.hidden = false;
+	box.replaceChildren(`This restore's screen failed its check (${why}): `, a);
+}
+
+/** The files of a save, downloaded (with links to them, should the browser hold the later downloads back). */
+function offerFiles(files: Array<{ name: string; blob: Blob }>) {
+	const box = $("saved");
+	box.hidden = false;
+	box.replaceChildren("Saved (put the three files in one folder on a site that serves this page, then ?restore=URL of manifest.json): ");
+	for (const [i, f] of files.entries()) {
+		const a = document.createElement("a");
+		a.href = URL.createObjectURL(f.blob);
+		a.download = f.name;
+		a.textContent = `${f.name} (${MiB(f.blob.size)} MiB)`;
+		box.append(...(i ? [", ", a] : [a]));
+		setTimeout(() => a.click(), i * 500);
+	}
+}
+
+/** A fresh boot's snapshot session's Save button: from the home screen on, saveGpuSnapshot() and the downloads. */
+function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
+	const button = $<HTMLButtonElement>("save");
+	button.hidden = false;
+	button.disabled = true;
+	let ended = false;
+	void vm.exited.then(() => {
+		ended = true;
+		button.disabled = true;
+	});
+	const ready = () => {
+		if (ended) return;
+		button.disabled = false;
+		status("save", "ready: Save snapshot saves this machine as three files and ends the session");
+	};
+	if (marks.home_screen_line !== undefined) ready();
+	else onHome.push(ready);
+	button.onclick = async () => {
+		button.disabled = true;
+		const f: GpuSaveFacts = {};
+		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
+		mark("save_click");
+		try {
+			const r = await saveGpuSnapshot(vm, gpu, {
+				kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
+				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.sha256 },
+				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0,
+				stage: (w) => status("save", `${w} (${secs()} s)`),
+			}, f);
+			mark("saved");
+			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
+			Object.assign(save, { outcome: "saved", manifest: r.manifest });
+			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json; this session has ended (stopped at the snapshot), downloading the three files`);
+			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }]);
+		} catch (e) {
+			// The status line in plain words where there are some; the console and facts.save keep the reason as it was.
+			const why = (e as Error)?.message ?? String(e);
+			Object.assign(save, { outcome: "refused", error: why });
+			log(`[host] android: the save was refused: ${why}`);
+			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
+			button.disabled = ended;
+		}
+	};
+}
+
+// One paint per animation frame: the renderer's new present first (scanoutPainter), kwfb's frames until Android's
+// first page flip. A right click starts a probe: the time until the screen changes (>5% of samples) is recorded.
+let probe: { ref: Uint8ClampedArray; t: number; n: number } | null = null;
+let lastImage: ImageData | null = null;
+// Once a present is on the canvas, the probe compares the canvas's pixels (read only while a probe runs).
+let scanoutShown = false;
+function changed(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+	let n = 0, total = 0;
+	for (let i = 0; i < a.length; i += 4 * 97) {
+		total++;
+		if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 48) n++;
+	}
+	return n / total;
+}
+function startProbe() {
+	if (scanoutShown) probe = { ref: canvas.getContext("2d")!.getImageData(0, 0, W, H).data, t: performance.now(), n: 0 };
+	else if (lastImage) probe = { ref: new Uint8ClampedArray(lastImage.data), t: performance.now(), n: 0 };
+}
+function paint(vm: WorkerKernel) {
+	const ctx = canvas.getContext("2d")!;
+	// kwfb may give a smaller mode than asked: such frames are drawn scaled up.
+	const small = document.createElement("canvas");
+	let image = new ImageData(W, H);
+	let shown = -1, frames = 0, pictures = 0, window0 = performance.now(), inWindow = 0;
+	facts.pictures = 0;
+	const drawScanout = scanoutPainter(ctx);
+	const first = (what: string) => {
+		if (frames++) return;
+		mark("first_frame");
+		status("screen", `first frame at ${secs()} s (${what})`);
+	};
+	const touchable = () => {
+		if (marks.touchable === undefined && vm.evdev?.mouseOpen) {
+			mark("touchable");
+			status("touchable", `${secs()} s after the link was opened`);
+		}
+	};
+	const probed = (now: Uint8ClampedArray, what: string) => {
+		if (!probe || probe.ref.length !== now.length) return;
+		probe.n++;
+		const c = changed(probe.ref, now);
+		if (c <= 0.05) return;
+		const dt = performance.now() - probe.t;
+		taps.push(Math.round(dt));
+		status("tap", `screen changed ${(dt / 1000).toFixed(2)} s after the click (${(100 * c).toFixed(0)}% of samples, ${probe.n} ${what})`);
+		probe = null;
+	};
+	const step = () => {
+		// Each present drawn is a new picture; null while no 3D resource is on the scanout.
+		const drew = drawScanout(vm.gl?.gpu);
+		if (drew !== null) {
+			if (drew) {
+				scanoutShown = true;
+				facts.pictures = ++pictures;
+				inWindow++;
+				first("scanout");
+				if (marks.first_scanout === undefined) {
+					mark("first_scanout");
+					status("scanout", `first present drawn at ${secs()} s`);
+				}
+				touchable();
+				if (probe) probed(ctx.getImageData(0, 0, W, H).data, "presents");
+			}
+		} else if (vm.frameSeq !== shown) {
+			const f = vm.frame(image.data);
+			// Another size (kwfb's mode): an ImageData of its own, which takes no view of a shared buffer.
+			if (f && (f.width !== image.width || f.height !== image.height)) image = new ImageData(new Uint8ClampedArray(f.data), f.width, f.height);
+			if (f) {
+				if (f.width === W && f.height === H) ctx.putImageData(image, 0, 0);
+				else {
+					small.width = f.width;
+					small.height = f.height;
+					small.getContext("2d")!.putImageData(image, 0, 0);
+					ctx.drawImage(small, 0, 0, W, H);
+				}
+				shown = vm.frameSeq;
+				lastImage = image;
+				first("kwfb");
+				touchable();
+				probed(image.data, "frames");
+			}
+		} else vm.requestFrame();
+		const now = performance.now();
+		if (frames && now - window0 >= 2000) {
+			const rate = inWindow * 1000 / (now - window0);
+			facts.picturesPerSecond = +rate.toFixed(1);
+			status("pictures", `${rate.toFixed(1)} new a second (last 2 s; the GPU's scanout)`);
+			window0 = now;
+			inWindow = 0;
+		}
+		requestAnimationFrame(step);
+	};
+	requestAnimationFrame(step);
+}
+
+// Mouse: relative motion under pointer lock (Android uses the relative mouse). Without the lock a
+// right click still goes to Android (a long press on the home screen: the launcher's menu).
+// Keyboard: while the pointer is locked or the canvas has focus. Whatever is held is released when the
+// window loses focus or the tab is hidden.
+function inputs(vm: KernelHandle) {
+	const ev = () => vm.evdev;
+	const locked = () => document.pointerLockElement === canvas;
+	const scale = () => canvas.width / Math.max(1, canvas.offsetWidth);
+	canvas.addEventListener("click", () => {
+		canvas.focus();
+		if (!locked()) void canvas.requestPointerLock();
+	});
+	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+	canvas.addEventListener("mousedown", (e) => {
+		if (locked() || e.button !== 2) return;
+		e.preventDefault();
+		startProbe();
+		ev()?.button(BTN_RIGHT, true);
+	});
+	document.addEventListener("mousemove", (e) => { if (locked()) ev()?.move(e.movementX * scale(), e.movementY * scale()); });
+	document.addEventListener("mousedown", (e) => {
+		const b = domButtonToLinux(e.button);
+		if (locked() && b !== undefined) {
+			e.preventDefault();
+			if (b === BTN_RIGHT) startProbe();
+			ev()?.button(b, true);
+		}
+	});
+	document.addEventListener("mouseup", (e) => {
+		const b = domButtonToLinux(e.button);
+		if (b !== undefined) ev()?.button(b, false);
+	});
+	document.addEventListener("pointerlockchange", () => {
+		if (!locked()) for (const b of [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]) ev()?.button(b, false);
+	});
+	canvas.addEventListener("wheel", (e) => {
+		if (!locked()) return;
+		e.preventDefault();
+		if (e.deltaY) ev()?.wheel(e.deltaY < 0 ? 1 : -1);
+	}, { passive: false });
+	const onKey = (down: boolean) => (e: KeyboardEvent) => {
+		if (!locked() && document.activeElement !== canvas) return;
+		const code = domCodeToLinux(e.code);
+		if (code === undefined) return;
+		e.preventDefault();
+		ev()?.key(code, down);
+	};
+	document.addEventListener("keydown", onKey(true));
+	document.addEventListener("keyup", onKey(false));
+	// A key or button held when the window loses focus (another app, a screenshot shortcut) gets no keyup here:
+	// release everything held, else Android keeps Meta or Shift down and later letters become shortcuts.
+	window.addEventListener("blur", () => ev()?.releaseAll());
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") ev()?.releaseAll();
+	});
+	const tap = (code: number) => { ev()?.key(code, true); setTimeout(() => ev()?.key(code, false), 60); };
+	$("back").onclick = () => tap(KEY_BACK);
+	$("home").onclick = () => tap(KEY_HOMEPAGE);
+	$("sync").onclick = () => void vm.sync({ timeout: 10000 }).then((ok) => status("sync", ok ? `flushed (${secs()} s)` : "no flush within 10 s"));
+	$("stop").onclick = () => void vm.stop({ reason: "stopped from the page" });
+}
+
+main().catch((e: unknown) => {
+	status("stage", `failed: ${(e as Error).message}`);
+	page.error = String((e as Error)?.stack ?? e);
+	console.error(e);
+});

@@ -215,7 +215,8 @@ kw-arm64-user old`, and the next build applies the series again) or give
 
 Its bundle, `vendor/build-android/bundle/unkernel.wasm` (the UP kernel,
 the patch to the SMP kernel, the base initramfs and the data disk
-template; not copied to `web/kernel/`), boots the android image
+template; not copied to `web/kernel/`), is what the android page
+(web.md, The android page) takes by default; it boots the android image
 (guest/README.md, The android image). Its build id hashes
 `KW_EXTRA_CONFIG` too (kernel.md, Build stamps), so a snapshot of the
 variant never restores on the default build of the same tree, nor the

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The android page's GPU mode, the only mode LineageOS runs in: Android's Mesa draws with its virtio_gpu (virgl)
+// driver on /dev/dri/renderD128, rendered by virglrenderer (virgl.mjs, virgl.wasm) on this page's WebGL2, and
+// Android's composer (drm_hwcomposer) page-flips on the virtio-gpu scanout, which the page draws as the renderer
+// presents it (scanoutPainter, no readback). A snapshot session by default (gl: { snapshots: true }: the renderer
+// loads before the boot and gives the guest the fixed capset profile); ?snapshots=0 leaves it out (plain GPU mode, to
+// compare with). In a session, saveGpuSnapshot() saves the machine as three files (home.kwsnap.gz, data.kwsparse.gz,
+// manifest.json: GpuManifest), which the page restores on a page that serves the same kernel build, image and
+// renderer (android-manifest.ts has the restore's checks, and the guest commands that quiet Android for a save and
+// wake it after).
+import type { GlOptions } from "../../js/core/gl.ts";
+import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import { gzipBlob } from "../../js/core/kwsparse.ts";
+import { encodeSnapshot, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
+import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { GPU_DATA, MiB, quietForSnapshot, sha256Hex, type GpuManifestPart, type ManifestFile, type Served } from "./android-manifest.ts";
+
+/** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
+export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 | 1 };
+
+/**
+ * LineageOS's command line (its virtio device words; its PID 1, the image's own kw-init, mounts selinuxfs and runs
+ * init's selinux_setup itself).
+ */
+export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on -- androidboot.hardware=virtio androidboot.selinux=permissive " +
+	"androidboot.verifiedbootstate=orange androidboot.lcd_density=320 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1";
+
+/**
+ * The painter of the scanout, called once an animation frame: the renderer's latest present drawn into `ctx`
+ * (drawFrame: an ImageBitmap, no readback), forced until one has been drawn. Gives drawFrame's answer: true for a new
+ * present drawn (a new picture), false for none, null while no 3D resource is on the scanout (kwfb's frames then, as
+ * before Android's first page flip).
+ */
+export function scanoutPainter(ctx: CanvasRenderingContext2D): (gpu: Pick<GpuRenderer, "drawFrame"> | undefined) => boolean | null {
+	let force = true;
+	return (gpu) => {
+		const drew = gpu?.drawFrame(ctx, force) ?? null;
+		if (drew) force = false;
+		return drew;
+	};
+}
+
+/**
+ * createKernel's `gl`: the module, and a snapshot session unless `snapshots` is false. No vtest forwarder: Android
+ * draws through virtio-gpu (/dev/dri/renderD128) and has no vtest client.
+ */
+export function gpuGl(module: URL, snapshots: boolean): GlOptions {
+	return snapshots ? { module, snapshots: true, forwarder: false } : { module, forwarder: false };
+}
+
+/** manifest.json of a snapshot (android-manifest.ts Manifest reads it). */
+export interface GpuManifest {
+	format: "unkernel-android-snapshot 1";
+	made: string;
+	fingerprint: string;
+	cpus: number;
+	memoryMiB: number;
+	display: { width: number; height: number; dpi: number };
+	devices: string[];
+	network: { mac: number[]; wispNames: number } | null;
+	kernel: ManifestFile;
+	snapshot: ManifestFile & { encoding: "gzip"; rawSize: number };
+	data: ManifestFile & { name: string; version: string; uid: string; gen: number; diskSize: number; blocks: number };
+	distro: ManifestFile;
+	gpu: GpuManifestPart;
+}
+
+/**
+ * What the save needs besides the machine: the kernel, the image and the renderer the session booted (the page's
+ * own), its screen's size, the time to its home screen.
+ */
+export interface GpuSaveContext {
+	kernel: ManifestFile;
+	distro: ManifestFile;
+	gl: Served["gl"];
+	screen: { width: number; height: number; dpi: number };
+	homeMs: number;
+	/** Each stage of the save, for the status line. */
+	stage: (what: string) => void;
+}
+
+/** What saveGpuSnapshot() measured (ms, bytes). */
+export interface GpuSaveFacts {
+	quietMs?: number; pointMs?: number; exportMs?: number; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
+	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
+}
+
+/** gzip (CompressionStream) of a large ArrayBuffer-backed array, read in 4 MiB views: no second copy of it. */
+function gzipBytes(bytes: Uint8Array<ArrayBuffer>, onBytes: (n: number) => void): Promise<Blob> {
+	let off = 0;
+	const src = new ReadableStream<Uint8Array<ArrayBuffer>>({
+		pull(ctl) {
+			if (off >= bytes.length) return ctl.close();
+			const n = Math.min(bytes.length - off, 4 << 20);
+			ctl.enqueue(bytes.subarray(off, off + n));
+			off += n;
+			onBytes(off);
+		},
+	});
+	return new Response(src.pipeThrough(new CompressionStream("gzip"))).blob();
+}
+
+/** The data disk's record in a snapshot (store kwdisk:android-gpu1): its uid and size from the store's identity. */
+function dataDiskOf(snap: KernelSnapshot): { uid: string; gen: number; size: number } {
+	const name = `kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`;
+	const d = snap.disks.find((x) => x.name === name);
+	const m = d && / size=(\d+) bs=4096 uid=([0-9a-f]+)$/.exec(d.identity);
+	if (!d || !m) throw new Error(`the snapshot has no data disk ${name} with a uid (${JSON.stringify(snap.disks.map((x) => x.identity))})`);
+	return { uid: m[2]!, gen: d.gen, size: Number(m[1]) };
+}
+
+/** A snapshot's gpu part: the session's renderer and GLES line, the renderer the page served (`gl`), the timings. */
+export function gpuManifestPart(facts: AndroidGpuFacts, gl: Served["gl"], timings: { homeMs: number; saveMs: number }): GpuManifestPart {
+	return { profile: 1, renderer: facts.renderer, guestGles: facts.guestGles, virgl: gl.virgl, glue: gl.glue, timings, display: "scanout" };
+}
+
+/**
+ * Save this session, for a restore elsewhere: quietForSnapshot(), then a snapshot with `commit` and `hold`
+ * (dropCaches), so the guest stays at its consistent point until every file is made. The commit exports the data disk
+ * (its content at that point); the hold encodes the snapshot, gzips both (CompressionStream), hashes them (SHA-256) and
+ * builds the manifest, then stops the machine. A refusal at the point, a failed export, or a failure while the files
+ * are made lets the guest go on: the quiet's undo runs (the scanout wake) and the reason is thrown. Resolves once the
+ * machine has stopped at the snapshot (this session has ended); the caller downloads the files.
+ */
+export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: GpuSaveContext, facts: GpuSaveFacts = {}): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> {
+	const t0 = performance.now();
+	const since = () => performance.now() - t0;
+	if (!vm.gl?.gpu?.snapshots) throw new Error("this session is not a GPU snapshot session (?snapshots=0)");
+	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
+	const undo = await quietForSnapshot(vm);
+	facts.quietMs = Math.round(since());
+	ctx.stage("parking the guest and copying its memory");
+	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
+	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
+		const disk = dataDiskOf(snap);
+		let t = performance.now();
+		ctx.stage(`encoding the snapshot (${MiB(snap.memory.byteLength - (snap.freeBytes ?? 0))} MiB in use)`);
+		let raw: Uint8Array<ArrayBuffer> | null = encodeSnapshot(snap) as Uint8Array<ArrayBuffer>;
+		const rawSize = raw.byteLength;
+		facts.encodeMs = Math.round(performance.now() - t);
+		t = performance.now();
+		let shown = 0;
+		const snapshot = await gzipBytes(raw, (n) => {
+			if (n - shown < 64 << 20 && n < rawSize) return;
+			shown = n;
+			ctx.stage(`compressing the snapshot: ${MiB(n)} of ${MiB(rawSize)} MiB`);
+		});
+		raw = null;
+		ctx.stage("compressing the data disk");
+		const data = await gzipBlob(parts);
+		parts = [];
+		facts.gzipMs = Math.round(performance.now() - t);
+		t = performance.now();
+		ctx.stage(`hashing ${MiB(snapshot.size + data.size)} MiB`);
+		const snapSha = await sha256Hex(snapshot), dataSha = await sha256Hex(data);
+		facts.hashMs = Math.round(performance.now() - t);
+		const net = snap.devices.network;
+		const manifest: GpuManifest = {
+			format: "unkernel-android-snapshot 1",
+			made: new Date().toISOString(),
+			fingerprint: snap.fingerprint, cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576,
+			display: ctx.screen,
+			devices: Object.keys(snap.devices),
+			network: net ? { mac: [...net.mac], wispNames: (net.backend as { names?: unknown[] } | undefined)?.names?.length ?? 0 } : null,
+			kernel: ctx.kernel,
+			snapshot: { file: "home.kwsnap.gz", encoding: "gzip", size: snapshot.size, rawSize, sha256: snapSha },
+			data: { file: "data.kwsparse.gz", size: data.size, sha256: dataSha, name: GPU_DATA.name, version: GPU_DATA.version, uid: disk.uid, gen: disk.gen, diskSize: disk.size, blocks },
+			distro: ctx.distro,
+			gpu: gpuManifestPart(gpu, ctx.gl, { homeMs: Math.round(ctx.homeMs), saveMs: Math.round(since()) }),
+		};
+		Object.assign(facts, { rawBytes: rawSize, snapshotBytes: snapshot.size, dataBytes: data.size, totalMs: Math.round(since()) });
+		return { snapshot, data, manifest };
+	};
+	try {
+		await vm.snapshot({
+			dropCaches: true,
+			commitTimeoutMs: 60000,
+			// At the snapshot point: the data disk as the snapshot has it (nothing runs until the hold decides).
+			commit: async (snap) => {
+				facts.pointMs = Math.round(since() - facts.quietMs!);
+				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
+				ctx.stage(`copied ${MiB(snap.memory.byteLength)} MiB (${MiB(snap.freeBytes ?? 0)} MiB free left out); exporting the data disk`);
+				const t = performance.now();
+				dataDiskOf(snap);
+				({ parts, blocks } = await vm.exportDisk(0));
+				facts.exportMs = Math.round(performance.now() - t);
+			},
+			hold: async (snap): Promise<SnapshotHoldDecision> => {
+				try {
+					made = await build(snap);
+					return "stop";
+				} catch (e) {
+					failed = e;
+					return "continue";
+				}
+			},
+		});
+	} catch (e) {
+		failed ??= e;
+	}
+	// Made while the guest waited, and the hold stopped it there: the files are the machine at its snapshot.
+	if (made) return made;
+	failed ??= new Error("the snapshot ended before its files were made");
+	const why = ((failed as Error)?.message ?? String(failed)).replace(/^snapshot: /, "");
+	const woke = await undo().then(() => "", (u: unknown) => `; and its wake failed: ${(u as Error)?.message ?? u}`);
+	throw new Error(`${why}${woke}`, { cause: failed });
+}
+
+/** The GLES line of the guest's `dumpsys SurfaceFlinger` (its GL vendor, renderer and version), "" if it has none. */
+export async function guestGles(vm: KernelHandle): Promise<string> {
+	const r = await vm.exec("sh", ["-c", "dumpsys SurfaceFlinger | grep -m 1 -E '^ *GLES:'"]);
+	return `${r.stdout}`.trim();
+}
+
+/** The status line `gpu`: the host renderer, the capset profile, and the renderer's counters. */
+export function gpuStatus(vm: KernelHandle, gpu: AndroidGpuFacts): string {
+	const gl = vm.gl;
+	if (!gl?.gpu) return "no 3D renderer: the device is 2D";
+	const st = gl.status, g = gl.stats.gpu;
+	const renderer = gpu.renderer || `renderer ${st.state}${st.error ? `: ${st.error}` : ""}`;
+	const session = gpu.profile ? "capset profile 1 (snapshot session)" : "no capset profile (no snapshot session)";
+	const counts = g ? `; ${g.presents} presents, ${g.reads} readbacks, ${g.errors} errors${g.lastError ? ` (last: ${g.lastError})` : ""}${g.contextLost ? "; WebGL2 context lost" : ""}` : "";
+	return `${renderer}; ${session}${counts}`;
+}

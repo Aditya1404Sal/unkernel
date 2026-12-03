@@ -480,7 +480,7 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
 - **Android** (`distro/android/`, `sudo guest/build.sh distro android`;
   guest/README.md, The android image): LineageOS 24.0 (Android 17, the
   jqssun virtio build for QEMU's virt machine, pinned by its UTM zip) for
-  the kernel's android variant, in
+  the kernel's android variant and the android page, in
   `$KW_BUILD/android/`. The build runs as root on Linux: the zip's qcow2
   disk, its GPT's super partition, the logical partitions
   (`tools/super.py`), loop-mounted read only and copied into one root as
@@ -497,10 +497,10 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   selinux_setup` with the image's own policy, permissive (init is patched
   never to enforce). `kw-init --check` is the base's root check.
   `/system/etc/init/zz-kw-android.rc`: `kwbox tty serve` from post-fs-data
-  (the host's exec),
+  (the host's exec: the page's wake, network renewal and APK install),
   `unkwatch` (`/usr/lib/kw-android/watch.sh`: boot events, crashes, errors
   and a status line on the kernel log every second until `unkwatch: home
-  screen`, then every 2 minutes), from
+  screen`, which the page waits for, then every 2 minutes), from
   post-fs-data `kwprovision` (`provision.sh`: what the left-out
   LineageSetupWizard sets, as soon as the settings service answers, and a
   fresh data disk's first look; once the boot completed no lock screen,

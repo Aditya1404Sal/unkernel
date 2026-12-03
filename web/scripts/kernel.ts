@@ -70,6 +70,16 @@
 // output (vite.config.ts unkernel:distro-images; server/distros.ts on Node,
 // static files on Vercel).
 //
+// The android page (/android.html, androidSource()): LineageOS on the
+// kernel's android variant. Neither its bundle nor its image (almost 900
+// MB) is the main page's or goes into a build: the dev server serves them
+// itself, /_android/unkernel.wasm and /distros/android.erofs (vite.config.ts
+// serveAndroid(); revalidated), and a build gives the page only what it
+// checks of them (sizes, SHA-256s, the kernel's build id, read from the
+// same files) and the URLs a deployment serves them at. The page needs the
+// GL renderer's two files (above) too, by SHA-256: a snapshot restores only
+// on the renderer it was saved with.
+//
 // Environment:
 //   KW_KERNEL=<file>          the base bundle (relative to web/), e.g.
 //                             KW_KERNEL=../vendor/build/bundle/unkernel.wasm
@@ -87,6 +97,19 @@
 //   KW_GITHUB_API, KW_GITHUB  the API and web origins (default
 //                             https://api.github.com, https://github.com):
 //                             a stand-in server for testing
+//   KW_ANDROID_KERNEL=<file>  the android page's kernel: a bundle of the
+//                             android variant (default
+//                             vendor/build-android/bundle/unkernel.wasm:
+//                             KW_BUILD=vendor/build-android
+//                             KW_EXTRA_CONFIG=android.config kernel/build.sh)
+//   KW_ANDROID_DISTRO=<file>  its LineageOS image (default
+//                             vendor/build/android/android.erofs: sudo
+//                             guest/build.sh distro android)
+//   KW_ANDROID_KERNEL_URL, KW_ANDROID_DISTRO_URL  a build's: where the
+//                             deployment serves those two files (absolute, or
+//                             relative to the page; with Range requests and
+//                             CORP for the image, as /distros/ files are);
+//                             without both, the built page has no Android
 // A local build whose ABI is not this checkout's only gets a warning.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -578,6 +601,80 @@ export async function rescanImages(s: PageSource): Promise<PageImage[]> {
 	}
 	return out;
 }
+
+// ---------------------------------------------------------------------------
+// The android page (see the top).
+
+/** The dev server's URLs of the android page's kernel and image (vite.config.ts serveAndroid()). */
+export const ANDROID_KERNEL_PATH = "/_android/unkernel.wasm";
+export const ANDROID_DISTRO_PATH = "/distros/android.erofs";
+
+/** What the android page runs (virtual:unkernel-android): URLs relative to the page, and what it checks of each file. */
+export interface AndroidPage {
+	/** The android variant's bundle and its build id (the #id of its banner: kernel.md, kernel_stamps). */
+	kernel: { url: string; size: number; sha256: string; buildId: string };
+	/** The LineageOS image and its id (android.id beside it, guest/build.sh), null without one. */
+	distro: { url: string; size: number; sha256: string; imageId: string | null };
+	/** The page's GL renderer (pageSource()'s), by file. */
+	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
+}
+
+/** The android page's kernel and image files (KW_ANDROID_KERNEL, KW_ANDROID_DISTRO, else a local build's). */
+export function androidFiles(): { kernel: string; distro: string } {
+	const env = (k: string) => process.env[k] ? path.resolve(process.env[k]!) : undefined;
+	return {
+		kernel: env("KW_ANDROID_KERNEL") ?? `${ROOT}vendor/build-android/bundle/unkernel.wasm`,
+		distro: env("KW_ANDROID_DISTRO") ?? `${ROOT}vendor/build/android/android.erofs`,
+	};
+}
+
+/** A bundle's kernel build id: the #id of its banner, "" without one. */
+export const kernelBuildId = (bytes: Uint8Array) =>
+	/Linux version [^\0\n]*?\) #([0-9a-f]+) /.exec(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1"))?.[1] ?? "";
+
+/**
+ * What the android page runs, read from the files as they are now (a dev server's may be rebuilt: the image's hash is
+ * cached per size and mtime), or null and why not: a file missing, no GL renderer of known files, or a build without
+ * the URLs a deployment serves the files at (`dev`: the dev server's own URLs).
+ */
+export async function androidSource(dev: boolean): Promise<{ page: AndroidPage | null; why: string; files: { kernel: string; distro: string } }> {
+	const files = androidFiles();
+	const none = (why: string) => ({ page: null, why, files });
+	if (!(await isFile(files.kernel))) {
+		return none(`no ${rel(files.kernel)} (the kernel's android variant: KW_EXTRA_CONFIG=android.config kernel/build.sh with KW_BUILD=vendor/build-android, ` +
+			"or KW_ANDROID_KERNEL=<file>)");
+	}
+	if (!(await isFile(files.distro))) return none(`no ${rel(files.distro)} (the LineageOS image: sudo guest/build.sh distro android, or KW_ANDROID_DISTRO=<file>)`);
+	const s = await pageSource(dev);
+	if (!s.gl) return none(s.remote?.gl ? "the GL renderer is the release's, whose files' SHA-256s the page is not given: give KW_GL=<dir>" : `no GL renderer (${s.glWhy})`);
+	const urls = dev ? { kernel: ANDROID_KERNEL_PATH, distro: ANDROID_DISTRO_PATH }
+		: { kernel: process.env.KW_ANDROID_KERNEL_URL ?? "", distro: process.env.KW_ANDROID_DISTRO_URL ?? "" };
+	if (!urls.kernel || !urls.distro) {
+		return none("a build copies neither the android kernel nor its image: build with KW_ANDROID_KERNEL_URL and KW_ANDROID_DISTRO_URL, " +
+			"the URLs a deployment serves them at");
+	}
+	const bytes = new Uint8Array(await readFile(files.kernel));
+	checkWasm(bytes, rel(files.kernel));
+	const buildId = kernelBuildId(bytes);
+	if (!buildId) throw new Error(`${rel(files.kernel)}: its banner has no build id (#<id>)`);
+	const id = await readFile(path.join(path.dirname(files.distro), "android.id"), "utf8").then((t) => t.trim(), () => "");
+	const [wasm, mjs] = await Promise.all([readFile(s.gl.wasm), readFile(s.gl.mjs)]);
+	return {
+		page: {
+			kernel: { url: urls.kernel, size: bytes.length, sha256: sha256(bytes), buildId },
+			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: await fileSha256(files.distro), imageId: /^android-[\w.-]+$/.test(id) ? id : null },
+			gl: { virgl: { file: "virgl.wasm", size: wasm.length, sha256: sha256(wasm) }, glue: { file: "virgl.mjs", sha256: sha256(mjs) } },
+		},
+		why: "",
+		files,
+	};
+}
+
+/** androidSource()'s answer for a log line. */
+export const describeAndroid = (a: Awaited<ReturnType<typeof androidSource>>) => a.page
+	? `android page: kernel #${a.page.kernel.buildId} ${a.page.kernel.url} <- ${rel(a.files.kernel)}, image ${a.page.distro.imageId ?? "(no android.id)"} ` +
+		`${mib(a.page.distro.size)} ${a.page.distro.url} <- ${rel(a.files.distro)}`
+	: `android page: none (${a.why})`;
 
 // ---------------------------------------------------------------------------
 // The base bundle's UP and SMP kernels.
