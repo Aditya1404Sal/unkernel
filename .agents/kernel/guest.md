@@ -560,8 +560,8 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   lines): light, a pastel gradient made by code, Tonal spot, coloured
   icons, squircle; dark, AOSP's own default wallpaper cropped at build
   time, Expressive, themed icons, circle, Lineage's black theme. A fresh
-  data disk starts in `androidboot.kw_look`'s (light, else dark):
-  `ro.config.wallpaper` is that look's
+  data disk starts in `androidboot.kw_look`'s (light, else dark; the page
+  passes the visitor's): `ro.config.wallpaper` is that look's
   wallpaper (early-init sets it from `ro.kw.first_look`, a property with
   no `property_contexts` entry: it takes the default context, which the
   permissive image allows; an enforcing build needs a check), and

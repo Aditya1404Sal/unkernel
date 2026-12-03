@@ -176,7 +176,7 @@ AOSP's default wallpaper cropped to its dark half (made at build time from
 the image's framework-res), Expressive, themed icons, circle, Lineage's
 black theme. A fresh data disk starts in the look that
 `androidboot.kw_look` names on the kernel command line (light, else
-dark): the default
+dark; the android page passes the visitor's): the default
 wallpaper (`ro.config.wallpaper`) is that look's, and provision.sh's
 `look.sh first`, from post-fs-data on, sets its colour style, night mode
 and black theme before SystemUI starts and its icons once the user is
@@ -241,8 +241,9 @@ Known limits:
 - An app the fetch finds in neither F-Droid's repo nor its archive
   fails, naming both URLs (the pins refuse any other
   file) and `pins.sh` needs its new URL.
-- The page's own limits, the browser's memory and a light visitor's
-  fresh boot, are in .agents/web.md, The android page.
+- The page's own limits, the browser's memory and a redraw of the home
+  screen just after a fresh boot's, are in .agents/web.md, The android
+  page.
 
 ## Adding a distro
 

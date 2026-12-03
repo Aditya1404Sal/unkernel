@@ -2787,11 +2787,13 @@ the APK install (`web/test/android-apk.test.ts`).
   exec path once boot completes, after a restore's wake (not when the
   snapshot's manifest names the visitor's look, its `scheme`) and
   whenever the scheme changes, one command after another in the order
-  asked; the image's look follows it. A scheme change while a Save runs
-  waits for its end. The look service's console lines (`lookLine()`:
-  `unkwatch: look <look>`, the look in place at its start; `kwlook:
-  <look>`, a switch begun; `kwlook: <look> set in N s`, done) give the
-  status line `look applied`.
+  asked; the image's look follows it. A fresh boot also names the
+  visitor's look on the kernel command line (`lineageCmdline()`:
+  `androidboot.kw_look`), so Android starts in it (guest.md, The android
+  image). A scheme change while a Save runs waits for its end. The look
+  service's console lines (`lookLine()`: `unkwatch: look <look>`, the
+  look in place at its start; `kwlook: <look>`, a switch begun; `kwlook:
+  <look> set in N s`, done) give the status line `look applied`.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
@@ -2871,10 +2873,19 @@ the APK install (`web/test/android-apk.test.ts`).
   touchable.
 - **Known limits**: the memory above; with less of it free a restore can
   fail (the page tries it once more, then boots fresh) or the browser
-  can end the tab. A fresh data disk starts in the dark look, and the
-  night mode is set once boot completes, so a light visitor's fresh boot
-  shows the dark look until the light one is in place; the launcher
-  redraws itself for the new look meanwhile.
+  can end the tab. A fresh boot's `home screen` line comes before the
+  launcher shows its icons, 6.0 to 7.7 s after the line, and a tap before
+  them opens nothing (1.0 s after the line Android still showed "Phone
+  is starting…"). The visitor's look is complete 1.8 to 3.4 s after the
+  line, but SystemUI applies its palette a second time a few seconds
+  after its start (guest.md, The android image), and the launcher then
+  redraws itself once (5 of 6 fresh boots, from 0.9 s before to 3.3 s
+  after the line), before its icons appear: a tap on an icon as soon as
+  it appeared, or 0.6 s later, opened its app in 4 of 4 fresh boots (2
+  light, 2 dark; page, 2026-12-04). Save is enabled once the look is in
+  place, so 3 to 6 s before the icons show: a Save clicked then holds a
+  machine that is not at its home screen yet, and its restore is still
+  announced as one at its home screen.
 
 ## Running and deploying
 

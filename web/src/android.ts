@@ -30,7 +30,8 @@
 // The look: Android's night mode follows this computer's colour scheme (dark: the image's dark look, light: its light
 // one; ?dark=1 or ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's
 // manifest names the visitor's look: nightToSet) and whenever the scheme changes (`cmd uimode night`, setNight), one
-// command after another.
+// command after another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in
+// it.
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
@@ -59,7 +60,7 @@ import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
-import { LINEAGE_CMDLINE, gpuGl, gpuStatus, guestGles, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
+import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
 	GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf, restoreManifest, retriesOf, saveRefusalText,
@@ -462,7 +463,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : CPUS, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
-		vsock: true, cmdline: LINEAGE_CMDLINE, restore: restore?.snap, transferRestore: true, sound,
+		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight()), restore: restore?.snap, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256 },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
