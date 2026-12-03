@@ -2024,6 +2024,80 @@ false`): Android has no vtest client.
   resources, which a save refuses while they live (Patches, 24), so Save
   is for a screen with nothing playing, and the sound card is saved
   idle.
+- **The thread layout**: SurfaceFlinger's real-time threads (SCHED_FIFO:
+  its main thread, RenderEngine, TimerDispatch, the `app` EventThread,
+  HwcAsyncWorker, RE Completion, and the composer's and the allocator's)
+  keep the CPU they had when they became real-time at boot. Every task
+  is held on its CPU (kernel/smp.md, Moving tasks), the wakeup names a
+  better CPU only for fair-class tasks (`stay_wake_target()`), and
+  upstream's RT push and pull skip held tasks. A Save keeps that layout
+  and every restore gets it back: a snapshot whose boot left
+  SurfaceFlinger's main thread on one CPU with RenderEngine,
+  TimerDispatch and the allocator restored below 50 presents per moving
+  second in the drawer, and above it once only the main thread was moved
+  off that CPU. The snapshots measured below were saved after a
+  placement step through the exec path: each of these threads pinned
+  with `taskset -p` to its CPU in a layout that restores well (CPU 0: RE
+  Completion and InputReader; 1: the allocator and SensorService; 2:
+  RenderEngine, TimerDispatch, `app`, HwcAsyncWorker and
+  InputDispatcher; 3: SurfaceFlinger's main thread and the composer), a
+  few frames made so that they move, then every mask given back
+  (`taskset -p f`); a thread that did not run meanwhile stays where it
+  was. The page's Save does not place them. A placed save is still
+  checked by its restores (a drawer median of at least 50): on
+  2026-12-03, of two placed dark saves, one restored at 48.7 with the
+  layout of a light save that restored at 56.6 (the cause not found),
+  and a third dark save passed; on 2026-12-04 the first placed save of
+  each look passed (54.9 dark, 54.3 light), the dark one with
+  HwcAsyncWorker left on CPU 1, as it had not run during the step.
+
+Measured (2026-12-04): the kernel's android variant `#1b6778716ce5`
+(`unkernel.wasm` 14,565,595 bytes, 5,513,219 gzip -9), the image
+android-24.0-20261129-dbf9c3cba76b4230 (892,436,480 bytes), the GL
+renderer of build id `67b63457b3144f13` and two snapshots the page saved
+after the placement above, one in each look; headless Chrome 158 on an
+Apple M5 Pro, ANGLE on Metal or SwiftShader, on AC power, each run
+started at a 1-minute load of 4 or less. Medians, with the range and the
+number of runs. The compare is the home screen after Home against the
+one saved with the snapshot: the pixels below the status bar that differ
+by more than 8 (most of them in the clock's box, whose minute can differ
+from the saved one). The drawer is the renderer's presents per second of
+movement in swipes up and down through it, the drag the launcher's
+frames per second of movement.
+
+| | Dark snapshot | Light snapshot |
+| --- | --- | --- |
+| restore to touchable, the Mac's GPU | 3557 ms (3447 to 3590, 10) | 3524 ms (3425 to 3552, 8) |
+| the wake done, after touchable | 334 ms (293 to 381, 10) | 331 ms (297 to 357, 8) |
+| the network renewed, after touchable | 1503 ms (1453 to 1565, 10) | 1497 ms (1447 to 1518, 8) |
+| restore to touchable, SwiftShader | 3829, 3955 ms | 3850, 3883 ms |
+| a restore whose first try is refused its memory, then the second try | 6274 ms | 5416 ms |
+| compare | 0.325 to 0.623 % (5) | 0.562 to 0.616 % (5) |
+| drawer (goal 50) | 54.9 (54.5 to 55.9, 3) | 54.3 (51.8 to 55.5, 3) |
+| drag | 56.4 (55.6 to 57.0, 3) | 55.9 (55.2 to 56.7, 3) |
+| a tap on the Firefox icon (press, 80 ms, release): the icon's box first changes | 86 ms (69 to 122, 15) | 69 ms (54 to 100, 15) |
+| the same tap: Firefox's window covers the box | 536 ms (419 to 686) | 503 ms (403 to 624) |
+| Save (the page's `totalMs`) | 13,031 ms | 12,486 ms |
+| `home.kwsnap.gz`, `data.kwsparse.gz` | 280,216,205 and 26,123,205 bytes | 278,351,295 and 26,082,882 bytes |
+
+The box's first change is the launcher's answer to the press, so it
+depends on the look's contrast; the window covering the box does not. A
+held press is no measure of input here: Android shows the long-press menu
+only after its long-press timeout.
+
+Fresh boots (8, of dark and light visitors, 2 of them the Saves above):
+the `home screen` line at 53.0 to 56.8 s on the page's clock (median
+55.1), boot completed 1.8 to 4.1 s before it; by that line the guest had
+read 658.7 to 707.8 MiB in 3575 to 3883 reads. Six of them gave a drawer
+of 49.8 to 57.6 (median 54.9) and a drag of 46.3 to 57.5 (median 56.6):
+a fresh boot keeps the thread layout its boot gave. No console log of
+the 8 has a BUG, Oops or panic line.
+
+SurfaceFlinger composed every frame itself, in restores and fresh boots
+alike: `dumpsys SurfaceFlinger` gives every layer CLIENT composition and
+none DEVICE, so the composer flips RenderEngine's GLES output, and the
+primary plane's blend mode "None" (kernel/devices.md, virtio-gpu) does
+not change that.
 
 ## The page
 

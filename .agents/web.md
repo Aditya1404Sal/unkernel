@@ -2781,26 +2781,39 @@ the APK install (`web/test/android-apk.test.ts`).
 - **Network**: Wisp, the SDK's NetStack in the worker, without the
   main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
   `KW_WISP` servers, `?wisp=0` none.
-- **Night mode** (`nightOf()`, `setNight()`): `?dark=1` or `?dark=0`,
-  else the visitor's `prefers-color-scheme`, set with `cmd uimode night
-  yes|no` through the exec path once boot completes, after a restore's
-  wake and whenever the scheme changes; the image's look follows it.
+- **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
+  `NightMode`): `?dark=1` or `?dark=0`, else the visitor's
+  `prefers-color-scheme`, set with `cmd uimode night yes|no` through the
+  exec path once boot completes, after a restore's wake (not when the
+  snapshot's manifest names the visitor's look, its `scheme`) and
+  whenever the scheme changes, one command after another in the order
+  asked; the image's look follows it. A scheme change while a Save runs
+  waits for its end. The look service's console lines (`lookLine()`:
+  `unkwatch: look <look>`, the look in place at its start; `kwlook:
+  <look>`, a switch begun; `kwlook: <look> set in N s`, done) give the
+  status line `look applied`.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
   installed (`cmd package install -g -S SIZE`, the file on its stdin,
   through the exec path) and opened, one at a time and none while a
   Save runs; it lasts until the page is reloaded.
-- **Save** (a fresh boot's session, from the home screen on;
-  `saveGpuSnapshot()`): `quietForSnapshot()`, then `vm.snapshot({
-  dropCaches: true, commit, hold })`: the commit exports the data disk,
-  the hold encodes the snapshot, gzips both, hashes them and writes the
-  manifest, then the machine stops. The page downloads `home.kwsnap.gz`,
-  `data.kwsparse.gz` and `manifest.json` (format
-  `unkernel-android-snapshot 1`: the kernel's banner, the machine's CPUs,
-  memory and devices, and the size and SHA-256 of each file and of the
-  kernel, image and renderer it ran). A refused save says why in plain
-  words (`saveRefusalText()`), and the machine goes on.
+- **Save** (a fresh boot's session, from the home screen on, once the
+  look service has the look of the night mode the page asked for in
+  place: `NightMode.saveWaits()`, which the status line `save` names
+  until then; `saveGpuSnapshot()`): `quietForSnapshot()`, then
+  `vm.snapshot({ dropCaches: true, commit, hold })`: the commit exports
+  the data disk, the hold encodes the snapshot, gzips both, hashes them
+  and writes the manifest, then the machine stops. The page downloads
+  `home.kwsnap.gz`, `data.kwsparse.gz` and `manifest.json` (format
+  `unkernel-android-snapshot 1`: the kernel's banner, the machine's
+  CPUs, memory and devices, the look the snapshot holds, `scheme` `dark`
+  or `light`: the night mode, read before the quiet with `cmd uimode
+  night` (`readScheme()`), and refused unless the look service has
+  reported that look in place (`schemeRefusal()`); left out when Android
+  answers neither yes nor no; and the size and SHA-256 of each file and
+  of the kernel, image and renderer it ran). A refused save says why in
+  plain words (`saveRefusalText()`), and the machine goes on.
 - **A restore** (`?restore=` of a manifest on the page's origin, its
   files beside it, no redirect, fetched within 20 s): `planOf()`
   refuses, before any download, a manifest of another format than
@@ -2825,6 +2838,43 @@ the APK install (`web/test/android-apk.test.ts`).
   Android's commands and a new picture must reach the page
   (`screenCheck()`), else the status line `snapshot` says so with a link
   that boots fresh.
+- **A snapshot set** (`restoreManifest()`, `snapshotSetOf()`,
+  `pickSnapshot()`): `?restore=` of a manifest `{ "format":
+  "unkernel-android-snapshot-set 1", "dark": URL, "light": URL }`, which
+  names the manifests of a snapshot saved in Android's dark look and of
+  one saved in its light look, restores the one of the visitor's look
+  (the night mode's choice; dark when the browser names no scheme). A set
+  without that entry, or whose entry cannot be fetched (an HTTP error or
+  a network failure, not a refusal), restores the other. The look a
+  snapshot holds is its manifest's `scheme`, not the set's key: the night
+  mode is set after the wake when that differs from the visitor's, or
+  when the manifest names none. Each entry is a manifest URL relative to
+  the set, on the page's origin as a `?restore=` link is, the two
+  different and neither a set; its manifest then goes through `planOf()`
+  as any other, so a set of another build is refused before any
+  download. The set and its entries are plain files, served as a
+  manifest is. Every manifest a restore link names, the set's or a
+  snapshot's, is fetched within `fetchManifest()`'s 20 s, the status line
+  `snapshot` naming it meanwhile; the status line `look` names the set's
+  entry once its plan is made, and goes when the page boots fresh
+  instead.
+- **Measured** (2026-12-04; the pieces, machine and runs of gl.md,
+  LineageOS on the android page): a fresh boot's `home screen` line at
+  53.0 to 56.8 s (8 boots); a restore touchable in 3.4 to 3.6 s on the
+  Mac's GPU and 3.8 to 4.0 s on SwiftShader. Chrome's peak, all its
+  processes: 4744 to 4794 MiB in a fresh boot, 5866 to 6696 MiB at a
+  restore (6070 to 6784 MiB on SwiftShader) and 8806 to 8859 MiB at a
+  Save. The look after a restore of a snapshot set: the visitor's own,
+  with no night mode command; a scheme changed after the restore gives
+  the other look complete 12.3 to 12.8 s later, and a set whose entry
+  for the visitor's look could not be fetched gives it 15.3 s after
+  touchable.
+- **Known limits**: the memory above; with less of it free a restore can
+  fail (the page tries it once more, then boots fresh) or the browser
+  can end the tab. A fresh data disk starts in the dark look, and the
+  night mode is set once boot completes, so a light visitor's fresh boot
+  shows the dark look until the light one is in place; the launcher
+  redraws itself for the new look meanwhile.
 
 ## Running and deploying
 

@@ -241,6 +241,8 @@ Known limits:
 - An app the fetch finds in neither F-Droid's repo nor its archive
   fails, naming both URLs (the pins refuse any other
   file) and `pins.sh` needs its new URL.
+- The page's own limits, the browser's memory and a light visitor's
+  fresh boot, are in .agents/web.md, The android page.
 
 ## Adding a distro
 

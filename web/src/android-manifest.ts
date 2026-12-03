@@ -7,12 +7,16 @@
 // WebGL2, or nothing served: a message; ?restore=: a restore; else a fresh boot). A snapshot's manifest
 // (manifest.json, the Save button's: android-gpu.ts GpuManifest) names the snapshot and the data disk, beside it; the
 // kernel, the image and the renderer are always the page's own, so planOf refuses a manifest of another kernel
-// build, image or renderer, or of another network, before anything is downloaded. Here also: the restore link's
-// rules (manifestUrlOf, fetchManifest: http(s) on the page's origin, never a redirect), the snapshot against its
-// manifest after the download (snapshotMismatch), an image's size (sizeMismatch), why a restore failed (notRestored)
-// and whether it is tried once more (retriesOf), the check of a restored machine's screen (screenSample, visibleFor,
-// screenCheck, screenFailStatus), a refused save's reason in plain words (saveRefusalText), Android's night mode for
-// the visitor (nightOf, setNight), and how Android is made quiet for a snapshot and woken after it (quietForSnapshot,
+// build, image or renderer, or of another network, before anything is downloaded. A snapshot set (SET_FORMAT) names
+// a snapshot saved in Android's dark look and one saved in its light look; the page restores the visitor's
+// (restoreManifest, pickSnapshot), and a manifest's `scheme` (readScheme, at the save) says which look a snapshot
+// holds. Here also: the restore link's rules (manifestUrlOf, fetchManifest: http(s) on the page's origin, never a
+// redirect), the snapshot against its manifest after the download (snapshotMismatch), an image's size (sizeMismatch),
+// why a restore failed (notRestored) and whether it is tried once more (retriesOf), the check of a restored machine's
+// screen (screenSample, visibleFor, screenCheck, screenFailStatus), a refused save's reason in plain words
+// (saveRefusalText), Android's night mode for the visitor (nightOf, nightToSet, schemeNight, setNight; NightMode keeps
+// the page's view of it and of the look service's reports, lookLine, and a Save names a look only once it is in
+// place: schemeRefusal), and how Android is made quiet for a snapshot and woken after it (quietForSnapshot,
 // wakeAfterSnapshot; after a restore wakeAfterRestore: SCANOUT_WAKE, then NETWORK_RENEW).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
@@ -115,8 +119,13 @@ export interface Manifest {
 	distro: ManifestFile;
 	/** The snapshot's devices (the save lists them): networkMismatch reads `network`. */
 	devices?: string[];
+	/** The look Android was in at the save (readScheme); none in older saves (schemeNight). */
+	scheme?: Scheme;
 	gpu: GpuManifestPart;
 }
+
+/** Android's two looks: dark is night mode yes, light is night mode no. */
+export type Scheme = "dark" | "light";
 
 export type Disk = { readonly name: string; readonly version: string };
 /** The data disk of every boot and restore (IndexedDB store kwdisk:android-gpu1), new at each fresh boot. */
@@ -246,6 +255,108 @@ export async function fetchManifest(url: URL, ms = MANIFEST_MS): Promise<{ m: Ma
 	}
 	if (typeof m !== "object" || !m || Array.isArray(m)) throw new NotRestored("manifest", `the manifest ${url.pathname} is not a JSON object`);
 	return { m, url: at };
+}
+
+/**
+ * The format of a snapshot set: a manifest `{ "format": SET_FORMAT, "dark": URL, "light": URL }` that names the
+ * manifest of a snapshot saved in Android's dark look and of one saved in its light look, so that ?restore= of it
+ * restores the visitor's look with no switch after the restore (restoreManifest).
+ */
+export const SET_FORMAT = "unkernel-android-snapshot-set 1";
+
+/** A snapshot set's entries (snapshotSetOf): the manifest URL of its dark snapshot and of its light one, null for one it lacks. */
+export interface SnapshotSet { dark: URL | null; light: URL | null }
+
+const isSnapshotSet = (m: object) => (m as { format?: unknown }).format === SET_FORMAT;
+
+/**
+ * A snapshot set's entries. Each it has (absent or null: none) is a manifest URL relative to the set (`url`, where it
+ * was served from) on `page`'s origin, as a restore link is (manifestUrlOf), and the two are different manifests.
+ */
+export function snapshotSetOf(m: object, url: URL, page: URL): SnapshotSet {
+	const entry = (look: "dark" | "light"): URL | null => {
+		const v = (m as Record<string, unknown>)[look];
+		if (v === undefined || v === null) return null;
+		let u: URL | null = null;
+		try {
+			if (typeof v === "string" && v) u = manifestUrlOf(v, url);
+		} catch {}
+		if (!u || u.origin !== page.origin)
+			throw new NotRestored("manifest", `the snapshot set's ${look} entry ${JSON.stringify(v)} is not a manifest's http(s) URL on this site (${page.origin})`);
+		return u;
+	};
+	const set = { dark: entry("dark"), light: entry("light") };
+	const bare = (u: URL) => u.href.replace(/#.*$/, "");
+	if (set.dark && set.light && bare(set.dark) === bare(set.light))
+		throw new NotRestored("manifest", `the snapshot set names one manifest for both looks (${set.dark.pathname}): a snapshot is saved in one of them`);
+	return set;
+}
+
+/**
+ * The manifest a snapshot set restores for a visitor (`prefersDark`): the entry of their look, else the other one
+ * (the set lacks theirs).
+ */
+export function pickSnapshot(set: SnapshotSet, prefersDark: boolean): URL {
+	const url = prefersDark ? set.dark ?? set.light : set.light ?? set.dark;
+	if (!url) throw new NotRestored("manifest", "the snapshot set names no snapshot (neither dark nor light)");
+	return url;
+}
+
+/** What a restore link's manifest resolves to (restoreManifest). */
+export interface Restore {
+	/** The snapshot's manifest, and the URL it came from (planOf's). */
+	m: Manifest;
+	url: URL;
+	/** The night mode the snapshot was saved in, as its manifest says (schemeNight); null when it does not say. */
+	night: Night["mode"] | null;
+	/**
+	 * From a set: the set's URL, the key of the entry restored, and whether that is not the visitor's look (the set
+	 * lacks theirs, or `why` it could not be fetched).
+	 */
+	set?: { url: URL; look: Scheme; fallback: boolean; why?: string };
+}
+
+/**
+ * The snapshot manifest a restore link (`link`, manifestUrlOf's) restores, fetched (fetchManifest). A plain manifest is
+ * that manifest. A snapshot set gives its entry for the visitor (`want`, nightOf's; a visitor whose browser names no
+ * scheme gets the dark one, the look of a fresh data disk), fetched the same way, which must be a plain manifest; an
+ * entry that cannot be fetched (an HTTP error, a network failure; not a refusal) gives the set's other entry, once.
+ * The look the snapshot holds is its manifest's (`night`), not the set's key: a set with its keys swapped costs a
+ * switch after the restore, never a wrong look. Only manifests are fetched: planOf checks the one returned before any
+ * download. Each manifest is fetched within `opts.ms` (fetchManifest's limit by default), and `opts.fetching` is told
+ * its URL first (the page's status line).
+ */
+export async function restoreManifest(link: URL, page: URL, want: Night | null, opts: { ms?: number; fetching?: (url: URL) => void } = {}): Promise<Restore> {
+	const get = (url: URL) => {
+		opts.fetching?.(url);
+		return fetchManifest(url, opts.ms);
+	};
+	const first = await get(link);
+	if (!isSnapshotSet(first.m)) return { ...first, night: schemeNight(first.m.scheme) };
+	const set = snapshotSetOf(first.m, first.url, page);
+	const prefersDark = want?.mode !== "no";
+	let entry = pickSnapshot(set, prefersDark);
+	let look: Scheme = entry === set.dark ? "dark" : "light";
+	let got: { m: Manifest; url: URL }, why: string | undefined;
+	try {
+		got = await get(entry);
+	} catch (e) {
+		const other = look === "dark" ? set.light : set.dark;
+		if (e instanceof NotRestored || !other) throw e;
+		why = firstLine(e);
+		const was = look;
+		entry = other;
+		look = look === "dark" ? "light" : "dark";
+		try {
+			got = await get(entry);
+		} catch (e2) {
+			if (e2 instanceof NotRestored) throw new NotRestored(e2.kind, `the snapshot set's ${was} entry could not be fetched (${why}); its ${look} one: ${e2.message}`, e2);
+			throw new Error(`the snapshot set's ${was} entry could not be fetched (${why}), nor its ${look} one (${firstLine(e2)})`, { cause: e2 });
+		}
+	}
+	if (isSnapshotSet(got.m))
+		throw new NotRestored("manifest", `the snapshot set's ${look} entry ${got.url.pathname} is a snapshot set itself: a set names snapshot manifests`);
+	return { ...got, night: schemeNight(got.m.scheme), set: { url: first.url, look, fallback: (look === "dark") !== prefersDark, ...(why ? { why } : {}) } };
 }
 
 /** The build id of a kernel banner (a snapshot's fingerprint: `Linux version ... #<id> [SMP] <date>`), "" without one. */
@@ -390,6 +501,37 @@ export function nightOf(param: string | null, prefersDark: boolean | undefined):
 	return prefersDark ? { mode: "yes", why: "this computer's dark mode" } : { mode: "no", why: "this computer's light mode" };
 }
 
+/**
+ * The night mode the page sets for a visitor (`want`, nightOf's), given what it knows of Android's (`has`: the look a
+ * restored snapshot's manifest names, or the mode the page set last; null when it does not know, as after a fresh
+ * boot or the restore of a manifest that names none): `want`, unless the visitor names no scheme or Android has
+ * theirs already.
+ */
+export function nightToSet(want: Night | null, has: Night["mode"] | null): Night | null {
+	return want && want.mode !== has ? want : null;
+}
+
+/** The night mode of a manifest's `scheme` (yes for dark, no for light); null for none or any other value. */
+export function schemeNight(scheme: unknown): Night["mode"] | null {
+	return scheme === "dark" ? "yes" : scheme === "light" ? "no" : null;
+}
+
+/**
+ * The look Android is in, read from the guest for a save: `cmd uimode night` answers "Night mode: yes|no|auto|custom",
+ * and the image's look service follows yes (dark) and no (light). Else no look, and why: the manifest then names none.
+ */
+export async function readScheme(vm: KernelHandle, ms = NIGHT_EXEC_MS): Promise<{ scheme: Scheme | null; why: string }> {
+	let r: ExecResult;
+	try {
+		r = await execWithin(vm, ms, "cmd", ["uimode", "night"]);
+	} catch (e) {
+		return { scheme: null, why: `Android's night mode was not read: ${(e as Error)?.message ?? e}` };
+	}
+	const mode = r.exitCode === 0 ? /^Night mode: (yes|no)$/m.exec(r.stdout)?.[1] : undefined;
+	if (mode) return { scheme: mode === "yes" ? "dark" : "light", why: "" };
+	return { scheme: null, why: `Android's night mode is neither yes nor no (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})` };
+}
+
 /** The longest wait for the night mode's command (ms). */
 const NIGHT_EXEC_MS = 10000;
 
@@ -406,6 +548,119 @@ export async function setNight(vm: KernelHandle, mode: Night["mode"], ms = NIGHT
 	}
 	if (r.exitCode === 0 && new RegExp(`^Night mode: ${mode}$`, "m").test(r.stdout)) return "";
 	return `Android's night mode was not set (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})`;
+}
+
+/** What the image's look service reported last (lookLine): a look in place (`applied`), or one being applied. */
+export interface LookSeen { look: Scheme; applied: boolean }
+
+/**
+ * A guest console line of the image's look service (provision.sh, look.sh), or null for any other: `unkwatch: look
+ * <look>` (the look in place when the service starts) and `kwlook: <look> set in N s` (a switch done) name a look in
+ * place; `kwlook: <look>` (a switch begins), or followed by ", " or ": " (a first look, a switch that failed), one not
+ * in place yet.
+ */
+export function lookLine(line: string): LookSeen | null {
+	const l = line.trimEnd();
+	const at = /unkwatch: look (dark|light)$/.exec(l) ?? /kwlook: (dark|light) set in \d+ s$/.exec(l);
+	if (at) return { look: at[1] as Scheme, applied: true };
+	const to = /kwlook: (dark|light)(?:$|[,:] )/.exec(l);
+	return to ? { look: to[1] as Scheme, applied: false } : null;
+}
+
+/**
+ * Why a Save may not name `read.scheme` (readScheme's, at the click) as the look its snapshot holds, "" when it may:
+ * the image's look service has reported that look in place (`look`, lookLine's). Before that the screen shows the
+ * other look or a switch half done, which a restore for a visitor of the named look would keep. A night mode that is
+ * neither yes nor no names no look, and refuses nothing (the manifest then names none).
+ */
+export function schemeRefusal(read: { scheme: Scheme | null }, look: LookSeen | null): string {
+	if (!read.scheme || (look?.applied && look.look === read.scheme)) return "";
+	const seen = !look ? "has reported no look yet" : look.applied ? `reported the ${look.look} look in place` : `is applying the ${look.look} look`;
+	return `Android's night mode is ${read.scheme === "dark" ? "yes" : "no"}, but the image's look service ${seen}: save once it reports the ${read.scheme} look in place (the status line look applied)`;
+}
+
+/** What NightMode.ask() did with the visitor's wish. */
+export type NightAsk =
+	| { kind: "held" }
+	| { kind: "none" }
+	| { kind: "kept"; night: Night }
+	| { kind: "sent"; night: Night; done: Promise<string>; latest: () => boolean };
+
+/**
+ * The android page's night mode and look (android.ts applyNight and Save), with no DOM or machine: `send` sets
+ * Android's night mode (setNight on the running machine) and resolves to "" or why not. It keeps the page's view of
+ * Android's mode (`android`) and the look the image's look service reported (`look`, lookLine's), sends the commands
+ * one after another in the order asked (a newer one never overtakes an older one, so Android ends in the mode asked
+ * for last), and holds a scheme change while a Save runs.
+ */
+export class NightMode {
+	/**
+	 * Android's night mode as the page knows it: a restored snapshot's (its manifest's scheme), then the mode of the last
+	 * command asked for (null once it failed); null: not known.
+	 */
+	android: Night["mode"] | null;
+	/** What the image's look service reported last; null before its first line. */
+	look: LookSeen | null = null;
+	#send: (mode: Night["mode"]) => Promise<string>;
+	#chain: Promise<unknown> = Promise.resolve();
+	#seq = 0;
+	#held = false;
+	#late = false;
+
+	constructor(send: (mode: Night["mode"]) => Promise<string>, android: Night["mode"] | null = null) {
+		this.#send = send;
+		this.android = android;
+	}
+
+	/**
+	 * The visitor's wish (`want`, nightOf's), now. "held": a Save runs, and the change waits for its end (release());
+	 * "none": the visitor names no scheme; "kept": Android has it already (nightToSet); "sent": the command, queued
+	 * behind those before it, `done` its outcome ("" once set, else why not) and `latest` whether no newer one was asked.
+	 */
+	ask(want: Night | null): NightAsk {
+		if (this.#held) {
+			this.#late = true;
+			return { kind: "held" };
+		}
+		if (!want) return { kind: "none" };
+		const night = nightToSet(want, this.android);
+		if (!night) return { kind: "kept", night: want };
+		const seq = ++this.#seq;
+		this.android = night.mode;
+		const done = this.#chain.then(() => this.#send(night.mode)).catch((e: unknown) => `Android's night mode was not set: ${firstLine(e)}`).then((why) => {
+			// A newer command's mode stands; the last one's failure leaves the mode not known.
+			if (why && seq === this.#seq) this.android = null;
+			return why;
+		});
+		this.#chain = done;
+		return { kind: "sent", night, done, latest: () => seq === this.#seq };
+	}
+
+	/**
+	 * Why a Save cannot start yet, "" when it can: the look service has reported a look in place, and the look of the
+	 * night mode the page asked for when it asked for one.
+	 */
+	saveWaits(): string {
+		const l = this.look;
+		if (!l) return "the image's look service has reported no look yet";
+		if (!l.applied) return `the image's look service is applying the ${l.look} look`;
+		const want = this.android === null ? null : this.android === "yes" ? "dark" : "light";
+		if (want && want !== l.look) return `Android's night mode is ${this.android}, and the image's look service has not applied the ${want} look yet`;
+		return "";
+	}
+
+	/** A Save starts: a scheme change waits for its end; resolves once every command asked for has ended. */
+	async hold(): Promise<void> {
+		this.#held = true;
+		await this.#chain;
+	}
+
+	/** The Save ended without saving (the session goes on): whether a scheme change waited, which the page asks for now. */
+	release(): boolean {
+		const late = this.#late;
+		this.#held = this.#late = false;
+		return late;
+	}
 }
 
 /** How long the page watches a restored machine's screen once it has been woken (ms). */

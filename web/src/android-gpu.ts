@@ -15,7 +15,10 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import { gzipBlob } from "../../js/core/kwsparse.ts";
 import { encodeSnapshot, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
-import { GPU_DATA, MiB, quietForSnapshot, sha256Hex, type GpuManifestPart, type ManifestFile, type Served } from "./android-manifest.ts";
+import {
+	GPU_DATA, MiB, SNAPSHOT_FORMAT, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen, type ManifestFile, type Scheme,
+	type Served,
+} from "./android-manifest.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
 export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 | 1 };
@@ -53,12 +56,17 @@ export function gpuGl(module: URL, snapshots: boolean): GlOptions {
 
 /** manifest.json of a snapshot (android-manifest.ts Manifest reads it). */
 export interface GpuManifest {
-	format: "unkernel-android-snapshot 1";
+	format: typeof SNAPSHOT_FORMAT;
 	made: string;
 	fingerprint: string;
 	cpus: number;
 	memoryMiB: number;
 	display: { width: number; height: number; dpi: number };
+	/**
+	 * The look the snapshot holds: Android's night mode, read from the guest before the quiet (readScheme), once the
+	 * image's look service has that look in place (schemeRefusal); left out when the night mode names none.
+	 */
+	scheme?: Scheme;
 	devices: string[];
 	network: { mac: number[]; wispNames: number } | null;
 	kernel: ManifestFile;
@@ -78,12 +86,15 @@ export interface GpuSaveContext {
 	gl: Served["gl"];
 	screen: { width: number; height: number; dpi: number };
 	homeMs: number;
+	/** What the image's look service reported last (lookLine), when the save reads the night mode. */
+	look: () => LookSeen | null;
 	/** Each stage of the save, for the status line. */
 	stage: (what: string) => void;
 }
 
-/** What saveGpuSnapshot() measured (ms, bytes). */
+/** What saveGpuSnapshot() measured (ms, bytes), and the look it read (`scheme`: the manifest's, or why it has none). */
 export interface GpuSaveFacts {
+	scheme?: string; schemeMs?: number;
 	quietMs?: number; pointMs?: number; exportMs?: number; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
 	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
 }
@@ -118,20 +129,30 @@ export function gpuManifestPart(facts: AndroidGpuFacts, gl: Served["gl"], timing
 }
 
 /**
- * Save this session, for a restore elsewhere: quietForSnapshot(), then a snapshot with `commit` and `hold`
- * (dropCaches), so the guest stays at its consistent point until every file is made. The commit exports the data disk
- * (its content at that point); the hold encodes the snapshot, gzips both (CompressionStream), hashes them (SHA-256) and
- * builds the manifest, then stops the machine. A refusal at the point, a failed export, or a failure while the files
- * are made lets the guest go on: the quiet's undo runs (the scanout wake) and the reason is thrown. Resolves once the
- * machine has stopped at the snapshot (this session has ended); the caller downloads the files.
+ * Save this session, for a restore elsewhere: the look Android is in (readScheme, the manifest's `scheme`; refused
+ * while the look service has not put it in place: schemeRefusal), then quietForSnapshot(), then a snapshot with
+ * `commit` and `hold` (dropCaches), so the guest stays at its consistent point until every file is made. The commit
+ * exports the data disk (its content at that point); the hold encodes the snapshot, gzips both (CompressionStream),
+ * hashes them (SHA-256) and builds the manifest, then stops the machine. A refusal at the point, a failed export, or a
+ * failure while the files are made lets the guest go on: the quiet's undo runs (the scanout wake) and the reason is
+ * thrown. Resolves once the machine has stopped at the snapshot (this session has ended); the caller downloads the
+ * files.
  */
 export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: GpuSaveContext, facts: GpuSaveFacts = {}): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> {
 	const t0 = performance.now();
 	const since = () => performance.now() - t0;
 	if (!vm.gl?.gpu?.snapshots) throw new Error("this session is not a GPU snapshot session (?snapshots=0)");
+	// The look the snapshot holds, from the guest: a restore switches the night mode only when the visitor's differs.
+	// The night mode is that look only once the look service has it in place: no save before.
+	ctx.stage("reading Android's night mode (the look the snapshot is saved in)");
+	const { scheme, why: unread } = await readScheme(vm);
+	facts.scheme = scheme ?? unread;
+	facts.schemeMs = Math.round(since());
+	const early = schemeRefusal({ scheme }, ctx.look());
+	if (early) throw new Error(early);
 	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
 	const undo = await quietForSnapshot(vm);
-	facts.quietMs = Math.round(since());
+	facts.quietMs = Math.round(since() - facts.schemeMs);
 	ctx.stage("parking the guest and copying its memory");
 	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
 	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
@@ -159,10 +180,11 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 		facts.hashMs = Math.round(performance.now() - t);
 		const net = snap.devices.network;
 		const manifest: GpuManifest = {
-			format: "unkernel-android-snapshot 1",
+			format: SNAPSHOT_FORMAT,
 			made: new Date().toISOString(),
 			fingerprint: snap.fingerprint, cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576,
 			display: ctx.screen,
+			...(scheme ? { scheme } : {}),
 			devices: Object.keys(snap.devices),
 			network: net ? { mac: [...net.mac], wispNames: (net.backend as { names?: unknown[] } | undefined)?.names?.length ?? 0 } : null,
 			kernel: ctx.kernel,
@@ -180,7 +202,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 			commitTimeoutMs: 60000,
 			// At the snapshot point: the data disk as the snapshot has it (nothing runs until the hold decides).
 			commit: async (snap) => {
-				facts.pointMs = Math.round(since() - facts.quietMs!);
+				facts.pointMs = Math.round(since() - facts.schemeMs! - facts.quietMs!);
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				ctx.stage(`copied ${MiB(snap.memory.byteLength)} MiB (${MiB(snap.freeBytes ?? 0)} MiB free left out); exporting the data disk`);
 				const t = performance.now();

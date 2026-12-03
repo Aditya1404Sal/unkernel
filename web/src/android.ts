@@ -10,7 +10,9 @@
 //
 // Query: none boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
-// this site), which must have been saved on what this page serves: a manifest of another kernel build, image or GL
+// this site), or, of a snapshot set (SET_FORMAT: the manifests of a snapshot saved in Android's dark look and of one
+// saved in its light look), the one of the visitor's look (the other when the set lacks it or it cannot be fetched).
+// The snapshot must have been saved on what this page serves: a manifest of another kernel build, image or GL
 // renderer, or one whose network is not this page's (?wisp= exactly when the snapshot has a network), is refused
 // before anything is downloaded (planOf), and the page boots fresh instead. Any other failure of the restore boots
 // fresh too, the status line `snapshot` saying why; memory the browser could not allocate and the failures of kind
@@ -22,10 +24,13 @@
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
 // ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
 // guest's cached DNS answers name the same hosts.
-// Save (a fresh boot's snapshot session, from the home screen on) saves the machine and ends the session: the page
-// downloads home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts). The look: Android's night mode follows
-// this computer's colour scheme (dark: the image's dark look, light: its light one; ?dark=1 or ?dark=0 picks one),
-// set after a boot completes, after a restore's wake and whenever the scheme changes (`cmd uimode night`, setNight).
+// Save (a fresh boot's snapshot session, from the home screen on, once the image's look service has the look of
+// Android's night mode in place: NightMode.saveWaits) saves the machine and ends the session: the page downloads
+// home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts), which names that look.
+// The look: Android's night mode follows this computer's colour scheme (dark: the image's dark look, light: its light
+// one; ?dark=1 or ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's
+// manifest names the visitor's look: nightToSet) and whenever the scheme changes (`cmd uimode night`, setNight), one
+// command after another.
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
@@ -57,9 +62,9 @@ import { apkInstall } from "./android-apk.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuStatus, guestGles, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
-	GPU_DATA, MiB, SCREEN_CHECK_MS, alongside, fetchManifest, fetchOk, firstLine, nightOf, notRestored, planOf, retriesOf, saveRefusalText, screenCheck, screenFailStatus,
-	screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf, startOf, visibleFor, wakeAfterRestore, type Night, type NotRestored,
-	type Plan, type ScreenSample, type Served,
+	GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf, restoreManifest, retriesOf, saveRefusalText,
+	screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf, startOf, visibleFor, wakeAfterRestore,
+	type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 
 const q = new URLSearchParams(location.search);
@@ -94,8 +99,9 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 (globalThis as { android?: unknown }).android = page;
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
-function status(k: string, v: string) {
-	state[k] = v;
+function status(k: string, v: string | null) {
+	if (v === null) delete state[k];
+	else state[k] = v;
 	statusEl.textContent = Object.entries(state).map(([a, b]) => `${a}: ${b}`).join("\n");
 }
 function mark(name: string) {
@@ -226,21 +232,35 @@ function soundStatus(sound: SoundSink | boolean, restore: KernelSnapshot | undef
 }
 
 // Android's night mode for the visitor (nightOf): ?dark=, else this computer's colour scheme, followed while the page
-// is open. Set once the machine answers commands (nightVm: after a boot completes, after a restore's wake).
+// is open. Set once the machine answers commands (nightVm: after a boot completes, after a restore's wake), unless
+// Android has it already (nightToSet: a restored snapshot whose manifest names the visitor's look), one command after
+// another (NightMode). While a Save runs, a change waits for its end, so the look the save read from the guest is the
+// snapshot's.
 const darkQuery = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+const visitorNight = () => nightOf(darkParam, darkQuery?.matches);
 let nightVm: KernelHandle | null = null;
-let nightSeq = 0;
+/** Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. */
+const night = new NightMode((mode) => setNight(nightVm!, mode));
+/** The night mode asked for, or the look service's report, changed: the Save button's state follows (saveButton). */
+let lookChanged = () => {};
 const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
 async function applyNight(vm: KernelHandle) {
 	nightVm = vm;
-	const n = nightOf(darkParam, darkQuery?.matches);
-	if (!n) return status("look", "Android's own (this browser names no colour scheme)");
-	const seq = ++nightSeq, t = performance.now();
+	const want = visitorNight(), t = performance.now();
+	const a = night.ask(want);
+	lookChanged();
+	if (a.kind === "held") return status("look", "a change of the colour scheme waits for the save to end");
+	if (a.kind === "none") return status("look", "Android's own (this browser names no colour scheme)");
+	if (a.kind === "kept") {
+		record("night", { mode: a.night.mode, why: a.night.why, at: Math.round(t), kept: true });
+		return status("look", `${lookOf(a.night)} (${a.night.why}): Android's night mode is ${a.night.mode} already, so no switch`);
+	}
+	const n = a.night;
 	status("look", `${lookOf(n)} (${n.why}): setting Android's night mode ${n.mode}`);
-	const why = await setNight(vm, n.mode);
-	if (seq !== nightSeq) return; // a newer change has its own line
-	const ms = Math.round(performance.now() - t);
-	record("night", { mode: n.mode, why: n.why, at: Math.round(t), ms, ...(why ? { error: why } : {}) });
+	const why = await a.done;
+	record("night", { mode: n.mode, why: n.why, at: Math.round(t), ms: Math.round(performance.now() - t), ...(why ? { error: why } : {}) });
+	lookChanged();
+	if (!a.latest()) return; // a newer change has its own line
 	if (why) return status("look", `${lookOf(n)} (${n.why}) not set: ${why}`);
 	mark("night_set");
 	status("look", `${lookOf(n)} (${n.why}): Android's night mode ${n.mode} at ${secs()} s; the image's look follows it`);
@@ -248,6 +268,22 @@ async function applyNight(vm: KernelHandle) {
 darkQuery?.addEventListener("change", () => {
 	if (nightVm && darkParam !== "1" && darkParam !== "0") void applyNight(nightVm);
 });
+/**
+ * A snapshot set's entry for this visit (restoreManifest): facts.set and the console; gives the status line `look`
+ * until applyNight's, for once the restore's plan is made. `night` is the look the entry's manifest names (null:
+ * none), which may not be its key's.
+ */
+function setPicked(set: NonNullable<Restore["set"]>, manifest: URL, night: Night["mode"] | null, want: Night | null): string {
+	const { look, fallback, why } = set;
+	const other = look === "dark" ? "light" : "dark";
+	const saved = night === null ? null : night === "yes" ? "dark" : "light";
+	facts.set = { set: set.url.pathname, look, manifest: manifest.pathname, fallback, scheme: saved, ...(why ? { why } : {}) };
+	const which = !fallback ? `the set's ${look} snapshot` : why ? `the set's ${other} snapshot could not be fetched (${why}), so its ${look} one` : `the set has no ${other} snapshot, so its ${look} one`;
+	const holds = saved ? `, saved in the ${saved} look` : ", whose manifest names no look";
+	log(`[host] android: the snapshot set ${set.url.pathname} gives its ${look} snapshot ${manifest.pathname}${fallback ? ` (${why ? `its ${other} one could not be fetched: ${why}` : `it has no ${other} one`})` : ""}` +
+		`${saved && saved !== look ? `; its manifest says it was saved in the ${saved} look` : ""}`);
+	return `${want ? lookOf(want) : look} (${want?.why ?? "this browser names no colour scheme"}): ${which}${holds}`;
+}
 
 let bootCompleted: (() => void) | null = null;
 const onBoot: Array<() => void> = [];
@@ -267,12 +303,18 @@ function milestone(l: string) {
 		mark("home_screen_line");
 		for (const f of onHome.splice(0)) f();
 	}
-	// The image's look service (look.sh): `kwlook: dark set in 9 s` once a look is on.
-	const look = /kwlook: (\w+) set in (\d+) s/.exec(l);
-	if (look) {
-		mark("look_set");
-		record("looks", { look: look[1], s: Number(look[2]), at: Math.round(performance.now()) });
-		status("look applied", `${look[1]} in ${look[2]} s (at ${secs()} s)`);
+	// The image's look service (provision.sh, look.sh; lookLine): the look in place at its start, a switch begun, and
+	// `kwlook: dark set in 9 s` once a look is on (facts.looks).
+	const seen = lookLine(l);
+	if (seen) {
+		night.look = seen;
+		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
+		if (set) {
+			mark("look_set");
+			record("looks", { look: set[1], s: Number(set[2]), at: Math.round(performance.now()) });
+			status("look applied", `${set[1]} in ${set[2]} s (at ${secs()} s)`);
+		} else status("look applied", seen.applied ? `${seen.look}, in place at the look service's start (${secs()} s)` : `not yet: applying ${seen.look} (from ${secs()} s)`);
+		lookChanged();
 	}
 	if (/Kernel panic/.test(l)) status("stage", "kernel panic (see the log)");
 }
@@ -536,10 +578,12 @@ async function main() {
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
 
-	let vm: WorkerKernel, plan: Plan | undefined, tries = 1;
+	let vm: WorkerKernel, plan: Plan | undefined, tries = 1, saved: Restore["night"] = null;
 	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
 	// reason on the status line `snapshot`.
 	const fallBack = async (why: NotRestored): Promise<WorkerKernel> => {
+		// A set's look line named a snapshot that is not restored.
+		status("look", null);
 		mark("fallback");
 		const twice = tries > 1 ? " after two tries" : "";
 		facts.restore = { outcome: "fallback", kind: why.kind, why: why.message, ...(tries > 1 ? { tries } : {}) };
@@ -554,11 +598,16 @@ async function main() {
 	if (start.kind === "boot") vm = start.instead ? await fallBack(start.instead) : await boot(s);
 	else {
 		try {
-			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from. Its
-			// plan refuses another kernel build, image, renderer or network before anything is downloaded.
-			const { m, url } = await fetchManifest(start.manifest);
+			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from; of a
+			// snapshot set, its entry of the visitor's look. Its plan refuses another kernel build, image, renderer or
+			// network before anything is downloaded.
+			const want = visitorNight();
+			const r = await restoreManifest(start.manifest, PAGE, want, { fetching: (u) => status("snapshot", `fetching the manifest ${u.pathname} (${secs()} s)`) });
 			mark("manifest");
-			plan = planOf(m, url, PAGE, s, !!net);
+			const picked = r.set ? setPicked(r.set, r.url, r.night, want) : "";
+			plan = planOf(r.m, r.url, PAGE, s, !!net);
+			if (picked) status("look", picked);
+			saved = r.night;
 			const p = plan;
 			mark("planned");
 			const before = started;
@@ -586,6 +635,8 @@ async function main() {
 			vm = await fallBack(notRestored(e));
 		}
 	}
+	// A restored snapshot is in the look its manifest names (null: none named, or a fresh boot).
+	night.android = plan ? saved : null;
 	// The machine ended (a save stops it): its data disk is free for another tab.
 	void vm.exited.then(() => {
 		releaseLock();
@@ -655,11 +706,11 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 
 /**
  * After a restore, the quiet's undo, as after a refused save: SurfaceFlinger composites once, so a still screen
- * presents a new picture (marks.woke); then Android's night mode for the visitor and, with a network, the network's
- * renewal (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried
- * three times; a renewal that fails or does not answer is not tried again (facts.networkError): the status line
- * `network` says whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore
- * records `tries`.
+ * presents a new picture (marks.woke); then Android's night mode for the visitor (applyNight: none when the snapshot's
+ * manifest names their look) and, with a network, the network's renewal (wakeAfterRestore: NETWORK_RENEW,
+ * marks.network_renewed), whether the wake ran or not. The wake is tried three times; a renewal that fails or does not
+ * answer is not tried again (facts.networkError): the status line `network` says whether Android validates. A restore
+ * on its second try (`tries` 2) says so, and facts.restore records `tries`.
  */
 async function wakeRestored(vm: WorkerKernel, plan: Plan, tries: number) {
 	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${plan.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
@@ -730,18 +781,28 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 	const button = $<HTMLButtonElement>("save");
 	button.hidden = false;
 	button.disabled = true;
-	let ended = false;
+	let ended = false, home = false, shown: string | null = null;
 	void vm.exited.then(() => {
 		ended = true;
 		button.disabled = true;
 	});
+	// From the home screen on, once the image's look service has the look of Android's night mode in place
+	// (NightMode.saveWaits): the snapshot then holds the look its manifest names. The status line changes with that.
 	const ready = () => {
-		if (ended) return;
-		button.disabled = false;
-		status("save", "ready: Save snapshot saves this machine as three files and ends the session");
+		if (ended || !home || touch.saving) return;
+		const waits = night.saveWaits();
+		button.disabled = !!waits;
+		if (waits === shown) return;
+		shown = waits;
+		status("save", waits ? `waits: ${waits} (the status line look applied says when it is)` : "ready: Save snapshot saves this machine as three files and ends the session");
 	};
-	if (marks.home_screen_line !== undefined) ready();
-	else onHome.push(ready);
+	lookChanged = ready;
+	const atHome = () => {
+		home = true;
+		ready();
+	};
+	if (marks.home_screen_line !== undefined) atHome();
+	else onHome.push(atHome);
 	button.onclick = async () => {
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
 		// Android as a tap: no save then, and no new press while one runs. A wheel step's swipe ends here.
@@ -757,16 +818,19 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
 		mark("save_click");
 		try {
+			// The save reads the look from the guest for its manifest: a scheme change waits for its end, and every night
+			// mode command asked for ends first.
+			await night.hold();
 			const r = await saveGpuSnapshot(vm, gpu, {
 				kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
 				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.sha256 },
-				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0,
+				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
 				stage: (w) => status("save", `${w} (${secs()} s)`),
 			}, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
-			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json; this session has ended (stopped at the snapshot), downloading the three files`);
+			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); this session has ended (stopped at the snapshot), downloading the three files`);
 			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }]);
 		} catch (e) {
 			// The status line in plain words where there are some; the console and facts.save keep the reason as it was.
@@ -774,8 +838,11 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 			Object.assign(save, { outcome: "refused", error: why });
 			log(`[host] android: the save was refused: ${why}`);
 			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
-			button.disabled = ended;
 			touch.saving = false;
+			const late = night.release();
+			// The refusal stays on the status line until the save's state changes.
+			button.disabled = ended || !!night.saveWaits();
+			if (late && !ended) void applyNight(vm);
 		}
 	};
 }

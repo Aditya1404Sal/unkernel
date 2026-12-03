@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's rules (src/android-manifest.ts) without a DOM or a kernel: how a visit starts
 // (no WebGL2, nothing served, a restore link, a fresh boot), the files and the data disk a snapshot's manifest may
-// name, the refusals a manifest of another build or network gets before anything is downloaded, why a restore failed
-// and whether it is tried again, Android's night mode for the visitor, and the guest commands around a snapshot
-// against a fake machine. Also the page's GPU pieces (src/android-gpu.ts: the command line, the renderer option, the
-// scanout's painter, a snapshot manifest's gpu part).
+// name, a snapshot set's entry for the visitor's look, the refusals a manifest of another build or network gets before
+// anything is downloaded, why a restore failed and whether it is tried again, Android's night mode for the visitor
+// (the look a save reads from the guest and waits for, the page's commands one after another, and whether a restore
+// needs it switched), and the guest commands around a snapshot against a fake machine. Also the page's GPU pieces
+// (src/android-gpu.ts: the command line, the renderer option, the scanout's painter, a snapshot manifest's gpu part,
+// a save's check of the look).
 //
 //   node --test web/test/android-manifest.test.ts
 import test from "node:test";
@@ -23,11 +25,12 @@ import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
-import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, scanoutPainter } from "../src/android-gpu.ts";
+import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	GPU_DATA, NETWORK_RENEW, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SNAPSHOT_FORMAT, alongside, buildIdOf, fetchManifest, fetchOk, manifestUrlOf, networkMismatch, nightOf, notRestored, planOf,
-	quietForSnapshot, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch,
-	soundOf, startOf, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type Manifest, type Served,
+	GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, fetchManifest, fetchOk, lookLine, manifestUrlOf,
+	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, retriesOf, saveRefusalText, schemeRefusal, screenCheck,
+	screenFailStatus, screenSample, setNight, sha256Hex,
+	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type Manifest, type Served,
 } from "../src/android-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
@@ -245,6 +248,257 @@ test("fetchManifest gives up on a manifest that does not come: no answer, or a b
 	}
 });
 
+/** A snapshot set's manifest (SET_FORMAT) with these entries. */
+const setOf = (entries: object) => JSON.stringify({ format: SET_FORMAT, ...entries });
+/** A snapshot's manifest as a page serves it, saved in the look `scheme` (a save's field), or without one (older saves). */
+const saved = (scheme?: string) => JSON.stringify(scheme === undefined ? snapshot() : { ...snapshot(), scheme });
+const DARK = nightOf(null, true), LIGHT = nightOf(null, false);
+
+test("a set picks dark for a dark visitor and light for a light one", async (t) => {
+	const both = snapshotSetOf({ format: SET_FORMAT, dark: "dark/manifest.json", light: "light/manifest.json" }, new URL("http://127.0.0.1:8080/s/set.json"), PAGE);
+	assert.equal(pickSnapshot(both, true).href, "http://127.0.0.1:8080/s/dark/manifest.json");
+	assert.equal(pickSnapshot(both, false).href, "http://127.0.0.1:8080/s/light/manifest.json");
+	// What the page does with ?restore= of a set: the set, then the manifest of the visitor's look, planned as any other.
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/set.json": setOf({ dark: "dark/manifest.json", light: "light/manifest.json" }),
+		"/s/dark/manifest.json": saved("dark"), "/s/light/manifest.json": saved("light"),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const visitors: Array<[string, ReturnType<typeof nightOf>, "dark" | "light"]> = [
+		["a dark visitor", DARK, "dark"], ["a light visitor", LIGHT, "light"],
+		["?dark=1 on a light computer", nightOf("1", false), "dark"], ["?dark=0 on a dark computer", nightOf("0", true), "light"],
+		["a browser that names no scheme (the look of a fresh data disk)", null, "dark"],
+	];
+	for (const [who, want, look] of visitors) {
+		seen.length = 0;
+		const r = await restoreManifest(new URL("/s/set.json", base), page, want);
+		assert.equal(r.url.href, new URL(`/s/${look}/manifest.json`, base).href, who);
+		assert.equal(r.night, look === "dark" ? "yes" : "no", `${who}: the look its manifest says it was saved in`);
+		assert.equal(r.set?.url.href, new URL("/s/set.json", base).href, who);
+		assert.equal(r.set?.look, look, who);
+		assert.equal(r.set?.fallback, false, who);
+		assert.equal(nightToSet(want, r.night), null, `${who}: Android has the visitor's look already, so no switch after the restore`);
+		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL(`/s/${look}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
+		assert.deepEqual(seen, ["/s/set.json", `/s/${look}/manifest.json`], `${who}: the set and one entry`);
+	}
+});
+
+test("a plain manifest is restored as before", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, { "/s/manifest.json": JSON.stringify(snapshot()), "/moved.json": 302 }, seen);
+	const page = new URL("/android.html", base);
+	for (const want of [DARK, LIGHT, null]) {
+		seen.length = 0;
+		const r = await restoreManifest(new URL("/s/manifest.json", base), page, want);
+		assert.deepEqual(r.m, snapshot());
+		assert.equal(r.url.href, new URL("/s/manifest.json", base).href);
+		assert.equal(r.night, null, "a plain manifest does not say which look it was saved in");
+		assert.equal(r.set, undefined);
+		assert.deepEqual(seen, ["/s/manifest.json"], "the manifest alone");
+		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL("/s/home.kwsnap.gz", base).href);
+		assert.deepEqual(nightToSet(want, r.night), want, "Android's night mode is set for the visitor after the restore, as before");
+	}
+	await assert.rejects(restoreManifest(new URL("/moved.json", base), page, DARK), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && /redirects elsewhere/.test(e.message));
+	// A fresh boot does not know Android's mode either: the page sets it once the boot completes, as before.
+	assert.deepEqual(nightToSet(LIGHT, null), LIGHT);
+});
+
+test("a set with one entry missing falls back to the other and sets the night mode after the restore", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/dark-only.json": setOf({ dark: "dark/manifest.json" }), "/s/light-only.json": setOf({ dark: null, light: "light/manifest.json" }),
+		"/s/neither.json": setOf({ dark: null }), "/s/dark/manifest.json": saved("dark"), "/s/light/manifest.json": saved("light"),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const cases: Array<[string, ReturnType<typeof nightOf>, "dark" | "light"]> = [["dark-only", LIGHT, "dark"], ["light-only", DARK, "light"]];
+	for (const [file, want, look] of cases) {
+		const r = await restoreManifest(new URL(`/s/${file}.json`, base), page, want);
+		assert.equal(r.url.href, new URL(`/s/${look}/manifest.json`, base).href, file);
+		assert.equal(r.night, look === "dark" ? "yes" : "no", `${file}: the look its manifest says it was saved in`);
+		assert.equal(r.set?.look, look, file);
+		assert.equal(r.set?.fallback, true, `${file}: not the visitor's look`);
+		const n = nightToSet(want, r.night);
+		assert.deepEqual(n, want, `${file}: the visitor's night mode, set after the restore`);
+		const { vm, calls } = fakeVm(() => ({ stdout: `Night mode: ${n!.mode}\n` }));
+		assert.equal(await setNight(vm, n!.mode, 200), "");
+		assert.deepEqual(calls.map((c) => [c.file, ...c.args]), [["cmd", "uimode", "night", want!.mode]]);
+	}
+	// Once set, Android has the visitor's look; a visitor who changes their scheme later gets the switch again.
+	assert.equal(nightToSet(LIGHT, "no"), null);
+	assert.deepEqual(nightToSet(DARK, "no"), DARK);
+	// A visitor whose browser names no scheme keeps the snapshot's look: the page sets nothing.
+	assert.equal(nightToSet(null, "no"), null);
+	seen.length = 0;
+	await assert.rejects(restoreManifest(new URL("/s/neither.json", base), page, DARK),
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names no snapshot (neither dark nor light)");
+	assert.deepEqual(seen, ["/s/neither.json"]);
+});
+
+test("a set whose entries are of another build is refused before any download", async (t) => {
+	const seen: string[] = [];
+	const otherKernel = { ...snapshot(), fingerprint: FINGERPRINT.replace("#6d76af28e3c0", "#f47319a5fd1d") };
+	const otherImage = { ...snapshot(), distro: { ...snapshot().distro, sha256: sha("7") } };
+	const base = await serve(t, {
+		"/s/set.json": setOf({ dark: "dark/manifest.json", light: "light/manifest.json" }),
+		"/s/dark/manifest.json": JSON.stringify(otherKernel), "/s/light/manifest.json": JSON.stringify(otherImage),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const cases: Array<[ReturnType<typeof nightOf>, "dark" | "light", RegExp]> = [
+		[DARK, "dark", /^the snapshot is of kernel build #f47319a5fd1d, this page serves #6d76af28e3c0$/],
+		[LIGHT, "light", /^the snapshot was taken on the image 777777777777…, this page serves 611eb3a3af5d…$/],
+	];
+	for (const [want, look, message] of cases) {
+		seen.length = 0;
+		const r = await restoreManifest(new URL("/s/set.json", base), page, want);
+		let plan: unknown;
+		assert.throws(() => { plan = planOf(r.m, r.url, page, served(), true); }, (e: unknown) => {
+			assert.ok(e instanceof NotRestored, look);
+			assert.equal(e.kind, "mismatch", look);
+			assert.match(e.message, message, look);
+			assert.equal(retriesOf(e), false, `${look}: not tried again`);
+			return true;
+		});
+		assert.equal(plan, undefined, `${look}: no download URL returned`);
+		assert.deepEqual(seen, ["/s/set.json", `/s/${look}/manifest.json`], `${look}: two manifests, no snapshot and no data disk`);
+	}
+});
+
+test("snapshotSetOf: a set's entries are two manifests on this site, relative to the set; an entry that is a set itself is refused", async (t) => {
+	const at = new URL("http://127.0.0.1:8080/s/set.json");
+	const ok = snapshotSetOf({ format: SET_FORMAT, dark: "/elsewhere/manifest.json", light: "http://127.0.0.1:8080/s/l/manifest.json" }, at, PAGE);
+	assert.equal(ok.dark?.href, "http://127.0.0.1:8080/elsewhere/manifest.json", "a path on this site, as a restore link may name");
+	assert.equal(ok.light?.href, "http://127.0.0.1:8080/s/l/manifest.json");
+	for (const [look, v] of [["dark", "https://evil.example/manifest.json"], ["light", "//evil.example/m.json"], ["dark", "data:application/json,{}"], ["light", ""], ["dark", 7], ["light", ["m.json"]]] as const)
+		assert.throws(() => snapshotSetOf({ format: SET_FORMAT, [look]: v }, at, PAGE), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" &&
+			e.message === `the snapshot set's ${look} entry ${JSON.stringify(v)} is not a manifest's http(s) URL on this site (http://127.0.0.1:8080)`, JSON.stringify(v));
+	assert.throws(() => snapshotSetOf({ format: SET_FORMAT, dark: "m.json", light: "./m.json#light" }, at, PAGE),
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names one manifest for both looks (/s/m.json): a snapshot is saved in one of them");
+	const base = await serve(t, { "/s/set.json": setOf({ dark: "inner.json" }), "/s/inner.json": setOf({ dark: "dark/manifest.json" }) });
+	await assert.rejects(restoreManifest(new URL("/s/set.json", base), new URL("/android.html", base), DARK),
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set's dark entry /s/inner.json is a snapshot set itself: a set names snapshot manifests");
+});
+
+test("a snapshot saved dark restores for a light visitor with a switch", async (t) => {
+	// A save reads the look from the guest: the night mode, which the image's look service follows (yes: dark).
+	const yes = fakeVm(() => ({ stdout: "Night mode: yes\n" }));
+	assert.deepEqual(await readScheme(yes.vm, 200), { scheme: "dark", why: "" });
+	assert.deepEqual(yes.calls.map((c) => [c.file, ...c.args]), [["cmd", "uimode", "night"]]);
+	assert.deepEqual(await readScheme(fakeVm(() => ({ stdout: "Night mode: no\n" })).vm, 200), { scheme: "light", why: "" });
+	const unread: Array<[Partial<ExecResult> | undefined, string]> = [
+		[{ stdout: "Night mode: auto\n" }, "Android's night mode is neither yes nor no (Night mode: auto)"],
+		[{ exitCode: 255, stderr: "cmd: Can't find service: uimode\n" }, "Android's night mode is neither yes nor no (cmd: Can't find service: uimode)"],
+		[undefined, "Android's night mode was not read: no answer within 0.05 s"],
+	];
+	for (const [answer, why] of unread) assert.deepEqual(await readScheme(fakeVm(() => answer).vm, 50), { scheme: null, why }, why);
+	// Its manifest says "dark": a light visitor gets night mode no after the restore, a dark one nothing.
+	const base = await serve(t, { "/s/manifest.json": saved("dark") });
+	const page = new URL("/android.html", base);
+	const r = await restoreManifest(new URL("/s/manifest.json", base), page, LIGHT);
+	assert.equal(r.night, "yes");
+	assert.equal(planOf(r.m, r.url, page, served(), true).m.scheme, "dark", "the look is no build fact: the plan takes it");
+	const n = nightToSet(LIGHT, r.night);
+	assert.deepEqual(n, LIGHT);
+	const { vm, calls } = fakeVm(() => ({ stdout: "Night mode: no\n" }));
+	assert.equal(await setNight(vm, n!.mode, 200), "");
+	assert.deepEqual(calls.map((c) => [c.file, ...c.args]), [["cmd", "uimode", "night", "no"]]);
+	assert.equal(nightToSet(DARK, (await restoreManifest(new URL("/s/manifest.json", base), page, DARK)).night), null, "a dark visitor: no switch");
+});
+
+test("a set with swapped keys still ends in the visitor's look", async (t) => {
+	const base = await serve(t, {
+		"/s/set.json": setOf({ dark: "b/manifest.json", light: "a/manifest.json" }), "/s/a/manifest.json": saved("dark"), "/s/b/manifest.json": saved("light"),
+	});
+	const page = new URL("/android.html", base);
+	const cases: Array<[ReturnType<typeof nightOf>, string, "dark" | "light", "yes" | "no"]> = [[DARK, "b", "dark", "no"], [LIGHT, "a", "light", "yes"]];
+	for (const [want, file, look, night] of cases) {
+		const r = await restoreManifest(new URL("/s/set.json", base), page, want);
+		assert.equal(r.url.href, new URL(`/s/${file}/manifest.json`, base).href, `${look}: the entry the set names for that look`);
+		assert.equal(r.set?.look, look);
+		assert.equal(r.night, night, `${look}: the look its manifest says, not the set's key`);
+		assert.deepEqual(nightToSet(want, r.night), want, `${look}: the night mode switched to the visitor's after the restore`);
+	}
+});
+
+test("a manifest without scheme behaves as before", async (t) => {
+	const base = await serve(t, {
+		"/s/manifest.json": saved(), "/s/odd.json": saved("dusk"), "/s/set.json": setOf({ dark: "manifest.json", light: "odd.json" }),
+	});
+	const page = new URL("/android.html", base);
+	for (const want of [DARK, LIGHT]) {
+		// A plain manifest of an older save, or one whose scheme is neither dark nor light: the look is not known, and the
+		// night mode is set after the restore.
+		for (const f of ["manifest.json", "odd.json"]) {
+			const r = await restoreManifest(new URL(`/s/${f}`, base), page, want);
+			assert.equal(r.night, null, f);
+			assert.deepEqual(nightToSet(want, r.night), want, f);
+		}
+		// In a set too: its key picks the entry, but only the manifest says which look the snapshot holds.
+		const r = await restoreManifest(new URL("/s/set.json", base), page, want);
+		assert.equal(r.set?.look, want === DARK ? "dark" : "light");
+		assert.equal(r.night, null);
+		assert.deepEqual(nightToSet(want, r.night), want, "the night mode is set after the restore");
+	}
+	// A browser that names no scheme: nothing is set, as before.
+	assert.equal(nightToSet(null, null), null);
+});
+
+test("a set whose entry cannot be fetched restores its other entry, then switches the look", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/gone.json": setOf({ dark: "dark/manifest.json", light: "light/manifest.json" }),
+		"/s/cut.json": setOf({ dark: "cut/manifest.json", light: "light/manifest.json" }), "/s/cut/manifest.json": 0,
+		"/s/both.json": setOf({ dark: "dark/manifest.json", light: "none/manifest.json" }),
+		"/s/refused.json": setOf({ dark: "moved.json", light: "light/manifest.json" }), "/s/moved.json": 302,
+		"/s/alone.json": setOf({ dark: "dark/manifest.json" }),
+		"/s/light/manifest.json": saved("light"),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const cases: Array<[string, string, RegExp]> = [["gone", "/s/dark/manifest.json", /^\/s\/dark\/manifest\.json: HTTP 404$/], ["cut", "/s/cut/manifest.json", /^fetch failed$/]];
+	for (const [file, first, why] of cases) {
+		seen.length = 0;
+		const r = await restoreManifest(new URL(`/s/${file}.json`, base), page, DARK);
+		assert.equal(r.url.href, new URL("/s/light/manifest.json", base).href, file);
+		assert.equal(r.set?.look, "light", file);
+		assert.equal(r.set?.fallback, true, file);
+		assert.match(r.set?.why ?? "", why, file);
+		assert.equal(r.night, "no", file);
+		assert.deepEqual(nightToSet(DARK, r.night), DARK, `${file}: then the switch to the visitor's look`);
+		assert.deepEqual(seen, [`/s/${file}.json`, first, "/s/light/manifest.json"], `${file}: the other entry, once`);
+	}
+	// Neither can be fetched: the restore fails with both reasons (the page boots fresh).
+	await assert.rejects(restoreManifest(new URL("/s/both.json", base), page, DARK), (e: unknown) => !(e instanceof NotRestored) &&
+		(e as Error).message === "the snapshot set's dark entry could not be fetched (/s/dark/manifest.json: HTTP 404), nor its light one (/s/none/manifest.json: HTTP 404)");
+	// A refused entry (here a redirect) is no failed fetch: the other is not tried.
+	seen.length = 0;
+	await assert.rejects(restoreManifest(new URL("/s/refused.json", base), page, DARK), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && /redirects elsewhere/.test(e.message));
+	assert.deepEqual(seen, ["/s/refused.json", "/s/moved.json"]);
+	// A set with one entry has no other to try.
+	await assert.rejects(restoreManifest(new URL("/s/alone.json", base), page, LIGHT), /^Error: \/s\/dark\/manifest\.json: HTTP 404$/);
+});
+
+test("a set entry that does not answer gives its other entry within the time limit; each manifest is named before it is fetched", { timeout: 10000 }, async (t) => {
+	const server: Server = createServer((req, res) => {
+		const body = req.url === "/s/set.json" ? setOf({ dark: "mute/manifest.json", light: "light/manifest.json" }) : req.url === "/s/light/manifest.json" ? saved("light") : null;
+		if (body !== null) res.end(body);
+		// /s/mute/manifest.json: never answered.
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		server.closeAllConnections();
+		server.close();
+	});
+	const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	const told: string[] = [];
+	const t0 = performance.now();
+	const r = await restoreManifest(new URL("/s/set.json", base), new URL("/android.html", base), DARK, { ms: 300, fetching: (u) => told.push(u.pathname) });
+	assert.ok(performance.now() - t0 < 2000, `given up on the dark entry after ${Math.round(performance.now() - t0)} ms`);
+	assert.deepEqual(told, ["/s/set.json", "/s/mute/manifest.json", "/s/light/manifest.json"]);
+	assert.equal(r.set?.look, "light");
+	assert.equal(r.set?.why, "/s/mute/manifest.json: no answer within 0.3 s");
+	assert.equal(r.night, "no");
+});
+
 test("shaMismatch: a download whose SHA-256 is not the one it was checked against", async () => {
 	const bytes = new TextEncoder().encode("a data disk");
 	const got = await sha256Hex(bytes);
@@ -392,6 +646,154 @@ test("setNight: cmd uimode night yes|no through the exec path; a refusal or a mu
 	assert.equal(mute.calls[0]!.signal?.aborted, true);
 });
 
+/** A night mode command that ends when the test says: `cmds` in the order sent, each with its end. */
+function nightSends() {
+	const cmds: Array<{ mode: string; end: (why: string) => void; ended: boolean }> = [];
+	let running = 0, most = 0;
+	const send = (mode: string) => new Promise<string>((resolve) => {
+		most = Math.max(most, ++running);
+		const c = { mode, ended: false, end: (why: string) => { c.ended = true; running--; resolve(why); } };
+		cmds.push(c);
+	});
+	return { send, cmds, most: () => most };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("NightMode: quick changes of the colour scheme run one command after another, in the order asked, and Android ends in the last", async () => {
+	const { send, cmds, most } = nightSends();
+	const night = new NightMode(send);
+	const asked = [night.ask(DARK), night.ask(LIGHT), night.ask(DARK)];
+	assert.deepEqual(asked.map((a) => a.kind), ["sent", "sent", "sent"]);
+	assert.equal(night.android, "yes", "the page's view: the mode asked for last");
+	await tick();
+	assert.deepEqual(cmds.map((c) => c.mode), ["yes"], "the second waits for the first");
+	for (let i = 0; i < 3; i++) {
+		cmds[i]!.end("");
+		await tick();
+		await tick();
+	}
+	assert.deepEqual(cmds.map((c) => c.mode), ["yes", "no", "yes"]);
+	assert.equal(most(), 1, "never two at once");
+	assert.deepEqual(asked.map((a) => a.kind === "sent" && a.latest()), [false, false, true], "only the last one's line is the page's");
+	assert.equal(night.android, "yes");
+});
+
+test("NightMode: a kept wish does not hide an older command's failure, and a failed last command leaves the mode not known", async () => {
+	const { send, cmds } = nightSends();
+	const night = new NightMode(send);
+	const first = night.ask(LIGHT);
+	assert.equal(night.ask(LIGHT).kind, "kept", "Android is asked for no already");
+	await tick();
+	cmds[0]!.end("Android's night mode was not set (Night mode: auto)");
+	assert.equal(first.kind === "sent" && await first.done, "Android's night mode was not set (Night mode: auto)");
+	assert.equal(first.kind === "sent" && first.latest(), true, "the failure is still the latest command's: its line is shown");
+	assert.equal(night.android, null);
+	const thrown = new NightMode(() => Promise.reject(new Error("the machine has ended")));
+	const a = thrown.ask(DARK);
+	assert.equal(a.kind === "sent" && await a.done, "Android's night mode was not set: the machine has ended");
+	assert.equal(thrown.android, null);
+	assert.equal(night.ask(null).kind, "none", "no colour scheme: Android keeps its own");
+});
+
+test("NightMode: a Save waits for every command asked for, and a change during it waits for its end", async () => {
+	const { send, cmds } = nightSends();
+	const night = new NightMode(send);
+	night.ask(DARK);
+	night.ask(LIGHT);
+	let held = false;
+	const hold = night.hold().then(() => { held = true; });
+	assert.equal(night.ask(DARK).kind, "held", "the save reads the look: no change now");
+	await tick();
+	cmds[0]!.end("");
+	await tick();
+	await tick();
+	assert.equal(held, false, "the second command still runs");
+	cmds[1]!.end("");
+	await hold;
+	assert.equal(held, true);
+	assert.equal(night.android, "no", "the held change was not sent");
+	assert.equal(night.release(), true, "a refused save: the change that waited is asked for now");
+	assert.equal(night.ask(DARK).kind, "sent");
+	const again = night.hold();
+	await tick();
+	cmds[2]!.end("");
+	await again;
+	assert.equal(night.release(), false, "nothing waited");
+});
+
+test("NightMode.saveWaits: a Save waits until the look service has a look in place, and the look of the night mode the page asked for", () => {
+	const night = new NightMode(() => Promise.resolve(""));
+	assert.equal(night.saveWaits(), "the image's look service has reported no look yet");
+	night.look = { look: "dark", applied: true };
+	assert.equal(night.saveWaits(), "", "no night mode asked for: the look in place");
+	night.ask(LIGHT);
+	assert.equal(night.saveWaits(), "Android's night mode is no, and the image's look service has not applied the light look yet");
+	night.look = { look: "light", applied: false };
+	assert.equal(night.saveWaits(), "the image's look service is applying the light look");
+	night.look = { look: "light", applied: true };
+	assert.equal(night.saveWaits(), "");
+	assert.equal(new NightMode(() => Promise.resolve(""), "yes").saveWaits(), "the image's look service has reported no look yet", "after a restore: no line yet");
+});
+
+test("lookLine: the look service's console lines, a look in place or not yet; any other line is none", () => {
+	const cases: Array<[string, ReturnType<typeof lookLine>]> = [
+		["[   61.310374] unkwatch: look dark", { look: "dark", applied: true }],
+		["[   61.570012] kwlook: light", { look: "light", applied: false }],
+		["[   74.802201] kwlook: light set in 13 s\r", { look: "light", applied: true }],
+		["kwlook: dark set in 9 s", { look: "dark", applied: true }],
+		["kwlook: light, the first look", { look: "light", applied: false }],
+		["kwlook: light: the wallpaper was not set (failed), again in 30 s", { look: "light", applied: false }],
+		["[   82.9] kwlook: SystemUI restarted for the lock screen's date", null],
+		["kwlook: settings put secure x: Error: no provider", null],
+		["unkwatch: home screen", null],
+		["kwlook: lightish", null],
+	];
+	for (const [line, want] of cases) assert.deepEqual(lookLine(line), want, line);
+});
+
+test("schemeRefusal: a Save names the look of the night mode only once the look service has it in place", () => {
+	assert.equal(schemeRefusal({ scheme: "light" }, { look: "light", applied: true }), "");
+	assert.equal(schemeRefusal({ scheme: "dark" }, { look: "dark", applied: true }), "");
+	assert.equal(schemeRefusal({ scheme: "light" }, { look: "dark", applied: true }),
+		"Android's night mode is no, but the image's look service reported the dark look in place: save once it reports the light look in place (the status line look applied)");
+	assert.equal(schemeRefusal({ scheme: "light" }, { look: "light", applied: false }),
+		"Android's night mode is no, but the image's look service is applying the light look: save once it reports the light look in place (the status line look applied)");
+	assert.equal(schemeRefusal({ scheme: "dark" }, null),
+		"Android's night mode is yes, but the image's look service has reported no look yet: save once it reports the dark look in place (the status line look applied)");
+	assert.equal(schemeRefusal({ scheme: null }, null), "", "a night mode that names no look: the manifest names none");
+});
+
+test("saveGpuSnapshot: a Save before the look service has put the night mode's look in place is refused before the quiet; after it, the save goes on", async () => {
+	/** A GPU snapshot session whose night mode is no; vm.snapshot (after the quiet) refuses, so the test ends there. */
+	const session = () => {
+		const f = fakeVm((cmd) => (cmd === "cmd uimode night" ? { stdout: "Night mode: no\n" } : {}), { commands: () => 0, seq: () => 1 });
+		const vm = f.vm as unknown as WorkerKernel & { snapshot: () => Promise<never> };
+		(vm.gl!.gpu as unknown as { snapshots: boolean }).snapshots = true;
+		let snapshots = 0;
+		vm.snapshot = () => { snapshots++; return Promise.reject(new Error("snapshot: no snapshot in this test")); };
+		return { vm, calls: f.calls, snapshots: () => snapshots };
+	};
+	const ctx = (look: ReturnType<typeof lookLine>) => {
+		const s = served();
+		return { kernel: { file: "unkernel.wasm", ...s.kernel }, distro: { file: "android.erofs", ...s.distro }, gl: s.gl, screen: { width: 720, height: 1280, dpi: 320 }, homeMs: 52000, look: () => look, stage: () => {} };
+	};
+	const gpu = { renderer: "", guestGles: "", profile: 1 as const };
+	// The light visitor's fresh boot between the night mode no and the look service's light look: the dark look in place.
+	const early = session();
+	await assert.rejects(saveGpuSnapshot(early.vm, gpu, ctx({ look: "dark", applied: true })),
+		/^Error: Android's night mode is no, but the image's look service reported the dark look in place: save once it reports the light look in place/);
+	assert.deepEqual(early.calls.map((c) => c.cmd), ["cmd uimode night"], "no quiet, no wake: the guest goes on");
+	assert.equal(early.snapshots(), 0);
+	const applying = session();
+	await assert.rejects(saveGpuSnapshot(applying.vm, gpu, ctx({ look: "light", applied: false })), /is applying the light look/);
+	assert.equal(applying.snapshots(), 0);
+	// Once `kwlook: light set in N s` has come.
+	const late = session();
+	await assert.rejects(saveGpuSnapshot(late.vm, gpu, ctx({ look: "light", applied: true })), /^Error: no snapshot in this test$/);
+	assert.equal(late.snapshots(), 1, "past the look's check and the quiet");
+	assert.deepEqual(late.calls.map((c) => c.cmd), ["cmd uimode night", SCANOUT_WAKE], "the refused snapshot's undo: the scanout wake");
+});
+
 test("gpuGl: the module, a snapshot session unless snapshots is false, and no vtest forwarder (Android draws through virtio-gpu)", () => {
 	const module = new URL("http://127.0.0.1/virgl.mjs");
 	assert.deepEqual(gpuGl(module, true), { module, snapshots: true, forwarder: false });
@@ -506,11 +908,16 @@ test("soundOf: a boot gets the page's sound card; a restore gets one only when i
 	assert.equal(soundOf({ devices: { sound: undefined } }, out), false, "a kind saved as undefined is no device (snapshotDeviceMismatch)");
 });
 
-/** A local server: path -> body, or a status for a path that fails (a 3xx redirects to /s/manifest.json). */
-async function serve(t: { after(fn: () => void): void }, files: Record<string, string | number>): Promise<URL> {
+/**
+ * A local server: path -> body, or a status for a path that fails (a 3xx redirects to /s/manifest.json; 0 drops the
+ * connection, a network failure). Each request's path is added to `seen`.
+ */
+async function serve(t: { after(fn: () => void): void }, files: Record<string, string | number>, seen: string[] = []): Promise<URL> {
 	const server: Server = createServer((req, res) => {
+		seen.push(req.url ?? "");
 		const f = files[req.url ?? ""];
-		if (typeof f === "string") res.writeHead(200).end(f);
+		if (f === 0) req.socket.destroy();
+		else if (typeof f === "string") res.writeHead(200).end(f);
 		else if (f && f >= 300 && f < 400) res.writeHead(f, { location: "/s/manifest.json" }).end();
 		else res.writeHead(f ?? 404).end();
 	});
