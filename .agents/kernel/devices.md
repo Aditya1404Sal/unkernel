@@ -444,6 +444,19 @@ context; gl.md, The DRM path). Without it Mesa falls back to software.
 There is no udev: the kw layer's rc gives `card*` to video (0660) and
 `renderD*` to everyone (0666), as udev's rules do (guest.md).
 
+- Framebuffers: XRGB8888 and ARGB8888 (`fb_create`), the primary plane
+  XRGB8888. The android variant (`KW_ANDROID_VIRTGPU_ABGR`, patch
+  `drm/virtio: take ABGR8888 and XBGR8888 framebuffers with virgl`) also
+  takes ABGR8888 and XBGR8888 when the device has virgl, the formats
+  Android's composer (drm_hwcomposer) gives its RGBA buffers: with virgl
+  the scanout shows the resource as the host renders it (SET_SCANOUT
+  names no format), so the format changes nothing on screen. Only for
+  blob and 3D resources: a dumb buffer is a 2D resource the host copies
+  and shows as XRGB8888, so ADDFB2 of one in ABGR8888 or XBGR8888 fails
+  with ENOENT, as on the 2D device. With them the primary plane has a
+  "pixel blend mode" property with "None" alone, as the scanout ignores
+  alpha (without one the DRM core warns at probe about a plane that lists
+  a format with alpha).
 - Display size: the connector's one mode is the host's EDID mode (the
   host's display size, preferred). A size change on the host is the
   config space's VIRTIO_GPU_EVENT_DISPLAY with a config interrupt

@@ -39,10 +39,10 @@ calls.
 
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/configs/android.config |  99 ++++++++++++
+ arch/wasm/configs/android.config | 101 ++++++++++++
  arch/wasm/configs/kw_defconfig   | 270 +++++++++++++++++++++++++++++++
  arch/wasm/configs/kw_smp.config  |  32 ++++
- 3 files changed, 401 insertions(+)
+ 3 files changed, 403 insertions(+)
  create mode 100644 arch/wasm/configs/android.config
  create mode 100644 arch/wasm/configs/kw_defconfig
  create mode 100644 arch/wasm/configs/kw_smp.config
@@ -51,7 +51,7 @@ diff --git a/arch/wasm/configs/android.config b/arch/wasm/configs/android.config
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/configs/android.config
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,101 @@
 +# The android variant: merged over kw_defconfig (and kw_smp.config) when
 +# kernel/build.sh runs with KW_EXTRA_CONFIG=android.config, for LineageOS
 +# 24 (Android 17): what Android needs that the defaults lack, and the
@@ -151,6 +151,8 @@ new file mode 100644
 +CONFIG_KW_ANDROID_IRQ_WORK_RAISE=y
 +# kmalloc_nolock() without NMIs (BPF's socket storage).
 +CONFIG_KW_ANDROID_KMALLOC_NOLOCK=y
++# ABGR8888 and XBGR8888 framebuffers with virgl (Android's composer).
++CONFIG_KW_ANDROID_VIRTGPU_ABGR=y
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
 --- /dev/null

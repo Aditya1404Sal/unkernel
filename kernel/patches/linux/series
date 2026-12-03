@@ -31,6 +31,7 @@ drm-let-a-kernel-leave-out-the-HDMI-infoframe-librar.patch
 drm-virtio-Recalculate-ignore_damage_clips-on-every-.patch
 drm-virtio-preserve-damage-clips-for-rendered-resour.patch
 drm-virtio-wait-up-to-30-s-for-a-capset-and-killably.patch
+drm-virtio-take-ABGR8888-and-XBGR8888-framebuffers-w.patch
 wasm-add-the-Wasm-WebAssembly-architecture.patch
 wasm-kwblk-host-backed-block-devices.patch
 wasm-kwnet-an-Ethernet-device-backed-by-the-JavaScri.patch

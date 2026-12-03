@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aditya Salunkhe <aditya.salunkh919@gmail.com>
+Date: Tue, 1 Dec 2026 03:24:28 +0530
+Subject: [PATCH] drm/virtio: take ABGR8888 and XBGR8888 framebuffers with
+ virgl (KW_ANDROID_VIRTGPU_ABGR)
+
+virtio-gpu makes framebuffers of XRGB8888 and ARGB8888 only, and its
+primary plane lists XRGB8888 alone. Android's composer (drm_hwcomposer)
+puts its RGBA buffers on the plane as ABGR8888 or XBGR8888: drmModeAddFB2
+failed with -ENOENT ("could not create drm fb -2"), and its plane check
+found no plane for the format, so nothing was presented.
+
+With virgl 3D the scanout shows the resource as the host renders it
+(SET_SCANOUT names no format), so the format a framebuffer names does not
+change the picture. The new option KW_ANDROID_VIRTGPU_ABGR, off by
+default and on only in the android variant
+(arch/wasm/configs/android.config), lets fb_create take ABGR8888 and
+XBGR8888 when the device has virgl, lists them on the primary plane
+then, and translates them for a blob scanout (R8G8B8A8_UNORM,
+R8G8B8X8_UNORM). It takes them only for blob and 3D resources, not for
+dumb buffers: a dumb buffer is a 2D resource whose pixels the host
+copies and shows as XRGB8888, so the bytes of an RGBA picture in it
+would show with red and blue swapped. fb_create still refuses every
+other format before it looks the buffer up, and refuses these two after
+the lookup when the buffer is a dumb one. Dumb buffers keep XRGB8888
+and ARGB8888, and with the option off the code is as before.
+
+With ABGR8888 listed, the primary plane also gets a "pixel blend mode"
+property with "None" alone: ABGR8888 has alpha, which the scanout
+ignores, and without the property the DRM core warns at registration
+that the plane exposes a format with alpha but no blend mode.
+---
+ drivers/gpu/drm/virtio/Kconfig           | 14 +++++++++
+ drivers/gpu/drm/virtio/virtgpu_display.c |  9 +++++-
+ drivers/gpu/drm/virtio/virtgpu_drv.h     | 19 ++++++++++++
+ drivers/gpu/drm/virtio/virtgpu_plane.c   | 39 ++++++++++++++++++++++++
+ 4 files changed, 80 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/virtio/Kconfig b/drivers/gpu/drm/virtio/Kconfig
+--- a/drivers/gpu/drm/virtio/Kconfig
++++ b/drivers/gpu/drm/virtio/Kconfig
+@@ -23,3 +23,17 @@ config DRM_VIRTIO_GPU_KMS
+ 	   required.
+ 
+ 	   If unsure, say Y.
++
++# On only in the android variant (arch/wasm/configs/android.config).
++config KW_ANDROID_VIRTGPU_ABGR
++	bool "ABGR8888 and XBGR8888 framebuffers with virgl (android variant)"
++	depends on DRM_VIRTIO_GPU_KMS
++	help
++	  With virgl 3D the primary plane and the framebuffers of blob and
++	  3D resources also take ABGR8888 and XBGR8888. The scanout then
++	  shows the resource as the host renders it, so the format a
++	  framebuffer names does not change the picture; Android's composer
++	  (drm_hwcomposer) puts its RGBA buffers on the plane in these
++	  formats. Dumb buffers (2D resources) keep XRGB8888 and ARGB8888,
++	  and the primary plane gets a pixel blend mode property with "None"
++	  alone. Only for the android variant; if unsure, say N.
+diff --git a/drivers/gpu/drm/virtio/virtgpu_display.c b/drivers/gpu/drm/virtio/virtgpu_display.c
+--- a/drivers/gpu/drm/virtio/virtgpu_display.c
++++ b/drivers/gpu/drm/virtio/virtgpu_display.c
+@@ -326,7 +326,8 @@ virtio_gpu_user_framebuffer_create(struct drm_device *dev,
+ 	int ret;
+ 
+ 	if (mode_cmd->pixel_format != DRM_FORMAT_HOST_XRGB8888 &&
+-	    mode_cmd->pixel_format != DRM_FORMAT_HOST_ARGB8888)
++	    mode_cmd->pixel_format != DRM_FORMAT_HOST_ARGB8888 &&
++	    !virtio_gpu_rgba_format(mode_cmd->pixel_format))
+ 		return ERR_PTR(-ENOENT);
+ 
+ 	/* lookup object associated with res handle */
+@@ -334,6 +335,12 @@ virtio_gpu_user_framebuffer_create(struct drm_device *dev,
+ 	if (!obj)
+ 		return ERR_PTR(-EINVAL);
+ 
++	if (virtio_gpu_rgba_format(mode_cmd->pixel_format) &&
++	    !virtio_gpu_rgba_fb(dev->dev_private, obj)) {
++		drm_gem_object_put(obj);
++		return ERR_PTR(-ENOENT);
++	}
++
+ 	virtio_gpu_fb = kzalloc_obj(*virtio_gpu_fb);
+ 	if (virtio_gpu_fb == NULL) {
+ 		drm_gem_object_put(obj);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -494,6 +494,25 @@ void virtio_gpu_modeset_fini(struct virtio_gpu_device *vgdev);
+ 
+ /* virtgpu_plane.c */
+ uint32_t virtio_gpu_translate_format(uint32_t drm_fourcc);
++#ifdef CONFIG_KW_ANDROID_VIRTGPU_ABGR
++static inline bool virtio_gpu_rgba_format(uint32_t drm_fourcc)
++{
++	return drm_fourcc == DRM_FORMAT_ABGR8888 ||
++	       drm_fourcc == DRM_FORMAT_XBGR8888;
++}
++bool virtio_gpu_rgba_fb(struct virtio_gpu_device *vgdev,
++			struct drm_gem_object *obj);
++#else
++static inline bool virtio_gpu_rgba_format(uint32_t drm_fourcc)
++{
++	return false;
++}
++static inline bool virtio_gpu_rgba_fb(struct virtio_gpu_device *vgdev,
++				      struct drm_gem_object *obj)
++{
++	return false;
++}
++#endif
+ struct drm_plane *virtio_gpu_plane_init(struct virtio_gpu_device *vgdev,
+ 					enum drm_plane_type type,
+ 					int index);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_plane.c b/drivers/gpu/drm/virtio/virtgpu_plane.c
+--- a/drivers/gpu/drm/virtio/virtgpu_plane.c
++++ b/drivers/gpu/drm/virtio/virtgpu_plane.c
+@@ -39,6 +39,25 @@ static const uint32_t virtio_gpu_formats[] = {
+ 	DRM_FORMAT_HOST_XRGB8888,
+ };
+ 
++#ifdef CONFIG_KW_ANDROID_VIRTGPU_ABGR
++/* virgl: the scanout shows the resource as rendered, whatever the fb names. */
++static const uint32_t virtio_gpu_formats_3d[] = {
++	DRM_FORMAT_HOST_XRGB8888,
++	DRM_FORMAT_ABGR8888,
++	DRM_FORMAT_XBGR8888,
++};
++
++/*
++ * An ABGR8888 or XBGR8888 framebuffer: with virgl, and not of a dumb buffer
++ * (a 2D resource, which the host copies and shows as XRGB8888).
++ */
++bool virtio_gpu_rgba_fb(struct virtio_gpu_device *vgdev,
++			struct drm_gem_object *obj)
++{
++	return vgdev->has_virgl_3d && !gem_to_virtio_gpu_obj(obj)->dumb;
++}
++#endif
++
+ static const uint32_t virtio_gpu_cursor_formats[] = {
+ 	DRM_FORMAT_HOST_ARGB8888,
+ };
+@@ -60,6 +79,14 @@ uint32_t virtio_gpu_translate_format(uint32_t drm_fourcc)
+ 	case DRM_FORMAT_BGRA8888:
+ 		format = VIRTIO_GPU_FORMAT_A8R8G8B8_UNORM;
+ 		break;
++#ifdef CONFIG_KW_ANDROID_VIRTGPU_ABGR
++	case DRM_FORMAT_ABGR8888:
++		format = VIRTIO_GPU_FORMAT_R8G8B8A8_UNORM;
++		break;
++	case DRM_FORMAT_XBGR8888:
++		format = VIRTIO_GPU_FORMAT_R8G8B8X8_UNORM;
++		break;
++#endif
+ 	default:
+ 		/*
+ 		 * This should not happen, we handle everything listed
+@@ -601,6 +628,12 @@ struct drm_plane *virtio_gpu_plane_init(struct virtio_gpu_device *vgdev,
+ 	} else {
+ 		formats = virtio_gpu_formats;
+ 		nformats = ARRAY_SIZE(virtio_gpu_formats);
++#ifdef CONFIG_KW_ANDROID_VIRTGPU_ABGR
++		if (vgdev->has_virgl_3d) {
++			formats = virtio_gpu_formats_3d;
++			nformats = ARRAY_SIZE(virtio_gpu_formats_3d);
++		}
++#endif
+ 		funcs = &virtio_gpu_primary_helper_funcs;
+ 	}
+ 
+@@ -617,6 +650,12 @@ struct drm_plane *virtio_gpu_plane_init(struct virtio_gpu_device *vgdev,
+ 	else if (type == DRM_PLANE_TYPE_CURSOR)
+ 		drm_plane_create_blend_mode_property(plane,
+ 						     BIT(DRM_MODE_BLEND_PREMULTI));
++#ifdef CONFIG_KW_ANDROID_VIRTGPU_ABGR
++	/* The scanout ignores ABGR8888's alpha: blend mode "None" only. */
++	if (formats == virtio_gpu_formats_3d)
++		drm_plane_create_blend_mode_property(plane,
++						     BIT(DRM_MODE_BLEND_PIXEL_NONE));
++#endif
+ 
+ 	return plane;
+ }
