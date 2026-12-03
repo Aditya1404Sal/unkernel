@@ -1,26 +1,35 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // createKernel({ distro }): the distroless bundle (kernel + base initramfs)
-// with a read-only distro image, for each of Alpine and Debian.
+// with a read-only distro image, for each of Alpine and Debian; and the
+// android image (LineageOS) on the kernel's android variant, booted as the
+// android page boots it, to sys.boot_completed.
 //
 //   node --test test/distro.test.ts
 //   UNKERNEL_TEST_BASE_KERNEL=path ...      # another distroless bundle (default vendor/build/bundle/unkernel.wasm)
 //   UNKERNEL_TEST_DISTRO_FORMAT=ext4 ...    # the .ext4 images (default: .erofs if the kernel has erofs, else .ext4)
 //   UNKERNEL_TEST_DISTRO_DIR=dir ...        # where the images are (default vendor/build/distro; KW_DISTRO_OUT of a build)
+//   UNKERNEL_TEST_ANDROID_KERNEL=path ...   # the android variant's bundle (default vendor/build-android/bundle/unkernel.wasm)
+//   UNKERNEL_TEST_ANDROID_DISTRO=path ...   # the android image (default vendor/build/android/android.erofs)
 //
-// Skips what is not built (kernel/build.sh base, kernel/build.sh distro).
+// Skips what is not built (kernel/build.sh base, kernel/build.sh distro; the
+// android variant and image: .agents/kernel/config.md and guest/README.md).
 // The images are copied to a temporary directory first, so a rebuild while
 // the tests run does not matter, and checked byte for byte at the end.
 import test, { after, describe } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { createKernel, createImageFromKwsparse, bundledBoot, decodeSnapshot, encodeSnapshot, openDistroDisk, snapshotDiskMismatch } from "../js/node.ts";
+import { LINEAGE_CMDLINE } from "../web/src/android-gpu.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** A path as the skip messages show it: relative to the checkout when it is inside. */
+const rel = (f: string) => f.startsWith(root + path.sep) ? path.relative(root, f) : f;
 const kernelFile = path.resolve(process.env.UNKERNEL_TEST_BASE_KERNEL ?? path.join(root, "vendor/build/bundle/unkernel.wasm"));
 const kernelBytes = existsSync(kernelFile) ? readFileSync(kernelFile) : undefined;
 /** A message of the kernel's erofs driver (fs/erofs/super.c). */
@@ -28,7 +37,7 @@ const hasErofs = !!kernelBytes?.includes("cannot find valid erofs superblock");
 const format = process.env.UNKERNEL_TEST_DISTRO_FORMAT ?? (hasErofs ? "erofs" : "ext4");
 const module = kernelBytes && await WebAssembly.compile(kernelBytes);
 const bundled = module && bundledBoot(module);
-const shown = kernelFile.startsWith(root + path.sep) ? path.relative(root, kernelFile) : kernelFile;
+const shown = rel(kernelFile);
 const noKernel = !kernelBytes ? `no ${shown} (kernel/build.sh base)` : !bundled?.initrd ? `${shown} has no bundled base initramfs` : false;
 
 const tmp = mkdtempSync(path.join(tmpdir(), "unkernel-distro-"));
@@ -37,23 +46,47 @@ const sha = (f: string) => createHash("sha256").update(readFileSync(f)).digest("
 const MEM = 512, EXEC = { timeout: 120000 };
 const distroDir = path.resolve(process.env.UNKERNEL_TEST_DISTRO_DIR ?? path.join(root, "vendor/build/distro"));
 
-/** The test's copy of a distro image, and its hash at copy time; undefined if it is not built. */
-function image(name: string): { file: string; sha: string } | undefined {
-	const src = path.join(distroDir, `${name}.${format}`);
+/** The test's copy of an image file (a clone where the file system has them), and its hash at copy time; undefined if it is not built. */
+function copyOf(src: string): { file: string; sha: string } | undefined {
 	if (!existsSync(src)) return undefined;
-	const file = path.join(tmp, `${name}.${format}`);
-	if (!existsSync(file)) copyFileSync(src, file);
+	const file = path.join(tmp, path.basename(src));
+	if (!existsSync(file)) copyFileSync(src, file, constants.COPYFILE_FICLONE);
 	return { file, sha: sha(file) };
 }
+/** The test's copy of a distro image. */
+const image = (name: string) => copyOf(path.join(distroDir, `${name}.${format}`));
 
-/** A new data disk image (sparse) from the bundle's template. */
-async function dataDisk(name: string): Promise<string> {
+/** A new data disk image (sparse) from a bundle's template (default the base bundle's). */
+async function dataDisk(name: string, template = bundled?.datadisk): Promise<string> {
 	const file = path.join(tmp, `${name}-data.img`);
 	rmSync(file, { force: true });
-	const tpl = bundled?.datadisk ?? readFileSync(path.join(root, "vendor/build/disk/kwdata.kwsparse.gz"));
+	const tpl = template ?? readFileSync(path.join(root, "vendor/build/disk/kwdata.kwsparse.gz"));
 	await createImageFromKwsparse(file, tpl);
 	return file;
 }
+
+// The android image runs its own PID 1 and Android's init on the android variant (the Alpine and Debian checks below,
+// the base's user, shims and safe mode, are not its), so its row boots it as the android page does and waits for
+// Android's sys.boot_completed. Set up here: an await after the first test is registered lets the runner end first.
+const androidKernelFile = path.resolve(process.env.UNKERNEL_TEST_ANDROID_KERNEL ?? path.join(root, "vendor/build-android/bundle/unkernel.wasm"));
+const androidImageFile = path.resolve(process.env.UNKERNEL_TEST_ANDROID_DISTRO ?? path.join(root, "vendor/build/android/android.erofs"));
+const androidBytes = existsSync(androidKernelFile) ? readFileSync(androidKernelFile) : undefined;
+/** A kernel's own .config, which the android variant carries (IKCONFIG: gzip between IKCFG_ST and IKCFG_ED). */
+function kernelConfig(b: Buffer): string {
+	const st = b.indexOf("IKCFG_ST"), ed = st < 0 ? -1 : b.indexOf("IKCFG_ED", st);
+	return ed < 0 ? "" : gunzipSync(b.subarray(st + 8, ed)).toString();
+}
+const isVariant = !!androidBytes && /^CONFIG_ANDROID_BINDER_IPC=y$/m.test(kernelConfig(androidBytes));
+const androidBundled = isVariant ? bundledBoot(await WebAssembly.compile(androidBytes!)) : undefined;
+const noAndroid = !androidBytes
+	? `no ${rel(androidKernelFile)} (the kernel's android variant: KW_BUILD=vendor/build-android KW_EXTRA_CONFIG=android.config kernel/build.sh kernel, then smp, datadisk and base)`
+	: !isVariant ? `${rel(androidKernelFile)} is not the kernel's android variant (KW_EXTRA_CONFIG=android.config)`
+	: !androidBundled?.initrd ? `${rel(androidKernelFile)} has no bundled base initramfs`
+	: !existsSync(androidImageFile) ? `no ${rel(androidImageFile)} (sudo guest/build.sh distro android)` : false;
+const androidImg = noAndroid ? undefined : copyOf(androidImageFile);
+/** The image id the recipe wrote beside the image (android.id), which its /usr/lib/kw-image holds. */
+const androidIdFile = path.join(path.dirname(androidImageFile), "android.id");
+const androidId = androidImg && existsSync(androidIdFile) ? readFileSync(androidIdFile, "utf8").trim() : undefined;
 
 type Vm = Awaited<ReturnType<typeof createKernel>>;
 /** A command in a session of the default user (the image's), or of `user`. */
@@ -435,6 +468,36 @@ for (const name of ["alpine", "debian"]) {
 		});
 	});
 }
+
+describe("distro android (erofs, LineageOS on the android variant)", { skip: noAndroid, concurrency: 1 }, () => {
+	test("boots to sys.boot_completed as the android page boots it (its command line, worker mode, 4 CPUs, 2048 MiB, a 2D virtio-gpu, a fresh data disk); exec() runs through the image's kwbox tty; /usr/lib/kw-image is the image's id", { timeout: 900000 }, async (t) => {
+		const data = await dataDisk("android", androidBundled!.datadisk);
+		const vm = await createKernel({ kernel: androidBytes, cpus: 4, memoryMiB: 2048, worker: true, cmdline: LINEAGE_CMDLINE,
+			gpu: true, display: { width: 720, height: 1280, dpi: 320 }, distro: androidImg!.file, disks: [{ kind: "file", path: data }], log: () => {} });
+		t.after(() => vm.stop({ reason: "test cleanup" }));
+		const dec = new TextDecoder();
+		let out = "";
+		vm.onOutput((b) => { out = (out + dec.decode(b, { stream: true })).slice(-8192); });
+		let ended: { code: number; reason: string } | undefined;
+		void vm.exited.then((r) => { ended = r; });
+		// The image starts kwbox tty serve at post-fs-data: exec() waits for it (connect retries), then the property
+		// is empty until Android's boot completes.
+		const start = performance.now();
+		for (let done = ""; done !== "1";) {
+			assert.ok(!ended, `the kernel ended before sys.boot_completed (${ended?.reason}); the console's end:\n${out}`);
+			assert.ok(performance.now() - start < 600000, `no sys.boot_completed in 600 s; the console's end:\n${out}`);
+			done = await vm.exec("sh", ["-c", "getprop sys.boot_completed"], { timeout: 30000 }).then((r) => r.stdout.trim(), () => "");
+			if (done !== "1") await new Promise((r) => setTimeout(r, 2000));
+		}
+		const id = await sh(vm, "cat /usr/lib/kw-image");
+		if (androidId) assert.equal(id, androidId);
+		else assert.match(id, /^android-/);
+	});
+
+	test("the image file is unchanged", () => {
+		assert.equal(sha(androidImg!.file), androidImg!.sha);
+	});
+});
 
 test("openDistroDisk({ sha256 }): the hash is the snapshot's stamp, so the same image at another path restores and another image does not", async () => {
 	// The first 64 KiB are all DistroDisk.open() reads: an erofs superblock labelled kwroot.
