@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fennec answers the browser intent from a first boot on (the launcher's hotseat browser icon), before the browser
+     role is set: the image has two browsers. -->
+<preferred-activities>
+    <item name="org.mozilla.fennec_fdroid/org.mozilla.fenix.IntentReceiverActivity" match="100000" always="true">
+        <filter>
+            <action name="android.intent.action.MAIN" />
+            <cat name="android.intent.category.APP_BROWSER" />
+            <cat name="android.intent.category.DEFAULT" />
+        </filter>
+    </item>
+</preferred-activities>

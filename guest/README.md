@@ -16,6 +16,7 @@ guest/build.sh base                  # vendor/build/initramfs/base.cpio (+ base-
 guest/build.sh distro [NAME...]      # vendor/build/distro/NAME.{erofs,ext4,id}; default: all but by-name ones; then index
 guest/build.sh index                 # vendor/build/distro/distros.json for the images there
 guest/build.sh list                  # the distros and their versions
+sudo env ZIG=$(command -v zig) guest/build.sh distro android   # vendor/build/android/android.erofs (by name only; Linux, root)
 kernel/build.sh base                 # base, then the bundle vendor/build/bundle/unkernel.wasm
 kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 ```
@@ -30,7 +31,8 @@ kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 | `tools/` | host tools: `mkcpio.py` (cpio archives), `mktree.py` (an image's tar stream and id), `erofs-utils.sh` (pinned mkfs.erofs, with `erofs-utils-patches/`), `erofs-trace.py` (the files a traced boot read), `distros-json.mjs` (the index), `vm-run.ts` (run a command in an image at build time); `pins.sh` (erofs-utils, lz4, zstd) |
 | `src/` | the guest programs in the base's kw layer: `kwtty`, `kw9p`, `kwvsock`, `kwshm`, `kwwasi`, `kwcmd`, `kwhotplug`, linked as one program with `kwbox.c` (`/usr/bin/kwbox`: `kwbox TOOL ARGS`); `glimmer`, which every distro image gets (`install_common`, `lib/stage.sh`); `src/test/`: `kwtest`, `kwbench`, `abitest` (base-test.cpio) |
 | `base/` | `build.sh`, `pins.sh` (static busybox), `initramfs/` (the cpio root: `/init`, the base shell), `rootfs/` (the kw layer, `/kw/layer`: on top of every distro's root; `build.sh` adds guest Vulkan's ICD to it from `vk/icd/build.sh`: `/usr/lib/kw/libvulkan_kw.so` and `/usr/share/vulkan/icd.d/kw_icd.json`) |
-| `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image); Debian: `tools/` (apt-lz4); `by-name`: built only when named |
+| `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image); Debian: `tools/` (apt-lz4); `by-name`: built only when named (android) |
+| `distro/android/` | the LineageOS image (below): `kw-init.c` (its PID 1), `apk-edits` (the APKs it changes and signs again), `tools/`: `super.py` (a qcow2 disk's logical partitions), `apex.py` (APEX payloads), `trim.py` (what names a left-out package), `patch-bins.py`, `apk.py` (APK edits, APK Signature Scheme v2/v3 with openssl), `arsc.py` (resources.arsc edits), `tree-id.py` (the image id) |
 
 `distros.json` (written by `guest/build.sh distro` and `index`, and
 refreshed by `kernel/build.sh base`, `kernel`, `smp`, `lower` and
@@ -104,8 +106,10 @@ copied to `web/kernel/`), `KW_DISTRO_OUT` (images and staging trees),
 `KW_DISTRO_HINT=0` (no distro header, no boot layout), `KW_DISTRO_TRACE=1`
 (boot the image here and record `distro/NAME/boot-files` again: what a
 boot reads, laid out first in the erofs image; and `warm-files`, where the
-distro has a warm set), `KW_PREFETCH_WHOLE_MAX`. A build beside the
-main outputs:
+distro has a warm set), `KW_PREFETCH_WHOLE_MAX`; for android
+`KW_ANDROID_INPUTS`, `KW_ANDROID_KEY`, `KW_ANDROID_KEY_PASS`,
+`KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_KEEP` and `JOBS` (below).
+A build beside the main outputs:
 
 ```sh
 KW_BASE_OUT=/tmp/b kernel/build.sh base
@@ -114,6 +118,81 @@ node js/cli.ts --kernel /tmp/b/unkernel.wasm --distro /tmp/d/alpine.erofs
 UNKERNEL_TEST_BASE_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:distro
 UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:api
 ```
+
+## The android image
+
+`distro/android/` builds LineageOS 24.0 (Android 17), the 2026-11-29 build
+for QEMU's arm64 virt machine of github.com/jqssun/android-lineage-qemu
+(pinned in `pins.sh`: its UTM zip, 1.1 GB, and the seven preinstalled
+apps from F-Droid), as one erofs root that the base mounts like any image.
+It boots only on the kernel's android variant, so
+it is built only by name (the file `by-name`: not by `guest/build.sh
+distro` alone, `kernel/build.sh all` or a release) and goes to its own
+folder, `$KW_BUILD/android/` (`KW_ANDROID_OUT`), where no `distros.json`,
+main page or web build looks: `android.erofs`, `android.erofs.sha256`,
+`android.id` and `image.json` (the id, sizes, inputs, what the build
+changed, the signing certificate's SHA-256). It needs Linux and root (loop
+mounts of the input's partitions, SELinux labels), a host kernel that
+mounts erofs (the APEX payloads), a `KW_BUILD` on a file system with
+extended attributes, zig, Python 3.8 or newer, GNU tar, openssl, and curl
+for the fetch:
+
+```sh
+sudo env ZIG=$(command -v zig) guest/build.sh distro android                  # fetches the inputs into vendor/downloads
+sudo env ZIG=... KW_ANDROID_INPUTS=DIR guest/build.sh distro android          # the inputs (pins.sh's names) from DIR, never fetched
+read -rs KW_ANDROID_KEY_PASS; export KW_ANDROID_KEY_PASS                      # a release key's password, on no command line
+sudo --preserve-env=KW_ANDROID_KEY_PASS env ZIG=... KW_ANDROID_KEY=release.p12 guest/build.sh distro android
+```
+
+The fetch takes each app from F-Droid's repo, then from its archive (where
+F-Droid moves an app's older versions), and keeps the files, owned by the
+user who ran sudo; the pinned SHA-256 decides either way, and a download
+that fails says so apart from a file that is not the pinned one.
+
+A missing input or one whose size or SHA-256 differs stops the build
+before any other step, with its URL and pinned SHA-256. The build changes
+some APKs (`apk-edits`: overlays without values that name left-out apps,
+WebView without its 32-bit libraries, Fennec with its dex stored) and
+signs them again with `KW_ANDROID_KEY` (PKCS#12, an RSA key,
+`KW_ANDROID_KEY_PASS` its password); without it, with a local test key
+that it makes once, `$KW_BUILD/android-test-key.p12`, and says so. A
+release passes the maintainer's key; no key is in the tree. The image id
+is `android-<version>-<16 hex digits>` of the root's contents
+(`tools/tree-id.py`: paths, modes, owners, xattrs, contents), so two
+builds with the same inputs and key give the same bytes and id; another
+key gives another id. `KW_ANDROID_TRIM` replaces the list of left-out
+paths (for a bisect), `KW_ANDROID_KEEP=1` keeps `work/` (the stage, the tar),
+`JOBS` sets mkfs.erofs's workers, `KW_EROFS_COMPRESS` and `KW_EROFS_OPTS`
+its compression (default `zstd,level=22` and `-C131072 -Efragments`).
+
+A published `android.erofs` carries other people's work under their
+licences: LineageOS (Apache-2.0, with GPL and other parts; the image's
+`/system/etc/NOTICE.xml.gz` and the like list them), six F-Droid apps
+under GPL-3.0 or later, and Fennec under MPL-2.0, repackaged (its dex
+stored, signed again). Whoever publishes the image passes those licences
+on, with where the sources are (`pins.sh`).
+
+Known limits:
+
+- Fennec is signed again (its dex stored, so that ART reads it in place
+  and keeps no copy of it in `/data`), so F-Droid cannot update it: a
+  newer Fennec needs a new pin and a new image.
+- ART verifies Fennec's dex on every fresh data disk (its first-boot
+  dexopt, filter verify): 14.2 s of dex2oat (16.2 s of CPU) within the
+  boot's dexopt, before the activity manager is ready, in a Node boot on
+  4 CPUs (2026-12-03). A restore does not: its data disk holds the vdex.
+  Preopting it at build time would need a dex2oat that matches the
+  image's ART and boot class path.
+- netd's quota2 match has no source in Linux 7.3, so its data alerts and
+  limits fail (.agents/kernel/config.md, The android variant).
+- SELinux is permissive, and the log has denials that stop nothing, for
+  example the recipe's scripts writing their lines to `/dev/kmsg` from
+  the shell domain, kwbox tty's socket and capability checks, and
+  overlayfs checking the lower erofs with kw-init's credentials (from
+  before the policy was loaded).
+- An app the fetch finds in neither F-Droid's repo nor its archive
+  fails, naming both URLs (the pins refuse any other
+  file) and `pins.sh` needs its new URL.
 
 ## Adding a distro
 
@@ -149,6 +228,6 @@ UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm t
 4. `guest/build.sh distro NAME`, then boot it with `node js/cli.ts --distro
    NAME`; `test/distro.test.ts` lists the distros it runs. A distro whose
    image is not for every page and every build gets a file `by-name` and
-   writes its image to a folder of its own. Once a release
+   writes its image to a folder of its own (android). Once a release
    carries it (distros.json lists every image built), `fetchDistro("NAME")`
    and `npx unkernel --distro NAME` find it.

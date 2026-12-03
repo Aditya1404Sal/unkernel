@@ -367,8 +367,9 @@ upstream when the mirror fails; elsewhere from the upstreams only.
 and `NAME.ext4` (`KW_DISTRO_OUT` elsewhere, `KW_DISTRO_FORMATS` picks),
 `NAME.id` (the image id) and then the index `distros.json` (guest/README.md),
 which a release publishes with the `.erofs` images for `fetchDistro()`
-(js.md). A distro with a file `by-name` is built only when named and
-writes to a folder of its own.
+(js.md). A distro with a file `by-name` (android) is built only when named
+and writes to a folder of its own; what follows is the others' rule, the
+Android bullet below says how it differs.
 Both formats come from one tar stream (`guest/tools/mktree.py`) with the
 upstream tarball's owners, modes and hard links and fixed times, so no
 step needs root and a rebuild is byte-identical. `guest/lib/image.sh` has
@@ -503,6 +504,59 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   `sudo service docker restart` after validation passes. To move an existing
   host-mode container onto the bridge, recreate it with its original
   volumes and other options and use `-p` to publish its ports.
+- **Android** (`distro/android/`, `sudo guest/build.sh distro android`;
+  guest/README.md, The android image): LineageOS 24.0 (Android 17, the
+  jqssun virtio build for QEMU's virt machine, pinned by its UTM zip) for
+  the kernel's android variant, in
+  `$KW_BUILD/android/`. The build runs as root on Linux: the zip's qcow2
+  disk, its GPT's super partition, the logical partitions
+  (`tools/super.py`), loop-mounted read only and copied into one root as
+  system-as-root has it (system at `/`, each other partition at its mount
+  point, the fallback links there and lost+found gone). PID 1 is
+  `/usr/local/sbin/kw-init` (`kw-init.c`, static C: Android's `/bin/sh` is
+  dynamic, its linker in an APEX that only init mounts): `/system/etc`
+  bound on the kw layer's `/etc`, `/data/distros/android/data` (0771
+  system:system) bound on `/data` with a data disk, what LineageOS's first
+  stage mounts (devpts, selinuxfs, `/mnt`, `/debug_ramdisk`,
+  `/second_stage_resources`), the root labelled `rootfs`, `unshare(CLONE_FS)`
+  (Linux 7.3 gives PID 1's first fs_struct a nullfs root once it stops
+  sharing it, which init's property thread would keep), then `init
+  selinux_setup` with the image's own policy, permissive (init is patched
+  never to enforce). `kw-init --check` is the base's root check.
+  `/system/etc/init/zz-kw-android.rc`: `kwbox tty serve` from post-fs-data
+  (the host's exec),
+  `unkwatch` (`/usr/lib/kw-android/watch.sh`: boot events, crashes, errors
+  and a status line on the kernel log every second until `unkwatch: home
+  screen`, then every 2 minutes), after boot completed `provision.sh`
+  (what the left-out LineageSetupWizard sets, no lock screen, Fennec as
+  the browser role, FOSS Browser's redirects off on a fresh data disk)
+  and `kw-apps.sh` (app-ops); early properties
+  (`sys.use_memfd`: no ashmem device; the music stream's first volume; no
+  lock screen; `ro.hw_timeout_multiplier`); the vendor's module loader
+  replaced by `/system/bin/true` (no modules); `nonencrypted` triggered
+  (no fstab entry for `/data`); the patched netbpfload bound over the
+  tethering APEX's. Left out: LineageSetupWizard, `ANDROID_TRIM` in
+  build.sh (duplicate apps, apps and APEXes for hardware the guest lacks),
+  virt.apex's payload but what system_server and the boot class path need
+  (`VIRT_KEEP`), and what names a left-out package (`tools/trim.py`: XML
+  entries and files, overlays; `apk-edits`: the kept overlays' values).
+  virt.apex's payload becomes zstd erofs (its lz4 one does not mount: no
+  vmap), compressed APEXes are expanded with their `.capex`'s label, three
+  binaries are patched (`tools/patch-bins.py`: init's restorecon thread
+  and enforcing, netbpfload without an eBPF JIT, libmeminfo without the
+  gpu_mem map), the seven apps are system apps in `/product/app` (Fennec's
+  libraries extracted into its `lib/arm64`), `apk-edits` changes and signs
+  again (`tools/apk.py`, APK Signature Scheme v2/v3 by openssl, the same
+  bytes as apksigner's with `--alignment-preserved`) with `KW_ANDROID_KEY`
+  or the local test key, what the build added is labelled
+  (`system_file`, `vendor_configs_file`, `init_exec`, `bpfloader_exec`)
+  and `cgroups.json` makes every v1 controller optional. The image: one
+  sorted tar with every xattr and the pin's time, mkfs.erofs zstd level 22
+  (`KW_EROFS_COMPRESS`), fsck and a read-back (the extraction, owners,
+  modes and xattrs too, has the stage's id); no distro
+  header and no boot layout (the page reads it lazily). Id
+  `android-24.0-20261129-<hash of the root>` (`tools/tree-id.py`), UUID
+  from the id: two builds with one key give the same bytes.
 
 ## Data disk template (`kernel/build.sh datadisk`)
 

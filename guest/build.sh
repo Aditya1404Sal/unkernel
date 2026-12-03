@@ -19,7 +19,7 @@
 #
 # A distro is a directory distro/NAME/ with build.sh and pins.sh; nothing
 # here lists them. One with a file by-name is built only when named and
-# writes its image elsewhere, so no index follows its build.
+# writes its image elsewhere, so no index follows its build (android).
 # Environment (see README.md): KW_BUILD, KW_BASE_OUT, KW_DISTRO_OUT,
 # KW_DISTRO_FORMATS, KW_EROFS_COMPRESS, KW_EROFS_OPTS, KW_RELEASE,
 # NAME_TARBALL=file. A distro's build.sh gets KW_DISTRO (its name) and
