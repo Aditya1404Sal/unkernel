@@ -15,8 +15,10 @@
 // Failure [...] of cmd package install). One install at a time: a file that comes while one runs
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
 // start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
-// never navigates away from the running Android to show the file. installing() names the file of
-// the install that runs, which the page's change of CPUs waits for.
+// never navigates away from the running Android to show the file. The page is told when an install
+// starts and ends (`setBusy`, for its Install APK button), and wires that button's click to the
+// file input. installing() names the file of the install that runs, which the page's change of
+// CPUs waits for.
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { Subprocess } from "../../js/core/tty.ts";
@@ -46,7 +48,9 @@ export interface ApkRun {
 interface Options {
 	/** Where a drop installs (the phone column). */
 	zone: HTMLElement;
-	button: HTMLButtonElement;
+	/** An install runs (busy, "Installing…") or ended (not busy, "Install APK"): the Install APK button's state and label. */
+	setBusy: (busy: boolean, label: string) => void;
+	/** The file input a pick comes from (its change event). */
 	input: HTMLInputElement;
 	status: (key: string, value: string) => void;
 	log: (m: string) => void;
@@ -166,8 +170,7 @@ export function apkInstall(o: Options) {
 		}
 		const v = vm;
 		current = r;
-		o.button.disabled = true;
-		o.button.textContent = "Installing…";
+		o.setBusy(true, "Installing…");
 		try {
 			show(r, `reading the installed packages (${since(r)})`);
 			const before = await codePaths(v);
@@ -211,8 +214,7 @@ export function apkInstall(o: Options) {
 		} finally {
 			o.log(`[apk] ${r.file}: ${r.result}: ${r.message ?? ""}`);
 			current = undefined;
-			o.button.disabled = false;
-			o.button.textContent = "Install APK";
+			o.setBusy(false, "Install APK");
 		}
 	}
 
@@ -243,7 +245,6 @@ export function apkInstall(o: Options) {
 		o.zone.classList.remove("drop");
 		if (inZone(e)) take(e.dataTransfer?.files, "drop");
 	});
-	o.button.addEventListener("click", () => o.input.click());
 	o.input.addEventListener("change", () => {
 		take(o.input.files, "button");
 		o.input.value = "";

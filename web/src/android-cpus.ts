@@ -3,14 +3,15 @@
 // The android page's CPUs selector (android.html #cpus): it lists the CPU counts this visit may use (a snapshot set's
 // or a fresh boot's, as this machine's cores allow: cpusOffered; a plain manifest's own) and marks the one this
 // session runs, as soon as they are known: before a fresh boot, and once a restore's manifest is read, before its
-// download (again for the fresh boot after a failed restore). A change asks once (cpusConfirmText), then stores the
-// count (localStorage kw.android-cpus; a write the browser refuses, as in a private window, changes nothing else) and
-// loads the page's own URL with ?cpus=N (cpusLink: ?restore= and the other parameters kept), which restores that
-// count's snapshot of the set, or boots fresh at it. While the page is busy (a Save runs, or an APK install runs:
-// cpusBusy, as for a dropped APK) a change is refused: the status line `cpus refused` says why, and the selector goes
-// back to the count the session runs. After a Save ended the session, a change is taken: the machine has stopped,
-// and the change reloads at the new count. percpuStatus is the status line `kernel` when the kernel's per-CPU
-// allocator fails, which a fresh boot on 8 CPUs can hit.
+// download (again for the fresh boot after a failed restore). A change asks once (cpusConfirmText; the page answers
+// later, as a dialog does), then stores the count (localStorage kw.android-cpus; a write the browser refuses, as in a
+// private window, changes nothing else) and loads the page's own URL with ?cpus=N (cpusLink: ?restore= and the other
+// parameters kept), which restores that count's snapshot of the set, or boots fresh at it; a no, or a question that
+// fails, puts the selector back to the count the session runs. While the page is busy (a Save runs, or an APK install
+// runs: cpusBusy, as for a dropped APK) a change is refused, before the question and again after a yes: the status
+// line `cpus refused` says why, and the selector goes back. After a Save ended the session, a change is taken: the
+// machine has stopped, and the change reloads at the new count. percpuStatus is the status line `kernel` when the
+// kernel's per-CPU allocator fails, which a fresh boot on 8 CPUs can hit.
 
 /** What a change asks once; after a Save (`afterSave`) it also says the Save's download links go with the restart. */
 export const cpusConfirmText = (n: number, afterSave: boolean) =>
@@ -49,7 +50,8 @@ export interface CpusSelectOptions {
 	busy: () => string | undefined;
 	/** Whether a Save ended the session (its download links are on the page). */
 	saved: () => boolean;
-	confirm: (text: string) => boolean;
+	/** Asks `text`; resolves to the answer (true: Restart; false: Cancel or Esc). */
+	confirm: (text: string) => Promise<boolean>;
 	/** Stores the count (localStorage); a throw is ignored. */
 	store: (n: number) => void;
 	/** The page's URL, and the load of another. */
@@ -71,15 +73,24 @@ export type CpusFill = (offered: readonly number[], current: number) => void;
 export function cpusSelect(o: CpusSelectOptions): CpusFill {
 	const { select } = o;
 	let current = 0;
-	select.addEventListener("change", () => {
+	/** The selector back to the count the session runs (the last fill's, which may have come while the question was open). */
+	const back = () => {
+		select.value = String(current);
+	};
+	const refuse = (n: number, busy: string) => {
+		back();
+		o.status("cpus refused", `${n} CPUs: refused, ${busy} (at ${(performance.now() / 1000).toFixed(1)} s)`);
+	};
+	select.addEventListener("change", async () => {
 		const n = Number(select.value);
 		if (n === current) return;
 		const busy = o.busy();
-		if (busy || !o.confirm(cpusConfirmText(n, o.saved()))) {
-			select.value = String(current);
-			if (busy) o.status("cpus refused", `${n} CPUs: refused, ${busy} (at ${(performance.now() / 1000).toFixed(1)} s)`);
-			return;
-		}
+		if (busy) return refuse(n, busy);
+		const yes = await o.confirm(cpusConfirmText(n, o.saved())).catch(() => false);
+		if (!yes) return back();
+		// The page went on while the question was open.
+		const now = o.busy();
+		if (now) return refuse(n, now);
 		try {
 			o.store(n);
 		} catch {}

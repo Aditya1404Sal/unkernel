@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's CPU selector (src/android-cpus.ts) without a DOM: the counts it lists, the link a
-// change loads (cpusLink: ?cpus=N, with ?restore= and the other parameters kept), the confirm, the stored choice (a
-// write the browser refuses changes nothing), and a change refused while the page is busy (cpusBusy: a Save runs, or
-// an APK install runs, as apkInstall reports it) and taken after a Save ended the session, against fake page elements.
+// change loads (cpusLink: ?cpus=N, with ?restore= and the other parameters kept), the question (answered later: Restart
+// or Cancel), the stored choice (a write the browser refuses changes nothing), and a change refused while the page is
+// busy (cpusBusy: a Save runs, or an APK install runs, as apkInstall reports it) and taken after a Save ended the
+// session, against fake page elements.
 //
 //   node --test web/test/android-cpus.test.ts
 import test from "node:test";
@@ -18,11 +19,15 @@ const SAVE_RUNS = "a Save runs, and no new input reaches Android while it does; 
 
 type FakeOption = { value: string; textContent: string; selected: boolean };
 
+/** Until the promises settled so far have run their continuations. */
+const settled = () => new Promise((r) => setImmediate(r));
+
 /**
  * cpusSelect on a fake <select> at `PAGE`, filled with `offered` and `current` (null: not yet): `fill` fills it again,
- * `pick(v)` is the visitor's change; what it asked, stored, loaded and said, and how many change listeners it has.
+ * `pick(v)` is the visitor's change, settled once the question is answered (`answer`: yes, or the answer's promise);
+ * what it asked, stored, loaded and said, and how many change listeners it has.
  */
-function selector(offered: number[] | null, current: number, o: { busy?: () => string | undefined; yes?: boolean; saved?: boolean; store?: (n: number) => void } = {}) {
+function selector(offered: number[] | null, current: number, o: { busy?: () => string | undefined; yes?: boolean; answer?: () => Promise<boolean>; saved?: boolean; store?: (n: number) => void } = {}) {
 	let change: (() => void) | undefined, listeners = 0;
 	const select = {
 		value: "", disabled: true, options: [] as FakeOption[],
@@ -39,16 +44,17 @@ function selector(offered: number[] | null, current: number, o: { busy?: () => s
 	const asked: string[] = [], stored: number[] = [], loaded: string[] = [], statuses: Array<[string, string | null]> = [];
 	const fill = cpusSelect({
 		select: select as unknown as HTMLSelectElement, busy: o.busy ?? (() => undefined), saved: () => o.saved ?? false,
-		confirm: (text) => {
+		confirm: async (text) => {
 			asked.push(text);
-			return o.yes ?? true;
+			return o.answer ? o.answer() : o.yes ?? true;
 		},
 		store: o.store ?? ((n) => void stored.push(n)), href: () => PAGE, go: (href) => void loaded.push(href), status: (k, v) => void statuses.push([k, v]),
 	});
 	if (offered) fill(offered, current);
-	const pick = (v: string) => {
+	const pick = async (v: string) => {
 		select.value = v;
 		change!();
+		await settled();
 	};
 	return { select, fill, pick, asked, stored, loaded, statuses, listeners: () => listeners };
 }
@@ -73,7 +79,7 @@ test("cpusSelect lists the offered counts and marks the one this session runs; w
 	assert.equal(one.select.disabled, true, "a machine of fewer than 8 cores, a set without 8, or a plain manifest");
 });
 
-test("cpusSelect is wired once and filled when the counts are known: empty and disabled before, filled again after a failed restore", () => {
+test("cpusSelect is wired once and filled when the counts are known: empty and disabled before, filled again after a failed restore", async () => {
 	const s = selector(null, 0);
 	assert.deepEqual([s.select.options, s.select.disabled, s.listeners()], [[], true, 1], "the restore's manifest is not read yet");
 	// A version 1 set: 4 only, nothing to pick while its snapshot downloads.
@@ -83,19 +89,19 @@ test("cpusSelect is wired once and filled when the counts are known: empty and d
 	s.fill([4, 8], 4);
 	assert.deepEqual([s.select.options.map((o) => [o.value, o.selected]), s.select.value, s.select.disabled], [[["4", true], ["8", false]], "4", false]);
 	assert.equal(s.listeners(), 1, "a fill adds no listener");
-	s.pick("8");
+	await s.pick("8");
 	assert.deepEqual(s.asked, ["Android restarts from its home screen with 8 CPUs."], "asked once");
 	assert.equal(new URL(s.loaded[0]!).searchParams.get("cpus"), "8");
 	// The count shown last is the one it runs: picking it asks nothing.
 	const again = selector([4, 8], 8);
 	again.fill([4, 8], 4);
-	again.pick("4");
+	await again.pick("4");
 	assert.deepEqual([again.asked, again.loaded], [[], []]);
 });
 
-test("a change asks once, then stores the count and loads the page with ?cpus=N, ?restore= kept; a no changes nothing", () => {
+test("a change asks once, then stores the count and loads the page with ?cpus=N, ?restore= kept; a no changes nothing", async () => {
 	const s = selector([4, 8], 4);
-	s.pick("8");
+	await s.pick("8");
 	assert.deepEqual(s.asked, ["Android restarts from its home screen with 8 CPUs."]);
 	assert.equal(cpusConfirmText(8, false), s.asked[0]);
 	assert.deepEqual(s.stored, [8]);
@@ -105,31 +111,67 @@ test("a change asks once, then stores the count and loads the page with ?cpus=N,
 	assert.equal(u.searchParams.get("restore"), "/lineage/set.json", "the same set, restored at 8 (a fresh boot's link boots fresh at 8)");
 	assert.deepEqual(s.statuses, []);
 	const no = selector([4, 8], 8, { yes: false });
-	no.pick("4");
+	await no.pick("4");
 	assert.deepEqual(no.asked, ["Android restarts from its home screen with 4 CPUs."]);
 	assert.deepEqual([no.stored, no.loaded, no.statuses], [[], [], []]);
 	assert.equal(no.select.value, "8", "back to the count it runs");
 	// The count it runs already: nothing is asked.
 	const same = selector([4, 8], 4);
-	same.pick("4");
+	await same.pick("4");
 	assert.deepEqual([same.asked, same.stored, same.loaded], [[], [], []]);
 });
 
-test("a write the browser refuses (a private window) still loads the link, with no error line", () => {
+test("the question is answered later: nothing happens while it is open; Cancel (or Esc) puts the count back and neither stores nor loads", async () => {
+	let answer: (yes: boolean) => void = () => {};
+	const s = selector([4, 8], 4, { answer: () => new Promise((r) => { answer = r; }) });
+	await s.pick("8");
+	assert.deepEqual(s.asked, [cpusConfirmText(8, false)]);
+	assert.deepEqual([s.select.value, s.stored, s.loaded, s.statuses], ["8", [], [], []], "the question is open: the pick shows, nothing else");
+	answer(false);
+	await settled();
+	assert.deepEqual([s.select.value, s.stored, s.loaded, s.statuses], ["4", [], [], []], "the count it runs, no line");
+	// A fill while the question was open (a restore failed and the fresh boot's counts came): Cancel goes back to it.
+	await s.pick("8");
+	s.fill([4, 8], 8);
+	s.select.value = "4";
+	answer(false);
+	await settled();
+	assert.deepEqual([s.select.value, s.stored, s.loaded], ["8", [], []]);
+});
+
+test("a Save or an APK install that started while the question was open refuses the change after Restart", async () => {
+	let answer: (yes: boolean) => void = () => {}, saving = false;
+	const s = selector([4, 8], 4, { busy: () => cpusBusy(saving ? "running" : "none", undefined), answer: () => new Promise((r) => { answer = r; }) });
+	await s.pick("8");
+	saving = true;
+	answer(true);
+	await settled();
+	assert.deepEqual([s.select.value, s.stored, s.loaded], ["4", [], []]);
+	assert.equal(s.statuses[0]![0], "cpus refused");
+	assert.match(s.statuses[0]![1]!, /^8 CPUs: refused, a Save runs, /);
+});
+
+test("a question that fails (its dialog went away) is a Cancel", async () => {
+	const s = selector([4, 8], 4, { answer: () => Promise.reject(new Error("the dialog was removed")) });
+	await s.pick("8");
+	assert.deepEqual([s.select.value, s.stored, s.loaded, s.statuses], ["4", [], [], []]);
+});
+
+test("a write the browser refuses (a private window) still loads the link, with no error line", async () => {
 	const s = selector([4, 8], 4, {
 		store: () => {
 			throw new DOMException("The operation is insecure.", "SecurityError");
 		},
 	});
-	s.pick("8");
+	await s.pick("8");
 	assert.equal(new URL(s.loaded[0]!).searchParams.get("cpus"), "8");
 	assert.deepEqual(s.statuses, []);
 });
 
-test("a change while a Save runs is refused with the busy message and the selector goes back; nothing is asked, stored or loaded", () => {
+test("a change while a Save runs is refused with the busy message and the selector goes back; nothing is asked, stored or loaded", async () => {
 	let saving = true;
 	const s = selector([4, 8], 4, { busy: () => cpusBusy(saving ? "running" : "none", undefined) });
-	s.pick("8");
+	await s.pick("8");
 	assert.deepEqual([s.asked, s.stored, s.loaded], [[], [], []], "no reload: the Save goes on");
 	assert.equal(s.select.value, "4");
 	assert.equal(s.statuses.length, 1);
@@ -137,7 +179,7 @@ test("a change while a Save runs is refused with the busy message and the select
 	assert.match(s.statuses[0]![1]!, /^8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on \(at \d+\.\d s\)$/);
 	// The Save was refused and the session goes on: a change now asks.
 	saving = false;
-	s.pick("8");
+	await s.pick("8");
 	assert.deepEqual(s.asked, ["Android restarts from its home screen with 8 CPUs."]);
 	assert.equal(s.loaded.length, 1);
 });
@@ -151,9 +193,9 @@ test("cpusBusy: refused while a Save runs or an APK install runs; taken when no 
 	assert.equal(cpusBusy("saved", "Etar.apk"), "an APK install runs (Etar.apk); try again when it is done");
 });
 
-test("after a Save ended the session, a change asks once and loads the page at the new count", () => {
+test("after a Save ended the session, a change asks once and loads the page at the new count", async () => {
 	const s = selector([4, 8], 4, { busy: () => cpusBusy("saved", undefined), saved: true });
-	s.pick("8");
+	await s.pick("8");
 	assert.deepEqual(s.asked, [cpusConfirmText(8, true)], "the question warns that the download links go");
 	assert.deepEqual(s.stored, [8]);
 	assert.equal(new URL(s.loaded[0]!).searchParams.get("cpus"), "8");
@@ -166,8 +208,7 @@ test("a change while an APK install runs (apkInstall's installing()) is refused 
 	const input = { files: null as unknown, value: "", click: () => {}, addEventListener: (t: string, f: () => void) => { if (t === "change") picked = f; } };
 	const apk = apkInstall({
 		zone: { contains: () => false, classList: { toggle: () => {}, remove: () => {} } } as unknown as HTMLElement,
-		button: { disabled: false, textContent: "Install APK", addEventListener: () => {} } as unknown as HTMLButtonElement,
-		input: input as unknown as HTMLInputElement, status: () => {}, log: () => {},
+		setBusy: () => {}, input: input as unknown as HTMLInputElement, status: () => {}, log: () => {},
 	});
 	// The install's first guest command never answers: it runs for the rest of the test.
 	apk.ready({ exec: () => new Promise(() => {}) } as unknown as KernelHandle);
@@ -175,7 +216,7 @@ test("a change while an APK install runs (apkInstall's installing()) is refused 
 	picked!();
 	await new Promise((r) => setTimeout(r, 10));
 	const s = selector([4, 8], 4, { busy: () => cpusBusy("none", apk.installing()) });
-	s.pick("8");
+	await s.pick("8");
 	assert.match(s.statuses[0]![1]!, /^8 CPUs: refused, an APK install runs \(Etar\.apk\); try again when it is done \(at \d+\.\d s\)$/);
 	assert.deepEqual([s.asked, s.stored, s.loaded], [[], [], []]);
 	assert.equal(cpusBusy("running", "Etar.apk"), SAVE_RUNS);

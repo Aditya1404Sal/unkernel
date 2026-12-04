@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's APK install (src/android-apk.ts) without a DOM or a kernel: the code paths read
 // from `cmd package list packages -f` (codePaths), Android's reason from `cmd package install`'s output
-// (androidReason), and the installs the page refuses before any guest command (apkInstall: one at a time, and none
-// while the page is busy), against a fake machine and fake page elements.
+// (androidReason), the installs the page refuses before any guest command (apkInstall: one at a time, and none
+// while the page is busy), and what the page's Install APK button is told while one runs (setBusy), against a fake
+// machine and fake page elements.
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
@@ -60,23 +61,23 @@ test("androidReason: the text in Failure [...], brackets inside it kept; else th
 	assert.equal(androidReason("  Error: Unknown option: -Q\n"), "Error: Unknown option: -Q", "no Failure [...]: the output");
 });
 
-/** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK. */
+/** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK; `busy` what setBusy was told. */
 function page(busy?: () => string | undefined) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const statuses: Array<[string, string]> = [];
 	let change: (() => void) | undefined;
 	const input = { files: null as unknown, value: "", click: () => {}, addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
-	const button = { disabled: false, textContent: "Install APK", addEventListener: () => {} };
 	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
+	const told: Array<[boolean, string]> = [];
 	const apk = apkInstall({
-		zone: zone as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, input: input as unknown as HTMLInputElement,
+		zone: zone as unknown as HTMLElement, setBusy: (b, label) => void told.push([b, label]), input: input as unknown as HTMLInputElement,
 		status: (k, v) => statuses.push([k, v]), log: () => {}, busy,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
 		change!();
 	};
-	return { apk, statuses, pick, button };
+	return { apk, statuses, pick, busy: told };
 }
 const apkFile = (name: string) => new File([new Uint8Array(4096)], name);
 
@@ -91,7 +92,7 @@ test("a second file while one installs is refused, with no guest command for it"
 	assert.equal(calls.length, 1, "only the first install's list");
 	assert.match(p.apk.runs[1]!.message!, /^Notes\.apk: refused, one install at a time \(Etar\.apk is installing\); try again when it is done$/);
 	assert.equal(p.statuses.at(-1)![0], "apk refused");
-	assert.equal(p.button.textContent, "Installing…");
+	assert.deepEqual(p.busy, [[true, "Installing…"]], "the first install runs on");
 });
 
 test("a file while the page is busy (a Save runs) is refused, with no guest command", async () => {
@@ -105,7 +106,7 @@ test("a file while the page is busy (a Save runs) is refused, with no guest comm
 	assert.deepEqual(calls, [], "nothing reached Android");
 	assert.equal(p.apk.runs[0]!.message, `Etar.apk: refused, ${why}`);
 	assert.deepEqual(p.statuses.at(-1)![0], "apk refused");
-	assert.equal(p.button.textContent, "Install APK", "the button stays as it was");
+	assert.deepEqual(p.busy, [], "the button stays as it was");
 	// Once the page is no longer busy, a file installs (here it fails at the list, after asking Android for it).
 	why = undefined;
 	p.pick(apkFile("Etar.apk"));
@@ -113,6 +114,26 @@ test("a file while the page is busy (a Save runs) is refused, with no guest comm
 	assert.equal(p.apk.runs[1]!.result, "failed");
 	assert.deepEqual(calls, [["cmd", "package", "list", "packages", "-f"]]);
 	assert.match(p.apk.runs[1]!.message!, /cmd package list packages -f: no list here$/);
+	assert.deepEqual(p.busy, [[true, "Installing…"], [false, "Install APK"]]);
+});
+
+test("setBusy: an install records Installing… when it starts and Install APK at its end; a file before Android is ready records nothing", async () => {
+	const p = page();
+	p.pick(apkFile("Early.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.runs[0]!.result, "failed");
+	assert.match(p.statuses.at(-1)![1], /^Early\.apk \(4 KiB\): Android is not ready yet /);
+	assert.deepEqual(p.busy, [], "no install ran");
+	let answer: (r: ExecResult) => void = () => {};
+	const { vm } = fakeVm(() => new Promise<ExecResult>((r) => { answer = r; }));
+	p.apk.ready(vm);
+	p.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(p.busy, [[true, "Installing…"]]);
+	answer({ stdout: "", stderr: "no list here", exitCode: 1 } as ExecResult);
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(p.busy, [[true, "Installing…"], [false, "Install APK"]]);
+	assert.match(p.statuses.at(-1)![1], /^Etar\.apk \(4 KiB\): failed after \d+\.\d s: cmd package list packages -f: no list here$/);
 });
 
 test("installing(): the file an install runs for, none before it, after it or for a refused file (a change of CPUs waits for it)", async () => {
