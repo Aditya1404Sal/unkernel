@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The android page (android.html, rendered by android-main.tsx before android.ts loads), in unkernel.dev's look: the
-// top bar; the page's notes (#fresh: a restore whose screen failed its check, with the link that boots fresh;
-// #saved: a Save's files); the phone; the dock with the settings popover; the toast; the CPU question; and the
-// sheets, About and Details. Details holds the console's log (#log), which android.ts writes from its load on: it is
-// rendered once, in a dialog that stays mounted while closed, and never again by React (no children).
-import { Fragment, useRef } from "react";
-import { androidUi, useAndroidUi } from "../../android-ui.ts";
-import { statusLines } from "../../android-view.ts";
-import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
+// The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
+// top bar; the page's cards over the phone (#fresh: a restore whose screen failed its check, with the link that boots
+// fresh; #saved: a Save's three files and how to restore them); the phone; the dock with the settings popover; the
+// toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details (DetailsSheet.tsx, which holds the
+// console's log, #log: always mounted, as android.ts writes it from its load on).
+import { useRef } from "react";
+import { useAndroidUi } from "../../android-ui.ts";
 import { ToastView } from "../ToastView.tsx";
+import { AboutSheet } from "./AboutSheet.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
+import { DetailsSheet } from "./DetailsSheet.tsx";
 import { Dock } from "./Dock.tsx";
 import { Phone } from "./Phone.tsx";
 import { TopBar } from "./TopBar.tsx";
+
+/** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
+const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
 
 export function Page() {
 	return (
@@ -24,28 +27,37 @@ export function Page() {
 			<Dock />
 			<Toast />
 			<CpuQuestion />
-			<Sheets />
+			<AboutSheet />
+			<DetailsSheet />
 		</div>
 	);
 }
 
-/** #fresh and #saved, each hidden while it has nothing to say. */
+/**
+ * #fresh and #saved, cards over the phone, each hidden while it has nothing to say. #fresh's text and its link are
+ * what a check reads ("This restore's screen failed its check (<why>): boot LineageOS fresh"). #saved's links are the
+ * Save's files again, should the browser hold a download back.
+ */
 function Notes() {
 	const fresh = useAndroidUi((s) => s.fresh);
 	const saved = useAndroidUi((s) => s.saved);
 	return (
 		<div className="android-notes">
-			<p id="fresh" role="alert" hidden={!fresh} className="android-note">
+			<p id="fresh" role="alert" hidden={!fresh} className="android-note" data-tone="warn">
 				{fresh && <>{`This restore's screen failed its check (${fresh.why}): `}<a href={fresh.href}>boot LineageOS fresh</a></>}
 			</p>
-			<p id="saved" hidden={!saved} className="android-note">
+			<section id="saved" hidden={!saved} aria-labelledby="saved-title" className="android-note">
 				{saved && <>
-					{"Saved (put the three files in one folder on a site that serves this page, then ?restore=URL of manifest.json): "}
-					{saved.map((f, i) => (
-						<Fragment key={f.name}>{i ? ", " : ""}<a href={f.url} download={f.name}>{`${f.name} (${f.mib.toFixed(1)} MiB)`}</a></Fragment>
-					))}
+					<h2 id="saved-title" className="android-note-title">Saved: this session has ended</h2>
+					<p>Your browser downloads the three files. If it held one back, take it here:</p>
+					<ul className="android-note-files">
+						{saved.map((f) => (
+							<li key={f.name}><a href={f.url} download={f.name}>{f.name}</a> <span>{size(f.mib)}</span></li>
+						))}
+					</ul>
+					<p className="android-note-hint">To restore it, put the three files in one folder on a site that serves this page, then open this page with <span className="whitespace-nowrap">?restore=</span> and the URL of manifest.json.</p>
 				</>}
-			</p>
+			</section>
 		</div>
 	);
 }
@@ -56,28 +68,4 @@ function Toast() {
 	const last = useRef("");
 	if (t) last.current = t.msg;
 	return <ToastView msg={last.current} show={!!t} />;
-}
-
-/** About, and Details with the status lines and the log (#log, always mounted). */
-function Sheets() {
-	const sheet = useAndroidUi((s) => s.sheet);
-	const what = useAndroidUi((s) => s.what);
-	const status = useAndroidUi((s) => s.status);
-	const close = () => androidUi.set({ sheet: null });
-	return (
-		<>
-			<Dialog id="about" open={sheet === "about"} onCancel={close} size="sheet" labelledBy="about-title">
-				{sheet === "about" && (
-					<AlertContent id="about" icon="mark" title="Android on unkernel" msg={what || "LineageOS 24 (Android 17) on a Linux kernel compiled to WebAssembly, in this tab."}
-						actions={<AlertButton kind="primary" onClick={close}>Close</AlertButton>} />
-				)}
-			</Dialog>
-			<Dialog id="details" open={sheet === "details"} onCancel={close} size="sheet" labelledBy="details-title" className="android-details">
-				<h2 id="details-title" className="alert-title">Details</h2>
-				{sheet === "details" && <pre className="alert-detail android-status">{statusLines(status)}</pre>}
-				<pre id="log" className="alert-detail" />
-				<div className="alert-actions"><AlertButton kind="primary" onClick={close}>Close</AlertButton></div>
-			</Dialog>
-		</>
-	);
 }

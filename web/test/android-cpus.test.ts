@@ -4,7 +4,7 @@
 // change loads (cpusLink: ?cpus=N, with ?restore= and the other parameters kept), the question (answered later: Restart
 // or Cancel), the stored choice (a write the browser refuses changes nothing), and a change refused while the page is
 // busy (cpusBusy: a Save runs, or an APK install runs, as apkInstall reports it) and taken after a Save ended the
-// session, against fake page elements.
+// session, against fake page elements; the toasts the page shows for the lines written (android-view.ts toastFor).
 //
 //   node --test web/test/android-cpus.test.ts
 import test from "node:test";
@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { apkInstall } from "../src/android-apk.ts";
 import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus } from "../src/android-cpus.ts";
+import { toastFor } from "../src/android-view.ts";
 
 const PAGE = "http://127.0.0.1:8491/android.html?restore=/lineage/set.json&wisp=ws://127.0.0.1:8492/&cpus=4#log";
 /** The line a dropped APK gets while a Save runs (SAVE_RUNS), which a change of CPUs gets too. */
@@ -177,6 +178,7 @@ test("a change while a Save runs is refused with the busy message and the select
 	assert.equal(s.statuses.length, 1);
 	assert.equal(s.statuses[0]![0], "cpus refused");
 	assert.match(s.statuses[0]![1]!, /^8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on \(at \d+\.\d s\)$/);
+	assert.deepEqual(toastFor(...s.statuses[0]!), { msg: "8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on" }, "the toast");
 	// The Save was refused and the session goes on: a change now asks.
 	saving = false;
 	await s.pick("8");
@@ -228,6 +230,7 @@ test("percpuStatus: the kernel's per-CPU allocation failure gives the status lin
 	// From a fresh 8-CPU boot's console (2026-12-04), which lost its look service.
 	assert.equal(percpuStatus("[   56.375904] percpu: allocation failed, size=12 align=4 atomic=0, failed to allocate new chunk"), text);
 	assert.equal(percpuStatus("[   56.444130] percpu: allocation failed, size=4 align=4 atomic=0, failed to allocate new chunk\r"), text);
+	assert.deepEqual(toastFor("kernel", text), { msg: "Android ran out of per-CPU memory, so some of its services did not start: reload the page", stay: true }, "the toast");
 	for (const l of ["[    0.000000] percpu: max_distance=0x88000 too large for vmalloc space 0x0", "[    0.000000] percpu: Embedded 17 pages/cpu s38616 r0 d31016 u69632",
 		"[    0.000000] percpu: wasting 120 pages per chunk", ""])
 		assert.equal(percpuStatus(l), null, l);

@@ -2737,8 +2737,20 @@ frame (`#fb` in `#left`, the APK drop zone), a dock under it (Back
 `#apkfile`, Settings `#settings`), and the settings popover over the
 dock (the CPUs selector `#cpus`, Look, Advanced `#advanced` with Save
 snapshot `#save`, Sync disk `#sync` and Stop `#stop`, About and
-Details); toasts for events; Details holds the status lines and the
-console's log (`#log`). `src/android-main.tsx` renders the page
+Details); toasts for events; cards over the phone: `#fresh` (a
+restore whose screen failed its check, with the link that boots
+fresh) and `#saved` (a Save's three files as links and how to restore
+them). After a Save the top bar says the session ended and Back, Home
+and Install APK dim. About is a sheet for visitors (how to use the
+phone, the seven apps with their licences and F-Droid pages, APKs, what
+it needs), with no URL options or numbers; Details holds what runs,
+the status lines, "For developers" (closed at first: the URL options,
+Save and restore with the sets' formats, the CPUs, the measurements and
+the memory, as below) and the console's log (`#log`, in the sheet,
+which stays mounted while closed). Below 640 px the top bar shows the
+mark and the state only, the phone is as wide as the page with the dock
+right under it, and the popover, About and Details are sheets along the
+bottom edge. `src/android-main.tsx` renders the page
 (`src/components/android/`, `src/android.css`) before it loads
 `src/android.ts`, so every element exists when that module takes it by
 id; `src/android-ui.ts` is the page's store, which `src/android.ts`
@@ -2757,7 +2769,8 @@ the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: the
-starting or running state, an event's toast, the lines as text
+starting or running state (or a session a Save ended), an event's
+toast, the lines as text
 (`web/test/android-view.test.ts`).
 
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,

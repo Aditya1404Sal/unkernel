@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// About (#about, opened from Settings): the android page's text for visitors, in a sheet (Dialog size "sheet"; a
+// bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
+// and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
+// needs (WebGL2, the cores for 8 CPUs). Short plain sentences: the URL options and the measurements are in Details'
+// "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
+// Settings (the button that opened it went with the popover).
+import { useEffect, useRef } from "react";
+import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
+
+/** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
+const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> = [
+	["Calculator (Fossify)", "org.fossify.math", "GPL-3.0 or later"],
+	["Notes (Fossify)", "org.fossify.notes", "GPL-3.0 or later"],
+	["File Manager (Fossify)", "org.fossify.filemanager", "GPL-3.0 or later"],
+	["2048 (Privacy Friendly)", "org.secuso.privacyfriendly2048", "GPL-3.0 or later"],
+	["Etar, a calendar", "ws.xsoh.etar", "GPL-3.0 or later"],
+	["FOSS Browser", "de.baumann.browser", "GPL-3.0 or later", "in the app list"],
+	["Fennec F-Droid (Firefox)", "org.mozilla.fennec_fdroid", "MPL-2.0", "the default browser, the browser icon on the home screen"],
+];
+
+export function AboutSheet() {
+	const open = useAndroidUi((s) => s.sheet === "about");
+	const close = () => androidUi.set({ sheet: null });
+	const was = useRef(open);
+	// After the dialog's own effect (it is a child), which closed it.
+	useEffect(() => {
+		if (was.current && !open) document.getElementById("settings")?.focus();
+		was.current = open;
+	}, [open]);
+	return (
+		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" className="android-sheet">
+			<AlertContent id="about" icon="mark" title="Android on unkernel"
+				msg="LineageOS 24 (Android 17) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab."
+				actions={<AlertButton kind="primary" onClick={close}>Close</AlertButton>}>
+				<div className="android-sheet-body">
+					<h3>Using the phone</h3>
+					<ul>
+						<li>The screen works as a touchscreen: press, drag and release with the mouse, a finger or a pen to tap, swipe and long press.</li>
+						<li>A right click is Back. The mouse wheel scrolls.</li>
+						<li>Keys type once you have pressed the screen.</li>
+						<li>The bar under the phone has Back, Home, Install APK and Settings.</li>
+						<li>Sound plays once you tap, click or press a key on the page.</li>
+						<li>Settings has the look, Auto, Dark or Light. Android takes the same look.</li>
+					</ul>
+					<h3>Its apps</h3>
+					<p>Seven open-source apps from F-Droid come with it. Each name links to its F-Droid page, which links its source.</p>
+					<ul>
+						{APPS.map(([name, pkg, licence, note]) => (
+							<li key={pkg}>
+								<a href={`https://f-droid.org/packages/${pkg}`} target="_blank" rel="noopener">{name}</a>
+								{`: ${licence}${note ? `; ${note}` : ""}`}
+							</li>
+						))}
+					</ul>
+					<h3>Your own apps</h3>
+					<ul>
+						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
+						<li>An app you install is gone when you reload the page.</li>
+					</ul>
+					<h3>What it needs</h3>
+					<ul>
+						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
+						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count in Settings; Android then restarts from its home screen.</li>
+					</ul>
+					<p className="android-sheet-end">Details, in Settings, shows what runs, its status and its log.</p>
+				</div>
+			</AlertContent>
+		</Dialog>
+	);
+}
