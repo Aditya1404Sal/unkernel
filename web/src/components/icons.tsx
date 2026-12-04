@@ -69,6 +69,12 @@ export const TileIcon = ({ side, ...p }: P & { side: "left" | "right" }) => (
 export const CloseIcon = (p: P) => <Icon {...p}><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></Icon>;
 /** A chevron pointing right (a disclosure: turned down while open). */
 export const ChevronIcon = (p: P) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>;
+/** An arrow pointing left: Back (the android page's dock). */
+export const BackIcon = (p: P) => <Icon {...p}><path d="M19.5 12h-15M10.5 6l-6 6 6 6" /></Icon>;
+/** A house, as the Docs window's Home (Docs.tsx): Home (the android page's dock). */
+export const HomeIcon = (p: P) => <Icon {...p}><path d="M3.5 11 12 4l8.5 7M5.5 9.5V20h13V9.5" /></Icon>;
+/** Settings: the gear of the Settings app (SysIcon, sysapps.ts), for a Settings control outside the desktop (the android page's dock). */
+export const SettingsIcon = (p: P) => <SysIcon {...p} />;
 /** Two overlapping sheets: copy. */
 export const CopyIcon = (p: P) => <Icon {...p}><rect x="8.5" y="8.5" width="12" height="12" rx="2" /><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" /></Icon>;
 /** A tick: done (a copy made). */

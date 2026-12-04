@@ -612,6 +612,25 @@
 	/* A meter (an applet with Bars): its icon and its bars, close together. */
 	.tb-meter { gap: 4px; }
 }
+/* The boot ring (components/Ring.tsx: in the boot indicator, BootIndicator.tsx,
+   and on a page outside the desktop): a faint track and an arc filled to --p
+   (0 to 1) in the text's colour, which breathes once it has shown for a
+   second. index.html has the same rules for its first paint. A negative p
+   (data-spin: no progress to show) is a quarter arc that turns. */
+.tb-boot-ring { flex: none; }
+.tb-boot-track { stroke: color-mix(in srgb, var(--color-ink, #fff) 26%, transparent); }
+.tb-boot-arc {
+	stroke: currentColor; stroke-dasharray: 100px; stroke-dashoffset: calc((1 - var(--p, 0)) * 100px);
+	transition: stroke-dashoffset .25s ease-out;
+	animation: tb-boot-breathe 1.4s ease-in-out 1s infinite alternate;
+}
+@keyframes tb-boot-breathe { to { opacity: .45; } }
+.tb-boot-ring[data-spin] { animation: tb-boot-spin 1s linear infinite; }
+.tb-boot-ring[data-spin] .tb-boot-arc { stroke-dashoffset: 75px; transition: none; animation: none; }
+@keyframes tb-boot-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+	.tb-boot-arc, .tb-boot-ring[data-spin] { transition: none; animation: none; }
+}
 /* The Control Center item (#tb-status, TopBar.tsx; its popover is
    ControlCenter.tsx #tb-cc) shows the state: plain while the page boots and
    runs, red on an error, dim once the kernel has stopped (green while

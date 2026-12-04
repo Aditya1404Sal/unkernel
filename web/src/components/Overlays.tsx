@@ -13,7 +13,7 @@ import { KW } from "../kw.ts";
 import { useStore } from "../store.ts";
 import { fmtMiB } from "../format.ts";
 import { Alert, AlertButton, AlertContent, Dialog } from "./Dialog.tsx";
-import { Mark } from "./icons.tsx";
+import { ToastView } from "./ToastView.tsx";
 
 /**
  * After Suspend: a card in the middle of the desktop with Resume, which
@@ -92,22 +92,14 @@ export function OtherTabCard() {
  * on narrow screens (style.css .toast). The mark, the message, and maybe a
  * button (`action`, ui.toastAction()); a mouse click on it leaves the focus
  * where it was (the terminal). Only a toast with a button takes presses.
+ * Its markup is ToastView.tsx's.
  */
 export function Toast() {
 	const t = useStore((s) => s.toast);
 	// Keep the last message while it fades out.
 	const last = useRef<{ msg: string; action?: string }>({ msg: "" });
 	if (t) last.current = t;
-	return (
-		<div id="toast" role="status" aria-live="polite" data-show={!!t || undefined} data-action={!!t?.action || undefined} className="toast">
-			<Mark size={20} className="flex-none" />
-			<span className="min-w-0 break-words">{last.current.msg}</span>
-			{t?.action && (
-				<button id="toast-action" type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => KW.ui!.toastAction()}
-					className="btn btn-sm flex-none">{t.action}</button>
-			)}
-		</div>
-	);
+	return <ToastView msg={last.current.msg} action={t?.action} show={!!t} onAction={() => KW.ui!.toastAction()} />;
 }
 
 /**
