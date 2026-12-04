@@ -105,6 +105,9 @@ their top):
   `DesktopSettings.tsx`, `SystemInfo.tsx`, `Overview.tsx`, `About.tsx`,
   `Display.tsx` and `Pad.tsx` (the display's content: rotation, mouse and
   touch input, touch controls), `Preview.tsx` (the Browser's content), `Docs.tsx` (the Docs window's),
+  `Ring.tsx` and `ToastView.tsx` (the boot ring of `BootIndicator.tsx`
+  and the toast's markup of `Overlays.tsx`, in files of their own so that
+  a page without the desktop shows them too),
   `WaylandOutput.tsx`, `Dialog.tsx`, `Overlays.tsx` (the confirm and paste
   dialogs, the Resume card, the toast), `icons.tsx`.
 

@@ -18,24 +18,15 @@
 // its first line, during a quiet resume), App.tsx sets #app's data-blank,
 // which style.css turns into a faint "Starting…" or "Resuming…" in the
 // console's window (index.html's copy of that window has it too).
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { reducedMotion } from "../hooks.ts";
 import { useStore } from "../store.ts";
 import { openSection } from "../sysapps.ts";
+import { Ring } from "./Ring.tsx";
 
 /** The fade-out, as in style.css's .tb-boot transition. */
 const FADE_MS = 180;
-
-/** The ring: a faint track and an arc filled clockwise from the top to p (0 to 1), in the text's colour. */
-function Ring({ p }: { p: number }) {
-	return (
-		<svg className="tb-boot-ring" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{ "--p": p } as CSSProperties}>
-			<circle cx="8" cy="8" r="6" strokeWidth="2" className="tb-boot-track" />
-			<circle cx="8" cy="8" r="6" strokeWidth="2" pathLength="100" transform="rotate(-90 8 8)" className="tb-boot-arc" />
-		</svg>
-	);
-}
 
 /** The boot indicator until the boot is over (and its fade), then `children` (the focused app's name). */
 export function BootSlot({ children }: { children: ReactNode }) {
