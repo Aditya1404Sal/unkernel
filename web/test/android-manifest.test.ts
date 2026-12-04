@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's rules (src/android-manifest.ts) without a DOM or a kernel: how a visit starts
 // (no WebGL2, nothing served, a restore link, a fresh boot), the files and the data disk a snapshot's manifest may
-// name, a snapshot set's entry for the visitor's look, the refusals a manifest of another build or network gets before
-// anything is downloaded, why a restore failed and whether it is tried again, Android's night mode for the visitor
+// name, the visit's CPU count and a snapshot set's entry for it and the visitor's look (set versions 1 and 2), the
+// refusals a manifest of another build, network or CPU count gets before anything is downloaded, why a restore
+// failed and whether it is tried again, Android's night mode for the visitor
 // (the look a save reads from the guest and waits for, the page's commands one after another, and whether a restore
 // needs it switched), and the guest commands around a snapshot against a fake machine. Also the page's GPU pieces
 // (src/android-gpu.ts: the command line, the renderer option, the scanout's painter, a snapshot manifest's gpu part,
@@ -27,10 +28,12 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, fetchManifest, fetchOk, lookLine, manifestUrlOf,
+	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
+	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, retriesOf, saveRefusalText, schemeRefusal, screenCheck,
-	screenFailStatus, screenSample, setNight, sha256Hex,
-	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type Manifest, type Served,
+	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
+	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
+	type Served,
 } from "../src/android-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
@@ -197,7 +200,7 @@ test("planOf: a manifest of another format, or whose machine is no machine, is r
 		refused({ ...snapshot(), format }, AT, /^the manifest's format is .*, not "unkernel-android-snapshot 1": this page restores only its own Save's$/);
 	for (const [cpus, memoryMiB] of [[0, 2048], [-4, 2048], [2.5, 2048], ["4", 2048], [4, 0], [4, "2048"], [4, 1e300], [4, undefined]])
 		refused({ ...snapshot(), cpus: cpus as number, memoryMiB: memoryMiB as number }, AT, /^the manifest's machine is no machine \(cpus .*, memoryMiB .*\)$/);
-	assert.ok(planOf({ ...snapshot(), cpus: 1, memoryMiB: 512 }, AT, PAGE, served(), true), "any whole numbers: the restore runs the snapshot's own");
+	assert.ok(planOf({ ...snapshot(), cpus: 1, memoryMiB: 512 }, AT, PAGE, served(), true), "any whole numbers: the page's counts are restoreManifest's rule");
 });
 
 test("planOf: what is not a manifest at all is refused as the manifest, not a TypeError", () => {
@@ -256,8 +259,8 @@ const DARK = nightOf(null, true), LIGHT = nightOf(null, false);
 
 test("a set picks dark for a dark visitor and light for a light one", async (t) => {
 	const both = snapshotSetOf({ format: SET_FORMAT, dark: "dark/manifest.json", light: "light/manifest.json" }, new URL("http://127.0.0.1:8080/s/set.json"), PAGE);
-	assert.equal(pickSnapshot(both, true).href, "http://127.0.0.1:8080/s/dark/manifest.json");
-	assert.equal(pickSnapshot(both, false).href, "http://127.0.0.1:8080/s/light/manifest.json");
+	assert.equal(pickSnapshot(both, 4, true).href, "http://127.0.0.1:8080/s/dark/manifest.json");
+	assert.equal(pickSnapshot(both, 4, false).href, "http://127.0.0.1:8080/s/light/manifest.json");
 	// What the page does with ?restore= of a set: the set, then the manifest of the visitor's look, planned as any other.
 	const seen: string[] = [];
 	const base = await serve(t, {
@@ -331,7 +334,7 @@ test("a set with one entry missing falls back to the other and sets the night mo
 	assert.equal(nightToSet(null, "no"), null);
 	seen.length = 0;
 	await assert.rejects(restoreManifest(new URL("/s/neither.json", base), page, DARK),
-		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names no snapshot (neither dark nor light)");
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names no 4-CPU snapshot (neither dark nor light)");
 	assert.deepEqual(seen, ["/s/neither.json"]);
 });
 
@@ -367,8 +370,8 @@ test("a set whose entries are of another build is refused before any download", 
 test("snapshotSetOf: a set's entries are two manifests on this site, relative to the set; an entry that is a set itself is refused", async (t) => {
 	const at = new URL("http://127.0.0.1:8080/s/set.json");
 	const ok = snapshotSetOf({ format: SET_FORMAT, dark: "/elsewhere/manifest.json", light: "http://127.0.0.1:8080/s/l/manifest.json" }, at, PAGE);
-	assert.equal(ok.dark?.href, "http://127.0.0.1:8080/elsewhere/manifest.json", "a path on this site, as a restore link may name");
-	assert.equal(ok.light?.href, "http://127.0.0.1:8080/s/l/manifest.json");
+	assert.equal(ok.byCpus.get(4)?.dark?.href, "http://127.0.0.1:8080/elsewhere/manifest.json", "a path on this site, as a restore link may name");
+	assert.equal(ok.byCpus.get(4)?.light?.href, "http://127.0.0.1:8080/s/l/manifest.json");
 	for (const [look, v] of [["dark", "https://evil.example/manifest.json"], ["light", "//evil.example/m.json"], ["dark", "data:application/json,{}"], ["light", ""], ["dark", 7], ["light", ["m.json"]]] as const)
 		assert.throws(() => snapshotSetOf({ format: SET_FORMAT, [look]: v }, at, PAGE), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" &&
 			e.message === `the snapshot set's ${look} entry ${JSON.stringify(v)} is not a manifest's http(s) URL on this site (http://127.0.0.1:8080)`, JSON.stringify(v));
@@ -376,7 +379,7 @@ test("snapshotSetOf: a set's entries are two manifests on this site, relative to
 		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names one manifest for both looks (/s/m.json): a snapshot is saved in one of them");
 	const base = await serve(t, { "/s/set.json": setOf({ dark: "inner.json" }), "/s/inner.json": setOf({ dark: "dark/manifest.json" }) });
 	await assert.rejects(restoreManifest(new URL("/s/set.json", base), new URL("/android.html", base), DARK),
-		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set's dark entry /s/inner.json is a snapshot set itself: a set names snapshot manifests");
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set's 4-CPU dark entry /s/inner.json is a snapshot set itself: a set names snapshot manifests");
 });
 
 test("a snapshot saved dark restores for a light visitor with a switch", async (t) => {
@@ -468,7 +471,7 @@ test("a set whose entry cannot be fetched restores its other entry, then switche
 	}
 	// Neither can be fetched: the restore fails with both reasons (the page boots fresh).
 	await assert.rejects(restoreManifest(new URL("/s/both.json", base), page, DARK), (e: unknown) => !(e instanceof NotRestored) &&
-		(e as Error).message === "the snapshot set's dark entry could not be fetched (/s/dark/manifest.json: HTTP 404), nor its light one (/s/none/manifest.json: HTTP 404)");
+		(e as Error).message === "the snapshot set's 4-CPU dark entry could not be fetched (/s/dark/manifest.json: HTTP 404), nor its light one (/s/none/manifest.json: HTTP 404)");
 	// A refused entry (here a redirect) is no failed fetch: the other is not tried.
 	seen.length = 0;
 	await assert.rejects(restoreManifest(new URL("/s/refused.json", base), page, DARK), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && /redirects elsewhere/.test(e.message));
@@ -497,6 +500,251 @@ test("a set entry that does not answer gives its other entry within the time lim
 	assert.equal(r.set?.look, "light");
 	assert.equal(r.set?.why, "/s/mute/manifest.json: no answer within 0.3 s");
 	assert.equal(r.night, "no");
+});
+
+test("cpusOffered: 4 and 8 CPUs as the snapshots and this machine's cores allow, smallest first; 4 always, also where the browser names no core count", () => {
+	assert.deepEqual(CPU_COUNTS, [4, 8]);
+	assert.deepEqual(cpusOffered([4, 8], 18), [4, 8]);
+	assert.deepEqual(cpusOffered([4, 8], 8), [4, 8], "a count equal to the cores is offered");
+	assert.deepEqual(cpusOffered([4, 8], 6), [4]);
+	assert.deepEqual(cpusOffered([4, 8], 2), [4], "4 also on a machine with fewer cores");
+	assert.deepEqual(cpusOffered([4], 18), [4], "only the counts that have a snapshot");
+	assert.deepEqual(cpusOffered([4, 8], undefined), [4], "no core count from the browser: 4 only");
+	assert.deepEqual(cpusOffered([16, 8], 18), [4, 8], "sorted, 4 without a snapshot of it, and 16 is no count");
+	assert.deepEqual(cpusOffered([], 18), [4]);
+	assert.deepEqual(cpusOffered([2, 6, 12, 16, 32], 64), [4], "no count but 4 and 8");
+	for (const cores of [0, -8, Number.NaN, 7.5, Infinity]) assert.deepEqual(cpusOffered([4, 8], cores), [4], `${cores} cores: not a core count`);
+});
+
+test("cpusChosen: ?cpus= wins, else the stored choice, else 4; a wish not offered gets the nearest offered count below it, and why", () => {
+	assert.deepEqual(cpusChosen(null, null, [4, 8], 18), { cpus: 4, why: null });
+	// Above the page's counts: its top count, or the nearest offered below it with why that one is not.
+	assert.deepEqual(cpusChosen("16", "4", [4, 8], 10), { cpus: 8, why: "?cpus=16: this page offers at most 8 CPUs, so 8 CPUs" });
+	assert.deepEqual(cpusChosen("16", null, [4], 6), { cpus: 4, why: "?cpus=16: this page offers at most 8 CPUs; 8 CPUs are more than this machine's 6 cores, so 4 CPUs" });
+	assert.deepEqual(cpusChosen(null, "8", [4, 8], 10), { cpus: 8, why: null });
+	assert.deepEqual(cpusChosen("7", null, [4, 8], 18), { cpus: 4, why: "?cpus=7: this page runs 4 or 8 CPUs, so 4 CPUs" });
+	assert.deepEqual(cpusChosen("abc", null, [4], 18), { cpus: 4, why: "?cpus=abc: this page runs 4 or 8 CPUs, so 4 CPUs" });
+	// ?cpus= wins over the stored choice, and a count offered is taken as it is.
+	assert.deepEqual(cpusChosen("4", "8", [4, 8], 18), { cpus: 4, why: null });
+	assert.deepEqual(cpusChosen("8", "4", [4, 8], 18), { cpus: 8, why: null });
+	// The stored choice is lowered as ?cpus= is, and its line names it.
+	assert.deepEqual(cpusChosen(null, "16", [4, 8], 10), { cpus: 8, why: "the stored choice \"16\": this page offers at most 8 CPUs, so 8 CPUs" });
+	assert.deepEqual(cpusChosen(null, "8", [4], 6), { cpus: 4, why: "the stored choice \"8\": 8 CPUs are more than this machine's 6 cores, so 4 CPUs" });
+	assert.deepEqual(cpusChosen(null, "abc", [4, 8], 18), { cpus: 4, why: "the stored choice \"abc\": this page runs 4 or 8 CPUs, so 4 CPUs" });
+	// No core count from the browser: 4 only, and the line says why.
+	assert.deepEqual(cpusChosen("8", null, cpusOffered([4, 8], undefined), undefined),
+		{ cpus: 4, why: "?cpus=8: this browser does not say how many cores this machine has, so 4 CPUs" });
+	// Within the cores, but no snapshot at that count.
+	assert.deepEqual(cpusChosen("8", null, cpusOffered([4], 18), 18), { cpus: 4, why: "?cpus=8: no 8-CPU snapshot to restore, so 4 CPUs" });
+	assert.deepEqual(cpusChosen("16", null, cpusOffered([4], 18), 18), { cpus: 4, why: "?cpus=16: this page offers at most 8 CPUs; no 8-CPU snapshot to restore, so 4 CPUs" });
+	// Nearest below: a number above the counts, between or below them, or no whole number.
+	assert.equal(cpusChosen("12", null, [4, 8], 18).cpus, 8);
+	assert.deepEqual(cpusChosen("32", null, [4, 8], 64), { cpus: 8, why: "?cpus=32: this page offers at most 8 CPUs, so 8 CPUs" });
+	for (const p of ["2", "0", "6", "", "-8", "8.0", " 8", "0x8"]) {
+		const c = cpusChosen(p, "8", [4, 8], 18);
+		assert.equal(c.cpus, 4, `?cpus=${p}`);
+		assert.equal(c.why, `?cpus=${p}: this page runs 4 or 8 CPUs, so 4 CPUs`, `?cpus=${p} wins over the stored choice and is named`);
+	}
+});
+
+test("a visitor with 6 cores asks ?cpus=8: 4 CPUs, and the line says 8 is more than this machine's 6 cores", () => {
+	assert.deepEqual(cpusChosen("8", null, cpusOffered([4, 8], 6), 6), { cpus: 4, why: "?cpus=8: 8 CPUs are more than this machine's 6 cores, so 4 CPUs" });
+	// ?cpus=16 on that machine: the page's top count first, then why not 8 either.
+	assert.deepEqual(cpusChosen("16", null, cpusOffered([4, 8], 6), 6),
+		{ cpus: 4, why: "?cpus=16: this page offers at most 8 CPUs; 8 CPUs are more than this machine's 6 cores, so 4 CPUs" });
+});
+
+test("storedCpus: the stored choice, else none where the browser refuses the read (a private window): the page then boots at 4 with no status line", () => {
+	assert.equal(CPUS_KEY, "kw.android-cpus");
+	assert.equal(storedCpus(() => "8"), "8");
+	assert.equal(storedCpus(() => null), null);
+	const refused = storedCpus(() => {
+		throw new DOMException("The operation is insecure.", "SecurityError");
+	});
+	assert.equal(refused, null);
+	assert.deepEqual(cpusChosen(null, refused, cpusOffered(CPU_COUNTS, 18), 18), { cpus: 4, why: null });
+});
+
+/** A version 2 snapshot set's manifest (SET_FORMAT_2) with these counts. */
+const set2Of = (cpus: object) => JSON.stringify({ format: SET_FORMAT_2, cpus });
+/** A snapshot's manifest as a page serves it, of `cpus` CPUs, saved in the look `scheme`. */
+const savedAt = (cpus: number, scheme: string) => JSON.stringify({ ...snapshot(), cpus, scheme });
+const wish = (param: string | null, stored: string | null, cores: number | undefined): CpuWish => ({ param, stored, cores });
+const SET_AT = new URL("http://127.0.0.1:8080/s/set.json");
+const BOTH_COUNTS = { 4: { dark: "dark/manifest.json", light: "light/manifest.json" }, 8: { dark: "dark-8/manifest.json", light: "light-8/manifest.json" } };
+
+test("snapshotSetOf: a version 2 set names a dark and a light snapshot per CPU count; a version 1 set is count 4 only", () => {
+	assert.equal(SET_FORMAT_2, "unkernel-android-snapshot-set 2");
+	const two = snapshotSetOf({ format: SET_FORMAT_2, cpus: BOTH_COUNTS }, SET_AT, PAGE);
+	assert.deepEqual(setCounts(two), [4, 8]);
+	assert.equal(two.byCpus.get(8)?.dark?.href, "http://127.0.0.1:8080/s/dark-8/manifest.json");
+	assert.equal(two.byCpus.get(8)?.light?.href, "http://127.0.0.1:8080/s/light-8/manifest.json");
+	assert.equal(two.byCpus.get(4)?.dark?.href, "http://127.0.0.1:8080/s/dark/manifest.json");
+	const one = snapshotSetOf({ format: SET_FORMAT, dark: "dark/manifest.json", light: "light/manifest.json" }, SET_AT, PAGE);
+	assert.deepEqual([...one.byCpus.keys()], [4]);
+	assert.deepEqual(setCounts(one), [4]);
+	// A count with one look has a snapshot; one with neither has none.
+	assert.deepEqual(setCounts(snapshotSetOf({ format: SET_FORMAT_2, cpus: { 4: { dark: "dark/manifest.json" }, 8: { dark: null, light: null } } }, SET_AT, PAGE)), [4]);
+	assert.deepEqual(setCounts(snapshotSetOf({ format: SET_FORMAT_2, cpus: { 8: { light: "light-8/manifest.json" } } }, SET_AT, PAGE)), [8]);
+	assert.deepEqual(setCounts(snapshotSetOf({ format: SET_FORMAT_2, cpus: {} }, SET_AT, PAGE)), []);
+	assert.deepEqual(setCounts(snapshotSetOf({ format: SET_FORMAT, dark: null }, SET_AT, PAGE)), []);
+});
+
+test("snapshotSetOf: a version 2 set's counts are 4 and 8, each an object of looks on this site; anything else is refused as the manifest", () => {
+	const refusedSet = (m: object, message: string) =>
+		assert.throws(() => snapshotSetOf(m, SET_AT, PAGE), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === message, JSON.stringify(m));
+	for (const k of ["16", "6", "1", "2", "04", " 4", "4.0", "", "eight"])
+		refusedSet({ format: SET_FORMAT_2, cpus: { 4: { dark: "dark/manifest.json" }, [k]: { dark: "x/manifest.json" } } }, `the snapshot set names ${JSON.stringify(k)} CPUs: this page runs 4 or 8 CPUs`);
+	for (const cpus of [undefined, null, "4", 4, [{ dark: "dark/manifest.json" }]])
+		refusedSet({ format: SET_FORMAT_2, cpus }, `the snapshot set's cpus is ${JSON.stringify(cpus)}, not an object of CPU counts ({"4": {"dark": URL, "light": URL}, "8": ...})`);
+	for (const v of ["dark-8/manifest.json", null, 8, ["dark-8/manifest.json"]])
+		refusedSet({ format: SET_FORMAT_2, cpus: { 8: v } }, `the snapshot set's 8-CPU entry is ${JSON.stringify(v)}, not {"dark": URL, "light": URL}`);
+	refusedSet({ format: SET_FORMAT_2, cpus: { 8: { dark: "https://evil.example/manifest.json" } } },
+		"the snapshot set's 8-CPU dark entry \"https://evil.example/manifest.json\" is not a manifest's http(s) URL on this site (http://127.0.0.1:8080)");
+	refusedSet({ format: SET_FORMAT_2, cpus: { 8: { dark: "m.json", light: "./m.json#light" } } },
+		"the snapshot set names one manifest for both 8-CPU looks (/s/m.json): a snapshot is saved in one of them");
+});
+
+test("pickSnapshot: the chosen count's snapshot in the visitor's look, else that count's other look, never another count's", () => {
+	const set = snapshotSetOf({ format: SET_FORMAT_2, cpus: BOTH_COUNTS }, SET_AT, PAGE);
+	assert.equal(pickSnapshot(set, 8, true).href, "http://127.0.0.1:8080/s/dark-8/manifest.json");
+	assert.equal(pickSnapshot(set, 8, false).href, "http://127.0.0.1:8080/s/light-8/manifest.json");
+	assert.equal(pickSnapshot(set, 4, true).href, "http://127.0.0.1:8080/s/dark/manifest.json");
+	const lightOnly = snapshotSetOf({ format: SET_FORMAT_2, cpus: { 4: { dark: "dark/manifest.json" }, 8: { dark: null, light: "light-8/manifest.json" } } }, SET_AT, PAGE);
+	assert.equal(pickSnapshot(lightOnly, 8, true).href, "http://127.0.0.1:8080/s/light-8/manifest.json", "8's light one, not 4's dark one");
+	const noFour = snapshotSetOf({ format: SET_FORMAT_2, cpus: { 8: { dark: "dark-8/manifest.json" } } }, SET_AT, PAGE);
+	assert.throws(() => pickSnapshot(noFour, 4, true),
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the snapshot set names no 4-CPU snapshot (neither dark nor light)");
+});
+
+test("cpusMismatch: a snapshot's manifest of another CPU count than the one chosen is refused, naming both; not tried again", () => {
+	const bad = cpusMismatch({ ...snapshot(), cpus: 4 }, 8);
+	assert.ok(bad instanceof NotRestored);
+	assert.equal(bad.kind, "manifest");
+	assert.match(bad.message, /4/);
+	assert.match(bad.message, /8/);
+	assert.equal(bad.message, "the snapshot's manifest says 4 CPUs, not the 8 chosen");
+	assert.equal(retriesOf(bad), false);
+	assert.equal(cpusMismatch({ ...snapshot(), cpus: 8 }, 8), null);
+	assert.equal(cpusMismatch(snapshot(), 4), null);
+	assert.equal(cpusMismatch({ ...snapshot(), cpus: "8" as unknown as number }, 8)?.message, "the snapshot's manifest says \"8\" CPUs, not the 8 chosen");
+});
+
+test("a version 2 set restores the chosen count's snapshot in the visitor's look; only that manifest is fetched", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/set.json": set2Of(BOTH_COUNTS),
+		"/s/dark/manifest.json": savedAt(4, "dark"), "/s/light/manifest.json": savedAt(4, "light"),
+		"/s/dark-8/manifest.json": savedAt(8, "dark"), "/s/light-8/manifest.json": savedAt(8, "light"),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const cases: Array<[string, CpuWish, ReturnType<typeof nightOf>, string, number, string | null, number[]]> = [
+		["no wish", wish(null, null, 18), DARK, "dark", 4, null, [4, 8]],
+		["?cpus=8", wish("8", null, 18), DARK, "dark-8", 8, null, [4, 8]],
+		["the stored choice 8, a light visitor", wish(null, "8", 18), LIGHT, "light-8", 8, null, [4, 8]],
+		["?cpus=4 over the stored 8", wish("4", "8", 18), LIGHT, "light", 4, null, [4, 8]],
+		["?cpus=16", wish("16", null, 18), DARK, "dark-8", 8, "?cpus=16: this page offers at most 8 CPUs, so 8 CPUs", [4, 8]],
+		// A visitor with 6 cores asks ?cpus=8: the 4-CPU snapshot.
+		["6 cores and ?cpus=8", wish("8", null, 6), DARK, "dark", 4, "?cpus=8: 8 CPUs are more than this machine's 6 cores, so 4 CPUs", [4]],
+		["no core count", wish("8", null, undefined), LIGHT, "light", 4, "?cpus=8: this browser does not say how many cores this machine has, so 4 CPUs", [4]],
+	];
+	for (const [who, w, want, folder, cpus, why, offered] of cases) {
+		seen.length = 0;
+		const r = await restoreManifest(new URL("/s/set.json", base), page, want, { cpus: w });
+		assert.equal(r.url.href, new URL(`/s/${folder}/manifest.json`, base).href, who);
+		assert.deepEqual(r.cpus, { cpus, why, offered }, who);
+		assert.equal(r.m.cpus, cpus, `${who}: a snapshot of that count`);
+		assert.equal(r.set?.fallback, false, who);
+		assert.deepEqual(seen, ["/s/set.json", `/s/${folder}/manifest.json`], `${who}: the set and one entry`);
+		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL(`/s/${folder}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
+	}
+	// No wish passed (no ?cpus=, no stored choice, no core count): 4.
+	assert.deepEqual((await restoreManifest(new URL("/s/set.json", base), page, DARK)).cpus, { cpus: 4, why: null, offered: [4] });
+});
+
+test("a version 1 set with ?cpus=8 restores at 4 and says there is no 8-CPU snapshot", async (t) => {
+	const base = await serve(t, { "/s/set.json": setOf({ dark: "dark/manifest.json", light: "light/manifest.json" }), "/s/dark/manifest.json": saved("dark"), "/s/light/manifest.json": saved("light") });
+	const page = new URL("/android.html", base);
+	const cases: Array<[CpuWish, string]> = [
+		[wish("8", null, 18), "?cpus=8: no 8-CPU snapshot to restore, so 4 CPUs"],
+		[wish(null, "8", 18), "the stored choice \"8\": no 8-CPU snapshot to restore, so 4 CPUs"],
+		[wish("16", null, 18), "?cpus=16: this page offers at most 8 CPUs; no 8-CPU snapshot to restore, so 4 CPUs"],
+	];
+	for (const [w, why] of cases) {
+		const r = await restoreManifest(new URL("/s/set.json", base), page, DARK, { cpus: w });
+		assert.equal(r.url.href, new URL("/s/dark/manifest.json", base).href, why);
+		assert.deepEqual(r.cpus, { cpus: 4, why, offered: [4] });
+		assert.equal(cpusMismatch(r.m, 4), null);
+	}
+});
+
+test("a set whose 8-CPU entry is a 4-CPU snapshot is refused before any download, naming both counts; its other look is not tried", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/set.json": set2Of({ 4: { dark: "dark/manifest.json" }, 8: { dark: "dark-8/manifest.json", light: "light-8/manifest.json" } }),
+		"/s/dark/manifest.json": savedAt(4, "dark"), "/s/dark-8/manifest.json": savedAt(4, "dark"), "/s/light-8/manifest.json": savedAt(8, "light"),
+	}, seen);
+	await assert.rejects(restoreManifest(new URL("/s/set.json", base), new URL("/android.html", base), DARK, { cpus: wish("8", null, 18) }), (e: unknown) => {
+		assert.ok(e instanceof NotRestored);
+		assert.equal(e.kind, "manifest");
+		assert.equal(e.message, "the snapshot set's 8-CPU dark entry /s/dark-8/manifest.json: the snapshot's manifest says 4 CPUs, not the 8 chosen");
+		assert.equal(retriesOf(e), false, "not tried again");
+		return true;
+	});
+	assert.deepEqual(seen, ["/s/set.json", "/s/dark-8/manifest.json"], "no snapshot, no data disk, and not the light entry");
+});
+
+test("a version 2 set whose chosen entry cannot be fetched restores the same count's other look, never another count", async (t) => {
+	const seen: string[] = [];
+	const base = await serve(t, {
+		"/s/set.json": set2Of({ 4: BOTH_COUNTS[4], 8: { dark: "gone-8/manifest.json", light: "light-8/manifest.json" } }),
+		"/s/one.json": set2Of({ 4: BOTH_COUNTS[4], 8: { dark: "gone-8/manifest.json" } }),
+		"/s/dark/manifest.json": savedAt(4, "dark"), "/s/light/manifest.json": savedAt(4, "light"), "/s/light-8/manifest.json": savedAt(8, "light"),
+	}, seen);
+	const page = new URL("/android.html", base);
+	const r = await restoreManifest(new URL("/s/set.json", base), page, DARK, { cpus: wish("8", null, 18) });
+	assert.equal(r.url.href, new URL("/s/light-8/manifest.json", base).href);
+	assert.equal(r.cpus.cpus, 8);
+	assert.deepEqual(r.set && { look: r.set.look, fallback: r.set.fallback, why: r.set.why }, { look: "light", fallback: true, why: "/s/gone-8/manifest.json: HTTP 404" });
+	assert.deepEqual(seen, ["/s/set.json", "/s/gone-8/manifest.json", "/s/light-8/manifest.json"]);
+	// No other 8-CPU look: the restore fails (the page boots fresh), never a 4-CPU restore.
+	await assert.rejects(restoreManifest(new URL("/s/one.json", base), page, DARK, { cpus: wish("8", null, 18) }), /^Error: \/s\/gone-8\/manifest\.json: HTTP 404$/);
+});
+
+test("a plain manifest restores on its own count, 4 or 8, as the link names one snapshot; a wish for another gets a line; another count is refused", async (t) => {
+	const base = await serve(t, { "/s/four.json": savedAt(4, "dark"), "/s/eight.json": savedAt(8, "dark"), "/s/sixteen.json": savedAt(16, "dark"), "/s/two.json": savedAt(2, "dark") });
+	const page = new URL("/android.html", base);
+	const cases: Array<[string, CpuWish, number, string | null]> = [
+		["four", wish(null, null, 18), 4, null],
+		["four", wish("4", "8", 18), 4, null],
+		["four", wish("8", null, 18), 4, "?cpus=8: no 8-CPU snapshot to restore, so 4 CPUs"],
+		["four", wish("8", null, 2), 4, "?cpus=8: no 8-CPU snapshot to restore, so 4 CPUs"],
+		["four", wish("16", null, 18), 4, "?cpus=16: this page offers at most 8 CPUs; no 8-CPU snapshot to restore, so 4 CPUs"],
+		["four", wish("abc", null, 18), 4, "?cpus=abc: this page runs 4 or 8 CPUs, so 4 CPUs"],
+		["eight", wish(null, null, 18), 8, null],
+		["eight", wish(null, null, 6), 8, null],
+		["eight", wish(null, "4", 18), 8, "the stored choice \"4\": no 4-CPU snapshot to restore, so 8 CPUs"],
+		["eight", wish("16", null, 18), 8, "?cpus=16: this page offers at most 8 CPUs, so 8 CPUs"],
+	];
+	for (const [file, w, cpus, why] of cases) {
+		const r = await restoreManifest(new URL(`/s/${file}.json`, base), page, DARK, { cpus: w });
+		assert.deepEqual(r.cpus, { cpus, why, offered: [cpus] }, `${file}: ${JSON.stringify(w)}`);
+		assert.equal(r.set, undefined);
+	}
+	for (const [file, n] of [["sixteen", 16], ["two", 2]] as const)
+		await assert.rejects(restoreManifest(new URL(`/s/${file}.json`, base), page, DARK),
+			(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === `the snapshot's manifest says ${n} CPUs: this page runs 4 or 8 CPUs`, file);
+});
+
+test("a manifest of another format is refused for its format before its CPU count, plain or a set's entry", async (t) => {
+	const base = await serve(t, {
+		"/s/other.json": JSON.stringify({ hello: "world" }), "/s/set.json": set2Of({ 4: { dark: "other.json" } }),
+	});
+	const page = new URL("/android.html", base);
+	const format = "the manifest's format is undefined, not \"unkernel-android-snapshot 1\": this page restores only its own Save's";
+	await assert.rejects(restoreManifest(new URL("/s/other.json", base), page, DARK), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === format);
+	await assert.rejects(restoreManifest(new URL("/s/set.json", base), page, DARK),
+		(e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === `the snapshot set's 4-CPU dark entry /s/other.json: ${format}`);
 });
 
 test("shaMismatch: a download whose SHA-256 is not the one it was checked against", async () => {
@@ -892,15 +1140,22 @@ test("networkMismatch: a manifest without its device list is left to the check a
 	assert.equal(networkMismatch(snapshot(), true), null);
 });
 
-test("snapshotMismatch (after the download): a snapshot of another kernel than its manifest says, or a network device against the page's, is refused and not tried again", () => {
+test("snapshotMismatch (after the download): a snapshot of another kernel or CPU count than its manifest says, or a network device against the page's, is refused and not tried again", () => {
 	const m = snapshot();
-	const snap = (fingerprint: string, network?: object) => ({ fingerprint, devices: network ? { network } : {} });
+	const snap = (fingerprint: string, network?: object, cpus = 4) => ({ fingerprint, cpus, devices: network ? { network } : {} });
 	assert.equal(snapshotMismatch(m, snap(m.fingerprint, {}), true), null);
 	assert.equal(snapshotMismatch(m, snap(m.fingerprint), false), null);
 	const other = snapshotMismatch(m, snap("Linux version 7.3.4+ (unkernel@unkernel) #1", {}), true);
 	assert.equal(other?.kind, "mismatch");
 	assert.equal(other?.message, `the snapshot is of kernel Linux version 7.3.4+ (unkernel@unkernel) #1, the manifest says ${m.fingerprint}`);
 	assert.equal(retriesOf(other!), false);
+	// The machine restores on the snapshot's own CPUs: one of another count than its manifest is refused.
+	const more = snapshotMismatch(m, snap(m.fingerprint, {}, 8), true);
+	assert.equal(more?.kind, "mismatch");
+	assert.equal(more?.message, "the snapshot has 8 CPUs, the manifest says 4");
+	assert.equal(snapshotMismatch(m, { fingerprint: m.fingerprint, devices: { network: {} } }, true)?.message, "the snapshot has 1 CPU, the manifest says 4",
+		"a snapshot from before SMP ones (no cpus) has one");
+	assert.equal(snapshotMismatch({ ...m, cpus: 8 }, snap(m.fingerprint, {}, 8), true), null);
 	assert.equal(snapshotMismatch(m, snap(m.fingerprint, {}), false)?.message, "the snapshot has a network device: restore it with ?wisp=URL (a Wisp server), not without a network");
 	assert.equal(snapshotMismatch(m, snap(m.fingerprint), true)?.message, "the snapshot has no network device: restore it with ?wisp=0");
 });
