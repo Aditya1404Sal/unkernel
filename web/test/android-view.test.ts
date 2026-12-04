@@ -40,11 +40,12 @@ test("stageView: running once a boot's home screen shows, or at once once a rest
 	assert.deepEqual(stageView({ stage: RESTORED }, 4), { busy: false, phase: "Running", text: "Running", p: 1 }, "no home screen line after a restore");
 });
 
-test("stageView: a page that could not start, a failure or a kernel panic is Not started; an exit is Stopped", () => {
+test("stageView: a page that could not start or a failure is Not started; a kernel panic or an exit is Stopped", () => {
 	const off = (text: string) => ({ busy: false, phase: text, text, p: 1 });
 	assert.deepEqual(stageView({ stage: "failed: x" }, 5), off("Not started"));
 	assert.deepEqual(stageView({ stage: "not started: this browser gives the page no WebGL2 (the card in the phone's place says more)" }, 1), off("Not started"));
-	assert.deepEqual(stageView({ stage: "kernel panic (see the log)" }, 30), off("Not started"));
+	assert.deepEqual(stageView({ stage: "kernel panic (see the log)" }, 30), off("Stopped"));
+	assert.deepEqual(stageView({ stage: "kernel panic (see the log)", "home screen": "52.3 s" }, 3600), off("Stopped"), "after an hour of running");
 	assert.deepEqual(stageView({ stage: "exited: halt (code 0)" }, 90), off("Stopped"));
 	assert.deepEqual(stageView({ stage: "exited: stopped from the page (code 0)", "home screen": "52.3 s" }, 90), off("Stopped"), "an exit after the home screen");
 });
@@ -54,9 +55,24 @@ test("pillView: Running with the CPU count (ok), a per-CPU memory failure (warn)
 	assert.deepEqual(pillView({ stage: RESTORED }, 8), { tone: "ok", text: "Running · 8 CPUs" });
 	assert.deepEqual(pillView({ stage: RESTORED }, undefined), { tone: "ok", text: "Running" }, "no count known");
 	assert.deepEqual(pillView({ stage: BOOTED, "home screen": "57.0 s", kernel: "this boot ran out of the kernel's per-CPU memory; reload the page" }, 8),
-		{ tone: "warn", text: "Running · 8 CPUs" });
+		{ tone: "warn", text: "Running · 8 CPUs", title: "Android ran out of per-CPU memory, so some of its services did not start: reload the page" });
 	assert.deepEqual(pillView({ stage: "failed: x" }, 4), { tone: "err", text: "Not started" });
 	assert.deepEqual(pillView({ stage: "exited: halt (code 0)" }, 4), { tone: "off", text: "Stopped" });
+	assert.deepEqual(pillView({ stage: "exited: stopped from the page (code 0)", "home screen": "52.3 s" }, 4), { tone: "off", text: "Stopped" }, "Stop");
+});
+
+test("pillView: a kernel that failed (its panic, or an exit of a panic, trap or fatal error) is Stopped in the error tone, with why", () => {
+	const failed = { tone: "err", text: "Stopped", title: "Android stopped: its kernel failed (Details has its log); reload the page" };
+	assert.deepEqual(pillView({ stage: "kernel panic (see the log)", "home screen": "52.3 s" }, 4), failed);
+	assert.deepEqual(pillView({ stage: "exited: panic: Attempted to kill init! exitcode=0x0000000b (code 253)", "home screen": "52.3 s" }, 4), failed);
+	assert.deepEqual(pillView({ stage: "exited: trap: unreachable (code 254)" }, 8), failed);
+});
+
+test("pillView: a session a Save ended says so, off, whatever the stage", () => {
+	const ended = { tone: "off", text: "This session ended with its Save; reload to start again" };
+	assert.deepEqual(pillView({ stage: BOOTED, "home screen": "52.3 s", save: "saved in 41.2 s: ..." }, 4, true), ended, "before the machine's exit");
+	assert.deepEqual(pillView({ stage: "exited: snapshot (code 0)", "home screen": "52.3 s" }, 8, true), ended, "after it");
+	assert.deepEqual(pillView({ stage: "exited: halt (code 0)" }, 4, false), { tone: "off", text: "Stopped" }, "no Save: Stopped");
 });
 
 test("toastFor apk: the end of an install (opened, no app icon, failed) gives a toast that stays; its stages give none", () => {
@@ -86,17 +102,38 @@ test("toastFor apk: a file dropped before Android is ready, or on a visit where 
 
 test("toastFor: refusals, a restore that fell back, Save's end (it stays) and the per-CPU memory failure give toasts", () => {
 	const apkRefused = "Notes.apk: refused, one install at a time (Etar.apk is installing); try again when it is done (at 3.0 s)";
-	assert.deepEqual(toastFor("apk refused", apkRefused), { msg: apkRefused });
+	assert.deepEqual(toastFor("apk refused", apkRefused), { msg: "Notes.apk: refused, one install at a time (Etar.apk is installing); try again when it is done" }, "without the page time");
+	assert.deepEqual(toastFor("apk refused", "2 files: drop or pick one APK at a time (at 12.0 s)"), { msg: "2 files: drop or pick one APK at a time" });
 	const cpusRefused = "8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on (at 70.2 s)";
-	assert.deepEqual(toastFor("cpus refused", cpusRefused), { msg: cpusRefused });
+	assert.deepEqual(toastFor("cpus refused", cpusRefused), { msg: "8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on" });
 	const fresh = { msg: "The saved phone did not restore; Android starts fresh" };
 	assert.deepEqual(toastFor("snapshot", "not restored: the snapshot's kernel is not this page's; booting LineageOS fresh instead (the status line home screen shows when it is up)"), fresh);
 	assert.deepEqual(toastFor("snapshot", "not restored after two tries: a download failed; booting LineageOS fresh instead (the status line home screen shows when it is up)"), fresh);
 	assert.deepEqual(toastFor("save", "saved in 14.9 s: home.kwsnap.gz 171.0 MiB (6144.0 MiB raw), data.kwsparse.gz 96.0 MiB, manifest.json (the dark look); this session has ended (stopped at the snapshot), downloading the three files"),
 		{ msg: "Saved: the three files are in your downloads", stay: true });
 	assert.deepEqual(toastFor("save", "refused: a finger is down on the screen: lift it, then save; the session goes on (60.1 s)"),
-		{ msg: "a finger is down on the screen: lift it, then save; the session goes on (60.1 s)", stay: true });
-	assert.deepEqual(toastFor("kernel", "this boot ran out of the kernel's per-CPU memory; reload the page"), { msg: "Android ran out of per-CPU memory; see Details" });
+		{ msg: "A finger is down on the screen: lift it, then save; the session goes on", stay: true }, "from a capital, without the page time");
+	assert.deepEqual(toastFor("kernel", "this boot ran out of the kernel's per-CPU memory; reload the page"),
+		{ msg: "Android ran out of per-CPU memory, so some of its services did not start: reload the page", stay: true });
+});
+
+test("toastFor save: each stage of a Save (android-gpu.ts saveGpuSnapshot's, with the page time android.ts adds) is a progress toast, without its time", () => {
+	const stages: Array<[string, string]> = [
+		["reading Android's night mode (the look the snapshot is saved in) (70.1 s)", "Saving: reading Android's night mode (the look the snapshot is saved in)"],
+		["quieting Android: waiting for the renderer and the scanout to idle (70.3 s)", "Saving: quieting Android: waiting for the renderer and the scanout to idle"],
+		["parking the guest and copying its memory (71.0 s)", "Saving: parking the guest and copying its memory"],
+		["copied 2048.0 MiB (731.2 MiB free left out); exporting the data disk (72.4 s)", "Saving: copied 2048.0 MiB (731.2 MiB free left out); exporting the data disk"],
+		["encoding the snapshot (1316.8 MiB in use) (73.0 s)", "Saving: encoding the snapshot (1316.8 MiB in use)"],
+		["compressing the snapshot: 512.0 of 2048.0 MiB (75.5 s)", "Saving: compressing the snapshot: 512.0 of 2048.0 MiB"],
+		["compressing the data disk (82.0 s)", "Saving: compressing the data disk"],
+		["hashing 267.0 MiB (86.1 s)", "Saving: hashing 267.0 MiB"],
+	];
+	for (const [line, msg] of stages) assert.deepEqual(toastFor("save", line), { msg, progress: true }, line);
+});
+
+test("toastFor sync: Sync disk's result", () => {
+	assert.deepEqual(toastFor("sync", "flushed (91.2 s)"), { msg: "Disk synced" });
+	assert.deepEqual(toastFor("sync", "no flush within 10 s"), { msg: "The disk did not sync within 10 s" });
 });
 
 test("toastFor: a restore's second try, Save's other lines, other keys and a removed line give none", () => {

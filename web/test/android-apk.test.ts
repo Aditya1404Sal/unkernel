@@ -4,7 +4,8 @@
 // from `cmd package list packages -f` (codePaths), Android's reason from `cmd package install`'s output
 // (androidReason), the installs the page refuses before any guest command (apkInstall: one at a time, and none
 // while the page is busy), and what the page's Install APK button is told while one runs (setBusy), against a fake
-// machine and fake page elements.
+// machine and fake page elements; and the toasts the page shows for the status lines a run writes (android-view.ts
+// toastFor reads their texts).
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
@@ -12,6 +13,7 @@ import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import { androidReason, apkInstall, codePaths } from "../src/android-apk.ts";
+import { toastFor } from "../src/android-view.ts";
 
 /** A machine whose exec answers with `answer` and records each call. */
 function fakeVm(answer: (cmd: string, args: string[]) => Promise<ExecResult>) {
@@ -155,4 +157,45 @@ test("installing(): the file an install runs for, none before it, after it or fo
 	await new Promise((r) => setTimeout(r, 10));
 	assert.equal(p.apk.runs[1]!.result, "failed");
 	assert.equal(p.apk.installing(), undefined, "none once it ended");
+});
+
+/** A `cmd package install` that reads the whole file and says Success. */
+function installs() {
+	const text = (t: string) => new ReadableStream<Uint8Array>({ start(c) { if (t) c.enqueue(new TextEncoder().encode(t)); c.close(); } });
+	return () => Promise.resolve({ stdin: new WritableStream(), stdout: text("Success\n"), stderr: text(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {} });
+}
+
+test("the status lines of real runs give the page's toasts: an app opened, a failure, a refusal, a file before Android is ready", async () => {
+	const toasts = (statuses: Array<[string, string]>) => statuses.map(([k, v]) => toastFor(k, v)).filter((t) => t !== null);
+	const before = "package:/system/app/Calculator/Calculator.apk=org.fossify.math";
+	let lists = 0;
+	const { vm } = fakeVm((cmd, args) => {
+		const a = args.join(" ");
+		if (a === "package list packages -f") return done(lists++ ? `${before}\npackage:/data/app/~~A1==/ws.xsoh.etar-B2==/base.apk=ws.xsoh.etar` : before);
+		if (a.startsWith("package resolve-activity")) return done("priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\nws.xsoh.etar/.AllInOneActivity\n");
+		if (a.startsWith("activity start-activity")) return done("Starting: Intent { act=android.intent.action.MAIN }\nStatus: ok\nLaunchState: COLD\n");
+		return done("", 1, `no ${cmd} ${a}`);
+	});
+	(vm as unknown as { spawn: unknown }).spawn = installs();
+	const early = page();
+	early.pick(apkFile("Early.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(toasts(early.statuses), [{ msg: "Android is not ready yet (the restore or boot still runs): try again once the home screen shows" }]);
+	const p = page();
+	p.apk.ready(vm);
+	p.pick(apkFile("Etar.apk"));
+	p.pick(apkFile("Notes.apk"));
+	await new Promise((r) => setTimeout(r, 50));
+	assert.equal(p.apk.runs[0]!.result, "opened", JSON.stringify(p.apk.runs[0]));
+	assert.ok(p.statuses.filter(([k]) => k === "apk").length >= 4, "the install's stages were written");
+	assert.deepEqual(toasts(p.statuses), [
+		{ msg: "Notes.apk: refused, one install at a time (Etar.apk is installing); try again when it is done" },
+		{ msg: "Installed and opened: ws.xsoh.etar", stay: true },
+	], "one toast for the refusal and one for the end; the stages give none");
+	const { vm: broken } = fakeVm(() => done("", 1, "no list here"));
+	const f = page();
+	f.apk.ready(broken);
+	f.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(toasts(f.statuses), [{ msg: "The APK did not install: cmd package list packages -f: no list here", stay: true }]);
 });

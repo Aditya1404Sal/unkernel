@@ -3,8 +3,9 @@
 // The android page's dock (#android-dock), under the phone, with the desktop Dock's look (style.css .dock-pill,
 // .dock-tile, .dock-face): Back (#back), Home (#home), Install APK (#apk, which opens the hidden file input #apkfile;
 // a bar runs on its tile while an install does), then Settings (#settings), which opens the settings popover.
-// android.ts wires #back, #home, #apk and #apkfile by id and alone sets their .disabled (cannotRun), so React passes
-// no `disabled` to them. Settings is the page's own and always works.
+// android.ts wires #back, #home, #apk and #apkfile by id and alone sets their .disabled, so React passes no `disabled`
+// to them. Once a Save ended the session (`ended`) these, #sync and #stop dim (data-ended; all stay enabled: Install
+// APK then says why it cannot). Settings is the page's own and always works.
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, HomeIcon, PlusIcon, SettingsIcon } from "../icons.tsx";
 import { SettingsPopover } from "./SettingsPopover.tsx";
@@ -14,9 +15,10 @@ const TILE = "dock-tile relative flex-none";
 export function Dock() {
 	const apkBusy = useAndroidUi((s) => s.apkBusy);
 	const open = useAndroidUi((s) => s.popover);
+	const ended = useAndroidUi((s) => s.ended);
 	const apkLabel = apkBusy ?? "Install APK";
 	return (
-		<footer id="android-dock">
+		<footer id="android-dock" data-ended={ended || undefined}>
 			<nav aria-label="Android's buttons" className="dock-pill">
 				<button id="back" type="button" className={TILE} aria-label="Back" title="Back (a right click on the screen is Back too)">
 					<span className="dock-face"><BackIcon size={20} /></span>

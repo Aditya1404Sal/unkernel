@@ -2,8 +2,10 @@
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The android page's layout (android.html, components/android/), on style.css's tokens and components: a column the
    height of the page, over the safe areas: the top bar (#android-bar: the desktop top bar's height and controls,
-   solid), the notes, the phone (#left, the space left; its frame as large as fits at 720:1280), and the dock
-   (#android-dock: the desktop Dock's pill and tiles) with the settings popover over it (a bottom sheet below 640 px).
+   solid), the cards (#fresh, #saved), the phone (#left, the space left; its frame as large as fits at 720:1280), and
+   the dock (#android-dock: the desktop Dock's pill and tiles) with the settings popover over it; the sheets About and
+   Details. Below 640 px (the end of this file) the top bar has the mark and the state only, the phone is as wide as
+   the page with the dock right under it, and the popover and the sheets are sheets along the bottom edge.
    Only this page loads this file: its ids are the page's own (the main page has a #fb of its own). */
 #android {
 	position: fixed; inset: 0; display: flex; flex-direction: column;
@@ -24,7 +26,7 @@
 .android-stage { min-width: 0; gap: 7px; color: color-mix(in srgb, var(--color-fg) 72%, transparent); font-variant-numeric: tabular-nums; }
 /* The state once Android runs (TopBar.tsx pillView): a dot in its tone and the text. */
 .android-pill {
-	display: inline-flex; align-items: center; gap: 6px; height: 20px; margin-right: 4px; padding: 0 9px;
+	display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 20px; margin-right: 4px; padding: 0 9px;
 	border: 1px solid var(--color-line-strong); border-radius: 999px;
 	font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-fg);
 }
@@ -33,14 +35,21 @@
 .android-pill[data-tone="warn"] { --tone: var(--color-warn); }
 .android-pill[data-tone="err"] { --tone: var(--color-err); color: var(--color-err); }
 
-/* The notes over the phone (#fresh, #saved). */
+/* The cards over the phone (Page.tsx Notes): #fresh, a restore whose screen failed its check (its edge in the warning
+   tone), and #saved, a Save's files: a title, the three links with their sizes, how to restore them. */
 .android-notes { flex: none; display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, var(--sr)) 0 max(16px, var(--sl)); }
 .android-note {
 	max-width: min(560px, 100%); margin-top: 10px; padding: 8px 12px;
 	border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
 	font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere;
 }
+.android-note[data-tone="warn"] { border-color: color-mix(in srgb, var(--color-warn) 55%, transparent); }
 .android-note a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.android-note-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
+.android-note-title + p { margin-top: 2px; }
+.android-note-files { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
+.android-note-files span { color: var(--color-faint); font-variant-numeric: tabular-nums; }
+.android-note-hint { margin-top: 4px; font-size: 11.5px; color: var(--color-faint); }
 
 /* The phone: #left takes the space left (a size container), the frame as large as fits in it at 720:1280. Round
    corners, the line and the shadow are the frame's; #fb fills it with no border or padding of its own. #left is the
@@ -79,6 +88,9 @@
 	box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
 }
 #android-dock .dock-tile:disabled:active .dock-face { transform: none; }
+/* After a Save ended the session: Back, Home and Install APK dim, and Sync disk and Stop in Advanced (they stay
+   enabled; Settings is as before). */
+#android-dock[data-ended] :is(#back, #home, #apk, #sync, #stop) { opacity: .38; }
 
 /* The settings popover over the dock; below 640 px a sheet along the bottom edge. These rules are not in a layer, so
    they win over Tailwind's utilities (in theirs): the components set neither on the same property. */
@@ -88,6 +100,9 @@
 	max-height: calc(100dvh - var(--st) - var(--tb-h) - 96px); overflow-y: auto; overscroll-behavior: contain;
 	border-radius: 14px; color: var(--color-fg); touch-action: manipulation;
 }
+/* The light theme's popover tint over the black phone: style.css's own, opaque (as style.css has it where there is no
+   backdrop blur), since its glass (86 %) let the phone through as grey; so no blur either. */
+:root[data-theme="light"] #android-settings { --popover-bg: rgb(252 252 252); --popover-blur: none; }
 .android-pop-part { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; }
 .android-pop-part + .android-pop-part { border-top: 1px solid var(--color-line); }
 .android-pop-advanced { gap: 0; padding-block: 4px; }
@@ -129,8 +144,41 @@
 	.android-pop-close { display: flex; }
 }
 
-/* Details: the status lines and the console's log, each scrolling inside the sheet. */
+/* The sheets (AboutSheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
+   Details: its title alone, the status lines and the console's log, each scrolling inside the sheet. */
+.android-sheet-body { margin-top: 4px; text-align: left; font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
+.android-sheet-body :is(h3, h4) { margin-top: 14px; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
+.android-sheet-body h4 { margin-top: 12px; font-size: 11.5px; }
+.android-sheet-body :is(h3, h4) + :is(p, ul, pre) { margin-top: 4px; }
+.android-sheet-body p + p { margin-top: 6px; }
+.android-sheet-body ul { padding-left: 1.15em; list-style: disc; }
+.android-sheet-body li + li { margin-top: 2px; }
+.android-sheet-body a { color: var(--color-fg); text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; }
+.android-sheet-body a:hover { text-decoration-color: var(--color-fg); }
+.android-sheet-body code { font: 11.5px/1.4 var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
+.android-sheet-end { margin-top: 14px; }
+.android-sheet-body details { margin-top: 14px; }
+.android-sheet-body summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-fg); }
+.android-sheet-body details[open] > summary { margin-bottom: 2px; }
+.android-sheet-body details :is(p, li) { font-size: 12px; }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
-.android-status { white-space: pre-wrap; }
-#log { max-height: min(50dvh, 28rem); white-space: pre-wrap; font-size: 11px; color: var(--color-muted); }
+.android-details .alert-msg { text-align: left; }
+.android-status { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+#log { max-height: min(50dvh, 28rem); margin-top: 4px; white-space: pre-wrap; font-size: 11px; color: var(--color-muted); }
+
+/* Below 640 px. */
+@media (max-width: 639.98px) {
+	/* The top bar: the mark and the state (the boot ring and its seconds, or the pill) only. */
+	.android-bar-name { display: none; }
+	/* The phone as wide as the page, at the bottom of the space it has, so the dock sits right under it. */
+	#left { padding: 8px var(--sr) 6px var(--sl); place-items: end center; }
+	.android-frame { border-radius: 12px; }
+	#android-dock { padding-top: 6px; }
+	/* About and Details along the bottom edge, as the popover is. */
+	dialog.android-sheet {
+		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;
+		padding: 20px max(16px, var(--sr)) calc(16px + var(--sb)) max(16px, var(--sl));
+		border-width: 1px 0 0; border-radius: 16px 16px 0 0;
+	}
+}

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The android page's settings (#android-settings): a popover over the dock (style.css .popover), a bottom sheet below
-// 640 px (android.css). It stays mounted while closed (hidden), so the controls android.ts takes by id at its load
-// exist from the first paint:
+// The android page's settings (#android-settings): a popover over the dock (style.css .popover; in the light theme
+// its tint opaque, android.css, as the phone under it is black), a bottom sheet below 640 px. It stays mounted while
+// closed (hidden), so the controls android.ts takes by id at its load exist from the first paint:
 // - CPUs: #cpus, a native select that android-cpus.ts fills and listens to (its options, value and disabled are
 //   android.ts's: React renders it once, disabled, and never writes it again);
 // - Look: Auto, Dark or Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night
