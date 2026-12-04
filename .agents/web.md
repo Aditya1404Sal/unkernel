@@ -51,8 +51,8 @@ their top):
   on vsock and kwshm), `sw.ts` (the service worker's registration and the
   update check), `profile.ts` (`/profile.html`), `android.ts`,
   `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
-  `android-apk.ts` and `android-cpus.ts` (`/android.html`: The android
-  page, below).
+  `android-apk.ts`, `android-cpus.ts`, `android-theme.ts` and
+  `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
   `:root[data-desktop="<id>"]` and React parts that take the place of the
@@ -2739,7 +2739,11 @@ options, the scanout's painter, Save); `src/android-input.ts` the touch
 input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
 the APK install (`web/test/android-apk.test.ts`); `src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
-(`web/test/android-cpus.test.ts`).
+(`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
+theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
+`src/android-view.ts` what the page shows for its status lines: the
+starting or running state, an event's toast, the lines as text
+(`web/test/android-view.test.ts`).
 
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
@@ -2902,9 +2906,10 @@ the CPUs selector and the status line of a per-CPU memory failure
   screen with N CPUs."; after a Save it adds that the Save's download
   links go away with the restart), stores N and loads the page's URL with
   `?cpus=N` (`cpusLink()`: `?restore=` and the rest kept as written). A
-  change is refused while a Save or an APK install runs (`cpusBusy()`,
-  the status line `cpus refused`), and the selector goes back; after a
-  Save ended the session, a change is taken. The page offers at most 8
+  change is refused while a Save or an APK install runs, also one that
+  started while the question was open (`cpusBusy()`, the status line
+  `cpus refused`), and the selector goes back, as it does on a no; after
+  a Save ended the session, a change is taken. The page offers at most 8
   CPUs: at 16 CPUs the kernel often cannot find one free block large
   enough for new per-CPU memory, so services fail to start (5 of 5
   boots, 2026-12-04).
@@ -3007,15 +3012,18 @@ unless `--chrome PATH` or `CHROME=` is given. There is no WebKit test
 script.
 
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
-`android-input.test.ts`, `android-apk.test.ts` and
-`android-cpus.test.ts` are no browser tests: plain unit tests of
+`android-input.test.ts`, `android-apk.test.ts`,
+`android-cpus.test.ts`, `android-theme.test.ts` and
+`android-view.test.ts` are no browser tests: plain unit tests of
 `src/open.ts`, `src/autosuspend.ts` and the android page's rules
 (`src/android-manifest.ts`, the parts of `src/android-gpu.ts` that need
-no browser, `src/android-input.ts`, `src/android-apk.ts` and
-`src/android-cpus.ts`): `node --test web/test/open.test.ts
+no browser, `src/android-input.ts`, `src/android-apk.ts`,
+`src/android-cpus.ts`, `src/android-theme.ts` and
+`src/android-view.ts`): `node --test web/test/open.test.ts
 web/test/autosuspend.test.ts web/test/android-manifest.test.ts
 web/test/android-input.test.ts web/test/android-apk.test.ts
-web/test/android-cpus.test.ts`.
+web/test/android-cpus.test.ts web/test/android-theme.test.ts
+web/test/android-view.test.ts`.
 
 ## Engines
 

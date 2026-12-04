@@ -70,6 +70,7 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
+import { statusLines } from "./android-view.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
 	restoreManifest, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf,
@@ -117,7 +118,7 @@ const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[
 function status(k: string, v: string | null) {
 	if (v === null) delete state[k];
 	else state[k] = v;
-	statusEl.textContent = Object.entries(state).map(([a, b]) => `${a}: ${b}`).join("\n");
+	statusEl.textContent = statusLines(state);
 }
 function mark(name: string) {
 	if (marks[name] === undefined) marks[name] = Math.round(performance.now());
@@ -126,8 +127,15 @@ function mark(name: string) {
 const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.saving ? "running" : "none");
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
+// Install APK opens the file picker, and says "Installing…" (disabled) while an install runs.
+const apkButton = $<HTMLButtonElement>("apk"), apkFile = $<HTMLInputElement>("apkfile");
+apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
-	zone: $("left"), button: $<HTMLButtonElement>("apk"), input: $<HTMLInputElement>("apkfile"), status, log: (m) => log(m),
+	zone: $("left"), input: apkFile, status, log: (m) => log(m),
+	setBusy: (busy, label) => {
+		apkButton.disabled = busy;
+		apkButton.textContent = label;
+	},
 	busy: () => {
 		const save = saveState();
 		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;
@@ -140,7 +148,7 @@ page.apk = apk.runs;
 const cpusFill = cpusSelect({
 	select: $<HTMLSelectElement>("cpus"), status, busy: () => cpusBusy(saveState(), apk.installing()),
 	saved: () => saveState() === "saved",
-	confirm: (text) => confirm(text), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
+	confirm: async (text) => confirm(text), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => location.assign(href),
 });
 /** The session's CPU count and the counts the selector offers (facts.cpus): a fresh boot's, or the restored link's. */
