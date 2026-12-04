@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the android page's UI store (src/android-ui.ts) without a DOM: the CPU question (askCpus: one at a
+// time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
+// listener (onTheme: only on a change) and the status lines (uiStatus: one copy into the store a frame), with Node's
+// mock timers for the clock (and the frame: a timer where there are no frames).
+//
+//   node --test web/test/android-ui.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+
+test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
+	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
+	assert.deepEqual([androidUi.get().cpuAsk?.n, androidUi.get().cpuAsk?.text], [8, "Android restarts from its home screen with 8 CPUs."]);
+	const second = askCpus("Android restarts from its home screen with 4 CPUs.", 4);
+	assert.equal(await first, false, "the first one: no");
+	assert.equal(androidUi.get().cpuAsk?.n, 4, "the second one is open");
+	answerCpus(true);
+	assert.equal(await second, true);
+	assert.equal(androidUi.get().cpuAsk, null, "closed");
+	answerCpus(false);
+	assert.equal(androidUi.get().cpuAsk, null, "an answer with no question open does nothing");
+	const third = askCpus("x", 8);
+	answerCpus(false);
+	assert.equal(await third, false, "Cancel");
+});
+
+test("uiToast: a toast goes after TOAST_MS, one that stays after STAY_MS, a stage (progress) only with the next toast", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	uiToast({ msg: "Disk synced" });
+	assert.deepEqual(androidUi.get().toast, { msg: "Disk synced" });
+	t.mock.timers.tick(TOAST_MS - 1);
+	assert.equal(androidUi.get().toast?.msg, "Disk synced");
+	t.mock.timers.tick(1);
+	assert.equal(androidUi.get().toast, null, "gone after TOAST_MS");
+	uiToast({ msg: "Installed and opened: ws.xsoh.etar", stay: true });
+	t.mock.timers.tick(TOAST_MS);
+	assert.equal(androidUi.get().toast?.msg, "Installed and opened: ws.xsoh.etar", "stays past TOAST_MS");
+	t.mock.timers.tick(STAY_MS - TOAST_MS);
+	assert.equal(androidUi.get().toast, null, "gone after STAY_MS");
+	uiToast({ msg: "Saving: hashing 267.0 MiB", progress: true });
+	t.mock.timers.tick(10 * STAY_MS);
+	assert.equal(androidUi.get().toast?.msg, "Saving: hashing 267.0 MiB", "a stage stays");
+	uiToast({ msg: "Saved: the three files are in your downloads", stay: true });
+	assert.equal(androidUi.get().toast?.msg, "Saved: the three files are in your downloads", "the next toast replaces it");
+	t.mock.timers.tick(STAY_MS);
+	assert.equal(androidUi.get().toast, null);
+});
+
+test("uiToast: a toast's timer never takes away a newer toast", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	uiToast({ msg: "a" });
+	t.mock.timers.tick(TOAST_MS - 100);
+	uiToast({ msg: "b", stay: true });
+	t.mock.timers.tick(200);
+	assert.equal(androidUi.get().toast?.msg, "b", "a's time is up, b stays");
+	uiToast({ msg: "b", stay: true });
+	t.mock.timers.tick(STAY_MS - 1);
+	assert.equal(androidUi.get().toast?.msg, "b", "the same text again starts its time again");
+	t.mock.timers.tick(1);
+	assert.equal(androidUi.get().toast, null);
+});
+
+test("uiPhonePress: a press on the phone takes a toast away, but not a stage of a Save", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	uiToast({ msg: "Installed and opened: ws.xsoh.etar", stay: true });
+	uiPhonePress();
+	assert.equal(androidUi.get().toast, null);
+	uiToast({ msg: "Android is not ready yet" });
+	uiPhonePress();
+	assert.equal(androidUi.get().toast, null);
+	uiToast({ msg: "Saving: compressing the data disk", progress: true });
+	uiPhonePress();
+	assert.equal(androidUi.get().toast?.msg, "Saving: compressing the data disk");
+	uiPhonePress();
+	uiToast({ msg: "x" });
+	t.mock.timers.tick(TOAST_MS);
+	assert.equal(androidUi.get().toast, null, "no press, no toast: nothing breaks");
+	uiPhonePress();
+});
+
+test("onTheme: called on a change of the theme the page shows, not on other changes of the store", () => {
+	androidUi.set({ theme: "dark" });
+	const seen: string[] = [];
+	onTheme((shown) => seen.push(shown));
+	androidUi.set({ popover: true });
+	androidUi.set({ theme: "dark" });
+	assert.deepEqual(seen, [], "no change of the theme");
+	androidUi.set({ theme: "light" });
+	androidUi.set({ popover: false });
+	androidUi.set({ theme: "light" });
+	androidUi.set({ theme: "dark" });
+	assert.deepEqual(seen, ["light", "dark"]);
+});
+
+test("onTheme: called on a change of the Look choice too, with the same theme shown (the look line names the choice)", () => {
+	androidUi.set({ theme: "dark", look: "auto" });
+	const seen: string[] = [];
+	onTheme((shown) => seen.push(shown));
+	androidUi.set({ look: "dark" });
+	androidUi.set({ look: "dark" });
+	androidUi.set({ look: "auto" });
+	assert.deepEqual(seen, ["dark", "dark"]);
+});
+
+test("uiStatus: lines written in a row reach the store once, at the next frame, as a copy of the last state", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const sets: Array<Record<string, string>> = [];
+	const off = androidUi.subscribe(() => {
+		const s = androidUi.get().status;
+		if (sets.at(-1) !== s) sets.push(s);
+	});
+	const state: Record<string, string> = { stage: "restoring: 4 CPUs" };
+	uiStatus(state);
+	for (let i = 1; i <= 54; i++) {
+		state.snapshot = `${i * 32}.0 MiB decoded`;
+		uiStatus(state);
+	}
+	assert.deepEqual(sets, [], "nothing before the frame");
+	t.mock.timers.tick(16);
+	assert.equal(sets.length, 1, "one copy");
+	assert.deepEqual(sets[0], { stage: "restoring: 4 CPUs", snapshot: "1728.0 MiB decoded" });
+	assert.notEqual(sets[0], state, "a copy, not android.ts's record");
+	state.stage = "restored";
+	assert.equal(androidUi.get().status.stage, "restoring: 4 CPUs", "the copy does not change with the record");
+	uiStatus(state);
+	t.mock.timers.tick(16);
+	assert.equal(sets.length, 2);
+	assert.equal(androidUi.get().status.stage, "restored");
+	off();
+});

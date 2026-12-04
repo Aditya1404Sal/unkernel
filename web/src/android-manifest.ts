@@ -664,12 +664,13 @@ export interface Night { mode: "yes" | "no"; why: string }
 
 /**
  * The night mode a visit asks Android for: ?dark=1 or ?dark=0 (`param`), else this computer's colour scheme
- * (`prefersDark`: matchMedia's prefers-color-scheme: dark), else null: Android keeps its own (a fresh data disk
- * starts dark).
+ * (`prefersDark`: matchMedia's prefers-color-scheme: dark), or the look the visitor chose for the page (`chosen`:
+ * `prefersDark` is then that look's), else null: Android keeps its own (a fresh data disk starts dark).
  */
-export function nightOf(param: string | null, prefersDark: boolean | undefined): Night | null {
+export function nightOf(param: string | null, prefersDark: boolean | undefined, chosen = false): Night | null {
 	if (param === "1" || param === "0") return { mode: param === "1" ? "yes" : "no", why: `?dark=${param}` };
 	if (prefersDark === undefined) return null;
+	if (chosen) return { mode: prefersDark ? "yes" : "no", why: "the page's Look" };
 	return prefersDark ? { mode: "yes", why: "this computer's dark mode" } : { mode: "no", why: "this computer's light mode" };
 }
 

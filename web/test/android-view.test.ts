@@ -43,7 +43,7 @@ test("stageView: running once a boot's home screen shows, or at once once a rest
 test("stageView: a page that could not start, a failure or a kernel panic is Not started; an exit is Stopped", () => {
 	const off = (text: string) => ({ busy: false, phase: text, text, p: 1 });
 	assert.deepEqual(stageView({ stage: "failed: x" }, 5), off("Not started"));
-	assert.deepEqual(stageView({ stage: "not started: this browser gives the page no WebGL2 (the box above says more)" }, 1), off("Not started"));
+	assert.deepEqual(stageView({ stage: "not started: this browser gives the page no WebGL2 (the card in the phone's place says more)" }, 1), off("Not started"));
 	assert.deepEqual(stageView({ stage: "kernel panic (see the log)" }, 30), off("Not started"));
 	assert.deepEqual(stageView({ stage: "exited: halt (code 0)" }, 90), off("Stopped"));
 	assert.deepEqual(stageView({ stage: "exited: stopped from the page (code 0)", "home screen": "52.3 s" }, 90), off("Stopped"), "an exit after the home screen");
@@ -59,13 +59,13 @@ test("pillView: Running with the CPU count (ok), a per-CPU memory failure (warn)
 	assert.deepEqual(pillView({ stage: "exited: halt (code 0)" }, 4), { tone: "off", text: "Stopped" });
 });
 
-test("toastFor apk: the end of an install (opened, no app icon, failed) gives a toast; its stages give none", () => {
+test("toastFor apk: the end of an install (opened, no app icon, failed) gives a toast that stays; its stages give none", () => {
 	assert.deepEqual(toastFor("apk", "Etar.apk (3.1 MiB): opened ws.xsoh.etar 9.8 s after the drop (sent in 0.4 s, installed at 6.1 s, cold start)"),
-		{ msg: "Installed and opened: ws.xsoh.etar" });
+		{ msg: "Installed and opened: ws.xsoh.etar", stay: true });
 	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): installed a.b in 5.0 s; it has no app icon (no launcher activity), so there is nothing to open"),
-		{ msg: "Installed a.b; it has no app icon to open" });
+		{ msg: "Installed a.b; it has no app icon to open", stay: true });
 	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): failed after 3.2 s: INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package a.b signatures do not match newer version; ignoring!"),
-		{ msg: "The APK did not install: INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package a.b signatures do not match newer version; ignoring!" });
+		{ msg: "The APK did not install: INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package a.b signatures do not match newer version; ignoring!", stay: true });
 	for (const m of [
 		"reading the installed packages (0.0 s)",
 		"sending 1.0 of 3.0 MiB to Android (0.2 s)",
@@ -74,17 +74,17 @@ test("toastFor apk: the end of an install (opened, no app icon, failed) gives a 
 		"installed a.b in 5.0 s; opening a.b/.Main (5.2 s)",
 	]) assert.equal(toastFor("apk", `x.apk (3.0 MiB): ${m}`), null, m);
 	assert.deepEqual(toastFor("apk", "app (1).apk (12 KiB): opened a.b 2.0 s after the pick (sent in 0.1 s, installed at 1.5 s)"),
-		{ msg: "Installed and opened: a.b" }, "a file name with brackets");
+		{ msg: "Installed and opened: a.b", stay: true }, "a file name with brackets");
 });
 
-test("toastFor apk: a file dropped before Android is ready, or on a visit where none runs, gives a toast", () => {
+test("toastFor apk: a file dropped before Android is ready, or on a visit where none runs, gives a toast that goes", () => {
 	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): Android is not ready yet (the restore or boot still runs): try again once the home screen shows"),
 		{ msg: "Android is not ready yet (the restore or boot still runs): try again once the home screen shows" });
 	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): no Android runs on this visit (this browser gives the page no WebGL2), so there is nothing to install into"),
 		{ msg: "No Android runs on this visit (this browser gives the page no WebGL2), so there is nothing to install into" });
 });
 
-test("toastFor: refusals, a restore that fell back, Save's end and the per-CPU memory failure give toasts", () => {
+test("toastFor: refusals, a restore that fell back, Save's end (it stays) and the per-CPU memory failure give toasts", () => {
 	const apkRefused = "Notes.apk: refused, one install at a time (Etar.apk is installing); try again when it is done (at 3.0 s)";
 	assert.deepEqual(toastFor("apk refused", apkRefused), { msg: apkRefused });
 	const cpusRefused = "8 CPUs: refused, a Save runs, and no new input reaches Android while it does; try again if the session goes on (at 70.2 s)";
@@ -93,9 +93,9 @@ test("toastFor: refusals, a restore that fell back, Save's end and the per-CPU m
 	assert.deepEqual(toastFor("snapshot", "not restored: the snapshot's kernel is not this page's; booting LineageOS fresh instead (the status line home screen shows when it is up)"), fresh);
 	assert.deepEqual(toastFor("snapshot", "not restored after two tries: a download failed; booting LineageOS fresh instead (the status line home screen shows when it is up)"), fresh);
 	assert.deepEqual(toastFor("save", "saved in 14.9 s: home.kwsnap.gz 171.0 MiB (6144.0 MiB raw), data.kwsparse.gz 96.0 MiB, manifest.json (the dark look); this session has ended (stopped at the snapshot), downloading the three files"),
-		{ msg: "Saved: the three files are in your downloads" });
+		{ msg: "Saved: the three files are in your downloads", stay: true });
 	assert.deepEqual(toastFor("save", "refused: a finger is down on the screen: lift it, then save; the session goes on (60.1 s)"),
-		{ msg: "a finger is down on the screen: lift it, then save; the session goes on (60.1 s)" });
+		{ msg: "a finger is down on the screen: lift it, then save; the session goes on (60.1 s)", stay: true });
 	assert.deepEqual(toastFor("kernel", "this boot ran out of the kernel's per-CPU memory; reload the page"), { msg: "Android ran out of per-CPU memory; see Details" });
 });
 

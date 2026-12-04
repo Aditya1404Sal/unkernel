@@ -49,7 +49,8 @@ their top):
   guest's `/dev/ttyACM0..3`), `bluetooth.ts` (the adapter behind the guest's
   hci0: Web Bluetooth's devices through an emulated LE controller), `wayland.ts` and `wayland/` (the guest's Wayland apps: wland
   on vsock and kwshm), `sw.ts` (the service worker's registration and the
-  update check), `profile.ts` (`/profile.html`), `android.ts`,
+  update check), `profile.ts` (`/profile.html`), `android-main.tsx`,
+  `android-ui.ts`, `android.css`, `android.ts`,
   `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
   `android-apk.ts`, `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
@@ -96,7 +97,8 @@ their top):
   and the toast's markup of `Overlays.tsx`, in files of their own so that
   a page without the desktop shows them too),
   `WaylandOutput.tsx`, `Dialog.tsx`, `Overlays.tsx` (the confirm and paste
-  dialogs, the Resume card, the toast), `icons.tsx`.
+  dialogs, the Resume card, the toast), `icons.tsx`; `android/`, the
+  android page's (The android page, below).
 
 `src/env.d.ts` declares `__KW_BUILD__`,
 which `vite.config.ts` defines: the Linux release read from the committed
@@ -2715,9 +2717,22 @@ draws with its virgl driver, which the GL renderer runs on the page's
 WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
 which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
-on it: the phone's screen at 720x1280 and 320 dpi, Back, Home, Install
-APK, Sync disk, Stop, the CPUs selector and Save snapshot, status lines,
-a help text and the console's log. `src/android.ts` is the page (its
+on it, in unkernel.dev's look (`style.css`, the theme of `kw.theme`): a
+top bar (the mark, then the boot ring and the seconds while Android
+starts, else its state), the phone's screen at 720x1280 and 320 dpi in a
+frame (`#fb` in `#left`, the APK drop zone), a dock under it (Back
+`#back`, Home `#home`, Install APK `#apk` with the file input
+`#apkfile`, Settings `#settings`), and the settings popover over the
+dock (the CPUs selector `#cpus`, Look, Advanced `#advanced` with Save
+snapshot `#save`, Sync disk `#sync` and Stop `#stop`, About and
+Details); toasts for events; Details holds the status lines and the
+console's log (`#log`). `src/android-main.tsx` renders the page
+(`src/components/android/`, `src/android.css`) before it loads
+`src/android.ts`, so every element exists when that module takes it by
+id; `src/android-ui.ts` is the page's store, which `src/android.ts`
+feeds. React renders `#back`, `#home`, `#apk`, `#save`, `#sync`, `#stop`
+and `#cpus` once and never sets their `disabled`, `hidden` or value:
+`src/android.ts` does. `src/android.ts` is the page's machine (its
 header lists the URL parameters); `src/android-manifest.ts` holds its
 rules without a DOM
 (how a visit starts, a restore's checks, night mode, the quiet and the
@@ -2782,15 +2797,18 @@ starting or running state, an event's toast, the lines as text
   main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
   `KW_WISP` servers, `?wisp=0` none.
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
-  `NightMode`): `?dark=1` or `?dark=0`, else the visitor's
-  `prefers-color-scheme`, set with `cmd uimode night yes|no` through the
-  exec path once boot completes, after a restore's wake (not when the
-  snapshot's manifest names the visitor's look, its `scheme`) and
-  whenever the scheme changes, one command after another in the order
-  asked; the image's look follows it. A fresh boot also names the
+  `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
+  (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Look, Auto
+  following `prefers-color-scheme`; the status line `look` names the
+  reason: this computer's mode, the page's Look, or `?dark=`), set with
+  `cmd uimode night yes|no`
+  through the exec path once boot completes, after a restore's wake (not
+  when the snapshot's manifest names the visitor's look, its `scheme`)
+  and whenever the shown theme changes, one command after another in the
+  order asked; the image's look follows it. A fresh boot also names the
   visitor's look on the kernel command line (`lineageCmdline()`:
   `androidboot.kw_look`), so Android starts in it (guest.md, The android
-  image). A scheme change while a Save runs waits for its end. The look
+  image). A theme change while a Save runs waits for its end. The look
   service's console lines (`lookLine()`: `unkwatch: look <look>`, the
   look in place at its start; `kwlook: <look>`, a switch begun; `kwlook:
   <look> set in N s`, done) give the status line `look applied`.
@@ -2890,9 +2908,10 @@ starting or running state, an event's toast, the lines as text
   lists the offered counts as soon as they are known: before a fresh
   boot, and once a restore's manifest is read, before its download
   (again for the fresh boot after a failed restore); it is disabled when
-  there is only one. A change asks once ("Android restarts from its home
-  screen with N CPUs."; after a Save it adds that the Save's download
-  links go away with the restart), stores N and loads the page's URL with
+  there is only one. A change asks once, in the page's dialog
+  (`#cpu-ask`: "Android restarts from its home screen with N CPUs.";
+  after a Save it adds that the Save's download links go away with the
+  restart), stores N and loads the page's URL with
   `?cpus=N` (`cpusLink()`: `?restore=` and the rest kept as written). A
   change is refused while a Save or an APK install runs, also one that
   started while the question was open (`cpusBusy()`, the status line
@@ -3001,17 +3020,18 @@ script.
 
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
-`android-cpus.test.ts`, `android-theme.test.ts` and
-`android-view.test.ts` are no browser tests: plain unit tests of
-`src/open.ts`, `src/autosuspend.ts` and the android page's rules
-(`src/android-manifest.ts`, the parts of `src/android-gpu.ts` that need
-no browser, `src/android-input.ts`, `src/android-apk.ts`,
-`src/android-cpus.ts`, `src/android-theme.ts` and
-`src/android-view.ts`): `node --test web/test/open.test.ts
-web/test/autosuspend.test.ts web/test/android-manifest.test.ts
-web/test/android-input.test.ts web/test/android-apk.test.ts
-web/test/android-cpus.test.ts web/test/android-theme.test.ts
-web/test/android-view.test.ts`.
+`android-cpus.test.ts`, `android-theme.test.ts`,
+`android-view.test.ts` and `android-ui.test.ts` are no browser tests:
+plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
+page's rules (`src/android-manifest.ts`, the parts of
+`src/android-gpu.ts` that need no browser, `src/android-input.ts`,
+`src/android-apk.ts`, `src/android-cpus.ts`, `src/android-theme.ts`,
+`src/android-view.ts` and the store, `src/android-ui.ts`): `node --test
+web/test/open.test.ts web/test/autosuspend.test.ts
+web/test/android-manifest.test.ts web/test/android-input.test.ts
+web/test/android-apk.test.ts web/test/android-cpus.test.ts
+web/test/android-theme.test.ts web/test/android-view.test.ts
+web/test/android-ui.test.ts`.
 
 ## Engines
 

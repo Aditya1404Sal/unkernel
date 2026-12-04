@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
+// the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
+// marks, facts: window.android) and the DOM properties it sets by id (.disabled and .hidden of #back, #home, #apk,
+// #save, #sync and #stop; #cpus's options, value and disabled): React renders those elements once (#cpus disabled
+// and #save hidden at first) and never writes those properties again, so a render never undoes a write of android.ts.
+import { useSyncExternalStore } from "react";
+import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
+import { createStore } from "./store.ts";
+
+/**
+ * A toast: it goes after TOAST_MS; `stay`: an end or a refusal to read, until a press on the phone (uiPhonePress),
+ * STAY_MS or the next toast; `progress`: a stage of a long action (a Save), until the next toast.
+ */
+export type Toast = { msg: string; stay?: true; progress?: true };
+
+export interface AndroidUi {
+	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
+	status: Record<string, string>;
+	/** The toast (uiToast). */
+	toast: Toast | null;
+	/** The sheet open over the page, if any. */
+	sheet: "about" | "details" | null;
+	/** The settings popover is open, and its Advanced part. */
+	popover: boolean;
+	advanced: boolean;
+	/** The Install APK button's label while an install runs, else null. */
+	apkBusy: string | null;
+	/** Why Android does not run on this visit: a card in the phone's place. */
+	error: { title: string; msg: string } | null;
+	/** A Save's files, as links to download (again). */
+	saved: Array<{ name: string; url: string; mib: number }> | null;
+	/** A restore whose screen failed its check: why, and the link that boots fresh. */
+	fresh: { why: string; href: string } | null;
+	/** What runs (a fresh boot, a restore, nothing), in a sentence. */
+	what: string;
+	/** The session's CPU count, once known. */
+	cpus: number | null;
+	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
+	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
+	/** A Save ended the session. */
+	ended: boolean;
+	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
+	theme: Shown;
+	look: ThemePref;
+}
+
+export const androidUi = createStore<AndroidUi>({
+	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
+});
+
+/** A field of the page's UI state; the component re-renders when it changes. */
+export function useAndroidUi<U>(select: (s: AndroidUi) => U): U {
+	return useSyncExternalStore(androidUi.subscribe, () => select(androidUi.get()));
+}
+
+type ThemeWatch = ReturnType<typeof watchTheme>;
+/** The page's theme (watchTheme), which android-main.tsx starts before the first render (uiTheme). */
+export let pageTheme: ThemeWatch;
+/** Keeps the page's theme as pageTheme, the theme it shows and the choice in the store. */
+export function uiTheme(t: ThemeWatch) {
+	pageTheme = t;
+	androidUi.set({ theme: t.shown(), look: t.pref() });
+}
+/** Calls `f` whenever the shown theme or the choice changes (a new choice can keep the theme: Dark on a dark computer). */
+export function onTheme(f: (shown: Shown) => void) {
+	let { theme, look } = androidUi.get();
+	androidUi.subscribe(() => {
+		const now = androidUi.get();
+		if (now.theme === theme && now.look === look) return;
+		({ theme, look } = now);
+		f(theme);
+	});
+}
+
+/** The next frame's callback (a timer where there are no frames, as in a unit test). */
+const nextFrame: (f: () => void) => unknown = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 16);
+let statusQueued: Record<string, string> | null = null;
+/**
+ * The status lines (`state`, android.ts's record), copied into the store at the next frame: a run of lines (a
+ * restore's decode writes one per 32 MiB, on the thread that decodes) costs one copy and one render.
+ */
+export function uiStatus(state: Record<string, string>) {
+	const queued = statusQueued !== null;
+	statusQueued = state;
+	if (queued) return;
+	nextFrame(() => {
+		const s = statusQueued!;
+		statusQueued = null;
+		androidUi.set({ status: { ...s } });
+	});
+}
+export const uiWhat = (text: string) => androidUi.set({ what: text });
+export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
+export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });
+export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: files });
+export const uiEnded = () => androidUi.set({ ended: true });
+export const uiCpus = (n: number) => androidUi.set({ cpus: n });
+export const uiApkBusy = (busy: boolean, label: string) => androidUi.set({ apkBusy: busy ? label : null });
+
+/** How long a toast shows, and how long one that stays shows at most. */
+export const TOAST_MS = 6000, STAY_MS = 15000;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+const toastGoes = (toast: Toast) => androidUi.set((s) => (s.toast === toast ? { toast: null } : {}));
+/** Shows a toast in place of the one shown, for as long as its kind says (Toast). */
+export function uiToast(t: Toast) {
+	const toast = { ...t };
+	androidUi.set({ toast });
+	clearTimeout(toastTimer);
+	if (!toast.progress) toastTimer = setTimeout(() => toastGoes(toast), toast.stay ? STAY_MS : TOAST_MS);
+}
+/** A press on the phone takes the toast away, unless it is a stage of an action that goes on (`progress`). */
+export function uiPhonePress() {
+	const toast = androidUi.get().toast;
+	if (!toast || toast.progress) return;
+	clearTimeout(toastTimer);
+	toastGoes(toast);
+}
+
+/** Asks whether Android restarts with `n` CPUs (`text`: android-cpus.ts cpusConfirmText's), in the page's dialog (CpuQuestion.tsx). */
+export function askCpus(text: string, n: number): Promise<boolean> {
+	// One question at a time: one still open is answered no.
+	androidUi.get().cpuAsk?.resolve(false);
+	return new Promise((resolve) => androidUi.set({ cpuAsk: { n, text, resolve } }));
+}
+/** The CPU question's answer: it closes. */
+export function answerCpus(ok: boolean) {
+	const ask = androidUi.get().cpuAsk;
+	if (!ask) return;
+	androidUi.set({ cpuAsk: null });
+	ask.resolve(ok);
+}
+
+let machineRan = false;
+/** android.ts ran to its end and started Android's start (main()): a failure before that is the page's (android-main.tsx). */
+export const uiMachineRan = () => {
+	machineRan = true;
+};
+export const machineHasRun = () => machineRan;

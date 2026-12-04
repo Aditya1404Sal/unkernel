@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (C) 2026 Aditya Salunkhe */
+/* The android page's layout (android.html, components/android/), on style.css's tokens and components: a column the
+   height of the page, over the safe areas: the top bar (#android-bar: the desktop top bar's height and controls,
+   solid), the notes, the phone (#left, the space left; its frame as large as fits at 720:1280), and the dock
+   (#android-dock: the desktop Dock's pill and tiles) with the settings popover over it (a bottom sheet below 640 px).
+   Only this page loads this file: its ids are the page's own (the main page has a #fb of its own). */
+#android {
+	position: fixed; inset: 0; display: flex; flex-direction: column;
+	background: var(--color-bg); color: var(--color-fg);
+}
+
+/* The top bar. */
+#android-bar {
+	flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	height: calc(var(--st) + var(--tb-h));
+	padding: var(--st) max(6px, var(--sr)) 0 max(6px, var(--sl));
+	border-bottom: 1px solid var(--color-line); background: var(--tb-solid);
+	font-size: 13px; line-height: 1; white-space: nowrap; user-select: none; -webkit-user-select: none;
+	/* A phone does not zoom at a double tap or a pinch on the bar, as on the screen (#fb) and the dock. */
+	touch-action: manipulation;
+}
+.android-bar-state { display: flex; align-items: center; min-width: 0; }
+.android-stage { min-width: 0; gap: 7px; color: color-mix(in srgb, var(--color-fg) 72%, transparent); font-variant-numeric: tabular-nums; }
+/* The state once Android runs (TopBar.tsx pillView): a dot in its tone and the text. */
+.android-pill {
+	display: inline-flex; align-items: center; gap: 6px; height: 20px; margin-right: 4px; padding: 0 9px;
+	border: 1px solid var(--color-line-strong); border-radius: 999px;
+	font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-fg);
+}
+.android-pill::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, var(--color-off)); }
+.android-pill[data-tone="ok"] { --tone: var(--color-ok); }
+.android-pill[data-tone="warn"] { --tone: var(--color-warn); }
+.android-pill[data-tone="err"] { --tone: var(--color-err); color: var(--color-err); }
+
+/* The notes over the phone (#fresh, #saved). */
+.android-notes { flex: none; display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, var(--sr)) 0 max(16px, var(--sl)); }
+.android-note {
+	max-width: min(560px, 100%); margin-top: 10px; padding: 8px 12px;
+	border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
+	font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere;
+}
+.android-note a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The phone: #left takes the space left (a size container), the frame as large as fits in it at 720:1280. Round
+   corners, the line and the shadow are the frame's; #fb fills it with no border or padding of its own. #left is the
+   APK drop zone: `drop` while a file is over it (android-apk.ts). */
+#left {
+	flex: 1; min-height: 0; display: grid; place-items: center; container-type: size;
+	padding: 12px max(16px, var(--sr)) 8px max(16px, var(--sl));
+}
+.android-frame {
+	position: relative; display: grid; place-items: center; overflow: hidden;
+	width: min(100cqw, calc(100cqh * 720 / 1280)); aspect-ratio: 720 / 1280;
+	border-radius: 18px; background: #000;
+	box-shadow: 0 0 0 1px var(--color-line-strong), var(--wm-shadow);
+}
+#left.drop .android-frame { outline: 2px dashed var(--color-accent); outline-offset: 4px; }
+#fb { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+/* The focus ring inside the frame, which clips what is outside. */
+#fb:focus-visible { outline-offset: -2px; }
+/* A visit that cannot run Android: the card inside the frame. */
+.android-frame > .alert { width: calc(100% - 24px); max-height: calc(100% - 24px); }
+
+/* The dock: the desktop Dock's pill and tiles (style.css .dock-pill, .dock-tile, .dock-face), with no running dot. */
+#android-dock {
+	flex: none; position: relative; display: flex; justify-content: center;
+	padding: 4px max(8px, var(--sr)) calc(10px + var(--sb)) max(8px, var(--sl));
+	touch-action: manipulation;
+}
+#android-dock .dock-pill { padding: 6px; gap: 6px; }
+#android-dock .dock-tile { height: var(--dock-tile); }
+#android-dock .dock-sep { margin: 6px 2px 0; }
+#android-dock .dock-tile > .tile-progress { bottom: 6px; }
+/* A tile that needs a machine, on a visit that has none (android.ts cannotRun disables it). */
+#android-dock .dock-tile:disabled { opacity: .38; cursor: default; }
+#android-dock .dock-tile:disabled:hover .dock-face {
+	border-color: color-mix(in srgb, var(--color-ink) 7%, transparent); background: var(--dock-face-bg);
+	box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+#android-dock .dock-tile:disabled:active .dock-face { transform: none; }
+
+/* The settings popover over the dock; below 640 px a sheet along the bottom edge. These rules are not in a layer, so
+   they win over Tailwind's utilities (in theirs): the components set neither on the same property. */
+#android-settings {
+	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0;
+	display: flex; flex-direction: column; width: min(320px, calc(100vw - 16px));
+	max-height: calc(100dvh - var(--st) - var(--tb-h) - 96px); overflow-y: auto; overscroll-behavior: contain;
+	border-radius: 14px; color: var(--color-fg); touch-action: manipulation;
+}
+.android-pop-part { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; }
+.android-pop-part + .android-pop-part { border-top: 1px solid var(--color-line); }
+.android-pop-advanced { gap: 0; padding-block: 4px; }
+.android-pop-links { flex-direction: row; gap: 4px; padding: 6px 8px; }
+.android-pop-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
+.android-pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+/* The Save item's note goes with its button (hidden until a fresh boot can save). */
+#save[hidden] + .android-pop-note { display: none; }
+.android-pop-row, .android-pop-link {
+	display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; margin: 0 -8px; border-radius: 7px;
+	color: var(--color-fg); text-align: left;
+}
+.android-pop-link { margin: 0; color: var(--color-muted); font-family: var(--font-sans); }
+.android-pop-row:hover, .android-pop-link:hover { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-fg); }
+/* Close, below 640 px only (the end of this file), at the row's end. */
+.android-pop-close { display: none; margin-left: auto; }
+#cpus { font-size: 12.5px; }
+/* Look: three radio inputs (keys and screen readers use them, sr-only) drawn as a segmented control. */
+.android-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: 8px; font-family: var(--font-sans); }
+.android-seg-item {
+	display: flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 6px;
+	color: var(--color-muted); cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.android-seg-item:hover { color: var(--color-fg); }
+.android-seg-item:has(:checked) { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
+.android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+@media (pointer: coarse) {
+	.android-pop-row, .android-pop-link { height: var(--hit); }
+	#android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+	.android-seg-item { height: calc(var(--hit) - 6px); padding-inline: 14px; }
+}
+/* iOS zooms into a field under 16 px when it takes the focus. */
+@supports (-webkit-touch-callout: none) { #cpus { font-size: 16px; } }
+@media (max-width: 639.98px) {
+	#android-settings {
+		position: fixed; left: 0; right: 0; bottom: 0; translate: none; width: auto; max-height: 80dvh;
+		padding-bottom: var(--sb); border-radius: 16px 16px 0 0;
+	}
+	.android-pop-close { display: flex; }
+}
+
+/* Details: the status lines and the console's log, each scrolling inside the sheet. */
+.android-details { text-align: left; }
+.android-details .alert-title { margin-top: 0; }
+.android-status { white-space: pre-wrap; }
+#log { max-height: min(50dvh, 28rem); white-space: pre-wrap; font-size: 11px; color: var(--color-muted); }
