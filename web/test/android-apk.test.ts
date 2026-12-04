@@ -114,3 +114,24 @@ test("a file while the page is busy (a Save runs) is refused, with no guest comm
 	assert.deepEqual(calls, [["cmd", "package", "list", "packages", "-f"]]);
 	assert.match(p.apk.runs[1]!.message!, /cmd package list packages -f: no list here$/);
 });
+
+test("installing(): the file an install runs for, none before it, after it or for a refused file (a change of CPUs waits for it)", async () => {
+	let why: string | undefined = "a Save runs";
+	const p = page(() => why);
+	assert.equal(p.apk.installing(), undefined, "no install yet");
+	let answer: (r: ExecResult) => void = () => {};
+	const { vm } = fakeVm(() => new Promise<ExecResult>((r) => { answer = r; }));
+	p.apk.ready(vm);
+	p.pick(apkFile("Notes.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.runs[0]!.result, "refused");
+	assert.equal(p.apk.installing(), undefined, "a refused file installs nothing");
+	why = undefined;
+	p.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.installing(), "Etar.apk");
+	answer({ stdout: "", stderr: "no list here", exitCode: 1 } as ExecResult);
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(p.apk.runs[1]!.result, "failed");
+	assert.equal(p.apk.installing(), undefined, "none once it ended");
+});

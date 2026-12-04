@@ -7,17 +7,20 @@
 // WebGL2, or nothing served: a message; ?restore=: a restore; else a fresh boot). A snapshot's manifest
 // (manifest.json, the Save button's: android-gpu.ts GpuManifest) names the snapshot and the data disk, beside it; the
 // kernel, the image and the renderer are always the page's own, so planOf refuses a manifest of another kernel
-// build, image or renderer, or of another network, before anything is downloaded. A snapshot set (SET_FORMAT) names
-// a snapshot saved in Android's dark look and one saved in its light look; the page restores the visitor's
-// (restoreManifest, pickSnapshot), and a manifest's `scheme` (readScheme, at the save) says which look a snapshot
-// holds. Here also: the restore link's rules (manifestUrlOf, fetchManifest: http(s) on the page's origin, never a
+// build, image or renderer, or of another network, before anything is downloaded. A snapshot set (SET_FORMAT_2: per
+// CPU count; SET_FORMAT: count 4's) names a snapshot saved in Android's dark look and one saved in its light look;
+// the page restores the visitor's count and look (restoreManifest, pickSnapshot, cpusMismatch), and a manifest's
+// `scheme` (readScheme, at the save) says which look a snapshot holds. Here also: the restore link's rules
+// (manifestUrlOf, fetchManifest: http(s) on the page's origin, never a
 // redirect), the snapshot against its manifest after the download (snapshotMismatch), an image's size (sizeMismatch),
 // why a restore failed (notRestored) and whether it is tried once more (retriesOf), the check of a restored machine's
 // screen (screenSample, visibleFor, screenCheck, screenFailStatus), a refused save's reason in plain words
 // (saveRefusalText), Android's night mode for the visitor (nightOf, nightToSet, schemeNight, setNight; NightMode keeps
 // the page's view of it and of the look service's reports, lookLine, and a Save names a look only once it is in
 // place: schemeRefusal), and how Android is made quiet for a snapshot and woken after it (quietForSnapshot,
-// wakeAfterSnapshot; after a restore wakeAfterRestore: SCANOUT_WAKE, then NETWORK_RENEW).
+// wakeAfterSnapshot; after a restore wakeAfterRestore: SCANOUT_WAKE, then NETWORK_RENEW). And a visit's CPU count
+// (cpusChosen: ?cpus=, the stored choice or 4, lowered to a count cpusOffered gives: one with a snapshot, at most
+// this machine's cores), which a set's restore runs on; a plain manifest's restore runs on its own (plainCpus).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
@@ -137,9 +140,10 @@ export interface Plan { m: Manifest; snapshotUrl: URL; dataUrl: URL; disk: Disk 
 /**
  * Why a snapshot is not restored here (`kind` for the status and the tests); every one boots LineageOS fresh instead,
  * "allocation" and "failed" only after a second try (retriesOf): "manifest" (the manifest, its link or its files
- * refused), "mismatch" (another kernel build, image, renderer or network than this page's: planOf before the
- * downloads, snapshotMismatch after), "gpu-restore" (the renderer refused the snapshot's GPU state), "allocation"
- * (memory the browser could not allocate), "failed" (anything else).
+ * refused, a CPU count the page does not run or a set's entry of another count), "mismatch" (another kernel build,
+ * image, renderer or network than this page's: planOf before the downloads; snapshotMismatch after, which also
+ * refuses a snapshot of another CPU count than its manifest), "gpu-restore" (the renderer refused the snapshot's GPU
+ * state), "allocation" (memory the browser could not allocate), "failed" (anything else).
  */
 export class NotRestored extends Error {
 	readonly kind: "manifest" | "mismatch" | "gpu-restore" | "allocation" | "failed";
@@ -257,49 +261,190 @@ export async function fetchManifest(url: URL, ms = MANIFEST_MS): Promise<{ m: Ma
 	return { m, url: at };
 }
 
+/** The CPU counts the page runs LineageOS on, smallest first; 4 is the default. A restore needs its snapshot's count. */
+export const CPU_COUNTS = [4, 8] as const;
+export type CpuCount = 4 | 8;
+/** localStorage: the visitor's CPU count (cpusChosen's `stored`). */
+export const CPUS_KEY = "kw.android-cpus";
+/** The largest of CPU_COUNTS, and the counts in words ("4 or 8"), for the status line `cpus`. */
+const TOP_CPUS: CpuCount = CPU_COUNTS[CPU_COUNTS.length - 1]!;
+const COUNTS_WORDS = `${CPU_COUNTS.slice(0, -1).join(", ")} or ${TOP_CPUS}`;
+
+/** What a visit asks for a CPU count (cpusChosen's inputs): ?cpus=, the stored choice, and this machine's cores. */
+export interface CpuWish { param: string | null; stored: string | null; cores: number | undefined }
+const NO_WISH: CpuWish = { param: null, stored: null, cores: undefined };
+
+/** A machine's core count (navigator.hardwareConcurrency), or undefined where the browser gives no whole number above 0. */
+const coresOf = (cores: number | undefined) => (Number.isSafeInteger(cores) && (cores as number) > 0 ? cores : undefined);
+
 /**
- * The format of a snapshot set: a manifest `{ "format": SET_FORMAT, "dark": URL, "light": URL }` that names the
- * manifest of a snapshot saved in Android's dark look and of one saved in its light look, so that ?restore= of it
- * restores the visitor's look with no switch after the restore (restoreManifest).
+ * The CPU counts a visit may use, smallest first: each of CPU_COUNTS that has a snapshot (`snapshotCounts`: a set's,
+ * setCounts(); a fresh boot passes CPU_COUNTS) and is not more than this machine's `cores`
+ * (navigator.hardwareConcurrency; undefined where the browser does not say). 4 always, also on a machine with fewer
+ * cores or no core count.
  */
-export const SET_FORMAT = "unkernel-android-snapshot-set 1";
+export function cpusOffered(snapshotCounts: readonly number[], cores: number | undefined): CpuCount[] {
+	const c = coresOf(cores);
+	return CPU_COUNTS.filter((n) => n === 4 || (snapshotCounts.includes(n) && c !== undefined && n <= c));
+}
 
-/** A snapshot set's entries (snapshotSetOf): the manifest URL of its dark snapshot and of its light one, null for one it lacks. */
-export interface SnapshotSet { dark: URL | null; light: URL | null }
+/** A visit's CPU count (cpusChosen), and the status line `cpus` when it is not the one asked for (else null). */
+export interface CpuChoice { cpus: CpuCount; why: string | null }
+/** A session's CPU count and the counts it may change to (the CPUs selector's): a fresh boot's, or a restore's. */
+export type CpuCounts = CpuChoice & { offered: CpuCount[] };
 
-const isSnapshotSet = (m: object) => (m as { format?: unknown }).format === SET_FORMAT;
+/** A wish's count (?cpus= or the stored choice): a whole number in decimal digits, else NaN. */
+const wishCount = (raw: string) => (/^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN);
+/** How the status line `cpus` names a wish. */
+const wishName = (param: string | null, stored: string | null) => (param !== null ? `?cpus=${param}` : `the stored choice ${JSON.stringify(stored)}`);
 
 /**
- * A snapshot set's entries. Each it has (absent or null: none) is a manifest URL relative to the set (`url`, where it
- * was served from) on `page`'s origin, as a restore link is (manifestUrlOf), and the two are different manifests.
+ * Why a wish of `n` CPUs (NaN: no whole number) runs on `used` instead: more than the page offers (and, when `used` is
+ * below its top count, why not that one either), not one of CPU_COUNTS, or `countWhy`'s reason for a count.
  */
-export function snapshotSetOf(m: object, url: URL, page: URL): SnapshotSet {
-	const entry = (look: "dark" | "light"): URL | null => {
-		const v = (m as Record<string, unknown>)[look];
-		if (v === undefined || v === null) return null;
-		let u: URL | null = null;
-		try {
-			if (typeof v === "string" && v) u = manifestUrlOf(v, url);
-		} catch {}
-		if (!u || u.origin !== page.origin)
-			throw new NotRestored("manifest", `the snapshot set's ${look} entry ${JSON.stringify(v)} is not a manifest's http(s) URL on this site (${page.origin})`);
-		return u;
-	};
-	const set = { dark: entry("dark"), light: entry("light") };
-	const bare = (u: URL) => u.href.replace(/#.*$/, "");
-	if (set.dark && set.light && bare(set.dark) === bare(set.light))
-		throw new NotRestored("manifest", `the snapshot set names one manifest for both looks (${set.dark.pathname}): a snapshot is saved in one of them`);
-	return set;
+function loweredWhy(n: number, used: CpuCount, countWhy: (k: CpuCount) => string): string {
+	if (n > TOP_CPUS) return `this page offers at most ${TOP_CPUS} CPUs${used < TOP_CPUS ? `; ${countWhy(TOP_CPUS)}` : ""}`;
+	return CPU_COUNTS.includes(n as CpuCount) ? countWhy(n as CpuCount) : `this page runs ${COUNTS_WORDS} CPUs`;
 }
 
 /**
- * The manifest a snapshot set restores for a visitor (`prefersDark`): the entry of their look, else the other one
- * (the set lacks theirs).
+ * A visit's CPU count: ?cpus= (`param`, any value) wins, else the stored choice (`stored`: localStorage CPUS_KEY), else
+ * 4. A wish that is not `offered` (cpusOffered's) gets the nearest offered count below it, 4 when there is none (or the
+ * wish is no whole number), and `why` names the wish, why it was lowered (more than this page offers, not one of
+ * CPU_COUNTS, no core count from the browser, more than this machine's `cores`, or no snapshot at that count) and the
+ * count used.
  */
-export function pickSnapshot(set: SnapshotSet, prefersDark: boolean): URL {
-	const url = prefersDark ? set.dark ?? set.light : set.light ?? set.dark;
-	if (!url) throw new NotRestored("manifest", "the snapshot set names no snapshot (neither dark nor light)");
+export function cpusChosen(param: string | null, stored: string | null, offered: readonly CpuCount[], cores: number | undefined): CpuChoice {
+	const raw = param ?? stored;
+	if (raw === null) return { cpus: 4, why: null };
+	const n = wishCount(raw);
+	if (offered.includes(n as CpuCount)) return { cpus: n as CpuCount, why: null };
+	const cpus = offered.filter((o) => o <= n).reduce<CpuCount>((a, o) => (o > a ? o : a), 4);
+	const c = coresOf(cores);
+	const countWhy = (k: CpuCount) => c === undefined ? "this browser does not say how many cores this machine has" :
+		k > c ? `${k} CPUs are more than this machine's ${c} cores` : `no ${k}-CPU snapshot to restore`;
+	return { cpus, why: `${wishName(param, stored)}: ${loweredWhy(n, cpus, countWhy)}, so ${cpus} CPUs` };
+}
+
+/**
+ * The CPU count of a plain manifest's restore: its own, since the link names one snapshot (not capped at the cores);
+ * one of CPU_COUNTS, else refused. `why` names a wish (`w`: ?cpus=, else the stored choice) for another count, which
+ * has no snapshot here.
+ */
+function plainCpus(m: Manifest, w: CpuWish): CpuCounts {
+	const has: unknown = m.cpus;
+	if (!CPU_COUNTS.includes(has as CpuCount))
+		throw new NotRestored("manifest", `the snapshot's manifest says ${JSON.stringify(has)} CPUs: this page runs ${COUNTS_WORDS} CPUs`);
+	const cpus = has as CpuCount, raw = w.param ?? w.stored;
+	const n = raw === null ? cpus : wishCount(raw);
+	const why = n === cpus ? null : `${wishName(w.param, w.stored)}: ${loweredWhy(n, cpus, (k) => `no ${k}-CPU snapshot to restore`)}, so ${cpus} CPUs`;
+	return { cpus, why, offered: [cpus] };
+}
+
+/** The stored choice (`read`: localStorage CPUS_KEY's), or null where there is none or the browser refuses the read (a private window). */
+export function storedCpus(read: () => string | null): string | null {
+	try {
+		return read();
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The formats of a snapshot set: a manifest that names, per CPU count, the manifest of a snapshot saved in Android's
+ * dark look and of one saved in its light look, so that ?restore= of it restores the visitor's count and look with no
+ * switch after the restore (restoreManifest). Version 2 (SET_FORMAT_2) has a key per count, those of CPU_COUNTS:
+ * `{ "format": SET_FORMAT_2, "cpus": { "4": { "dark": URL, "light": URL }, "8": { ... } } }`. Version 1 (SET_FORMAT),
+ * `{ "format": SET_FORMAT, "dark": URL, "light": URL }`, is read as count 4's.
+ */
+export const SET_FORMAT = "unkernel-android-snapshot-set 1";
+export const SET_FORMAT_2 = "unkernel-android-snapshot-set 2";
+
+/**
+ * A snapshot set's entries (snapshotSetOf): per CPU count, the manifest URL of its dark snapshot and of its light one,
+ * null for one it lacks.
+ */
+export interface SnapshotSet { byCpus: Map<CpuCount, { dark: URL | null; light: URL | null }> }
+
+const isSnapshotSet = (m: object) => {
+	const f = (m as { format?: unknown }).format;
+	return f === SET_FORMAT || f === SET_FORMAT_2;
+};
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * A snapshot set's entries. Each it has (absent or null: none) is a manifest URL relative to the set (`url`, where it
+ * was served from) on `page`'s origin, as a restore link is (manifestUrlOf), and a count's two are different
+ * manifests. A version 2 set's `cpus` keys are CPU_COUNTS' ("4", "8"), each an object of looks: any other is refused.
+ */
+export function snapshotSetOf(m: object, url: URL, page: URL): SnapshotSet {
+	// The looks of one count (`o`); `count` names it in a refusal ("" in a version 1 set, which names no count).
+	const looks = (o: Record<string, unknown>, count: string) => {
+		const entry = (look: Scheme): URL | null => {
+			const v = o[look];
+			if (v === undefined || v === null) return null;
+			let u: URL | null = null;
+			try {
+				if (typeof v === "string" && v) u = manifestUrlOf(v, url);
+			} catch {}
+			if (!u || u.origin !== page.origin)
+				throw new NotRestored("manifest", `the snapshot set's ${count}${look} entry ${JSON.stringify(v)} is not a manifest's http(s) URL on this site (${page.origin})`);
+			return u;
+		};
+		const e = { dark: entry("dark"), light: entry("light") };
+		const bare = (u: URL) => u.href.replace(/#.*$/, "");
+		if (e.dark && e.light && bare(e.dark) === bare(e.light))
+			throw new NotRestored("manifest", `the snapshot set names one manifest for both ${count}looks (${e.dark.pathname}): a snapshot is saved in one of them`);
+		return e;
+	};
+	const byCpus: SnapshotSet["byCpus"] = new Map();
+	if ((m as { format?: unknown }).format === SET_FORMAT) {
+		byCpus.set(4, looks(m as Record<string, unknown>, ""));
+		return { byCpus };
+	}
+	const cpus = (m as { cpus?: unknown }).cpus;
+	if (!isRecord(cpus))
+		throw new NotRestored("manifest", `the snapshot set's cpus is ${JSON.stringify(cpus)}, not an object of CPU counts ({"4": {"dark": URL, "light": URL}, "8": ...})`);
+	for (const [k, v] of Object.entries(cpus)) {
+		const n = CPU_COUNTS.find((c) => String(c) === k);
+		if (n === undefined) throw new NotRestored("manifest", `the snapshot set names ${JSON.stringify(k)} CPUs: this page runs ${COUNTS_WORDS} CPUs`);
+		if (!isRecord(v)) throw new NotRestored("manifest", `the snapshot set's ${k}-CPU entry is ${JSON.stringify(v)}, not {"dark": URL, "light": URL}`);
+		byCpus.set(n, looks(v, `${k}-CPU `));
+	}
+	return { byCpus };
+}
+
+/** The CPU counts a snapshot set has a snapshot of (in either look), smallest first. */
+export function setCounts(set: SnapshotSet): CpuCount[] {
+	return CPU_COUNTS.filter((n) => {
+		const e = set.byCpus.get(n);
+		return !!(e?.dark || e?.light);
+	});
+}
+
+/**
+ * The manifest a snapshot set restores at `cpus` for a visitor (`prefersDark`): that count's entry of their look, else
+ * its other one (the set lacks theirs); never another count's.
+ */
+export function pickSnapshot(set: SnapshotSet, cpus: CpuCount, prefersDark: boolean): URL {
+	const e = set.byCpus.get(cpus);
+	const url = prefersDark ? e?.dark ?? e?.light : e?.light ?? e?.dark;
+	if (!url) throw new NotRestored("manifest", `the snapshot set names no ${cpus}-CPU snapshot (neither dark nor light)`);
 	return url;
+}
+
+/** A refusal ("manifest") of a manifest not of SNAPSHOT_FORMAT, the Save button's, else null. */
+function formatRefusal(m: Manifest): NotRestored | null {
+	return m.format === SNAPSHOT_FORMAT ? null :
+		new NotRestored("manifest", `the manifest's format is ${JSON.stringify(m.format)}, not ${JSON.stringify(SNAPSHOT_FORMAT)}: this page restores only its own Save's`);
+}
+
+/**
+ * Before any download: a refusal ("manifest") if a snapshot's manifest is of another CPU count than the one chosen
+ * (`cpus`), else null. A snapshot resumes only on its own count.
+ */
+export function cpusMismatch(m: Manifest, cpus: CpuCount): NotRestored | null {
+	return m.cpus === cpus ? null : new NotRestored("manifest", `the snapshot's manifest says ${JSON.stringify(m.cpus)} CPUs, not the ${cpus} chosen`);
 }
 
 /** What a restore link's manifest resolves to (restoreManifest). */
@@ -310,6 +455,12 @@ export interface Restore {
 	/** The night mode the snapshot was saved in, as its manifest says (schemeNight); null when it does not say. */
 	night: Night["mode"] | null;
 	/**
+	 * The CPU count the restore runs: of a set, the visitor's (cpusChosen over the counts it has a snapshot of); of a
+	 * plain manifest, its own. `why` is the status line `cpus` when it is not the count asked for, `offered` the counts
+	 * the link offers (the CPUs selector's).
+	 */
+	cpus: CpuCounts;
+	/**
 	 * From a set: the set's URL, the key of the entry restored, and whether that is not the visitor's look (the set
 	 * lacks theirs, or `why` it could not be fetched).
 	 */
@@ -318,30 +469,43 @@ export interface Restore {
 
 /**
  * The snapshot manifest a restore link (`link`, manifestUrlOf's) restores, fetched (fetchManifest). A plain manifest is
- * that manifest. A snapshot set gives its entry for the visitor (`want`, nightOf's; a visitor whose browser names no
- * scheme gets the dark one, the look of a fresh data disk), fetched the same way, which must be a plain manifest; an
- * entry that cannot be fetched (an HTTP error, a network failure; not a refusal) gives the set's other entry, once.
- * The look the snapshot holds is its manifest's (`night`), not the set's key: a set with its keys swapped costs a
- * switch after the restore, never a wrong look. Only manifests are fetched: planOf checks the one returned before any
- * download. Each manifest is fetched within `opts.ms` (fetchManifest's limit by default), and `opts.fetching` is told
- * its URL first (the page's status line).
+ * that manifest, at its own CPU count (plainCpus). A snapshot set gives the count the visitor asks for (`opts.cpus`:
+ * cpusChosen over the counts it has, as this machine's cores allow; none asked: 4) and that count's entry for the
+ * visitor's look (`want`, nightOf's; a visitor whose browser names no scheme gets the dark one, the look of a fresh
+ * data disk), fetched the same way, which must be a plain manifest of that count (cpusMismatch); an entry that cannot
+ * be fetched (an HTTP error, a network failure; not a refusal) gives the same count's other entry, once, never another
+ * count's. The look the snapshot holds is its manifest's (`night`), not the set's key: a set with its keys swapped
+ * costs a switch after the restore, never a wrong look. Only manifests are fetched: planOf checks the one returned
+ * before any download. Each manifest is fetched within `opts.ms` (fetchManifest's limit by default), and
+ * `opts.fetching` is told its URL first (the page's status line).
  */
-export async function restoreManifest(link: URL, page: URL, want: Night | null, opts: { ms?: number; fetching?: (url: URL) => void } = {}): Promise<Restore> {
+export async function restoreManifest(link: URL, page: URL, want: Night | null,
+	opts: { ms?: number; fetching?: (url: URL) => void; cpus?: CpuWish } = {}): Promise<Restore> {
 	const get = (url: URL) => {
 		opts.fetching?.(url);
 		return fetchManifest(url, opts.ms);
 	};
+	const w = opts.cpus ?? NO_WISH;
 	const first = await get(link);
-	if (!isSnapshotSet(first.m)) return { ...first, night: schemeNight(first.m.scheme) };
+	if (!isSnapshotSet(first.m)) {
+		// Its format first: a file that is no snapshot's manifest is refused as that, not for its CPU count.
+		const format = formatRefusal(first.m);
+		if (format) throw format;
+		return { ...first, night: schemeNight(first.m.scheme), cpus: plainCpus(first.m, w) };
+	}
 	const set = snapshotSetOf(first.m, first.url, page);
+	const offered = cpusOffered(setCounts(set), w.cores);
+	const choice = cpusChosen(w.param, w.stored, offered, w.cores);
+	const n = choice.cpus, looks = set.byCpus.get(n);
+	const entryName = (l: Scheme) => `${n}-CPU ${l}`;
 	const prefersDark = want?.mode !== "no";
-	let entry = pickSnapshot(set, prefersDark);
-	let look: Scheme = entry === set.dark ? "dark" : "light";
+	let entry = pickSnapshot(set, n, prefersDark);
+	let look: Scheme = entry === looks?.dark ? "dark" : "light";
 	let got: { m: Manifest; url: URL }, why: string | undefined;
 	try {
 		got = await get(entry);
 	} catch (e) {
-		const other = look === "dark" ? set.light : set.dark;
+		const other = look === "dark" ? looks?.light : looks?.dark;
 		if (e instanceof NotRestored || !other) throw e;
 		why = firstLine(e);
 		const was = look;
@@ -350,13 +514,18 @@ export async function restoreManifest(link: URL, page: URL, want: Night | null, 
 		try {
 			got = await get(entry);
 		} catch (e2) {
-			if (e2 instanceof NotRestored) throw new NotRestored(e2.kind, `the snapshot set's ${was} entry could not be fetched (${why}); its ${look} one: ${e2.message}`, e2);
-			throw new Error(`the snapshot set's ${was} entry could not be fetched (${why}), nor its ${look} one (${firstLine(e2)})`, { cause: e2 });
+			if (e2 instanceof NotRestored) throw new NotRestored(e2.kind, `the snapshot set's ${entryName(was)} entry could not be fetched (${why}); its ${look} one: ${e2.message}`, e2);
+			throw new Error(`the snapshot set's ${entryName(was)} entry could not be fetched (${why}), nor its ${look} one (${firstLine(e2)})`, { cause: e2 });
 		}
 	}
 	if (isSnapshotSet(got.m))
-		throw new NotRestored("manifest", `the snapshot set's ${look} entry ${got.url.pathname} is a snapshot set itself: a set names snapshot manifests`);
-	return { ...got, night: schemeNight(got.m.scheme), set: { url: first.url, look, fallback: (look === "dark") !== prefersDark, ...(why ? { why } : {}) } };
+		throw new NotRestored("manifest", `the snapshot set's ${entryName(look)} entry ${got.url.pathname} is a snapshot set itself: a set names snapshot manifests`);
+	const bad = formatRefusal(got.m) ?? cpusMismatch(got.m, n);
+	if (bad) throw new NotRestored(bad.kind, `the snapshot set's ${entryName(look)} entry ${got.url.pathname}: ${bad.message}`, bad);
+	return {
+		...got, night: schemeNight(got.m.scheme), cpus: { ...choice, offered },
+		set: { url: first.url, look, fallback: (look === "dark") !== prefersDark, ...(why ? { why } : {}) },
+	};
 }
 
 /** The build id of a kernel banner (a snapshot's fingerprint: `Linux version ... #<id> [SMP] <date>`), "" without one. */
@@ -392,8 +561,8 @@ export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: bo
  * with the build facts buildMismatch compares: a kernel build id, the image's and the renderer's SHA-256s.
  */
 function planned(m: Manifest, url: URL, page: URL): Plan {
-	if (m.format !== SNAPSHOT_FORMAT)
-		throw new NotRestored("manifest", `the manifest's format is ${JSON.stringify(m.format)}, not ${JSON.stringify(SNAPSHOT_FORMAT)}: this page restores only its own Save's`);
+	const format = formatRefusal(m);
+	if (format) throw format;
 	const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
 	if (!whole(m.cpus) || !whole(m.memoryMiB))
 		throw new NotRestored("manifest", `the manifest's machine is no machine (cpus ${JSON.stringify(m.cpus)}, memoryMiB ${JSON.stringify(m.memoryMiB)})`);
@@ -469,11 +638,14 @@ export function networkMismatch(m: Manifest, net: boolean): NotRestored | null {
 }
 
 /**
- * After the download: a refusal ("mismatch") if the snapshot is of another kernel than its manifest says, or its
- * network device and this page's network (`net`) differ, else null.
+ * After the download: a refusal ("mismatch") if the snapshot is of another kernel or CPU count than its manifest says
+ * (the machine restores on the snapshot's own CPUs; none recorded: 1), or its network device and this page's network
+ * (`net`) differ, else null.
  */
-export function snapshotMismatch(m: Manifest, snap: { fingerprint: string; devices: { network?: unknown } }, net: boolean): NotRestored | null {
+export function snapshotMismatch(m: Manifest, snap: { fingerprint: string; cpus?: number; devices: { network?: unknown } }, net: boolean): NotRestored | null {
 	if (snap.fingerprint !== m.fingerprint) return new NotRestored("mismatch", `the snapshot is of kernel ${snap.fingerprint}, the manifest says ${m.fingerprint}`);
+	const had = snap.cpus ?? 1;
+	if (had !== m.cpus) return new NotRestored("mismatch", `the snapshot has ${had} CPU${had === 1 ? "" : "s"}, the manifest says ${m.cpus}`);
 	return deviceMismatch(snap.devices.network !== undefined, net);
 }
 

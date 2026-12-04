@@ -19,8 +19,9 @@
 			#fb { height: calc(100vh - 80px); aspect-ratio: 720 / 1280; background: #111; border: 1px solid var(--line); image-rendering: auto; cursor: pointer; touch-action: none; }
 			#keys { display: flex; flex-wrap: wrap; gap: 6px; }
 			#left.drop #fb { outline: 3px dashed #8f8; outline-offset: 3px; }
-			button:disabled { color: var(--dim); cursor: default; }
-			button { background: #222; color: var(--fg); border: 1px solid var(--line); padding: 4px 10px; font: inherit; cursor: pointer; }
+			button:disabled, select:disabled { color: var(--dim); cursor: default; }
+			button, select { background: #222; color: var(--fg); border: 1px solid var(--line); padding: 4px 10px; font: inherit; cursor: pointer; }
+			#keys label { display: flex; align-items: center; gap: 4px; }
 			#right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 			#message { color: #fc8; border: 1px solid #fc8; padding: 8px; white-space: pre-wrap; }
 			#status { color: #8f8; white-space: pre-wrap; }
@@ -40,6 +41,7 @@
 				<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
 				<button id="sync">Sync disk</button>
 				<button id="stop">Stop</button>
+				<label title="The CPUs Android runs on: a change restarts it from its home screen">CPUs <select id="cpus" disabled></select></label>
 				<button id="save" hidden>Save snapshot (ends this session)</button>
 			</div>
 		</div>

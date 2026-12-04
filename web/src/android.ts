@@ -10,8 +10,9 @@
 //
 // Query: none boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
-// this site), or, of a snapshot set (SET_FORMAT: the manifests of a snapshot saved in Android's dark look and of one
-// saved in its light look), the one of the visitor's look (the other when the set lacks it or it cannot be fetched).
+// this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
+// look and of one saved in its light look; SET_FORMAT: count 4's), the one of the visit's CPU count and the visitor's
+// look (the other look when the set lacks it or it cannot be fetched).
 // The snapshot must have been saved on what this page serves: a manifest of another kernel build, image or GL
 // renderer, or one whose network is not this page's (?wisp= exactly when the snapshot has a network), is refused
 // before anything is downloaded (planOf), and the page boots fresh instead. Any other failure of the restore boots
@@ -20,7 +21,13 @@
 // after the first if that one started a kernel worker. After a restore, Android is woken (its still screen made to
 // present once, its network renewed: wakeAfterRestore), and for SCREEN_CHECK_MS the renderer must refuse no command
 // and a new picture must reach the page (screenCheck); else the status line `snapshot` says so, with a link that boots
-// fresh. ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
+// fresh. ?cpus=N picks the CPU count (4 or 8; else the stored choice, localStorage kw.android-cpus, else 4), at most
+// this machine's cores (navigator.hardwareConcurrency): a fresh boot runs on it, and a set's restore on its snapshot
+// of that count, which must be one (cpusMismatch); a count not offered (more than the cores, or no snapshot of it)
+// gives the nearest one below it, the status line `cpus` saying why (cpusChosen). A plain manifest restores on its own
+// count, 4 or 8. The CPUs selector changes the count (android-cpus.ts: a confirm, then ?cpus=N stored and loaded),
+// from the moment the counts are known (before a boot, or once a restore's manifest is read).
+// ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
 // ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
 // guest's cached DNS answers name the same hosts.
@@ -60,12 +67,14 @@ import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
+import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
-	GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf, restoreManifest, retriesOf, saveRefusalText,
-	screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf, startOf, visibleFor, wakeAfterRestore,
-	type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
+	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
+	restoreManifest, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf,
+	startOf, storedCpus, visibleFor, wakeAfterRestore,
+	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 
 const q = new URLSearchParams(location.search);
@@ -82,9 +91,14 @@ const wispParam = q.get("wisp");
 const wispServers = wispParam === "0" ? [] : wispParam ? wispParam.split(",").map((x) => x.trim()).filter(Boolean) : [...__KW_WISP__];
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
-/** LineageOS's screen, and the machine a fresh boot gets (a restore gets its snapshot's CPUs and memory). */
+/** LineageOS's screen, and the machine a fresh boot gets: bootCpus and MEMORY_MIB (a restore gets its snapshot's CPUs and memory). */
 const W = 720, H = 1280, DPI = 320;
-const CPUS = 4, MEMORY_MIB = 2048;
+const MEMORY_MIB = 2048;
+/** The visit's wish for a CPU count (cpusChosen): ?cpus=, else the stored choice, and this machine's cores. */
+const cpuWish: CpuWish = { param: q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
+/** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow. */
+const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
+const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -108,14 +122,32 @@ function status(k: string, v: string | null) {
 function mark(name: string) {
 	if (marks[name] === undefined) marks[name] = Math.round(performance.now());
 }
+/** The session's Save: it ended the session (marks.saved; touch.saving stays set after it), it runs, or none runs. */
+const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.saving ? "running" : "none");
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 const apk = apkInstall({
 	zone: $("left"), button: $<HTMLButtonElement>("apk"), input: $<HTMLInputElement>("apkfile"), status, log: (m) => log(m),
-	busy: () => (marks.saved !== undefined ? "this session ended with its Save; reload the page to install" :
-		touch.saving ? "a Save runs, and no new input reaches Android while it does; try again if the session goes on" : undefined),
+	busy: () => {
+		const save = saveState();
+		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;
+	},
 });
 page.apk = apk.runs;
+// The CPUs selector, wired before the machine runs and filled (cpusShown) as soon as the visit's counts are known: a
+// fresh boot's before it boots, a restore's once its manifest is read (before the download), a fresh boot's again if
+// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save or an APK install runs.
+const cpusFill = cpusSelect({
+	select: $<HTMLSelectElement>("cpus"), status, busy: () => cpusBusy(saveState(), apk.installing()),
+	saved: () => saveState() === "saved",
+	confirm: (text) => confirm(text), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
+	href: () => location.href, go: (href) => location.assign(href),
+});
+/** The session's CPU count and the counts the selector offers (facts.cpus): a fresh boot's, or the restored link's. */
+function cpusShown(c: CpuCounts) {
+	facts.cpus = c;
+	cpusFill(c.offered, c.cpus);
+}
 
 // The console: the last 400 lines, and the milestones from the guest's boot, home watcher and look lines.
 const lines: string[] = [];
@@ -270,18 +302,18 @@ darkQuery?.addEventListener("change", () => {
 	if (nightVm && darkParam !== "1" && darkParam !== "0") void applyNight(nightVm);
 });
 /**
- * A snapshot set's entry for this visit (restoreManifest): facts.set and the console; gives the status line `look`
- * until applyNight's, for once the restore's plan is made. `night` is the look the entry's manifest names (null:
- * none), which may not be its key's.
+ * A snapshot set's entry for this visit (restoreManifest, at `cpus` CPUs): facts.set and the console; gives the status
+ * line `look` until applyNight's, for once the restore's plan is made. `night` is the look the entry's manifest names
+ * (null: none), which may not be its key's.
  */
-function setPicked(set: NonNullable<Restore["set"]>, manifest: URL, night: Night["mode"] | null, want: Night | null): string {
+function setPicked(set: NonNullable<Restore["set"]>, cpus: number, manifest: URL, night: Night["mode"] | null, want: Night | null): string {
 	const { look, fallback, why } = set;
 	const other = look === "dark" ? "light" : "dark";
 	const saved = night === null ? null : night === "yes" ? "dark" : "light";
-	facts.set = { set: set.url.pathname, look, manifest: manifest.pathname, fallback, scheme: saved, ...(why ? { why } : {}) };
+	facts.set = { set: set.url.pathname, cpus, look, manifest: manifest.pathname, fallback, scheme: saved, ...(why ? { why } : {}) };
 	const which = !fallback ? `the set's ${look} snapshot` : why ? `the set's ${other} snapshot could not be fetched (${why}), so its ${look} one` : `the set has no ${other} snapshot, so its ${look} one`;
 	const holds = saved ? `, saved in the ${saved} look` : ", whose manifest names no look";
-	log(`[host] android: the snapshot set ${set.url.pathname} gives its ${look} snapshot ${manifest.pathname}${fallback ? ` (${why ? `its ${other} one could not be fetched: ${why}` : `it has no ${other} one`})` : ""}` +
+	log(`[host] android: the snapshot set ${set.url.pathname} gives its ${cpus}-CPU ${look} snapshot ${manifest.pathname}${fallback ? ` (${why ? `its ${other} one could not be fetched: ${why}` : `it has no ${other} one`})` : ""}` +
 		`${saved && saved !== look ? `; its manifest says it was saved in the ${saved} look` : ""}`);
 	return `${want ? lookOf(want) : look} (${want?.why ?? "this browser names no colour scheme"}): ${which}${holds}`;
 }
@@ -318,6 +350,12 @@ function milestone(l: string) {
 		lookChanged();
 	}
 	if (/Kernel panic/.test(l)) status("stage", "kernel panic (see the log)");
+	// The kernel ran out of per-CPU memory (said once): Android lacks services until a reload.
+	const percpu = marks.percpu_failed === undefined ? percpuStatus(l) : null;
+	if (percpu) {
+		mark("percpu_failed");
+		status("kernel", percpu);
+	}
 }
 
 // The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet),
@@ -449,9 +487,9 @@ async function readGles(vm: KernelHandle, gpu: AndroidGpuFacts, tries = 6) {
 let started = 0;
 
 /**
- * The machine, booted (no `restore`: CPUS and MEMORY_MIB) or restored (the snapshot's CPUs and memory, whatever its
- * manifest says), in worker mode in GPU mode, on the page's kernel, image and GL renderer, with the sound card when
- * soundOf says so.
+ * The machine, booted (no `restore`: bootCpus and MEMORY_MIB) or restored (the snapshot's CPUs and memory, which
+ * snapshotMismatch has checked against its manifest), in worker mode in GPU mode, on the page's kernel, image and GL
+ * renderer, with the sound card when soundOf says so.
  */
 async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan }): Promise<WorkerKernel> {
 	mark("create");
@@ -461,7 +499,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 	const kernelUrl = new URL(s.kernel.url, PAGE);
 	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
 	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
-		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : CPUS, kernel: await kernelBytes(s),
+		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight()), restore: restore?.snap, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256 },
@@ -486,6 +524,9 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 /** A fresh boot on a reset data disk: the plain link, or instead of a restore (`instead`: why). */
 async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	const session = gpuSnapshots ? "" : ", no snapshot session";
+	// A failed restore's line gives way to the boot's (or goes), and its counts to the boot's.
+	status("cpus", bootCpus.why);
+	cpusShown(bootCpus);
 	$("help-what").textContent = `LineageOS 24 (Android 17) booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
 		`Mesa's virgl driver on this browser's WebGL2, the screen drawn from the GPU's scanout${session})${instead ? `, instead of the restore: ${instead}` : ""}`;
 	// The image is read lazily, so one served cut short would show only as the guest's read errors: its size first.
@@ -495,7 +536,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	const cut = sizeMismatch("image", distroUrl, length === null ? null : Number(length), s.distro.size);
 	if (cut) throw cut;
 	await resetDataDisk(GPU_DATA);
-	status("stage", `booting: ${CPUS} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (kwdisk:${GPU_DATA.name}-${GPU_DATA.version})`);
+	status("stage", `booting: ${bootCpus.cpus} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (kwdisk:${GPU_DATA.name}-${GPU_DATA.version})`);
 	return create(s);
 }
 
@@ -574,7 +615,8 @@ async function main() {
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
 	const blocker = webCpuBlocker({ worker: true });
-	if (blocker) throw new Error(`${CPUS} CPUs: ${blocker}`);
+	// A restore's count is known only once its manifest is read.
+	if (blocker) throw new Error(`${start.kind === "restore" ? "several" : bootCpus.cpus} CPUs: ${blocker}`);
 	const releaseLock = await oneTab();
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
@@ -600,12 +642,16 @@ async function main() {
 	else {
 		try {
 			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from; of a
-			// snapshot set, its entry of the visitor's look. Its plan refuses another kernel build, image, renderer or
-			// network before anything is downloaded.
+			// snapshot set, its entry of the visit's CPU count and the visitor's look, a snapshot of that count. Its
+			// plan refuses another kernel build, image, renderer or network before anything is downloaded.
 			const want = visitorNight();
-			const r = await restoreManifest(start.manifest, PAGE, want, { fetching: (u) => status("snapshot", `fetching the manifest ${u.pathname} (${secs()} s)`) });
+			const r = await restoreManifest(start.manifest, PAGE, want, {
+				cpus: cpuWish, fetching: (u) => status("snapshot", `fetching the manifest ${u.pathname} (${secs()} s)`),
+			});
 			mark("manifest");
-			const picked = r.set ? setPicked(r.set, r.url, r.night, want) : "";
+			status("cpus", r.cpus.why);
+			cpusShown(r.cpus);
+			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			plan = planOf(r.m, r.url, PAGE, s, !!net);
 			if (picked) status("look", picked);
 			saved = r.night;

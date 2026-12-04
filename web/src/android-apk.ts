@@ -15,7 +15,8 @@
 // Failure [...] of cmd package install). One install at a time: a file that comes while one runs
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
 // start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
-// never navigates away from the running Android to show the file.
+// never navigates away from the running Android to show the file. installing() names the file of
+// the install that runs, which the page's change of CPUs waits for.
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { Subprocess } from "../../js/core/tty.ts";
@@ -258,5 +259,7 @@ export function apkInstall(o: Options) {
 		never(why: string) {
 			neverWhy = why;
 		},
+		/** The file an install runs for now, else undefined: a change of CPUs waits for it (android-cpus.ts). */
+		installing: (): string | undefined => current?.file,
 	};
 }
