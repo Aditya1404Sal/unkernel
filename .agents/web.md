@@ -50,8 +50,9 @@ their top):
   hci0: Web Bluetooth's devices through an emulated LE controller), `wayland.ts` and `wayland/` (the guest's Wayland apps: wland
   on vsock and kwshm), `sw.ts` (the service worker's registration and the
   update check), `profile.ts` (`/profile.html`), `android.ts`,
-  `android-manifest.ts`, `android-gpu.ts`, `android-input.ts` and
-  `android-apk.ts` (`/android.html`: The android page, below).
+  `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
+  `android-apk.ts` and `android-cpus.ts` (`/android.html`: The android
+  page, below).
 - The desktop: `wm.ts` (the window manager), `wmsnap.ts` (the tiles'
   geometry), `wmfx.ts` (the windows' effects), `appwindows.ts` (which
   launcher app a window stands for, and what the chrome calls it),
@@ -2712,15 +2713,18 @@ WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
 which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
 on it: the phone's screen at 720x1280 and 320 dpi, Back, Home, Install
-APK, Sync disk, Stop and Save snapshot, status lines, a help text and the
-console's log. `src/android.ts` is the page (its header lists the URL
-parameters); `src/android-manifest.ts` holds its rules without a DOM
+APK, Sync disk, Stop, the CPUs selector and Save snapshot, status lines,
+a help text and the console's log. `src/android.ts` is the page (its
+header lists the URL parameters); `src/android-manifest.ts` holds its
+rules without a DOM
 (how a visit starts, a restore's checks, night mode, the quiet and the
 wake), which `web/test/android-manifest.test.ts` runs in Node;
 `src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
 options, the scanout's painter, Save); `src/android-input.ts` the touch
 input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
-the APK install (`web/test/android-apk.test.ts`).
+the APK install (`web/test/android-apk.test.ts`); `src/android-cpus.ts`
+the CPUs selector and the status line of a per-CPU memory failure
+(`web/test/android-cpus.test.ts`).
 
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
@@ -2743,8 +2747,9 @@ the APK install (`web/test/android-apk.test.ts`).
   have). A build without both has no Android.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
   says so; a page that serves no Android says why; `?restore=URL`
-  restores; else LineageOS boots fresh: 4 CPUs, 2048 MiB, worker mode, a
-  GPU snapshot session (`?snapshots=0`: none, and no Save), a new data
+  restores; else LineageOS boots fresh: the visit's CPU count (CPUs,
+  below; 4 by default), 2048 MiB, worker mode, a GPU snapshot session
+  (`?snapshots=0`: none, and no Save), a new data
   disk (the IndexedDB store `kwdisk:android-gpu1`, reset by each fresh
   boot; the Web Lock `kwdisk:android` keeps it to one tab), the image
   read lazily over HTTP with no prefetch (it has no distro header), and
@@ -2811,43 +2816,83 @@ the APK install (`web/test/android-apk.test.ts`).
   and memory not positive integers), one of another kernel build (the
   `#id` of its banner), image or renderer (`virgl.wasm`, `virgl.mjs`),
   by SHA-256, or of another network (the page must have one exactly when
-  the snapshot has one), and LineageOS boots fresh with the reason. Else
-  the page decodes the snapshot as it downloads
+  the snapshot has one), and LineageOS boots fresh with the reason. A
+  link to one manifest restores on that manifest's own CPU count, which
+  must be 4 or 8 (`plainCpus()`). The link names one snapshot, so its
+  count is not capped at this machine's cores. A manifest of another
+  count is refused the same way, before any download or kernel start.
+  Else the page decodes the snapshot as it downloads
   (`decodeSnapshotStream()`), seeds the data disk and restores on its
   own kernel, image and renderer, with the snapshot's own CPUs and
-  memory; memory the browser could not allocate, a failed download of
-  the snapshot or the data disk (a network failure, a server's error),
-  or the SDK's refusal gets one more try (0.5 s after the first, when
-  that one started a kernel worker), and a file that is not there (an
-  HTTP 4xx) or any other failure boots fresh, the status line `snapshot`
-  saying why. A kernel or data disk that fails to download stops the
-  snapshot's download. Then `wakeAfterRestore()`: the scanout wake
-  (`SCANOUT_WAKE`) and, when the snapshot has a network, its renewal
-  (`NETWORK_RENEW`: eth0 down and up, so Android makes a new network and
-  validates it at once); then for 5 s the renderer must refuse none of
-  Android's commands and a new picture must reach the page
+  memory. After the download, a snapshot whose own CPU count is not its
+  manifest's is refused (`snapshotMismatch()`, as for another kernel),
+  with no second try. Memory the browser could not allocate, a failed
+  download of the snapshot or the data disk (a network failure, a
+  server's error), or the SDK's refusal gets one more try (0.5 s after
+  the first, when that one started a kernel worker), and a file that is
+  not there (an HTTP 4xx) or any other failure boots fresh, the status
+  line `snapshot` saying why. A kernel or data disk that fails to
+  download stops the snapshot's download. Then `wakeAfterRestore()`: the
+  scanout wake (`SCANOUT_WAKE`) and, when the snapshot has a network, its
+  renewal (`NETWORK_RENEW`: eth0 down and up, so Android makes a new
+  network and validates it at once); then for 5 s the renderer must
+  refuse none of Android's commands and a new picture must reach the page
   (`screenCheck()`), else the status line `snapshot` says so with a link
   that boots fresh.
 - **A snapshot set** (`restoreManifest()`, `snapshotSetOf()`,
   `pickSnapshot()`): `?restore=` of a manifest `{ "format":
-  "unkernel-android-snapshot-set 1", "dark": URL, "light": URL }`, which
-  names the manifests of a snapshot saved in Android's dark look and of
-  one saved in its light look, restores the one of the visitor's look
-  (the night mode's choice; dark when the browser names no scheme). A set
-  without that entry, or whose entry cannot be fetched (an HTTP error or
-  a network failure, not a refusal), restores the other. The look a
-  snapshot holds is its manifest's `scheme`, not the set's key: the night
-  mode is set after the wake when that differs from the visitor's, or
-  when the manifest names none. Each entry is a manifest URL relative to
-  the set, on the page's origin as a `?restore=` link is, the two
-  different and neither a set; its manifest then goes through `planOf()`
-  as any other, so a set of another build is refused before any
-  download. The set and its entries are plain files, served as a
-  manifest is. Every manifest a restore link names, the set's or a
-  snapshot's, is fetched within `fetchManifest()`'s 20 s, the status line
-  `snapshot` naming it meanwhile; the status line `look` names the set's
-  entry once its plan is made, and goes when the page boots fresh
-  instead.
+  "unkernel-android-snapshot-set 2", "cpus": { "4": { "dark": URL,
+  "light": URL }, "8": { "dark": URL, "light": URL } } }`, which names,
+  per CPU count, the manifests of a snapshot saved in Android's dark look
+  and of one saved in its light look. It restores the one of the visit's
+  CPU count (CPUs, below) and of the visitor's look (the night mode's
+  choice; dark when the browser names no scheme). Its keys are "4" and
+  "8" only: a set with any other key is refused. Version 1, `{ "format":
+  "unkernel-android-snapshot-set 1", "dark": URL, "light": URL }`, still
+  reads, as count 4 only. A count without the visitor's look, or whose
+  entry for it cannot be fetched (an HTTP error or a network failure, not
+  a refusal), restores the other look of the same count, never another
+  count's. The look a snapshot holds is its manifest's `scheme`, not the
+  set's key: the night mode is set after the wake when that differs from
+  the visitor's, or when the manifest names none. Each entry is a
+  manifest URL relative to the set, on the page's origin as a
+  `?restore=` link is, the two of a count different and none a set; its
+  manifest then goes through `planOf()` as any other, so a set of
+  another build is refused before any download. The entry's manifest
+  must also name the chosen count (`cpusMismatch()`): else the restore
+  is refused before any download, the status line `snapshot` naming both
+  counts, and LineageOS boots fresh. The set and its entries are plain
+  files, served as a manifest is. Every manifest a restore link names,
+  the set's or a snapshot's, is fetched within `fetchManifest()`'s 20 s,
+  the status line `snapshot` naming it meanwhile; the status line `look`
+  names the set's entry once its plan is made, and goes when the page
+  boots fresh instead.
+- **CPUs** (`cpusChosen()`, `cpusOffered()`, `cpusSelect()`): Android
+  runs on 4 or 8 CPUs, 4 by default. `?cpus=N` picks the count; else the
+  visitor's last choice (localStorage `kw.android-cpus`, every read and
+  write in try/catch: where the browser refuses it, as in a private
+  window, there is no stored choice); else 4. A count is offered when it
+  is not more than this machine's cores
+  (`navigator.hardwareConcurrency`) and, on a restore of a set, the set
+  has a snapshot of it. 4 is always offered. A count that is not offered
+  gives the nearest offered count below it, and the status line `cpus`
+  says why, for example
+  `?cpus=16: this page offers at most 8 CPUs, so 8 CPUs`. A restore runs
+  on its snapshot's CPU count (the kernel has no CPU hotplug), so each
+  count has its own pair of snapshots, one per look. The CPUs selector
+  lists the offered counts as soon as they are known: before a fresh
+  boot, and once a restore's manifest is read, before its download
+  (again for the fresh boot after a failed restore); it is disabled when
+  there is only one. A change asks once ("Android restarts from its home
+  screen with N CPUs."; after a Save it adds that the Save's download
+  links go away with the restart), stores N and loads the page's URL with
+  `?cpus=N` (`cpusLink()`: `?restore=` and the rest kept as written). A
+  change is refused while a Save or an APK install runs (`cpusBusy()`,
+  the status line `cpus refused`), and the selector goes back; after a
+  Save ended the session, a change is taken. The page offers at most 8
+  CPUs: at 16 CPUs the kernel often cannot find one free block large
+  enough for new per-CPU memory, so services fail to start (5 of 5
+  boots, 2026-12-04).
 - **Measured** (2026-12-04; the pieces, machine and runs of gl.md,
   LineageOS on the android page): a fresh boot's `home screen` line at
   53.0 to 56.8 s (8 boots); a restore touchable in 3.4 to 3.6 s on the
@@ -2859,6 +2904,31 @@ the APK install (`web/test/android-apk.test.ts`).
   the other look complete 12.3 to 12.8 s later, and a set whose entry
   for the visitor's look could not be fetched gives it 15.3 s after
   touchable.
+- **Measured on 8 CPUs** (2026-12-04, the same pieces, on the same
+  18-core M5 Pro Mac, each run started at a 1-minute load of 4 or less).
+  Fresh boots, 3 per count, with the guest's network limited to a test
+  page and Android's connectivity checks: the `home screen` line at
+  44.1 s (43.2 to 46.6), against 54.3 s (54.2 to 56.3) on 4 CPUs; the
+  launcher's icons at 46.9 s, against 61.6 s. Cold app starts
+  (`am start -W -S`) were 9 to 15 % sooner for Firefox and Calendar, and
+  about the same for Settings (5 % sooner to 3 % slower). A heavy web
+  page in Firefox loaded 8 % sooner (6213 against 6723 ms; the ranges
+  overlap). An app start keeps only 1.3 to 2.6 guest CPUs busy at either
+  count, so more CPUs help it little. Restores through the set, on the
+  Mac's GPU: touchable in the same time as on 4 CPUs (medians 3572 and
+  3536 ms, dark and light, against 3574 and 3598 ms). A tap on Firefox's
+  icon had its window over the icon sooner (medians 429 and 403 ms,
+  against 511 and 520 ms). The app drawer ran at 56.3 and 57.0 presents
+  per moving second (goal 50). Chrome's peak: 4793 to 4895 MiB in a
+  fresh boot, 5965 to 6790 MiB at a restore (medians 700 to 800 MiB
+  above 4 CPUs' on the same page) and 8706 to 9030 MiB at a Save. The
+  8-CPU snapshots hold the thread layout of gl.md (LineageOS on the
+  android page) on CPUs 0 to 3, every mask given back to all 8 CPUs. A
+  boot on 8 CPUs can still leave SurfaceFlinger's main thread on a CPU
+  with RenderEngine or the allocator (seen in 2 boots), so the placement
+  is still needed. Each count's pair of snapshots is 611 to 613 MB on
+  the server; a visitor downloads one snapshot and its data disk, 304 to
+  308 MB.
 - **Known limits**: the memory above; with less of it free a restore can
   fail (the page tries it once more, then boots fresh) or the browser
   can end the tab. A fresh boot's `home screen` line comes before the
@@ -2873,7 +2943,16 @@ the APK install (`web/test/android-apk.test.ts`).
   light, 2 dark; page, 2026-12-04). Save is enabled once the look is in
   place, so 3 to 6 s before the icons show: a Save clicked then holds a
   machine that is not at its home screen yet, and its restore is still
-  announced as one at its home screen.
+  announced as one at its home screen. On 8 CPUs Chrome needs about 700
+  to 800 MiB more at a restore (above). A fresh boot on 8 CPUs (no
+  snapshot, or after a refused restore) can run out of the kernel's
+  per-CPU memory: 1 of 12 fresh 8-CPU boots (2026-12-04) logged
+  `percpu: allocation failed`, then fork and unshare failed with "Out of
+  memory", and some services and apps did not start (the look service,
+  idmap2d, app processes) until a reload. The page then shows the status
+  line `kernel` (`percpuStatus()`, once per session): "this boot ran out
+  of the kernel's per-CPU memory; reload the page". Every 8-CPU restore
+  was clean (12 of 12, 2026-12-04).
 
 ## Running and deploying
 
@@ -2913,13 +2992,15 @@ unless `--chrome PATH` or `CHROME=` is given. There is no WebKit test
 script.
 
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
-`android-input.test.ts` and `android-apk.test.ts` are no browser tests:
-plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
-page's rules (`src/android-manifest.ts`, the parts of
-`src/android-gpu.ts` that need no browser, `src/android-input.ts` and
-`src/android-apk.ts`): `node --test web/test/open.test.ts
+`android-input.test.ts`, `android-apk.test.ts` and
+`android-cpus.test.ts` are no browser tests: plain unit tests of
+`src/open.ts`, `src/autosuspend.ts` and the android page's rules
+(`src/android-manifest.ts`, the parts of `src/android-gpu.ts` that need
+no browser, `src/android-input.ts`, `src/android-apk.ts` and
+`src/android-cpus.ts`): `node --test web/test/open.test.ts
 web/test/autosuspend.test.ts web/test/android-manifest.test.ts
-web/test/android-input.test.ts web/test/android-apk.test.ts`.
+web/test/android-input.test.ts web/test/android-apk.test.ts
+web/test/android-cpus.test.ts`.
 
 ## Engines
 
