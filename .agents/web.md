@@ -2717,34 +2717,18 @@ draws with its virgl driver, which the GL renderer runs on the page's
 WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
 which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
-on it, in unkernel.dev's look (`style.css`, the theme of `kw.theme`): a
-top bar (the mark, then the boot ring and the seconds while Android
-starts, else its state), the phone's screen at 720x1280 and 320 dpi in a
-frame (`#fb` in `#left`, the APK drop zone), a dock under it (Back
-`#back`, Home `#home`, Install APK `#apk` with the file input
-`#apkfile`, Settings `#settings`), and the settings popover over the
-dock (the CPUs selector `#cpus`, Look, Advanced `#advanced` with Save
-snapshot `#save`, Sync disk `#sync` and Stop `#stop`, About and
-Details); toasts for events; cards over the phone: `#fresh` (a
-restore whose screen failed its check, with the link that boots
-fresh) and `#saved` (a Save's three files as links and how to restore
-them). After a Save the top bar says the session ended and Back, Home
-and Install APK dim. About is a sheet for visitors (how to use the
-phone, the seven apps with their licences and F-Droid pages, APKs, what
-it needs), with no URL options or numbers; Details holds what runs,
-the status lines, "For developers" (closed at first: the URL options,
-Save and restore with the sets' formats, the CPUs, the measurements and
-the memory, as below) and the console's log (`#log`, in the sheet,
-which stays mounted while closed). Below 640 px the top bar shows the
-mark and the state only, the phone is as wide as the page with the dock
-right under it, and the popover, About and Details are sheets along the
-bottom edge. `src/android-main.tsx` renders the page
-(`src/components/android/`, `src/android.css`) before it loads
-`src/android.ts`, so every element exists when that module takes it by
-id; `src/android-ui.ts` is the page's store, which `src/android.ts`
-feeds. React renders `#back`, `#home`, `#apk`, `#save`, `#sync`, `#stop`
-and `#cpus` once and never sets their `disabled`, `hidden` or value:
-`src/android.ts` does. `src/android.ts` is the page's machine (its
+on it, in unkernel.dev's look (`style.css`; the theme, below).
+`android.html` has two module scripts, which the browser downloads at
+once and runs in their order: `src/android-main.tsx` renders the page
+(`src/components/android/`, `src/android.css`), then `src/android.ts`
+runs, so every element exists when that module takes it by id;
+`src/android-ui.ts` is the page's store, which `src/android.ts` feeds
+(the status lines at most once a frame; `web/test/android-ui.test.ts`).
+React renders `#back`, `#home`, `#apk`, `#save`, `#sync`, `#stop` and
+`#cpus` once (`#cpus` disabled and `#save` hidden at first) and never
+writes their `disabled`, `hidden` or value again: `src/android.ts`
+does.
+`src/android.ts` is the page's machine (its
 header lists the URL parameters); `src/android-manifest.ts` holds its
 rules without a DOM
 (how a visit starts, a restore's checks, night mode, the quiet and the
@@ -2761,6 +2745,81 @@ starting or running state (or a session a Save ended), an event's
 toast, the lines as text
 (`web/test/android-view.test.ts`).
 
+- **Layout**: a top bar (`#android-bar`: the mark and "unkernel ·
+  Android"; at the right, while Android starts or a restore runs, the
+  boot ring and "Starting · N s" or "Restoring · N s" (a restore's from
+  its manifest's fetch to its first picture; a screen reader is told the
+  word, not each second), else a pill: "Running · N CPUs", "Stopped"
+  (in the error tone, with why in its title, once the kernel failed),
+  "Not started"), the phone's screen at
+  720x1280 and 320 dpi in a frame in the middle (`#fb` in `#left`, the
+  APK drop zone: a file dragged over it outlines the frame), and a dock
+  under it (`#android-dock`: Back `#back`, Home `#home`, Install APK
+  `#apk` with the hidden file input `#apkfile`, Settings `#settings`).
+  Settings opens the settings popover over the dock
+  (`#android-settings`): the CPUs selector `#cpus`, Look (Auto, Dark,
+  Light: three radio inputs drawn as a segmented control), Advanced
+  `#advanced` (closed at first: Save snapshot `#save`, Sync disk `#sync`
+  and Stop `#stop`, each with what it does; Save's note says what a Save
+  waits for while it waits), and the links About and Details (and Close
+  below 640 px). Settings and Advanced are toggles with `aria-expanded`
+  (a second click closes); Esc or a press outside closes the popover (a
+  press on the phone that closes it does not reach Android); it stays
+  mounted while closed, so its controls exist from the first paint.
+  Events show as a toast (`#toast`, `toastFor()`, in the status lines'
+  words without their times: for example "Installed and opened:
+  <package>", each stage of a Save, "Saving: compressing the snapshot: N
+  of M MiB", Sync disk's result, or that a Save's files are in the
+  downloads): a Save's stage shows until the next toast; the end of an
+  APK install or of a Save, a Save's refusal and the per-CPU memory
+  failure stay 15 s, or until a press on the phone; others go after 6 s.
+  Cards above the phone: `#fresh` (a
+  restore whose screen failed its check, with the link that boots fresh)
+  and `#saved` (a Save's three files as links and how to restore them).
+  After a Save the pill says "This session ended with its Save; reload
+  to start again" and Back, Home and Install APK dim, and Sync disk and
+  Stop in Advanced. About (`#about`)
+  is a sheet for visitors (how to use the phone, the seven apps with
+  their licences and F-Droid pages, APKs, what it needs), with no URL
+  options or numbers; Details (`#details`) holds what runs, the status
+  lines, "For developers" (closed at first: the URL options, Save and
+  restore with the sets' formats, the CPUs, the measurements and the
+  memory, as below) and the console's log (`#log`, which stays mounted
+  while the sheet is closed); a sheet that closes gives the focus back
+  to Settings. Without WebGL2, or with no Android to serve, a card
+  (`#android-error`) takes the phone's place with the reason, the dock's
+  Android buttons are disabled and Settings still opens; a start that
+  fails later, or a `src/android.ts` that does not load, shows its
+  reason there too. Before React draws the page, `#root` holds a loading
+  line; a failure before that (a script or a module it imports that does
+  not load, a first render that throws, nothing drawn within 15 s) puts
+  why there, with Reload: the page is never blank. Below
+  640 px the top bar shows the mark and the state only, the phone is as
+  wide as the page with the dock right under it, and the popover, About
+  and Details are sheets along the bottom edge (checked at 390x844,
+  2026-12-04).
+- **The theme** (`src/android-theme.ts`): unkernel.dev's, from
+  localStorage `kw.theme` ("auto", "dark" or "light", read and written
+  in try/catch), the main page's key, so on one origin a choice made on
+  either page holds on both (a `storage` event from another tab too).
+  Auto follows `prefers-color-scheme`. `android.html`'s script applies it
+  before the first paint (`data-theme` and the `theme-color`,
+  `color-scheme` and Apple status bar metas, as `applyTheme()` does);
+  Settings' Look changes it. Android's night mode and the snapshot a
+  set restores follow the theme the page shows (Night mode and A
+  snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
+  snapshot, and the page keeps its own theme.
+- **What the tools read**: `window.android` (`state`, the status lines;
+  `marks`, `facts`, `taps`, `apk`, `error`) and `globalThis.vm`; `#fb`, a
+  2D canvas of 720x1280, focusable, the first canvas on the page, with no
+  border or padding of its own; `#left`; `#log`, one element whose text
+  holds the console's last lines, there before `DOMContentLoaded`;
+  `#cpus`, a native select (its options, value, `disabled` and its
+  `change` event), filled before the snapshot is decoded; `#save`,
+  `#home`, `#back`, `#apk`, `#apkfile`, `#fresh` and `#saved`. Save sits
+  in the popover: a tool opens `#settings`, then `#advanced`, each when
+  its `aria-expanded` is false, before it clicks `#save`. The CPU
+  question is the dialog `#cpu-ask` (below), never `confirm()`.
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
   (default `vendor/build-android/bundle/unkernel.wasm`), the image
@@ -2830,8 +2889,11 @@ toast, the lines as text
 - **An APK** dropped on the screen or picked with Install APK is
   installed (`cmd package install -g -S SIZE`, the file on its stdin,
   through the exec path) and opened, one at a time and none while a
-  Save runs; it lasts until the page is reloaded.
-- **Save** (a fresh boot's session, from the home screen on, once the
+  Save runs; it lasts until the page is reloaded. Install APK's tile
+  shows a bar while it runs, and the toast says how it ended
+  ("Installed and opened: <package>").
+- **Save** (Save snapshot in Settings > Advanced; a fresh boot's
+  session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
   place: `NightMode.saveWaits()`, which the status line `save` names
   until then; `saveGpuSnapshot()`): `quietForSnapshot()`, then
@@ -2922,9 +2984,11 @@ toast, the lines as text
   boot, and once a restore's manifest is read, before its download
   (again for the fresh boot after a failed restore); it is disabled when
   there is only one. A change asks once, in the page's dialog
-  (`#cpu-ask`: "Android restarts from its home screen with N CPUs.";
-  after a Save it adds that the Save's download links go away with the
-  restart), stores N and loads the page's URL with
+  (`#cpu-ask`, "Restart Android with N CPUs?"; its text `#cpu-ask-msg`,
+  "Android restarts from its home screen with N CPUs.", after a Save
+  also that the Save's download links go away with the restart;
+  Restart `#cpu-ask-ok`, Cancel `#cpu-ask-cancel` or Esc), and on
+  Restart stores N and loads the page's URL with
   `?cpus=N` (`cpusLink()`: `?restore=` and the rest kept as written). A
   change is refused while a Save or an APK install runs, also one that
   started while the question was open (`cpusBusy()`, the status line
@@ -2969,6 +3033,32 @@ toast, the lines as text
   is still needed. Each count's pair of snapshots is 611 to 613 MB on
   the server; a visitor downloads one snapshot and its data disk, 304 to
   308 MB.
+- **Measured on this layout** (2026-12-05, the same pieces and Mac).
+  Both pages were built and served by one static server, without
+  compression. There were 5 pairs of restores through the set on
+  4 CPUs: the page before this layout, then this one. Each run started
+  at a 1-minute load of 4 or less. Touchable came at a median 3581 ms
+  (3541 to 3627) against 3544 ms (3500 to 3627). The median pair was
+  53 ms later (-86 to 75 ms; later in 4 of 5 pairs). The manifest is
+  read at 85 ms (65 to 87) against 45 ms (43 to 49), 16 to 42 ms later
+  in every pair. Both pages have all their scripts by 10 ms. About
+  10 ms of the gap is React's evaluation and first render, before the
+  page's machine runs: DOMContentLoaded comes at 28 to 29 ms against
+  18 to 21 ms. About 30 ms more is the machine's start-up before the
+  set's fetch, a median 54 ms against 24 ms. It shares the main thread
+  with React's first style, layout and paint, and is not profiled yet.
+  From the manifest to touchable the pages differ only by run-to-run
+  noise. The app drawer ran at a median 54.4 presents per moving second
+  against 53.6, and a drag on the home screen at 54.9 against 56.1
+  (goal 50). The dev server serves React's development build as
+  separate modules, so the gap is larger there: the manifest 65 to
+  71 ms later and touchable 128 ms later in the median pair (3 pairs).
+  On this layout alone, on the dev server: a restore on 8 CPUs
+  touchable in 3.73 s; a change from 4 to 8 CPUs through the dialog
+  touchable 4.8 s after the reload; an APK dropped on the screen (Etar)
+  opened 7.6 s after the drop; a Save from Settings > Advanced took
+  15.3 s with its stages shown, and a Save's files restored from a
+  folder under `web/public/`.
 - **Known limits**: the memory above; with less of it free a restore can
   fail (the page tries it once more, then boots fresh) or the browser
   can end the tab. A fresh boot's `home screen` line comes before the
