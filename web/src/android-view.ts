@@ -62,19 +62,19 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * (opened, installed with no app icon, failed) and a file that came before Android was ready, or on a visit where
  * none runs; its other stages give none (the Install APK button's label says it runs). A refusal (`apk refused`, `cpus
  * refused`) is its line. A restore that fell back to a fresh boot (not its second try), Save's end or refusal, and the
- * kernel's per-CPU memory failure.
+ * kernel's per-CPU memory failure. The end of an install and of a Save stays (`stay`) until the next toast.
  */
-export function toastFor(key: string, value: string | null): { msg: string } | null {
+export function toastFor(key: string, value: string | null): { msg: string; stay?: true } | null {
 	if (value === null) return null;
 	switch (key) {
 		case "apk": {
 			const m = apkMessage(value);
 			if (m === null) return null;
 			const opened = /^opened (\S+) /.exec(m);
-			if (opened) return { msg: `Installed and opened: ${opened[1]}` };
+			if (opened) return { msg: `Installed and opened: ${opened[1]}`, stay: true };
 			const installed = /^installed (\S+) in /.exec(m);
-			if (installed && m.includes("no app icon")) return { msg: `Installed ${installed[1]}; it has no app icon to open` };
-			if (m.startsWith("failed after")) return { msg: `The APK did not install: ${m.slice(m.indexOf(": ") + 2)}` };
+			if (installed && m.includes("no app icon")) return { msg: `Installed ${installed[1]}; it has no app icon to open`, stay: true };
+			if (m.startsWith("failed after")) return { msg: `The APK did not install: ${m.slice(m.indexOf(": ") + 2)}`, stay: true };
 			if (m.startsWith("Android is not ready") || m.startsWith("no Android runs")) return { msg: capital(m) };
 			return null;
 		}
@@ -84,8 +84,8 @@ export function toastFor(key: string, value: string | null): { msg: string } | n
 		case "snapshot":
 			return value.startsWith("not restored") && value.includes("; booting LineageOS fresh instead") ? { msg: "The saved phone did not restore; Android starts fresh" } : null;
 		case "save":
-			if (value.startsWith("saved in")) return { msg: "Saved: the three files are in your downloads" };
-			return value.startsWith("refused: ") ? { msg: value.slice("refused: ".length) } : null;
+			if (value.startsWith("saved in")) return { msg: "Saved: the three files are in your downloads", stay: true };
+			return value.startsWith("refused: ") ? { msg: value.slice("refused: ".length), stay: true } : null;
 		case "kernel":
 			return { msg: "Android ran out of per-CPU memory; see Details" };
 		default:

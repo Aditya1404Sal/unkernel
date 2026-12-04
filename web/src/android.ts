@@ -25,8 +25,9 @@
 // this machine's cores (navigator.hardwareConcurrency): a fresh boot runs on it, and a set's restore on its snapshot
 // of that count, which must be one (cpusMismatch); a count not offered (more than the cores, or no snapshot of it)
 // gives the nearest one below it, the status line `cpus` saying why (cpusChosen). A plain manifest restores on its own
-// count, 4 or 8. The CPUs selector changes the count (android-cpus.ts: a confirm, then ?cpus=N stored and loaded),
-// from the moment the counts are known (before a boot, or once a restore's manifest is read).
+// count, 4 or 8. The CPUs selector changes the count (android-cpus.ts: a question in the page's dialog, askCpus, then
+// ?cpus=N stored and loaded), from the moment the counts are known (before a boot, or once a restore's manifest is
+// read).
 // ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
 // ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
@@ -34,11 +35,11 @@
 // Save (a fresh boot's snapshot session, from the home screen on, once the image's look service has the look of
 // Android's night mode in place: NightMode.saveWaits) saves the machine and ends the session: the page downloads
 // home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts), which names that look.
-// The look: Android's night mode follows this computer's colour scheme (dark: the image's dark look, light: its light
-// one; ?dark=1 or ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's
-// manifest names the visitor's look: nightToSet) and whenever the scheme changes (`cmd uimode night`, setNight), one
-// command after another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in
-// it.
+// The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
+// auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
+// ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
+// visitor's look: nightToSet) and whenever the shown theme changes (`cmd uimode night`, setNight), one command after
+// another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it.
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
@@ -52,6 +53,11 @@
 // its output dropped); ?soundtap=1 keeps what the card plays for a check (page.soundTap.take(): each state change and
 // chunk with its page time; page.soundTap.pcm(from, n): up to 60 s of its PCM, in base64 pieces); page.audio gives the
 // output's state and stats. window.android (state, marks, facts, taps) is what the page saw, for a check driving it.
+// The page's UI (android-main.tsx, components/android/) is React, fed through the store of android-ui.ts: the status
+// lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
+// takes the elements it drives by id (#fb, #log, #left, #back, #home, #apk, #apkfile, #save, #sync, #stop, #cpus),
+// which the page renders before this module runs (android.html), and alone sets their .disabled, .hidden and #cpus's
+// options.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
@@ -70,7 +76,8 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
-import { statusLines } from "./android-view.ts";
+import { askCpus, onTheme, pageTheme, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat } from "./android-ui.ts";
+import { toastFor } from "./android-view.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
 	restoreManifest, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf,
@@ -104,7 +111,7 @@ const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("fb");
-const statusEl = $("status"), logEl = $("log");
+const logEl = $("log");
 // Times are ms since the navigation started (performance.now()'s origin): link to home.
 const secs = () => (performance.now() / 1000).toFixed(1);
 const state: Record<string, string> = { stage: "starting" };
@@ -115,10 +122,17 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 (globalThis as { android?: unknown }).android = page;
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
+/**
+ * A status line set (null: removed): `state`, for the page (the top bar, Details: uiStatus, at the next frame), and
+ * the toast it gives (toastFor). android-view.ts reads the texts of these lines (the stage, snapshot, save, sync,
+ * kernel, apk and refusal lines): a line written in other words changes what the page shows.
+ */
 function status(k: string, v: string | null) {
 	if (v === null) delete state[k];
 	else state[k] = v;
-	statusEl.textContent = statusLines(state);
+	uiStatus(state);
+	const t = toastFor(k, v);
+	if (t) uiToast(t);
 }
 function mark(name: string) {
 	if (marks[name] === undefined) marks[name] = Math.round(performance.now());
@@ -127,14 +141,14 @@ function mark(name: string) {
 const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.saving ? "running" : "none");
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
-// Install APK opens the file picker, and says "Installing…" (disabled) while an install runs.
+// Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
 const apkButton = $<HTMLButtonElement>("apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
 	zone: $("left"), input: apkFile, status, log: (m) => log(m),
 	setBusy: (busy, label) => {
 		apkButton.disabled = busy;
-		apkButton.textContent = label;
+		uiApkBusy(busy, label);
 	},
 	busy: () => {
 		const save = saveState();
@@ -144,16 +158,19 @@ const apk = apkInstall({
 page.apk = apk.runs;
 // The CPUs selector, wired before the machine runs and filled (cpusShown) as soon as the visit's counts are known: a
 // fresh boot's before it boots, a restore's once its manifest is read (before the download), a fresh boot's again if
-// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save or an APK install runs.
+// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save or an APK install runs. The
+// question is the page's dialog (askCpus), for the count the selector shows while it is open.
+const cpusEl = $<HTMLSelectElement>("cpus");
 const cpusFill = cpusSelect({
-	select: $<HTMLSelectElement>("cpus"), status, busy: () => cpusBusy(saveState(), apk.installing()),
+	select: cpusEl, status, busy: () => cpusBusy(saveState(), apk.installing()),
 	saved: () => saveState() === "saved",
-	confirm: async (text) => confirm(text), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
+	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => location.assign(href),
 });
 /** The session's CPU count and the counts the selector offers (facts.cpus): a fresh boot's, or the restored link's. */
 function cpusShown(c: CpuCounts) {
 	facts.cpus = c;
+	uiCpus(c.cpus);
 	cpusFill(c.offered, c.cpus);
 }
 
@@ -272,13 +289,14 @@ function soundStatus(sound: SoundSink | boolean, restore: KernelSnapshot | undef
 	else status("sound", !soundParam ? "off (?sound=0)" : restore ? "none: this snapshot has no sound card" : "none");
 }
 
-// Android's night mode for the visitor (nightOf): ?dark=, else this computer's colour scheme, followed while the page
+// Android's night mode for the visitor (nightOf): ?dark=, else the theme the page shows (android-theme.ts: kw.theme,
+// auto following this computer's colour scheme; a Look of Dark or Light is the reason then), followed while the page
 // is open. Set once the machine answers commands (nightVm: after a boot completes, after a restore's wake), unless
 // Android has it already (nightToSet: a restored snapshot whose manifest names the visitor's look), one command after
 // another (NightMode). While a Save runs, a change waits for its end, so the look the save read from the guest is the
-// snapshot's.
-const darkQuery = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
-const visitorNight = () => nightOf(darkParam, darkQuery?.matches);
+// snapshot's. The page always shows a theme (dark where a browser has no matchMedia), so this always names a mode:
+// NightMode's "none" and setPicked's text for no scheme do not happen on this page.
+const visitorNight = () => nightOf(darkParam, pageTheme.shown() === "dark", pageTheme.pref() !== "auto");
 let nightVm: KernelHandle | null = null;
 /** Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. */
 const night = new NightMode((mode) => setNight(nightVm!, mode));
@@ -306,7 +324,7 @@ async function applyNight(vm: KernelHandle) {
 	mark("night_set");
 	status("look", `${lookOf(n)} (${n.why}): Android's night mode ${n.mode} at ${secs()} s; the image's look follows it`);
 }
-darkQuery?.addEventListener("change", () => {
+onTheme(() => {
 	if (nightVm && darkParam !== "1" && darkParam !== "0") void applyNight(nightVm);
 });
 /**
@@ -535,8 +553,8 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	// A failed restore's line gives way to the boot's (or goes), and its counts to the boot's.
 	status("cpus", bootCpus.why);
 	cpusShown(bootCpus);
-	$("help-what").textContent = `LineageOS 24 (Android 17) booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
-		`Mesa's virgl driver on this browser's WebGL2, the screen drawn from the GPU's scanout${session})${instead ? `, instead of the restore: ${instead}` : ""}`;
+	uiWhat(`LineageOS 24 (Android 17) booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
+		`Mesa's virgl driver on this browser's WebGL2, the screen drawn from the GPU's scanout${session})${instead ? `, instead of the restore: ${instead}` : ""}`);
 	// The image is read lazily, so one served cut short would show only as the guest's read errors: its size first.
 	const distroUrl = new URL(s.distro.url, PAGE);
 	const head = await fetch(distroUrl, { method: "HEAD" }).catch(() => null);
@@ -558,7 +576,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 async function restoreFrom(s: Served, p: Plan, again = ""): Promise<WorkerKernel> {
 	const { m } = p;
 	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
-	$("help-what").textContent = "A pre-booted LineageOS 24 (Android 17) at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)";
+	uiWhat("A pre-booted LineageOS 24 (Android 17) at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)");
 	say(`saved on ${m.gpu.renderer || "an unnamed WebGL2"}, of this page's kernel, image and renderer: downloading (${secs()} s)`);
 	status("stage", `restoring${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB, snapshot ${MiB(m.snapshot.size)} MiB, data ${MiB(m.data.size)} MiB`);
 	// The kernel downloads while the snapshot and the data disk do. All settle before anything goes on: a fresh boot
@@ -600,16 +618,17 @@ async function oneTab(): Promise<() => void> {
  */
 const RETRY_PAUSE_MS = 500;
 
-/** A visit that cannot run Android here (startOf: no WebGL2, or nothing served): the reason, and nothing started. */
+/**
+ * A visit that cannot run Android here (startOf: no WebGL2, or nothing served): the reason, on a card in the phone's
+ * place, the buttons that need a machine disabled, and nothing started.
+ */
 function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	facts.start = kind;
 	const why = kind === "no-webgl2" ? "this browser gives the page no WebGL2" : "this page serves no Android";
-	status("stage", `not started: ${why} (the box above says more)`);
+	status("stage", `not started: ${why} (the card in the phone's place says more)`);
 	apk.never(why);
-	$("help-what").textContent = "LineageOS 24 (Android 17), not started on this visit (the box above says why)";
-	const box = $("message");
-	box.hidden = false;
-	box.textContent = text;
+	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card in the phone's place says why)");
+	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;
 }
 
@@ -808,26 +827,20 @@ async function checkScreen(vm: WorkerKernel, start: ScreenSample) {
 	log(`[host] android: the restored screen failed its check: ${why}`);
 	const fresh = new URL(location.href);
 	fresh.searchParams.delete("restore");
-	const a = document.createElement("a");
-	a.href = fresh.href;
-	a.textContent = "boot LineageOS fresh";
-	const box = $("fresh");
-	box.hidden = false;
-	box.replaceChildren(`This restore's screen failed its check (${why}): `, a);
+	uiFresh(why, fresh.href);
 }
 
-/** The files of a save, downloaded (with links to them, should the browser hold the later downloads back). */
+/** The files of a save, downloaded (with links to them on the page, should the browser hold the later downloads back). */
 function offerFiles(files: Array<{ name: string; blob: Blob }>) {
-	const box = $("saved");
-	box.hidden = false;
-	box.replaceChildren("Saved (put the three files in one folder on a site that serves this page, then ?restore=URL of manifest.json): ");
-	for (const [i, f] of files.entries()) {
-		const a = document.createElement("a");
-		a.href = URL.createObjectURL(f.blob);
-		a.download = f.name;
-		a.textContent = `${f.name} (${MiB(f.blob.size)} MiB)`;
-		box.append(...(i ? [", ", a] : [a]));
-		setTimeout(() => a.click(), i * 500);
+	const links = files.map((f) => ({ name: f.name, url: URL.createObjectURL(f.blob), mib: f.blob.size / 1048576 }));
+	uiSaved(links);
+	for (const [i, f] of links.entries()) {
+		setTimeout(() => {
+			const a = document.createElement("a");
+			a.href = f.url;
+			a.download = f.name;
+			a.click();
+		}, i * 500);
 	}
 }
 
@@ -887,6 +900,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
 			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); this session has ended (stopped at the snapshot), downloading the three files`);
 			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }]);
+			uiEnded();
 		} catch (e) {
 			// The status line in plain words where there are some; the console and facts.save keep the reason as it was.
 			const why = (e as Error)?.message ?? String(e);
@@ -1092,8 +1106,13 @@ function inputs(vm: KernelHandle) {
 	$("stop").onclick = () => void vm.stop({ reason: "stopped from the page" });
 }
 
+uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
 	page.error = String((e as Error)?.stack ?? e);
+	uiError("Android did not start", (e as Error)?.message ?? String(e));
+	// No machine: the buttons that need one do nothing, and a dropped APK says why.
+	apk.never("Android did not start");
+	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });
