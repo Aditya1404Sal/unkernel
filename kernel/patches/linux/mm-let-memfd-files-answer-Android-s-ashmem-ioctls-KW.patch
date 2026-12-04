@@ -43,7 +43,7 @@ numbers.
 diff --git a/mm/Kconfig b/mm/Kconfig
 --- a/mm/Kconfig
 +++ b/mm/Kconfig
-@@ -1350,6 +1350,16 @@ config KMAP_LOCAL_NON_LINEAR_PTE_ARRAY
+@@ -1352,6 +1352,16 @@ config KMAP_LOCAL_NON_LINEAR_PTE_ARRAY
  config MEMFD_CREATE
  	bool "Enable memfd_create() system call" if EXPERT
  
