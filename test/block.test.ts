@@ -885,3 +885,83 @@ test("HttpBase front: no prefetch and no background with a front", async () => {
 		await s.close();
 	}
 });
+
+// HttpBase.extendFront: a longer local front for a running image.
+test("HttpBase extendFront: a read in the new range comes from the reader, with no request", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false });
+		const logs: string[] = [];
+		b.log = (m) => logs.push(m);
+		// The reader starts at the image's offset 2 MiB: its offsets are relative to its own start.
+		const copy = s.img.slice(2 * MiB, 5 * MiB), reads: Array<[number, number]> = [];
+		const reader: FrontReader = { bytes: 3 * MiB, read: async (o, n) => { reads.push([o, n]); return copy.slice(o, o + n); } };
+		assert.equal(b.extendFront(reader, 2 * MiB), true, `log: ${logs}`);
+		const before = s.ranges.length;
+		assert.deepEqual(await b.read(3 * MiB + 100, 4096), s.img.subarray(3 * MiB + 100, 3 * MiB + 4196));
+		assert.deepEqual(reads, [[MiB, CS]]);
+		assert.equal(s.ranges.length, before);
+		assert.equal(b.stats.lazyRequests, 0);
+		assert.ok(b.stats.frontReads >= 1);
+		// A read across the old front's end and into the new range is served by both readers.
+		assert.deepEqual(await b.read(2 * MiB - 4096, 8192), s.img.subarray(2 * MiB - 4096, 2 * MiB + 4096));
+		assert.equal(s.ranges.length, before);
+		// Past the new range it is HTTP again.
+		assert.deepEqual(await b.read(6 * MiB, 4096), s.img.subarray(6 * MiB, 6 * MiB + 4096));
+		assert.equal(b.stats.lazyRequests, 1);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase extendFront: refused unless it starts at the front's end, aligned, within the image", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const slice = (from: number, bytes: number): FrontReader => ({ bytes, read: async (o, n) => s.img.slice(from + o, from + o + n) });
+		const cases: Array<[string, FrontReader, number]> = [
+			["not the front's end", slice(3 * MiB, MiB), 3 * MiB],
+			["unaligned length", slice(2 * MiB, MiB + 1), 2 * MiB],
+			["unaligned offset", slice(2 * MiB + 1, MiB), 2 * MiB + 1],
+			["past the image", slice(2 * MiB, 7 * MiB), 2 * MiB],
+		];
+		for (const [why, reader, offset] of cases) {
+			const b = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false });
+			const logs: string[] = [];
+			b.log = (m) => logs.push(m);
+			assert.equal(b.extendFront(reader, offset), false, why);
+			assert.ok(logs.some((l) => l.includes("front extend refused:")), `${why}: ${logs}`);
+			assert.deepEqual(await b.read(2 * MiB, 4096), s.img.subarray(2 * MiB, 2 * MiB + 4096));
+			assert.equal(b.stats.lazyRequests, 1, why);
+		}
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase extendFront: a chunk already fetched over HTTP stays, and one still pending finishes normally", async () => {
+	let release!: () => void;
+	const gate = new Promise<void>((r) => (release = r));
+	const s = await rangeServer(8 * MiB, { hold: (start) => (start === 4 * MiB ? gate : undefined) });
+	try {
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false });
+		// Chunk at 3 MiB is cached over HTTP; the one at 4 MiB is in flight (its first chunk arrives, the rest waits).
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));
+		const held = b.read(4 * MiB, 2 * CS);
+		await new Promise((r) => setTimeout(r, 50));
+		const reads: Array<[number, number]> = [];
+		const reader: FrontReader = { bytes: 4 * MiB, read: async (o, n) => { reads.push([o, n]); return s.img.slice(2 * MiB + o, 2 * MiB + o + n); } };
+		assert.equal(b.extendFront(reader, 2 * MiB), true);
+		const requests = s.ranges.length;
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));   // cached: no read of the reader
+		assert.ok(!reads.some(([o]) => o === MiB));
+		release();
+		assert.deepEqual(await held, s.img.subarray(4 * MiB, 4 * MiB + 2 * CS));
+		assert.equal(s.ranges.length, requests);
+		assert.deepEqual(await b.read(5 * MiB, 4096), s.img.subarray(5 * MiB, 5 * MiB + 4096));
+		assert.ok(reads.some(([o]) => o === 3 * MiB));
+		assert.equal(s.ranges.length, requests);
+	} finally {
+		release();
+		await s.close();
+	}
+});

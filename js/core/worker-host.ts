@@ -1179,12 +1179,26 @@ export class WorkerKernel implements KernelHandle {
 	}
 
 	#diskOp(index: number, op: "detach" | "export"): Promise<unknown> {
+		return this.#diskMsg((id) => ({ t: "disk", id, index, op }));
+	}
+
+	#diskMsg(msg: (id: number) => ToWorker): Promise<unknown> {
 		if (this.#result) return Promise.reject(new Error(`the kernel has exited (${this.#result.reason})`));
 		const id = this.#nextSync++;
 		return new Promise((resolve, reject) => {
 			this.#diskOps.set(id, { resolve, reject });
-			this.#endpoint.post({ t: "disk", id, index, op });
+			this.#endpoint.post(msg(id));
 		});
+	}
+
+	/**
+	 * Give the running distro image's disk a longer local front: the OPFS file `opfs` holds [offset, offset + bytes)
+	 * of the image, and reads in that range come from it from now on (HttpBase.extendFront). True when the disk took
+	 * it, false when the file is missing or short or the disk refused it; rejects if the kernel has exited or has no
+	 * HTTP distro image.
+	 */
+	async extendFront(opfs: string, offset: number, bytes: number): Promise<boolean> {
+		return (await this.#diskMsg((id) => ({ t: "extend-front", id, disk: "distro", opfs, offset, bytes }))) === true;
 	}
 
 	/**

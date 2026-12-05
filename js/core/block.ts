@@ -1022,7 +1022,10 @@ export function readDistroHeader(head: Uint8Array, size?: number): DistroHeader 
 	return { size: n, prefetch, background: bg > prefetch ? bg : 0, distro: str(head.subarray(32, 64)), image: str(head.subarray(64, 128)) };
 }
 
-/** The first `bytes` of an image, read from a local copy (HttpBaseOptions.front). */
+/**
+ * The first `bytes` of an image, read from a local copy (HttpBaseOptions.front). With HttpBase.extendFront() it is a
+ * later part instead, and `read` takes offsets relative to the reader's own start.
+ */
 export interface FrontReader {
 	readonly bytes: number;
 	read(offset: number, length: number): Promise<Uint8Array>;
@@ -1116,8 +1119,9 @@ export class HttpBase implements DiskBase {
 	chunks: Map<number, Uint8Array> = new Map();
 	/** Chunk index -> fetch in flight (a prefetched chunk: until its bytes arrived). */
 	pending: Map<number, Promise<void>> = new Map();
-	/** The local front (HttpBaseOptions.front) and its size in chunks. */
-	#front: FrontReader | null = null;
+	/** The local front (HttpBaseOptions.front) and what extendFront() added after it: chunks [c0, c1) from each reader, in order. */
+	#fronts: Array<{ reader: FrontReader; c0: number; c1: number }> = [];
+	/** The front's end in chunks. */
 	#frontChunks = 0;
 	/** The background tier's chunks [c0, c1) and what starts it, until the first read in them (HttpBaseOptions.background). */
 	#warm: { c0: number; c1: number; go: () => void } | null = null;
@@ -1176,7 +1180,7 @@ export class HttpBase implements DiskBase {
 				: front.bytes > b.size ? `${front.bytes} bytes is longer than the image (${b.size})` : "";
 			if (why) b.log(`[host] ${url}: front ignored: ${why}`);
 			else if (front.bytes > 0) {
-				b.#front = front;
+				b.#fronts.push({ reader: front, c0: 0, c1: front.bytes / chunkSize });
 				b.#frontChunks = front.bytes / chunkSize;
 				return b;
 			}
@@ -1310,8 +1314,9 @@ export class HttpBase implements DiskBase {
 	 */
 	#fetchRun(c0: number, c1: number, ahead = false): Promise<void> {
 		if (c0 < this.#frontChunks) {
-			const k = Math.min(c1, this.#frontChunks);
-			const front = this.#frontRun(c0, k, ahead);
+			const seg = this.#fronts.find((f) => c0 < f.c1)!;
+			const k = Math.min(c1, seg.c1);
+			const front = this.#frontRun(seg, c0, k, ahead);
 			return k < c1 ? Promise.all([front, this.#fetchRun(k, c1, ahead)]).then(() => {}) : front;
 		}
 		const cs = this.chunkSize;
@@ -1381,10 +1386,10 @@ export class HttpBase implements DiskBase {
 	 * Read chunks [c0, c1) of the front in one read. Like #fetchRun, a read's
 	 * chunks reject if it fails and a read-ahead's settle without data.
 	 */
-	#frontRun(c0: number, c1: number, ahead: boolean): Promise<void> {
+	#frontRun(seg: { reader: FrontReader; c0: number }, c0: number, c1: number, ahead: boolean): Promise<void> {
 		const cs = this.chunkSize;
 		const run = (async () => {
-			const data = await this.#front!.read(c0 * cs, (c1 - c0) * cs);
+			const data = await seg.reader.read((c0 - seg.c0) * cs, (c1 - c0) * cs);
 			if (data.length !== (c1 - c0) * cs) throw new Error(`${this.url}: front ${c0 * cs}-${c1 * cs - 1}: short read`);
 			for (let c = c0; c < c1; c++) this.#put(c, data.subarray((c - c0) * cs, (c - c0 + 1) * cs));
 			this.stats.frontReads++;
@@ -1394,6 +1399,29 @@ export class HttpBase implements DiskBase {
 		p.catch(() => {});
 		for (let c = c0; c < c1; c++) this.pending.set(c, p);
 		return ahead ? p.catch((e: unknown) => this.log(`[host] ${this.url}: front read failed (${(e as Error)?.message ?? e}); reading lazily`)) : p;
+	}
+
+	/**
+	 * Take a longer local front on a running image: `reader` holds [offset, offset + reader.bytes) of the image, and
+	 * its read() offsets are relative to its start. It is accepted only when there is a front already, `offset` is its
+	 * end, and the offset and the length are whole chunks within the image; else "front extend refused: why" is logged
+	 * and false returned. From then on chunks in the new range that are neither cached nor in flight come from the
+	 * reader; cached chunks stay, and fetches already in flight finish as they are.
+	 */
+	extendFront(reader: FrontReader, offset: number): boolean {
+		const cs = this.chunkSize;
+		const why = !this.#frontChunks ? "the image has no front to extend"
+			: offset !== this.#frontChunks * cs ? `offset ${offset} is not the front's end (${this.#frontChunks * cs})`
+			: offset % cs || reader.bytes % cs ? `${offset} + ${reader.bytes} is not a whole number of ${cs}-byte chunks`
+			: reader.bytes <= 0 ? "no bytes"
+			: offset + reader.bytes > this.size ? `${offset} + ${reader.bytes} is past the end of the image (${this.size})` : "";
+		if (why) {
+			this.log(`[host] ${this.url}: front extend refused: ${why}`);
+			return false;
+		}
+		this.#fronts.push({ reader, c0: this.#frontChunks, c1: this.#frontChunks + reader.bytes / cs });
+		this.#frontChunks += reader.bytes / cs;
+		return true;
 	}
 
 	/** Keep chunk c (the last one padded, so block reads are uniform). */
