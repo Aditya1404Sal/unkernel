@@ -86,7 +86,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from ".
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
-	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
@@ -176,7 +176,7 @@ const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
-	zone: $("android"), input: apkFile, status, log: (m) => log(m),
+	zone: $("android"), input: apkFile, status, log: (m) => log(m), explain: () => uiApkPanel(true),
 	setBusy: (busy, label) => {
 		apkButton.disabled = busy;
 		uiApkBusy(busy, label);

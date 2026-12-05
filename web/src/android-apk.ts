@@ -56,6 +56,8 @@ interface Options {
 	log: (m: string) => void;
 	/** Why no install may start now (a Save runs), with what to do instead; undefined when one may. */
 	busy?: () => string | undefined;
+	/** Opens the "Will my app work?" panel (#apk-panel), for a refused bundle or a failed install. */
+	explain?: () => void;
 }
 
 const INSTALL_TIMEOUT_MS = 600_000;
@@ -92,6 +94,28 @@ async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
 export function androidReason(out: string): string {
 	const f = /Failure \[([\s\S]*?)\]\s*$/m.exec(out);
 	return (f ? f[1]! : out).trim();
+}
+
+const BUNDLE = "This file is not a complete, signed APK. Split bundles (.apks, .xapk, .aab) do not work.";
+
+/** One plain sentence for Android's reason (androidReason's text). */
+export function plainReason(reason: string): string {
+	const code = /^(INSTALL_[A-Z_]+)/.exec(reason.trim())?.[1] ?? "";
+	if (code.startsWith("INSTALL_PARSE_FAILED_")) return BUNDLE;
+	switch (code) {
+		case "INSTALL_FAILED_NO_MATCHING_ABIS": return "This app has no version for 64-bit ARM phones.";
+		case "INSTALL_FAILED_MISSING_SHARED_LIBRARY": return "This app needs a system library this phone does not have (often Google Play services).";
+		case "INSTALL_FAILED_OLDER_SDK": return "This app needs a newer Android version.";
+		case "INSTALL_FAILED_INSUFFICIENT_STORAGE": return "The phone has no room for this app.";
+		case "INSTALL_FAILED_UPDATE_INCOMPATIBLE": return "A different version of this app with another signature is installed.";
+		case "INSTALL_FAILED_VERSION_DOWNGRADE": return "A newer version of this app is already installed.";
+		default: return `Android refused this app: ${reason.trim()}.`;
+	}
+}
+
+/** The refusal for a split bundle, by file name (checked before any install), else null. */
+export function bundleRefusal(fileName: string): string | null {
+	return /\.(apks|xapk|aab)$/i.test(fileName) ? BUNDLE : null;
 }
 
 export function apkInstall(o: Options) {
@@ -141,7 +165,7 @@ export function apkInstall(o: Options) {
 			if (timedOut) throw new Error(`no answer from Android within ${INSTALL_TIMEOUT_MS / 1000} s (cmd package install was killed)`);
 			r.android = `${stdout}${stderr}`.trim();
 			if (end.type === "exit" && end.code === 0 && /^Success/m.test(stdout)) return r.android;
-			const reason = r.android ? androidReason(r.android) : `cmd package install ended: ${JSON.stringify(end)}`;
+			const reason = r.android ? plainReason(androidReason(r.android)) : `cmd package install ended: ${JSON.stringify(end)}`;
 			throw new Error(readError ? `${readError} (Android: ${reason})` : reason);
 		} finally {
 			clearTimeout(timer);
@@ -158,6 +182,12 @@ export function apkInstall(o: Options) {
 	async function install(file: File, via: ApkRun["via"]) {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
+		const bundle = bundleRefusal(file.name);
+		if (bundle) {
+			refuse(r, `${bundle} See "Will my app work?"`);
+			o.explain?.();
+			return;
+		}
 		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`);
 		const busy = o.busy?.();
 		if (busy) return refuse(r, busy);
@@ -211,6 +241,7 @@ export function apkInstall(o: Options) {
 			r.result = "failed";
 			r.message = `failed after ${since(r)}: ${(e as Error).message}`;
 			show(r, r.message);
+			o.explain?.();
 		} finally {
 			o.log(`[apk] ${r.file}: ${r.result}: ${r.message ?? ""}`);
 			current = undefined;

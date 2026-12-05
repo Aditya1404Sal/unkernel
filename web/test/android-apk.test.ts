@@ -12,7 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { androidReason, apkInstall, codePaths } from "../src/android-apk.ts";
+import { androidReason, apkInstall, bundleRefusal, codePaths, plainReason } from "../src/android-apk.ts";
 import { toastFor } from "../src/android-view.ts";
 
 /** A machine whose exec answers with `answer` and records each call. */
@@ -198,4 +198,25 @@ test("the status lines of real runs give the page's toasts: an app opened, a fai
 	f.pick(apkFile("Etar.apk"));
 	await new Promise((r) => setTimeout(r, 10));
 	assert.deepEqual(toasts(f.statuses), [{ msg: "The APK did not install: cmd package list packages -f: no list here", stay: true }]);
+});
+
+const SPLIT = "This file is not a complete, signed APK. Split bundles (.apks, .xapk, .aab) do not work.";
+test("plainReason: one plain sentence per Android reason", () => {
+	const cases: [string, string][] = [
+		["INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113", "This app has no version for 64-bit ARM phones."],
+		["INSTALL_FAILED_MISSING_SHARED_LIBRARY: Package requires unavailable shared library x", "This app needs a system library this phone does not have (often Google Play services)."],
+		["INSTALL_FAILED_OLDER_SDK: Dependency", "This app needs a newer Android version."],
+		["INSTALL_PARSE_FAILED_NOT_APK: not an apk", SPLIT],
+		["INSTALL_PARSE_FAILED_NO_CERTIFICATES: none", SPLIT],
+		["INSTALL_FAILED_INSUFFICIENT_STORAGE", "The phone has no room for this app."],
+		["INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures", "A different version of this app with another signature is installed."],
+		["INSTALL_FAILED_VERSION_DOWNGRADE", "A newer version of this app is already installed."],
+		["INSTALL_FAILED_DEXOPT: x", "Android refused this app: INSTALL_FAILED_DEXOPT: x."],
+	];
+	for (const [reason, want] of cases) assert.equal(plainReason(reason), want);
+});
+
+test("bundleRefusal: split bundles by name, any case; an apk passes", () => {
+	for (const n of ["game.xapk", "a.APKS", "b.Aab"]) assert.equal(bundleRefusal(n), SPLIT);
+	assert.equal(bundleRefusal("app.apk"), null);
 });
