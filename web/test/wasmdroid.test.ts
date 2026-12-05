@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the wasmdroid site's start rules (src/wasmdroid.ts) without a DOM: what a visit restores, whether
-// the start card shows, the boot-fresh link, and which failed downloads get the daily-limit hint.
+// whether Start is pressed by itself, the boot-fresh link, and which failed downloads get the daily-limit hint.
 //
 //   node --test web/test/wasmdroid.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DAILY_LIMIT_HINT, SITE, freshHref, limitHintFor, limitHintIn, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, siteStart } from "../src/wasmdroid.ts";
 
-test("siteStart: no parameters restores the set and shows the card", () => {
-	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/set.json", card: true });
+test("siteStart: no parameters restores the set and restores the 1080 set", () => {
+	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/1080/set.json", auto: false });
 });
-test("siteStart: ?restore= wins, ?fresh=1 boots fresh, ?start=1 skips the card", () => {
-	assert.deepEqual(siteStart(new URLSearchParams("restore=/x/manifest.json")), { restore: "/x/manifest.json", card: true });
-	assert.deepEqual(siteStart(new URLSearchParams("fresh=1")), { restore: null, card: true });
-	assert.deepEqual(siteStart(new URLSearchParams("start=1&cpus=8")), { restore: "/lineage/set.json", card: false });
+test("siteStart: ?restore= wins, ?fresh=1 boots fresh, ?start=1 presses Start by itself", () => {
+	assert.deepEqual(siteStart(new URLSearchParams("restore=/x/manifest.json")), { restore: "/x/manifest.json", auto: false });
+	assert.deepEqual(siteStart(new URLSearchParams("fresh=1")), { restore: null, auto: false });
+	assert.deepEqual(siteStart(new URLSearchParams("start=1&cpus=8")), { restore: "/lineage/1080/set.json", auto: true });
 });
 test("freshHref: the boot-fresh link boots fresh on a site that restores by default", () => {
 	const u = new URL(freshHref(new URL("https://wasmdroid.dev/?restore=/lineage/set.json&cpus=8")));
@@ -22,7 +22,7 @@ test("freshHref: the boot-fresh link boots fresh on a site that restores by defa
 	assert.equal(u.searchParams.get("fresh"), "1");
 	assert.equal(u.searchParams.get("cpus"), "8");
 	assert.equal(u.searchParams.get("start"), "1");
-	assert.equal(siteStart(u.searchParams).card, false);
+	assert.equal(siteStart(u.searchParams).auto, true);
 	assert.deepEqual(siteStart(u.searchParams).restore, null);
 });
 test("limitHintFor: only the site's own Worker routes get the daily-limit hint", () => {
@@ -44,4 +44,18 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.name, "wasmdroid");
 	assert.equal(SITE.contact, "contact@wasmdroid.dev");
 	for (const l of SITE.source) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v1/);
+});
+
+test("DEFAULT_SET follows the resolution", () => {
+	assert.equal(DEFAULT_SET["1080"], "/lineage/1080/set.json");
+	assert.equal(DEFAULT_SET["1440"], "/lineage/1440/set.json");
+	assert.deepEqual(siteStart(new URLSearchParams(""), "1440"), { restore: "/lineage/1440/set.json", auto: false });
+	assert.deepEqual(siteStart(new URLSearchParams("restore=/x/manifest.json"), "1440"), { restore: "/x/manifest.json", auto: false });
+});
+test("isWorkerRoute: the gated big files and snapshots, not the static kernel", () => {
+	const page = new URL("https://wasmdroid.dev/");
+	assert.equal(isWorkerRoute(new URL("/files/distros/android.erofs", page), page), true);
+	assert.equal(isWorkerRoute(new URL("/lineage/1080/dark/x.gz", page), page), true);
+	assert.equal(isWorkerRoute(new URL("/_android/unkernel.wasm", page), page), false);
+	assert.equal(isWorkerRoute(new URL("https://example.org/files/x"), page), false);
 });

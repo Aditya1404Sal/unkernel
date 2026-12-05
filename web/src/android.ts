@@ -8,8 +8,13 @@
 // draws the virtio-gpu scanout as the renderer presents it (android-gpu.ts). Without WebGL2 nothing runs and the page
 // says so (startOf); a page that serves no Android says why.
 //
-// wasmdroid.dev (wasmdroid.ts): a start card asks first (main() waits for Start before the one-tab lock and any
-// download; ?start=1 skips it), and no ?restore= restores the site's set, /lineage/set.json (?fresh=1: boot fresh).
+// wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
+// (Turnstile, then POST /session: the cookie the big files need) -> the download into the browser's storage (the
+// circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
+// by itself (a dev server, import.meta.env.DEV, skips the human check and the session, and presses Start by itself
+// unless ?start=0). No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts
+// DEFAULT_SET; ?fresh=1: boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle
+// sets). The cookie is renewed every 11 h 30 min (?renew=SECONDS: another period, for a check).
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
@@ -57,7 +62,8 @@
 // output's state and stats. window.android (state, marks, facts, taps) is what the page saw, for a check driving it.
 // The page's UI (android-main.tsx, components/android/) is React, fed through the store of android-ui.ts: the status
 // lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
-// takes the elements it drives by id (#fb, #log, #left, #back, #home, #apk, #apkfile, #save, #sync, #stop, #cpus),
+// takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-apk, #row-off, #apkfile,
+// #start, #retry, #copy-link, #save, #sync, #stop, #cpus),
 // which the page renders before this module runs (android.html), and alone sets their .disabled, .hidden and #cpus's
 // options.
 import { android, androidWhy } from "virtual:unkernel-android";
@@ -73,12 +79,15 @@ import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { createAudioOut, type AudioOut, type AudioOutState } from "../../js/web/audio.ts";
 import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
+import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
-import { askCpus, onTheme, pageTheme, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStartCard, uiStatus, uiToast, uiWhat } from "./android-ui.ts";
+import {
+	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat,
+} from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
@@ -86,7 +95,11 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { freshHref, limitHintIn, siteStart } from "./wasmdroid.ts";
+import { SITE, freshHref, isWorkerRoute, limitHintIn, siteStart } from "./wasmdroid.ts";
+import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
+import { fetchGated, renewSession, startSession } from "./wasmdroid-session.ts";
+import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
+import { RES, answerKind, kernelItem, resOf, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -107,9 +120,19 @@ const wispParam = q.get("wisp");
 const wispServers = wispParam === "0" ? [] : wispParam ? wispParam.split(",").map((x) => x.trim()).filter(Boolean) : [...__KW_WISP__];
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
-/** LineageOS's screen, and the machine a fresh boot gets: bootCpus and MEMORY_MIB (a restore gets its snapshot's CPUs and memory). */
-const W = 720, H = 1280, DPI = 320;
+/** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
+const RES_KEY = "wasmdroid.res";
+const storedRes = (): Res => {
+	try {
+		return resOf(localStorage.getItem(RES_KEY));
+	} catch {
+		return "1080";
+	}
+};
+/** LineageOS's screen (the chosen size's: useScreen at Start), and the machine a fresh boot gets: bootCpus and MEMORY_MIB (a restore gets its snapshot's CPUs and memory). */
+let W: number = RES["1080"].width, H: number = RES["1080"].height, DPI: number = RES["1080"].dpi;
 const MEMORY_MIB = 2048;
+const DEV = import.meta.env.DEV;
 /** The visit's wish for a CPU count (cpusChosen): ?cpus=, else the stored choice, and this machine's cores. */
 const cpuWish: CpuWish = { param: q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
 /** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow. */
@@ -150,10 +173,10 @@ const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
-const apkButton = $<HTMLButtonElement>("apk"), apkFile = $<HTMLInputElement>("apkfile");
+const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
-	zone: $("left"), input: apkFile, status, log: (m) => log(m),
+	zone: $("android"), input: apkFile, status, log: (m) => log(m),
 	setBusy: (busy, label) => {
 		apkButton.disabled = busy;
 		uiApkBusy(busy, label);
@@ -445,11 +468,23 @@ async function androidNet(vm: KernelHandle, tries = 10) {
 	netStatus();
 }
 
+/** The visit's files in the browser's storage (the circle put them there), by key; and the store itself. */
+const stored = new Map<string, StoreItem>();
+let vstore: Store = memoryStore();
+/** The image's front in OPFS (HttpDiskSpec.front), once the visit has stored it. */
+let distroFront: { opfs: string; bytes: number } | undefined;
+/** A file of the visit, from the store; one the store lost (the browser evicted it) is fetched again. */
+async function storedFile(key: string, url: URL, what: string, signal?: AbortSignal): Promise<Response> {
+	const item = stored.get(key);
+	const r = item ? await vstore.response(item).catch(() => null) : null;
+	return r ?? fetchOk(url, what, signal);
+}
+
 // The data disk: the snapshot's, checked against the manifest's SHA-256, then seeded into the plan's store (never a
 // name a manifest picks: planOf) with the uid and generation the snapshot recorded.
 async function seedData(p: Plan) {
 	const { m } = p;
-	const r = await fetchOk(p.dataUrl, "data disk");
+	const r = await storedFile("data", p.dataUrl, "data disk");
 	const bytes = new Uint8Array(await r.arrayBuffer());
 	mark("data_downloaded");
 	const bad = shaMismatch("data disk", p.dataUrl, await sha256Hex(bytes), m.data.sha256);
@@ -467,7 +502,7 @@ let kernel: Promise<Uint8Array<ArrayBuffer>> | undefined;
 function kernelBytes(s: Served): Promise<Uint8Array<ArrayBuffer>> {
 	return kernel ??= (async () => {
 		const url = new URL(s.kernel.url, PAGE);
-		const bytes = new Uint8Array(await (await fetchOk(url)).arrayBuffer());
+		const bytes = new Uint8Array(await (await storedFile("kernel", url, "")).arrayBuffer());
 		const got = await sha256Hex(bytes);
 		if (got !== s.kernel.sha256) throw new Error(`the kernel this page serves (${url.pathname}) has sha256 ${got.slice(0, 12)}…, the page was made for ${s.kernel.sha256.slice(0, 12)}… (rebuilt since?): reload the page`);
 		mark("kernel_downloaded");
@@ -482,7 +517,7 @@ function kernelBytes(s: Served): Promise<Uint8Array<ArrayBuffer>> {
 // `snapshot`; `signal` stops the download.
 async function loadSnapshot(p: Plan, say: (s: string) => void, signal: AbortSignal): Promise<KernelSnapshot> {
 	const { m } = p;
-	const r = await fetchOk(p.snapshotUrl, "snapshot", signal);
+	const r = await storedFile("snapshot", p.snapshotUrl, "snapshot", signal);
 	let got = 0;
 	const counted = r.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
 		transform(c, ctl) {
@@ -535,8 +570,8 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
-		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight()), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256 },
+		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
@@ -637,33 +672,247 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	apk.never(why);
 	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card in the phone's place says why)");
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
-	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;
+	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
+}
+
+/** The buttons that need a machine. */
+const NEEDS_MACHINE = ["row-back", "row-home", "row-apps", "row-apk", "row-off", "sync", "stop"];
+
+/** The screen of the visit's size: the display the machine is made with, the painter's and the canvas's size. */
+function useScreen(res: Res) {
+	({ width: W, height: H, dpi: DPI } = RES[res]);
+	canvas.width = W;
+	canvas.height = H;
+}
+
+// The visitor's session with the Worker: the human check's token is posted to /session (a cookie the big files need),
+// renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither.
+const SESSION_RENEW_MS = Number(q.get("renew")) > 0 ? Number(q.get("renew")) * 1000 : (11 * 60 + 30) * 60000;
+let captcha: ReturnType<typeof captchaIn> | undefined;
+let renewing: Promise<Answer> | null = null;
+let lastRenew: Answer = "ok";
+/** A new session, one at a time (the downloads that meet the cookie's end share it). */
+function renew(): Promise<Answer> {
+	if (DEV || !captcha) return Promise.resolve("ok");
+	return renewing ??= renewSession(() => captcha!.token()).catch((): Answer => "failed").then((a) => {
+		lastRenew = a;
+		renewing = null;
+		return a;
+	});
+}
+
+/** What a visit's download of `item` answered: the Worker's marker only counts on the Worker's routes (the kernel is a static file). */
+const judgeOf = (r: Response, item: StoreItem): Answer => (DEV || !isWorkerRoute(new URL(item.url), PAGE) ? (r.ok ? "ok" : "failed") : answerKind(r));
+const getItem = (item: StoreItem, signal: AbortSignal) =>
+	fetchGated(new URL(item.url), { signal, ...(item.range ? { headers: { Range: `bytes=${item.range.start}-${item.range.end - 1}` } } : {}) }, renew);
+
+/** The circle for a download that stopped (Refused), in the words of its kind. */
+function refuse(e: Refused) {
+	const kind = e.kind === "forbidden" && lastRenew === "resting" ? "resting" : e.kind;
+	status("stage", `download stopped: ${e.message}`);
+	if (kind === "resting") setCircle({ kind: "resting", until: restingUntil(new Date()) });
+	else if (kind === "forbidden") setCircle({ kind: "failed", text: "The human check has expired. Retry to check again." });
+	else setCircle({ kind: "failed", text: `The download stopped (${e.message}). Check your connection, then retry.` });
+}
+
+/** What the visit holds once its files are stored: the plan of the snapshot it restores (none: a fresh boot, `fallback` why not), the look it was saved in. */
+interface Visit { res: Res; plan?: Plan; saved: Restore["night"]; fallback?: NotRestored }
+/** The visit ends and starts again at another screen size. */
+class ResSwitched extends Error {}
+let current: AbortController | null = null;
+let resWake: (() => void) | null = null;
+/** The switch under the circle: the choice is kept for the next visit; before Start it stops the download and starts the other size's. */
+function onResChosen(res: Res) {
+	try {
+		localStorage.setItem(RES_KEY, res);
+	} catch {
+		// Not kept: the next visit asks again.
+	}
+	if (androidUi.get().phase === "phone") return status("resolution", `${RES[res].width}x${RES[res].height} for the next start: this phone keeps its size until it is restarted`);
+	current?.abort(new ResSwitched());
+	resWake?.();
+}
+
+/**
+ * The visit's files at the screen size `res`: the set's manifest and plan (a link or set that is refused leaves a fresh
+ * boot, with its reason), then what the circle downloads into the store (visitItems: the kernel, the snapshot, the data
+ * disk, the image's front; a fresh boot needs the kernel only), at most three at a time, in one progress. Only this
+ * size's files stay in the store. A store that fails to write (a full disk) is replaced by memory for this visit.
+ */
+async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
+	setCircle({ kind: "downloading", got: 0, total: 0 });
+	const site = siteStart(q, res);
+	const start = startOf(site.restore, "", s, "", PAGE);
+	let items: StoreItem[] = [kernelItem(s, PAGE)];
+	let plan: Plan | undefined, saved: Restore["night"] = null, fallback: NotRestored | undefined;
+	if (start.kind === "boot") fallback = start.instead;
+	else if (start.kind === "restore") {
+		try {
+			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from; of a
+			// snapshot set, its entry of the visit's CPU count and the visitor's look, a snapshot of that count. Its
+			// plan refuses another kernel build, image, renderer or network before anything is downloaded.
+			const want = visitorNight();
+			const r = await restoreManifest(start.manifest, PAGE, want, {
+				cpus: cpuWish, fetching: (u) => status("snapshot", `fetching the manifest ${u.pathname} (${secs()} s)`),
+			});
+			signal.throwIfAborted();
+			mark("manifest");
+			status("cpus", r.cpus.why);
+			cpusShown(r.cpus);
+			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
+			const p = planOf(r.m, r.url, PAGE, s, !!net);
+			items = visitItems(s, r.m, r.url, PAGE);
+			if (picked) status("look", picked);
+			plan = p;
+			saved = r.night;
+			mark("planned");
+		} catch (e) {
+			signal.throwIfAborted();
+			fallback = notRestored(e);
+		}
+	}
+	const total = totalBytes(items);
+	if (plan) await vstore.prune(items);
+	let shown = 0;
+	const progress = (got: number) => {
+		const now = performance.now();
+		if (got < total && now - shown < 100) return;
+		shown = now;
+		setCircle({ kind: "downloading", got, total });
+	};
+	void askPersist().then((on) => (facts.persist = on));
+	for (;;) {
+		try {
+			await downloadItems(items, vstore, getItem, judgeOf, progress, signal);
+			break;
+		} catch (e) {
+			if (e instanceof Refused || signal.aborted || !vstore.persistent) throw e;
+			// OPFS refused a write (disk full): this visit keeps its files in memory, and the next downloads again.
+			log(`[host] android: the browser's storage failed (${firstLine(e)}); keeping the files in memory for this visit`);
+			status("storage", `the browser's storage failed (${firstLine(e)}): the files are kept in memory for this visit, and the next visit downloads again`);
+			vstore = memoryStore();
+			progress(0);
+		}
+	}
+	if (plan) await vstore.prune(items);
+	stored.clear();
+	for (const it of items) stored.set(it.key, it);
+	const front = items.find((i) => i.key === "front");
+	const opfs = front ? vstore.opfsPath(front) : null;
+	distroFront = front && opfs ? { opfs, bytes: front.bytes } : undefined;
+	setKept({ bytes: total, ...(vstore.persistent ? {} : { memory: true }) });
+	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront };
+	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
+}
+
+let pressStart: (() => void) | null = null;
+const startPressed = new Promise<void>((resolve) => { pressStart = resolve; });
+// The circle's buttons (Circle.tsx renders them when they apply).
+document.addEventListener("click", (e) => {
+	const t = e.target instanceof Element ? e.target : null;
+	if (t?.closest("#start")) pressStart?.();
+	else if (t?.closest("#retry")) location.reload();
+	else if (t?.closest("#copy-link")) void navigator.clipboard?.writeText(PAGE.href).catch(() => {});
+});
+setRes(storedRes());
+let chosen = androidUi.get().res;
+androidUi.subscribe(() => {
+	const { res } = androidUi.get();
+	if (res === chosen) return;
+	chosen = res;
+	onResChosen(res);
+});
+
+/** Visits until one stands at Start (a switch of the screen size starts the visit again at the new size). */
+async function settle(s: Served, auto: boolean): Promise<Visit> {
+	for (;;) {
+		const res = androidUi.get().res;
+		const ac = (current = new AbortController());
+		let v: Visit;
+		try {
+			v = await visitFor(s, res, ac.signal);
+		} catch (e) {
+			if (ac.signal.reason instanceof ResSwitched) continue;
+			throw e;
+		}
+		setCircle({ kind: "ready" });
+		mark("ready");
+		if (auto) return v;
+		const switched = new Promise<"res">((resolve) => { resWake = () => resolve("res"); });
+		if (androidUi.get().res !== res) continue;
+		if ((await Promise.race([startPressed.then(() => "start" as const), switched])) === "start") return v;
+	}
 }
 
 async function main() {
+	// A phone or tablet is refused before any request to the site's Worker.
+	if (isMobile()) {
+		status("stage", "not started: a phone or tablet");
+		return setCircle({ kind: "phone" });
+	}
+	const unsupported = (why: string) => {
+		status("stage", `not started: ${why}`);
+		setCircle({ kind: "unsupported", why });
+	};
 	const support = await checkSupport();
-	if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join("; ")}`);
-	const site = siteStart(q);
-	const start = startOf(site.restore, probeWebGl2(), served, unserved, PAGE);
-	// A browser that cannot run Android is refused first: it never sees the start card.
-	if (start.kind === "no-webgl2" || start.kind === "unserved") return cannotRun(start.kind, start.text);
-	facts.start = start.kind;
+	if (!support.ok) return unsupported(support.problems.join("; "));
+	const webgl2 = probeWebGl2();
+	const first = startOf(null, webgl2, served, unserved, PAGE);
+	facts.start = first.kind;
+	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)");
+	if (first.kind === "unserved") return cannotRun(first.kind, first.text);
 	const s = served!;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
-	const blocker = webCpuBlocker({ worker: true });
 	// A restore's count is known only once its manifest is read.
-	if (blocker) throw new Error(`${start.kind === "restore" ? "several" : bootCpus.cpus} CPUs: ${blocker}`);
-	// The start card asks before the one-tab lock and before any download (the set, a snapshot, the kernel, the image).
-	if (site.card) {
-		status("stage", "waiting for Start (the card in the phone's place)");
-		await uiStartCard();
+	const blocker = webCpuBlocker({ worker: true });
+	if (blocker) return unsupported(`${bootCpus.cpus} CPUs: ${blocker}`);
+	// One tab owns the Android data disk and the stored files: before any request to the Worker, so a second tab
+	// stops here and writes nothing.
+	let releaseLock: () => void;
+	try {
+		releaseLock = await oneTab();
+	} catch (e) {
+		status("stage", `not started: ${firstLine(e)}`);
+		return setCircle({ kind: "failed", text: `${firstLine(e)}. Close the other tab, then retry.` });
 	}
-	const releaseLock = await oneTab();
+	vstore = await openStore();
+	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
+		.then(setHas1440, () => {});
+	// The human check, then the session; a dev server fetches directly.
+	if (!DEV) {
+		setCircle({ kind: "checking" });
+		captcha = captchaIn($("ts"), SITE.turnstileKey);
+		let answer: Answer;
+		try {
+			answer = await startSession(await captcha.token());
+		} catch (e) {
+			status("stage", `the human check failed: ${firstLine(e)}`);
+			return setCircle({ kind: "captcha-failed" });
+		}
+		if (answer === "resting") return setCircle({ kind: "resting", until: restingUntil(new Date()) });
+		if (answer === "network") return setCircle({ kind: "failed", text: "Could not reach wasmdroid. Check your connection, then retry." });
+		if (answer !== "ok") return setCircle({ kind: "captcha-failed" });
+		setInterval(() => void renew().then((a) => { if (a !== "ok") status("session", `its renewal answered ${a}`); }), SESSION_RENEW_MS);
+	}
+	const auto = q.get("start") === "1" || (DEV && q.get("start") !== "0");
+	let visit: Visit;
+	try {
+		visit = await settle(s, auto);
+	} catch (e) {
+		if (e instanceof Refused) return refuse(e);
+		throw e;
+	}
+	// Start: the phone restores from the stored files.
+	setCircle({ kind: "starting" });
+	setPhase("phone");
+	setRan(visit.res);
+	useScreen(visit.res);
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
 
-	let vm: WorkerKernel, plan: Plan | undefined, tries = 1, saved: Restore["night"] = null;
+	let vm: WorkerKernel, plan = visit.plan, tries = 1;
+	const saved = visit.saved;
 	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
 	// reason on the status line `snapshot`.
 	const fallBack = async (why: NotRestored): Promise<WorkerKernel> => {
@@ -680,25 +929,10 @@ async function main() {
 			throw new Error(`the snapshot was not restored${twice} (${why.message}), and the fresh boot failed too: ${firstLine(e)}`, { cause: e });
 		}
 	};
-	if (start.kind === "boot") vm = start.instead ? await fallBack(start.instead) : await boot(s);
+	if (!plan) vm = visit.fallback ? await fallBack(visit.fallback) : await boot(s);
 	else {
+		const p = plan;
 		try {
-			// The link's manifest: http(s) on this site, never a redirect; its files are beside the URL it came from; of a
-			// snapshot set, its entry of the visit's CPU count and the visitor's look, a snapshot of that count. Its
-			// plan refuses another kernel build, image, renderer or network before anything is downloaded.
-			const want = visitorNight();
-			const r = await restoreManifest(start.manifest, PAGE, want, {
-				cpus: cpuWish, fetching: (u) => status("snapshot", `fetching the manifest ${u.pathname} (${secs()} s)`),
-			});
-			mark("manifest");
-			status("cpus", r.cpus.why);
-			cpusShown(r.cpus);
-			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
-			plan = planOf(r.m, r.url, PAGE, s, !!net);
-			if (picked) status("look", picked);
-			saved = r.night;
-			const p = plan;
-			mark("planned");
 			const before = started;
 			try {
 				vm = await restoreFrom(s, p);
@@ -741,6 +975,7 @@ async function main() {
 function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: number) {
 	const booted = !plan;
 	mark("running");
+	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	facts.display = "scanout";
@@ -1113,8 +1348,10 @@ function inputs(vm: KernelHandle) {
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden") releaseAll();
 	});
-	$("back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
-	$("home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
+	$("row-back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
+	$("row-home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
+	$("row-apps").onclick = () => { if (!touch.saving) void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}); };
+	$("row-off").onclick = () => void vm.stop({ reason: "stopped from the page" });
 	$("sync").onclick = () => void vm.sync({ timeout: 10000 }).then((ok) => status("sync", ok ? `flushed (${secs()} s)` : "no flush within 10 s"));
 	$("stop").onclick = () => void vm.stop({ reason: "stopped from the page" });
 }
@@ -1126,6 +1363,6 @@ main().catch((e: unknown) => {
 	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");
-	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;
+	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

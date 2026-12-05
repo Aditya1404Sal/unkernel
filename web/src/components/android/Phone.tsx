@@ -15,7 +15,7 @@ import { Circle } from "./Circle.tsx";
 
 export function Phone() {
 	const error = useAndroidUi((s) => s.error);
-	const res = useAndroidUi((s) => s.res);
+	const res = useAndroidUi((s) => s.ran ?? s.res);
 	const phase = useAndroidUi((s) => s.phase);
 	const { width, height } = RES[res];
 	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen.
@@ -24,7 +24,7 @@ export function Phone() {
 	return (
 		<main id="left" aria-label="Android">
 			<div className="android-frame" style={size} onPointerDown={uiPhonePress}>
-				<canvas id="fb" width={720} height={1280} tabIndex={0} hidden={!!error}
+				<canvas id="fb" width={width} height={height} tabIndex={0} hidden={!!error}
 					aria-label="Android's screen: press and drag to touch, right click for Back, keys type once it has the focus" />
 				<Circle hide={phase !== "landing" || !!error} />
 				{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} />}

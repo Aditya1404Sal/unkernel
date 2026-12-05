@@ -35,8 +35,6 @@ export interface AndroidUi {
 	saved: Array<{ name: string; url: string; mib: number }> | null;
 	/** A restore whose screen failed its check: why, and the link that boots fresh. */
 	fresh: { why: string; href: string } | null;
-	/** The start card (wasmdroid.ts: the site asks before it downloads anything) while it waits for Start; the landing no longer shows it. */
-	startCard: { resolve: () => void } | null;
 	/** What runs (a fresh boot, a restore, nothing), in a sentence. */
 	what: string;
 	/** The session's CPU count, once known. */
@@ -54,6 +52,8 @@ export interface AndroidUi {
 	/** The screen size chosen, and whether the site serves 1440p (the switch shows only then). */
 	res: Res;
 	has1440: boolean;
+	/** The screen size the running phone has (Start sets it; `res` may change after, for the next visit), else null. */
+	ran: Res | null;
 	/** The landing (its words, the circle) or the phone alone with its row. */
 	phase: "landing" | "phone";
 	/** "Will my app work?" (ApkPanel.tsx) is open. */
@@ -62,8 +62,8 @@ export interface AndroidUi {
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
-	startCard: null, what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
-	circle: { kind: "checking" }, kept: null, res: "1080", has1440: false, phase: "landing", apkPanel: false,
+	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
+	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -107,20 +107,10 @@ export function uiStatus(state: Record<string, string>) {
 		androidUi.set({ status: { ...s } });
 	});
 }
-/** Shows the start card in the phone's place; resolves when the visitor presses Start (the card goes). */
-export function uiStartCard(): Promise<void> {
-	return new Promise((resolve) => androidUi.set({ startCard: { resolve } }));
-}
-/** Start: the card goes and uiStartCard resolves. */
-export function startPressed() {
-	const card = androidUi.get().startCard;
-	if (!card) return;
-	androidUi.set({ startCard: null });
-	card.resolve();
-}
 export const setCircle = (circle: Circle) => androidUi.set({ circle });
 export const setKept = (kept: Kept | null) => androidUi.set({ kept });
 export const setRes = (res: Res) => androidUi.set({ res });
+export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /** Opens or closes "Will my app work?": a failed install opens it. */

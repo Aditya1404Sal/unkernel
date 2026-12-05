@@ -3099,15 +3099,22 @@ toast, the lines as text
 ### The wasmdroid build
 
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
-visit with no `?restore=` restores the set at `/lineage/set.json` on the
-page's own origin (`?fresh=1` boots fresh, and the "boot fresh" link of a
-failed restore, `freshHref`, is that URL); a start card
-(`components/android/StartCard.tsx`) asks first, and `main()` waits for
-Start after the refusal of a browser without WebGL2 or JSPI and before
-the one-tab lock and any download (`?start=1` skips it). The top bar and
-the tab say "wasmdroid", About has the credit, "this version has no
-internet", the source links (the owner's fork, branch `wasmdroid/v1`) and
-the contact. The set and the image come through a Worker on a free plan
+visit with no `?restore=` restores the set of the chosen screen size
+(`DEFAULT_SET`: `/lineage/1080/set.json` or `/lineage/1440/set.json`,
+`localStorage` `wasmdroid.res`) on the page's own origin (`?fresh=1`
+boots fresh, and the "boot fresh" link of a failed restore, `freshHref`,
+is that URL). `main()` goes: phone refusal (`isMobile`, no request), the
+browser checks, the one-tab lock (before any Worker request), the human
+check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
+(`wasmdroid-session.ts`), the download into the browser's storage
+(`wasmdroid-store.ts`, `downloadItems`: the circle), Start, and the
+restore from the stored files (the image's front is read from OPFS, the
+rest over HTTP with the cookie). `?start=1` presses Start by itself. A
+dev server (`import.meta.env.DEV`) skips the check and the session and
+presses Start by itself unless `?start=0`. The cookie is renewed every
+11 h 30 min (`?renew=SECONDS` changes the period for a check). The tab
+says "wasmdroid", About has the credit, "this version has no internet",
+the source links (the owner's fork) and the contact. The set and the image come through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.

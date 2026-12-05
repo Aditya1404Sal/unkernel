@@ -1072,6 +1072,12 @@ test("lineageCmdline: the visitor's look as an init argument after LINEAGE_CMDLI
 	assert.ok(light.indexOf("androidboot.kw_look") > light.indexOf(" -- "), "after init's separator");
 });
 
+test("lineageCmdline: the screen's density replaces LINEAGE_CMDLINE's", () => {
+	assert.match(lineageCmdline(null, 480), /androidboot\.lcd_density=480 /);
+	assert.doesNotMatch(lineageCmdline(null, 640), /lcd_density=320/);
+	assert.match(lineageCmdline(nightOf(null, false), 640), /lcd_density=640 .*kw_look=light$/);
+});
+
 test("paint(): drawFrame first each animation frame, forced until a present is drawn; true once per present drawn", () => {
 	const ctx = {} as CanvasRenderingContext2D;
 	const answers = [null, false, true, false, true, true, null];
