@@ -27,8 +27,13 @@ export const webDevices: DeviceRegistry = extendDevices(coreDevices, {
 			const front = spec.front ? await opfsFrontReader(spec.front.opfs, spec.front.bytes) : null;
 			if (spec.front && !front) ctx.log(`[host] front ${spec.front.opfs}: none`);
 			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, front: front ?? undefined, log: ctx.log };
-			if (spec.readOnly) return new BaseDisk(await HttpBase.open(spec.url, { ...opts, strict: true }));
-			const base = await HttpBase.open(spec.url, opts);
+			const base = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
+			if (front && spec.warm) {
+				const warm = await opfsFrontReader(spec.warm.opfs, spec.warm.bytes);
+				if (!warm) ctx.log(`[host] warm ${spec.warm.opfs}: none`);
+				else if (base.extendFront(warm, spec.warm.offset)) ctx.log(`[host] ${spec.url}: front extended by ${spec.warm.bytes} bytes at ${spec.warm.offset}`);
+			}
+			if (spec.readOnly) return new BaseDisk(base);
 			const store = spec.persist && typeof indexedDB !== "undefined" ? new IdbStore(spec.persist, { log: ctx.log }) : null;
 			return new CowDisk(base, { store, log: ctx.log, onError: (e) => ctx.onDiskError(ctx.index, e) }).open({ onMismatch: "clear" });
 		},

@@ -30,7 +30,8 @@
 import { diskState, type DeviceRegistry, type DiskState } from "./devices.ts";
 import { createKernelOn, type InstanceStats, type KernelInstance, type Platform } from "./instance.ts";
 import type { ExitResult, Kernel } from "./kernel.ts";
-import { CowDisk, type BlockDevice } from "./block.ts";
+import { DistroDisk } from "./distro.ts";
+import { BaseDisk, CowDisk, HttpBase, type BlockDevice, type FrontReader } from "./block.ts";
 import { OpfsDisk } from "./opfs-disk.ts";
 import { BootError } from "./load.ts";
 import { RemoteTunnel } from "./net-tunnel.ts";
@@ -62,6 +63,8 @@ export interface ServeKernelOptions {
 	whyNoCpus?: Platform["whyNoCpus"];
 	/** Opens a WebUSB device of this worker's navigator.usb by its ids (js/web/usb.ts), for kwusb. */
 	openUsb?: (key: UsbDeviceKey) => Promise<UsbBackend | undefined>;
+	/** Opens a local file as a FrontReader of `bytes` bytes (HttpBase.extendFront), null when it is missing or shorter (js/web/opfs.ts opfsFrontReader). */
+	openFront?: (path: string, bytes: number) => Promise<FrontReader | null>;
 	/** Starts the profiler's time sampler thread (Platform.spawnSampler), from this worker. */
 	spawnSampler?: Platform["spawnSampler"];
 }
@@ -606,6 +609,22 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 		return undefined;
 	};
 
+	/** "extend-front": the distro disk's HttpBase takes the file as the part of the image after its front. */
+	const extendFront = async (msg: Extract<ToWorker, { t: "extend-front" }>): Promise<boolean> => {
+		const disk = instance?.distro ? instance.kernel.block.disks[0] : undefined;
+		const inner = disk instanceof DistroDisk ? disk.inner : undefined;
+		const base = inner instanceof BaseDisk ? inner.base : undefined;
+		if (!(base instanceof HttpBase)) throw new Error("the kernel has no HTTP distro image");
+		const reader = await options.openFront?.(msg.opfs, msg.bytes);
+		if (!reader) {
+			base.log(`[host] extend front: ${msg.opfs}: none`);
+			return false;
+		}
+		const taken = base.extendFront(reader, msg.offset);
+		if (taken) base.log(`[host] ${base.url}: front extended by ${msg.bytes} bytes at ${msg.offset}`);
+		return taken;
+	};
+
 	port.listen((msg: ToWorker) => {
 		switch (msg.t) {
 		case "boot":
@@ -656,6 +675,13 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 		case "disk": {
 			const { id } = msg;
 			diskOp(msg.index, msg.op).then(
+				(value) => post({ t: "disk-result", id, ok: true, value }),
+				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
+			break;
+		}
+		case "extend-front": {
+			const { id } = msg;
+			extendFront(msg).then(
 				(value) => post({ t: "disk-result", id, ok: true, value }),
 				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
 			break;

@@ -191,6 +191,12 @@ export type ToWorker =
 	 * (CowDisk.exportParts(), OpfsDisk.exportParts(): Blobs).
 	 */
 	| { t: "disk"; id: number; index: number; op: "detach" | "export" }
+	/**
+	 * Give the distro image's disk a longer local front (HttpBase.extendFront): the worker opens `opfs` (a
+	 * "/"-separated OPFS path) as a reader of [offset, offset + bytes) of the image. Answered by "disk-result" with
+	 * `value` true (taken) or false (the file is missing or short, or the disk refused it; the reason is in the log).
+	 */
+	| { t: "extend-front"; id: number; disk: "distro"; opfs: string; offset: number; bytes: number }
 	/** Evdev calls, in order (EVDEV_OP triples). */
 	| { t: "evdev"; ops: number[] }
 	/** The display size wanted now (kwfb asks at the next first open); `hotplug`: virtio-gpu offers it (updateDisplaySize()). */
