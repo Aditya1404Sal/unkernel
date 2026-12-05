@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for wasmdroid.dev's words (src/wasmdroid-text.ts): what the circle says for each state, and the page's
+// constant copy.
+//
+//   node --test web/test/wasmdroid-text.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { APK_DOES_NOT, APK_WORKS, FOOT, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords } from "../src/wasmdroid-text.ts";
+
+const now = new Date("2026-12-05T20:00:00Z");
+
+test("circleWords: checking, downloading, ready, starting", () => {
+	assert.deepEqual(circleWords({ kind: "checking" }, now), { title: "Checking you're human…", sub: "" });
+	assert.deepEqual(circleWords({ kind: "downloading", got: 205e6, total: 570e6 }, now), { title: "36%", sub: "Getting your phone · 205 of 570 MB" });
+	assert.deepEqual(circleWords({ kind: "downloading", got: 0, total: 0 }, now), { title: "0%", sub: "Getting your phone · 0 of 0 MB" });
+	assert.equal(circleWords({ kind: "downloading", got: 570e6, total: 570e6 }, now).title, "100%");
+	assert.deepEqual(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6 }), { title: "Start", sub: "Kept in your browser for your next visit (570 MB)" });
+	assert.equal(circleWords({ kind: "ready" }, now, undefined, { bytes: 569.6e6 }).sub, "Kept in your browser for your next visit (570 MB)", "rounded to MB");
+	assert.deepEqual(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6, memory: true }), { title: "Start", sub: "Downloads again on your next visit" });
+	assert.equal(circleWords({ kind: "starting" }, now).title, "Starting…");
+});
+
+test("circleWords: phone, unsupported, captcha-failed, failed", () => {
+	assert.equal(circleWords({ kind: "phone" }, now).title, "wasmdroid is not supported on phones. Open wasmdroid.dev on a desktop computer.");
+	assert.equal(circleWords({ kind: "unsupported", why: "it has no JSPI" }, now).title, "This browser cannot run wasmdroid: it has no JSPI. Use a current desktop Chrome or Edge.");
+	assert.equal(circleWords({ kind: "captcha-failed" }, now).title, "The human check could not run. An ad blocker or VPN may block it.");
+	assert.equal(circleWords({ kind: "failed", text: "The download stopped: network" }, now).title, "The download stopped: network");
+});
+
+test("circleWords: resting shows the time the limit lifts in the zone asked for", () => {
+	const until = new Date("2026-12-06T00:00:00Z");
+	const w = (tz: string) => circleWords({ kind: "resting", until }, now, tz).title;
+	assert.equal(w("UTC"), "wasmdroid is resting until 00:00 (its free daily limit). Try again then.");
+	assert.equal(w("Asia/Kolkata"), "wasmdroid is resting until 05:30 (its free daily limit). Try again then.");
+	assert.equal(w("America/New_York"), "wasmdroid is resting until 19:00 (its free daily limit). Try again then.");
+	assert.match(circleWords({ kind: "resting", until }, now).title, /^wasmdroid is resting until \d\d:\d\d \(its free daily limit\)\. Try again then\.$/);
+});
+
+test("the constant copy is the design's, with Android 17", () => {
+	assert.equal(HEADLINE, "Android, running entirely in your browser.");
+	assert.equal(LEAD, "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own computer.");
+	assert.deepEqual(HOW, ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
+	assert.equal(REQS, "Desktop Chrome or Edge · about 16 GB RAM");
+	assert.equal(FOOT, "built on unkernel · open source");
+	assert.equal(PHONES_TEXT, "wasmdroid is not supported on phones. Open wasmdroid.dev on a desktop computer.");
+	assert.deepEqual(APK_WORKS, [
+		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
+	]);
+	assert.deepEqual(APK_DOES_NOT, [
+		"Apps that need Google Play services (there are no Google apps on this phone).",
+		"Apps that need the internet (this version has none).",
+		"Split bundles (.apks, .xapk, .aab).",
+		"Games that need Vulkan or OpenGL ES newer than 3.0.",
+		"Camera, GPS, calls and SMS.",
+		"32-bit-only apps (the kernel has no AArch32).",
+	]);
+});

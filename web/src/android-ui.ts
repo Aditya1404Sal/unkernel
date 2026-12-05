@@ -8,6 +8,8 @@
 import { useSyncExternalStore } from "react";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { createStore } from "./store.ts";
+import type { Kept } from "./wasmdroid-text.ts";
+import type { Circle, Res } from "./wasmdroid-visit.ts";
 
 /**
  * A toast: it goes after TOAST_MS; `stay`: an end or a refusal to read, until a press on the phone (uiPhonePress),
@@ -33,7 +35,7 @@ export interface AndroidUi {
 	saved: Array<{ name: string; url: string; mib: number }> | null;
 	/** A restore whose screen failed its check: why, and the link that boots fresh. */
 	fresh: { why: string; href: string } | null;
-	/** The start card (wasmdroid.ts: the site asks before it downloads anything) while it waits for Start. */
+	/** The start card (wasmdroid.ts: the site asks before it downloads anything) while it waits for Start; the landing no longer shows it. */
 	startCard: { resolve: () => void } | null;
 	/** What runs (a fresh boot, a restore, nothing), in a sentence. */
 	what: string;
@@ -46,11 +48,22 @@ export interface AndroidUi {
 	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
 	theme: Shown;
 	look: ThemePref;
+	/** The landing's circle, and what the ready state's files are kept as. */
+	circle: Circle;
+	kept: Kept | null;
+	/** The screen size chosen, and whether the site serves 1440p (the switch shows only then). */
+	res: Res;
+	has1440: boolean;
+	/** The landing (its words, the circle) or the phone alone with its row. */
+	phase: "landing" | "phone";
+	/** "Will my app work?" (ApkPanel.tsx) is open. */
+	apkPanel: boolean;
 }
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	startCard: null, what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
+	circle: { kind: "checking" }, kept: null, res: "1080", has1440: false, phase: "landing", apkPanel: false,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -94,8 +107,6 @@ export function uiStatus(state: Record<string, string>) {
 		androidUi.set({ status: { ...s } });
 	});
 }
-export const uiWhat = (text: string) => androidUi.set({ what: text });
-export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
 /** Shows the start card in the phone's place; resolves when the visitor presses Start (the card goes). */
 export function uiStartCard(): Promise<void> {
 	return new Promise((resolve) => androidUi.set({ startCard: { resolve } }));
@@ -107,6 +118,15 @@ export function startPressed() {
 	androidUi.set({ startCard: null });
 	card.resolve();
 }
+export const setCircle = (circle: Circle) => androidUi.set({ circle });
+export const setKept = (kept: Kept | null) => androidUi.set({ kept });
+export const setRes = (res: Res) => androidUi.set({ res });
+export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
+export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
+/** Opens or closes "Will my app work?": a failed install opens it. */
+export const uiApkPanel = (open: boolean) => androidUi.set({ apkPanel: open });
+export const uiWhat = (text: string) => androidUi.set({ what: text });
+export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
 export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });
 export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: files });
 export const uiEnded = () => androidUi.set({ ended: true });

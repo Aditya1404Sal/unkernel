@@ -1,30 +1,33 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
-// top bar; the page's cards over the phone (#fresh: a restore whose screen failed its check, with the link that boots
-// fresh; #saved: a Save's three files and how to restore them); the phone; the dock with the settings popover; the
-// toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details (DetailsSheet.tsx, which holds the
-// console's log, #log: always mounted, as android.ts writes it from its load on).
+// The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: in
+// the landing ("center stage": Landing.tsx's words around the phone, with the circle, Circle.tsx, in its screen) and,
+// once the phone starts, just the phone with one slim row under it (PhoneRow.tsx). Between them the page's cards over
+// the phone (#fresh: a restore whose screen failed its check, with the link that boots fresh; #saved: a Save's three
+// files and how to restore them); the toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details
+// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useRef } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
-import { Dock } from "./Dock.tsx";
+import { Landing, LandingFoot } from "./Landing.tsx";
 import { Phone } from "./Phone.tsx";
-import { TopBar } from "./TopBar.tsx";
+import { PhoneRow } from "./PhoneRow.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
 
 export function Page() {
+	const phase = useAndroidUi((s) => s.phase);
 	return (
-		<div id="android">
-			<TopBar />
+		<div id="android" data-phase={phase}>
+			<Landing />
 			<Notes />
 			<Phone />
-			<Dock />
+			<LandingFoot />
+			<PhoneRow />
 			<Toast />
 			<CpuQuestion />
 			<AboutSheet />

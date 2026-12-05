@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The circle in the phone's screen before Android runs (wasmdroid-text.ts circleWords says what it shows): a ring that
+// turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
+// wires); grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
+// download, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
+// Turnstile shows itself when it asks for a click. Hidden once Android runs.
+import type { CSSProperties } from "react";
+import { useAndroidUi } from "../../android-ui.ts";
+import { circleWords } from "../../wasmdroid-text.ts";
+
+/** `hide`: the phone runs, or a card is in the screen's place; the circle stays mounted so that #ts and #start exist. */
+export function Circle({ hide }: { hide: boolean }) {
+	const c = useAndroidUi((s) => s.circle);
+	const kept = useAndroidUi((s) => s.kept);
+	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined);
+	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
+	const pct = c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
+	// Under the ring: the sub line where there is one, else the words.
+	const line = c.kind === "downloading" || c.kind === "ready" ? sub : title;
+	const style = { "--p": pct } as CSSProperties;
+	return (
+		<div className="android-circle" data-kind={c.kind} hidden={hide || c.kind === "running"}>
+			<div id="ts" className="android-ts" />
+			{c.kind === "ready" ? (
+				<button id="start" type="button" className="android-ring" data-tone="ok" style={style}><span>{title}</span></button>
+			) : ring && (
+				<div className="android-ring" style={style} data-tone={c.kind === "resting" ? "off" : undefined}
+					data-spin={c.kind === "checking" || c.kind === "starting" || undefined}>
+					<span>{c.kind === "downloading" ? title : ""}</span>
+				</div>
+			)}
+			<p role="status" className={ring && c.kind !== "resting" ? "android-circle-sub" : "android-circle-words"}>{line}</p>
+			{c.kind === "phone" && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
+			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
+		</div>
+	);
+}
