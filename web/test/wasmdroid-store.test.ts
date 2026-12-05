@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The wasmdroid file store (src/wasmdroid-store.ts) over an in-memory directory that stands in for OPFS, and over
+// memoryStore().
+//
+//   node --test web/test/wasmdroid-store.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { fileNameOf, memoryStore, openStore, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
+
+const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
+
+type Files = Map<string, Uint8Array<ArrayBuffer>>;
+
+/** A flat directory with writable files; `withMove: false` leaves out FileSystemFileHandle.move() as Firefox does. */
+function fakeDir(files: Files = new Map(), { withMove = true } = {}) {
+	const dir = (): FileSystemDirectoryHandle => {
+		const fileHandle = (name: string) => ({
+			kind: "file",
+			name,
+			async getFile() {
+				const d = files.get(name);
+				if (!d) throw notFound();
+				return new Blob([d]);
+			},
+			async createWritable() {
+				const parts: Uint8Array<ArrayBuffer>[] = [];
+				return {
+					async write(d: Uint8Array<ArrayBuffer> | Blob) {
+						parts.push(d instanceof Blob ? new Uint8Array(await d.arrayBuffer()) : d.slice());
+					},
+					async close() { files.set(name, new Uint8Array(await new Blob(parts).arrayBuffer())); },
+					async abort() {},
+				};
+			},
+			...(withMove ? { async move(to: string) { files.set(to, files.get(name)!); files.delete(name); } } : {}),
+		});
+		return {
+			kind: "directory",
+			async getFileHandle(name: string, o?: { create?: boolean }) {
+				if (!files.has(name)) {
+					if (!o?.create) throw notFound();
+					files.set(name, new Uint8Array(0));
+				}
+				return fileHandle(name);
+			},
+			async removeEntry(name: string) {
+				if (!files.delete(name)) throw notFound();
+			},
+			async *keys() { yield* [...files.keys()]; },
+		} as unknown as FileSystemDirectoryHandle;
+	};
+	return { files, dir: dir() };
+}
+
+/** The root that openStore() opens "wasmdroid" in. */
+function fakeRoot(inner: FileSystemDirectoryHandle): FileSystemDirectoryHandle {
+	return { async getDirectoryHandle(name: string) { assert.equal(name, "wasmdroid"); return inner; } } as unknown as FileSystemDirectoryHandle;
+}
+
+const itemOf = (key: string, data: Uint8Array): StoreItem => ({ key, url: `/x/${key}`, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex") });
+const stream = (...parts: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(p); c.close(); } });
+const data = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * seed) & 255);
+
+async function stores(): Promise<{ name: string; store: Store; files?: Files }[]> {
+	const { files, dir } = fakeDir();
+	const nomove = fakeDir(new Map(), { withMove: false });
+	return [
+		{ name: "opfs", store: await openStore(fakeRoot(dir)), files },
+		{ name: "opfs without move()", store: await openStore(fakeRoot(nomove.dir)), files: nomove.files },
+		{ name: "memory", store: memoryStore() },
+	];
+}
+
+test("fileNameOf: key and the first 16 hex of the sha", () => {
+	assert.equal(fileNameOf({ key: "snapshot", url: "", bytes: 1, sha256: "ab".repeat(32) }), "snapshot-abababababababab.bin");
+});
+
+test("put then has and response give the bytes", async () => {
+	for (const { name, store, files } of await stores()) {
+		const d = data(3000, 7), item = itemOf("kernel", d);
+		assert.equal(await store.has(item), false, name);
+		assert.equal(await store.response(item), null, name);
+		let seen = 0;
+		await store.put(item, stream(d.subarray(0, 1000), d.subarray(1000)), (n) => (seen += n));
+		assert.equal(seen, 3000, name);
+		assert.equal(await store.has(item), true, name);
+		assert.deepEqual(new Uint8Array(await (await store.response(item))!.arrayBuffer()), d, name);
+		if (files) assert.deepEqual([...files.keys()], [fileNameOf(item)], `${name}: no temp file left`);
+	}
+});
+
+test("put with a wrong sha256 rejects and leaves no file", async () => {
+	for (const { name, store, files } of await stores()) {
+		const d = data(500, 3), item = itemOf("data", d);
+		const bad = data(500, 5);
+		await assert.rejects(store.put(item, stream(bad), () => {}), /sha256/, name);
+		assert.equal(await store.has(item), false, name);
+		assert.equal(await store.response(item), null, name);
+		if (files) assert.deepEqual([...files.keys()], [], `${name}: no .bin or .tmp`);
+	}
+});
+
+test("a body of the wrong length rejects even when written whole", async () => {
+	for (const { name, store } of await stores()) {
+		const d = data(500, 3), item = { ...itemOf("data", d), bytes: 600 };
+		await assert.rejects(store.put(item, stream(d), () => {}), /bytes/, name);
+		assert.equal(await store.has(item), false, name);
+	}
+});
+
+test("an aborted put leaves no file", async () => {
+	for (const { name, store, files } of await stores()) {
+		const d = data(2000, 9), item = itemOf("snapshot", d);
+		const ac = new AbortController();
+		const body = new ReadableStream<Uint8Array>({
+			start(c) { c.enqueue(d.subarray(0, 1000)); },
+			pull(c) { ac.abort(new Error("stop")); c.enqueue(d.subarray(1000)); c.close(); },
+		});
+		await assert.rejects(store.put(item, body, () => {}, ac.signal), /stop/, name);
+		assert.equal(await store.has(item), false, name);
+		if (files) assert.deepEqual([...files.keys()], [], `${name}: no .bin or .tmp`);
+	}
+});
+
+test("a failing body leaves no file", async () => {
+	for (const { name, store, files } of await stores()) {
+		const d = data(100, 2), item = itemOf("front", d);
+		const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(d.subarray(0, 50)); }, pull(c) { c.error(new Error("network lost")); } });
+		await assert.rejects(store.put(item, body, () => {}), /network lost/, name);
+		assert.equal(await store.has(item), false, name);
+		if (files) assert.deepEqual([...files.keys()], [], name);
+	}
+});
+
+test("a partial file under the final name is not trusted", async () => {
+	const d = data(400, 11), item = itemOf("front", d);
+	const { dir } = fakeDir(new Map([[fileNameOf(item), d.subarray(0, 399)]]));
+	const store = await openStore(fakeRoot(dir));
+	assert.equal(await store.has(item), false);
+	assert.equal(await store.response(item), null);
+});
+
+test("prune keeps only the listed items", async () => {
+	for (const { name, store, files } of await stores()) {
+		const items = [data(100, 1), data(200, 2), data(300, 3)].map((d, i) => ({ item: itemOf(`k${i}`, d), d }));
+		for (const { item, d } of items) await store.put(item, stream(d), () => {});
+		if (files) files.set("old.bin.tmp", new Uint8Array(1));
+		await store.prune([items[1]!.item]);
+		assert.deepEqual([await store.has(items[0]!.item), await store.has(items[1]!.item), await store.has(items[2]!.item)], [false, true, false], name);
+		if (files) assert.deepEqual([...files.keys()], [fileNameOf(items[1]!.item)], name);
+	}
+});
+
+test("opfsPath is wasmdroid/<file> on OPFS and null in memory", async () => {
+	const item = itemOf("snapshot", data(10, 1));
+	const [opfs, , mem] = await stores();
+	assert.equal(opfs!.store.persistent, true);
+	assert.equal(opfs!.store.opfsPath(item), `wasmdroid/${fileNameOf(item)}`);
+	assert.equal(mem!.store.persistent, false);
+	assert.equal(mem!.store.opfsPath(item), null);
+});
+
+test("openStore falls back to memory when the directory is refused", async () => {
+	const root = { async getDirectoryHandle() { throw new Error("denied"); } } as unknown as FileSystemDirectoryHandle;
+	const store = await openStore(root);
+	assert.equal(store.persistent, false);
+	assert.equal(store.opfsPath(itemOf("a", data(1, 1))), null);
+});

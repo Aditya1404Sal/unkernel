@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The files wasmdroid downloads before Start (kernel, snapshot, data disk, the image's front), kept in the
+// browser's OPFS for the next visit. A file appears under its final name only after its SHA-256 matched, so a
+// partial download is never trusted. Where OPFS is refused (a private window, an insecure context) the files
+// live in memory for this visit.
+
+import { opfsBlocker } from "../../js/web/opfs.ts";
+
+export interface StoreItem {
+	key: string;
+	url: string;
+	bytes: number;
+	sha256: string;
+	/** Which part of `url` holds the item (for the downloader); the store keeps the bytes it is given. */
+	range?: { start: number; end: number };
+}
+
+export interface Store {
+	/** False: memory only (OPFS refused). */
+	readonly persistent: boolean;
+	has(item: StoreItem): Promise<boolean>;
+	/** Stores the stream; rejects, leaving nothing behind, on an abort, a failed write or a SHA-256 or size mismatch. */
+	put(item: StoreItem, body: ReadableStream<Uint8Array>, onBytes: (n: number) => void, signal?: AbortSignal): Promise<void>;
+	response(item: StoreItem): Promise<Response | null>;
+	/** The "/"-separated path under the OPFS root (HttpDiskSpec.front), null when memory only. */
+	opfsPath(item: StoreItem): string | null;
+	/** Removes every stored file that is not one of `keep`. */
+	prune(keep: readonly StoreItem[]): Promise<void>;
+}
+
+const DIR = "wasmdroid";
+const TMP = ".tmp";
+
+export function fileNameOf(item: StoreItem): string {
+	return `${item.key}-${item.sha256.slice(0, 16)}.bin`;
+}
+
+async function sha256Hex(data: Blob): Promise<string> {
+	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await data.arrayBuffer()));
+	return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Throws unless `data` is `item`'s file. */
+async function verify(item: StoreItem, data: Blob): Promise<void> {
+	const got = await sha256Hex(data);
+	if (got !== item.sha256) throw new Error(`${item.key}: sha256 ${got.slice(0, 12)}…, expected ${item.sha256.slice(0, 12)}…`);
+	if (data.size !== item.bytes) throw new Error(`${item.key}: ${data.size} bytes, expected ${item.bytes}`);
+}
+
+/** Feeds `body` to `write`, counting bytes; stops at an abort. */
+async function drain(body: ReadableStream<Uint8Array>, write: (chunk: Uint8Array) => Promise<void>, onBytes: (n: number) => void, signal?: AbortSignal): Promise<void> {
+	const reader = body.getReader();
+	try {
+		for (;;) {
+			signal?.throwIfAborted();
+			const { done, value } = await reader.read();
+			if (done) return;
+			await write(value);
+			onBytes(value.byteLength);
+		}
+	} catch (e) {
+		await reader.cancel(e).catch(() => {});
+		throw e;
+	}
+}
+
+export function memoryStore(): Store {
+	const files = new Map<string, Blob>();
+	return {
+		persistent: false,
+		async has(item) {
+			return files.get(fileNameOf(item))?.size === item.bytes;
+		},
+		async put(item, body, onBytes, signal) {
+			const chunks: Uint8Array<ArrayBuffer>[] = [];
+			await drain(body, async (c) => void chunks.push(c.slice()), onBytes, signal);
+			const data = new Blob(chunks);
+			await verify(item, data);
+			files.set(fileNameOf(item), data);
+		},
+		async response(item) {
+			const data = files.get(fileNameOf(item));
+			return data?.size === item.bytes ? new Response(data) : null;
+		},
+		opfsPath: () => null,
+		async prune(keep) {
+			const names = new Set(keep.map(fileNameOf));
+			for (const n of [...files.keys()]) if (!names.has(n)) files.delete(n);
+		},
+	};
+}
+
+// A file handle's move(name) renames it in place (Chrome, Safari 17+); Firefox has no move() on OPFS files.
+type MovableFile = FileSystemFileHandle & { move?(name: string): Promise<void> };
+type ListableDir = FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+
+const isNotFound = (e: unknown) => (e as Error)?.name === "NotFoundError";
+
+async function removeQuietly(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
+	try {
+		await dir.removeEntry(name);
+	} catch (e) {
+		if (!isNotFound(e)) throw e;
+	}
+}
+
+function opfsStore(dir: FileSystemDirectoryHandle): Store {
+	const sizeOf = async (name: string) => {
+		try {
+			return (await (await dir.getFileHandle(name)).getFile()).size;
+		} catch (e) {
+			if (isNotFound(e)) return null;
+			throw e;
+		}
+	};
+	return {
+		persistent: true,
+		async has(item) {
+			return (await sizeOf(fileNameOf(item))) === item.bytes;
+		},
+		async put(item, body, onBytes, signal) {
+			const name = fileNameOf(item);
+			const tmp = name + TMP;
+			try {
+				const handle = await dir.getFileHandle(tmp, { create: true }) as MovableFile;
+				const out = await handle.createWritable();
+				try {
+					await drain(body, (c) => out.write(c as Uint8Array<ArrayBuffer>), onBytes, signal);
+				} catch (e) {
+					await out.abort(e).catch(() => {});
+					throw e;
+				}
+				await out.close();
+				await verify(item, await handle.getFile());
+				if (typeof handle.move === "function") {
+					await handle.move(name);
+				} else {
+					const dst = await (await dir.getFileHandle(name, { create: true })).createWritable();
+					await dst.write(await handle.getFile());
+					await dst.close();
+					await dir.removeEntry(tmp);
+				}
+			} catch (e) {
+				await removeQuietly(dir, tmp).catch(() => {});
+				throw e;
+			}
+		},
+		async response(item) {
+			if (!(await this.has(item))) return null;
+			try {
+				return new Response(await (await dir.getFileHandle(fileNameOf(item))).getFile());
+			} catch (e) {
+				if (isNotFound(e)) return null;
+				throw e;
+			}
+		},
+		opfsPath: (item) => `${DIR}/${fileNameOf(item)}`,
+		async prune(keep) {
+			const names = new Set(keep.map(fileNameOf));
+			const stored: string[] = [];
+			for await (const n of (dir as ListableDir).keys()) stored.push(n);
+			for (const n of stored) if (!names.has(n)) await removeQuietly(dir, n);
+		},
+	};
+}
+
+/** The store over OPFS directory "wasmdroid" (under `root`, default the OPFS root), else memoryStore(). */
+export async function openStore(root?: FileSystemDirectoryHandle): Promise<Store> {
+	try {
+		if (!root && opfsBlocker()) return memoryStore();
+		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true }));
+	} catch {
+		return memoryStore();
+	}
+}
+
+/** Asks the browser not to evict the stored files; false where it refuses or cannot. */
+export async function askPersist(): Promise<boolean> {
+	try {
+		return (await navigator.storage.persist()) === true;
+	} catch {
+		return false;
+	}
+}
