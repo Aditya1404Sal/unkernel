@@ -75,6 +75,8 @@ export interface HttpDiskSpec extends SpecCommon {
 	readOnly?: boolean;
 	/** Bytes to fetch ahead at open, in one streaming request (HttpBaseOptions.prefetch); default: what the image's distro header says; false: none. */
 	prefetch?: number | false;
+	/** Browsers: a local copy of the image's first `bytes` bytes, in the file `opfs` ("/"-separated, under the OPFS root); reads inside it make no request (HttpBaseOptions.front). Missing or short: none. Node ignores it. */
+	front?: { opfs: string; bytes: number };
 	/** With readOnly, as a distro image: its SHA-256 (hex), the stamp a snapshot records (distro.ts). */
 	sha256?: string;
 }

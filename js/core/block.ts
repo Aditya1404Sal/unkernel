@@ -1022,6 +1022,12 @@ export function readDistroHeader(head: Uint8Array, size?: number): DistroHeader 
 	return { size: n, prefetch, background: bg > prefetch ? bg : 0, distro: str(head.subarray(32, 64)), image: str(head.subarray(64, 128)) };
 }
 
+/** The first `bytes` of an image, read from a local copy (HttpBaseOptions.front). */
+export interface FrontReader {
+	readonly bytes: number;
+	read(offset: number, length: number): Promise<Uint8Array>;
+}
+
 export interface HttpBaseOptions {
 	/** Fetch granularity (power of two), default 256 KiB. */
 	chunkSize?: number;
@@ -1065,6 +1071,14 @@ export interface HttpBaseOptions {
 	 * is false; false: nothing.
 	 */
 	background?: number | false;
+	/**
+	 * A local copy of the image's first `front.bytes` bytes: reads inside it
+	 * come from it and make no request, and everything after it is fetched as
+	 * usual. It turns the prefetch and the background tier off (open() still
+	 * makes its probe). It must be a whole number of chunks and no longer
+	 * than the image, else it is ignored (logged).
+	 */
+	front?: FrontReader;
 	/** Host diagnostics (a failed prefetch); default console.warn. */
 	log?: (msg: string) => void;
 }
@@ -1087,6 +1101,9 @@ export interface HttpBaseStats {
 	/** Read-ahead (HttpBaseOptions.readAhead): range requests made ahead of a sequential reader, and the bytes they brought. */
 	aheadRequests: number;
 	aheadBytes: number;
+	/** Reads served by the front (HttpBaseOptions.front), and the bytes they brought. */
+	frontReads: number;
+	frontBytes: number;
 }
 
 export class HttpBase implements DiskBase {
@@ -1099,11 +1116,14 @@ export class HttpBase implements DiskBase {
 	chunks: Map<number, Uint8Array> = new Map();
 	/** Chunk index -> fetch in flight (a prefetched chunk: until its bytes arrived). */
 	pending: Map<number, Promise<void>> = new Map();
+	/** The local front (HttpBaseOptions.front) and its size in chunks. */
+	#front: FrontReader | null = null;
+	#frontChunks = 0;
 	/** The background tier's chunks [c0, c1) and what starts it, until the first read in them (HttpBaseOptions.background). */
 	#warm: { c0: number; c1: number; go: () => void } | null = null;
 	stats: HttpBaseStats = {
 		requests: 0, bytes: 0, lazyRequests: 0, prefetch: 0, prefetchBytes: 0, prefetchState: "none",
-		background: 0, backgroundBytes: 0, backgroundState: "none", aheadRequests: 0, aheadBytes: 0,
+		background: 0, backgroundBytes: 0, backgroundState: "none", aheadRequests: 0, aheadBytes: 0, frontReads: 0, frontBytes: 0,
 	};
 	/** strict: the ETag or Last-Modified open() saw ("" if none), which every range must carry. */
 	validator: string | null = null;
@@ -1117,7 +1137,7 @@ export class HttpBase implements DiskBase {
 	 * prefetch, if any, starts (see HttpBaseOptions.prefetch), and the
 	 * background tier waits for its turn (HttpBaseOptions.background).
 	 */
-	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, prefetch, background, log }: HttpBaseOptions = {}): Promise<HttpBase> {
+	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, prefetch, background, front, log }: HttpBaseOptions = {}): Promise<HttpBase> {
 		// The one request that asks the server (a cached copy is revalidated):
 		// its validator is what every later, cached response is held to.
 		const r = await fetch(url, { headers: { range: `bytes=0-${chunkSize - 1}` }, cache: "no-cache" });
@@ -1151,6 +1171,16 @@ export class HttpBase implements DiskBase {
 			b.chunks.set(0, c0);
 		}
 		b.header = readDistroHeader(head, b.size);
+		if (front) {
+			const why = front.bytes % chunkSize ? `${front.bytes} bytes is not a multiple of the chunk size ${chunkSize}`
+				: front.bytes > b.size ? `${front.bytes} bytes is longer than the image (${b.size})` : "";
+			if (why) b.log(`[host] ${url}: front ignored: ${why}`);
+			else if (front.bytes > 0) {
+				b.#front = front;
+				b.#frontChunks = front.bytes / chunkSize;
+				return b;
+			}
+		}
 		const n = prefetch === false ? 0 : Math.min(b.size, Math.max(0, prefetch ?? b.header?.prefetch ?? 0));
 		const boot = n > 0 ? b.#prefetch(n, validator) : Promise.resolve();
 		const bg = background === false || (prefetch === false && background === undefined) ? 0
@@ -1279,6 +1309,11 @@ export class HttpBase implements DiskBase {
 	 * them lazily; the returned promise never rejects for a read-ahead.
 	 */
 	#fetchRun(c0: number, c1: number, ahead = false): Promise<void> {
+		if (c0 < this.#frontChunks) {
+			const k = Math.min(c1, this.#frontChunks);
+			const front = this.#frontRun(c0, k, ahead);
+			return k < c1 ? Promise.all([front, this.#fetchRun(k, c1, ahead)]).then(() => {}) : front;
+		}
 		const cs = this.chunkSize;
 		const start = c0 * cs, end = Math.min(this.size, c1 * cs);
 		const settle = new Map<number, { p: Promise<void>; ok: () => void; fail: (e: unknown) => void }>();
@@ -1340,6 +1375,25 @@ export class HttpBase implements DiskBase {
 			if (!ahead) throw err;
 			this.log(`[host] ${this.url}: ${what} failed (${(e as Error)?.message ?? e}); reading lazily`);
 		});
+	}
+
+	/**
+	 * Read chunks [c0, c1) of the front in one read. Like #fetchRun, a read's
+	 * chunks reject if it fails and a read-ahead's settle without data.
+	 */
+	#frontRun(c0: number, c1: number, ahead: boolean): Promise<void> {
+		const cs = this.chunkSize;
+		const run = (async () => {
+			const data = await this.#front!.read(c0 * cs, (c1 - c0) * cs);
+			if (data.length !== (c1 - c0) * cs) throw new Error(`${this.url}: front ${c0 * cs}-${c1 * cs - 1}: short read`);
+			for (let c = c0; c < c1; c++) this.#put(c, data.subarray((c - c0) * cs, (c - c0 + 1) * cs));
+			this.stats.frontReads++;
+			this.stats.frontBytes += data.length;
+		})();
+		const p = run.finally(() => { for (let c = c0; c < c1; c++) this.pending.delete(c); });
+		p.catch(() => {});
+		for (let c = c0; c < c1; c++) this.pending.set(c, p);
+		return ahead ? p.catch((e: unknown) => this.log(`[host] ${this.url}: front read failed (${(e as Error)?.message ?? e}); reading lazily`)) : p;
 	}
 
 	/** Keep chunk c (the last one padded, so block reads are uniform). */

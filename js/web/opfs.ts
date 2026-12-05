@@ -7,6 +7,7 @@
 // workers; reading a header (getFile()) and removing a disk work anywhere
 // OPFS does.
 
+import type { FrontReader } from "../core/block.ts";
 import { DiskInUseError, decodeHeader, type OpfsDiskDir, type OpfsHeader, type OpfsSyncFile } from "../core/opfs-disk.ts";
 
 /** OPFS cannot be used here: no navigator.storage.getDirectory(), not a secure context, the browser refused it, or (for an OpfsDisk) not a dedicated worker. */
@@ -65,6 +66,25 @@ export async function opfsAvailable(): Promise<boolean> {
 		return true;
 	} catch {
 		return false;
+	}
+}
+
+/**
+ * The first `bytes` bytes of the file `path` ("/"-separated, under `root`, default the OPFS root) as a
+ * FrontReader (HttpBaseOptions.front), or null if OPFS is unavailable or the file is missing or shorter.
+ */
+export async function opfsFrontReader(path: string, bytes: number, root?: FileSystemDirectoryHandle): Promise<FrontReader | null> {
+	try {
+		if (!root && opfsBlocker()) return null;
+		let dir = (root ?? await navigator.storage.getDirectory()) as unknown as DirHandle;
+		const names = path.split("/");
+		const leaf = names.pop()!;
+		for (const n of names) dir = await dir.getDirectoryHandle(n);
+		const file = await (await dir.getFileHandle(leaf)).getFile();
+		if (file.size < bytes) return null;
+		return { bytes, read: async (o, n) => new Uint8Array(await file.slice(o, o + n).arrayBuffer()) };
+	} catch {
+		return null;
 	}
 }
 
