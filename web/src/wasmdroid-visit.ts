@@ -18,10 +18,15 @@ export const RES: Record<Res, { width: number; height: number; dpi: number; set:
 /** The stored choice (localStorage `wasmdroid.res`): 1440 only for "1440". */
 export const resOf = (stored: string | null): Res => (stored === "1440" ? "1440" : "1080");
 
-/** The bytes of an image's front: its header's background, else its prefetch, else 0 (no header, or one of another size). */
+/** The bytes of an image's restore part [0, prefetch) its distro header names, else 0 (no header, or one of another size). */
 export function frontBytesOf(head: Uint8Array, size: number): number {
+	return readDistroHeader(head, size)?.prefetch ?? 0;
+}
+
+/** The warm part [prefetch, background) its distro header names, null when the background does not go past the prefetch. */
+export function warmRangeOf(head: Uint8Array, size: number): { offset: number; bytes: number } | null {
 	const h = readDistroHeader(head, size);
-	return h ? h.background || h.prefetch : 0;
+	return h && h.background > h.prefetch ? { offset: h.prefetch, bytes: h.background - h.prefetch } : null;
 }
 
 /** The kernel the page serves, as a download. */
@@ -42,6 +47,15 @@ export function visitItems(s: Served, m: Manifest, manifestUrl: URL, page: URL):
 		items.push({ key: "front", url: new URL(s.distro.url, page).href, bytes: front.bytes, sha256: front.sha256, range: { start: 0, end: front.bytes } });
 	}
 	return items;
+}
+
+/**
+ * The warm part of the image as a download, started after Start (not part of the circle's total): one item, the image's
+ * URL with the range [offset, offset + bytes); null when the image has none.
+ */
+export function warmItem(s: Served, page: URL): StoreItem | null {
+	const w = s.distro.warm;
+	return w ? { key: "warm", url: new URL(s.distro.url, page).href, bytes: w.bytes, sha256: w.sha256, range: { start: w.offset, end: w.offset + w.bytes } } : null;
 }
 
 export const totalBytes = (items: readonly StoreItem[]): number => items.reduce((n, i) => n + i.bytes, 0);
