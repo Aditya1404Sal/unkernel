@@ -78,7 +78,7 @@ def walk(stage):
 def first(listfile, src, out):
     with open(listfile) as f:
         names = list(dict.fromkeys("./" + l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")))
-    with tarfile.open(src) as t, tarfile.open(out, "w", format=tarfile.GNU_FORMAT) as o:
+    with tarfile.open(src) as t:
         members = t.getmembers()
         by_name = {m.name: m for m in members}
         front = []
@@ -90,8 +90,11 @@ def first(listfile, src, out):
                 continue
             front.append(m)
         moved = {id(m) for m in front}
-        for m in front + [m for m in members if id(m) not in moved]:
-            o.addfile(m, t.extractfile(m) if m.isreg() else None)
+        # A stream with extended headers (the android image's xattrs) keeps them.
+        fmt = tarfile.PAX_FORMAT if any(m.pax_headers for m in members) else tarfile.GNU_FORMAT
+        with tarfile.open(out, "w", format=fmt) as o:
+            for m in front + [m for m in members if id(m) not in moved]:
+                o.addfile(m, t.extractfile(m) if m.isreg() else None)
     print(len(front))
 
 

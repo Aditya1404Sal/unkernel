@@ -40,8 +40,8 @@
 #   APK edits        apk-edits (tools/apk.py): changed and signed again with
 #                    KW_ANDROID_KEY
 #   looks            the light and dark looks' wallpapers, made here
-#                    (tools/wallpaper.py: a gradient, and a crop of AOSP's
-#                    default wallpaper), and DeskClock's overlay
+#                    (tools/wallpaper.py, 1440x2560: a gradient, and a crop
+#                    of AOSP's default wallpaper), and DeskClock's overlay
 #                    (overlays/deskclock.xml, tools/rro.py), signed with the
 #                    key; look.sh switches the looks with the night mode
 #                    and keeps the lock screen's clock and date readable
@@ -54,8 +54,14 @@
 # Then one tar of the root (sorted, every file's time ANDROID_EPOCH, numeric
 # owners, every xattr) and mkfs.erofs from it (zstd level 22, 128 KiB
 # clusters, fragments; tools/erofs-utils.sh's build), checked by fsck.erofs
-# and an extraction compared with the root. No distro header, no boot
-# layout. Out: android.erofs, android.erofs.sha256, android.id and
+# and an extraction compared with the root. The files that restore-files and
+# then warm-files list (one path of the image per line, no leading slash, # starts a
+# comment; both empty at first) come first in the image, as lib/image.sh's
+# distro_erofs lays out a boot set and a warm set, and its distro header
+# (distro_hint) in the first 1024 bytes says where the restore set's data
+# ends (prefetch) and where the warm set's does (background), 0 for an empty
+# list. KW_ANDROID_TRACE=1 also writes android-trace.erofs, the same tree
+# uncompressed and without inline data, for tools/erofs-trace.py. Out: android.erofs, android.erofs.sha256, android.id and
 # image.json (the id, the sizes, the inputs, what the build changed, the
 # signing certificate's SHA-256). The image id is
 # android-ANDROID_VERSION-<16 hex digits> of the root (tools/tree-id.py),
@@ -82,6 +88,7 @@
 #   KW_ANDROID_KEEP=1       keep the work folder (stage, tar, partitions)
 #   KW_EROFS_COMPRESS, KW_EROFS_OPTS   as guest/lib/image.sh's (default
 #                           zstd,level=22 and -C131072 -Efragments)
+#   KW_ANDROID_TRACE=1      also write android-trace.erofs (see above)
 #   JOBS=n                  mkfs.erofs's workers (default: nproc)
 set -euo pipefail
 
@@ -508,9 +515,19 @@ tar --sort=name --format=pax --pax-option=delete=atime,delete=ctime --mtime=@"$A
 # 16. The erofs, checked: fsck, and its extraction is the stage.
 say "16 mkfs.erofs"
 rm -f "$img" "$img.tmp" "$img.sha256" "$out/android.id" "$out/image.json"
-# shellcheck disable=SC2086
-"$erofs/mkfs.erofs" --quiet --workers="${JOBS:-$(nproc)}" --tar=f -L kwroot -U "$uuid" -T "$ANDROID_EPOCH" --mkfs-time \
-	-z"$KW_EROFS_COMPRESS" $KW_EROFS_OPTS "$img.tmp" "$work/android.tar"
+# lib/image.sh's distro_erofs makes it: restore-files, then warm-files, first
+# (as its boot-files and warm-files), then the rest. $KW_BOOT_FILES is emptied:
+# its Debian defaults name files this image does not have. A first, throwaway
+# run of mkfs.erofs finds the metadata zone's size when the lists are not empty.
+unset KW_DISTRO_TRACE KW_DISTRO_HINT
+export KW_DISTRO_OUT="$work/layout" KW_DISTRO_DIR="$work/layout/lists"
+mkdir -p "$KW_DISTRO_DIR"
+cp "$here/restore-files" "$KW_DISTRO_DIR/boot-files"
+cp "$here/warm-files" "$KW_DISTRO_DIR/warm-files"
+. "$guest/lib/image.sh"
+KW_BOOT_FILES=
+KW_EROFS_OPTS="$KW_EROFS_OPTS --workers=${JOBS:-$(nproc)}" distro_erofs android "$work/android.tar" "$uuid" "$ANDROID_EPOCH" "$erofs"
+mv "$distro_out/android.erofs.tmp" "$img.tmp"
 "$erofs/fsck.erofs" "$img.tmp" >/dev/null || { "$erofs/fsck.erofs" "$img.tmp"; exit 1; }
 rm -rf "$work/x"
 "$erofs/fsck.erofs" --extract="$work/x" --preserve --xattrs "$img.tmp" >/dev/null
@@ -529,6 +546,17 @@ rm -f "$work/cap"
 back=$(python3 -I "$tools/tree-id.py" "$work/x" "android-$ANDROID_VERSION")
 [ "$back" = "$id" ] || die "android.erofs does not read back as the stage: its id is $back, the stage's $id"
 rm -rf "$work/x"
+distro_hint "$img.tmp" android "$id" "$erofs" "$distro_out/android.boot" "$mzblocks" "$distro_out/android.warm"
+"$erofs/fsck.erofs" "$img.tmp" >/dev/null || die "android.erofs is broken by its header"
+if [ "${KW_ANDROID_TRACE:-0}" = 1 ]; then
+	# The same tree, uncompressed and with no inline data, so that every file's
+	# data has blocks of its own (tools/erofs-trace.py).
+	rm -f "$out/android-trace.erofs"
+	"$erofs/mkfs.erofs" --quiet --tar=f -L kwroot -U "$uuid" -T "$ANDROID_EPOCH" --mkfs-time --preserve-mtime \
+		-Enoinline_data "$out/android-trace.erofs" "$work/android.tar"
+	"$erofs/fsck.erofs" "$out/android-trace.erofs" >/dev/null || die "android-trace.erofs is broken"
+	owned "$out/android-trace.erofs"
+fi
 mv "$img.tmp" "$img"
 sha=$(sha256sum "$img" | cut -d' ' -f1)
 bytes=$(stat -c %s "$img")

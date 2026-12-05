@@ -108,7 +108,7 @@ copied to `web/kernel/`), `KW_DISTRO_OUT` (images and staging trees),
 boot reads, laid out first in the erofs image; and `warm-files`, where the
 distro has a warm set), `KW_PREFETCH_WHOLE_MAX`; for android
 `KW_ANDROID_INPUTS`, `KW_ANDROID_KEY`, `KW_ANDROID_KEY_PASS`,
-`KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_KEEP` and `JOBS` (below).
+`KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_KEEP`, `KW_ANDROID_TRACE` and `JOBS` (below).
 A build beside the main outputs:
 
 ```sh
@@ -165,6 +165,22 @@ key gives another id. `KW_ANDROID_TRIM` replaces the list of left-out
 paths (for a bisect), `KW_ANDROID_KEEP=1` keeps `work/` (the stage, the tar),
 `JOBS` sets mkfs.erofs's workers, `KW_EROFS_COMPRESS` and `KW_EROFS_OPTS`
 its compression (default `zstd,level=22` and `-C131072 -Efragments`).
+
+The files a restore of the phone reads are laid out first, so that the
+android page can fetch the front of the image once before it starts, as
+`lib/image.sh` does for a boot set. `distro/android/restore-files` names
+them and `distro/android/warm-files` the files read soon after, in the
+format of `boot-files` and `warm-files` in the other distros: one path of
+the image per line, relative with no leading slash, empty lines and `#` comment
+lines allowed, in the order they are first read; a path that is not a file
+with data in the image is skipped with a message. Both are empty until a
+recording fills them: the image then has the layout `mkfs.erofs` gives
+and a distro header of prefetch 0 and background 0 (`js/core/distro.ts`).
+With files listed, `distro_erofs` puts all inodes and directories first, then
+the restore set's data, then the warm set's, and the header's `prefetch` is the
+end of the restore set's data (and `background` the warm set's), each rounded
+up to 1 MiB. `KW_ANDROID_TRACE=1` also writes `android-trace.erofs`, the same
+tree uncompressed and with no inline data, for `tools/erofs-trace.py`.
 
 The image has two looks that follow Android's night mode (quick settings'
 dark theme, or `cmd uimode night yes|no` through the exec path):

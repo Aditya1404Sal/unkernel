@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
-"""The android image's two wallpapers, 720x1280 RGB PNGs made at build time
+"""The android image's two wallpapers, 1440x2560 RGB PNGs made at build time
 (guest/distro/android/build.sh):
 
     wallpaper.py dawn OUT.png       the light look's: a peach, lavender and
@@ -13,7 +13,7 @@
     wallpaper.py crop IN.png OUT.png X Y W H
                                     the dark look's: the rectangle X Y W H
                                     of IN (8-bit RGB or RGBA, not
-                                    interlaced), box-filtered to 720x1280
+                                    interlaced), box-filtered to 1440x2560
 
 Rounding is JavaScript's Math.round (halves up), as in the tools the looks
 were chosen with. OUT's rows use the Up filter and its zlib stream is stored
@@ -25,7 +25,7 @@ import struct
 import sys
 import zlib
 
-W, H = 720, 1280
+W, H = 1440, 2560
 
 # The dawn look: a vertical base from TOP to BOTTOM, then each field (centre x, y as fractions of the width and the
 # height, radii as fractions of the width, colour, strength) mixed over it. The lock screen clock's seed colour in
