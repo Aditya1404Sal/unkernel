@@ -17,6 +17,7 @@ import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { ChevronIcon } from "../icons.tsx";
+import { ResSwitch } from "./ResSwitch.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
@@ -59,6 +60,7 @@ export function SettingsPopover() {
 		setLook(pageTheme.pref());
 	};
 	const sheet = (s: "about" | "details") => androidUi.set({ popover: false, sheet: s });
+	const phase = useAndroidUi((s) => s.phase);
 	const waits = useAndroidUi((s) => saveWaits(s.status.save));
 	return (
 		<div ref={box} id="android-settings" role="dialog" aria-label="Settings" hidden={!open} className="popover font-mono text-[12.5px]">
@@ -69,6 +71,7 @@ export function SettingsPopover() {
 				</label>
 				<p className="android-pop-note">A change restarts Android from its home screen.</p>
 			</section>
+			{phase === "phone" && <section className="android-pop-part"><ResSwitch running /></section>}
 			<section className="android-pop-part">
 				<div role="radiogroup" aria-labelledby="look-label" className="flex items-center justify-between gap-3">
 					<span id="look-label">Look</span>

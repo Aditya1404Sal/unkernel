@@ -8,7 +8,7 @@
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setPhase, setRes, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -129,4 +129,16 @@ test("uiStatus: lines written in a row reach the store once, at the next frame, 
 	assert.equal(sets.length, 2);
 	assert.equal(androidUi.get().status.stage, "restored");
 	off();
+});
+
+test("the landing's state: circle, resolution and phase; has1440 is false until set", () => {
+	assert.deepEqual([androidUi.get().phase, androidUi.get().res, androidUi.get().has1440, androidUi.get().circle], ["landing", "1080", false, { kind: "checking" }]);
+	setCircle({ kind: "downloading", got: 1, total: 2 });
+	assert.deepEqual(androidUi.get().circle, { kind: "downloading", got: 1, total: 2 });
+	setRes("1440");
+	assert.equal(androidUi.get().res, "1440");
+	setHas1440(true);
+	assert.equal(androidUi.get().has1440, true);
+	setPhase("phone");
+	assert.equal(androidUi.get().phase, "phone", "the landing words are shown only in the landing phase");
 });
