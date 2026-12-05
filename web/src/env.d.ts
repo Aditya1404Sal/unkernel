@@ -39,7 +39,7 @@ declare module "virtual:unkernel-kernel" {
 declare module "virtual:unkernel-android" {
 	export const android: {
 		kernel: { url: string; size: number; sha256: string; buildId: string };
-		distro: { url: string; size: number; sha256: string; imageId: string | null };
+		distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null };
 		gl: { virgl: { file: string; size: number; sha256: string }; glue: { file: string; sha256: string } };
 	} | null;
 	export const androidWhy: string;
