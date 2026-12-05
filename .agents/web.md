@@ -3084,6 +3084,22 @@ toast, the lines as text
   of the kernel's per-CPU memory; reload the page". Every 8-CPU restore
   was clean (12 of 12, 2026-12-04).
 
+### The wasmdroid build
+
+`src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
+visit with no `?restore=` restores the set at `/lineage/set.json` on the
+page's own origin (`?fresh=1` boots fresh, and the "boot fresh" link of a
+failed restore, `freshHref`, is that URL); a start card
+(`components/android/StartCard.tsx`) asks first, and `main()` waits for
+Start after the refusal of a browser without WebGL2 or JSPI and before
+the one-tab lock and any download (`?start=1` skips it). The top bar and
+the tab say "wasmdroid", About has the credit, "this version has no
+internet", the source links (the owner's fork, branch `wasmdroid/v1`) and
+the contact. The set and the image come through a Worker on a free plan
+that stops at a daily limit: a failure that names `/lineage/` or
+`/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
+status line `snapshot` and on the "Android did not start" card.
+
 ## Running and deploying
 
 - `pnpm dev`: Vite on port 8080, all interfaces (`server.host: true` in

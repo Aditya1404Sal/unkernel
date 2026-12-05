@@ -8,7 +8,9 @@
 // draws the virtio-gpu scanout as the renderer presents it (android-gpu.ts). Without WebGL2 nothing runs and the page
 // says so (startOf); a page that serves no Android says why.
 //
-// Query: none boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
+// wasmdroid.dev (wasmdroid.ts): a start card asks first (main() waits for Start before the one-tab lock and any
+// download; ?start=1 skips it), and no ?restore= restores the site's set, /lineage/set.json (?fresh=1: boot fresh).
+// Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
 // look and of one saved in its light look; SET_FORMAT: count 4's), the one of the visit's CPU count and the visitor's
@@ -76,7 +78,7 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
-import { askCpus, onTheme, pageTheme, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat } from "./android-ui.ts";
+import { askCpus, onTheme, pageTheme, uiApkBusy, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStartCard, uiStatus, uiToast, uiWhat } from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
@@ -84,10 +86,16 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
+import { freshHref, limitHintIn, siteStart } from "./wasmdroid.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
 const PAGE = new URL(location.href);
+/** A failure's text, with the daily-limit hint (wasmdroid.ts) when it names a download of the site's Worker. */
+const withLimitHint = (text: string) => {
+	const hint = limitHintIn(text, PAGE);
+	return hint ? `${text} ${hint}` : text;
+};
 /** What the page serves; the renderer's URL is the page's GL renderer (null: none, and so no Android). */
 const served: Served | null = android && glUrl ? android : null;
 const unserved = android ? "this page has no GL renderer (virgl.mjs and virgl.wasm: gl/wasm/build.sh, or KW_GL=<dir>)" : androidWhy;
@@ -635,7 +643,9 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 async function main() {
 	const support = await checkSupport();
 	if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join("; ")}`);
-	const start = startOf(q.get("restore"), probeWebGl2(), served, unserved, PAGE);
+	const site = siteStart(q);
+	const start = startOf(site.restore, probeWebGl2(), served, unserved, PAGE);
+	// A browser that cannot run Android is refused first: it never sees the start card.
 	if (start.kind === "no-webgl2" || start.kind === "unserved") return cannotRun(start.kind, start.text);
 	facts.start = start.kind;
 	const s = served!;
@@ -644,6 +654,11 @@ async function main() {
 	const blocker = webCpuBlocker({ worker: true });
 	// A restore's count is known only once its manifest is read.
 	if (blocker) throw new Error(`${start.kind === "restore" ? "several" : bootCpus.cpus} CPUs: ${blocker}`);
+	// The start card asks before the one-tab lock and before any download (the set, a snapshot, the kernel, the image).
+	if (site.card) {
+		status("stage", "waiting for Start (the card in the phone's place)");
+		await uiStartCard();
+	}
 	const releaseLock = await oneTab();
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
@@ -657,7 +672,7 @@ async function main() {
 		mark("fallback");
 		const twice = tries > 1 ? " after two tries" : "";
 		facts.restore = { outcome: "fallback", kind: why.kind, why: why.message, ...(tries > 1 ? { tries } : {}) };
-		status("snapshot", `not restored${twice}: ${why.message}; booting LineageOS fresh instead (the status line home screen shows when it is up)`);
+		status("snapshot", withLimitHint(`not restored${twice}: ${why.message}; booting LineageOS fresh instead (the status line home screen shows when it is up)`));
 		log(`[host] android: the snapshot was not restored (${why.kind}): ${why.message}; booting fresh`);
 		try {
 			return await boot(s, "the snapshot could not be restored here (the status line snapshot says why)");
@@ -825,9 +840,7 @@ async function checkScreen(vm: WorkerKernel, start: ScreenSample) {
 	if (!why) return;
 	status("snapshot", screenFailStatus(state.snapshot ?? "restored", `${why} (${secs()} s)`));
 	log(`[host] android: the restored screen failed its check: ${why}`);
-	const fresh = new URL(location.href);
-	fresh.searchParams.delete("restore");
-	uiFresh(why, fresh.href);
+	uiFresh(why, freshHref(PAGE));
 }
 
 /** The files of a save, downloaded (with links to them on the page, should the browser hold the later downloads back). */
@@ -1110,7 +1123,7 @@ uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
 	page.error = String((e as Error)?.stack ?? e);
-	uiError("Android did not start", (e as Error)?.message ?? String(e));
+	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");
 	for (const id of ["back", "home", "apk", "sync", "stop"]) $<HTMLButtonElement>(id).disabled = true;

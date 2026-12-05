@@ -33,6 +33,8 @@ export interface AndroidUi {
 	saved: Array<{ name: string; url: string; mib: number }> | null;
 	/** A restore whose screen failed its check: why, and the link that boots fresh. */
 	fresh: { why: string; href: string } | null;
+	/** The start card (wasmdroid.ts: the site asks before it downloads anything) while it waits for Start. */
+	startCard: { resolve: () => void } | null;
 	/** What runs (a fresh boot, a restore, nothing), in a sentence. */
 	what: string;
 	/** The session's CPU count, once known. */
@@ -48,7 +50,7 @@ export interface AndroidUi {
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
-	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
+	startCard: null, what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -94,6 +96,17 @@ export function uiStatus(state: Record<string, string>) {
 }
 export const uiWhat = (text: string) => androidUi.set({ what: text });
 export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
+/** Shows the start card in the phone's place; resolves when the visitor presses Start (the card goes). */
+export function uiStartCard(): Promise<void> {
+	return new Promise((resolve) => androidUi.set({ startCard: { resolve } }));
+}
+/** Start: the card goes and uiStartCard resolves. */
+export function startPressed() {
+	const card = androidUi.get().startCard;
+	if (!card) return;
+	androidUi.set({ startCard: null });
+	card.resolve();
+}
 export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });
 export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: files });
 export const uiEnded = () => androidUi.set({ ended: true });
