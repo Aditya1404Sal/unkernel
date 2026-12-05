@@ -13,7 +13,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { CowDisk, HttpBase, SparseBase, ZeroBase, type BlockDevice, type DiskBase, type DiskSnapshotState, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
+import { CowDisk, HttpBase, SparseBase, ZeroBase, type BlockDevice, type DiskBase, type FrontReader, type DiskSnapshotState, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
 import { restoreSnapshotMemory, snapshotDiskMismatch } from "../js/core/snapshot.ts";
 import { decodeKwsparse, encodeKwsparse, isZeroBlock, readKwsparse } from "../js/core/kwsparse.ts";
 import { IRQ_SYNC, Kernel } from "../js/core/kernel.ts";
@@ -835,6 +835,85 @@ test("HttpBase background: a read in it before the prefetch settled starts it af
 		assert.deepEqual(b.read(4 * MiB - 4096, 4096), s.img.subarray(4 * MiB - 4096, 4 * MiB));
 	} finally {
 		release();
+		await s.close();
+	}
+});
+
+// HttpBaseOptions.front: the image's first bytes from a local reader.
+const MiB = 1024 * KiB;
+
+/** A FrontReader over a copy of the first `bytes` of `img`; `reads` records its calls. */
+const frontOf = (img: Uint8Array, bytes: number) => {
+	const copy = img.slice(0, bytes), reads: Array<[number, number]> = [];
+	const front: FrontReader = { bytes, read: async (o, n) => { reads.push([o, n]); return copy.slice(o, o + n); } };
+	return { front, reads };
+};
+
+test("HttpBase front: reads inside the front make no request", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const { front } = frontOf(s.img, 4 * MiB);
+		const b = await HttpBase.open(s.url, { front });
+		assert.deepEqual(await b.read(0, MiB), s.img.subarray(0, MiB));
+		assert.deepEqual(await b.read(3 * MiB, MiB), s.img.subarray(3 * MiB, 4 * MiB));
+		assert.equal(b.stats.lazyRequests, 0);
+		assert.ok(b.stats.frontReads >= 1);
+		assert.ok(b.stats.frontBytes >= MiB);
+		assert.equal(s.ranges.length, 1);   // open()'s probe
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase front: a read across the front's end fetches only the part after it", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 4 * MiB).front, readAhead: false });
+		assert.deepEqual(await b.read(4 * MiB - 64 * KiB, 128 * KiB), s.img.subarray(4 * MiB - 64 * KiB, 4 * MiB + 64 * KiB));
+		assert.equal(b.stats.lazyRequests, 1);
+		assert.deepEqual(s.ranges.at(-1), [4 * MiB, 4 * MiB + CS]);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase front: a front that is not a multiple of the chunk size, or larger than the image, is ignored", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		for (const bytes of [4 * MiB + 1, 9 * MiB]) {
+			const logs: string[] = [];
+			const { front, reads } = frontOf(s.img, bytes);
+			const b = await HttpBase.open(s.url, { front, prefetch: false, readAhead: false, log: (m) => logs.push(m) });
+			assert.ok(logs.some((l) => l.includes("front ignored")), `log: ${logs}`);
+			assert.deepEqual(await b.read(0, 4096), s.img.subarray(0, 4096));
+			assert.deepEqual(await b.read(MiB, 4096), s.img.subarray(MiB, MiB + 4096));
+			assert.equal(reads.length, 0);
+			assert.equal(b.stats.lazyRequests, 1);
+		}
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase front: no prefetch and no background with a front", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const dv = new DataView(s.img.buffer);
+		s.img.set(new TextEncoder().encode("KWDISTRO"));
+		dv.setUint32(8, 1, true);
+		dv.setUint32(12, 136, true);
+		dv.setBigUint64(16, BigInt(8 * MiB), true);
+		dv.setBigUint64(24, BigInt(MiB), true);
+		dv.setBigUint64(128, BigInt(3 * MiB), true);
+		const plain = await HttpBase.open(s.url);
+		assert.equal(plain.stats.prefetch, MiB);   // the header does name them
+		assert.equal(plain.stats.background, 3 * MiB);
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 4 * MiB).front });
+		assert.equal(b.stats.prefetch, 0);
+		assert.equal(b.stats.background, 0);
+		assert.equal(b.stats.prefetchState, "none");
+		assert.equal(b.stats.backgroundState, "none");
+	} finally {
 		await s.close();
 	}
 });
