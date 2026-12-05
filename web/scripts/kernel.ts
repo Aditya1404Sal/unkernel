@@ -113,9 +113,10 @@
 // A local build whose ABI is not this checkout's only gets a warning.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { frontBytesOf } from "../src/wasmdroid-visit.ts";
 import { smpKernelFromBundle, withoutSmpPatch } from "../../js/core/kpatch.ts";
 
 const REPO = "pithings/unkernel";
@@ -613,10 +614,31 @@ export const ANDROID_DISTRO_PATH = "/distros/android.erofs";
 export interface AndroidPage {
 	/** The android variant's bundle and its build id (the #id of its banner: kernel.md, kernel_stamps). */
 	kernel: { url: string; size: number; sha256: string; buildId: string };
-	/** The LineageOS image and its id (android.id beside it, guest/build.sh), null without one. */
-	distro: { url: string; size: number; sha256: string; imageId: string | null };
+	/**
+	 * The LineageOS image and its id (android.id beside it, guest/build.sh), null without one; `front`: the image's first
+	 * bytes the page downloads before Start (frontBytesOf its distro header) and their SHA-256, null without a header.
+	 */
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null };
 	/** The page's GL renderer (pageSource()'s), by file. */
 	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
+}
+
+/** The image's front (frontBytesOf its first 136 bytes) and the SHA-256 of those bytes, streamed; null when it has none. */
+export async function imageFront(file: string): Promise<{ bytes: number; sha256: string } | null> {
+	const size = (await stat(file)).size;
+	const fh = await open(file, "r");
+	let head: Uint8Array;
+	try {
+		const buf = Buffer.alloc(136);
+		head = buf.subarray(0, (await fh.read(buf, 0, 136, 0)).bytesRead);
+	} finally {
+		await fh.close();
+	}
+	const bytes = frontBytesOf(head, size);
+	if (!bytes) return null;
+	const h = createHash("sha256");
+	for await (const d of createReadStream(file, { start: 0, end: bytes - 1 })) h.update(d);
+	return { bytes, sha256: h.digest("hex") };
 }
 
 /** The android page's kernel and image files (KW_ANDROID_KERNEL, KW_ANDROID_DISTRO, else a local build's). */
@@ -662,7 +684,7 @@ export async function androidSource(dev: boolean): Promise<{ page: AndroidPage |
 	return {
 		page: {
 			kernel: { url: urls.kernel, size: bytes.length, sha256: sha256(bytes), buildId },
-			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: await fileSha256(files.distro), imageId: /^android-[\w.-]+$/.test(id) ? id : null },
+			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: await fileSha256(files.distro), imageId: /^android-[\w.-]+$/.test(id) ? id : null, front: await imageFront(files.distro) },
 			gl: { virgl: { file: "virgl.wasm", size: wasm.length, sha256: sha256(wasm) }, glue: { file: "virgl.mjs", sha256: sha256(mjs) } },
 		},
 		why: "",
