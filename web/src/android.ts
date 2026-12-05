@@ -99,7 +99,7 @@ import { SITE, freshHref, isWorkerRoute, limitHintIn, siteStart } from "./wasmdr
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, renewSession, startSession } from "./wasmdroid-session.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { RES, answerKind, kernelItem, resOf, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { RES, answerKind, kernelItem, resOf, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -473,6 +473,9 @@ const stored = new Map<string, StoreItem>();
 let vstore: Store = memoryStore();
 /** The image's front in OPFS (HttpDiskSpec.front), once the visit has stored it. */
 let distroFront: { opfs: string; bytes: number } | undefined;
+/** The image's warm part in OPFS (HttpDiskSpec.warm), when an earlier visit stored it; else, with a front, the item to download once the phone runs. */
+let distroWarm: { opfs: string; offset: number; bytes: number } | undefined;
+let warmToFetch: StoreItem | undefined;
 /** A file of the visit, from the store; one the store lost (the browser evicted it) is fetched again. */
 async function storedFile(key: string, url: URL, what: string, signal?: AbortSignal): Promise<Response> {
 	const item = stored.get(key);
@@ -571,7 +574,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroWarm ? { warm: distroWarm } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
@@ -772,7 +775,10 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 		}
 	}
 	const total = totalBytes(items);
-	if (plan) await vstore.prune(items);
+	// The warm part stays in the store while it belongs to this image; it is not in the circle's total.
+	const warm = plan ? warmItem(s, PAGE) : null;
+	const keep = warm ? [...items, warm] : items;
+	if (plan) await vstore.prune(keep);
 	let shown = 0;
 	const progress = (got: number) => {
 		const now = performance.now();
@@ -794,14 +800,18 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			progress(0);
 		}
 	}
-	if (plan) await vstore.prune(items);
+	if (plan) await vstore.prune(keep);
 	stored.clear();
 	for (const it of items) stored.set(it.key, it);
 	const front = items.find((i) => i.key === "front");
 	const opfs = front ? vstore.opfsPath(front) : null;
 	distroFront = front && opfs ? { opfs, bytes: front.bytes } : undefined;
+	const warmPath = warm && distroFront ? vstore.opfsPath(warm) : null;
+	const warmHere = warm && warmPath ? await vstore.has(warm) : false;
+	distroWarm = warm && warmPath && warmHere ? { opfs: warmPath, offset: warm.range!.start, bytes: warm.bytes } : undefined;
+	warmToFetch = warm && warmPath && !warmHere ? warm : undefined;
 	setKept({ bytes: total, ...(vstore.persistent ? {} : { memory: true }) });
-	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront };
+	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, warm: distroWarm ? "stored" : "none" };
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
@@ -968,6 +978,38 @@ async function main() {
 	running(vm, s, plan, tries);
 }
 
+/** What the warm part of the image is doing (facts.visit.warm). */
+type WarmState = "none" | "downloading" | "stored" | "failed" | "refused";
+const setWarm = (w: WarmState) => { (facts.visit as { warm: WarmState }).warm = w; };
+
+/**
+ * After Start: the image's warm part [prefetch, background) comes in as one stored item (the same store, SHA-256 check
+ * and cookie renewal as the visit's files), then the running image disk reads it locally. Any failure (the daily
+ * limit, a full disk, a refused file) leaves the phone reading on demand; there is no retry.
+ */
+async function fetchWarm(vm: WorkerKernel, item: StoreItem) {
+	const stop = new AbortController();
+	void vm.exited.then(() => stop.abort());
+	setWarm("downloading");
+	mark("warm_start");
+	const failed = (e: unknown) => {
+		setWarm("failed");
+		log(`[host] android: the image's warm part did not come in (${firstLine(e)}); the phone reads it on demand`);
+	};
+	try {
+		await downloadItems([item], vstore, getItem, judgeOf, () => {}, stop.signal);
+	} catch (e) {
+		return failed(e);
+	}
+	mark("warm_stored");
+	const opfs = vstore.opfsPath(item);
+	try {
+		setWarm(opfs && (await vm.extendFront(opfs, item.range!.start, item.bytes)) ? "stored" : "refused");
+	} catch (e) {
+		failed(e);
+	}
+}
+
 /**
  * The machine runs: the screen, the inputs, the status lines; a restore's wake and screen check (`plan`: what it
  * restored, `tries` 2 after a second try); a fresh boot's Save button.
@@ -979,6 +1021,7 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	facts.display = "scanout";
+	if (warmToFetch) void fetchWarm(vm, warmToFetch);
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
 	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
