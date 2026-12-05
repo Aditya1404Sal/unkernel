@@ -11,7 +11,7 @@ import { SettingsPopover } from "./SettingsPopover.tsx";
 
 /** Look: the other of dark and light (the popover's Look has Auto too). */
 const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "dark");
-const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("left")?.requestFullscreen())?.catch(() => {});
 
 const B = "btn btn-sm android-row-btn";
 

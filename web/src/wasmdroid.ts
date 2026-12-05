@@ -1,38 +1,42 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// wasmdroid.dev's build of the android page: the site's name and links, what a visit restores and whether the start
-// card asks first (siteStart), the boot-fresh link (freshHref), and the hint a failed download of the site's own
-// Worker routes gets (limitHintFor): the Worker is on a free plan and stops at its daily limit.
+// wasmdroid.dev's build of the android page: the site's name and links, what a visit restores and whether Start is
+// pressed by itself (siteStart), the boot-fresh link (freshHref), the Worker's routes (isWorkerRoute), and the hint a
+// failed download of them gets (limitHintFor): the Worker is on a free plan and stops at its daily limit.
+
+import { RES, type Res } from "./wasmdroid-visit.ts";
 
 /** The site: its name, contact, the project it is built on, and where its source is (the owner's fork, branch wasmdroid/v1). */
 export const SITE = {
 	name: "wasmdroid",
 	contact: "contact@wasmdroid.dev",
 	unkernel: "https://unkernel.dev",
+	/** The Turnstile site key: Cloudflare's always-passing test key until the real widget is set up. */
+	turnstileKey: "1x00000000000000000000AA",
 	repo: "https://github.com/pithings/unkernel",
 	source: [
 		{ label: "the whole source (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v1" },
 		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v1/guest/distro/android" },
 	],
 } as const satisfies {
-	name: string; contact: string; unkernel: string; repo: string; source: readonly { label: string; href: string }[];
+	name: string; contact: string; unkernel: string; turnstileKey: string; repo: string; source: readonly { label: string; href: string }[];
 };
 
-/** The snapshot set a visit restores when the link names none (on this site's origin, served by its Worker). */
-export const DEFAULT_SET = "/lineage/set.json";
+/** The snapshot set a visit restores when the link names none, per screen size (on this site's origin). */
+export const DEFAULT_SET: Record<Res, string> = { "1080": RES["1080"].set, "1440": RES["1440"].set };
 
 /**
  * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 (a fresh boot), else the default
- * set; `card` is whether the start card asks first (?start=1 skips it).
+ * set of the screen size `res`; `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
  */
-export function siteStart(q: URLSearchParams): { restore: string | null; card: boolean } {
-	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : DEFAULT_SET);
-	return { restore, card: q.get("start") !== "1" };
+export function siteStart(q: URLSearchParams, res: Res = "1080"): { restore: string | null; auto: boolean } {
+	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : DEFAULT_SET[res]);
+	return { restore, auto: q.get("start") === "1" };
 }
 
 /**
  * The link that boots fresh: this page's URL without ?restore=, with ?fresh=1 (a plain link restores the set here) and
- * ?start=1 (the visitor has pressed Start already, so the start card does not ask again).
+ * ?start=1 (the visitor has pressed Start already, so it is not asked again).
  */
 export function freshHref(page: URL): string {
 	const u = new URL(page);
@@ -47,6 +51,9 @@ export const DAILY_LIMIT_HINT = "wasmdroid runs on a free plan with a daily limi
 /** The path prefixes the site's Worker serves: the snapshot set and the image. */
 const WORKER_ROUTES = ["/lineage/", "/files/"];
 
+/** Whether `u` is on the page's origin and one of the Worker's routes (its answers carry `x-wasmdroid: 1`, and the big ones need the cookie). */
+export const isWorkerRoute = (u: URL, page: URL): boolean => u.origin === page.origin && WORKER_ROUTES.some((p) => u.pathname.startsWith(p));
+
 /** DAILY_LIMIT_HINT when `url` (resolved against `page`) is on the page's origin and one of the Worker's routes, else null. */
 export function limitHintFor(url: string, page: URL): string | null {
 	let u: URL;
@@ -55,7 +62,7 @@ export function limitHintFor(url: string, page: URL): string | null {
 	} catch {
 		return null;
 	}
-	return u.origin === page.origin && WORKER_ROUTES.some((p) => u.pathname.startsWith(p)) ? DAILY_LIMIT_HINT : null;
+	return isWorkerRoute(u, page) ? DAILY_LIMIT_HINT : null;
 }
 
 /** limitHintFor for a failure's text: the hint when the text names a path of one of the Worker's routes. */

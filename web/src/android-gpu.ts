@@ -34,10 +34,11 @@ export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on kwin
 /**
  * LINEAGE_CMDLINE for a boot whose visitor wants `night` (nightOf's; null: a restore, whose look is its snapshot's,
  * or no scheme, the image's default, dark): androidboot.kw_look names the look a fresh data disk starts in, set before
- * SystemUI and the launcher start (guest/distro/android, look.sh first).
+ * SystemUI and the launcher start (guest/distro/android, look.sh first). `dpi` is the screen's density (LINEAGE_CMDLINE's is 320).
  */
-export function lineageCmdline(night: Night | null): string {
-	return night ? `${LINEAGE_CMDLINE} androidboot.kw_look=${night.mode === "yes" ? "dark" : "light"}` : LINEAGE_CMDLINE;
+export function lineageCmdline(night: Night | null, dpi = 320): string {
+	const base = dpi === 320 ? LINEAGE_CMDLINE : LINEAGE_CMDLINE.replace("androidboot.lcd_density=320", `androidboot.lcd_density=${dpi}`);
+	return night ? `${base} androidboot.kw_look=${night.mode === "yes" ? "dark" : "light"}` : base;
 }
 
 /**

@@ -24,13 +24,16 @@ export function frontBytesOf(head: Uint8Array, size: number): number {
 	return h ? h.background || h.prefetch : 0;
 }
 
+/** The kernel the page serves, as a download. */
+export const kernelItem = (s: Served, page: URL): StoreItem => ({ key: "kernel", url: new URL(s.kernel.url, page).href, bytes: s.kernel.size, sha256: s.kernel.sha256 });
+
 /** The downloads of a visit: the kernel, the snapshot, the data disk, and the image's front when it has one. */
 export function visitItems(s: Served, m: Manifest, manifestUrl: URL, page: URL): StoreItem[] {
 	const base = new URL(".", manifestUrl);
 	const sha = m.snapshot.sha256;
 	if (!sha) throw new Error("the manifest gives no SHA-256 for its snapshot");
 	const items: StoreItem[] = [
-		{ key: "kernel", url: new URL(s.kernel.url, page).href, bytes: s.kernel.size, sha256: s.kernel.sha256 },
+		kernelItem(s, page),
 		{ key: "snapshot", url: new URL(m.snapshot.file, base).href, bytes: m.snapshot.size, sha256: sha },
 		{ key: "data", url: new URL(m.data.file, base).href, bytes: m.data.size, sha256: m.data.sha256 },
 	];
