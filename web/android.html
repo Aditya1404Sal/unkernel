@@ -16,7 +16,8 @@
 		<meta name="color-scheme" content="dark" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black" />
 		<meta name="robots" content="noindex" />
-		<title>Android on unkernel</title>
+		<title>wasmdroid</title>
+		<meta name="description" content="LineageOS 24 (Android 17) running in your browser tab, on a Linux kernel compiled to WebAssembly. Built on unkernel." />
 		<link rel="stylesheet" href="/src/style.css" />
 		<style>
 			/* #root's own content until React draws the page: a line, or why the page did not load (a card). */
@@ -82,8 +83,8 @@
 	<body>
 		<div id="root">
 			<section id="android-boot" role="status">
-				<p id="android-boot-msg">Android on unkernel: loading…</p>
-				<noscript><p>Android on unkernel needs JavaScript: turn it on, then reload the page.</p><style>#android-boot-msg { display: none; }</style></noscript>
+				<p id="android-boot-msg">wasmdroid: loading…</p>
+				<noscript><p>wasmdroid needs JavaScript: turn it on, then reload the page.</p><style>#android-boot-msg { display: none; }</style></noscript>
 			</section>
 		</div>
 		<script type="module" src="/src/android-main.tsx"></script>

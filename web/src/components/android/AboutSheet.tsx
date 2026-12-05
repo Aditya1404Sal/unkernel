@@ -3,11 +3,13 @@
 // About (#about, opened from Settings): the android page's text for visitors, in a sheet (Dialog size "sheet"; a
 // bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs). Short plain sentences: the URL options and the measurements are in Details'
+// needs (WebGL2, the cores for 8 CPUs), that this version has no internet, and the credit, source links and contact
+// (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // Settings (the button that opened it went with the popover).
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { SITE } from "../../wasmdroid.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -32,7 +34,7 @@ export function AboutSheet() {
 	}, [open]);
 	return (
 		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" className="android-sheet">
-			<AlertContent id="about" icon="mark" title="Android on unkernel"
+			<AlertContent id="about" icon="mark" title="About wasmdroid"
 				msg="LineageOS 24 (Android 17) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab."
 				actions={<AlertButton kind="primary" onClick={close}>Close</AlertButton>}>
 				<div className="android-sheet-body">
@@ -60,10 +62,20 @@ export function AboutSheet() {
 						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
 						<li>An app you install is gone when you reload the page.</li>
 					</ul>
+					<h3>No internet</h3>
+					<p>This version has no internet: Android has no network, so the browser and the other apps cannot load web pages.</p>
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
 						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count in Settings; Android then restarts from its home screen.</li>
+					</ul>
+					<h3>Credits and source</h3>
+					<ul>
+						<li>wasmdroid is built on <a href={SITE.unkernel} target="_blank" rel="noopener">unkernel</a> (<a href={SITE.repo} target="_blank" rel="noopener">github.com/pithings/unkernel</a>), which compiles the Linux kernel to WebAssembly.</li>
+						{SITE.source.map((l) => (
+							<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
+						))}
+						<li>Contact: <a href={`mailto:${SITE.contact}`}>{SITE.contact}</a>.</li>
 					</ul>
 					<p className="android-sheet-end">Details, in Settings, shows what runs, its status and its log.</p>
 				</div>
