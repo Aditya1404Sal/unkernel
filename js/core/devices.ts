@@ -173,6 +173,8 @@ export interface DeviceContext {
 	log: (msg: string) => void;
 	/** A save of disk `index` failed (e.g. QuotaExceededError); the guest sees EIO for that flush. */
 	onDiskError: (index: number, error: unknown) => void;
+	/** An HTTP disk's range was refused with `status` (403, 429): true to ask it again once (HttpBaseOptions.onRefused). */
+	onRefused?: (status: number) => Promise<boolean>;
 	/** The disk's index in the specs (-1: the distro image). */
 	index: number;
 }

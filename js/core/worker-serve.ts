@@ -246,12 +246,42 @@ function cloneableExit(res: ExitResult): WorkerExit {
 }
 
 /** Serve one kernel over `port`, for as long as the worker lives. */
+/**
+ * The questions the worker asks its owner about a refused range: ask() posts "renew-session" and waits for the
+ * "renew-session-result" of that id (answer()); close() answers what is still asked, and later asks, with no.
+ */
+export function refusalBridge(post: (msg: FromWorker) => void): { ask(status: number): Promise<boolean>; answer(id: number, ok: boolean): void; close(): void } {
+	const waiting = new Map<number, (ok: boolean) => void>();
+	let next = 1, closed = false;
+	return {
+		ask: (status) => {
+			if (closed) return Promise.resolve(false);
+			const id = next++;
+			return new Promise<boolean>((resolve) => {
+				waiting.set(id, resolve);
+				post({ t: "renew-session", id, status });
+			});
+		},
+		answer: (id, ok) => {
+			const resolve = waiting.get(id);
+			waiting.delete(id);
+			resolve?.(ok);
+		},
+		close: () => {
+			closed = true;
+			for (const resolve of waiting.values()) resolve(false);
+			waiting.clear();
+		},
+	};
+}
+
 export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}): void {
 	let instance: KernelInstance | undefined;
 	let tunnel: RemoteTunnel | undefined;
 	let booting = false;
 	const abort = new AbortController();
 	const post = (msg: FromWorker, transfer?: ArrayBuffer[]) => port.post(msg, transfer);
+	const refusals = refusalBridge(post);
 
 	// virtio-gpu 3D: the renderer runs on the owner (gl-gpu.ts); commands go
 	// there as "gpu" messages (posted from inside the notify import), the
@@ -474,6 +504,7 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 				distro: spec.distro,
 				net: spec.net,
 				netTunnel: tunnel,
+				onRefused: (status) => refusals.ask(status),
 				onDiskError: (index, err) => {
 					const e = err as Error | undefined;
 					post({ t: "disk-error", index, error: { name: e?.name ?? "Error", message: e?.message ?? String(err), stack: e?.stack } });
@@ -582,6 +613,7 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 			await Promise.race([vm.settled(), awakeDelay(EXIT_SAVE_WAIT_MS)]);
 			for (const id of pendingSyncs) post({ t: "synced", id, ok: false });
 			pendingSyncs.clear();
+			refusals.close();
 			const result = cloneableExit(res);
 			const profile = await vm.profile();
 			try {
@@ -678,6 +710,9 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
 			break;
 		}
+		case "renew-session-result":
+			refusals.answer(msg.id, msg.ok);
+			break;
 		case "extend-front": {
 			const { id } = msg;
 			extendFront(msg).then(

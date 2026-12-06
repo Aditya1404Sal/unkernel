@@ -155,6 +155,8 @@ export interface CreateKernelOptions {
 	netTunnel?: NetTunnel;
 	/** A disk built from a spec failed to save a flush (e.g. QuotaExceededError; the guest gets EIO for it). */
 	onDiskError?: (index: number, error: unknown) => void;
+	/** A range of an HTTP image or disk was refused with 403 or 429: true asks it again once (HttpBaseOptions.onRefused). */
+	onRefused?: (status: number) => Promise<boolean>;
 	/**
 	 * kwemu's JIT tier: hot guest code is compiled to WebAssembly modules at
 	 * run time (synchronously, a few KiB each). Default true; false runs the
@@ -1269,7 +1271,7 @@ async function bootKernelOn(platform: Platform, opts: CreateKernelOptions & Work
 	const bundled = bundledBoot(module);
 	const initrd = initrdBytes === undefined ? bundled.initrd ?? null : initrdBytes;
 	const log = opts.log ?? ((m: string) => console.error(m));
-	const devCtx = { module, log, onDiskError: (i: number, e: unknown) => { try { opts.onDiskError?.(i, e); } catch {} } };
+	const devCtx = { module, log, onDiskError: (i: number, e: unknown) => { try { opts.onDiskError?.(i, e); } catch {} }, onRefused: opts.onRefused };
 	if (opts.distro !== undefined && !initrd && opts.cmdline === undefined && !opts.restore)
 		throw new BootError("boot", "distro: the kernel has no initramfs to mount it (use the bundled kernel, unkernel.wasm, or pass initrd or cmdline)");
 	const distro = opts.distro === undefined ? undefined : await openDistro(opts.distro, platform.devices, devCtx, platform.distroSpec);
