@@ -66,8 +66,12 @@ static const char *lost;  // kw_snap_lost
 // MAX_SAMPLES 4 and MAX_TEXTURE_SIZE (and the cube size) 4096 for every
 // browser of a snapshot session; the GLES 3.0 minimum where a desktop backend
 // is known to report less than both (D3D11, Vulkan or GL under Chrome or
-// Edge); otherwise, where the two differ, the lower of them. gl.md, Snapshots
-// with live GL state, has the values side by side, with the reasons.
+// Edge); otherwise, where the two differ, the lower of them. A phone is lower
+// still: Adreno 640 under Chrome 158 on Android (gpu-check page, 2026-12-06)
+// has no RGTC or BPTC formats, no depth clamp or polygon offset clamp, and
+// 4096 bytes of vertex and fragment uniforms, so the profile has none of
+// them and that size. gl.md, Snapshots with live GL state, has the values
+// side by side, with the reasons.
 // Sampling also offers YV12: vrend keeps it as R8 planes on every WebGL2
 // (virglrenderer patch "vrend: keep YV12 as three R8 planes on a host
 // without YUV textures"); it is not read back, so a save with a YV12
@@ -80,17 +84,16 @@ static const uint16_t sampler_formats[] = {
 	F(R32_FLOAT), F(R32G32_FLOAT), F(R32G32B32_FLOAT), F(R32G32B32A32_FLOAT), F(R8_UNORM),
 	F(R8G8_UNORM), F(R8G8B8A8_UNORM), F(R8_SNORM), F(R8G8_SNORM), F(R8G8B8A8_SNORM), F(R16_FLOAT),
 	F(R16G16_FLOAT), F(R16G16B16A16_FLOAT), F(B8G8R8A8_SRGB), F(B8G8R8X8_SRGB), F(R8G8B8A8_SRGB),
-	F(RGTC1_UNORM), F(RGTC1_SNORM), F(RGTC2_UNORM), F(RGTC2_SNORM), F(R11G11B10_FLOAT),
-	F(R9G9B9E5_FLOAT), F(Z32_FLOAT_S8X24_UINT), F(B10G10R10A2_UNORM), F(R8G8B8X8_UNORM), F(L8_SNORM),
-	F(L16_FLOAT), F(L32_FLOAT), F(R8_UINT), F(R8G8_UINT), F(R8G8B8A8_UINT), F(R8_SINT), F(R8G8_SINT),
-	F(R8G8B8A8_SINT), F(R16_UINT), F(R16G16_UINT), F(R16G16B16A16_UINT), F(R16_SINT), F(R16G16_SINT),
-	F(R16G16B16A16_SINT), F(R32_UINT), F(R32G32_UINT), F(R32G32B32_UINT), F(R32G32B32A32_UINT),
-	F(R32_SINT), F(R32G32_SINT), F(R32G32B32_SINT), F(R32G32B32A32_SINT), F(A8_UINT), F(L8_UINT),
-	F(A8_SINT), F(L8_SINT), F(A16_UINT), F(L16_UINT), F(A16_SINT), F(L16_SINT), F(A32_UINT),
-	F(L32_UINT), F(A32_SINT), F(L32_SINT), F(R8G8_R8B8_422_UNORM), F(R8G8B8X8_SNORM),
-	F(R8G8B8X8_SRGB), F(R8G8B8X8_UINT), F(R8G8B8X8_SINT), F(B10G10R10X2_UNORM), F(R16G16B16X16_FLOAT),
-	F(R16G16B16X16_UINT), F(R16G16B16X16_SINT), F(R10G10B10A2_UINT), F(BPTC_RGBA_UNORM),
-	F(BPTC_SRGBA), F(BPTC_RGB_FLOAT), F(BPTC_RGB_UFLOAT), F(ETC2_RGB8), F(ETC2_SRGB8), F(ETC2_RGB8A1),
+	F(R11G11B10_FLOAT), F(R9G9B9E5_FLOAT), F(Z32_FLOAT_S8X24_UINT), F(B10G10R10A2_UNORM),
+	F(R8G8B8X8_UNORM), F(L8_SNORM), F(L16_FLOAT), F(L32_FLOAT), F(R8_UINT), F(R8G8_UINT),
+	F(R8G8B8A8_UINT), F(R8_SINT), F(R8G8_SINT), F(R8G8B8A8_SINT), F(R16_UINT), F(R16G16_UINT),
+	F(R16G16B16A16_UINT), F(R16_SINT), F(R16G16_SINT), F(R16G16B16A16_SINT), F(R32_UINT),
+	F(R32G32_UINT), F(R32G32B32_UINT), F(R32G32B32A32_UINT), F(R32_SINT), F(R32G32_SINT),
+	F(R32G32B32_SINT), F(R32G32B32A32_SINT), F(A8_UINT), F(L8_UINT), F(A8_SINT), F(L8_SINT),
+	F(A16_UINT), F(L16_UINT), F(A16_SINT), F(L16_SINT), F(A32_UINT), F(L32_UINT), F(A32_SINT),
+	F(L32_SINT), F(R8G8_R8B8_422_UNORM), F(R8G8B8X8_SNORM), F(R8G8B8X8_SRGB), F(R8G8B8X8_UINT),
+	F(R8G8B8X8_SINT), F(B10G10R10X2_UNORM), F(R16G16B16X16_FLOAT), F(R16G16B16X16_UINT),
+	F(R16G16B16X16_SINT), F(R10G10B10A2_UINT), F(ETC2_RGB8), F(ETC2_SRGB8), F(ETC2_RGB8A1),
 	F(ETC2_SRGB8A1), F(ETC2_RGBA8), F(ETC2_SRGBA8), F(ETC2_R11_UNORM), F(ETC2_R11_SNORM),
 	F(ETC2_RG11_UNORM), F(ETC2_RG11_SNORM), F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM), F(YV12),
 };
@@ -161,6 +164,9 @@ static void profile_v1(struct virgl_caps_v1 *c)
 	formats_and(&c->depthstencil, NULL, 0);
 	formats_and(&c->vertexbuffer, NULL, 0);
 	c->bset.has_tessellation_shaders = 0;
+	// from extensions (EXT_depth_clamp, EXT_polygon_offset_clamp) a phone may lack
+	c->bset.depth_clip_disable = 0;
+	c->bset.polygon_offset_clamp = 0;
 	c->max_samples = MIN(c->max_samples, 4); // SwiftShader 4, Metal 8
 	// the GLES 3.0 minimum, 12 for the guest: the field counts the default
 	// uniform block too (Mesa's virgl gives the guest one less; 12 here gave
@@ -184,8 +190,9 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	c->uniform_buffer_offset_alignment = MAX(c->uniform_buffer_offset_alignment, 256); // 256, 16
 	c->max_texture_2d_size = MIN(c->max_texture_2d_size, 4096);                       // 8192, 16384
 	c->max_texture_cube_size = MIN(c->max_texture_cube_size, 4096);                   // 16384, 16384
+	// 1024 components, Adreno 640's (ES 3.0's vertex minimum; fragment's is 896)
 	for (int i = 0; i < 6; i++)
-		c->max_const_buffer_size[i] = MIN(c->max_const_buffer_size[i], 16384);    // 65536, 16384
+		c->max_const_buffer_size[i] = MIN(c->max_const_buffer_size[i], 4096);     // 65536, 16384
 	c->max_uniform_block_size = MIN(c->max_uniform_block_size, 16384);                // 65536, 16384
 	// GLES 3.1 and 3.2 (none offered on either): compute, a framebuffer
 	// without attachments, tessellation, shader buffers and images, atomic

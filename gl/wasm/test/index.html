@@ -516,16 +516,26 @@ async function main() {
   // capped, but not below what the guest's Mesa needs for OpenGL ES 3.0:
   // max_uniform_blocks counts the default uniform block too (Mesa's virgl
   // gives the guest one less), so 13 is 12 uniform blocks; the uniform
-  // buffer sizes are capped at 16384 bytes, OpenGL ES 3.0's minimum
-  // GL_MAX_UNIFORM_BLOCK_SIZE, so they must be exactly that
+  // block size is capped at 16384 bytes, OpenGL ES 3.0's minimum
+  // GL_MAX_UNIFORM_BLOCK_SIZE, and the vertex and fragment uniform sizes at
+  // 4096 bytes (1024 components: Adreno 640's under Chrome on Android, ES
+  // 3.0's vertex minimum), so each must be exactly its cap
   const lim = pr.limits;
-  const uboSizes = [lim.max_const_buffer_size_vertex, lim.max_const_buffer_size_fragment, lim.max_uniform_block_size];
+  const sizes = [[lim.max_const_buffer_size_vertex, 4096], [lim.max_const_buffer_size_fragment, 4096], [lim.max_uniform_block_size, 16384]];
   if (lim.max_samples > 4 || lim.max_texture_2d_size > 4096 || lim.max_texture_cube_size > 4096 || lim.max_uniform_blocks > 13 ||
-      lim.max_texture_array_layers > 256 || lim.max_aliased_point_size > 255 || lim.max_vertex_outputs > 16 || uboSizes.some((n) => n > 16384))
+      lim.max_texture_array_layers > 256 || lim.max_aliased_point_size > 255 || lim.max_vertex_outputs > 16 || sizes.some(([n, cap]) => n > cap))
     throw new Error(`profile: limits ${JSON.stringify(pr.limits)}`);
   if (lim.max_samples < 4 || lim.max_texture_2d_size < 2048 || lim.max_texture_cube_size < 2048 || lim.max_uniform_blocks < 13 ||
-      lim.max_texture_array_layers < 256 || lim.max_aliased_point_size < 1 || lim.max_vertex_outputs < 16 || uboSizes.some((n) => !(n >= 16384)))
+      lim.max_texture_array_layers < 256 || lim.max_aliased_point_size < 1 || lim.max_vertex_outputs < 16 || sizes.some(([n, cap]) => !(n >= cap)))
     throw new Error(`profile: limits below OpenGL ES 3.0 for the guest ${JSON.stringify(pr.limits)}`);
+  // not offered, though the Mac's GPU has them: what Adreno 640 lacks under
+  // Chrome on Android, the RGTC and BPTC sampler formats (virgl_hw.h's
+  // 113-116 and 255-258; v1.sampler is dwords 1-16) and v1.bset's
+  // depth_clip_disable (bit 16) and polygon_offset_clamp (bit 30)
+  const has = (w, b) => (w >>> b) & 1;
+  pr.phone = { formats: [113, 114, 115, 116, 255, 256, 257, 258].filter((f) => has(pw[1 + (f >> 5)], f & 31)),
+    bset: [16, 30].filter((b) => has(pw[65], b)) };
+  if (pr.phone.formats.length || pr.phone.bset.length) throw new Error(`profile: offers what Adreno 640 lacks ${JSON.stringify(pr.phone)}`);
   if (pr.gles31.tessellation || pr.gles31.compute_fb_no_attach || pr.gles31.buffers_images_compute) throw new Error(`profile: GLES 3.1 features offered ${JSON.stringify(pr.gles31)}`);
   if (pr.covers[1] !== 1 || pr.covers[2] !== 1) throw new Error(`profile: the real capsets do not cover the profiled ones: covers ${JSON.stringify(pr.covers)}`);
   if (pr.raised !== 0) throw new Error(`profile: covers() of a raised max_texture_2d_size gave ${pr.raised}, expected 0`);
