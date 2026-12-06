@@ -1487,10 +1487,11 @@ static int blob_parse(const uint8_t *b, uint32_t len, struct blob_ctx **pc, stru
 		c[i].id = get32(b + at);
 		c[i].nres = get32(b + at + 4);
 		c[i].ndw = get32(b + at + 8);
-		c[i].res = b + at + 12;
-		c[i].dw = c[i].res + 4 * (size_t)c[i].nres;
 		if (!within(len, at + 12, 4 * ((uint64_t)c[i].nres + c[i].ndw)) || (i && c[i].id <= c[i - 1].id))
 			BAD("its contexts");
+		// only once inside the blob: on wasm32 a larger nres wraps the pointer
+		c[i].res = b + at + 12;
+		c[i].dw = c[i].res + 4 * (size_t)c[i].nres;
 		for (uint32_t j = 1; j < c[i].nres; j++)
 			if (get32(c[i].res + 4 * j) <= get32(c[i].res + 4 * (j - 1)))
 				BAD("its contexts");
