@@ -95,7 +95,7 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { clock } from "./wasmdroid-text.ts";
@@ -927,8 +927,8 @@ async function settle(s: Served, auto: boolean): Promise<Visit> {
 }
 
 async function main() {
-	// A phone or tablet that is not Android is refused before any request to the site's Worker (not on the test site).
-	if (phoneRefused(isMobile(), navigator.userAgent, TEST_SITE)) {
+	// A phone or tablet that is not Android is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
+	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
 		status("stage", "not started: a phone or tablet that is not Android");
 		return setCircle({ kind: "phone" });
 	}

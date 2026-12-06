@@ -3131,7 +3131,7 @@ android build without it, or with Cloudflare's test key unless
 page restores (`web/public/lineage/v3/<size>/set.json` and the folders beside
 it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
-A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): every phone is let through (`phoneRefused`) and the
+A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, "this version has no internet",
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences

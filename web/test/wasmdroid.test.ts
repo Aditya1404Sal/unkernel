@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, phoneRefused, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v3/1080/set.json", auto: false });
@@ -48,7 +48,7 @@ test("SITE: the name, the contact and the source links", () => {
 	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v3/);
 	assert.ok(SITE.source.every((l) => !l.href.includes("wasmdroid/v2")));
 });
-test("phoneRefused: on the live site an Android phone is let through and an iPhone or iPad is refused; the test site (KW_WASMDROID_TEST=1) lets every phone through", () => {
+test("phoneRefused: an Android phone is let through and an iPhone or iPad is refused, unless the test site's door (phoneDoor) is open", () => {
 	const android = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
 	const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 	const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
@@ -60,6 +60,13 @@ test("phoneRefused: on the live site an Android phone is let through and an iPho
 	assert.equal(phoneRefused(false, mac, false), false);
 	assert.equal(phoneRefused(false, mac, true), false);
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
+});
+test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Android through", () => {
+	assert.equal(phoneDoor(true, new URLSearchParams("iphone=1")), true);
+	assert.equal(phoneDoor(true, new URLSearchParams("start=1&iphone=1")), true);
+	assert.equal(phoneDoor(true, new URLSearchParams("")), false, "the test site refuses an iPhone before the download, as the live site does");
+	assert.equal(phoneDoor(true, new URLSearchParams("iphone=0")), false);
+	assert.equal(phoneDoor(false, new URLSearchParams("iphone=1")), false, "the live site has no door");
 });
 test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {
 	assert.equal(SITE.licenses, "/licenses.md");
