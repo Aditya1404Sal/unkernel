@@ -1326,7 +1326,7 @@ number, then the coverage. The values:
 | `max_vertex_outputs` | 32 | 30 | 16 (64 components), the GLES 3.0 minimum: ANGLE's D3D11 backend keeps some of D3D11's 32 vertex output registers for its own varyings |
 | `max_aliased_point_size` | 1023 | 511 | 255: Intel's GL and Vulkan drivers report about 255. Not the GLES minimum (1), which would leave the guest no point sprites |
 | `uniform_buffer_offset_alignment` | 256 | 16 | 256 |
-| `max_const_buffer_size` (vertex, fragment) | 65536 | 16384 | 4096 (1024 components): Adreno 640's, the GLES 3.0 vertex minimum (the fragment minimum is 896) |
+| `max_const_buffer_size` (each of the six stages) | 65536 | 16384 | 4096 (1024 components): Adreno 640's, the GLES 3.0 vertex minimum (the fragment minimum is 896) |
 | `max_uniform_block_size` | 65536 | 16384 | 16384 |
 | `renderer` | the WebGL renderer string | the same | `WebGL2`: the guest's `GL_RENDERER` is `virgl (WebGL2)` |
 | tessellation, compute, a framebuffer without attachments, shader buffers and images, atomic counters (GLES 3.1, 3.2) | off | off | off: the journal does not keep their state |
