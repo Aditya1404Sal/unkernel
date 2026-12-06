@@ -3129,7 +3129,9 @@ it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
 The tab
 says "wasmdroid", About has the credit, "this version has no internet",
-the source links (the owner's fork) and the contact. The set and the image come through a Worker on a free plan
+the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
+page (`/licenses.md`, which the site keeps because the page links it) and the contact. The set and the image come
+through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.

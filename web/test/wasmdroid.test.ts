@@ -47,6 +47,11 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
 	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
 });
+test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {
+	assert.equal(SITE.licenses, "/licenses.md");
+	assert.equal(SITE.lineage.source, "https://github.com/LineageOS");
+	assert.equal(SITE.lineage.build, "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29");
+});
 
 test("DEFAULT_SET follows the resolution", () => {
 	assert.equal(DEFAULT_SET["1080"], "/lineage/1080/set.json");
