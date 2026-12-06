@@ -11,7 +11,8 @@
 // wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
 // (Turnstile, then POST /session: the cookie the big files need) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
-// by itself (a dev server, import.meta.env.DEV, skips the human check and the session, and presses Start by itself
+// by itself (the Restart Android button reloads with the same press; the Delete button reloads to a load that removes the
+// stored files, the data disk and the page's keys, and stops there: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and the session, and presses Start by itself
 // unless ?start=0). No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts
 // DEFAULT_SET; ?fresh=1: boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle
 // sets). The cookie is renewed every 11 h 30 min (?renew=SECONDS: another period, for a check).
@@ -98,7 +99,8 @@ import {
 import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
-import { clock } from "./wasmdroid-text.ts";
+import { DELETE_OTHER_TAB, clock, deleteFailed } from "./wasmdroid-text.ts";
+import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpu } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
@@ -925,6 +927,9 @@ async function settle(s: Served, auto: boolean): Promise<Visit> {
 }
 
 async function main() {
+	// The Delete and Restart buttons reload the page with this one-shot flag; the load acts on it before anything else.
+	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();
+	const again = () => { try { sessionStorage.setItem(NEXT_KEY, "delete"); } catch { /* the retry then loads normally */ } };
 	// A phone or tablet that is not Android is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
 	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
 		status("stage", "not started: a phone or tablet that is not Android");
@@ -949,7 +954,7 @@ async function main() {
 	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
 	// fresh boot saves nothing to compare, so it skips the check.
 	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
-	const gpuCheck = reportSet ? checkGpu(glUrl!).catch(() => null) : null;
+	const gpuCheck = reportSet && next !== "delete" ? checkGpu(glUrl!).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
@@ -962,9 +967,27 @@ async function main() {
 		releaseLock = await oneTab();
 	} catch (e) {
 		status("stage", `not started: ${firstLine(e)}`);
+		if (next === "delete") {
+			again();
+			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
+		}
 		const text = `${firstLine(e)}. Close the other tab, then retry.`;
 		report(text);
 		return setCircle({ kind: "failed", text });
+	}
+	// Delete: nothing is downloaded and no request goes to the Worker.
+	if (next === "delete") {
+		const removal = await deleteStored(localStorage).then(() => ({ ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
+		const out = deletePathOutcome("held", removal);
+		releaseLock();
+		if (out.kind === "deleted") {
+			setKept(null);
+			status("stage", "deleted what wasmdroid kept in this browser");
+			return setCircle({ kind: "deleted" });
+		}
+		again();
+		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
+		return setCircle({ kind: "failed", text: out.kind === "failed" ? deleteFailed(out.why) : DELETE_OTHER_TAB });
 	}
 	// The last visit's start that never finished (a crashed tab): a notice with the report links, once; read only now that this tab owns the lock, so a second tab never sees
 	// another tab's live mark.
@@ -1005,7 +1028,7 @@ async function main() {
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
-	const auto = q.get("start") === "1" || (DEV && q.get("start") !== "0");
+	const auto = next === "start" || q.get("start") === "1" || (DEV && q.get("start") !== "0");
 	if (gpuCheck) {
 		const timedOut = Symbol("timeout");
 		const raced = await Promise.race([gpuCheck, new Promise<typeof timedOut>((r) => setTimeout(() => r(timedOut), 15000))]);

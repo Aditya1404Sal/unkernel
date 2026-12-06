@@ -3156,6 +3156,18 @@ crashed) leaves `localStorage` `wasmdroid.starting`, written at Start and
 removed when the phone is touchable or the start fails; the next visit, if the
 mark is under 24 h old, shows `LAST_STOPPED` with the same links.
 
+The page keeps in the browser: the OPFS folder `wasmdroid` (the downloaded
+files), the IndexedDB data disk `kwdisk:android-gpu1`, and the `localStorage`
+keys `wasmdroid.res`, `kw.android-cpus`, `kw.theme` and `wasmdroid.starting`.
+The circle's Delete and the Settings' Restart Android reload the page with a
+one-shot `sessionStorage` flag, `wasmdroid.next` (`delete` or `start`;
+`wasmdroid-delete.ts` `takeNext`), because a running phone holds the one-tab
+lock and the files; only a fresh load can take them. A `delete` load skips the
+GPU check, takes the lock, runs `deleteStored`, shows the deleted circle and
+stops before the store and the human check. When another tab holds the lock or
+the removal fails, the flag is set again so Retry (a reload) tries again. A
+`start` load presses Start by itself, as `?start=1` does.
+
 ## Running and deploying
 
 - `pnpm dev`: Vite on port 8080, all interfaces (`server.host: true` in
