@@ -759,7 +759,13 @@ function reportFacts(what: string): ReportFacts {
 	};
 }
 /** A visit that cannot run: the report to the site's contact as two links (the mail app, Gmail), `what` saying why. */
-const report = (what: string) => uiReport(reportLinks(reportFacts(what), SITE.contact));
+function report(what: string) {
+	try {
+		uiReport(reportLinks(reportFacts(what), SITE.contact));
+	} catch (e) {
+		status("stage", `the report links could not be made: ${firstLine(e)}`);
+	}
+}
 /** The mark of a start that has not finished: written at Start, removed when the phone is touchable or the start fails. Storage that throws is ignored. */
 function startMark(on: boolean) {
 	try {
@@ -926,17 +932,9 @@ async function main() {
 		status("stage", "not started: a phone or tablet that is not Android");
 		return setCircle({ kind: "phone" });
 	}
-	// The last visit's start that never finished (a crashed tab): a notice with the report links, once.
-	try {
-		const last = staleStart(localStorage.getItem(START_MARK), Date.now());
-		if (last) {
-			startMark(false);
-			uiLastStopped(reportLinks(reportFacts(`last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`), SITE.contact));
-		}
-	} catch { /* no storage: no notice */ }
-	const unsupported = (why: string, reported = true) => {
+	const unsupported = (why: string) => {
 		status("stage", `not started: ${why}`);
-		if (reported) report(`not supported: ${why}`);
+		report(`not supported: ${why}`);
 		setCircle({ kind: "unsupported", why });
 	};
 	const support = await checkSupport();
@@ -944,7 +942,7 @@ async function main() {
 	const webgl2 = probeWebGl2();
 	const first = startOf(null, webgl2, served, unserved, PAGE);
 	facts.start = first.kind;
-	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)", false);
+	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)");
 	if (first.kind === "unserved") {
 		report(first.text);
 		return cannotRun(first.kind, first.text);
@@ -970,6 +968,15 @@ async function main() {
 		report(text);
 		return setCircle({ kind: "failed", text });
 	}
+	// The last visit's start that never finished (a crashed tab): a notice with the report links, once; read only now that this tab owns the lock, so a second tab never sees
+	// another tab's live mark.
+	try {
+		const last = staleStart(localStorage.getItem(START_MARK), Date.now());
+		if (last) {
+			startMark(false);
+			uiLastStopped(reportLinks(reportFacts(`last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`), SITE.contact));
+		}
+	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
 	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
 		.then(setHas1440, () => {});
@@ -1002,9 +1009,11 @@ async function main() {
 	}
 	const auto = q.get("start") === "1" || (DEV && q.get("start") !== "0");
 	if (gpuCheck) {
-		const gpu = await gpuCheck;
+		const timedOut = Symbol("timeout");
+		const raced = await Promise.race([gpuCheck, new Promise<typeof timedOut>((r) => setTimeout(() => r(timedOut), 15000))]);
+		const gpu = raced === timedOut ? null : raced;
 		facts.gpuCheck = gpu;
-		status("gpucheck", gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits the set (${gpu.build ?? gpu.renderer})` : `cannot run the set: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
+		status("gpucheck", raced === timedOut ? "not checked: the check took over 15 s" : gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits the set (${gpu.build ?? gpu.renderer})` : `cannot run the set: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
 		if (!gpuOk(gpu)) {
 			report("gpu check");
 			return setCircle({ kind: "gpu" });

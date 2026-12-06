@@ -27,6 +27,12 @@ export function gpuOk(c: GpuCheck | null): boolean {
 	return c.covers[1] && c.covers[2];
 }
 
+/** What covers()'s return means: 1 covered, 0 not covered, a negative errno is an error text (not a verdict). */
+export function coversOutcome(id: 1 | 2, n: number): { covered: boolean } | { error: string } {
+	if (n < 0) return { error: `covers(${id}) failed: ${n}` };
+	return { covered: n === 1 };
+}
+
 function word(b: Uint8Array, i: number): number {
 	if (i * 4 + 4 > b.length) return 0;
 	return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(i * 4, true);
@@ -68,7 +74,7 @@ export function reportText(f: ReportFacts): string {
 		["kernel", f.kernel],
 		["renderer", f.renderer],
 		["set", f.set],
-		["gpu", f.gpu ? (f.gpu.error !== undefined ? `${f.gpu.renderer}; check failed: ${f.gpu.error}` : `${f.gpu.renderer}; covers 1 ${f.gpu.covers?.[1]} 2 ${f.gpu.covers?.[2]}; ${(f.gpu.diffs ?? []).join(", ")}`) : undefined],
+		["gpu", f.gpu ? (f.gpu.error !== undefined ? `${f.gpu.renderer}; check failed: ${f.gpu.error}` : `${f.gpu.renderer}; covers 1 ${f.gpu.covers?.[1]} 2 ${f.gpu.covers?.[2]}${f.gpu.diffs?.length ? `; ${f.gpu.diffs.join(", ")}` : ""}`) : undefined],
 		["browser", f.ua],
 		["cores", f.cores?.toString()],
 		["memory", f.memory?.toString()],

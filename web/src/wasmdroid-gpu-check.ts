@@ -3,7 +3,7 @@
 // wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
 // whether this device's capsets cover the ones the snapshots were saved with (gpu.json).
 
-import { capsetDiffs, parseSavedGpu, type GpuCheck } from "./wasmdroid-report.ts";
+import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck } from "./wasmdroid-report.ts";
 
 /** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
 export const SAVED_GPU_URL = "/lineage/v3/gpu.json";
@@ -26,7 +26,7 @@ function unhex(s: string): Uint8Array {
 export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
 	let saved;
 	try {
-		const res = await fetch(savedUrl);
+		const res = await fetch(savedUrl, { signal: AbortSignal.timeout(10000) });
 		if (!res.ok) return null;
 		saved = parseSavedGpu(await res.json());
 	} catch {
@@ -53,7 +53,11 @@ export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL)
 		if (!here1 || !here2) throw new Error("the renderer gave no capsets");
 		const saved1 = unhex(saved.capset1);
 		const saved2 = unhex(saved.capset2);
-		const covers = { 1: g.covers(1, saved1) === 1, 2: g.covers(2, saved2) === 1 };
+		const c1 = coversOutcome(1, g.covers(1, saved1));
+		const c2 = coversOutcome(2, g.covers(2, saved2));
+		const bad = [c1, c2].find((c) => "error" in c);
+		if (bad && "error" in bad) return { renderer, build, error: bad.error };
+		const covers = { 1: "covered" in c1 && c1.covered, 2: "covered" in c2 && c2.covered };
 		const diffs = [
 			...(covers[1] ? [] : capsetDiffs(1, saved1, here1)),
 			...(covers[2] ? [] : capsetDiffs(2, saved2, here2)),

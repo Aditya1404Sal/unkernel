@@ -5,7 +5,7 @@
 //   node --test web/test/wasmdroid-report.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { capsetDiffs, gpuOk, parseSavedGpu, reportLinks, reportText, staleStart, type ReportFacts } from "../src/wasmdroid-report.ts";
+import { capsetDiffs, coversOutcome, gpuOk, parseSavedGpu, reportLinks, reportText, staleStart, type ReportFacts } from "../src/wasmdroid-report.ts";
 
 const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
 
@@ -74,4 +74,15 @@ test("staleStart", () => {
 	assert.equal(staleStart(null, now), null);
 	assert.equal(staleStart("{}", now), null);
 	assert.equal(staleStart('{"time":"x","stage":"s"}', now), null);
+});
+
+test("reportText: no trailing separator on a gpu line without diffs", () => {
+	const t = reportText({ ...facts, gpu: { renderer: "R", covers: { 1: true, 2: true } } });
+	assert.match(t, /gpu: R; covers 1 true 2 true$/m);
+});
+
+test("coversOutcome: 1 covered, 0 not covered, negative is an error", () => {
+	assert.deepEqual(coversOutcome(1, 1), { covered: true });
+	assert.deepEqual(coversOutcome(2, 0), { covered: false });
+	assert.deepEqual(coversOutcome(2, -22), { error: "covers(2) failed: -22" });
 });
