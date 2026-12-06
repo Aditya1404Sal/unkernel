@@ -3111,8 +3111,23 @@ check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
 restore from the stored files (the image's front is read from OPFS, the
 rest over HTTP with the cookie). `?start=1` presses Start by itself. A
 dev server (`import.meta.env.DEV`) skips the check and the session and
-presses Start by itself unless `?start=0`. The cookie is renewed every
-11 h 30 min (`?renew=SECONDS` changes the period for a check). The tab
+presses Start by itself unless `?start=0`. The page keeps the cookie's
+real end (12 h from the answer of `/session`) and renews when under
+30 min remain, checked against the wall clock on focus, `online`, a tab
+becoming visible and a 60 s tick (`?renew=SECONDS` shrinks the period for
+a check). A 403 on a range the running phone reads asks the page too
+(`HttpBaseOptions.onRefused`, the worker's `renew-session` message): the
+page renews and the range is asked once more; a 429 there sets the status
+line `resting` once. After Start the image's warm part and then the rest
+of it (to its end) come in as stored items and extend the front
+(`facts.visit.warm`, `facts.visit.rest`). The build takes the human
+check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
+android build without it, or with Cloudflare's test key unless
+`KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
+page restores (`web/public/lineage/<size>/set.json` and the folders beside
+it) are untracked: they come from the snapshot sets a release is saved
+into, and a checkout without them boots fresh (the set's JSON is a 404).
+The tab
 says "wasmdroid", About has the credit, "this version has no internet",
 the source links (the owner's fork) and the contact. The set and the image come through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
