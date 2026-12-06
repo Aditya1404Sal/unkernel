@@ -48,6 +48,8 @@
 // page never lists them, and a build copies neither (the image is almost 900
 // MB): it is told where a deployment serves them (KW_ANDROID_KERNEL_URL,
 // KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
+// A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
+// test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts).
 //
 // A local wland build (.agents/web.md, Wayland desktop): KW_WLAND_PKG=<dir>
 // (a copy of a wland checkout's package.json, LICENSE, README.md and dist/)
@@ -73,6 +75,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
+import { turnstileKeyFor } from "./scripts/turnstile.ts";
 import {
 	ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, GL_FILES, VK_FILE, androidFiles, androidSource, baseSplit, describeAndroid, pageSource, rescanImages, servedName, splitBase,
 	type PageImage,
@@ -213,7 +216,9 @@ export default defineConfig({
 			name: "unkernel:kernel",
 			async config(_, { command }) {
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp) } };
+				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
+				const turnstile = turnstileKeyFor(process.env, command === "serve", android);
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile) } };
 			},
 			configureServer(server) {
 				// /distros/<name>.erofs with Range support and as they are (erofs
