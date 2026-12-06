@@ -11,12 +11,14 @@ import type { CSSProperties } from "react";
 import { uiPhonePress, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { ErrorCard } from "../Dialog.tsx";
+import { ReportLinks } from "./ReportLinks.tsx";
 import { Circle } from "./Circle.tsx";
 
 export function Phone() {
 	const error = useAndroidUi((s) => s.error);
 	const res = useAndroidUi((s) => s.ran ?? s.res);
 	const phase = useAndroidUi((s) => s.phase);
+	const report = useAndroidUi((s) => s.report);
 	const { width, height } = RES[res];
 	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen.
 	const dpr = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
@@ -27,7 +29,7 @@ export function Phone() {
 				<canvas id="fb" width={width} height={height} tabIndex={0} hidden={!!error}
 					aria-label="Android's screen: press and drag to touch, right click for Back, keys type once it has the focus" />
 				<Circle hide={phase !== "landing" || !!error} />
-				{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} />}
+				{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} actions={report ? <ReportLinks links={report} /> : undefined} />}
 			</div>
 		</main>
 	);

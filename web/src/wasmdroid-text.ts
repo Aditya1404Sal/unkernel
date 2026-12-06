@@ -62,6 +62,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { t
 			const until = c.until.getTime() > now.getTime() ? clock(c.until, tz) : clock(now, tz);
 			return { title: `wasmdroid is resting until ${until} (its free daily limit). Try again then.`, sub: "" };
 		}
+		case "gpu": return { title: GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
 	}

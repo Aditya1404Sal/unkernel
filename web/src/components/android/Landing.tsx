@@ -5,7 +5,8 @@
 // (LandingFoot). Once the phone starts (phase "phone") they fade away and take no room.
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { FOOT, HEADLINE, HOW, LEAD, REQS } from "../../wasmdroid-text.ts";
+import { FOOT, HEADLINE, HOW, LAST_STOPPED, LEAD, REQS } from "../../wasmdroid-text.ts";
+import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 
 export function Landing() {
@@ -27,9 +28,11 @@ export function Landing() {
 
 export function LandingFoot() {
 	const phase = useAndroidUi((s) => s.phase);
+	const lastStopped = useAndroidUi((s) => s.lastStopped);
 	return (
 		<footer className="android-landing android-landing-bottom">
 			{phase === "landing" && <ResSwitch />}
+			{phase === "landing" && lastStopped && <p className="android-last-stopped">{LAST_STOPPED} <ReportLinks links={lastStopped} /></p>}
 			<p id="how" className="android-how">
 				{HOW.map((step, i) => <span key={step}>{i > 0 && <i aria-hidden="true">→ </i>}{step}</span>)}
 			</p>

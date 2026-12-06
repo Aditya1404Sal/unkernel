@@ -86,7 +86,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from ".
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
 import {
-	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiMachineRan, uiSaved, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
@@ -99,6 +99,8 @@ import { SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneRefused, s
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { clock } from "./wasmdroid-text.ts";
+import { checkGpu } from "./wasmdroid-gpu-check.ts";
+import { START_MARK, gpuOk, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { RES, answerKind, kernelItem, resOf, restItem, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
 
@@ -744,13 +746,36 @@ const judgeOf = (r: Response, item: StoreItem): Answer => (DEV || !isWorkerRoute
 const getItem = (item: StoreItem, signal: AbortSignal) =>
 	fetchGated(new URL(item.url), { signal, ...(item.range ? { headers: { Range: `bytes=${item.range.start}-${item.range.end - 1}` } } : {}) }, renew);
 
+/** The set this visit restores (for the report), once main() knows it. */
+let reportSet: string | undefined;
+/** What a report says about this visit: the page, the build, the GPU check, the browser and the machine. */
+function reportFacts(what: string): ReportFacts {
+	const gpu = facts.gpuCheck as GpuCheck | null | undefined;
+	const mem = (navigator as { deviceMemory?: number }).deviceMemory;
+	return {
+		what, page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet, gpu,
+		ua: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: mem,
+		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
+	};
+}
+/** A visit that cannot run: the report to the site's contact as two links (the mail app, Gmail), `what` saying why. */
+const report = (what: string) => uiReport(reportLinks(reportFacts(what), SITE.contact));
+/** The mark of a start that has not finished: written at Start, removed when the phone is touchable or the start fails. Storage that throws is ignored. */
+function startMark(on: boolean) {
+	try {
+		if (on) localStorage.setItem(START_MARK, JSON.stringify({ time: Date.now(), stage: "restore" }));
+		else localStorage.removeItem(START_MARK);
+	} catch { /* no storage: the visit goes on without the mark */ }
+}
+
 /** The circle for a download that stopped (Refused), in the words of its kind. */
 function refuse(e: Refused) {
 	const kind = e.kind === "forbidden" && lastRenew === "resting" ? "resting" : e.kind;
 	status("stage", `download stopped: ${e.message}`);
-	if (kind === "resting") setCircle({ kind: "resting", until: restingUntil(new Date()) });
-	else if (kind === "forbidden") setCircle({ kind: "failed", text: "The human check has expired. Retry to check again." });
-	else setCircle({ kind: "failed", text: `The download stopped (${e.message}). Check your connection, then retry.` });
+	if (kind === "resting") return setCircle({ kind: "resting", until: restingUntil(new Date()) });
+	const text = kind === "forbidden" ? "The human check has expired. Retry to check again." : `The download stopped (${e.message}). Check your connection, then retry.`;
+	report(text);
+	setCircle({ kind: "failed", text });
 }
 
 /** What the visit holds once its files are stored: the plan of the snapshot it restores (none: a fresh boot, `fallback` why not), the look it was saved in. */
@@ -901,8 +926,17 @@ async function main() {
 		status("stage", "not started: a phone or tablet that is not Android");
 		return setCircle({ kind: "phone" });
 	}
-	const unsupported = (why: string) => {
+	// The last visit's start that never finished (a crashed tab): a notice with the report links, once.
+	try {
+		const last = staleStart(localStorage.getItem(START_MARK), Date.now());
+		if (last) {
+			startMark(false);
+			uiLastStopped(reportLinks(reportFacts(`last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`), SITE.contact));
+		}
+	} catch { /* no storage: no notice */ }
+	const unsupported = (why: string, reported = true) => {
 		status("stage", `not started: ${why}`);
+		if (reported) report(`not supported: ${why}`);
 		setCircle({ kind: "unsupported", why });
 	};
 	const support = await checkSupport();
@@ -910,9 +944,16 @@ async function main() {
 	const webgl2 = probeWebGl2();
 	const first = startOf(null, webgl2, served, unserved, PAGE);
 	facts.start = first.kind;
-	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)");
-	if (first.kind === "unserved") return cannotRun(first.kind, first.text);
+	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)", false);
+	if (first.kind === "unserved") {
+		report(first.text);
+		return cannotRun(first.kind, first.text);
+	}
 	const s = served!;
+	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
+	// fresh boot saves nothing to compare, so it skips the check.
+	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
+	const gpuCheck = reportSet ? checkGpu(glUrl!).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
@@ -925,7 +966,9 @@ async function main() {
 		releaseLock = await oneTab();
 	} catch (e) {
 		status("stage", `not started: ${firstLine(e)}`);
-		return setCircle({ kind: "failed", text: `${firstLine(e)}. Close the other tab, then retry.` });
+		const text = `${firstLine(e)}. Close the other tab, then retry.`;
+		report(text);
+		return setCircle({ kind: "failed", text });
 	}
 	vstore = await openStore();
 	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
@@ -939,18 +982,34 @@ async function main() {
 			answer = await startSession(await captcha.token());
 		} catch (e) {
 			status("stage", `the human check failed: ${firstLine(e)}`);
+			report(`the human check failed: ${firstLine(e)}`);
 			return setCircle({ kind: "captcha-failed" });
 		}
 		if (answer === "resting") return setCircle({ kind: "resting", until: restingUntil(new Date()) });
-		if (answer === "network") return setCircle({ kind: "failed", text: "Could not reach wasmdroid. Check your connection, then retry." });
-		if (answer === "failed") return setCircle({ kind: "failed", text: "wasmdroid's server answered with an error. Try again in a few minutes." });
-		if (answer !== "ok") return setCircle({ kind: "captcha-failed" });
+		if (answer === "network" || answer === "failed") {
+			const text = answer === "network" ? "Could not reach wasmdroid. Check your connection, then retry." : "wasmdroid's server answered with an error. Try again in a few minutes.";
+			report(text);
+			return setCircle({ kind: "failed", text });
+		}
+		if (answer !== "ok") {
+			report(`the human check answered ${answer}`);
+			return setCircle({ kind: "captcha-failed" });
+		}
 		expiresAt = Date.now() + SESSION.lifeMs;
 		for (const ev of ["focus", "online"]) addEventListener(ev, checkSession);
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
 	const auto = q.get("start") === "1" || (DEV && q.get("start") !== "0");
+	if (gpuCheck) {
+		const gpu = await gpuCheck;
+		facts.gpuCheck = gpu;
+		status("gpucheck", gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits the set (${gpu.build ?? gpu.renderer})` : `cannot run the set: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
+		if (!gpuOk(gpu)) {
+			report("gpu check");
+			return setCircle({ kind: "gpu" });
+		}
+	}
 	let visit: Visit;
 	try {
 		visit = await settle(s, auto);
@@ -960,6 +1019,8 @@ async function main() {
 	}
 	// Start: the phone restores from the stored files.
 	setCircle({ kind: "starting" });
+	uiLastStopped(null);
+	startMark(true);
 	setPhase("phone");
 	setRan(visit.res);
 	useScreen(visit.res);
@@ -1297,6 +1358,7 @@ function paint(vm: WorkerKernel) {
 	const touchable = () => {
 		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
+			startMark(false);
 			status("touchable", `${secs()} s after the link was opened`);
 		}
 	};
@@ -1458,6 +1520,8 @@ uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
 	page.error = String((e as Error)?.stack ?? e);
+	startMark(false);
+	report(`Android did not start: ${(e as Error)?.message ?? String(e)}`);
 	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");

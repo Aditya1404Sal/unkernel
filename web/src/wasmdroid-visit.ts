@@ -93,4 +93,4 @@ export function answerKind(r: Response | Error, body = ""): Answer {
 export type Circle =
 	| { kind: "phone" } | { kind: "unsupported"; why: string } | { kind: "checking" }
 	| { kind: "downloading"; got: number; total: number } | { kind: "ready" } | { kind: "starting" } | { kind: "running" }
-	| { kind: "resting"; until: Date } | { kind: "captcha-failed" } | { kind: "failed"; text: string };
+	| { kind: "resting"; until: Date } | { kind: "gpu" } | { kind: "captcha-failed" } | { kind: "failed"; text: string };

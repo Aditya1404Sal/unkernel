@@ -17,6 +17,9 @@ import type { Circle, Res } from "./wasmdroid-visit.ts";
  */
 export type Toast = { msg: string; stay?: true; progress?: true };
 
+/** A report as the two links that open the visitor's mail app, or Gmail, with its text filled in. */
+export type ReportLinks = { mailto: string; gmail: string };
+
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
 	status: Record<string, string>;
@@ -56,6 +59,10 @@ export interface AndroidUi {
 	ran: Res | null;
 	/** The landing (its words, the circle) or the phone alone with its row. */
 	phase: "landing" | "phone";
+	/** The links of the report to the site's contact (reportLinks), while a visit that cannot run shows them. */
+	report: ReportLinks | null;
+	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */
+	lastStopped: ReportLinks | null;
 	/** "Will my app work?" (ApkPanel.tsx) is open. */
 	apkPanel: boolean;
 }
@@ -63,7 +70,7 @@ export interface AndroidUi {
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
-	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false,
+	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, report: null, lastStopped: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -115,6 +122,8 @@ export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /** Opens or closes "Will my app work?": a failed install opens it. */
 export const uiApkPanel = (open: boolean) => androidUi.set({ apkPanel: open });
+export const uiReport = (report: ReportLinks | null) => androidUi.set({ report });
+export const uiLastStopped = (lastStopped: ReportLinks | null) => androidUi.set({ lastStopped });
 export const uiWhat = (text: string) => androidUi.set({ what: text });
 export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
 export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });

@@ -3,11 +3,12 @@
 // The circle in the phone's screen before Android runs (wasmdroid-text.ts circleWords says what it shows): a ring that
 // turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
 // wires); grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
-// download, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
+// download, a GPU that cannot run it, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
 // Turnstile shows itself when it asks for a click. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
 // once Android runs.
 import type { CSSProperties } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
+import { ReportLinks } from "./ReportLinks.tsx";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import { circleWords } from "../../wasmdroid-text.ts";
 
@@ -15,6 +16,7 @@ import { circleWords } from "../../wasmdroid-text.ts";
 export function Circle({ hide }: { hide: boolean }) {
 	const c = useAndroidUi((s) => s.circle);
 	const kept = useAndroidUi((s) => s.kept);
+	const report = useAndroidUi((s) => s.report);
 	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined);
 	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
 	const pct = c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
@@ -36,6 +38,7 @@ export function Circle({ hide }: { hide: boolean }) {
 			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
 			{c.kind === "phone" && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
 			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
+			{report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>
 	);
 }

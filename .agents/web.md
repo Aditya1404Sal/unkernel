@@ -3141,6 +3141,21 @@ that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
 
+A visit that restores a set checks the GPU before the big download
+(`wasmdroid-gpu-check.ts` `checkGpu`, started while the human check runs;
+`?fresh=1` skips it): the set's `/lineage/v3/gpu.json` (untracked, like the
+sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
+saved on, and the check compares them with the renderer of this device. A
+device that cannot run them gets the `gpu` circle (`GPU_TEXT`) and no
+download; the result is `facts.gpuCheck` and the status line `gpucheck`. A
+visit that cannot run (the `gpu`, `failed`, `captcha-failed` and `unsupported`
+circles, the "Android did not start" card) gets two links to a ready report to
+`SITE.contact` (`wasmdroid-report.ts` `reportLinks`: `mailto:` and Gmail's
+compose page; the page sends nothing). A start that never finished (a tab that
+crashed) leaves `localStorage` `wasmdroid.starting`, written at Start and
+removed when the phone is touchable or the start fails; the next visit, if the
+mark is under 24 h old, shows `LAST_STOPPED` with the same links.
+
 ## Running and deploying
 
 - `pnpm dev`: Vite on port 8080, all interfaces (`server.host: true` in

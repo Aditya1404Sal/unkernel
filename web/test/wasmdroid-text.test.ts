@@ -10,6 +10,10 @@ import { APK_DOES_NOT, APK_WORKS, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REP
 
 const now = new Date("2026-12-05T20:00:00Z");
 
+test("circleWords: the GPU circle says GPU_TEXT", () => {
+	assert.deepEqual(circleWords({ kind: "gpu" }, now), { title: GPU_TEXT, sub: "" });
+});
+
 test("circleWords: checking, downloading, ready, starting", () => {
 	assert.deepEqual(circleWords({ kind: "checking" }, now), { title: "Checking you're human…", sub: "" });
 	assert.deepEqual(circleWords({ kind: "downloading", got: 205e6, total: 570e6 }, now), { title: "36%", sub: "Getting your phone · 205 of 570 MB" });

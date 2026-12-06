@@ -8,7 +8,7 @@ import { RES, type Res } from "./wasmdroid-visit.ts";
 
 /**
  * The site: its name, contact, the project it is built on, where its source is (the wasmdroid repo, then the owner's
- * unkernel fork, branch wasmdroid/v2), its licences page (the build's licenses.md) and where LineageOS's source and
+ * unkernel fork, branch wasmdroid/v3), its licences page (the build's licenses.md) and where LineageOS's source and
  * the build the image starts from are (guest/distro/android/pins.sh).
  */
 export const SITE = {
@@ -20,8 +20,8 @@ export const SITE = {
 	repo: "https://github.com/pithings/unkernel",
 	source: [
 		{ label: "the wasmdroid project (the site, its Worker, how to build and deploy)", href: "https://github.com/Aditya1404Sal/wasmdroid" },
-		{ label: "the Android port (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2" },
-		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2/guest/distro/android" },
+		{ label: "the Android port (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3" },
+		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/guest/distro/android" },
 	],
 	licenses: "/licenses.md",
 	lineage: {
