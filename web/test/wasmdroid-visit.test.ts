@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Manifest, Served } from "../src/android-manifest.ts";
-import { RES, answerKind, frontBytesOf, resOf, restingUntil, totalBytes, visitItems, warmItem, warmRangeOf } from "../src/wasmdroid-visit.ts";
+import { RES, answerKind, frontBytesOf, resOf, restItem, restRangeOf, restingUntil, totalBytes, visitItems, warmItem, warmRangeOf } from "../src/wasmdroid-visit.ts";
 
 const sha = (c: string) => c.repeat(64);
 
@@ -28,7 +28,7 @@ function header(len: 128 | 136, size: number, prefetch: number, background = 0):
 function served(front: { bytes: number; sha256: string } | null): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 1000, sha256: sha("a"), buildId: "abc" },
-		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, warm: null },
+		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, warm: null, rest: null },
 		gl: { virgl: { file: "virgl.wasm", size: 1, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }
@@ -101,10 +101,32 @@ test("answerKind: a thrown error, a missing marker, and the statuses", () => {
 	const mark = { "x-wasmdroid": "1" };
 	assert.equal(answerKind(new TypeError("Failed to fetch")), "network");
 	assert.equal(answerKind(new Response("", { status: 429 })), "resting");
-	assert.equal(answerKind(new Response("", { status: 403 })), "resting");
+	assert.equal(answerKind(new Response("", { status: 403 })), "failed");
+	assert.equal(answerKind(new Response("", { status: 502 })), "failed");
+	assert.equal(answerKind(new Response("", { status: 200 })), "failed");
 	assert.equal(answerKind(new Response("", { status: 200, headers: mark })), "ok");
 	assert.equal(answerKind(new Response("", { status: 206, headers: mark })), "ok");
 	assert.equal(answerKind(new Response(null, { status: 304, headers: mark })), "ok");
 	assert.equal(answerKind(new Response("", { status: 403, headers: mark })), "forbidden");
 	assert.equal(answerKind(new Response("", { status: 500, headers: mark })), "failed");
+});
+test("answerKind: without the marker, 429 or Cloudflare's 1027 page is resting; any other status is a failure", () => {
+	assert.equal(answerKind(new Response("", { status: 503 }), "error code: 1027"), "resting");
+	assert.equal(answerKind(new Response("", { status: 503 }), "bad gateway"), "failed");
+	assert.equal(answerKind(new Response("", { status: 429 }), "anything"), "resting");
+	assert.equal(answerKind(new Response("", { status: 503, headers: { "x-wasmdroid": "1" } }), "error code: 1027"), "failed");
+});
+test("restRangeOf: [background, size), null when the background reaches the end or there is none", () => {
+	assert.deepEqual(restRangeOf(header(136, 5000000, 1000, 4000), 5000000), { offset: 4000, bytes: 4996000 });
+	assert.equal(restRangeOf(header(136, 5000000, 1000, 5000000), 5000000), null);
+	assert.equal(restRangeOf(header(136, 5000000, 1000, 0), 5000000), null);
+	assert.equal(restRangeOf(header(128, 5000000, 2000), 5000000), null);
+	assert.equal(restRangeOf(new Uint8Array(136), 5000000), null);
+});
+test("restItem: key rest, the image's URL, the range [background, size); null without one; not in the circle", () => {
+	const s = served({ bytes: 1000, sha256: sha("e") });
+	s.distro.rest = { offset: 4000, bytes: 4996000, sha256: sha("9") };
+	assert.deepEqual(restItem(s, PAGE), { key: "rest", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 4996000, sha256: sha("9"), range: { start: 4000, end: 5000000 } });
+	assert.ok(!visitItems(s, manifest, MANIFEST, PAGE).some((i) => i.key === "rest"));
+	assert.equal(restItem(served(null), PAGE), null);
 });

@@ -81,7 +81,7 @@ export type ManifestFile = { file: string; size: number; sha256: string };
  */
 export interface Served {
 	kernel: { url: string; size: number; sha256: string; buildId: string };
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null };
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null };
 	gl: { virgl: ManifestFile; glue: { file: string; sha256: string } };
 }
 
@@ -110,6 +110,8 @@ export interface Manifest {
 	format?: string;
 	/** The kernel's banner (its linux_banner): its #id is the kernel build the snapshot needs (buildIdOf). */
 	fingerprint: string; cpus: number; memoryMiB: number;
+	/** The screen the snapshot was saved at (the Save button's); none in older saves. */
+	display?: { width: number; height: number; dpi?: number };
 	/** The kernel the session booted (the page's own then): a record, never fetched. */
 	kernel?: ManifestFile;
 	/**
@@ -536,9 +538,9 @@ export function buildIdOf(banner: string): string {
 /**
  * The restore's plan, all before any download: the manifest's snapshot and data disk as URLs (planned), and the
  * refusals of a snapshot that cannot restore on this page ("mismatch", not tried again: buildMismatch,
- * networkMismatch). `net`: this page has a network (?wisp=).
+ * networkMismatch). `net`: this page has a network (?wisp=). `screen`: the visit's size; a manifest that names another is refused.
  */
-export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: boolean): Plan {
+export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: boolean, screen?: { width: number; height: number }): Plan {
 	let p: Plan;
 	try {
 		p = planned(m, url, page);
@@ -548,6 +550,9 @@ export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: bo
 	}
 	const other = buildMismatch(m, served) ?? networkMismatch(m, net);
 	if (other) throw other;
+	const d = m.display;
+	if (screen && d && (d.width !== screen.width || d.height !== screen.height))
+		throw new NotRestored("manifest", `this snapshot is for a ${d.width}x${d.height} screen, and this visit is ${screen.width}x${screen.height}: choose that size, or use a snapshot of ${screen.width}x${screen.height}`);
 	return p;
 }
 

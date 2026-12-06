@@ -97,9 +97,10 @@ import {
 } from "./android-manifest.ts";
 import { SITE, freshHref, isWorkerRoute, limitHintIn, siteStart } from "./wasmdroid.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
-import { fetchGated, renewSession, startSession } from "./wasmdroid-session.ts";
+import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
+import { clock } from "./wasmdroid-text.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { RES, answerKind, kernelItem, resOf, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { RES, answerKind, kernelItem, resOf, restItem, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -476,6 +477,9 @@ let distroFront: { opfs: string; bytes: number } | undefined;
 /** The image's warm part in OPFS (HttpDiskSpec.warm), when an earlier visit stored it; else, with a front, the item to download once the phone runs. */
 let distroWarm: { opfs: string; offset: number; bytes: number } | undefined;
 let warmToFetch: StoreItem | undefined;
+/** The rest of the image after the warm part (HttpDiskSpec.rest), likewise. */
+let distroRest: { opfs: string; offset: number; bytes: number } | undefined;
+let restToFetch: StoreItem | undefined;
 /** A file of the visit, from the store; one the store lost (the browser evicted it) is fetched again. */
 async function storedFile(key: string, url: URL, what: string, signal?: AbortSignal): Promise<Response> {
 	const item = stored.get(key);
@@ -574,12 +578,12 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroWarm ? { warm: distroWarm } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroWarm ? { warm: distroWarm } : {}), ...(distroFront && distroWarm && distroRest ? { rest: distroRest } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
 		display: { width: W, height: H, dpi: DPI },
-		onOutput, log,
+		onOutput, log, onRefused,
 		onProgress: (pr) => {
 			status("stage", `${pr.stage} (${secs()} s)`);
 			mark(`p_${pr.stage}`);
@@ -690,7 +694,9 @@ function useScreen(res: Res) {
 
 // The visitor's session with the Worker: the human check's token is posted to /session (a cookie the big files need),
 // renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither.
-const SESSION_RENEW_MS = Number(q.get("renew")) > 0 ? Number(q.get("renew")) * 1000 : (11 * 60 + 30) * 60000;
+const SESSION = sessionTiming(Number(q.get("renew")));
+/** When the cookie ends by the wall clock (ms; 0: no session yet). */
+let expiresAt = 0;
 let captcha: ReturnType<typeof captchaIn> | undefined;
 let renewing: Promise<Answer> | null = null;
 let lastRenew: Answer = "ok";
@@ -699,10 +705,28 @@ function renew(): Promise<Answer> {
 	if (DEV || !captcha) return Promise.resolve("ok");
 	return renewing ??= renewSession(() => captcha!.token()).catch((): Answer => "failed").then((a) => {
 		lastRenew = a;
+		if (a === "ok") expiresAt = Date.now() + SESSION.lifeMs;
 		renewing = null;
 		return a;
 	});
 }
+
+/** Renews the session when the wall clock says it is near its end (a laptop that slept, a hidden tab: a timer alone would not know). */
+function checkSession() {
+	if (DEV || !captcha || !expiresAt || !renewalDue(expiresAt, Date.now(), SESSION.marginMs)) return;
+	void renew().then((a) => { if (a !== "ok") status("session", `its renewal answered ${a}`); });
+}
+
+/** The phone's reads of the image that the Worker refused (403: renew and ask again; 429: the daily limit, said once). */
+let restingSaid = false;
+const onRefused = refusalHandler({
+	renew,
+	resting: () => {
+		if (restingSaid) return;
+		restingSaid = true;
+		status("resting", `wasmdroid is resting: new reads from the server stop until ${clock(restingUntil(new Date()))}`);
+	},
+});
 
 /** What a visit's download of `item` answered: the Worker's marker only counts on the Worker's routes (the kernel is a static file). */
 const judgeOf = (r: Response, item: StoreItem): Answer => (DEV || !isWorkerRoute(new URL(item.url), PAGE) ? (r.ok ? "ok" : "failed") : answerKind(r));
@@ -763,7 +787,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			status("cpus", r.cpus.why);
 			cpusShown(r.cpus);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
-			const p = planOf(r.m, r.url, PAGE, s, !!net);
+			const p = planOf(r.m, r.url, PAGE, s, !!net, RES[res]);
 			items = visitItems(s, r.m, r.url, PAGE);
 			if (picked) status("look", picked);
 			plan = p;
@@ -777,7 +801,8 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	const total = totalBytes(items);
 	// The warm part stays in the store while it belongs to this image; it is not in the circle's total.
 	const warm = plan ? warmItem(s, PAGE) : null;
-	const keep = warm ? [...items, warm] : items;
+	const rest = plan && warm ? restItem(s, PAGE) : null;
+	const keep = [...items, ...(warm ? [warm] : []), ...(rest ? [rest] : [])];
 	if (plan) await vstore.prune(keep);
 	let shown = 0;
 	const progress = (got: number) => {
@@ -810,8 +835,12 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	const warmHere = warm && warmPath ? await vstore.has(warm) : false;
 	distroWarm = warm && warmPath && warmHere ? { opfs: warmPath, offset: warm.range!.start, bytes: warm.bytes } : undefined;
 	warmToFetch = warm && warmPath && !warmHere ? warm : undefined;
+	const restPath = rest && warmPath ? vstore.opfsPath(rest) : null;
+	const restHere = rest && restPath ? await vstore.has(rest) : false;
+	distroRest = rest && restPath && restHere && distroWarm ? { opfs: restPath, offset: rest.range!.start, bytes: rest.bytes } : undefined;
+	restToFetch = rest && restPath && !restHere ? rest : undefined;
 	setKept({ bytes: total, ...(vstore.persistent ? {} : { memory: true }) });
-	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, warm: distroWarm ? "stored" : "none" };
+	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, warm: distroWarm ? "stored" : "none", rest: distroRest ? "stored" : "none" };
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
@@ -902,8 +931,12 @@ async function main() {
 		}
 		if (answer === "resting") return setCircle({ kind: "resting", until: restingUntil(new Date()) });
 		if (answer === "network") return setCircle({ kind: "failed", text: "Could not reach wasmdroid. Check your connection, then retry." });
+		if (answer === "failed") return setCircle({ kind: "failed", text: "wasmdroid's server answered with an error. Try again in a few minutes." });
 		if (answer !== "ok") return setCircle({ kind: "captcha-failed" });
-		setInterval(() => void renew().then((a) => { if (a !== "ok") status("session", `its renewal answered ${a}`); }), SESSION_RENEW_MS);
+		expiresAt = Date.now() + SESSION.lifeMs;
+		for (const ev of ["focus", "online"]) addEventListener(ev, checkSession);
+		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
+		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
 	const auto = q.get("start") === "1" || (DEV && q.get("start") !== "0");
 	let visit: Visit;
@@ -978,36 +1011,45 @@ async function main() {
 	running(vm, s, plan, tries);
 }
 
-/** What the warm part of the image is doing (facts.visit.warm). */
-type WarmState = "none" | "downloading" | "stored" | "failed" | "refused";
-const setWarm = (w: WarmState) => { (facts.visit as { warm: WarmState }).warm = w; };
+/** What the warm part and the rest of the image are doing (facts.visit.warm, facts.visit.rest). */
+type PartState = "none" | "downloading" | "stored" | "failed" | "refused";
 
 /**
- * After Start: the image's warm part [prefetch, background) comes in as one stored item (the same store, SHA-256 check
- * and cookie renewal as the visit's files), then the running image disk reads it locally. Any failure (the daily
- * limit, a full disk, a refused file) leaves the phone reading on demand; there is no retry.
+ * After Start: a part of the image comes in as one stored item (the same store, SHA-256 check and cookie renewal as the
+ * visit's files), then the running image disk reads it locally. Any failure (the daily limit, a full disk, a refused
+ * file) leaves the phone reading on demand; there is no retry. True when the disk took it.
  */
-async function fetchWarm(vm: WorkerKernel, item: StoreItem) {
+async function fetchPart(vm: WorkerKernel, item: StoreItem, key: "warm" | "rest"): Promise<boolean> {
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
-	setWarm("downloading");
-	mark("warm_start");
+	const set = (w: PartState) => { (facts.visit as unknown as Record<string, PartState>)[key] = w; };
+	set("downloading");
+	mark(`${key}_start`);
 	const failed = (e: unknown) => {
-		setWarm("failed");
-		log(`[host] android: the image's warm part did not come in (${firstLine(e)}); the phone reads it on demand`);
+		set("failed");
+		log(`[host] android: the image's ${key} part did not come in (${firstLine(e)}); the phone reads it on demand`);
+		return false;
 	};
 	try {
 		await downloadItems([item], vstore, getItem, judgeOf, () => {}, stop.signal);
 	} catch (e) {
 		return failed(e);
 	}
-	mark("warm_stored");
+	mark(`${key}_stored`);
 	const opfs = vstore.opfsPath(item);
 	try {
-		setWarm(opfs && (await vm.extendFront(opfs, item.range!.start, item.bytes)) ? "stored" : "refused");
+		const taken = !!opfs && (await vm.extendFront(opfs, item.range!.start, item.bytes));
+		set(taken ? "stored" : "refused");
+		return taken;
 	} catch (e) {
-		failed(e);
+		return failed(e);
 	}
+}
+
+/** The warm part, then the rest after it (each needs the front before it, so a part that did not come in ends the chain). */
+async function fetchParts(vm: WorkerKernel) {
+	if (warmToFetch && !(await fetchPart(vm, warmToFetch, "warm"))) return;
+	if (restToFetch && (warmToFetch || distroWarm)) await fetchPart(vm, restToFetch, "rest");
 }
 
 /**
@@ -1021,7 +1063,7 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	facts.display = "scanout";
-	if (warmToFetch) void fetchWarm(vm, warmToFetch);
+	void fetchParts(vm);
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
 	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));

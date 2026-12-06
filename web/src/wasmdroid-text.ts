@@ -32,7 +32,7 @@ export type Kept = { bytes: number; memory?: boolean };
 const MB = (n: number) => Math.round(n / 1e6);
 
 /** The time of day (HH:MM) of `d` in `tz` (an IANA zone; default this browser's). */
-const clock = (d: Date, tz?: string) =>
+export const clock = (d: Date, tz?: string) =>
 	new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(d);
 
 /**

@@ -28,10 +28,11 @@ export const webDevices: DeviceRegistry = extendDevices(coreDevices, {
 			if (spec.front && !front) ctx.log(`[host] front ${spec.front.opfs}: none`);
 			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
 			const base = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
-			if (front && spec.warm) {
-				const warm = await opfsFrontReader(spec.warm.opfs, spec.warm.bytes);
-				if (!warm) ctx.log(`[host] warm ${spec.warm.opfs}: none`);
-				else if (base.extendFront(warm, spec.warm.offset)) ctx.log(`[host] ${spec.url}: front extended by ${spec.warm.bytes} bytes at ${spec.warm.offset}`);
+			for (const [what, part] of [["warm", spec.warm], ["rest", spec.rest]] as const) {
+				if (!front || !part) continue;
+				const reader = await opfsFrontReader(part.opfs, part.bytes);
+				if (!reader) ctx.log(`[host] ${what} ${part.opfs}: none`);
+				else if (base.extendFront(reader, part.offset)) ctx.log(`[host] ${spec.url}: front extended by ${part.bytes} bytes at ${part.offset}`);
 			}
 			if (spec.readOnly) return new BaseDisk(base);
 			const store = spec.persist && typeof indexedDB !== "undefined" ? new IdbStore(spec.persist, { log: ctx.log }) : null;

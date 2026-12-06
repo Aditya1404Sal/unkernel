@@ -79,6 +79,8 @@ export interface HttpDiskSpec extends SpecCommon {
 	front?: { opfs: string; bytes: number };
 	/** Browsers, with `front`: a local copy of [offset, offset + bytes) of the image, the part after the front, in the file `opfs` (HttpBase.extendFront). Missing, short or refused: none. Node ignores it. */
 	warm?: { opfs: string; offset: number; bytes: number };
+	/** Browsers, with `warm`: a local copy of the rest of the image after it, up to the image's end (its last chunk may be partial; HttpBase.extendFront). Missing, short or refused: none. Node ignores it. */
+	rest?: { opfs: string; offset: number; bytes: number };
 	/** With readOnly, as a distro image: its SHA-256 (hex), the stamp a snapshot records (distro.ts). */
 	sha256?: string;
 }

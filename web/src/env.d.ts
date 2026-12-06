@@ -13,6 +13,9 @@ declare const __KW_BUILD__: {
 	date: string;
 };
 
+/** The Turnstile site key of the build (web/scripts/turnstile.ts turnstileKeyFor); undefined where nothing defines it. */
+declare const __KW_TURNSTILE__: string | undefined;
+
 /** KW_WISP at build time, split at commas: the page's default Wisp servers (net.ts); empty for the project's own. */
 declare const __KW_WISP__: readonly string[];
 
@@ -39,7 +42,7 @@ declare module "virtual:unkernel-kernel" {
 declare module "virtual:unkernel-android" {
 	export const android: {
 		kernel: { url: string; size: number; sha256: string; buildId: string };
-		distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null };
+		distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null };
 		gl: { virgl: { file: string; size: number; sha256: string }; glue: { file: string; sha256: string } };
 	} | null;
 	export const androidWhy: string;
