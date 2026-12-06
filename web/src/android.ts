@@ -95,7 +95,7 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { SITE, freshHref, isWorkerRoute, limitHintIn, siteStart } from "./wasmdroid.ts";
+import { SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { clock } from "./wasmdroid-text.ts";
@@ -863,6 +863,7 @@ document.addEventListener("click", (e) => {
 	if (t?.closest("#start")) pressStart?.();
 	else if (t?.closest("#retry")) location.reload();
 	else if (t?.closest("#copy-link")) void navigator.clipboard?.writeText(PAGE.href).catch(() => {});
+	else if (t?.closest("#boot-fresh")) location.href = freshHref(PAGE);
 });
 setRes(storedRes());
 let chosen = androidUi.get().res;
@@ -895,8 +896,8 @@ async function settle(s: Served, auto: boolean): Promise<Visit> {
 }
 
 async function main() {
-	// A phone or tablet is refused before any request to the site's Worker.
-	if (isMobile()) {
+	// A phone or tablet is refused before any request to the site's Worker (not on the test site).
+	if (phoneRefused(isMobile(), TEST_SITE)) {
 		status("stage", "not started: a phone or tablet");
 		return setCircle({ kind: "phone" });
 	}

@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/1080/set.json", auto: false });
@@ -46,6 +46,13 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.contact, "contact@wasmdroid.dev");
 	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
 	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
+});
+test("phoneRefused: a phone is refused on the live site and let through on the test site (KW_WASMDROID_TEST=1)", () => {
+	assert.equal(phoneRefused(true, false), true);
+	assert.equal(phoneRefused(true, true), false);
+	assert.equal(phoneRefused(false, false), false);
+	assert.equal(phoneRefused(false, true), false);
+	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
 test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {
 	assert.equal(SITE.licenses, "/licenses.md");

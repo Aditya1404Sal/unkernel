@@ -4,9 +4,11 @@
 // turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
 // wires); grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
 // download, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
-// Turnstile shows itself when it asks for a click. Hidden once Android runs.
+// Turnstile shows itself when it asks for a click. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
+// once Android runs.
 import type { CSSProperties } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
+import { TEST_SITE } from "../../wasmdroid.ts";
 import { circleWords } from "../../wasmdroid-text.ts";
 
 /** `hide`: the phone runs, or a card is in the screen's place; the circle stays mounted so that #ts and #start exist. */
@@ -31,6 +33,7 @@ export function Circle({ hide }: { hide: boolean }) {
 				</div>
 			)}
 			<p role="status" className={ring && c.kind !== "resting" ? "android-circle-sub" : "android-circle-words"}>{line}</p>
+			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
 			{c.kind === "phone" && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
 			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
 		</div>

@@ -101,6 +101,8 @@
 @keyframes android-turn { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) { .android-ring[data-spin] { animation: none; } }
 .android-circle-sub { font-size: clamp(10px, 4.4cqw, 12px); line-height: 1.4; color: #9aa4b2; }
+.android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
+.android-fresh:hover { filter: brightness(1.1); }
 .android-circle-words { font-size: clamp(12px, 5cqw, 14px); line-height: 1.45; color: #cfd6de; text-wrap: balance; }
 .android-ts:empty { display: none; }
 
