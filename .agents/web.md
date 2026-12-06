@@ -3100,8 +3100,10 @@ toast, the lines as text
 
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores the set of the chosen screen size
-(`DEFAULT_SET`: `/lineage/1080/set.json` or `/lineage/1440/set.json`,
-`localStorage` `wasmdroid.res`) on the page's own origin (`?fresh=1`
+(`DEFAULT_SET`: `/lineage/v3/1080/set.json` or `/lineage/v3/1440/set.json`,
+`localStorage` `wasmdroid.res`; a release whose kernel, renderer or image
+changes has a folder of its own, so the live site's set stays whole while
+the next one is uploaded) on the page's own origin (`?fresh=1`
 boots fresh, and the "boot fresh" link of a failed restore, `freshHref`,
 is that URL). `main()` goes: phone refusal (`isMobile`, no request), the
 browser checks, the one-tab lock (before any Worker request), the human

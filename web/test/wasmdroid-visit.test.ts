@@ -47,8 +47,8 @@ test("resOf: only \"1440\" picks 1440", () => {
 });
 test("RES values", () => {
 	assert.deepEqual(RES, {
-		"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/1080/set.json" },
-		"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/1440/set.json" },
+		"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v3/1080/set.json" },
+		"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v3/1440/set.json" },
 	});
 });
 test("frontBytesOf: the prefetch, else 0", () => {

@@ -11,8 +11,8 @@ export type Res = "1080" | "1440";
 
 /** The two screen sizes and the set of snapshots each one is restored from. */
 export const RES: Record<Res, { width: number; height: number; dpi: number; set: string }> = {
-	"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/1080/set.json" },
-	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/1440/set.json" },
+	"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v3/1080/set.json" },
+	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v3/1440/set.json" },
 };
 
 /** The stored choice (localStorage `wasmdroid.res`): 1440 only for "1440". */
