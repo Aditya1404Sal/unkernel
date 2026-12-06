@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for wasmdroid.dev's failure report helpers (src/wasmdroid-report.ts).
+//
+//   node --test web/test/wasmdroid-report.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { capsetDiffs, gpuOk, parseSavedGpu, reportLinks, reportText, staleStart, type ReportFacts } from "../src/wasmdroid-report.ts";
+
+const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
+
+test("parseSavedGpu: valid round-trips, anything else is null", () => {
+	assert.deepEqual(parseSavedGpu(saved), saved);
+	assert.equal(parseSavedGpu(null), null);
+	assert.equal(parseSavedGpu("<html>"), null);
+	assert.equal(parseSavedGpu({}), null);
+	assert.equal(parseSavedGpu({ build: "b", profile: 1, capset1: "00" }), null);
+	assert.equal(parseSavedGpu({ ...saved, capset1: "abc" }), null);
+	assert.equal(parseSavedGpu({ ...saved, capset2: "zz" }), null);
+	assert.equal(parseSavedGpu({ ...saved, profile: "1" }), null);
+});
+
+test("gpuOk: false only when a cover is false", () => {
+	assert.equal(gpuOk(null), true);
+	assert.equal(gpuOk({ renderer: "x", error: "e" }), true);
+	assert.equal(gpuOk({ renderer: "x", covers: { 1: true, 2: true } }), true);
+	assert.equal(gpuOk({ renderer: "x", covers: { 1: true, 2: false } }), false);
+});
+
+test("capsetDiffs", () => {
+	const a = new Uint8Array(16);
+	assert.deepEqual(capsetDiffs(1, a, new Uint8Array(16)), []);
+	const s = new Uint8Array(16);
+	s[12] = 0x10;
+	assert.deepEqual(capsetDiffs(1, s, new Uint8Array(16)), ["1:3 0x10->0x0"]);
+	const many = new Uint8Array(80).fill(1);
+	assert.equal(capsetDiffs(2, many, new Uint8Array(80)).length, 12);
+	const short = new Uint8Array(8).fill(0);
+	short[4] = 1;
+	assert.deepEqual(capsetDiffs(1, short, new Uint8Array(4)), ["1:1 0x1->0x0"]);
+});
+
+const facts: ReportFacts = { what: "boot failed", page: "p1", renderer: "R", ua: "UA", screen: "10x10", time: "t" };
+
+test("reportText: ordered keys, absent skipped, cut", () => {
+	const t = reportText({ ...facts, cores: 8, gpu: { renderer: "R", covers: { 1: true, 2: false }, diffs: ["1:3 0x10->0x0", "1:4 0x1->0x2"] } });
+	assert.deepEqual(t.split("\n").map((l) => l.split(":")[0]), ["what", "page", "renderer", "gpu", "browser", "cores", "screen", "time"]);
+	assert.match(t, /gpu: R; covers 1 true 2 false; 1:3 0x10->0x0, 1:4 0x1->0x2/);
+	assert.match(reportText({ ...facts, gpu: { renderer: "R", error: "boom" } }), /gpu: R; check failed: boom/);
+	const long = reportText({ ...facts, ua: "x".repeat(5000) });
+	assert.ok(long.length <= 1800);
+	assert.ok(long.endsWith("…"));
+});
+
+test("reportLinks", () => {
+	const l = reportLinks(facts, "contact@wasmdroid.dev");
+	new URL(l.mailto);
+	const g = new URL(l.gmail);
+	assert.ok(l.mailto.startsWith("mailto:contact@wasmdroid.dev?subject="));
+	assert.equal(g.searchParams.get("body"), reportText(facts));
+	const big = reportLinks({ ...facts, what: "w".repeat(200), ua: "x".repeat(5000) }, "contact@wasmdroid.dev");
+	new URL(big.mailto);
+	assert.equal(new URL(big.gmail).searchParams.get("su"), "wasmdroid report: " + "w".repeat(60));
+});
+
+test("staleStart", () => {
+	const now = 1e12;
+	const h = 3600e3;
+	const mark = (t: number) => JSON.stringify({ time: t, stage: "s" });
+	assert.deepEqual(staleStart(mark(now - h), now), { time: now - h, stage: "s" });
+	assert.equal(staleStart(mark(now - 25 * h), now), null);
+	assert.equal(staleStart(mark(now + h), now), null);
+	assert.equal(staleStart("garbage", now), null);
+	assert.equal(staleStart(null, now), null);
+	assert.equal(staleStart("{}", now), null);
+	assert.equal(staleStart('{"time":"x","stage":"s"}', now), null);
+});

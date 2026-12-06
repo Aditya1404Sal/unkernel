@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, APK_WORKS, FOOT, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, APK_WORKS, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -55,4 +55,11 @@ test("the constant copy is the design's, with Android 17", () => {
 		"Camera, GPS, calls and SMS.",
 		"32-bit-only apps (the kernel has no AArch32).",
 	]);
+});
+
+test("the report words", () => {
+	assert.equal(REPORT_LABEL, "Email us the report");
+	assert.equal(GMAIL_LABEL, "open in Gmail");
+	assert.equal(GPU_TEXT, "This device's GPU cannot run wasmdroid yet.");
+	assert.equal(LAST_STOPPED, "Your last visit stopped while Android was starting.");
 });

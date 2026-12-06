@@ -11,6 +11,10 @@ export const LEAD = "A real Android 17 phone, booted inside this tab. No app to 
 export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"] as const;
 export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download";
 export const FOOT = "built on unkernel · open source";
+export const REPORT_LABEL = "Email us the report";
+export const GMAIL_LABEL = "open in Gmail";
+export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
+export const LAST_STOPPED = "Your last visit stopped while Android was starting.";
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
 /** "Will my app work?": what works, and what does not. */
