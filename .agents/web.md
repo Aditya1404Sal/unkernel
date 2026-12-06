@@ -3105,7 +3105,9 @@ visit with no `?restore=` restores the set of the chosen screen size
 changes has a folder of its own, so the live site's set stays whole while
 the next one is uploaded) on the page's own origin (`?fresh=1`
 boots fresh, and the "boot fresh" link of a failed restore, `freshHref`,
-is that URL). `main()` goes: phone refusal (`isMobile`, no request), the
+is that URL). `main()` goes: the refusal of a phone or tablet that is not
+Android (`isMobile` and the user agent, no request; an iPhone or iPad does
+not run it yet), the
 browser checks, the one-tab lock (before any Worker request), the human
 check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
 (`wasmdroid-session.ts`), the download into the browser's storage
@@ -3126,10 +3128,10 @@ of it (to its end) come in as stored items and extend the front
 check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
-page restores (`web/public/lineage/<size>/set.json` and the folders beside
+page restores (`web/public/lineage/v3/<size>/set.json` and the folders beside
 it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
-A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): a phone is let through (`phoneRefused`) and the
+A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): every phone is let through (`phoneRefused`) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, "this version has no internet",
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences

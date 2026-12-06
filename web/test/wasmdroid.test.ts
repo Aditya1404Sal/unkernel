@@ -47,11 +47,17 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
 	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
 });
-test("phoneRefused: a phone is refused on the live site and let through on the test site (KW_WASMDROID_TEST=1)", () => {
-	assert.equal(phoneRefused(true, false), true);
-	assert.equal(phoneRefused(true, true), false);
-	assert.equal(phoneRefused(false, false), false);
-	assert.equal(phoneRefused(false, true), false);
+test("phoneRefused: on the live site an Android phone is let through and an iPhone or iPad is refused; the test site (KW_WASMDROID_TEST=1) lets every phone through", () => {
+	const android = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
+	const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+	const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+	const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+	assert.equal(phoneRefused(true, android, false), false);
+	assert.equal(phoneRefused(true, iphone, false), true);
+	assert.equal(phoneRefused(true, ipad, false), true); // iPadOS says Macintosh; isMobile() sees its touch screen
+	assert.equal(phoneRefused(true, iphone, true), false);
+	assert.equal(phoneRefused(false, mac, false), false);
+	assert.equal(phoneRefused(false, mac, true), false);
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
 test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {

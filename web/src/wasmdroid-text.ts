@@ -6,12 +6,12 @@
 import type { Circle } from "./wasmdroid-visit.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
-export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own computer.";
+export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
 /** The line under the phone, as its steps. */
 export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"] as const;
-export const REQS = "Desktop Chrome or Edge · about 16 GB RAM";
+export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download";
 export const FOOT = "built on unkernel · open source";
-export const PHONES_TEXT = "wasmdroid is not supported on phones. Open wasmdroid.dev on a desktop computer.";
+export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
@@ -43,7 +43,7 @@ export const clock = (d: Date, tz?: string) =>
 export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { title: string; sub: string } {
 	switch (c.kind) {
 		case "phone": return { title: PHONES_TEXT, sub: "" };
-		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current desktop Chrome or Edge.`, sub: "" };
+		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.`, sub: "" };
 		case "checking": return { title: "Checking you're human…", sub: "" };
 		case "downloading": {
 			// Rounded, but 100% only once everything is there.

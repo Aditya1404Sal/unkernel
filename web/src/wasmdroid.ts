@@ -33,12 +33,12 @@ export const SITE = {
 	licenses: string; lineage: { source: string; build: string };
 };
 
-/** A build of the test site (KW_WASMDROID_TEST=1): phones are let through and the circle has a red Boot fresh. */
+/** A build of the test site (KW_WASMDROID_TEST=1): every phone is let through and the circle has a red Boot fresh. */
 export const TEST_SITE: boolean = typeof __KW_WASMDROID_TEST__ === "boolean" ? __KW_WASMDROID_TEST__ : false;
 
-/** Whether a phone or tablet is refused before any request: on the live site, not on the test site. */
-export function phoneRefused(mobile: boolean, testSite: boolean): boolean {
-	return mobile && !testSite;
+/** Whether a phone or tablet is refused before any request: on the live site, one that is not Android (`ua`, the user agent; an iPhone or iPad does not run it yet), not on the test site. */
+export function phoneRefused(mobile: boolean, ua: string, testSite: boolean): boolean {
+	return mobile && !/Android/i.test(ua) && !testSite;
 }
 
 /** The snapshot set a visit restores when the link names none, per screen size (on this site's origin). */

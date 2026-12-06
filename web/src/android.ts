@@ -896,9 +896,9 @@ async function settle(s: Served, auto: boolean): Promise<Visit> {
 }
 
 async function main() {
-	// A phone or tablet is refused before any request to the site's Worker (not on the test site).
-	if (phoneRefused(isMobile(), TEST_SITE)) {
-		status("stage", "not started: a phone or tablet");
+	// A phone or tablet that is not Android is refused before any request to the site's Worker (not on the test site).
+	if (phoneRefused(isMobile(), navigator.userAgent, TEST_SITE)) {
+		status("stage", "not started: a phone or tablet that is not Android");
 		return setCircle({ kind: "phone" });
 	}
 	const unsupported = (why: string) => {

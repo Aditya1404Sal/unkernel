@@ -22,8 +22,8 @@ test("circleWords: checking, downloading, ready, starting", () => {
 });
 
 test("circleWords: phone, unsupported, captcha-failed, failed", () => {
-	assert.equal(circleWords({ kind: "phone" }, now).title, "wasmdroid is not supported on phones. Open wasmdroid.dev on a desktop computer.");
-	assert.equal(circleWords({ kind: "unsupported", why: "it has no JSPI" }, now).title, "This browser cannot run wasmdroid: it has no JSPI. Use a current desktop Chrome or Edge.");
+	assert.equal(circleWords({ kind: "phone" }, now).title, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
+	assert.equal(circleWords({ kind: "unsupported", why: "it has no JSPI" }, now).title, "This browser cannot run wasmdroid: it has no JSPI. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.");
 	assert.equal(circleWords({ kind: "captcha-failed" }, now).title, "The human check could not run. An ad blocker or VPN may block it.");
 	assert.equal(circleWords({ kind: "failed", text: "The download stopped: network" }, now).title, "The download stopped: network");
 });
@@ -39,11 +39,11 @@ test("circleWords: resting shows the time the limit lifts in the zone asked for"
 
 test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(HEADLINE, "Android, running entirely in your browser.");
-	assert.equal(LEAD, "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own computer.");
+	assert.equal(LEAD, "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
 	assert.deepEqual(HOW, ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
-	assert.equal(REQS, "Desktop Chrome or Edge · about 16 GB RAM");
+	assert.equal(REQS, "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download");
 	assert.equal(FOOT, "built on unkernel · open source");
-	assert.equal(PHONES_TEXT, "wasmdroid is not supported on phones. Open wasmdroid.dev on a desktop computer.");
+	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
 	]);
