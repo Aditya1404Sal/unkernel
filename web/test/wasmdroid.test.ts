@@ -44,7 +44,8 @@ test("limitHintIn: a failure text that names one of the Worker's routes gets the
 test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.name, "wasmdroid");
 	assert.equal(SITE.contact, "contact@wasmdroid.dev");
-	for (const l of SITE.source) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
+	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
+	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
 });
 
 test("DEFAULT_SET follows the resolution", () => {
