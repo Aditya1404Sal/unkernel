@@ -45,7 +45,7 @@ const FINGERPRINT = "Linux version 7.3.4+ (unkernel@unkernel) (Ubuntu clang vers
 function served(): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 14557262, sha256: "73b7b4685ec1dac32dbe091f082f9ad69faf421aa084033074de11f5cb21c21b", buildId: "6d76af28e3c0" },
-		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, warm: null },
+		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, warm: null, rest: null },
 		gl: { virgl: { file: "virgl.wasm", size: 530655, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }
@@ -1333,4 +1333,14 @@ test("quietForSnapshot: a screen that does not hold still, or a renderer that ne
 	const mute = fakeVm(() => undefined, { commands: () => n++, seq: () => 3 });
 	await assert.rejects(quietForSnapshot(mute.vm, FAST),
 		/^Error: android did not quieten for a snapshot: the renderer and the scanout did not go idle for 60 ms within 400 ms; and the undo failed: the scanout wake did not run: no answer within 0\.2 s$/);
+});
+
+test("planOf: a manifest saved for another screen than this visit's is refused in plain words", () => {
+	const m = { ...snapshot(), display: { width: 1440, height: 2560, dpi: 640 } } as Manifest;
+	const screen = { width: 1080, height: 1920 };
+	assert.throws(() => planOf(m, AT, PAGE, served(), true, screen), (e: unknown) => e instanceof NotRestored && e.kind === "manifest"
+		&& /^this snapshot is for a 1440x2560 screen, and this visit is 1080x1920: choose that size, or use a snapshot of 1080x1920$/.test(e.message));
+	assert.ok(planOf({ ...m, display: { width: 1080, height: 1920, dpi: 480 } } as Manifest, AT, PAGE, served(), true, screen));
+	assert.ok(planOf(m, AT, PAGE, served(), true));   // no screen given: nothing to compare
+	assert.ok(planOf(snapshot(), AT, PAGE, served(), true, screen));   // an older manifest names no display
 });

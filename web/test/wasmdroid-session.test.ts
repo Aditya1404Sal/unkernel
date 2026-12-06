@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-session.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchGated, renewSession, startSession } from "../src/wasmdroid-session.ts";
+import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "../src/wasmdroid-session.ts";
 
 const worker = (status: number, body = "") => new Response(body, { status, headers: { "x-wasmdroid": "1" } });
 const cloudflare = (status: number) => new Response("over the limit", { status });
@@ -74,4 +74,34 @@ test("fetchGated: a renewal that is not ok returns the 403 without a retry", asy
 	const r = await fetchGated(new URL("https://x.test/files/a"), {}, async () => "resting", g.f);
 	assert.equal(r.status, 403);
 	assert.equal(g.calls(), 1);
+});
+
+test("startSession: a failure with no marker is resting only for a 429 or Cloudflare's 1027 page", async () => {
+	assert.equal(await startSession("t", (async () => new Response("error code: 1027", { status: 503 })) as typeof fetch), "resting");
+	assert.equal(await startSession("t", (async () => new Response("<h1>Bad gateway</h1>", { status: 502 })) as typeof fetch), "failed");
+});
+
+test("sessionTiming: 12 hours with 30 minutes to spare; ?renew= seconds scale both", () => {
+	assert.deepEqual(sessionTiming(), { lifeMs: 43200000, marginMs: 1800000 });
+	const t = sessionTiming(55);
+	assert.equal(Math.round(t.lifeMs - t.marginMs), 55000);
+	assert.ok(t.lifeMs > 55000 && t.lifeMs < 60000);
+});
+test("renewalDue: under the margin from the real expiry, by the wall clock", () => {
+	const exp = 1_000_000_000_000;
+	assert.equal(renewalDue(exp, exp - 3600000, 1800000), false);
+	assert.equal(renewalDue(exp, exp - 1800000, 1800000), true);
+	assert.equal(renewalDue(exp, exp + 5, 1800000), true);   // a laptop that slept past the expiry
+	assert.equal(renewalDue(0, 0, 1800000), true);   // no session yet
+});
+
+test("refusalHandler: a 403 renews and says whether to retry; a 429 says the phone is resting and never retries", async () => {
+	const calls: string[] = [];
+	const h = refusalHandler({ renew: async () => (calls.push("renew"), "ok"), resting: () => calls.push("resting") });
+	assert.equal(await h(403), true);
+	assert.equal(await h(429), false);
+	assert.deepEqual(calls, ["renew", "resting"]);
+	const failed = refusalHandler({ renew: async () => "network", resting: () => {} });
+	assert.equal(await failed(403), false);
+	assert.equal(await refusalHandler({ renew: async () => "ok", resting: () => {} })(500), false);
 });

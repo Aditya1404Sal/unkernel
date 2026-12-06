@@ -46,6 +46,7 @@ test("imageParts: a header with prefetch and background gives both parts with th
 	const p = await parts(img);
 	assert.deepEqual(p.front, { bytes: 8192, sha256: sha(img.subarray(0, 8192)) });
 	assert.deepEqual(p.warm, { offset: 8192, bytes: 32768 - 8192, sha256: sha(img.subarray(8192, 32768)) });
+	assert.deepEqual(p.rest, { offset: 32768, bytes: SIZE - 32768, sha256: sha(img.subarray(32768)) });
 });
 
 test("imageParts: no warm part without a longer background; no front without a prefetch", async () => {
@@ -55,6 +56,7 @@ test("imageParts: no warm part without a longer background; no front without a p
 	const b = await parts(image(128, 8192));
 	assert.equal(b.front?.bytes, 8192);
 	assert.equal(b.warm, null);
+	assert.equal(b.rest, null);
 	const c = await parts(image(136, 0, 16384));
 	assert.equal(c.front, null);
 	assert.deepEqual(c.warm?.offset, 0);
@@ -62,5 +64,11 @@ test("imageParts: no warm part without a longer background; no front without a p
 });
 
 test("imageParts: an image without a header has neither part", async () => {
-	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, warm: null });
+	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, warm: null, rest: null });
+});
+
+test("imageParts: no rest when the background reaches the image's end", async () => {
+	const p = await parts(image(136, 8192, SIZE));
+	assert.equal(p.warm?.bytes, SIZE - 8192);
+	assert.equal(p.rest, null);
 });

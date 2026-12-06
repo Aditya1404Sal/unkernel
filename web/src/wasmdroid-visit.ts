@@ -58,6 +58,18 @@ export function warmItem(s: Served, page: URL): StoreItem | null {
 	return w ? { key: "warm", url: new URL(s.distro.url, page).href, bytes: w.bytes, sha256: w.sha256, range: { start: w.offset, end: w.offset + w.bytes } } : null;
 }
 
+/** The rest of the image [background, size) its distro header names, null when the background reaches the end or is none. */
+export function restRangeOf(head: Uint8Array, size: number): { offset: number; bytes: number } | null {
+	const h = readDistroHeader(head, size);
+	return h && h.background > 0 && h.background < size ? { offset: h.background, bytes: size - h.background } : null;
+}
+
+/** The rest of the image as a download, started after the warm part is in (not part of the circle's total); null when it has none. */
+export function restItem(s: Served, page: URL): StoreItem | null {
+	const r = s.distro.rest;
+	return r ? { key: "rest", url: new URL(s.distro.url, page).href, bytes: r.bytes, sha256: r.sha256, range: { start: r.offset, end: r.offset + r.bytes } } : null;
+}
+
 export const totalBytes = (items: readonly StoreItem[]): number => items.reduce((n, i) => n + i.bytes, 0);
 
 /** When the daily limit lifts: the next 00:00 UTC. */
@@ -66,12 +78,13 @@ export const restingUntil = (now: Date): Date => new Date(Date.UTC(now.getUTCFul
 export type Answer = "ok" | "resting" | "forbidden" | "network" | "failed";
 
 /**
- * How an answer reads. An answer without the Worker's `x-wasmdroid: 1` is Cloudflare's own (its over-limit page has
- * none), so it is "resting" whatever its status.
+ * How an answer reads. An answer without the Worker's `x-wasmdroid: 1` is Cloudflare's or a proxy's, not the Worker's:
+ * "resting" when it is a 429 or its body (`body`, if the caller read it) is Cloudflare's 1027 page (the daily limit),
+ * else "failed".
  */
-export function answerKind(r: Response | Error): Answer {
+export function answerKind(r: Response | Error, body = ""): Answer {
 	if (r instanceof Error) return "network";
-	if (r.headers.get("x-wasmdroid") !== "1") return "resting";
+	if (r.headers.get("x-wasmdroid") !== "1") return r.status === 429 || /\b1027\b/.test(body) ? "resting" : "failed";
 	if (r.status === 403) return "forbidden";
 	return r.ok || r.status === 304 ? "ok" : "failed";
 }
