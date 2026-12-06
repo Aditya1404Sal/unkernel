@@ -5,7 +5,7 @@
 //   node --test web/test/wasmdroid-report.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { capsetDiffs, coversOutcome, gpuOk, parseSavedGpu, reportLinks, reportText, staleStart, type ReportFacts } from "../src/wasmdroid-report.ts";
+import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, isBrave, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
 
 const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
 
@@ -85,4 +85,11 @@ test("coversOutcome: 1 covered, 0 not covered, negative is an error", () => {
 	assert.deepEqual(coversOutcome(1, 1), { covered: true });
 	assert.deepEqual(coversOutcome(2, 0), { covered: false });
 	assert.deepEqual(coversOutcome(2, -22), { error: "covers(2) failed: -22" });
+});
+
+test("isBrave: navigator.brave, or the renderer string Brave gives with Shields up", () => {
+	assert.equal(isBrave({ brave: {} }, "ANGLE (Intel, Intel(R) UHD Graphics 630)"), true);
+	assert.equal(isBrave({}, "Brave"), true);
+	assert.equal(isBrave({}, "ANGLE (ARM, Mali-G57 MC2, OpenGL ES 3.2)"), false);
+	assert.equal(isBrave({}, undefined), false);
 });

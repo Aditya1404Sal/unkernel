@@ -3146,8 +3146,9 @@ A visit that restores a set checks the GPU before the big download
 `?fresh=1` skips it): the set's `/lineage/v3/gpu.json` (untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
-device that cannot run them gets the `gpu` circle (`GPU_TEXT`) and no
-download; the result is `facts.gpuCheck` and the status line `gpucheck`. A
+device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,
+`isBrave`, `BRAVE_TEXT`: its Shields change the WebGL values, and the fix is
+to turn them off for the site) and no download; the result is `facts.gpuCheck` and the status line `gpucheck`. A
 visit that cannot run (the `gpu`, `failed`, `captcha-failed` and `unsupported`
 circles, the "Android did not start" card) gets two links to a ready report to
 `SITE.contact` (`wasmdroid-report.ts` `reportLinks`: `mailto:` and Gmail's

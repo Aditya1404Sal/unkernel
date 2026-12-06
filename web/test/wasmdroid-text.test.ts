@@ -6,12 +6,14 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, APK_WORKS, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
-test("circleWords: the GPU circle says GPU_TEXT", () => {
+test("circleWords: the GPU circle says GPU_TEXT, or BRAVE_TEXT in Brave", () => {
 	assert.deepEqual(circleWords({ kind: "gpu" }, now), { title: GPU_TEXT, sub: "" });
+	assert.deepEqual(circleWords({ kind: "gpu", brave: true }, now), { title: BRAVE_TEXT, sub: "" });
+	assert.equal(BRAVE_TEXT, "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.");
 });
 
 test("circleWords: checking, downloading, ready, starting", () => {

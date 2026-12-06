@@ -21,6 +21,11 @@ export function parseSavedGpu(json: unknown): SavedGpu | null {
 /** What the GPU check found on this device. */
 export type GpuCheck = { renderer: string; build?: string; covers?: { 1: boolean; 2: boolean }; diffs?: string[]; error?: string };
 
+/** Brave: `nav.brave` exists, or its Shields give the WebGL renderer string "Brave". */
+export function isBrave(nav: { brave?: unknown }, renderer: string | undefined): boolean {
+	return nav.brave !== undefined || renderer === "Brave";
+}
+
 /** False only when the check ran and a saved capset is not covered. */
 export function gpuOk(c: GpuCheck | null): boolean {
 	if (!c || c.error !== undefined || !c.covers) return true;

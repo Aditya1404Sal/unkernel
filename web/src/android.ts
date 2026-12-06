@@ -102,7 +102,7 @@ import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, st
 import { DELETE_OTHER_TAB, clock, deleteFailed } from "./wasmdroid-text.ts";
 import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpu } from "./wasmdroid-gpu-check.ts";
-import { START_MARK, gpuOk, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
+import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { RES, answerKind, kernelItem, resOf, restItem, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
 
@@ -1041,7 +1041,7 @@ async function main() {
 		status("gpucheck", raced === timedOut ? "not checked: the check took over 15 s" : gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits the set (${gpu.build ?? gpu.renderer})` : `cannot run the set: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
 		if (!gpuOk(gpu)) {
 			report("gpu check");
-			return setCircle({ kind: "gpu" });
+			return setCircle({ kind: "gpu", ...(isBrave(navigator as { brave?: unknown }, gpu?.renderer) ? { brave: true } : {}) });
 		}
 	}
 	let visit: Visit;

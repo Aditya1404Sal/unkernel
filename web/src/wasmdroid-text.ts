@@ -14,6 +14,7 @@ export const FOOT = "built on unkernel · open source";
 export const REPORT_LABEL = "Email us the report";
 export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
+export const BRAVE_TEXT = "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.";
 export const LAST_STOPPED = "Your last visit stopped while Android was starting.";
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
@@ -78,7 +79,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { t
 			const until = c.until.getTime() > now.getTime() ? clock(c.until, tz) : clock(now, tz);
 			return { title: `wasmdroid is resting until ${until} (its free daily limit). Try again then.`, sub: "" };
 		}
-		case "gpu": return { title: GPU_TEXT, sub: "" };
+		case "gpu": return { title: c.brave ? BRAVE_TEXT : GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
 		case "deleted": return { title: DELETED_TEXT, sub: "" };
