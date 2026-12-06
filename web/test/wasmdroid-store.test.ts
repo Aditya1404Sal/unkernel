@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { fileNameOf, memoryStore, openStore, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
+import { deleteAll, fileNameOf, memoryStore, openStore, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
 
 const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
 
@@ -167,4 +167,42 @@ test("openStore falls back to memory when the directory is refused", async () =>
 	const store = await openStore(root);
 	assert.equal(store.persistent, false);
 	assert.equal(store.opfsPath(itemOf("a", data(1, 1))), null);
+});
+
+/** A root whose "wasmdroid" folder is `inner` (or missing), recording removeEntry calls. */
+function deletableRoot(inner: FileSystemDirectoryHandle | null, removeError?: unknown) {
+	const removed: [string, unknown][] = [];
+	const asked: unknown[] = [];
+	const root = {
+		async getDirectoryHandle(_name: string, o?: { create?: boolean }) {
+			asked.push(o);
+			if (!inner) throw notFound();
+			return inner;
+		},
+		async removeEntry(name: string, o?: unknown) {
+			removed.push([name, o]);
+			if (removeError) throw removeError;
+		},
+	} as unknown as FileSystemDirectoryHandle;
+	return { root, removed, asked };
+}
+
+test("deleteAll: removes the wasmdroid folder with every file in it, .tmp too, and gives their bytes", async () => {
+	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)], ["b-4567.bin.tmp", new Uint8Array(2)]]));
+	const { root, removed } = deletableRoot(dir);
+	assert.equal(await deleteAll(root), 5);
+	assert.deepEqual(removed, [["wasmdroid", { recursive: true }]]);
+});
+
+test("deleteAll: no wasmdroid folder gives 0 and removes nothing", async () => {
+	const { root, removed, asked } = deletableRoot(null);
+	assert.equal(await deleteAll(root), 0);
+	assert.equal(removed.length, 0);
+	assert.ok(asked.every((o) => !(o as { create?: boolean } | undefined)?.create));
+});
+
+test("deleteAll: a refused removal rejects", async () => {
+	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
+	const { root } = deletableRoot(dir, { name: "NoModificationAllowedError" });
+	await assert.rejects(deleteAll(root), { name: "NoModificationAllowedError" });
 });

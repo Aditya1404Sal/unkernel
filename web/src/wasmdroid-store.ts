@@ -183,3 +183,26 @@ export async function askPersist(): Promise<boolean> {
 		return false;
 	}
 }
+
+/** Removes the OPFS folder "wasmdroid" (under `root`) with its files; resolves to the bytes they held, 0 where there is none. */
+export async function deleteAll(root?: FileSystemDirectoryHandle): Promise<number> {
+	if (!root && opfsBlocker()) return 0;
+	const top = root ?? await navigator.storage.getDirectory();
+	let dir: FileSystemDirectoryHandle;
+	try {
+		dir = await top.getDirectoryHandle(DIR);
+	} catch (e) {
+		if (isNotFound(e)) return 0;
+		throw e;
+	}
+	let bytes = 0;
+	for await (const n of (dir as ListableDir).keys()) {
+		try {
+			bytes += (await (await dir.getFileHandle(n)).getFile()).size;
+		} catch {
+			// an entry that cannot be read counts 0
+		}
+	}
+	await top.removeEntry(DIR, { recursive: true });
+	return bytes;
+}

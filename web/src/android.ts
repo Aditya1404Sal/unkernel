@@ -95,7 +95,7 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { clock } from "./wasmdroid-text.ts";
@@ -123,8 +123,6 @@ const wispParam = q.get("wisp");
 const wispServers = wispParam === "0" ? [] : wispParam ? wispParam.split(",").map((x) => x.trim()).filter(Boolean) : [...__KW_WISP__];
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
-/** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
-const RES_KEY = "wasmdroid.res";
 const storedRes = (): Res => {
 	try {
 		return resOf(localStorage.getItem(RES_KEY));
