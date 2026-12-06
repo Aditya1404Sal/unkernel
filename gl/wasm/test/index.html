@@ -503,7 +503,8 @@ async function main() {
   const pf = new Float32Array(prof[2].data.buffer, prof[2].data.byteOffset, pw.length);
   pr.limits = { max_samples: pw[71], max_texture_2d_size: pw[121], max_texture_cube_size: pw[123], max_uniform_blocks: pw[74],
     max_texture_array_layers: pw[67], max_aliased_point_size: pf[78], max_vertex_outputs: pw[88],
-    max_const_buffer_size_vertex: pw[208], max_const_buffer_size_fragment: pw[209], max_uniform_block_size: pw[343] };
+    max_const_buffer_size_vertex: pw[208], max_const_buffer_size_fragment: pw[209], max_uniform_block_size: pw[343],
+    max_texture_lod_bias: pf[85] };
   const realRenderer = new TextDecoder().decode(real[2].subarray(174 * 4, 174 * 4 + 64)).replace(/\0.*$/s, '');
   pr.gles31 = { tessellation: (pw[65] >>> 24) & 1, compute_fb_no_attach: (pw[98] >>> 7) & 3, buffers_images_compute: pw.slice(108, 121).some((w) => w) };
   pr.covers = { 1: g.covers(1, prof[1].data), 2: g.covers(2, prof[2].data) };
@@ -519,23 +520,29 @@ async function main() {
   // block size is capped at 16384 bytes, OpenGL ES 3.0's minimum
   // GL_MAX_UNIFORM_BLOCK_SIZE, and the vertex and fragment uniform sizes at
   // 4096 bytes (1024 components: Adreno 640's under Chrome on Android, ES
-  // 3.0's vertex minimum), so each must be exactly its cap
+  // 3.0's vertex minimum), so each must be exactly its cap; the texture LOD
+  // bias (dword 85, a float) at 2, the GLES 3.0 minimum, which ANGLE's D3D11
+  // backend (Chrome and Edge on Windows) reports
   const lim = pr.limits;
   const sizes = [[lim.max_const_buffer_size_vertex, 4096], [lim.max_const_buffer_size_fragment, 4096], [lim.max_uniform_block_size, 16384]];
   if (lim.max_samples > 4 || lim.max_texture_2d_size > 4096 || lim.max_texture_cube_size > 4096 || lim.max_uniform_blocks > 13 ||
-      lim.max_texture_array_layers > 256 || lim.max_aliased_point_size > 255 || lim.max_vertex_outputs > 16 || sizes.some(([n, cap]) => n > cap))
+      lim.max_texture_array_layers > 256 || lim.max_aliased_point_size > 255 || lim.max_vertex_outputs > 16 || lim.max_texture_lod_bias > 2 ||
+      sizes.some(([n, cap]) => n > cap))
     throw new Error(`profile: limits ${JSON.stringify(pr.limits)}`);
   if (lim.max_samples < 4 || lim.max_texture_2d_size < 2048 || lim.max_texture_cube_size < 2048 || lim.max_uniform_blocks < 13 ||
-      lim.max_texture_array_layers < 256 || lim.max_aliased_point_size < 1 || lim.max_vertex_outputs < 16 || sizes.some(([n, cap]) => !(n >= cap)))
+      lim.max_texture_array_layers < 256 || lim.max_aliased_point_size < 1 || lim.max_vertex_outputs < 16 || !(lim.max_texture_lod_bias >= 2) ||
+      sizes.some(([n, cap]) => !(n >= cap)))
     throw new Error(`profile: limits below OpenGL ES 3.0 for the guest ${JSON.stringify(pr.limits)}`);
   // not offered, though the Mac's GPU has them: what Adreno 640 lacks under
   // Chrome on Android, the RGTC and BPTC sampler formats (virgl_hw.h's
   // 113-116 and 255-258; v1.sampler is dwords 1-16) and v1.bset's
-  // depth_clip_disable (bit 16) and polygon_offset_clamp (bit 30)
+  // depth_clip_disable (bit 16) and polygon_offset_clamp (bit 30); what
+  // Mali-G57 lacks under Chrome on Android 10, capability_bits' CLIP_HALFZ
+  // (bit 27, EXT_clip_control)
   const has = (w, b) => (w >>> b) & 1;
   pr.phone = { formats: [113, 114, 115, 116, 255, 256, 257, 258].filter((f) => has(pw[1 + (f >> 5)], f & 31)),
-    bset: [16, 30].filter((b) => has(pw[65], b)) };
-  if (pr.phone.formats.length || pr.phone.bset.length) throw new Error(`profile: offers what Adreno 640 lacks ${JSON.stringify(pr.phone)}`);
+    bset: [16, 30].filter((b) => has(pw[65], b)), caps: [27].filter((b) => has(pw[98], b)) };
+  if (pr.phone.formats.length || pr.phone.bset.length || pr.phone.caps.length) throw new Error(`profile: offers what Adreno 640 or Mali-G57 lacks ${JSON.stringify(pr.phone)}`);
   if (pr.gles31.tessellation || pr.gles31.compute_fb_no_attach || pr.gles31.buffers_images_compute) throw new Error(`profile: GLES 3.1 features offered ${JSON.stringify(pr.gles31)}`);
   if (pr.covers[1] !== 1 || pr.covers[2] !== 1) throw new Error(`profile: the real capsets do not cover the profiled ones: covers ${JSON.stringify(pr.covers)}`);
   if (pr.raised !== 0) throw new Error(`profile: covers() of a raised max_texture_2d_size gave ${pr.raised}, expected 0`);

@@ -1354,7 +1354,14 @@ lower one. A phone is lower than both: Adreno 640 under Chrome 158 on
 Android (a page that runs the renderer with the profile and compares,
 2026-12-06) has no RGTC or BPTC sampler formats, no depth clamp, no
 polygon offset clamp, and 4096 bytes of vertex and fragment uniforms, so
-the profile drops those formats and bits and has that size. A profile
+the profile drops those formats and bits and has that size. The first
+visitor reports of wasmdroid.dev (2026-12-06) added two more: Chrome and
+Edge on Windows (ANGLE's D3D11 backend, Intel UHD 630 and Arc) report a
+texture LOD bias of 2, the GLES 3.0 minimum, and Mali-G57 under Chrome on
+Android 10 has no `EXT_clip_control`, so the profile caps the bias at 2
+and turns off `VIRGL_CAP_CLIP_HALFZ`. Brave with Shields up reports fewer
+uniform blocks than the guest needs (see `max_uniform_blocks`), which no
+profile can meet. A profile
 number names this shape of capsets, not one fixed list: a blob's exact
 lists are those of the build that saved it, which a restore checks first
 (another build id: -116 ESTALE), then the profile number, then the
@@ -1378,6 +1385,8 @@ both:
 | `uniform_buffer_offset_alignment` | 256 | 16 | 256 |
 | `max_const_buffer_size` (vertex, fragment) | 65536 | 16384 | 4096 (1024 components): Adreno 640's, the GLES 3.0 vertex minimum (the fragment minimum is 896) |
 | `max_uniform_block_size` | 65536 | 16384 | 16384 |
+| `max_texture_lod_bias` | 15 or more | 15 | 2, the GLES 3.0 minimum: ANGLE's D3D11 backend (Chrome and Edge on Windows) reports 2. GL clamps a bias to its maximum, so a guest program that asks for more draws as with 2 |
+| `capability_bits`: `CLIP_HALFZ` | on | on | off: from `EXT_clip_control`, which Mali-G57 under Chrome on Android 10 lacks |
 | `renderer` | the WebGL renderer string | the same | `WebGL2`: the guest's `GL_RENDERER` is `virgl (WebGL2)` |
 | tessellation, compute, a framebuffer without attachments, shader buffers and images, atomic counters (GLES 3.1, 3.2) | off | off | off: the journal does not keep their state |
 
