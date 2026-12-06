@@ -153,6 +153,8 @@ export interface WorkerKernelOptions {
 	onProgress: (p: BootProgress) => void;
 	log: (msg: string) => void;
 	onDiskError?: (index: number, error: unknown) => void;
+	/** A range of the worker's HTTP image was refused (403, 429): true tells it to ask again once. */
+	onRefused?: (status: number) => Promise<boolean>;
 	display?: DisplayOption;
 	onDisplay?: (mode: DisplayMode | null) => void;
 	onInput?: (state: InputState) => void;
@@ -231,6 +233,7 @@ export class WorkerKernel implements KernelHandle {
 	#skipped: SkippedDisk[] = [];
 	#diskOps = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 	#onDiskError: ((index: number, error: Error) => void) | undefined;
+	#onRefused: ((status: number) => Promise<boolean>) | undefined;
 	#stopTimer: ReturnType<typeof setTimeout> | undefined;
 	#displayOpt: DisplayOption | undefined;
 	#displaySize: string;
@@ -293,6 +296,7 @@ export class WorkerKernel implements KernelHandle {
 	constructor(endpoint: WorkerEndpoint, opts: WorkerKernelOptions) {
 		this.#endpoint = endpoint;
 		this.#onDiskError = opts.onDiskError;
+		this.#onRefused = opts.onRefused;
 		this.#onOutput = opts.onOutput;
 		this.#onProgress = opts.onProgress;
 		this.#log = opts.log;
@@ -450,6 +454,13 @@ export class WorkerKernel implements KernelHandle {
 		case "disk-error": {
 			const e = Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack });
 			try { this.#onDiskError?.(m.index, e); } catch {}
+			break;
+		}
+		case "renew-session": {
+			const { id } = m;
+			const answer = (ok: boolean) => this.#endpoint.post({ t: "renew-session-result", id, ok });
+			if (!this.#onRefused) answer(false);
+			else this.#onRefused(m.status).then(answer, () => answer(false));
 			break;
 		}
 		case "disk-result": {
@@ -1270,7 +1281,7 @@ export async function createKernelInWorker(platform: Platform, opts: CreateKerne
 	const cameraChunks = shared && cameraCodecs.length ? createChunkRing() : undefined;
 	const endpoint = platform.spawnWorker!();
 	const vm = new WorkerKernel(endpoint, {
-		onOutput: opts.onOutput, onProgress: progress, log, onDiskError: opts.onDiskError,
+		onOutput: opts.onOutput, onProgress: progress, log, onDiskError: opts.onDiskError, onRefused: opts.onRefused,
 		display: opts.display ?? (opts.gpu ? true : undefined), onDisplay: opts.onDisplay, onInput: opts.onInput, sound: opts.sound, soundRing, soundIn: opts.soundIn, soundInRing, camera: opts.camera, cameraFrames, cameraStore, cameraChunks, vsock: opts.vsock ?? true, shm: opts.shm, serial: opts.serial, bluetooth: opts.bluetooth, usb: opts.usb, shared,
 		console: consoleRing, gpu,
 	});

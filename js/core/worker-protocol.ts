@@ -197,6 +197,8 @@ export type ToWorker =
 	 * `value` true (taken) or false (the file is missing or short, or the disk refused it; the reason is in the log).
 	 */
 	| { t: "extend-front"; id: number; disk: "distro"; opfs: string; offset: number; bytes: number }
+	/** The owner's answer to "renew-session" `id`: whether to ask the refused range again. */
+	| { t: "renew-session-result"; id: number; ok: boolean }
 	/** Evdev calls, in order (EVDEV_OP triples). */
 	| { t: "evdev"; ops: number[] }
 	/** The display size wanted now (kwfb asks at the next first open); `hotplug`: virtio-gpu offers it (updateDisplaySize()). */
@@ -274,6 +276,8 @@ export type FromWorker =
 	| { t: "stats"; stats: InstanceStats; disks: DiskState[] }
 	| { t: "synced"; id: number; ok: boolean }
 	/** A disk failed to save a flush (CowDisk onError). */
+	/** An HTTP disk's range was refused (`status` 403 or 429): the owner renews the session or notes the limit, and answers with "renew-session-result". */
+	| { t: "renew-session"; id: number; status: number }
 	| { t: "disk-error"; index: number; error: { name: string; message: string; stack?: string } }
 	| { t: "disk-result"; id: number; ok: true; value?: unknown } | { t: "disk-result"; id: number; ok: false; error: string }
 	/** A program opened the display or changed its mode, or the last one closed it (null). */
