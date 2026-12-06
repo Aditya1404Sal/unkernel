@@ -180,6 +180,8 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	// SwiftShader's value, then Metal's. Point size: Intel's drivers report
 	// about 255; the GLES minimum (1) would leave the guest no point sprites
 	c->max_aliased_point_size = MIN(c->max_aliased_point_size, 255.0f);               // 1023, 511
+	// the GLES 3.0 minimum: ANGLE's D3D11 backend (Chrome, Edge on Windows) reports 2
+	c->max_texture_lod_bias = MIN(c->max_texture_lod_bias, 2.0f);                     // 15 on the Mac
 	// the GLES 3.0 minimum (64 components): ANGLE's D3D11 backend keeps some of
 	// D3D11's 32 output registers for its own varyings
 	c->max_vertex_outputs = MIN(c->max_vertex_outputs, 16);                           // 32, 30
@@ -194,6 +196,8 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	// without attachments, tessellation, shader buffers and images, atomic
 	// counters; the journal does not keep their state (kw_journal.c)
 	c->capability_bits &= ~(VIRGL_CAP_COMPUTE_SHADER | VIRGL_CAP_FB_NO_ATTACH);
+	// EXT_clip_control, which Mali-G57 under Chrome on Android 10 lacks
+	c->capability_bits &= ~VIRGL_CAP_CLIP_HALFZ;
 	c->max_shader_patch_varyings = 0;
 	c->max_shader_buffer_frag_compute = 0;
 	c->max_shader_buffer_other_stages = 0;
