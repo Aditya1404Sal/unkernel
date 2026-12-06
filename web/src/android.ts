@@ -583,7 +583,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
 		display: { width: W, height: H, dpi: DPI },
-		onOutput, log, onRefused,
+		onOutput, log: kernelLog, onRefused,
 		onProgress: (pr) => {
 			status("stage", `${pr.stage} (${secs()} s)`);
 			mark(`p_${pr.stage}`);
@@ -715,6 +715,17 @@ function renew(): Promise<Answer> {
 function checkSession() {
 	if (DEV || !captcha || !expiresAt || !renewalDue(expiresAt, Date.now(), SESSION.marginMs)) return;
 	void renew().then((a) => { if (a !== "ok") status("session", `its renewal answered ${a}`); });
+}
+
+/** The kernel worker found the stored front is not this image's (HttpBase): the visit adds nothing more to it. */
+let frontRefused = false;
+function kernelLog(m: string) {
+	if (!frontRefused && m.includes("front refused: not this image")) {
+		frontRefused = true;
+		Object.assign(facts.visit as object, { front: false, warm: "refused", rest: "refused" });
+		status("front", "the stored part of the image is not this image's: the phone reads the image from the server");
+	}
+	log(m);
 }
 
 /** The phone's reads of the image that the Worker refused (403: renew and ask again; 429: the daily limit, said once). */
@@ -1048,6 +1059,7 @@ async function fetchPart(vm: WorkerKernel, item: StoreItem, key: "warm" | "rest"
 
 /** The warm part, then the rest after it (each needs the front before it, so a part that did not come in ends the chain). */
 async function fetchParts(vm: WorkerKernel) {
+	if (frontRefused) return;
 	if (warmToFetch && !(await fetchPart(vm, warmToFetch, "warm"))) return;
 	if (restToFetch && (warmToFetch || distroWarm)) await fetchPart(vm, restToFetch, "rest");
 }
