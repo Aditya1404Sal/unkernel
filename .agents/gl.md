@@ -1303,15 +1303,20 @@ both offer; for limits, `MAX_SAMPLES` 4 and `MAX_TEXTURE_SIZE` 4096 (and
 the cube size), chosen for every browser of a snapshot session; the GLES
 3.0 minimum where a desktop backend of Chrome or Edge (D3D11, Vulkan, GL)
 is known to report less than both; otherwise, where the two differ, the
-lower one. A profile number names this shape of capsets, not one fixed
+lower one. A phone is lower than both: Adreno 640 under Chrome 158 on
+Android (a page that runs the renderer with the profile and compares,
+2026-12-06) has no RGTC or BPTC sampler formats, no depth clamp, no
+polygon offset clamp, and 4096 bytes of vertex and fragment uniforms, so
+the profile drops those formats and bits and has that size. A profile number names this shape of capsets, not one fixed
 list: a blob's exact lists are those of the build that saved it, which a
 restore checks first (another build id: -116 ESTALE), then the profile
 number, then the coverage. The values:
 
 | Capset field | SwiftShader (ANGLE, Vulkan) | Mac GPU (ANGLE, Metal) | Profile 1 |
 | --- | --- | --- | --- |
-| sampler / render / readback / multisample formats | 97 / 64 / 62 / 36 | 108 / 70 / 68 / 42 | 97 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`) |
+| sampler / render / readback / multisample formats | 97 / 64 / 62 / 36 | 108 / 70 / 68 / 42 | 89 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`), less the eight sampler formats Adreno 640 lacks (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC) |
 | depth-stencil / vertex buffer formats | none | none | none |
+| `depth_clip_disable`, `polygon_offset_clamp` (`bset`) | on | on | off: from `EXT_depth_clamp` and `EXT_polygon_offset_clamp`, which Adreno 640 under Chrome on Android lacks (`bset` 0x6d40 there, 0x40016d40 on both) |
 | scanout formats | every one | every one | as given |
 | `max_samples` | 4 | 8 | 4 |
 | `max_texture_2d_size` | 8192 | 16384 | 4096 |
@@ -1321,7 +1326,7 @@ number, then the coverage. The values:
 | `max_vertex_outputs` | 32 | 30 | 16 (64 components), the GLES 3.0 minimum: ANGLE's D3D11 backend keeps some of D3D11's 32 vertex output registers for its own varyings |
 | `max_aliased_point_size` | 1023 | 511 | 255: Intel's GL and Vulkan drivers report about 255. Not the GLES minimum (1), which would leave the guest no point sprites |
 | `uniform_buffer_offset_alignment` | 256 | 16 | 256 |
-| `max_const_buffer_size` (vertex, fragment) | 65536 | 16384 | 16384 |
+| `max_const_buffer_size` (vertex, fragment) | 65536 | 16384 | 4096 (1024 components): Adreno 640's, the GLES 3.0 vertex minimum (the fragment minimum is 896) |
 | `max_uniform_block_size` | 65536 | 16384 | 16384 |
 | `renderer` | the WebGL renderer string | the same | `WebGL2`: the guest's `GL_RENDERER` is `virgl (WebGL2)` |
 | tessellation, compute, a framebuffer without attachments, shader buffers and images, atomic counters (GLES 3.1, 3.2) | off | off | off: the journal does not keep their state |
@@ -2176,12 +2181,14 @@ about):
   `check.mjs --dump-capsets` there, and `--saved-capsets` both ways,
   before the first public snapshot. A host below the profile boots fresh;
   a change to the profile's shape is profile 2, and its lists are pinned
-  by the build id (Snapshot sessions). The uniform buffer size floors that
-  `check.mjs` asks of the profile (16384) fail on a host that reports less.
+  by the build id (Snapshot sessions). The uniform size floors that
+  `check.mjs` asks of the profile (4096 vertex and fragment, 16384 per
+  block) fail on a host that reports less. One phone is measured (Adreno
+  640, Chrome 158 on Android, 2026-12-06) and profile 1 is lowered to it;
+  other phone GPUs (Mali, PowerVR, Xclipse) are not.
 - Formats profile 1 offers that no save keeps (`kw_snap.c`'s sampler list
-  against `res_kind`; Save and restore): 30 of its 97 sampler formats. The
-  18 compressed ones (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC; the
-  ten ETC2); eleven uncompressed ones not in the readback list (R8, R8G8,
+  against `res_kind`; Save and restore): 22 of its 89 sampler formats. The
+  ten compressed ones (ETC2); eleven uncompressed ones not in the readback list (R8, R8G8,
   R8G8B8A8, R8G8B8X8 and L8 SNORM; R9G9B9E5_FLOAT; R32G32B32 FLOAT, UINT and
   SINT; B10G10R10A2 and B10G10R10X2 UNORM); and R8G8_R8B8_422_UNORM. A save
   refuses, -95, while one texture in such a format lives. ETC2 is mandatory
