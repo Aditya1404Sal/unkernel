@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { createStore } from "./store.ts";
+import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import type { Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 
@@ -63,6 +64,10 @@ export interface AndroidUi {
 	report: ReportLinks | null;
 	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */
 	lastStopped: ReportLinks | null;
+	/** The Delete question that is open (circle or Settings), else null. */
+	confirmDelete: "circle" | "settings" | null;
+	/** The browser refused the page's storage, so Delete or Restart cannot run. */
+	noStorage: boolean;
 	/** "Will my app work?" (ApkPanel.tsx) is open. */
 	apkPanel: boolean;
 }
@@ -70,7 +75,7 @@ export interface AndroidUi {
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
-	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, report: null, lastStopped: null,
+	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -120,6 +125,16 @@ export const setRes = (res: Res) => androidUi.set({ res });
 export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
+/** Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE instead. */
+export function reloadWith(next: Next) {
+	let ok: boolean;
+	try {
+		ok = reloadFor(next, sessionStorage, localStorage, () => location.reload());
+	} catch {
+		ok = false;
+	}
+	if (!ok) androidUi.set({ noStorage: true });
+}
 /** Opens or closes "Will my app work?": a failed install opens it. */
 export const uiApkPanel = (open: boolean) => androidUi.set({ apkPanel: open });
 export const uiReport = (report: ReportLinks | null) => androidUi.set({ report });

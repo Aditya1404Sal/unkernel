@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, APK_WORKS, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, APK_WORKS, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -66,4 +66,20 @@ test("the report words", () => {
 	assert.equal(GMAIL_LABEL, "open in Gmail");
 	assert.equal(GPU_TEXT, "This device's GPU cannot run wasmdroid yet.");
 	assert.equal(LAST_STOPPED, "Your last visit stopped while Android was starting.");
+});
+
+test("circleWords: deleted says nothing is kept", () => {
+	assert.deepEqual(circleWords({ kind: "deleted" }, now), { title: DELETED_TEXT, sub: "" });
+});
+
+test("deleteAsk and deleteDownloadNote name the megabytes", () => {
+	assert.equal(deleteAsk(1_180_400_000), "Delete 1180 MB? Your next visit downloads it again.");
+	assert.equal(deleteDownloadNote(1_180_400_000), "Stops Android and deletes the 1180 MB this browser keeps for wasmdroid");
+});
+
+test("canDelete: only a download kept in storage", () => {
+	assert.equal(canDelete({ bytes: 5 }), true);
+	assert.equal(canDelete({ bytes: 5, memory: true }), false);
+	assert.equal(canDelete(null), false);
+	assert.equal(canDelete(undefined), false);
 });

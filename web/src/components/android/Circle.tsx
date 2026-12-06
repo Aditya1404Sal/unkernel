@@ -2,21 +2,24 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The circle in the phone's screen before Android runs (wasmdroid-text.ts circleWords says what it shows): a ring that
 // turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
-// wires); grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
+// wires), under which a small Delete (#delete; asks #delete-yes or #delete-no first) when the download is kept in
+// storage; grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
 // download, a GPU that cannot run it, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
-// Turnstile shows itself when it asks for a click. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
+// Turnstile shows itself when it asks for a click. After a delete, the words and #download-again. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
 // once Android runs.
 import type { CSSProperties } from "react";
-import { useAndroidUi } from "../../android-ui.ts";
+import { androidUi, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { TEST_SITE } from "../../wasmdroid.ts";
-import { circleWords } from "../../wasmdroid-text.ts";
+import { CANCEL_LABEL, DELETE_LABEL, DOWNLOAD_AGAIN, NO_STORAGE, canDelete, circleWords, deleteAsk } from "../../wasmdroid-text.ts";
 
 /** `hide`: the phone runs, or a card is in the screen's place; the circle stays mounted so that #ts and #start exist. */
 export function Circle({ hide }: { hide: boolean }) {
 	const c = useAndroidUi((s) => s.circle);
 	const kept = useAndroidUi((s) => s.kept);
 	const report = useAndroidUi((s) => s.report);
+	const confirm = useAndroidUi((s) => s.confirmDelete === "circle");
+	const noStorage = useAndroidUi((s) => s.noStorage);
 	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined);
 	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
 	const pct = c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
@@ -35,6 +38,16 @@ export function Circle({ hide }: { hide: boolean }) {
 				</div>
 			)}
 			<p role="status" className={ring && c.kind !== "resting" ? "android-circle-sub" : "android-circle-words"}>{line}</p>
+			{c.kind === "ready" && canDelete(kept) && (confirm ? (
+				<span className="android-delete">
+					<span role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}</span>
+					{!noStorage && <button id="delete-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete")}>{DELETE_LABEL}</button>}
+					<button id="delete-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
+				</span>
+			) : (
+				<button id="delete" type="button" className="android-textbtn" onClick={() => androidUi.set({ confirmDelete: "circle" })}>{DELETE_LABEL}</button>
+			))}
+			{c.kind === "deleted" && <button id="download-again" type="button" className="btn btn-sm" onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>}
 			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
 			{c.kind === "phone" && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
 			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}

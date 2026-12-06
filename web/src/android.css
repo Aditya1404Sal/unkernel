@@ -104,6 +104,9 @@
 .android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
 .android-fresh:hover { filter: brightness(1.1); }
 .android-circle-words { font-size: clamp(12px, 5cqw, 14px); line-height: 1.45; color: #cfd6de; text-wrap: balance; }
+.android-textbtn { background: none; border: 0; padding: 2px 4px; font-size: 12px; color: #9aa4b2; text-decoration: underline; cursor: pointer; }
+.android-textbtn:hover { color: #e8eaed; }
+.android-delete { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; font-size: 12px; color: #cfd6de; }
 .android-ts:empty { display: none; }
 /* The report links (ReportLinks.tsx): the mail button and the Gmail link beside it; the notice that the last visit stopped. */
 .android-report { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 10px; font-size: 12px; }

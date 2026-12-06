@@ -9,14 +9,17 @@
 //   mode follows: three radio inputs drawn as a segmented control (android.css .android-seg);
 // - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a fresh boot can save), Sync disk
 //   (#sync) and Stop (#stop), each with what it does (Save's note says what a Save waits for, while it waits);
+// - Restart Android (#restart) and Delete download (#delete-download; asks #delete-download-yes or -no first, only
+//   for a download kept in storage), while the phone runs;
 // - About and Details, which open their sheets, and Close below 640 px (the sheet covers the dock there).
 // Esc, or a press outside it (not on the Settings button, not in one of the page's dialogs), closes it; a press on
 // the phone that closes it goes no further (Android gets no tap from it).
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
-import { androidUi, pageTheme, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { ChevronIcon } from "../icons.tsx";
+import { CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, NO_STORAGE, RESTART_LABEL, RESTART_NOTE, canDelete, deleteAsk, deleteDownloadNote } from "../../wasmdroid-text.ts";
 import { ResSwitch } from "./ResSwitch.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
@@ -61,6 +64,9 @@ export function SettingsPopover() {
 	};
 	const sheet = (s: "about" | "details") => androidUi.set({ popover: false, sheet: s });
 	const phase = useAndroidUi((s) => s.phase);
+	const kept = useAndroidUi((s) => s.kept);
+	const confirm = useAndroidUi((s) => s.confirmDelete === "settings");
+	const noStorage = useAndroidUi((s) => s.noStorage);
 	const waits = useAndroidUi((s) => saveWaits(s.status.save));
 	return (
 		<div ref={box} id="android-settings" role="dialog" aria-label="Settings" hidden={!open} className="popover font-mono text-[12.5px]">
@@ -106,6 +112,33 @@ export function SettingsPopover() {
 					</div>
 				</div>
 			</section>
+			{phase === "phone" && (
+				<section className="android-pop-part">
+					<div className="android-pop-item">
+						<button id="restart" type="button" className="btn btn-sm" onClick={() => reloadWith("start")}>{RESTART_LABEL}</button>
+						<p className="android-pop-note">{RESTART_NOTE}</p>
+					</div>
+					{canDelete(kept) && (
+						<div className="android-pop-item">
+							{confirm ? (
+								<>
+									<p className="android-pop-note" role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}</p>
+									<span className="flex gap-2">
+										{!noStorage && <button id="delete-download-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete")}>{DELETE_LABEL}</button>}
+										<button id="delete-download-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
+									</span>
+								</>
+							) : (
+								<>
+									<button id="delete-download" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: "settings" })}>{DELETE_DOWNLOAD_LABEL}</button>
+									<p className="android-pop-note">{deleteDownloadNote(kept!.bytes)}</p>
+								</>
+							)}
+						</div>
+					)}
+					{!confirm && noStorage && <p className="android-pop-note" role="status">{NO_STORAGE}</p>}
+				</section>
+			)}
 			<section className="android-pop-part android-pop-links">
 				<button id="android-about" type="button" className="android-pop-link" onClick={() => sheet("about")}>About</button>
 				<button id="android-details" type="button" className="android-pop-link" onClick={() => sheet("details")}>Details</button>

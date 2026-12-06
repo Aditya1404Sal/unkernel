@@ -35,6 +35,22 @@ export type Kept = { bytes: number; memory?: boolean };
 
 const MB = (n: number) => Math.round(n / 1e6);
 
+/** Delete and Restart Android: the controls' words (Circle.tsx, SettingsPopover.tsx). */
+export const DELETE_LABEL = "Delete";
+export const CANCEL_LABEL = "Cancel";
+export const DOWNLOAD_AGAIN = "Download again";
+export const deleteAsk = (bytes: number) => `Delete ${MB(bytes)} MB? Your next visit downloads it again.`;
+export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
+export const RESTART_LABEL = "Restart Android";
+export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
+export const DELETE_DOWNLOAD_LABEL = "Delete download";
+export const deleteDownloadNote = (bytes: number) => `Stops Android and deletes the ${MB(bytes)} MB this browser keeps for wasmdroid`;
+export const DELETE_OTHER_TAB = "wasmdroid is open in another tab. Close the other wasmdroid tab first, then retry.";
+export const deleteFailed = (why: string) => `Could not delete: ${why}. Close other wasmdroid tabs, then retry.`;
+export const NO_STORAGE = "This browser refused the page's storage, so it cannot do this. Reload the page instead.";
+/** A download kept in storage (not only in memory) can be deleted. */
+export const canDelete = (kept: Kept | null | undefined): boolean => !!kept && !kept.memory;
+
 /** The time of day (HH:MM) of `d` in `tz` (an IANA zone; default this browser's). */
 export const clock = (d: Date, tz?: string) =>
 	new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(d);
@@ -65,5 +81,6 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { t
 		case "gpu": return { title: GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
+		case "deleted": return { title: DELETED_TEXT, sub: "" };
 	}
 }
