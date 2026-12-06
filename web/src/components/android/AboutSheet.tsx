@@ -3,8 +3,8 @@
 // About (#about, opened from Settings): the android page's text for visitors, in a sheet (Dialog size "sheet"; a
 // bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs), that this version has no internet, and the credit, source links and contact
-// (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
+// needs (WebGL2, the cores for 8 CPUs), that this version has no internet, and the credit, source links, where
+// LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // Settings (the button that opened it went with the popover).
 import { useEffect, useRef } from "react";
@@ -69,12 +69,14 @@ export function AboutSheet() {
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
 						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count in Settings; Android then restarts from its home screen.</li>
 					</ul>
-					<h3>Credits and source</h3>
+					<h3>Credits, source and licences</h3>
 					<ul>
 						<li>wasmdroid is built on <a href={SITE.unkernel} target="_blank" rel="noopener">unkernel</a> (<a href={SITE.repo} target="_blank" rel="noopener">github.com/pithings/unkernel</a>), which compiles the Linux kernel to WebAssembly.</li>
 						{SITE.source.map((l) => (
 							<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
 						))}
+						<li>Android is LineageOS 24, from <a href={SITE.lineage.build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
+						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>. Android's own parts keep their own licences.</li>
 						<li>Contact: <a href={`mailto:${SITE.contact}`}>{SITE.contact}</a>.</li>
 					</ul>
 					<p className="android-sheet-end">Details, in Settings, shows what runs, its status and its log.</p>

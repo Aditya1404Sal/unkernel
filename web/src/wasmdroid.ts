@@ -6,7 +6,11 @@
 
 import { RES, type Res } from "./wasmdroid-visit.ts";
 
-/** The site: its name, contact, the project it is built on, and where its source is (the wasmdroid repo, then the owner's unkernel fork, branch wasmdroid/v2). */
+/**
+ * The site: its name, contact, the project it is built on, where its source is (the wasmdroid repo, then the owner's
+ * unkernel fork, branch wasmdroid/v2), its licences page (the build's licenses.md) and where LineageOS's source and
+ * the build the image starts from are (guest/distro/android/pins.sh).
+ */
 export const SITE = {
 	name: "wasmdroid",
 	contact: "contact@wasmdroid.dev",
@@ -19,8 +23,14 @@ export const SITE = {
 		{ label: "the Android port (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2" },
 		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2/guest/distro/android" },
 	],
+	licenses: "/licenses.md",
+	lineage: {
+		source: "https://github.com/LineageOS",
+		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29",
+	},
 } as const satisfies {
 	name: string; contact: string; unkernel: string; turnstileKey: string; repo: string; source: readonly { label: string; href: string }[];
+	licenses: string; lineage: { source: string; build: string };
 };
 
 /** The snapshot set a visit restores when the link names none, per screen size (on this site's origin). */
