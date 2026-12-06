@@ -607,7 +607,7 @@ test("snapshots: FileDisk keeps its write generation in a sidecar file once a sn
 // that answers single Range requests from a pattern image and records them.
 const KiB = 1024, CS = 256 * KiB;
 
-async function rangeServer(size: number, { fail, hold }: { fail?: (start: number, end: number) => boolean; hold?: (start: number, end: number) => Promise<void> | undefined } = {}) {
+async function rangeServer(size: number, { fail, refuse, hold }: { fail?: (start: number, end: number) => boolean; refuse?: (start: number, end: number) => number | undefined; hold?: (start: number, end: number) => Promise<void> | undefined } = {}) {
 	const img = new Uint8Array(size);
 	for (let i = 0; i < size; i++) img[i] = (i * 7 + (i >> 12)) & 255;
 	const ranges: Array<[number, number]> = [];
@@ -617,6 +617,8 @@ async function rangeServer(size: number, { fail, hold }: { fail?: (start: number
 		const start = Number(m[1]), end = Math.min(size - 1, Number(m[2]));
 		ranges.push([start, end + 1]);
 		if (fail?.(start, end + 1)) { res.writeHead(500); res.end(); return; }
+		const code = refuse?.(start, end + 1);
+		if (code) { res.writeHead(code); res.end(); return; }
 		res.writeHead(206, { "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, etag: '"img"' });
 		const wait = hold?.(start, end + 1);
 		if (wait) {
@@ -962,6 +964,146 @@ test("HttpBase extendFront: a chunk already fetched over HTTP stays, and one sti
 		assert.equal(s.ranges.length, requests);
 	} finally {
 		release();
+		await s.close();
+	}
+});
+
+// HttpBaseOptions.onRefused: a refused range (403, 429) asks the host once, then retries once.
+test("HttpBase onRefused: a 403, then a renewal, then the range succeeds (no error)", async () => {
+	let expired = true, calls = 0;
+	const s = await rangeServer(8 * MiB, { refuse: (start) => (expired && start >= MiB ? 403 : undefined) });
+	try {
+		const b = await HttpBase.open(s.url, { readAhead: false, prefetch: false, onRefused: async (status) => { calls++; assert.equal(status, 403); expired = false; return true; } });
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));
+		assert.equal(calls, 1);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase onRefused: three parallel 403s share one renewal", async () => {
+	let expired = true, calls = 0;
+	const s = await rangeServer(8 * MiB, { refuse: (start) => (expired && start >= MiB ? 403 : undefined) });
+	try {
+		const b = await HttpBase.open(s.url, { readAhead: false, prefetch: false, onRefused: async () => {
+			calls++;
+			await new Promise((r) => setTimeout(r, 150));
+			expired = false;
+			return true;
+		} });
+		const offs = [2 * MiB, 4 * MiB, 6 * MiB];
+		const got = await Promise.all(offs.map((o) => b.read(o, 4096)));
+		offs.forEach((o, i) => assert.deepEqual(got[i], s.img.subarray(o, o + 4096)));
+		assert.equal(calls, 1);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase onRefused: a failed renewal, or none, leaves the read an error", async () => {
+	const s = await rangeServer(8 * MiB, { refuse: (start) => (start >= MiB ? 403 : undefined) });
+	try {
+		let calls = 0;
+		const b = await HttpBase.open(s.url, { readAhead: false, prefetch: false, onRefused: async () => { calls++; return false; } });
+		await assert.rejects(async () => b.read(3 * MiB, 4096), /403/);
+		assert.equal(calls, 1);
+		const plain = await HttpBase.open(s.url, { readAhead: false, prefetch: false });
+		await assert.rejects(async () => plain.read(3 * MiB, 4096), /403/);
+		// A renewal that does not help is tried once, not in a loop.
+		let n = 0;
+		const loop = await HttpBase.open(s.url, { readAhead: false, prefetch: false, onRefused: async () => { n++; return true; } });
+		await assert.rejects(async () => loop.read(5 * MiB, 4096), /403/);
+		assert.equal(n, 1);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase onRefused: a 429 is told to the host and stays an error", async () => {
+	const s = await rangeServer(8 * MiB, { refuse: (start) => (start >= MiB ? 429 : undefined) });
+	try {
+		const seen: number[] = [];
+		const b = await HttpBase.open(s.url, { readAhead: false, prefetch: false, onRefused: async (status) => { seen.push(status); return false; } });
+		await assert.rejects(async () => b.read(3 * MiB, 4096), /429/);
+		assert.deepEqual(seen, [429]);
+	} finally {
+		await s.close();
+	}
+});
+
+// A front reader that fails: the same chunks come over HTTP.
+test("HttpBase front: a reader that throws on its second read falls back to HTTP for that read and later ones", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const copy = s.img.slice(0, 4 * MiB);
+		let n = 0;
+		const front: FrontReader = { bytes: 4 * MiB, read: async (o, len) => { if (++n === 2) throw new Error("NotReadableError"); return copy.slice(o, o + len); } };
+		const logs: string[] = [];
+		const b = await HttpBase.open(s.url, { front, readAhead: false, log: (m) => logs.push(m) });
+		assert.deepEqual(await b.read(MiB, 4096), s.img.subarray(MiB, MiB + 4096));   // first reader read
+		const before = s.ranges.length;
+		assert.deepEqual(await b.read(2 * MiB, 4096), s.img.subarray(2 * MiB, 2 * MiB + 4096));   // the failing one
+		assert.deepEqual(s.ranges.slice(before), [[2 * MiB, 2 * MiB + CS]]);
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));   // the segment is dropped
+		assert.equal(n, 2);
+		assert.equal(logs.filter((l) => l.includes("front read failed")).length, 1, `log: ${logs}`);
+		assert.deepEqual(await b.read(3 * MiB + 100, 8192), s.img.subarray(3 * MiB + 100, 3 * MiB + 8292));
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase front: a short front read falls back to HTTP too", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const front: FrontReader = { bytes: 4 * MiB, read: async (o, len) => (o === 0 ? s.img.slice(0, len) : s.img.slice(o, o + len - 1)) };
+		const b = await HttpBase.open(s.url, { front, readAhead: false, log: () => {} });
+		assert.deepEqual(await b.read(2 * MiB, 4096), s.img.subarray(2 * MiB, 2 * MiB + 4096));
+		assert.equal(b.stats.lazyRequests, 1);
+	} finally {
+		await s.close();
+	}
+});
+
+// A front of another image is refused when open() compares it with the probe.
+test("HttpBase front: a front of another image is refused and the image is read over HTTP", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const other = s.img.slice(0, 4 * MiB);
+		other[5] = (other[5] ?? 0) ^ 0xff;
+		const logs: string[] = [];
+		const front: FrontReader = { bytes: 4 * MiB, read: async (o, n) => other.slice(o, o + n) };
+		const b = await HttpBase.open(s.url, { front, readAhead: false, log: (m) => logs.push(m) });
+		assert.ok(logs.some((l) => l.includes("front refused: not this image")), `log: ${logs}`);
+		assert.deepEqual(await b.read(MiB, 4096), s.img.subarray(MiB, MiB + 4096));
+		assert.equal(b.stats.frontReads, 0);
+		assert.equal(b.stats.lazyRequests, 1);
+		assert.equal(b.extendFront({ bytes: CS, read: async () => new Uint8Array(CS) }, 4 * MiB), false);
+	} finally {
+		await s.close();
+	}
+});
+
+// extendFront to the image's end: the last chunk is partial.
+test("HttpBase extendFront: a last segment may end at the image size when that is not a chunk multiple", async () => {
+	const size = 5 * MiB + 1000;
+	const s = await rangeServer(size);
+	try {
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false });
+		const logs: string[] = [];
+		b.log = (m) => logs.push(m);
+		const copy = s.img.slice(2 * MiB), reads: Array<[number, number]> = [];
+		const reader: FrontReader = { bytes: size - 2 * MiB, read: async (o, n) => { reads.push([o, n]); return copy.slice(o, o + n); } };
+		assert.equal(b.extendFront(reader, 2 * MiB), true, `log: ${logs}`);
+		const before = s.ranges.length;
+		assert.deepEqual(await b.read(size - 4096, 4096), s.img.subarray(size - 4096, size));
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));
+		assert.equal(s.ranges.length, before);
+		assert.equal(b.stats.lazyRequests, 0);
+		// A partial end that is short of the image size is still refused.
+		const b2 = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false, log: () => {} });
+		assert.equal(b2.extendFront({ bytes: MiB + 1, read: async () => new Uint8Array(0) }, 2 * MiB), false);
+	} finally {
 		await s.close();
 	}
 });

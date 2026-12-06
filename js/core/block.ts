@@ -1082,6 +1082,11 @@ export interface HttpBaseOptions {
 	 * than the image, else it is ignored (logged).
 	 */
 	front?: FrontReader;
+	/**
+	 * A range answered 403 (the host's session expired) or 429 (a daily limit) asks this once, with the status. When it
+	 * answers true the range is requested again, once; calls made while one is pending share it. Default: no retry.
+	 */
+	onRefused?: (status: number) => Promise<boolean>;
 	/** Host diagnostics (a failed prefetch); default console.warn. */
 	log?: (msg: string) => void;
 }
@@ -1120,9 +1125,11 @@ export class HttpBase implements DiskBase {
 	/** Chunk index -> fetch in flight (a prefetched chunk: until its bytes arrived). */
 	pending: Map<number, Promise<void>> = new Map();
 	/** The local front (HttpBaseOptions.front) and what extendFront() added after it: chunks [c0, c1) from each reader, in order. */
-	#fronts: Array<{ reader: FrontReader; c0: number; c1: number }> = [];
+	#fronts: Array<{ reader: FrontReader; c0: number; c1: number; dead?: boolean }> = [];
 	/** The front's end in chunks. */
 	#frontChunks = 0;
+	#onRefused: ((status: number) => Promise<boolean>) | undefined;
+	#refusal: Promise<boolean> | null = null;
 	/** The background tier's chunks [c0, c1) and what starts it, until the first read in them (HttpBaseOptions.background). */
 	#warm: { c0: number; c1: number; go: () => void } | null = null;
 	stats: HttpBaseStats = {
@@ -1141,7 +1148,7 @@ export class HttpBase implements DiskBase {
 	 * prefetch, if any, starts (see HttpBaseOptions.prefetch), and the
 	 * background tier waits for its turn (HttpBaseOptions.background).
 	 */
-	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, prefetch, background, front, log }: HttpBaseOptions = {}): Promise<HttpBase> {
+	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, prefetch, background, front, onRefused, log }: HttpBaseOptions = {}): Promise<HttpBase> {
 		// The one request that asks the server (a cached copy is revalidated):
 		// its validator is what every later, cached response is held to.
 		const r = await fetch(url, { headers: { range: `bytes=0-${chunkSize - 1}` }, cache: "no-cache" });
@@ -1157,6 +1164,7 @@ export class HttpBase implements DiskBase {
 		b.url = url;
 		b.size = Number(m[1]);
 		if (log) b.log = log;
+		b.#onRefused = onRefused;
 		const validator = r.headers.get("etag") ?? r.headers.get("last-modified") ?? "";
 		b.identity = `${url} ${b.size} ${validator}`;
 		if (strict) b.validator = validator;
@@ -1179,6 +1187,7 @@ export class HttpBase implements DiskBase {
 			const why = front.bytes % chunkSize ? `${front.bytes} bytes is not a multiple of the chunk size ${chunkSize}`
 				: front.bytes > b.size ? `${front.bytes} bytes is longer than the image (${b.size})` : "";
 			if (why) b.log(`[host] ${url}: front ignored: ${why}`);
+			else if (front.bytes > 0 && !(await b.#sameImage(front, head))) b.log(`[host] ${url}: front refused: not this image`);
 			else if (front.bytes > 0) {
 				b.#fronts.push({ reader: front, c0: 0, c1: front.bytes / chunkSize });
 				b.#frontChunks = front.bytes / chunkSize;
@@ -1191,6 +1200,16 @@ export class HttpBase implements DiskBase {
 			: Math.min(b.size, Math.max(0, background ?? b.header?.background ?? 0));
 		if (bg > n) void b.#background(n, bg, validator, boot);
 		return b;
+	}
+
+	/** Whether the front's first bytes are the probe's (the image served now). */
+	async #sameImage(front: FrontReader, head: Uint8Array): Promise<boolean> {
+		try {
+			const mine = await front.read(0, head.length);
+			return mine.length === head.length && mine.every((v, i) => v === head[i]);
+		} catch {
+			return false;
+		}
 	}
 
 	read(off: number, len: number): MaybePromise<Uint8Array> {
@@ -1259,18 +1278,31 @@ export class HttpBase implements DiskBase {
 	async #get(headers: Record<string, string> | undefined, ok: (r: Response) => void): Promise<Response> {
 		const init: RequestInit = headers ? { headers } : {};
 		if (!this.#seen) {
-			const r = await fetch(this.url, init);
+			const r = await this.#send(init);
 			ok(r);
 			return r;
 		}
-		const cached = await fetch(this.url, { ...init, cache: "force-cache" });
+		const cached = await this.#send({ ...init, cache: "force-cache" });
 		try {
 			ok(cached);
 			return cached;
-		} catch {}
-		const r = await fetch(this.url, { ...init, cache: "reload" });
+		} catch (e) {
+			if (cached.status === 403 || cached.status === 429) throw e;   // refused, not stale
+		}
+		const r = await this.#send({ ...init, cache: "reload" });
 		ok(r);
 		return r;
+	}
+
+	/** One request; a 403 or 429 asks the host (onRefused) and, if it says so, goes out once more. */
+	async #send(init: RequestInit): Promise<Response> {
+		const r = await fetch(this.url, init);
+		const hook = this.#onRefused;
+		if ((r.status !== 403 && r.status !== 429) || !hook) return r;
+		const asked = (this.#refusal ??= hook(r.status).catch(() => false).finally(() => { this.#refusal = null; }));
+		if (!(await asked)) return r;
+		void r.body?.cancel().catch(() => {});
+		return fetch(this.url, init);
 	}
 
 	/** Read-ahead (HttpBaseOptions.readAhead): the largest window in chunks (0: off), the chunk after the last window (-1: none) and its size. */
@@ -1316,9 +1348,14 @@ export class HttpBase implements DiskBase {
 		if (c0 < this.#frontChunks) {
 			const seg = this.#fronts.find((f) => c0 < f.c1)!;
 			const k = Math.min(c1, seg.c1);
-			const front = this.#frontRun(seg, c0, k, ahead);
-			return k < c1 ? Promise.all([front, this.#fetchRun(k, c1, ahead)]).then(() => {}) : front;
+			const here = seg.dead ? this.#httpRun(c0, k, ahead) : this.#frontRun(seg, c0, k, ahead);
+			return k < c1 ? Promise.all([here, this.#fetchRun(k, c1, ahead)]).then(() => {}) : here;
 		}
+		return this.#httpRun(c0, c1, ahead);
+	}
+
+	/** Chunks [c0, c1) of #fetchRun from the server. */
+	#httpRun(c0: number, c1: number, ahead: boolean): Promise<void> {
 		const cs = this.chunkSize;
 		const start = c0 * cs, end = Math.min(this.size, c1 * cs);
 		const settle = new Map<number, { p: Promise<void>; ok: () => void; fail: (e: unknown) => void }>();
@@ -1386,25 +1423,35 @@ export class HttpBase implements DiskBase {
 	 * Read chunks [c0, c1) of the front in one read. Like #fetchRun, a read's
 	 * chunks reject if it fails and a read-ahead's settle without data.
 	 */
-	#frontRun(seg: { reader: FrontReader; c0: number }, c0: number, c1: number, ahead: boolean): Promise<void> {
+	#frontRun(seg: { reader: FrontReader; c0: number; dead?: boolean }, c0: number, c1: number, ahead: boolean): Promise<void> {
 		const cs = this.chunkSize;
 		const run = (async () => {
-			const data = await seg.reader.read((c0 - seg.c0) * cs, (c1 - c0) * cs);
-			if (data.length !== (c1 - c0) * cs) throw new Error(`${this.url}: front ${c0 * cs}-${c1 * cs - 1}: short read`);
-			for (let c = c0; c < c1; c++) this.#put(c, data.subarray((c - c0) * cs, (c - c0 + 1) * cs));
-			this.stats.frontReads++;
-			this.stats.frontBytes += data.length;
+			const from = (c0 - seg.c0) * cs, want = Math.min((c1 - c0) * cs, seg.reader.bytes - from);
+			try {
+				const data = await seg.reader.read(from, want);
+				if (data.length !== want) throw new Error(`${this.url}: front ${c0 * cs}-${c0 * cs + want - 1}: short read`);
+				for (let c = c0; c < c1; c++) this.#put(c, data.subarray((c - c0) * cs, (c - c0 + 1) * cs));
+				this.stats.frontReads++;
+				this.stats.frontBytes += data.length;
+			} catch (e) {
+				if (!seg.dead) {
+					seg.dead = true;
+					this.log(`[host] ${this.url}: front read failed (${(e as Error)?.message ?? e}); reading over HTTP`);
+				}
+				if (ahead) throw e;
+				await this.#httpRun(c0, c1, false);
+			}
 		})();
 		const p = run.finally(() => { for (let c = c0; c < c1; c++) this.pending.delete(c); });
 		p.catch(() => {});
 		for (let c = c0; c < c1; c++) this.pending.set(c, p);
-		return ahead ? p.catch((e: unknown) => this.log(`[host] ${this.url}: front read failed (${(e as Error)?.message ?? e}); reading lazily`)) : p;
+		return ahead ? p.catch(() => {}) : p;
 	}
 
 	/**
 	 * Take a longer local front on a running image: `reader` holds [offset, offset + reader.bytes) of the image, and
 	 * its read() offsets are relative to its start. It is accepted only when there is a front already, `offset` is its
-	 * end, and the offset and the length are whole chunks within the image; else "front extend refused: why" is logged
+	 * end, and the offset and the length are whole chunks within the image (the length may end at the image's end instead); else "front extend refused: why" is logged
 	 * and false returned. From then on chunks in the new range that are neither cached nor in flight come from the
 	 * reader; cached chunks stay, and fetches already in flight finish as they are.
 	 */
@@ -1412,15 +1459,16 @@ export class HttpBase implements DiskBase {
 		const cs = this.chunkSize;
 		const why = !this.#frontChunks ? "the image has no front to extend"
 			: offset !== this.#frontChunks * cs ? `offset ${offset} is not the front's end (${this.#frontChunks * cs})`
-			: offset % cs || reader.bytes % cs ? `${offset} + ${reader.bytes} is not a whole number of ${cs}-byte chunks`
+			: offset % cs || (reader.bytes % cs && offset + reader.bytes !== this.size) ? `${offset} + ${reader.bytes} is not a whole number of ${cs}-byte chunks`
 			: reader.bytes <= 0 ? "no bytes"
 			: offset + reader.bytes > this.size ? `${offset} + ${reader.bytes} is past the end of the image (${this.size})` : "";
 		if (why) {
 			this.log(`[host] ${this.url}: front extend refused: ${why}`);
 			return false;
 		}
-		this.#fronts.push({ reader, c0: this.#frontChunks, c1: this.#frontChunks + reader.bytes / cs });
-		this.#frontChunks += reader.bytes / cs;
+		const n = Math.ceil(reader.bytes / cs);   // the last chunk of an image may be partial
+		this.#fronts.push({ reader, c0: this.#frontChunks, c1: this.#frontChunks + n });
+		this.#frontChunks += n;
 		return true;
 	}
 
