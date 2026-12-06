@@ -6,17 +6,17 @@
 
 import { RES, type Res } from "./wasmdroid-visit.ts";
 
-/** The site: its name, contact, the project it is built on, and where its source is (the owner's fork, branch wasmdroid/v1). */
+/** The site: its name, contact, the project it is built on, and where its source is (the owner's fork, branch wasmdroid/v2). */
 export const SITE = {
 	name: "wasmdroid",
 	contact: "contact@wasmdroid.dev",
 	unkernel: "https://unkernel.dev",
-	/** The Turnstile site key: Cloudflare's always-passing test key until the real widget is set up. */
-	turnstileKey: "1x00000000000000000000AA",
+	/** The Turnstile site key of the build (KW_TURNSTILE_SITE_KEY, web/scripts/turnstile.ts); Cloudflare's test key where nothing defines it (the unit tests). */
+	turnstileKey: typeof __KW_TURNSTILE__ === "string" ? __KW_TURNSTILE__ : "1x00000000000000000000AA",
 	repo: "https://github.com/pithings/unkernel",
 	source: [
-		{ label: "the whole source (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v1" },
-		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v1/guest/distro/android" },
+		{ label: "the whole source (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2" },
+		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v2/guest/distro/android" },
 	],
 } as const satisfies {
 	name: string; contact: string; unkernel: string; turnstileKey: string; repo: string; source: readonly { label: string; href: string }[];

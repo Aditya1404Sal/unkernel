@@ -6,6 +6,7 @@
 //   node --test web/test/wasmdroid.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
 import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
@@ -43,7 +44,7 @@ test("limitHintIn: a failure text that names one of the Worker's routes gets the
 test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.name, "wasmdroid");
 	assert.equal(SITE.contact, "contact@wasmdroid.dev");
-	for (const l of SITE.source) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v1/);
+	for (const l of SITE.source) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v2/);
 });
 
 test("DEFAULT_SET follows the resolution", () => {
@@ -58,4 +59,16 @@ test("isWorkerRoute: the gated big files and snapshots, not the static kernel", 
 	assert.equal(isWorkerRoute(new URL("/lineage/1080/dark/x.gz", page), page), true);
 	assert.equal(isWorkerRoute(new URL("/_android/unkernel.wasm", page), page), false);
 	assert.equal(isWorkerRoute(new URL("https://example.org/files/x"), page), false);
+});
+
+test("turnstileKeyFor: a production android build needs KW_TURNSTILE_SITE_KEY, and not Cloudflare's test key unless KW_TURNSTILE_TEST=1", () => {
+	assert.equal(turnstileKeyFor({}, true), TURNSTILE_TEST_KEY);
+	assert.equal(turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "0x4AAAA" }, true), "0x4AAAA");
+	assert.equal(turnstileKeyFor({}, false, false), TURNSTILE_TEST_KEY);   // a build without the android page has no use for it
+	assert.throws(() => turnstileKeyFor({}, false), /KW_TURNSTILE_SITE_KEY is not set/);
+	assert.throws(() => turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: TURNSTILE_TEST_KEY }, false), /Cloudflare's test key.*KW_TURNSTILE_TEST=1/);
+	assert.equal(turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: TURNSTILE_TEST_KEY, KW_TURNSTILE_TEST: "1" }, false), TURNSTILE_TEST_KEY);
+	assert.equal(turnstileKeyFor({ KW_TURNSTILE_TEST: "1" }, false), TURNSTILE_TEST_KEY);
+	assert.equal(turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "0x4AAAA" }, false), "0x4AAAA");
+	assert.throws(() => turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "  " }, false), /KW_TURNSTILE_SITE_KEY is not set/);
 });
