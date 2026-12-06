@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
+// whether this device's capsets cover the ones the snapshots were saved with (gpu.json).
+
+import { capsetDiffs, parseSavedGpu, type GpuCheck } from "./wasmdroid-report.ts";
+
+/** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
+export const SAVED_GPU_URL = "/lineage/v3/gpu.json";
+
+type Gpu = {
+	PROFILE_WEBGL2_V1: number;
+	setProfile(id: number): number;
+	buildId(): string;
+	capset(id: number): { data?: Uint8Array } | null;
+	covers(id: number, saved: Uint8Array): number;
+};
+type Virgl = { gpu: Gpu; init(gl: WebGL2RenderingContext): void };
+type CreateVirgl = (opts: { print: (s: string) => void; printErr: (s: string) => void }) => Promise<{ virgl: Virgl }>;
+
+function unhex(s: string): Uint8Array {
+	return Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
+}
+
+/** The check's result, or null when gpu.json is missing or unreadable (the visit then goes on without a check). */
+export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
+	let saved;
+	try {
+		const res = await fetch(savedUrl);
+		if (!res.ok) return null;
+		saved = parseSavedGpu(await res.json());
+	} catch {
+		return null;
+	}
+	if (!saved) return null;
+
+	const gl = document.createElement("canvas").getContext("webgl2", { antialias: false, depth: false, stencil: false });
+	if (!gl) return { renderer: "", error: "no WebGL2" };
+	let renderer = "";
+	try {
+		const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+		renderer = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+		const logs: string[] = [];
+		const { default: createVirgl } = (await import(/* @vite-ignore */ moduleUrl.href)) as { default: CreateVirgl };
+		const v = (await createVirgl({ print: (s) => logs.push(s), printErr: (s) => logs.push(s) })).virgl;
+		const g = v.gpu;
+		const build = g.buildId();
+		const sp = g.setProfile(g.PROFILE_WEBGL2_V1);
+		if (sp) throw new Error(`the renderer refused the snapshot profile (${sp})`);
+		v.init(gl);
+		const here1 = g.capset(1)?.data;
+		const here2 = g.capset(2)?.data;
+		if (!here1 || !here2) throw new Error("the renderer gave no capsets");
+		const saved1 = unhex(saved.capset1);
+		const saved2 = unhex(saved.capset2);
+		const covers = { 1: g.covers(1, saved1) === 1, 2: g.covers(2, saved2) === 1 };
+		const diffs = [
+			...(covers[1] ? [] : capsetDiffs(1, saved1, here1)),
+			...(covers[2] ? [] : capsetDiffs(2, saved2, here2)),
+		];
+		return { renderer, build, covers, ...(diffs.length ? { diffs } : {}) };
+	} catch (e) {
+		const text = e instanceof Error ? e.message : String(e);
+		return { renderer, error: text.split("\n")[0] || "failed" };
+	} finally {
+		gl.getExtension("WEBGL_lose_context")?.loseContext();
+	}
+}
