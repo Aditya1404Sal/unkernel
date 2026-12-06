@@ -170,7 +170,7 @@ test("openStore falls back to memory when the directory is refused", async () =>
 });
 
 /** A root whose "wasmdroid" folder is `inner` (or missing), recording removeEntry calls. */
-function deletableRoot(inner: FileSystemDirectoryHandle | null, removeError?: unknown) {
+function deletableRoot(inner: FileSystemDirectoryHandle | null, removeError?: unknown, refusals = Infinity) {
 	const removed: [string, unknown][] = [];
 	const asked: unknown[] = [];
 	const root = {
@@ -181,7 +181,7 @@ function deletableRoot(inner: FileSystemDirectoryHandle | null, removeError?: un
 		},
 		async removeEntry(name: string, o?: unknown) {
 			removed.push([name, o]);
-			if (removeError) throw removeError;
+			if (removeError && removed.length <= refusals) throw removeError;
 		},
 	} as unknown as FileSystemDirectoryHandle;
 	return { root, removed, asked };
@@ -204,5 +204,19 @@ test("deleteAll: no wasmdroid folder gives 0 and removes nothing", async () => {
 test("deleteAll: a refused removal rejects", async () => {
 	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
 	const { root } = deletableRoot(dir, { name: "NoModificationAllowedError" });
-	await assert.rejects(deleteAll(root), { name: "NoModificationAllowedError" });
+	await assert.rejects(deleteAll(root, 0), { name: "NoModificationAllowedError" });
+});
+
+test("deleteAll: a removal refused every time is tried 5 times, then rejects", async () => {
+	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
+	const { root, removed } = deletableRoot(dir, { name: "InvalidModificationError" });
+	await assert.rejects(deleteAll(root, 0), { name: "InvalidModificationError" });
+	assert.equal(removed.length, 5);
+});
+
+test("deleteAll: a removal refused twice and then allowed succeeds on the third try", async () => {
+	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
+	const { root, removed } = deletableRoot(dir, { name: "NoModificationAllowedError" }, 2);
+	assert.equal(await deleteAll(root, 0), 3);
+	assert.equal(removed.length, 3);
 });

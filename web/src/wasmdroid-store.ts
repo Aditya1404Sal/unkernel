@@ -185,7 +185,7 @@ export async function askPersist(): Promise<boolean> {
 }
 
 /** Removes the OPFS folder "wasmdroid" (under `root`) with its files; resolves to the bytes they held, 0 where there is none. */
-export async function deleteAll(root?: FileSystemDirectoryHandle): Promise<number> {
+export async function deleteAll(root?: FileSystemDirectoryHandle, pauseMs = 400): Promise<number> {
 	if (!root && opfsBlocker()) return 0;
 	const top = root ?? await navigator.storage.getDirectory();
 	let dir: FileSystemDirectoryHandle;
@@ -203,6 +203,14 @@ export async function deleteAll(root?: FileSystemDirectoryHandle): Promise<numbe
 			// an entry that cannot be read counts 0
 		}
 	}
-	await top.removeEntry(DIR, { recursive: true });
-	return bytes;
+	// Handles of a just-closed page's workers can refuse the removal for a moment: retry, 5 tries in all.
+	for (let tries = 1; ; tries++) {
+		try {
+			await top.removeEntry(DIR, { recursive: true });
+			return bytes;
+		} catch (e) {
+			if (isNotFound(e) || tries >= 5) throw e;
+			await new Promise((r) => setTimeout(r, pauseMs));
+		}
+	}
 }

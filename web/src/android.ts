@@ -930,6 +930,28 @@ async function main() {
 	// The Delete and Restart buttons reload the page with this one-shot flag; the load acts on it before anything else.
 	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();
 	const again = () => { try { sessionStorage.setItem(NEXT_KEY, "delete"); } catch { /* the retry then loads normally */ } };
+	if (next === "delete") {
+		// Delete runs before the phone and support checks: it needs only the one-tab lock, and no request goes to the Worker.
+		let releaseLock: () => void;
+		try {
+			releaseLock = await oneTab();
+		} catch (e) {
+			status("stage", `not started: ${firstLine(e)}`);
+			again();
+			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
+		}
+		const removal = await deleteStored(localStorage).then(() => ({ ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
+		const out = deletePathOutcome("held", removal);
+		releaseLock();
+		if (out.kind === "deleted") {
+			setKept(null);
+			status("stage", "deleted what wasmdroid kept in this browser");
+			return setCircle({ kind: "deleted" });
+		}
+		again();
+		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
+		return setCircle({ kind: "failed", text: out.kind === "failed" ? deleteFailed(out.why) : DELETE_OTHER_TAB });
+	}
 	// A phone or tablet that is not Android is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
 	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
 		status("stage", "not started: a phone or tablet that is not Android");
@@ -954,7 +976,7 @@ async function main() {
 	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
 	// fresh boot saves nothing to compare, so it skips the check.
 	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
-	const gpuCheck = reportSet && next !== "delete" ? checkGpu(glUrl!).catch(() => null) : null;
+	const gpuCheck = reportSet ? checkGpu(glUrl!).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
@@ -967,27 +989,9 @@ async function main() {
 		releaseLock = await oneTab();
 	} catch (e) {
 		status("stage", `not started: ${firstLine(e)}`);
-		if (next === "delete") {
-			again();
-			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
-		}
 		const text = `${firstLine(e)}. Close the other tab, then retry.`;
 		report(text);
 		return setCircle({ kind: "failed", text });
-	}
-	// Delete: nothing is downloaded and no request goes to the Worker.
-	if (next === "delete") {
-		const removal = await deleteStored(localStorage).then(() => ({ ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
-		const out = deletePathOutcome("held", removal);
-		releaseLock();
-		if (out.kind === "deleted") {
-			setKept(null);
-			status("stage", "deleted what wasmdroid kept in this browser");
-			return setCircle({ kind: "deleted" });
-		}
-		again();
-		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
-		return setCircle({ kind: "failed", text: out.kind === "failed" ? deleteFailed(out.why) : DELETE_OTHER_TAB });
 	}
 	// The last visit's start that never finished (a crashed tab): a notice with the report links, once; read only now that this tab owns the lock, so a second tab never sees
 	// another tab's live mark.

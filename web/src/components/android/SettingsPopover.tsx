@@ -130,7 +130,7 @@ export function SettingsPopover() {
 								</>
 							) : (
 								<>
-									<button id="delete-download" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: "settings" })}>{DELETE_DOWNLOAD_LABEL}</button>
+									<button id="delete-download" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: "settings", noStorage: false })}>{DELETE_DOWNLOAD_LABEL}</button>
 									<p className="android-pop-note">{deleteDownloadNote(kept!.bytes)}</p>
 								</>
 							)}

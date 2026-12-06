@@ -45,7 +45,7 @@ export function Circle({ hide }: { hide: boolean }) {
 					<button id="delete-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
 				</span>
 			) : (
-				<button id="delete" type="button" className="android-textbtn" onClick={() => androidUi.set({ confirmDelete: "circle" })}>{DELETE_LABEL}</button>
+				<button id="delete" type="button" className="android-textbtn" onClick={() => androidUi.set({ confirmDelete: "circle", noStorage: false })}>{DELETE_LABEL}</button>
 			))}
 			{c.kind === "deleted" && <button id="download-again" type="button" className="btn btn-sm" onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>}
 			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
