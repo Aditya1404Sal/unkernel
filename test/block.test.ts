@@ -639,7 +639,7 @@ test("snapshots: FileDisk keeps its write generation in a sidecar file once a sn
 // that answers single Range requests from a pattern image and records them.
 const KiB = 1024, CS = 256 * KiB;
 
-async function rangeServer(size: number, { fail, refuse, hold }: { fail?: (start: number, end: number) => boolean; refuse?: (start: number, end: number) => number | undefined; hold?: (start: number, end: number) => Promise<void> | undefined } = {}) {
+async function rangeServer(size: number, { fail, refuse, hold, etag }: { etag?: (start: number) => string; fail?: (start: number, end: number) => boolean; refuse?: (start: number, end: number) => number | undefined; hold?: (start: number, end: number) => Promise<void> | undefined } = {}) {
 	const img = new Uint8Array(size);
 	for (let i = 0; i < size; i++) img[i] = (i * 7 + (i >> 12)) & 255;
 	const ranges: Array<[number, number]> = [];
@@ -651,7 +651,7 @@ async function rangeServer(size: number, { fail, refuse, hold }: { fail?: (start
 		if (fail?.(start, end + 1)) { res.writeHead(500); res.end(); return; }
 		const code = refuse?.(start, end + 1);
 		if (code) { res.writeHead(code); res.end(); return; }
-		res.writeHead(206, { "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, etag: '"img"' });
+		res.writeHead(206, { "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1, etag: etag?.(start) ?? '"img"' });
 		const wait = hold?.(start, end + 1);
 		if (wait) {
 			res.write(img.subarray(start, start + CS));
@@ -717,6 +717,17 @@ test("HttpBase: httpCache false sends every range with cache \"no-store\"; the d
 	}
 });
 
+test("HttpBase: a no-store response with another ETag still fails the validator check", async () => {
+	const s = await rangeServer(4 * 1024 * KiB, { etag: (start) => (start >= 2 * CS ? '"other"' : '"img"') });
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, readAhead: false, httpCache: false, strict: true });
+		assert.deepEqual(await b.read(CS, 10), s.img.subarray(CS, CS + 10));
+		await assert.rejects(async () => b.read(3 * CS, 10), /image changed/);
+	} finally {
+		await s.close();
+	}
+});
+
 test("HttpBase read-ahead: scattered reads fetch only their own chunks; readAhead: false turns it off", async () => {
 	const s = await rangeServer(16 * 1024 * KiB);
 	try {
@@ -758,6 +769,8 @@ test("HttpBase read-ahead: chunks arrive streamed, so a read waits only for its 
 		const b = await HttpBase.open(s.url, { prefetch: false });
 		await b.read(4 * CS, 4096);   // chunk 4: lazy (chunk 3 is not here)
 		await b.read(5 * CS, 4096);   // chunk 5: lazy, after chunk 4: read-ahead of chunks 6-9, held after chunk 6
+		// The read-ahead request is sent in the same tick but may reach the server just after chunk 5's answer.
+		for (let i = 0; i < 200 && !s.ranges.some(([a, e]) => a === 6 * CS && e === 10 * CS); i++) await new Promise((r) => setTimeout(r, 10));
 		assert.deepEqual(s.ranges.at(-1), [6 * CS, 10 * CS]);
 		const r6 = await Promise.race([Promise.resolve(b.read(6 * CS, 4096)), new Promise((r) => setTimeout(() => r("timeout"), 2000))]);
 		assert.deepEqual(r6, s.img.subarray(6 * CS, 6 * CS + 4096));
