@@ -725,7 +725,9 @@ let frontRefused = false;
 function kernelLog(m: string) {
 	if (!frontRefused && m.includes("front refused: not this image")) {
 		frontRefused = true;
-		Object.assign(facts.visit as object, { front: false, pieces: "refused" });
+		const v = facts.visit as { front?: boolean; pieces?: { refused?: boolean } };
+		v.front = false;
+		if (v.pieces) v.pieces.refused = true;
 		status("front", "the stored part of the image is not this image's: the phone reads the image from the server");
 	}
 	log(m);
@@ -1124,18 +1126,21 @@ async function fetchPieces(vm: WorkerKernel) {
 	if (frontRefused || !piecesToFetch.length) return;
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
-	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number } };
+	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number; stopped?: string } };
 	mark("pieces_start");
 	const r = await runPieces(piecesToFetch, {
 		waitIdle: () => waitIdle(() => vm.stats().block.async),
-		download: (it) => downloadItems([it], vstore, (i, s) => getItem(i, s, "no-store"), judgeOf, () => {}, stop.signal),
+		download: async (it) => {
+			const had = await vstore.has(it);
+			await downloadItems([it], vstore, (i, s) => getItem(i, s, "no-store"), judgeOf, () => {}, stop.signal);
+			if (!had) visit.pieces.fetched++;
+		},
 		extend: async (it) => {
 			const opfs = vstore.opfsPath(it);
-			const taken = !!opfs && (await vm.extendFront(opfs, it.range!.start, it.bytes));
-			if (taken) visit.pieces.fetched++;
-			return taken;
+			return !!opfs && (await vm.extendFront(opfs, it.range!.start, it.bytes));
 		},
 	});
+	if (r.stopped) visit.pieces.stopped = r.stopped;
 	if (r.stopped) log(`[host] android: the image's pieces stopped after ${r.stored} (${r.stopped}); the phone reads the rest on demand`);
 	else mark("pieces_stored");
 }
@@ -1168,7 +1173,7 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	else onHome.push(() => void readGles(vm, gpu));
 	if (plan) {
 		const start = screenSample(vm);
-		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm));
+		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	} else if (gpu.profile) saveButton(vm, s, gpu);
 	let losses = 0;
 	setInterval(() => {
