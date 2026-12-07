@@ -3718,7 +3718,7 @@ static int freeze_wait(const char *dir)
 }
 
 /* Write @val to the file @name in the cgroup @dir. */
-static int cg_write(const char *dir, const char *name, const char *val)
+static int cg_set(const char *dir, const char *name, const char *val)
 {
 	char path[128];
 	int fd, ok;
@@ -3760,7 +3760,7 @@ static void park_freeze_check(void)
 	if (pid[0] == 0)
 		freeze_counter("kwfrz-done", &n[0]);
 	snprintf(buf, sizeof(buf), "%d", pid[0]);
-	if (cg_write(dir, "cgroup.procs", buf) || cg_write(dir, "cgroup.freeze", "1") || freeze_wait(dir))
+	if (cg_set(dir, "cgroup.procs", buf) || cg_set(dir, "cgroup.freeze", "1") || freeze_wait(dir))
 		goto out;
 
 	/* A cycle that completes. */
@@ -3781,7 +3781,7 @@ static void park_freeze_check(void)
 	kill(pid[2], SIGSTOP);
 	stopped = waitpid(pid[2], &status, WUNTRACED) == pid[2] && WIFSTOPPED(status);
 	snprintf(buf, sizeof(buf), "%d", pid[1]);
-	if (cg_write(dir, "cgroup.procs", buf) || freeze_wait(dir))
+	if (cg_set(dir, "cgroup.procs", buf) || freeze_wait(dir))
 		goto out;
 	ok = 1;
 	n1[1] = n[1];
