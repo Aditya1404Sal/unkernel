@@ -3,13 +3,14 @@
 // About (#about, opened from Settings): the android page's text for visitors, in a sheet (Dialog size "sheet"; a
 // bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs), that this version has no internet, and the credit, source links, where
+// needs (WebGL2, the cores for 8 CPUs), the phone's internet (INTERNET_TEXT), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // Settings (the button that opened it went with the popover).
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
+import { INTERNET_TEXT } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -62,8 +63,8 @@ export function AboutSheet() {
 						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
 						<li>An app you install is gone when you reload the page.</li>
 					</ul>
-					<h3>No internet</h3>
-					<p>This version has no internet: Android has no network, so the browser and the other apps cannot load web pages.</p>
+					<h3>Internet</h3>
+					<p>{INTERNET_TEXT}</p>
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>

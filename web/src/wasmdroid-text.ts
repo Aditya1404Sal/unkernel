@@ -18,13 +18,15 @@ export const BRAVE_TEXT = "Brave's Shields change what this browser reports abou
 export const LAST_STOPPED = "Your last visit stopped while Android was starting.";
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
+/** What About says about the phone's internet (its Wisp server). */
+export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 1 MB/s.";
+
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
 	"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
 ] as const;
 export const APK_DOES_NOT = [
 	"Apps that need Google Play services (there are no Google apps on this phone).",
-	"Apps that need the internet (this version has none).",
 	"Split bundles (.apks, .xapk, .aab).",
 	"Games that need Vulkan or OpenGL ES newer than 3.0.",
 	"Camera, GPS, calls and SMS.",

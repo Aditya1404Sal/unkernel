@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -55,12 +55,15 @@ test("the constant copy is the design's, with Android 17", () => {
 	]);
 	assert.deepEqual(APK_DOES_NOT, [
 		"Apps that need Google Play services (there are no Google apps on this phone).",
-		"Apps that need the internet (this version has none).",
 		"Split bundles (.apks, .xapk, .aab).",
 		"Games that need Vulkan or OpenGL ES newer than 3.0.",
 		"Camera, GPS, calls and SMS.",
 		"32-bit-only apps (the kernel has no AArch32).",
 	]);
+});
+
+test("the internet line says where the phone's internet goes", () => {
+	assert.equal(INTERNET_TEXT, "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 1 MB/s.");
 });
 
 test("the report words", () => {
