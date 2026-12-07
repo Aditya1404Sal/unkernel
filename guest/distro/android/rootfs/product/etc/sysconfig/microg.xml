@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- microG's GmsCore and Companion run in power save: the runtime whitelist
+     does not persist across a framework restart. -->
+<config>
+    <allow-in-power-save package="com.google.android.gms"/>
+    <allow-in-power-save package="com.android.vending"/>
+</config>

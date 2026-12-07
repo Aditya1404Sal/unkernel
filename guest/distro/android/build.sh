@@ -37,6 +37,12 @@
 #   apps             pins.sh's ANDROID_APPS as system apps in
 #                    /product/app/PACKAGE, ANDROID_APPS_LIBS' libraries
 #                    extracted into the app's lib/arm64
+#   priv apps        pins.sh's ANDROID_PRIV_APPS (microG's GmsCore and
+#                    Companion) as they are, never signed again, in
+#                    /product/priv-app/PACKAGE, ANDROID_PRIV_APPS_LIBS'
+#                    libraries extracted the same way; their privileged
+#                    permissions, default permissions and power-save
+#                    exemptions are in rootfs/product/etc
 #   APK edits        apk-edits (tools/apk.py): changed and signed again with
 #                    KW_ANDROID_KEY
 #   looks            the light and dark looks' wallpapers, made here
@@ -236,7 +242,11 @@ for a in "${ANDROID_APPS[@]}"; do
 	read -r f sum <<<"$a"
 	app_file[$f]=$(input "$f" "$sum" "" "$ANDROID_APPS_URL/$f" "$ANDROID_APPS_ARCHIVE_URL/$f")
 done
-echo "inputs: $zip and ${#ANDROID_APPS[@]} apps checked"
+for a in "${ANDROID_PRIV_APPS[@]}"; do
+	read -r f sum url <<<"$a"
+	app_file[$f]=$(input "$f" "$sum" "" "$url")
+done
+echo "inputs: $zip, ${#ANDROID_APPS[@]} apps and ${#ANDROID_PRIV_APPS[@]} privileged apps checked"
 # erofs-utils as the one who ran the build through sudo, so that a rebuild of
 # it in vendor/toolchain is theirs, as the rest of vendor is.
 if [ -n "${SUDO_UID:-}" ]; then
@@ -413,8 +423,21 @@ for a in "${ANDROID_APPS[@]}"; do
 	apps+=("${f%.apk}")
 	applabels+=("/product/app/$pkg" "/product/app/$pkg/$pkg.apk")
 done
-for pkg in "${ANDROID_APPS_LIBS[@]}"; do
-	python3 -I - "$S" "product/app/$pkg" > "$work/libs-$pkg.txt" <<'EOF'
+# The privileged apps: the APKs as they are (microG's certificate is what the
+# spoofing checks), in /product/priv-app.
+for a in "${ANDROID_PRIV_APPS[@]}"; do
+	read -r f _ <<<"$a"
+	pkg=${f%%-*}
+	install -D -m 0644 -o 0 -g 0 "${app_file[$f]}" "$S/product/priv-app/$pkg/$pkg.apk"
+	apps+=("${f%.apk}")
+	applabels+=("/product/priv-app/$pkg" "/product/priv-app/$pkg/$pkg.apk")
+done
+appdirs=()
+for pkg in "${ANDROID_APPS_LIBS[@]}"; do appdirs+=("product/app/$pkg"); done
+for pkg in "${ANDROID_PRIV_APPS_LIBS[@]}"; do appdirs+=("product/priv-app/$pkg"); done
+for rel in "${appdirs[@]}"; do
+	pkg=${rel##*/}
+	python3 -I - "$S" "$rel" > "$work/libs-$pkg.txt" <<'EOF'
 import os, shutil, sys, zipfile
 stage, rel = sys.argv[1:3]
 apk = os.path.join(stage, rel, os.path.basename(rel) + ".apk")
@@ -436,7 +459,7 @@ with zipfile.ZipFile(apk) as z:
 EOF
 	mapfile -t libs < "$work/libs-$pkg.txt"
 	applabels+=("${libs[@]}")
-	echo "$pkg: $((${#libs[@]} - 2)) libraries in /product/app/$pkg/lib/arm64"
+	echo "$pkg: $((${#libs[@]} - 2)) libraries in /$rel/lib/arm64"
 done
 echo "apps: ${apps[*]}"
 
