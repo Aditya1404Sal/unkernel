@@ -26,13 +26,27 @@ function clock(changes: number[]) {
 }
 test("waitIdle: quiet after 1 s without a change", async () => {
 	const c = clock([300, 600]);
-	assert.equal(await waitIdle(c.count, { sleep: c.sleep }), "quiet");
+	assert.equal(await waitIdle(c.count, { sleep: c.sleep, now: c.now }), "quiet");
 	assert.ok(c.now() >= 1600 && c.now() <= 1700);
 });
 test("waitIdle: timeout when the count keeps changing", async () => {
 	const c = clock(Array.from({ length: 200 }, (_, i) => i * 500));
-	assert.equal(await waitIdle(c.count, { sleep: c.sleep }), "timeout");
+	assert.equal(await waitIdle(c.count, { sleep: c.sleep, now: c.now }), "timeout");
 	assert.equal(c.now(), 10000);
+});
+
+/** A tab whose timers wake late: each sleep takes `late` ms of real time whatever was asked. */
+test("waitIdle: a late wake-up is quiet by real elapsed time, not by the number of sleeps", async () => {
+	let t = 0;
+	const sleep = async () => void (t += 60000);
+	assert.equal(await waitIdle(() => 0, { sleep, now: () => t }), "quiet");
+	assert.equal(t, 60000);
+});
+test("waitIdle: the limit is real time too", async () => {
+	let t = 0, n = 0;
+	const sleep = async () => void (t += 6000);
+	assert.equal(await waitIdle(() => n++, { sleep, now: () => t }), "timeout");
+	assert.equal(t, 12000);
 });
 
 test("runPieces: waits for idle before each piece", async () => {

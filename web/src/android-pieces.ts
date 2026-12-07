@@ -20,20 +20,22 @@ export interface IdleOptions {
 	maxMs?: number;
 	pollMs?: number;
 	sleep?: (ms: number) => Promise<void>;
+	/** The clock in ms; a hidden tab's timers wake late, so quiet and the limit are read from it, not from the sleeps. */
+	now?: () => number;
 }
 
-/** Resolves "quiet" once `count()` has not changed for `quietMs`, "timeout" after `maxMs`. Time is what `sleep` was asked for. */
+/** Resolves "quiet" once `count()` has not changed for `quietMs`, "timeout" after `maxMs`, both in `now()` time. */
 export async function waitIdle(count: () => number, opts: IdleOptions = {}): Promise<"quiet" | "timeout"> {
-	const { quietMs = 1000, maxMs = 10000, pollMs = 100, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) } = opts;
-	let last = count(), changedAt = 0, now = 0;
-	while (now < maxMs) {
+	const { quietMs = 1000, maxMs = 10000, pollMs = 100, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = () => performance.now() } = opts;
+	const start = now();
+	let last = count(), changedAt = start;
+	while (now() - start < maxMs) {
 		await sleep(pollMs);
-		now += pollMs;
-		const c = count();
+		const t = now(), c = count();
 		if (c !== last) {
 			last = c;
-			changedAt = now;
-		} else if (now - changedAt >= quietMs) return "quiet";
+			changedAt = t;
+		} else if (t - changedAt >= quietMs) return "quiet";
 	}
 	return "timeout";
 }
