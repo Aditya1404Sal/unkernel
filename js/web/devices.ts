@@ -28,11 +28,19 @@ export const webDevices: DeviceRegistry = extendDevices(coreDevices, {
 			if (spec.front && !front) ctx.log(`[host] front ${spec.front.opfs}: none`);
 			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
 			const base = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
-			for (const [what, part] of [["warm", spec.warm], ["rest", spec.rest]] as const) {
-				if (!front || !part) continue;
+			const parts: Array<[string, { opfs: string; offset: number; bytes: number }]> = [];
+			if (spec.warm) parts.push(["warm", spec.warm]);
+			if (spec.rest) parts.push(["rest", spec.rest]);
+			for (const [i, part] of (spec.parts ?? []).entries()) parts.push([`part ${i}`, part]);
+			// Each part must start where the one before ends: the first that fails ends the list.
+			for (const [what, part] of front ? parts : []) {
 				const reader = await opfsFrontReader(part.opfs, part.bytes);
 				if (!reader) ctx.log(`[host] ${what} ${part.opfs}: none`);
-				else if (base.extendFront(reader, part.offset)) ctx.log(`[host] ${spec.url}: front extended by ${part.bytes} bytes at ${part.offset}`);
+				else if (base.extendFront(reader, part.offset)) {
+					ctx.log(`[host] ${spec.url}: front extended by ${part.bytes} bytes at ${part.offset}`);
+					continue;
+				}
+				break;
 			}
 			if (spec.readOnly) return new BaseDisk(base);
 			const store = spec.persist && typeof indexedDB !== "undefined" ? new IdbStore(spec.persist, { log: ctx.log }) : null;
