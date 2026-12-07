@@ -581,7 +581,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
@@ -744,8 +744,8 @@ const onRefused = refusalHandler({
 
 /** What a visit's download of `item` answered: the Worker's marker only counts on the Worker's routes (the kernel is a static file). */
 const judgeOf = (r: Response, item: StoreItem): Answer => (DEV || !isWorkerRoute(new URL(item.url), PAGE) ? (r.ok ? "ok" : "failed") : answerKind(r));
-const getItem = (item: StoreItem, signal: AbortSignal) =>
-	fetchGated(new URL(item.url), { signal, ...(item.range ? { headers: { Range: `bytes=${item.range.start}-${item.range.end - 1}` } } : {}) }, renew);
+const getItem = (item: StoreItem, signal: AbortSignal, cache?: RequestCache) =>
+	fetchGated(new URL(item.url), { signal, ...(cache ? { cache } : {}), ...(item.range ? { headers: { Range: `bytes=${item.range.start}-${item.range.end - 1}` } } : {}) }, renew);
 
 /** The set this visit restores (for the report), once main() knows it. */
 let reportSet: string | undefined;
@@ -1128,7 +1128,7 @@ async function fetchPieces(vm: WorkerKernel) {
 	mark("pieces_start");
 	const r = await runPieces(piecesToFetch, {
 		waitIdle: () => waitIdle(() => vm.stats().block.async),
-		download: (it) => downloadItems([it], vstore, getItem, judgeOf, () => {}, stop.signal),
+		download: (it) => downloadItems([it], vstore, (i, s) => getItem(i, s, "no-store"), judgeOf, () => {}, stop.signal),
 		extend: async (it) => {
 			const opfs = vstore.opfsPath(it);
 			const taken = !!opfs && (await vm.extendFront(opfs, it.range!.start, it.bytes));
