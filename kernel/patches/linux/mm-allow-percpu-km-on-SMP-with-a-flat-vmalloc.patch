@@ -34,12 +34,12 @@ pageblocks larger than the block most ranges fail once memory is
 full, so an architecture that uses this should keep its pageblocks
 small.
 ---
- mm/Kconfig           |   8 ++-
- mm/percpu-internal.h |   4 ++
- mm/percpu-km.c       | 153 ++++++++++++++++++++++++++++++++++++++++++-
- mm/percpu-vm.c       |  19 ++++++
- mm/percpu.c          |  26 +++++++-
- 5 files changed, 204 insertions(+), 6 deletions(-)
+ mm/Kconfig           |   8 +-
+ mm/percpu-internal.h |   4 +
+ mm/percpu-km.c       | 172 ++++++++++++++++++++++++++++++++++++++++++-
+ mm/percpu-vm.c       |  19 +++++
+ mm/percpu.c          |  26 ++++++-
+ 5 files changed, 223 insertions(+), 6 deletions(-)
 
 diff --git a/mm/Kconfig b/mm/Kconfig
 --- a/mm/Kconfig
@@ -80,19 +80,36 @@ diff --git a/mm/percpu-internal.h b/mm/percpu-internal.h
 diff --git a/mm/percpu-km.c b/mm/percpu-km.c
 --- a/mm/percpu-km.c
 +++ b/mm/percpu-km.c
-@@ -50,7 +50,42 @@ static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
+@@ -50,7 +50,60 @@ static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
  	/* nada */
  }
  
 -static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
++/* where __pcpu_create_chunk() takes a chunk's pages from */
++enum pcpu_km_from {
++	PCPU_KM_FREE_LISTS,	/* alloc_pages() */
++	PCPU_KM_RANGE,		/* alloc_contig_pages(), may wait for a folio lock */
++	PCPU_KM_RANGE_NOWAIT,	/* alloc_contig_pages(), skips locked folios */
++};
++
 +#if defined(CONFIG_SMP) && defined(CONFIG_CONTIG_ALLOC)
-+/* empty an aligned range: its clean page cache is dropped, the rest migrated */
-+static struct page *pcpu_km_alloc_contig(struct pcpu_chunk *chunk, int order)
++/*
++ * Empty an aligned range: its clean page cache is dropped, the rest migrated.
++ * @nowait: the caller may hold a locked folio in the range, so migration must
++ * not wait for one (PF_MEMALLOC, as in direct compaction)
++ */
++static struct page *pcpu_km_alloc_contig(struct pcpu_chunk *chunk, int order,
++					 bool nowait)
 +{
++	unsigned int noreclaim = 0;
 +	struct page *pages;
 +
++	if (nowait)
++		noreclaim = memalloc_noreclaim_save();
 +	pages = alloc_contig_pages(1UL << order, GFP_KERNEL | __GFP_NOWARN,
 +				   numa_mem_id(), NULL);
++	if (nowait)
++		memalloc_noreclaim_restore(noreclaim);
 +	if (pages)
 +		chunk->contig_pages = true;
 +	return pages;
@@ -107,7 +124,8 @@ diff --git a/mm/percpu-km.c b/mm/percpu-km.c
 +		__free_pages(pages, order);
 +}
 +#else
-+static struct page *pcpu_km_alloc_contig(struct pcpu_chunk *chunk, int order)
++static struct page *pcpu_km_alloc_contig(struct pcpu_chunk *chunk, int order,
++					 bool nowait)
 +{
 +	return NULL;
 +}
@@ -119,36 +137,37 @@ diff --git a/mm/percpu-km.c b/mm/percpu-km.c
 +}
 +#endif
 +
-+/* @contig: take the block from alloc_contig_pages(), not the free lists */
-+static struct pcpu_chunk *__pcpu_create_chunk(gfp_t gfp, bool contig)
++static struct pcpu_chunk *__pcpu_create_chunk(gfp_t gfp,
++					      enum pcpu_km_from from)
  {
  	const int nr_pages = pcpu_group_sizes[0] >> PAGE_SHIFT;
  	struct pcpu_chunk *chunk;
-@@ -62,7 +97,10 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
+@@ -62,7 +115,11 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
  	if (!chunk)
  		return NULL;
  
 -	pages = alloc_pages(gfp, order_base_2(nr_pages));
-+	if (contig)
-+		pages = pcpu_km_alloc_contig(chunk, order_base_2(nr_pages));
-+	else
++	if (from == PCPU_KM_FREE_LISTS)
 +		pages = alloc_pages(gfp, order_base_2(nr_pages));
++	else
++		pages = pcpu_km_alloc_contig(chunk, order_base_2(nr_pages),
++					     from == PCPU_KM_RANGE_NOWAIT);
  	if (!pages) {
  		pcpu_free_chunk(chunk);
  		return NULL;
-@@ -84,6 +122,11 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
+@@ -84,6 +141,11 @@ static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
  	return chunk;
  }
  
 +static struct pcpu_chunk *pcpu_create_chunk(gfp_t gfp)
 +{
-+	return __pcpu_create_chunk(gfp, false);
++	return __pcpu_create_chunk(gfp, PCPU_KM_FREE_LISTS);
 +}
 +
  static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
  {
  	const int nr_pages = pcpu_group_sizes[0] >> PAGE_SHIFT;
-@@ -101,7 +144,7 @@ static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
+@@ -101,7 +163,7 @@ static void pcpu_destroy_chunk(struct pcpu_chunk *chunk)
  		/* clear chunk info from each page before free them */
  		for (i = 0; i < nr_pages; i++)
  			pcpu_set_page_chunk(pages + i, NULL);
@@ -157,7 +176,7 @@ diff --git a/mm/percpu-km.c b/mm/percpu-km.c
  	}
  	pcpu_free_chunk(chunk);
  }
-@@ -135,3 +178,107 @@ static bool pcpu_should_reclaim_chunk(struct pcpu_chunk *chunk)
+@@ -135,3 +197,107 @@ static bool pcpu_should_reclaim_chunk(struct pcpu_chunk *chunk)
  {
  	return false;
  }
@@ -199,7 +218,7 @@ diff --git a/mm/percpu-km.c b/mm/percpu-km.c
 +		chunk_gfp |= __GFP_RETRY_MAYFAIL;
 +
 +	mutex_unlock(&pcpu_alloc_mutex);
-+	chunk = __pcpu_create_chunk(chunk_gfp, true);
++	chunk = __pcpu_create_chunk(chunk_gfp, PCPU_KM_RANGE_NOWAIT);
 +	if (chunk)
 +		pcpu_km_add_chunk(chunk);
 +
@@ -241,7 +260,7 @@ diff --git a/mm/percpu-km.c b/mm/percpu-km.c
 +	chunk = pcpu_create_chunk(GFP_KERNEL | __GFP_NORETRY | __GFP_NOWARN);
 +	if (!chunk)
 +		chunk = __pcpu_create_chunk(GFP_KERNEL | __GFP_RETRY_MAYFAIL |
-+					    __GFP_NOWARN, true);
++					    __GFP_NOWARN, PCPU_KM_RANGE);
 +	if (chunk)
 +		pcpu_km_add_chunk(chunk);
 +}

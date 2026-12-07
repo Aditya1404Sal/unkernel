@@ -40,7 +40,13 @@ The host side: js.md, CPU threads.
   the mutex with `alloc_contig_pages()`, which isolates an aligned range,
   drops its clean page cache and migrates the rest; such a chunk is freed
   with `free_contig_range()`, and the patch selects MEMORY_ISOLATION for
-  it. If the range fails too, the chunks are searched once more before the
+  it. The allocating task may hold a locked folio in that range (one it
+  added for readahead), so the range is taken as direct compaction runs,
+  with PF_MEMALLOC (`memalloc_noreclaim_save()`): migration skips a
+  locked folio instead of waiting for it, the range fails and the next one
+  is tried, and the new pages come from free memory or the reserves
+  without reclaim (at most the chunk's size); the spare's work item
+  (below) holds no lock and still waits. If the range fails too, the chunks are searched once more before the
   allocation fails. A work item keeps one spare chunk made ahead: it runs
   at boot and when an allocation takes the last free chunk, and tries the
   free lists before a range (mm/percpu-km.c). Range isolation checks whole
