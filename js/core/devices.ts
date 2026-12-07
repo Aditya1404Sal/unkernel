@@ -75,6 +75,8 @@ export interface HttpDiskSpec extends SpecCommon {
 	readOnly?: boolean;
 	/** Bytes to fetch ahead at open, in one streaming request (HttpBaseOptions.prefetch); default: what the image's distro header says; false: none. */
 	prefetch?: number | false;
+	/** false: every range skips the browser's HTTP cache (HttpBaseOptions.httpCache); default true. Node ignores it. */
+	httpCache?: boolean;
 	/** Browsers: a local copy of the image's first `bytes` bytes, in the file `opfs` ("/"-separated, under the OPFS root); reads inside it make no request (HttpBaseOptions.front). Missing or short: none. Node ignores it. */
 	front?: { opfs: string; bytes: number };
 	/** Browsers, with `front`: local copies of the image after the front, in order, each starting where the one before ends (HttpBase.extendFront); the first that is missing, short or refused ends the list. Node ignores it. */
@@ -188,7 +190,7 @@ export interface DeviceRegistry {
 export const coreDevices: DeviceRegistry = {
 	disks: {
 		async http(spec: HttpDiskSpec, ctx: DeviceContext) {
-			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, log: ctx.log };
+			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, httpCache: spec.httpCache, log: ctx.log };
 			if (spec.readOnly) return new BaseDisk(await HttpBase.open(spec.url, { ...opts, strict: true }));
 			return new CowDisk(await HttpBase.open(spec.url, opts), { log: ctx.log });
 		},

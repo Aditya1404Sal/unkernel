@@ -696,6 +696,27 @@ test("HttpBase read-ahead: a sequential reader gets growing windows ahead of it,
 	}
 });
 
+test("HttpBase: httpCache false sends every range with cache \"no-store\"; the default is plain first, then \"force-cache\"", async () => {
+	const s = await rangeServer(4 * 1024 * KiB);
+	const real = globalThis.fetch;
+	const modes: Array<string | undefined> = [];
+	globalThis.fetch = ((u: unknown, init?: RequestInit) => { modes.push(init?.cache); return real(u as string, init); }) as typeof fetch;
+	try {
+		const off = await HttpBase.open(s.url, { prefetch: false, readAhead: false, httpCache: false });
+		modes.length = 0;
+		await off.read(CS, 10);
+		await off.read(3 * CS, 10);
+		assert.deepEqual(modes, ["no-store", "no-store"]);
+		const on = await HttpBase.open(s.url, { prefetch: false, readAhead: false });
+		modes.length = 0;
+		await on.read(CS, 10);
+		assert.deepEqual(modes, ["force-cache"]);
+	} finally {
+		globalThis.fetch = real;
+		await s.close();
+	}
+});
+
 test("HttpBase read-ahead: scattered reads fetch only their own chunks; readAhead: false turns it off", async () => {
 	const s = await rangeServer(16 * 1024 * KiB);
 	try {

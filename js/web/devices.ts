@@ -26,7 +26,7 @@ export const webDevices: DeviceRegistry = extendDevices(coreDevices, {
 		async http(spec: HttpDiskSpec, ctx: DeviceContext) {
 			const front = spec.front ? await opfsFrontReader(spec.front.opfs, spec.front.bytes) : null;
 			if (spec.front && !front) ctx.log(`[host] front ${spec.front.opfs}: none`);
-			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
+			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, httpCache: spec.httpCache, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
 			const base = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
 			// Each part must start where the one before ends: the first that fails ends the list.
 			for (const [i, part] of front ? (spec.parts ?? []).entries() : []) {

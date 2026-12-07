@@ -1054,6 +1054,13 @@ export interface HttpBaseOptions {
 	 */
 	strict?: boolean;
 	/**
+	 * Browsers: false sends every range with `cache: "no-store"`. Chrome's
+	 * HTTP cache serves concurrent requests for one URL one at a time, so
+	 * a disk with many readers waiting would answer them in a line. The
+	 * validator check stays. Default true: the cache is used.
+	 */
+	httpCache?: boolean;
+	/**
 	 * Fetch the first `prefetch` bytes right after open(), in one streaming
 	 * request (the image's size: one plain GET of the whole image, which
 	 * HTTP caches keep). Reads inside it wait for its bytes instead of
@@ -1148,7 +1155,7 @@ export class HttpBase implements DiskBase {
 	 * prefetch, if any, starts (see HttpBaseOptions.prefetch), and the
 	 * background tier waits for its turn (HttpBaseOptions.background).
 	 */
-	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, prefetch, background, front, onRefused, log }: HttpBaseOptions = {}): Promise<HttpBase> {
+	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, httpCache = true, prefetch, background, front, onRefused, log }: HttpBaseOptions = {}): Promise<HttpBase> {
 		// The one request that asks the server (a cached copy is revalidated):
 		// its validator is what every later, cached response is held to.
 		const r = await fetch(url, { headers: { range: `bytes=0-${chunkSize - 1}` }, cache: "no-cache" });
@@ -1169,6 +1176,7 @@ export class HttpBase implements DiskBase {
 		b.identity = `${url} ${b.size} ${validator}`;
 		if (strict) b.validator = validator;
 		b.#seen = validator;
+		b.#httpCache = httpCache;
 		b.chunkSize = chunkSize;
 		b.maxChunks = Math.max(1, Math.floor(maxRequest / chunkSize));
 		b.#aheadMax = readAhead ? Math.max(1, Math.floor(readAhead / chunkSize)) : 0;
@@ -1266,6 +1274,8 @@ export class HttpBase implements DiskBase {
 
 	/** The validator open() saw ("" if the server sends none). */
 	#seen = "";
+	/** HttpBaseOptions.httpCache. */
+	#httpCache = true;
 
 	/**
 	 * Fetch a part of the image, from the browser's HTTP cache if it has it,
@@ -1277,6 +1287,11 @@ export class HttpBase implements DiskBase {
 	 */
 	async #get(headers: Record<string, string> | undefined, ok: (r: Response) => void): Promise<Response> {
 		const init: RequestInit = headers ? { headers } : {};
+		if (!this.#httpCache) {
+			const r = await this.#send({ ...init, cache: "no-store" });
+			ok(r);
+			return r;
+		}
 		if (!this.#seen) {
 			const r = await this.#send(init);
 			ok(r);
