@@ -51,8 +51,9 @@ The host side: js.md, CPU threads.
   at boot and when an allocation takes the last free chunk, and tries the
   free lists before a range (mm/percpu-km.c). Range isolation checks whole
   pageblocks, so `kw_smp.config` makes them small (config.md). Measured
-  2026-12-04/05 (3 runs per CPU count and load; up to 1500 pods, each a
-  memory cgroup holding a process in its own mount and network namespace,
+  2026-12-04/05 on main b5d1726 (3 runs per CPU count and load; up to
+  1500 pods, each a memory cgroup holding a process in its own mount and
+  network namespace,
   made while a loop rereads more than RAM from the files of a vfat disk or
   from the raw disk): with only the GFP_NOIO attempt the runs made 1149,
   1250-1499 and 1500 pods (files) and 991, 1500 and 1500 (raw disk) at 4
@@ -69,6 +70,17 @@ The host side: js.md, CPU threads.
   chunk costs 256 KiB, 512 KiB and 1 MiB at 4, 8 and 16 CPUs. At 2 CPUs,
   where a chunk (128 KiB) is smaller than a pageblock, one run per page
   cache made 1500 pods.
+  On main 7b3d700 (2026-12-07: Linux 7.3.8, and the other CPUs brought
+  up after boot), with the same load and 3 runs each, main itself made
+  3 to 32 pods with files and 293 to 1022 on the raw disk at 8 and 16
+  CPUs. With this code the raw disk made 1500 in every run at 4, 8 and 16
+  CPUs. With files, every run whose reader kept reading stopped on the
+  chunk's metadata: 1206 pods at 4 CPUs, 1435, 1060 and 1061 at 8, and
+  133 at 16. In the other four (two at 4 CPUs, two at 16) the reader hung
+  in state D, so the page cache was no longer under load, and they made
+  1500. A bisect points to bringing the CPUs up after boot: with
+  `kw.smp=boot` 8 CPUs make 1500 in 3 of 3 runs and 16 CPUs 1500, 1392
+  and 1500, and no reader hangs.
 - Spinlocks are asm-generic's ticket locks with the wait out of line,
   taken out of turn by default (Waiting for another CPU); rwlocks are
   queued (`ARCH_USE_QUEUED_RWLOCKS`); RCU is TREE_RCU.
