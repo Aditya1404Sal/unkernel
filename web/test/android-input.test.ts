@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, touchActions, wheelSwipe, type SwipeTimers, type TouchAction,
+	KEY_CAPSLOCK, SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, keyEvents, touchActions, wheelSwipe, type SwipeTimers, type TouchAction,
 } from "../src/android-input.ts";
 
 /** The finger after the actions, as the page keeps it. */
@@ -191,4 +191,32 @@ test("TouchScreen: a Save ends a running swipe, and while it runs no press, righ
 	s.saving = false;
 	s.input({ kind: "context", x: 0.4, y: 0.4 });
 	assert.deepEqual(take(), ["BACK"], "after a refused save the screen works again");
+});
+
+// Caps Lock (keyEvents): Android's Caps Lock follows the computer's lock state, not the Caps Lock key's events.
+const KEY_A = 30;
+test("keyEvents: the Mac's Caps Lock on then off leaves Android's Caps Lock off", () => {
+	const s = { guestCaps: false };
+	assert.deepEqual(keyEvents(KEY_CAPSLOCK, true, true, s), [[KEY_CAPSLOCK, true], [KEY_CAPSLOCK, false]], "on: one press and release");
+	assert.deepEqual(keyEvents(KEY_A, true, true, s), [[KEY_A, true]]);
+	assert.deepEqual(keyEvents(KEY_A, false, true, s), [[KEY_A, false]]);
+	assert.deepEqual(keyEvents(KEY_CAPSLOCK, false, false, s), [[KEY_CAPSLOCK, true], [KEY_CAPSLOCK, false]], "off (a keyup only): one press and release");
+	assert.deepEqual(keyEvents(KEY_A, true, false, s), [[KEY_A, true]]);
+	assert.equal(s.guestCaps, false);
+});
+test("keyEvents: a Caps Lock key's own press and release (Windows, Linux) toggle Android once", () => {
+	const s = { guestCaps: false };
+	assert.deepEqual(keyEvents(KEY_CAPSLOCK, true, true, s), [[KEY_CAPSLOCK, true], [KEY_CAPSLOCK, false]]);
+	assert.deepEqual(keyEvents(KEY_CAPSLOCK, false, true, s), [], "its release sends nothing");
+	assert.equal(s.guestCaps, true);
+});
+test("keyEvents: Caps Lock already on when the page opened turns Android's on before the first letter", () => {
+	const s = { guestCaps: false };
+	assert.deepEqual(keyEvents(KEY_A, true, true, s), [[KEY_CAPSLOCK, true], [KEY_CAPSLOCK, false], [KEY_A, true]]);
+	assert.equal(s.guestCaps, true);
+});
+test("keyEvents: typing with Caps Lock off sends only the keys", () => {
+	const s = { guestCaps: false };
+	assert.deepEqual(keyEvents(KEY_A, true, false, s), [[KEY_A, true]]);
+	assert.deepEqual(keyEvents(KEY_A, false, false, s), [[KEY_A, false]]);
 });

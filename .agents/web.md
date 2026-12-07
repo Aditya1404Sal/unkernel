@@ -2871,7 +2871,12 @@ toast, the lines as text
   pointer (`wheelSwipe()`; a press during it is a finger of its own, and
   steps during a held press are dropped at its release), Ctrl and the
   wheel or a trackpad's pinch stay the browser's zoom, and keys go to
-  Android while the screen has focus. No pointer lock. The page is
+  Android while the screen has focus. Android's Caps Lock follows the
+  computer's lock state, not the Caps Lock key (`keyEvents()`): Chrome on
+  macOS sends a keydown when Caps Lock turns on and a keyup when it turns
+  off, while Android toggles on each press, so the page sends one press
+  and release of Caps Lock when the two states differ at a key event.
+  No pointer lock. The page is
   touchable once the touchscreen is open. A Save ends a wheel swipe and
   refuses while a finger is down (the snapshot would keep it, and its
   release would reach the restored Android as a tap); while it runs, no

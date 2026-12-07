@@ -183,3 +183,21 @@ export class TouchScreen {
 		}
 	}
 }
+
+/** Linux's KEY_CAPSLOCK. */
+export const KEY_CAPSLOCK = 58;
+
+/**
+ * Android's key events for one key event of the page, in order: [Linux key code, down]. Android's Caps Lock follows the
+ * computer's lock state (`hostCaps`), not the Caps Lock key: Chrome on macOS sends a keydown when it turns on and a keyup
+ * when it turns off, while Android toggles on each press. `state.guestCaps` is Android's state as the page set it.
+ */
+export function keyEvents(code: number, down: boolean, hostCaps: boolean, state: { guestCaps: boolean }): Array<[number, boolean]> {
+	const out: Array<[number, boolean]> = [];
+	if (hostCaps !== state.guestCaps) {
+		out.push([KEY_CAPSLOCK, true], [KEY_CAPSLOCK, false]);
+		state.guestCaps = hostCaps;
+	}
+	if (code !== KEY_CAPSLOCK) out.push([code, down]);
+	return out;
+}

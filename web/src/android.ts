@@ -85,7 +85,7 @@ import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
-import { TouchScreen, WHEEL_PIXELS } from "./android-input.ts";
+import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
 	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
@@ -1524,13 +1524,18 @@ function inputs(vm: KernelHandle) {
 		const px = e.deltaMode === 1 ? (e.deltaY * WHEEL_PIXELS) / 3 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
 		touch.input({ kind: "wheel", ...point(e), deltaY: px });
 	}, { passive: false });
+	const keys = { guestCaps: false }; // Android's Caps Lock as the page set it: off in every saved set
 	const onKey = (down: boolean) => (e: KeyboardEvent) => {
 		if (document.activeElement !== canvas) return;
 		const code = domCodeToLinux(e.code);
 		if (code === undefined) return;
 		e.preventDefault();
-		// A key's release still goes: one held at the click is not kept down.
-		if (!down || !touch.saving) vm.evdev?.key(code, down);
+		// A key's release still goes while a Save runs: one held at the click is not kept down.
+		if (touch.saving) {
+			if (!down && code !== KEY_CAPSLOCK) vm.evdev?.key(code, false);
+			return;
+		}
+		for (const [c, d] of keyEvents(code, down, e.getModifierState("CapsLock"), keys)) vm.evdev?.key(c, d);
 	};
 	document.addEventListener("keydown", onKey(true));
 	document.addEventListener("keyup", onKey(false));
