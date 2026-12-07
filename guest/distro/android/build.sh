@@ -33,7 +33,7 @@
 #                    does not mount on this kernel: erofs' lz4 maps scattered
 #                    pages, and there is no vmap), every compressed APEX
 #                    expanded (tools/apex.py)
-#   patches          init, netbpfload, libmeminfo (tools/patch-bins.py)
+#   patches          init, netbpfload, libmeminfo, libandroid_runtime (tools/patch-bins.py)
 #   apps             pins.sh's ANDROID_APPS as system apps in
 #                    /product/app/PACKAGE, ANDROID_APPS_LIBS' libraries
 #                    extracted into the app's lib/arm64
@@ -132,7 +132,9 @@ ANDROID_TRIM="
 	system_ext/apex/com.android.hardware.biometrics.fingerprint.virtual.apex
 	vendor/apex/com.android.hardware.wpa_supplicant.mainline_common.apex
 	vendor/apex/com.android.hardware.drm.clearkey.apex vendor/apex/com.android.hardware.cas.apex
-	system/apex/com.android.apex.cts.shim.apex"
+	system/apex/com.android.apex.cts.shim.apex
+	product/etc/permissions/android.software.freeform_window_management.xml
+	product/etc/permissions/device_virt-android.software.freeform_window_management.xml"
 # What virt.apex's payload keeps (fnmatch on its paths; its links into
 # /system/lib64 stay): its manifest, the class-path jars and etc/classpaths
 # (derive_classpath), its aconfig flag files, the app that defines the AVF
@@ -394,6 +396,7 @@ echo "capex expanded: ${#capex[@]}"
 say "8 binary patches"
 cp "$S/system/bin/init" "$work/bin/init"
 cp "$S/system/lib64/libmeminfo.so" "$work/bin/libmeminfo.so"
+cp "$S/system/lib64/libandroid_runtime.so" "$work/bin/libandroid_runtime.so"
 python3 -I "$tools/apex.py" fs "$S/$TETHERING" "$work/tethering.img"
 mount_ro "$work/tethering.img" "$work/apex-mnt/tethering"
 cp "$work/apex-mnt/tethering/bin/netbpfload" "$work/bin/netbpfload"
@@ -402,12 +405,14 @@ rm -f "$work/tethering.img"
 python3 -I "$tools/patch-bins.py" init "$work/bin/init" "$work/bin/init.patched"
 python3 -I "$tools/patch-bins.py" netbpfload "$work/bin/netbpfload" "$work/bin/netbpfload.patched"
 python3 -I "$tools/patch-bins.py" libmeminfo "$work/bin/libmeminfo.so" "$work/bin/libmeminfo.so.patched"
+python3 -I "$tools/patch-bins.py" libandroid_runtime "$work/bin/libandroid_runtime.so" "$work/bin/libandroid_runtime.so.patched"
 install -m 0755 -o 0 -g 2000 "$work/bin/init.patched" "$S/system/bin/init"
 # written into the image's file, which keeps its mode, owner and SELinux label
 cat "$work/bin/libmeminfo.so.patched" > "$S/system/lib64/libmeminfo.so"
+cat "$work/bin/libandroid_runtime.so.patched" > "$S/system/lib64/libandroid_runtime.so"
 # bound over the tethering APEX's at post-fs-data (zz-kw-android.rc)
 install -m 0755 -o 0 -g 0 "$work/bin/netbpfload.patched" "$S/usr/lib/kw-android/netbpfload"
-patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo)
+patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo libandroid_runtime)
 
 # 9. The preinstalled apps, system apps the platform scans at every boot. A
 # system app's libraries are never extracted (PackageManager takes them from

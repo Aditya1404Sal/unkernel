@@ -6,7 +6,8 @@ run by guest/distro/android/build.sh before it removes them:
 
     trim.py STAGE OUT.json PATH... [--apk-root=NAME=DIR]... [--xml-root=NAME=DIR]...
 
-  packages  of each removed PATH: an app folder's APKs (AndroidManifest.xml
+  packages  of each removed PATH (an XML file under etc/permissions names
+            none): an app folder's APKs (AndroidManifest.xml
             `package`), an APEX's apex_manifest.pb name, and the APKs under
             each --apk-root=NAME=DIR (a removed APEX's payload, which the
             build mounts at DIR, or what it cuts from virt.apex's payload)
@@ -194,6 +195,9 @@ def main():
 
     for g in gone:
         p = os.path.join(stage, g)
+        if p.endswith(".xml") and os.path.isfile(p):
+            res["packages"][f"/{g}"] = []
+            continue
         if os.path.isdir(p):
             got = [apk_package(a) for a in apks(p)]
         elif p.endswith(".apex"):

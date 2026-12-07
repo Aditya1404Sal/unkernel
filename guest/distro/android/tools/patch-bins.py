@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
-"""Small patches of three LineageOS 24 binaries of the pinned build, each
+"""Small patches of four LineageOS 24 binaries of the pinned build, each
 checked by the input's SHA-256 and the bytes it replaces
 (guest/distro/android/build.sh):
 
-    patch-bins.py init|netbpfload|libmeminfo IN OUT
+    patch-bins.py init|netbpfload|libmeminfo|libandroid_runtime IN OUT
     patch-bins.py --list NAME...       the patches as NAME@OFFSET, JSON
 
   init        0x10a844 in HandlePropertySet: `b.eq` (the caller is PID 1)
@@ -27,6 +27,16 @@ checked by the input's SHA-256 and the bytes it replaces
               gpuMem.bpf does not load (no gpu_mem tracepoint), so its map is
               missing and system_server would abort in its first memory
               snapshot of cached apps; the functions return false instead.
+  libandroid_runtime  0x1c5a20: `mov w0, wzr` -> `mov w0, #1` in the
+              native behind MicrogUtils.isDebuggable() (a user build says
+              false). That gates microG's restricted signature spoofing in
+              framework.jar (a package signed with microG's own certificate
+              and declaring the fake-signature meta-data gets the Google
+              signature in its PackageInfo), without the odex change a
+              services.jar patch costs. Side effects, the same gate: system_server
+              accepts microG as a location and credential provider, and
+              WebViewUpdateService accepts WebView providers older than the
+              minimum version.
 """
 import hashlib
 import json
@@ -38,6 +48,8 @@ P = {
     "netbpfload": ("826016e6a73d1d55f5185e56d5eb79c13d6c1283a790838a6d6d566495dcc18e",
                    [(0xA7D4, "a1010054", "0d000014"), (0xE5C0, "f6080035", "47000014"),
                     (0x97CC, "01220054", "1f2003d5"), (0xF274, "fa93881a", "fa031f2a")]),
+    "libandroid_runtime": ("7b64f17d321f9f7e968a199e482e6f7452e88e12db2e51481f32d0bcc2711e82",
+                           [(0x1C5A20, "e0031f2a", "20008052")]),
     "libmeminfo": ("336257415f5caea904eadf8bac8ef1e0d0e07ec498ac523163f18de893cd5284",
                    [(0x15148, "e0110094", "1f2003d5"), (0x15D04, "f10e0094", "1f2003d5")]),
 }
@@ -49,7 +61,7 @@ def main():
         print(json.dumps([f"{n}@{at:#x}" for n in a[1:] for at, _, _ in P[n][1]]))
         return
     if len(a) != 3 or a[0] not in P:
-        sys.exit("usage: patch-bins.py init|netbpfload|libmeminfo IN OUT | --list NAME...")
+        sys.exit("usage: patch-bins.py init|netbpfload|libmeminfo|libandroid_runtime IN OUT | --list NAME...")
     what, src, dst = a
     d = bytearray(open(src, "rb").read())
     want, edits = P[what]

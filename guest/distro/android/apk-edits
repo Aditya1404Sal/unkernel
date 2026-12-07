@@ -35,8 +35,11 @@ product/overlay/TeleService__lineage_virtio_arm64only__auto_generated_rro_produc
 # Lineage's framework overlay: the first boot's palette from the wallpaper's
 # colours, in the dark look's style (rootfs/usr/lib/kw-android/look.sh),
 # instead of a teal preset; SystemUI writes theming_defaults' "*" entry into
-# theme_customization_overlay_packages while the setup is not done.
-product/overlay/framework-res__lineage_virtio_arm64only__auto_generated_rro_product.apk efccdec0a14e9f926230629ec631441c6c796750e3e07adeff2b5190ea451bf2 a98250694541995d2fb2887a9897ca0d99b727ef123565f9123e3f75a50102c2 v2,v3 arsc:set-item:array/theming_defaults=*|TONAL_SPOT|#63a3ad>*|EXPRESSIVE|home_wallpaper
+# theme_customization_overlay_packages while the setup is not done. Desktop
+# windowing off: config_isDesktopModeSupported and
+# config_canInternalDisplayHostDesktops false, with the two freeform feature
+# XMLs left out (build.sh ANDROID_TRIM); either alone crash-loops SystemUI.
+product/overlay/framework-res__lineage_virtio_arm64only__auto_generated_rro_product.apk efccdec0a14e9f926230629ec631441c6c796750e3e07adeff2b5190ea451bf2 dc4bff320e7bca64f6c10fa9152539d74d5efeb4cbca5c97afc37aff43de9563 v2,v3 arsc:set-item:array/theming_defaults=*|TONAL_SPOT|#63a3ad>*|EXPRESSIVE|home_wallpaper arsc:set:bool/config_isDesktopModeSupported=false arsc:set:bool/config_canInternalDisplayHostDesktops=false
 # WebView without its 32-bit libraries: the guest is arm64 only (no 32-bit
 # zygote), so nothing loads them; its dex, 64-bit libraries and resources
 # stay byte for byte (its preopted odex and vdex name the dex's CRC).
