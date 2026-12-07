@@ -97,6 +97,7 @@ import {
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { DELETE_OTHER_TAB, clock, deleteFailed } from "./wasmdroid-text.ts";
@@ -122,7 +123,8 @@ const soundParam = q.get("sound") !== "0";
 const soundTapParam = q.get("soundtap") === "1";
 const darkParam = q.get("dark");
 const wispParam = q.get("wisp");
-const wispServers = wispParam === "0" ? [] : wispParam ? wispParam.split(",").map((x) => x.trim()).filter(Boolean) : [...__KW_WISP__];
+// A ?wisp= server is honoured only from the page's own host or a loopback host (any, on a test or dev build).
+const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
 const storedRes = (): Res => {
