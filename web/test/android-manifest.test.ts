@@ -45,7 +45,7 @@ const FINGERPRINT = "Linux version 7.3.4+ (unkernel@unkernel) (Ubuntu clang vers
 function served(): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 14557262, sha256: "73b7b4685ec1dac32dbe091f082f9ad69faf421aa084033074de11f5cb21c21b", buildId: "6d76af28e3c0" },
-		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, warm: null, rest: null },
+		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, warm: null, rest: null, pieces: [] },
 		gl: { virgl: { file: "virgl.wasm", size: 530655, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }

@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { imageParts } from "../scripts/kernel.ts";
+import { PIECE_BYTES, imageParts } from "../scripts/kernel.ts";
 
 const SIZE = 64 * 1024;
 
@@ -64,11 +64,35 @@ test("imageParts: no warm part without a longer background; no front without a p
 });
 
 test("imageParts: an image without a header has neither part", async () => {
-	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, warm: null, rest: null });
+	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, warm: null, rest: null, pieces: [] });
 });
 
 test("imageParts: no rest when the background reaches the image's end", async () => {
 	const p = await parts(image(136, 8192, SIZE));
 	assert.equal(p.warm?.bytes, SIZE - 8192);
 	assert.equal(p.rest, null);
+});
+
+test("imageParts: pieces cover the image after the front in 8 MiB steps", async () => {
+	const front = 8192, size = front + 2 * PIECE_BYTES + 12345;
+	const img = Buffer.alloc(size);
+	for (let i = 200; i < size; i++) img[i] = (i * 7) & 255;
+	img.write("KWDISTRO");
+	img.writeUInt32LE(1, 8);
+	img.writeUInt32LE(128, 12);
+	img.writeBigUInt64LE(BigInt(size), 16);
+	img.writeBigUInt64LE(BigInt(front), 24);
+	const p = await parts(img);
+	const want = [front, front + PIECE_BYTES, front + 2 * PIECE_BYTES].map((offset) => {
+		const bytes = Math.min(PIECE_BYTES, size - offset);
+		return { offset, bytes, sha256: sha(img.subarray(offset, offset + bytes)) };
+	});
+	assert.equal(want[2]?.bytes, 12345);
+	assert.deepEqual(p.pieces, want);
+});
+
+test("imageParts: no front, no pieces", async () => {
+	const p = await parts(image(136, 0, 16384));
+	assert.equal(p.front, null);
+	assert.deepEqual(p.pieces, []);
 });

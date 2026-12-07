@@ -28,7 +28,7 @@ function header(len: 128 | 136, size: number, prefetch: number, background = 0):
 function served(front: { bytes: number; sha256: string } | null): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 1000, sha256: sha("a"), buildId: "abc" },
-		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, warm: null, rest: null },
+		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, warm: null, rest: null, pieces: [] },
 		gl: { virgl: { file: "virgl.wasm", size: 1, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }

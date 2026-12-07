@@ -617,12 +617,16 @@ export interface AndroidPage {
 	/**
 	 * The LineageOS image and its id (android.id beside it, guest/build.sh), null without one; `front`: the image's first
 	 * bytes the page downloads before Start (frontBytesOf its distro header) and their SHA-256; `warm`: the part after
-	 * them the page downloads once the phone runs (warmRangeOf) and its SHA-256; each null where the header names none.
+	 * them the page downloads once the phone runs (warmRangeOf) and its SHA-256; each null where the header names none;
+	 * `pieces`: the image after `front` in PIECE_BYTES steps, each with its SHA-256 (none without a front).
 	 */
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null };
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
 	/** The page's GL renderer (pageSource()'s), by file. */
 	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
 }
+
+/** The size of one piece of the image after its front. */
+export const PIECE_BYTES = 8 * 1024 * 1024;
 
 /** SHA-256 of bytes [start, start + length) of `file`, streamed. */
 async function rangeSha256(file: string, start: number, length: number): Promise<string> {
@@ -634,9 +638,9 @@ async function rangeSha256(file: string, start: number, length: number): Promise
 /**
  * The image's restore part [0, prefetch) and warm part [prefetch, background) as its distro header names them
  * (frontBytesOf, warmRangeOf), and the rest [background, size) (restRangeOf), each with its SHA-256; null where the
- * header names none.
+ * header names none. `pieces` cover [front, size) in PIECE_BYTES steps.
  */
-export async function imageParts(file: string): Promise<{ front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null }> {
+export async function imageParts(file: string): Promise<{ front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> }> {
 	const size = (await stat(file)).size;
 	const fh = await open(file, "r");
 	let head: Uint8Array;
@@ -647,10 +651,16 @@ export async function imageParts(file: string): Promise<{ front: { bytes: number
 		await fh.close();
 	}
 	const bytes = frontBytesOf(head, size), warm = warmRangeOf(head, size), rest = restRangeOf(head, size);
+	const pieces: Array<{ offset: number; bytes: number; sha256: string }> = [];
+	for (let offset = bytes; bytes && offset < size; offset += PIECE_BYTES) {
+		const n = Math.min(PIECE_BYTES, size - offset);
+		pieces.push({ offset, bytes: n, sha256: await rangeSha256(file, offset, n) });
+	}
 	return {
 		front: bytes ? { bytes, sha256: await rangeSha256(file, 0, bytes) } : null,
 		warm: warm ? { ...warm, sha256: await rangeSha256(file, warm.offset, warm.bytes) } : null,
 		rest: rest ? { ...rest, sha256: await rangeSha256(file, rest.offset, rest.bytes) } : null,
+		pieces,
 	};
 }
 
