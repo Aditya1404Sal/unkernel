@@ -259,7 +259,9 @@ deploying the page needs no kernel toolchain.
     warm set, apt's files, from 4 MiB, in 4 MiB Range requests one at a
     time),
     and lazy and read-ahead ranges (256 KiB-aligned; read-ahead up to 4 MiB),
-    all `cache: "force-cache"`, comparing each response's
+    all `cache: "force-cache"` (unless `httpCache: false`: every read is
+    `cache: "no-store"`, as the android image's, so Chrome's per-URL cache
+    lock cannot queue the phone's reads), comparing each response's
     ETag with the opening one's and fetching a mismatch again with
     `cache: "reload"`. So every response for an image, 200 and 206 alike,
     must carry the same strong ETag, be cacheable (never `no-store`) and
@@ -3127,9 +3129,11 @@ becoming visible and a 60 s tick (`?renew=SECONDS` shrinks the period for
 a check). A 403 on a range the running phone reads asks the page too
 (`HttpBaseOptions.onRefused`, the worker's `renew-session` message): the
 page renews and the range is asked once more; a 429 there sets the status
-line `resting` once. After Start the image's warm part and then the rest
-of it (to its end) come in as stored items and extend the front
-(`facts.visit.warm`, `facts.visit.rest`). The build takes the human
+line `resting` once. After the restore's screen check the image after its
+front comes in as 8 MiB pieces, one at a time, each once the disk has had no
+new request for 1 s (10 s at most); each stored piece extends the front, and
+the first failure or refusal stops the rest (`facts.visit.pieces`: total,
+stored, fetched, stopped; marks `pieces_start`, `pieces_stored`). The build takes the human
 check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
