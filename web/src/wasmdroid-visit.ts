@@ -23,12 +23,6 @@ export function frontBytesOf(head: Uint8Array, size: number): number {
 	return readDistroHeader(head, size)?.prefetch ?? 0;
 }
 
-/** The warm part [prefetch, background) its distro header names, null when the background does not go past the prefetch. */
-export function warmRangeOf(head: Uint8Array, size: number): { offset: number; bytes: number } | null {
-	const h = readDistroHeader(head, size);
-	return h && h.background > h.prefetch ? { offset: h.prefetch, bytes: h.background - h.prefetch } : null;
-}
-
 /** The kernel the page serves, as a download. */
 export const kernelItem = (s: Served, page: URL): StoreItem => ({ key: "kernel", url: new URL(s.kernel.url, page).href, bytes: s.kernel.size, sha256: s.kernel.sha256 });
 
@@ -49,26 +43,9 @@ export function visitItems(s: Served, m: Manifest, manifestUrl: URL, page: URL):
 	return items;
 }
 
-/**
- * The warm part of the image as a download, started after Start (not part of the circle's total): one item, the image's
- * URL with the range [offset, offset + bytes); null when the image has none.
- */
-export function warmItem(s: Served, page: URL): StoreItem | null {
-	const w = s.distro.warm;
-	return w ? { key: "warm", url: new URL(s.distro.url, page).href, bytes: w.bytes, sha256: w.sha256, range: { start: w.offset, end: w.offset + w.bytes } } : null;
-}
-
-/** The rest of the image [background, size) its distro header names, null when the background reaches the end or is none. */
-export function restRangeOf(head: Uint8Array, size: number): { offset: number; bytes: number } | null {
-	const h = readDistroHeader(head, size);
-	return h && h.background > 0 && h.background < size ? { offset: h.background, bytes: size - h.background } : null;
-}
-
-/** The rest of the image as a download, started after the warm part is in (not part of the circle's total); null when it has none. */
-export function restItem(s: Served, page: URL): StoreItem | null {
-	const r = s.distro.rest;
-	return r ? { key: "rest", url: new URL(s.distro.url, page).href, bytes: r.bytes, sha256: r.sha256, range: { start: r.offset, end: r.offset + r.bytes } } : null;
-}
+/** The image after its front as downloads, in image order, started once the phone runs (not part of the circle's total): one per piece, the image's URL with the piece's range. */
+export const pieceItems = (s: Served, page: URL): StoreItem[] =>
+	s.distro.pieces.map((p) => ({ key: `piece-${p.offset}`, url: new URL(s.distro.url, page).href, bytes: p.bytes, sha256: p.sha256, range: { start: p.offset, end: p.offset + p.bytes } }));
 
 export const totalBytes = (items: readonly StoreItem[]): number => items.reduce((n, i) => n + i.bytes, 0);
 

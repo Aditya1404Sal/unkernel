@@ -98,6 +98,7 @@ import {
 } from "./android-manifest.ts";
 import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
+import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { DELETE_OTHER_TAB, clock, deleteFailed } from "./wasmdroid-text.ts";
@@ -105,7 +106,7 @@ import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid
 import { checkGpu } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { RES, answerKind, kernelItem, resOf, restItem, restingUntil, totalBytes, visitItems, warmItem, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { RES, answerKind, kernelItem, pieceItems, resOf, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -478,12 +479,10 @@ const stored = new Map<string, StoreItem>();
 let vstore: Store = memoryStore();
 /** The image's front in OPFS (HttpDiskSpec.front), once the visit has stored it. */
 let distroFront: { opfs: string; bytes: number } | undefined;
-/** The image's warm part in OPFS (HttpDiskSpec.warm), when an earlier visit stored it; else, with a front, the item to download once the phone runs. */
-let distroWarm: { opfs: string; offset: number; bytes: number } | undefined;
-let warmToFetch: StoreItem | undefined;
-/** The rest of the image after the warm part (HttpDiskSpec.rest), likewise. */
-let distroRest: { opfs: string; offset: number; bytes: number } | undefined;
-let restToFetch: StoreItem | undefined;
+/** The image's pieces after the front that an earlier visit stored, in order (HttpDiskSpec.parts). */
+let distroParts: Array<{ opfs: string; offset: number; bytes: number }> = [];
+/** The pieces to download once the phone runs, in order (the ones after the stored run). */
+let piecesToFetch: StoreItem[] = [];
 /** A file of the visit, from the store; one the store lost (the browser evicted it) is fetched again. */
 async function storedFile(key: string, url: URL, what: string, signal?: AbortSignal): Promise<Response> {
 	const item = stored.get(key);
@@ -582,7 +581,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroWarm ? { warm: distroWarm } : {}), ...(distroFront && distroWarm && distroRest ? { rest: distroRest } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
@@ -726,7 +725,7 @@ let frontRefused = false;
 function kernelLog(m: string) {
 	if (!frontRefused && m.includes("front refused: not this image")) {
 		frontRefused = true;
-		Object.assign(facts.visit as object, { front: false, warm: "refused", rest: "refused" });
+		Object.assign(facts.visit as object, { front: false, pieces: "refused" });
 		status("front", "the stored part of the image is not this image's: the phone reads the image from the server");
 	}
 	log(m);
@@ -843,10 +842,9 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 		}
 	}
 	const total = totalBytes(items);
-	// The warm part stays in the store while it belongs to this image; it is not in the circle's total.
-	const warm = plan ? warmItem(s, PAGE) : null;
-	const rest = plan && warm ? restItem(s, PAGE) : null;
-	const keep = [...items, ...(warm ? [warm] : []), ...(rest ? [rest] : [])];
+	// The pieces stay in the store while they belong to this image; they are not in the circle's total.
+	const allPieces = plan ? pieceItems(s, PAGE) : [];
+	const keep = [...items, ...allPieces];
 	if (plan) await vstore.prune(keep);
 	let shown = 0;
 	const progress = (got: number) => {
@@ -875,16 +873,12 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	const front = items.find((i) => i.key === "front");
 	const opfs = front ? vstore.opfsPath(front) : null;
 	distroFront = front && opfs ? { opfs, bytes: front.bytes } : undefined;
-	const warmPath = warm && distroFront ? vstore.opfsPath(warm) : null;
-	const warmHere = warm && warmPath ? await vstore.has(warm) : false;
-	distroWarm = warm && warmPath && warmHere ? { opfs: warmPath, offset: warm.range!.start, bytes: warm.bytes } : undefined;
-	warmToFetch = warm && warmPath && !warmHere ? warm : undefined;
-	const restPath = rest && warmPath ? vstore.opfsPath(rest) : null;
-	const restHere = rest && restPath ? await vstore.has(rest) : false;
-	distroRest = rest && restPath && restHere && distroWarm ? { opfs: restPath, offset: rest.range!.start, bytes: rest.bytes } : undefined;
-	restToFetch = rest && restPath && !restHere ? rest : undefined;
+	const pieces = piecesFor(!!distroFront, allPieces);
+	const run = await storedRun(pieces, (it) => vstore.has(it));
+	distroParts = pieces.slice(0, run).map((it) => ({ opfs: vstore.opfsPath(it)!, offset: it.range!.start, bytes: it.bytes }));
+	piecesToFetch = pieces.slice(run);
 	setKept({ bytes: total, ...(vstore.persistent ? {} : { memory: true }) });
-	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, warm: distroWarm ? "stored" : "none", rest: distroRest ? "stored" : "none" };
+	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, pieces: { total: pieces.length, stored: run, fetched: 0 } };
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
@@ -1120,46 +1114,30 @@ async function main() {
 	running(vm, s, plan, tries);
 }
 
-/** What the warm part and the rest of the image are doing (facts.visit.warm, facts.visit.rest). */
-type PartState = "none" | "downloading" | "stored" | "failed" | "refused";
-
 /**
- * After Start: a part of the image comes in as one stored item (the same store, SHA-256 check and cookie renewal as the
- * visit's files), then the running image disk reads it locally. Any failure (the daily limit, a full disk, a refused
- * file) leaves the phone reading on demand; there is no retry. True when the disk took it.
+ * After the restore's wake and screen check: the pieces of the image after its front come in one at a time, each once
+ * the disk is idle, stored (the same store, SHA-256 check and cookie renewal as the visit's files) and given to the
+ * running disk. Any failure (the daily limit, a full disk, a refused piece) leaves the phone reading the rest on
+ * demand; there is no retry.
  */
-async function fetchPart(vm: WorkerKernel, item: StoreItem, key: "warm" | "rest"): Promise<boolean> {
+async function fetchPieces(vm: WorkerKernel) {
+	if (frontRefused || !piecesToFetch.length) return;
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
-	const set = (w: PartState) => { (facts.visit as unknown as Record<string, PartState>)[key] = w; };
-	set("downloading");
-	mark(`${key}_start`);
-	const failed = (e: unknown) => {
-		set("failed");
-		log(`[host] android: the image's ${key} part did not come in (${firstLine(e)}); the phone reads it on demand`);
-		return false;
-	};
-	try {
-		await downloadItems([item], vstore, getItem, judgeOf, () => {}, stop.signal);
-	} catch (e) {
-		return failed(e);
-	}
-	mark(`${key}_stored`);
-	const opfs = vstore.opfsPath(item);
-	try {
-		const taken = !!opfs && (await vm.extendFront(opfs, item.range!.start, item.bytes));
-		set(taken ? "stored" : "refused");
-		return taken;
-	} catch (e) {
-		return failed(e);
-	}
-}
-
-/** The warm part, then the rest after it (each needs the front before it, so a part that did not come in ends the chain). */
-async function fetchParts(vm: WorkerKernel) {
-	if (frontRefused) return;
-	if (warmToFetch && !(await fetchPart(vm, warmToFetch, "warm"))) return;
-	if (restToFetch && (warmToFetch || distroWarm)) await fetchPart(vm, restToFetch, "rest");
+	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number } };
+	mark("pieces_start");
+	const r = await runPieces(piecesToFetch, {
+		waitIdle: () => waitIdle(() => vm.stats().block.async),
+		download: (it) => downloadItems([it], vstore, getItem, judgeOf, () => {}, stop.signal),
+		extend: async (it) => {
+			const opfs = vstore.opfsPath(it);
+			const taken = !!opfs && (await vm.extendFront(opfs, it.range!.start, it.bytes));
+			if (taken) visit.pieces.fetched++;
+			return taken;
+		},
+	});
+	if (r.stopped) log(`[host] android: the image's pieces stopped after ${r.stored} (${r.stopped}); the phone reads the rest on demand`);
+	else mark("pieces_stored");
 }
 
 /**
@@ -1173,7 +1151,6 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	facts.display = "scanout";
-	void fetchParts(vm);
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
 	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
@@ -1191,7 +1168,7 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	else onHome.push(() => void readGles(vm, gpu));
 	if (plan) {
 		const start = screenSample(vm);
-		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start));
+		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm));
 	} else if (gpu.profile) saveButton(vm, s, gpu);
 	let losses = 0;
 	setInterval(() => {

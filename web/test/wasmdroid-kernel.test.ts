@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The image facts the page serves from a distro header (scripts/kernel.ts imageParts): the restore part
-// [0, prefetch) and the warm part [prefetch, background), each with its SHA-256.
+// [0, prefetch) with its SHA-256, and the pieces after it.
 //
 //   node --test web/test/wasmdroid-kernel.test.ts
 import test from "node:test";
@@ -41,36 +41,21 @@ async function parts(img: Buffer) {
 	}
 }
 
-test("imageParts: a header with prefetch and background gives both parts with their SHA-256", async () => {
+test("imageParts: a header with a prefetch gives the front with its SHA-256", async () => {
 	const img = image(136, 8192, 32768);
 	const p = await parts(img);
 	assert.deepEqual(p.front, { bytes: 8192, sha256: sha(img.subarray(0, 8192)) });
-	assert.deepEqual(p.warm, { offset: 8192, bytes: 32768 - 8192, sha256: sha(img.subarray(8192, 32768)) });
-	assert.deepEqual(p.rest, { offset: 32768, bytes: SIZE - 32768, sha256: sha(img.subarray(32768)) });
 });
 
-test("imageParts: no warm part without a longer background; no front without a prefetch", async () => {
-	const a = await parts(image(136, 8192, 0));
-	assert.equal(a.front?.bytes, 8192);
-	assert.equal(a.warm, null);
+test("imageParts: a header of 128 bytes gives the front; no front without a prefetch", async () => {
 	const b = await parts(image(128, 8192));
 	assert.equal(b.front?.bytes, 8192);
-	assert.equal(b.warm, null);
-	assert.equal(b.rest, null);
 	const c = await parts(image(136, 0, 16384));
 	assert.equal(c.front, null);
-	assert.deepEqual(c.warm?.offset, 0);
-	assert.equal(c.warm?.bytes, 16384);
 });
 
-test("imageParts: an image without a header has neither part", async () => {
-	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, warm: null, rest: null, pieces: [] });
-});
-
-test("imageParts: no rest when the background reaches the image's end", async () => {
-	const p = await parts(image(136, 8192, SIZE));
-	assert.equal(p.warm?.bytes, SIZE - 8192);
-	assert.equal(p.rest, null);
+test("imageParts: an image without a header has no front", async () => {
+	assert.deepEqual(await parts(Buffer.alloc(SIZE, 1)), { front: null, pieces: [] });
 });
 
 test("imageParts: pieces cover the image after the front in 8 MiB steps", async () => {

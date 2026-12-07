@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Manifest, Served } from "../src/android-manifest.ts";
-import { RES, answerKind, frontBytesOf, resOf, restItem, restRangeOf, restingUntil, totalBytes, visitItems, warmItem, warmRangeOf } from "../src/wasmdroid-visit.ts";
+import { RES, answerKind, frontBytesOf, pieceItems, resOf, restingUntil, totalBytes, visitItems } from "../src/wasmdroid-visit.ts";
 
 const sha = (c: string) => c.repeat(64);
 
@@ -28,7 +28,7 @@ function header(len: 128 | 136, size: number, prefetch: number, background = 0):
 function served(front: { bytes: number; sha256: string } | null): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 1000, sha256: sha("a"), buildId: "abc" },
-		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, warm: null, rest: null, pieces: [] },
+		distro: { url: "/distros/android.erofs", size: 5000000, sha256: sha("b"), imageId: "android-24", front, pieces: [] },
 		gl: { virgl: { file: "virgl.wasm", size: 1, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }
@@ -59,24 +59,18 @@ test("frontBytesOf: the prefetch, else 0", () => {
 	assert.equal(frontBytesOf(new Uint8Array(136), 5000000), 0);
 	assert.equal(frontBytesOf(header(136, 5000000, 1000, 4000), 1), 0);
 });
-test("warmRangeOf: [prefetch, background), null without a longer background", () => {
-	assert.deepEqual(warmRangeOf(header(136, 5000000, 1000, 4000), 5000000), { offset: 1000, bytes: 3000 });
-	assert.deepEqual(warmRangeOf(header(136, 5000000, 0, 4000), 5000000), { offset: 0, bytes: 4000 });
-	assert.equal(warmRangeOf(header(136, 5000000, 1000, 0), 5000000), null);
-	assert.equal(warmRangeOf(header(136, 5000000, 1000, 1000), 5000000), null);
-	assert.equal(warmRangeOf(header(128, 5000000, 2000), 5000000), null);
-	assert.equal(warmRangeOf(new Uint8Array(136), 5000000), null);
-	assert.equal(warmRangeOf(header(136, 5000000, 1000, 4000), 1), null);
-});
-test("warmItem: key warm, the image's URL, the range [offset, offset + bytes); null without one; not in the circle", () => {
+test("pieceItems: one item per piece, in image order", () => {
 	const s = served({ bytes: 1000, sha256: sha("e") });
-	s.distro.warm = { offset: 1000, bytes: 3000, sha256: sha("f") };
-	const w = warmItem(s, PAGE);
-	assert.deepEqual(w, { key: "warm", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 3000, sha256: sha("f"), range: { start: 1000, end: 4000 } });
-	const items = visitItems(s, manifest, MANIFEST, PAGE);
-	assert.ok(!items.some((i) => i.key === "warm"));
-	assert.equal(totalBytes(items), 1000 + 300 + 20 + 1000);
-	assert.equal(warmItem(served(null), PAGE), null);
+	s.distro.pieces = [{ offset: 1000, bytes: 3000, sha256: sha("f") }, { offset: 4000, bytes: 1000, sha256: sha("9") }];
+	const items = pieceItems(s, PAGE);
+	assert.deepEqual(items, [
+		{ key: "piece-1000", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 3000, sha256: sha("f"), range: { start: 1000, end: 4000 } },
+		{ key: "piece-4000", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 1000, sha256: sha("9"), range: { start: 4000, end: 5000 } },
+	]);
+	assert.ok(!visitItems(s, manifest, MANIFEST, PAGE).some((i) => i.key.startsWith("piece")));
+});
+test("pieceItems: none without pieces", () => {
+	assert.deepEqual(pieceItems(served(null), PAGE), []);
 });
 test("visitItems: the four items with the manifest's sizes and SHA-256s", () => {
 	const items = visitItems(served({ bytes: 4000, sha256: sha("e") }), manifest, MANIFEST, PAGE);
@@ -115,18 +109,4 @@ test("answerKind: without the marker, 429 or Cloudflare's 1027 page is resting; 
 	assert.equal(answerKind(new Response("", { status: 503 }), "bad gateway"), "failed");
 	assert.equal(answerKind(new Response("", { status: 429 }), "anything"), "resting");
 	assert.equal(answerKind(new Response("", { status: 503, headers: { "x-wasmdroid": "1" } }), "error code: 1027"), "failed");
-});
-test("restRangeOf: [background, size), null when the background reaches the end or there is none", () => {
-	assert.deepEqual(restRangeOf(header(136, 5000000, 1000, 4000), 5000000), { offset: 4000, bytes: 4996000 });
-	assert.equal(restRangeOf(header(136, 5000000, 1000, 5000000), 5000000), null);
-	assert.equal(restRangeOf(header(136, 5000000, 1000, 0), 5000000), null);
-	assert.equal(restRangeOf(header(128, 5000000, 2000), 5000000), null);
-	assert.equal(restRangeOf(new Uint8Array(136), 5000000), null);
-});
-test("restItem: key rest, the image's URL, the range [background, size); null without one; not in the circle", () => {
-	const s = served({ bytes: 1000, sha256: sha("e") });
-	s.distro.rest = { offset: 4000, bytes: 4996000, sha256: sha("9") };
-	assert.deepEqual(restItem(s, PAGE), { key: "rest", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 4996000, sha256: sha("9"), range: { start: 4000, end: 5000000 } });
-	assert.ok(!visitItems(s, manifest, MANIFEST, PAGE).some((i) => i.key === "rest"));
-	assert.equal(restItem(served(null), PAGE), null);
 });

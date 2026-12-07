@@ -116,7 +116,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { frontBytesOf, restRangeOf, warmRangeOf } from "../src/wasmdroid-visit.ts";
+import { frontBytesOf } from "../src/wasmdroid-visit.ts";
 import { smpKernelFromBundle, withoutSmpPatch } from "../../js/core/kpatch.ts";
 
 const REPO = "pithings/unkernel";
@@ -616,11 +616,10 @@ export interface AndroidPage {
 	kernel: { url: string; size: number; sha256: string; buildId: string };
 	/**
 	 * The LineageOS image and its id (android.id beside it, guest/build.sh), null without one; `front`: the image's first
-	 * bytes the page downloads before Start (frontBytesOf its distro header) and their SHA-256; `warm`: the part after
-	 * them the page downloads once the phone runs (warmRangeOf) and its SHA-256; each null where the header names none;
-	 * `pieces`: the image after `front` in PIECE_BYTES steps, each with its SHA-256 (none without a front).
+	 * bytes the page downloads before Start (frontBytesOf its distro header) and their SHA-256, null where the
+	 * header names none; `pieces`: the image after `front` in PIECE_BYTES steps, each with its SHA-256 (none without a front).
 	 */
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
 	/** The page's GL renderer (pageSource()'s), by file. */
 	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
 }
@@ -636,11 +635,10 @@ async function rangeSha256(file: string, start: number, length: number): Promise
 }
 
 /**
- * The image's restore part [0, prefetch) and warm part [prefetch, background) as its distro header names them
- * (frontBytesOf, warmRangeOf), and the rest [background, size) (restRangeOf), each with its SHA-256; null where the
+ * The image's restore part [0, prefetch) as its distro header names it (frontBytesOf), with its SHA-256; null where the
  * header names none. `pieces` cover [front, size) in PIECE_BYTES steps.
  */
-export async function imageParts(file: string): Promise<{ front: { bytes: number; sha256: string } | null; warm: { offset: number; bytes: number; sha256: string } | null; rest: { offset: number; bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> }> {
+export async function imageParts(file: string): Promise<{ front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> }> {
 	const size = (await stat(file)).size;
 	const fh = await open(file, "r");
 	let head: Uint8Array;
@@ -650,7 +648,7 @@ export async function imageParts(file: string): Promise<{ front: { bytes: number
 	} finally {
 		await fh.close();
 	}
-	const bytes = frontBytesOf(head, size), warm = warmRangeOf(head, size), rest = restRangeOf(head, size);
+	const bytes = frontBytesOf(head, size);
 	const pieces: Array<{ offset: number; bytes: number; sha256: string }> = [];
 	for (let offset = bytes; bytes && offset < size; offset += PIECE_BYTES) {
 		const n = Math.min(PIECE_BYTES, size - offset);
@@ -658,8 +656,6 @@ export async function imageParts(file: string): Promise<{ front: { bytes: number
 	}
 	return {
 		front: bytes ? { bytes, sha256: await rangeSha256(file, 0, bytes) } : null,
-		warm: warm ? { ...warm, sha256: await rangeSha256(file, warm.offset, warm.bytes) } : null,
-		rest: rest ? { ...rest, sha256: await rangeSha256(file, rest.offset, rest.bytes) } : null,
 		pieces,
 	};
 }
