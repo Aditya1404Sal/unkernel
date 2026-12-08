@@ -18,7 +18,8 @@ const BLOCK = 4096;
 // Object stores: "blocks" (block number -> Uint8Array(4096), or an empty
 // Uint8Array for a block of zeros over a non-zero base) and "meta"
 // ("identity": what the blocks belong to; "initialized": a seeded data disk;
-// "uid": a random id, new whenever the store is created, seeded or cleared;
+// "uid": a random id, new whenever the store is created, seeded or cleared
+// (a seed given a snapshot's uid takes that one, importDataDisk());
 // "gen": the disk's write generation, saved in the same transaction as the
 // blocks, which machine snapshots check, see core/block.ts).
 //
@@ -646,6 +647,10 @@ async function warnOtherVersions(name: string, version: string, log: (msg: strin
  * (DiskSnapshotState `store kwdisk:NAME-VERSION ... uid=UID`, generation
  * GEN), for a snapshot that travels with its data disk; the image must be
  * that disk's content at the snapshot, which only its maker can vouch for.
+ * Nothing checks it: with another image (another disk, or this one from
+ * before or after the snapshot) the snapshot restores, and the restored
+ * kernel's caches, which do not match the blocks, corrupt its file systems
+ * at the first writes.
  */
 export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = DATA_DISK_NAME, version = DATA_DISK_VERSION, size, log, backend = "idb", waitMs, dir, uid, gen }: DataDiskNameOptions & { size?: number; waitMs?: number; uid?: string; gen?: number } = {}): Promise<{ size: number; blocks: number; uid: string }> {
 	const img = decodeKwsparse(await gunzipIfNeeded(bytes));

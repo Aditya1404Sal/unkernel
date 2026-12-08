@@ -265,7 +265,9 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   Each store keeps a random `uid` (new when the store is created,
   seeded, imported or cleared; a migration keeps it, and an import given
   the `uid` and `gen` a snapshot recorded takes those: `importDataDisk()`,
-  for a snapshot that travels with its data disk) and `gen`, the disk's
+  for a snapshot that travels with its data disk; nothing checks that the
+  image is that disk at that snapshot, and with another one the restore
+  goes ahead and corrupts the disk's file systems) and `gen`, the disk's
   write generation: IndexedDB writes it in the same transaction as the blocks
   of the first save of each generation, OPFS writes it to the header and
   flushes it before the first write of each generation (as the CLI's
