@@ -9,7 +9,7 @@
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setRes, setRunningSince, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -185,4 +185,12 @@ test("setNet and setRunningSince: unknown (null) until set; each set stores its 
 	setRunningSince(null);
 	assert.deepEqual([androidUi.get().net, androidUi.get().runningSince], [null, null], "unknown again, stopped");
 	off();
+});
+
+test("setDownloadTotal: unknown (null) until set; stores its value", () => {
+	assert.equal(androidUi.get().downloadTotal, null);
+	setDownloadTotal(5);
+	assert.equal(androidUi.get().downloadTotal, 5);
+	setDownloadTotal(null);
+	assert.equal(androidUi.get().downloadTotal, null);
 });

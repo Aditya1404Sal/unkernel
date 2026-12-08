@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -49,7 +49,7 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(HEADLINE, "Android, running entirely in your browser.");
 	assert.equal(LEAD, "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
 	assert.deepEqual(HOW, ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
-	assert.equal(REQS, "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download");
+	assert.equal(REQS, "Chrome or Edge on a computer, or Chrome on an Android phone");
 	assert.equal(FOOT, "built on unkernel · open source");
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
@@ -89,4 +89,9 @@ test("canDelete: only a download kept in storage", () => {
 	assert.equal(canDelete({ bytes: 5, memory: true }), false);
 	assert.equal(canDelete(null), false);
 	assert.equal(canDelete(undefined), false);
+});
+
+test("the requirements carry no download size; the Android row names its version", () => {
+	assert.doesNotMatch(REQS, /GB|MB/);
+	assert.equal(ANDROID_VERSION, "17 · LineageOS 24");
 });

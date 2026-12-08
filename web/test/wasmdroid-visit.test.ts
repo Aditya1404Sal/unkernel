@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Manifest, Served } from "../src/android-manifest.ts";
-import { RES, answerKind, frontBytesOf, pieceItems, resOf, restingUntil, totalBytes, visitItems } from "../src/wasmdroid-visit.ts";
+import { RES, answerKind, downloadRow, frontBytesOf, pieceItems, resOf, restingUntil, totalBytes, visitItems } from "../src/wasmdroid-visit.ts";
 
 const sha = (c: string) => c.repeat(64);
 
@@ -109,4 +109,11 @@ test("answerKind: without the marker, 429 or Cloudflare's 1027 page is resting; 
 	assert.equal(answerKind(new Response("", { status: 503 }), "bad gateway"), "failed");
 	assert.equal(answerKind(new Response("", { status: 429 }), "anything"), "resting");
 	assert.equal(answerKind(new Response("", { status: 503, headers: { "x-wasmdroid": "1" } }), "error code: 1027"), "failed");
+});
+
+test("downloadRow: kept files say so; else the visit's size once known, else nothing", () => {
+	assert.equal(downloadRow(null, false), null);
+	assert.equal(downloadRow(null, true), "kept in this browser");
+	assert.equal(downloadRow(414_000_000, false), "414 MB before Start");
+	assert.equal(downloadRow(414_000_000, true), "kept in this browser");
 });

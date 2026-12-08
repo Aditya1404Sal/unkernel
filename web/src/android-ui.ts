@@ -83,13 +83,15 @@ export interface AndroidUi {
 	net: "on" | "off" | null;
 	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
 	runningSince: number | null;
+	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
+	downloadTotal: number | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
-	copyText: null, layout: "stack", column: 0, net: null, runningSince: null,
+	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -149,6 +151,7 @@ export function setLayout(win: Size, screen: Size) {
 	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}) });
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
+export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /** Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE instead. */
 export function reloadWith(next: Next) {

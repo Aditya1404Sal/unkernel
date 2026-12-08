@@ -9,7 +9,9 @@ export const HEADLINE = "Android, running entirely in your browser.";
 export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
 /** The line of how it works (#how, in the column), as its steps. */
 export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"] as const;
-export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download";
+export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone";
+/** The Android row of the landing's column. */
+export const ANDROID_VERSION = "17 · LineageOS 24";
 export const FOOT = "built on unkernel · open source";
 export const REPORT_LABEL = "Email us the report";
 /** The running panel's link that shows the report's two links (REPORT_LABEL, GMAIL_LABEL). */

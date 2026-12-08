@@ -87,7 +87,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from ".
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
-	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
@@ -850,6 +850,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 		}
 	}
 	const total = totalBytes(items);
+	setDownloadTotal(total);
 	// The pieces stay in the store while they belong to this image; they are not in the circle's total.
 	const allPieces = plan ? pieceItems(s, PAGE) : [];
 	const keep = [...items, ...allPieces];
