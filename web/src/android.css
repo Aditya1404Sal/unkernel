@@ -123,6 +123,8 @@
 .android-ring::before { content: ""; position: absolute; inset: 8%; border-radius: 50%; background: #0b0d10; }
 .android-ring > span { position: relative; }
 .android-ring[data-tone="ok"] { background: var(--color-ok); cursor: pointer; color: #04130a; }
+/* The light look's darker green takes white words (5.25:1; the dark text was 3.63:1). */
+:root[data-theme="light"] .android-ring[data-tone="ok"] { color: #fff; }
 .android-ring[data-tone="ok"]::before { content: none; }
 .android-ring[data-tone="ok"]:hover { filter: brightness(1.1); }
 .android-ring[data-tone="ok"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }

@@ -2805,7 +2805,8 @@ panel's rows, tiles and settings with their components.
   clips the frame's shadow. The screen is dark in both looks, so the
   circle (`.android-circle`) takes the dark look's tokens: its buttons
   (Copy link, Retry, the report's, Delete's question) read on it in
-  the light look too. Full screen shows `#left` on black, without the
+  the light look too; Start keeps the look's green, with white words
+  on the light look's darker green. Full screen shows `#left` on black, without the
   stage's padding or the bezel. An APK dragged over the page
   (`#android`'s `drop` class, android-apk.ts) outlines the stage.
   `#android`'s `data-phase` shows the column's landing words
