@@ -108,7 +108,7 @@ copied to `web/kernel/`), `KW_DISTRO_OUT` (images and staging trees),
 boot reads, laid out first in the erofs image; and `warm-files`, where the
 distro has a warm set), `KW_PREFETCH_WHOLE_MAX`; for android
 `KW_ANDROID_INPUTS`, `KW_ANDROID_KEY`, `KW_ANDROID_KEY_PASS`,
-`KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_PREOPT`, `KW_ANDROID_KEEP`, `KW_ANDROID_TRACE` and `JOBS` (below).
+`KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_APEX_KEEP`, `KW_ANDROID_PREOPT`, `KW_ANDROID_KEEP`, `KW_ANDROID_TRACE` and `JOBS` (below).
 A build beside the main outputs:
 
 ```sh
@@ -162,7 +162,10 @@ is `android-<version>-<16 hex digits>` of the root's contents
 (`tools/tree-id.py`: paths, modes, owners, xattrs, contents), so two
 builds with the same inputs and key give the same bytes and id; another
 key gives another id. `KW_ANDROID_TRIM` replaces the list of left-out
-paths (for a bisect), `KW_ANDROID_PREOPT=DIR` copies every file under DIR into
+paths (for a bisect), `KW_ANDROID_APEX_KEEP` the lines of the APEXes the
+build cuts down (`ANDROID_APEX_KEEP` in `build.sh`: an APEX, then patterns of
+the payload paths it keeps; for a bisect, and virt.apex's line must stay, since
+its lz4 payload does not mount), `KW_ANDROID_PREOPT=DIR` copies every file under DIR into
 the root at the same path (the apps' compiled code a first boot of the image
 wrote to `/data/dalvik-cache`, as `<app>/oat/arm64/<app>.odex` and `.vdex`, so
 that a first boot compiles nothing into the data disk; a path the root has
