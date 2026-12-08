@@ -6,7 +6,7 @@
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the last visit stopped, and the card of a
-// visit that cannot run Android. The toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details
+// visit that cannot run Android. The toast; the questions of a CPU change and of Restart Android; and the sheets, About (AboutSheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
@@ -21,6 +21,7 @@ import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
 import { Phone } from "./Phone.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
+import { RestartQuestion } from "./RestartQuestion.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
@@ -50,6 +51,7 @@ export function Page() {
 			<Column />
 			<Toast />
 			<CpuQuestion />
+			<RestartQuestion />
 			<AboutSheet />
 			<DetailsSheet />
 		</div>

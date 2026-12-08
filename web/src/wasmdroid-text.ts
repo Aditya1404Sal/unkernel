@@ -52,6 +52,8 @@ export const deleteAsk = (bytes: number) => `Delete ${MB(bytes)} MB? Your next v
 export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
 export const RESTART_LABEL = "Restart Android";
 export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
+/** The question Restart Android asks first (RestartQuestion.tsx), with RESTART_NOTE. */
+export const RESTART_ASK = "Restart Android?";
 export const DELETE_DOWNLOAD_LABEL = "Delete download";
 export const deleteDownloadNote = (bytes: number) => `Stops Android and deletes the ${MB(bytes)} MB this browser keeps for wasmdroid`;
 export const DELETE_OTHER_TAB = "wasmdroid is open in another tab. Close the other wasmdroid tab first, then retry.";

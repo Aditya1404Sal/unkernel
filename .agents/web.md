@@ -2846,7 +2846,9 @@ toast, the lines as text, and the running panel's state line
   Starting, beside the "Android did not start" card); a 2 by 2 grid of
   tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
   screen `#row-full`, Look `#row-look` (dark or light) and Restart
-  Android `#restart`; the rows Back `#row-back` (its key, Esc, at the
+  Android `#restart` (it asks first, as a change of the CPUs does: the
+  dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
+  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc); the rows Back `#row-back` (its key, Esc, at the
   row's end: Android takes Esc on the focused screen as Back), Home
   `#row-home` and Apps `#row-apps`; the settings rows, an uppercase mono
   label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
@@ -3311,7 +3313,7 @@ mark is under 24 h old, shows `LAST_STOPPED` with the same links.
 The page keeps in the browser: the OPFS folder `wasmdroid` (the downloaded
 files), the IndexedDB data disk `kwdisk:android-gpu1`, and the `localStorage`
 keys `wasmdroid.res`, `kw.android-cpus`, `kw.theme` and `wasmdroid.starting`.
-The circle's Delete and the Settings' Restart Android reload the page with a
+The circle's Delete and the panel's Restart Android (after its question) reload the page with a
 one-shot `sessionStorage` flag, `wasmdroid.next` (`delete` or `start`;
 `wasmdroid-delete.ts` `takeNext`), because a running phone holds the one-tab
 lock and the files; only a fresh load can take them. A `delete` load skips the

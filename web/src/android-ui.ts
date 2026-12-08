@@ -46,6 +46,8 @@ export interface AndroidUi {
 	cpus: number | null;
 	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
 	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
+	/** Restart Android's question (RestartQuestion.tsx) is open. */
+	restartAsk: boolean;
 	/** The session ended: a Save ended it, or the machine stopped (Off, Stop, a failure). */
 	ended: boolean;
 	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
@@ -89,7 +91,7 @@ export interface AndroidUi {
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
-	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
+	what: "", cpus: null, cpuAsk: null, restartAsk: false, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
 });

@@ -5,7 +5,7 @@
 // row (style.css .popover; in the light theme its tint opaque, android.css, as the phone under it is black), a bottom
 // sheet below 640 px. It stays mounted while closed (hidden), so the controls android.ts takes by id at its load exist
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
-// - Restart Android (#restart, a tile on a wide page), with what it does;
+// - Restart Android (#restart, a tile on a wide page), with what it does; it asks first (RestartQuestion.tsx);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
 //   again); while the phone runs, Screen (ResSwitch.tsx: a change takes effect after a restart); Look, Auto, Dark or
@@ -91,7 +91,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			{children}
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">
-				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => reloadWith("start")}><RebootIcon size={16} />{RESTART_LABEL}</button>
+				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => androidUi.set({ restartAsk: true })}><RebootIcon size={16} />{RESTART_LABEL}</button>
 				<p className="android-pop-note">{RESTART_NOTE}</p>
 			</div>
 			<p className="android-pop-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
