@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Guard: every element id the android page's scripts and tests take is rendered by a component, and the
+// ids the restore check needs are rendered exactly once. Reads the sources as text (Node cannot load .tsx).
+//
+//   node --test web/test/android-ids.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const web = fileURLToPath(new URL("..", import.meta.url));
+const read = (dir: string, ok: (name: string) => boolean): string[] =>
+	readdirSync(web + dir).filter(ok).map((name) => readFileSync(`${web}${dir}/${name}`, "utf8"));
+
+const components = read("src/components/android", (n) => n.endsWith(".tsx"));
+const scripts = [
+	...read("src", (n) => n === "android.ts" || /^android-.*\.ts$/.test(n) || /^wasmdroid.*\.ts$/.test(n)),
+	...read("test", (n) => n.endsWith(".ts")),
+];
+
+const all = (sources: string[], re: RegExp): string[] => sources.flatMap((s) => [...s.matchAll(re)].map((m) => m[1]));
+
+const literalIds = all(components, /\bid="([^"$`{}]+)"/g);
+const prefixes = all(components, /\bid=\{`([^`$]*)\$\{/g);
+const rendered = new Set(literalIds);
+
+const taken = new Set([
+	...all(scripts, /\$\("([\w-]+)"\)/g),
+	...all(scripts, /getElementById\("([\w-]+)"\)/g),
+	...all(scripts, /querySelector(?:All)?\("#([\w-]+)"\)/g),
+	"fb", "fresh", "row-home", // gpu/android/scripts/check.mjs
+]);
+
+const isRendered = (id: string): boolean => rendered.has(id) || prefixes.some((p) => id.startsWith(p));
+
+test("every id the scripts and tests take is rendered", () => {
+	const missing = [...taken].filter((id) => !isRendered(id)).sort();
+	assert.deepEqual(missing, [], `taken: ${[...taken].sort().join(" ")}\nrendered: ${[...rendered].sort().join(" ")} ${prefixes.join("* ")}*`);
+});
+
+test("the prefixed ids are res- and look-", () => {
+	assert.deepEqual([...new Set(prefixes)].sort(), ["look-", "res-"]);
+});
+
+test("the wired ids are each rendered exactly once", () => {
+	const once = ["android", "start", "delete", "copy-link", "copy-link-text", "retry", "ts", "left", "fb", "row-back", "row-home", "row-apps",
+		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
+		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no"];
+	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+});

@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The rule that picks the android page's layout: the phone beside a column ("wide") or above it ("stack").
+// All sizes are CSS px; pure functions, no DOM.
+export type Size = { w: number; h: number };
+
+export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 24, STAGE_PAD_Y = 32;
+
+export function stagePadX(winW: number): number {
+	return Math.min(88, Math.max(40, 0.05 * winW));
+}
+
+// The largest rectangle of the screen's ratio that fits the stage, never above the screen's own height.
+export function phoneHeight(stage: Size, screen: Size): number {
+	return Math.max(0, Math.min(screen.h, stage.h, (stage.w * screen.h) / screen.w));
+}
+
+export function stackedPhoneHeight(win: Size, screen: Size): number {
+	return phoneHeight({ w: win.w - 2 * GUTTER - 2 * stagePadX(win.w), h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
+}
+
+export function widePhoneHeight(win: Size, screen: Size, column: number): number {
+	return phoneHeight({ w: win.w - 2 * GUTTER - GAP - column - 2 * stagePadX(win.w), h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
+}
+
+// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack.
+export function chooseLayout(win: Size, screen: Size): { layout: "wide" | "stack"; column: number } {
+	const stacked = stackedPhoneHeight(win, screen);
+	for (let column = COLUMN_MAX; column >= COLUMN_MIN; column--) {
+		if (widePhoneHeight(win, screen, column) >= stacked) return { layout: "wide", column };
+	}
+	return { layout: "stack", column: 0 };
+}
