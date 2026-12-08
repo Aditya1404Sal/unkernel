@@ -2163,9 +2163,12 @@ parts that are easy to get wrong.
   request, 1 MiB first and doubling while the reader keeps up (the next
   window is asked for once the reader is halfway into the last one), up
   to `readAhead`. One stream is tracked; a window stops before a chunk
-  that is here or on its way. Every range request (lazy, read-ahead) is
-  streamed, so a read waits only for its own chunks; a failed read-ahead
-  leaves its chunks to lazy ranges, which fail the read if they fail.
+  that is here or on its way, and with `cacheTurns` at the end of its
+  aligned 4 MiB block (below); the next window is asked for halfway into
+  what the last one got, not what it was asked for. Every range request
+  (lazy, read-ahead) is streamed, so a read waits only for its own
+  chunks; a failed read-ahead leaves its chunks to lazy ranges, which
+  fail the read if they fail.
   Why: the guest's reads stop at 512 KiB (kwblk `max_hw_sectors`), so a
   sequentially read file (apt's 16 MiB `srcpkgcache.bin`) was one round
   trip per 256–512 KiB. Measured 2026-11-21, Node, Debian image without
@@ -2190,17 +2193,24 @@ parts that are easy to get wrong.
   read; `srcpkgcache.bin` is now out of the warm set (Debian's build.sh).
 - `HttpBase` `cacheTurns` (default false; on in js/web's `http` disks,
   `openHttpDisk()` and `openDistroDisk()`, `cacheTurns: false` there turns
-  it off): one request at a time uses the image URL's HTTP cache entry
+  it off): each aligned block of `maxRequest` (4 MiB) has a URL of its
+  own, `<image>?kwb=<n>` (an http(s) or relative URL without a query of
+  its own; a fragment stays last; else the image's URL, one entry), and a
+  lazy run, a read-ahead window and a background piece each stay in one
+  block; the opening request and the prefetch keep the image's URL. One
+  request at a time uses a URL's HTTP cache entry
   (`#turn`); a lazy or read-ahead range asked meanwhile skips the cache
   (`no-store`, still checked), the prefetch and a background piece wait
   for the turn before they mark their chunks pending (a read meanwhile
   fetches its own chunks, and the piece then asks only from the first
   chunk still missing to the last), and the first read-ahead window right
-  after a lazy run comes in that run's request (read-ahead chunks still
-  settle without data on failure). Why: Chrome 158 lets one request at a
-  time use a URL's cache entry (the others wait for its response
-  headers), and dropped the entry when a range joined it while another
-  was written; 2026-12-08. Off on Node, which has no HTTP cache.
+  after a lazy run, in its block, comes in that run's request (read-ahead
+  chunks still settle without data on failure). Why: Chrome 158 lets one
+  request at a time use a URL's cache entry (the others wait for its
+  response headers), and dropped the entry when a range joined it while
+  another was written; with one entry per block, ranges in different
+  blocks go through the cache at once, and a return visit finds them;
+  2026-12-08. Off on Node, which has no HTTP cache.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the
   CLI's `--distro`): an erofs or ext4 file system labelled kwroot that the
   base initramfs of the bundle (`unkernel.wasm`) mounts under the root

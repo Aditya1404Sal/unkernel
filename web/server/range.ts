@@ -8,10 +8,11 @@
 // asks for (a whole small image: one plain GET; else one Range request), its
 // background tier once the guest reads in it (4 MiB Range requests, one at a
 // time), read-ahead and lazy 256 KiB-aligned ranges, with `cache: "force-cache"`: from the
-// browser's HTTP cache without asking again (one request at a time; others
+// browser's HTTP cache without asking again (each 4 MiB block at
+// `<image>?kwb=<n>`, an entry of its own, one request at a time; others
 // meanwhile with `cache: "no-store"`), each response's ETag compared
 // with the opening one's (a mismatch is fetched again with `cache:
-// "reload"`). So: the file as it is (erofs compresses inside; never
+// "reload"`). So: the file as it is, whatever the query (erofs compresses inside; never
 // content-encoded, so a 200's Content-Length is the image's size), one range
 // per request (206 with Content-Range; a malformed or multi-range header
 // gets the whole file, which the RFC allows), 416 for a range past the end,
