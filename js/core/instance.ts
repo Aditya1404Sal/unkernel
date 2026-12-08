@@ -1183,6 +1183,9 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 	if (typeof WebAssembly !== "object" || typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")
 		throw new BootError("support", "This engine has no JSPI (WebAssembly.Suspending / WebAssembly.promising), which the kernel needs");
 	const restoring = opts.restore;
+	// transferRestore hands a snapshot's memory to one restore: detached, or left empty when shared.
+	if (restoring && !restoring.memory.byteLength && !restoring.memory.buffer.byteLength)
+		throw new BootError("boot", "snapshot: its memory is empty (transferRestore gave it to an earlier restore)");
 	if (restoring) {
 		// A snapshot of an SMP machine boots the SMP kernel with its CPUs, unless told otherwise.
 		if (opts.cpus === undefined) opts = { ...opts, cpus: restoring.cpus ?? 1 };
@@ -1224,6 +1227,7 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 		vm.attachGl(startGl(glPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m))));
 		vm.attachVk(startVk(vkPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m))));
 		vm.attachVa(startVa(vaPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m)), glPrep?.gpu, cameraStore));
+		opts = { ...opts, restore: undefined }; // see the end
 		return vm;
 	}
 	const loadOpts = { signal, readFile: platform.readFile, onProgress: progress };
@@ -1416,5 +1420,8 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 	instance.attachGl(startGl(glPrep, vsock, log));
 	instance.attachVk(startVk(vkPrep, vsock, log));
 	instance.attachVa(startVa(vaPrep, vsock, log, glPrep?.gpu, cameraStore));
+	// The closures made here (progress, write, ...) live as long as the kernel and keep this scope, `opts`
+	// with it: the snapshot goes, so that a caller who drops it once this resolved does not hold it here.
+	opts = { ...opts, restore: undefined };
 	return instance;
 }

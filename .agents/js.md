@@ -637,9 +637,13 @@ parts that are easy to get wrong.
   over and detached, for a snapshot read for one boot (the CLI's
   `--restore`, the page); a shared memory (2 GiB or more) is posted as it
   is, and with `transferRestore` the caller's view is replaced by an empty
-  one. The worker drops its reference once the kernel's memory holds the
-  snapshot, so a restored tab keeps one copy, not two (once the worker's
-  engine collects).
+  one; a second restore of such a snapshot is refused (`snapshot: its
+  memory is empty`). The worker drops its reference once the kernel's
+  memory holds the snapshot, so a restored tab keeps one copy, not two
+  (once the worker's engine collects). Neither `createKernelOn()` (its
+  closures keep its scope) nor `Kernel` (KernelConfig.restore) keeps the
+  snapshot after the boot, in either mode: a caller that drops its own
+  leaves it to the collector (`test/api.test.ts`).
   A snapshot from either mode resumes in either
   (`test/api.test.ts`: a worker's snapshot resumed inline and in a worker,
   one with a data disk resumed in a worker, saved again there and resumed
