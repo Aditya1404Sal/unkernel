@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PIECE_BYTES, imageParts } from "../scripts/kernel.ts";
+import { PIECE_BYTES, imageParts, servedImage } from "../scripts/kernel.ts";
 
 const SIZE = 64 * 1024;
 
@@ -80,4 +80,33 @@ test("imageParts: no front, no pieces", async () => {
 	const p = await parts(image(136, 0, 16384));
 	assert.equal(p.front, null);
 	assert.deepEqual(p.pieces, []);
+});
+
+async function served(json: object | null, trace = false, size = SIZE) {
+	const dir = await mkdtemp(path.join(tmpdir(), "wd-kernel-"));
+	try {
+		const file = path.join(dir, "android.erofs");
+		await writeFile(file, Buffer.alloc(size, 1));
+		if (json) await writeFile(`${file}.remap.json`, JSON.stringify(json));
+		return await servedImage(file, { trace });
+	} finally {
+		await rm(dir, { recursive: true });
+	}
+}
+
+test("servedImage with a remap json takes its front and map", async () => {
+	const json = { chunkSize: 16384, served: [3, 2, 1, 0], front: 16384, apps: [] };
+	const p = await served(json);
+	assert.equal(p.front?.bytes, 16384);
+	assert.equal(p.pieces[0]?.offset, 16384);
+	assert.deepEqual(p.remap, { chunkSize: 16384, served: json.served });
+});
+
+test("servedImage refuses a json whose map does not fit the file", async () => {
+	await assert.rejects(served({ chunkSize: 16384, served: [0, 1, 2], front: 0, apps: [] }), /remap/);
+});
+
+test("servedImage in trace mode has no front, no pieces, no map", async () => {
+	const json = { chunkSize: 16384, served: [3, 2, 1, 0], front: 16384, apps: [] };
+	assert.deepEqual(await served(json, true), { front: null, pieces: [], remap: null });
 });

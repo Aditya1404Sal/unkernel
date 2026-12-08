@@ -581,7 +581,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.sha256, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.sha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),

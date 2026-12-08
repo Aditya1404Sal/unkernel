@@ -45,7 +45,7 @@ declare module "virtual:unkernel-kernel" {
 declare module "virtual:unkernel-android" {
 	export const android: {
 		kernel: { url: string; size: number; sha256: string; buildId: string };
-		distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
+		distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 		gl: { virgl: { file: string; size: number; sha256: string }; glue: { file: string; sha256: string } };
 	} | null;
 	export const androidWhy: string;

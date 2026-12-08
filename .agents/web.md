@@ -2853,6 +2853,17 @@ toast, the lines as text
   `KW_ANDROID_DISTRO_URL` (absolute, or relative to the page; the image
   with Range requests, one strong ETag and CORP, as `/distros/` files
   have). A build without both has no Android.
+- **A remapped image** (`servedImage()` in `web/scripts/kernel.ts`): with
+  `<image>.remap.json` (`{ chunkSize, served, front, apps }`) beside the
+  served file, the front is `[0, front)` of that file, the pieces start
+  there and the json's map goes to the page as `Served.distro.remap`; the
+  page passes it to the disk (`HttpDiskSpec.remap`). The build refuses a
+  map that `checkChunkMap` rejects for the file's size. Without the json,
+  `imageParts()` as before. `Served.distro.sha256` is the sha256 of the
+  served file; the image id still comes from `android.id`.
+  `KW_SITE_TRACE=1` builds a trace page (`Served.distro.trace`): no front,
+  no pieces, no map and no read-ahead (`readAhead: false`), for clean read
+  traces; the build log's first android line names the mode.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
   says so; a page that serves no Android says why; `?restore=URL`
   restores; else LineageOS boots fresh: the visit's CPU count (CPUs,

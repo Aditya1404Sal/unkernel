@@ -81,7 +81,7 @@ export type ManifestFile = { file: string; size: number; sha256: string };
  */
 export interface Served {
 	kernel: { url: string; size: number; sha256: string; buildId: string };
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	gl: { virgl: ManifestFile; glue: { file: string; sha256: string } };
 }
 

@@ -117,6 +117,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } f
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { frontBytesOf } from "../src/wasmdroid-visit.ts";
+import { checkChunkMap } from "../../js/core/remap.ts";
 import { smpKernelFromBundle, withoutSmpPatch } from "../../js/core/kpatch.ts";
 
 const REPO = "pithings/unkernel";
@@ -617,9 +618,11 @@ export interface AndroidPage {
 	/**
 	 * The LineageOS image and its id (android.id beside it, guest/build.sh), null without one; `front`: the image's first
 	 * bytes the page downloads before Start (frontBytesOf its distro header) and their SHA-256, null where the
-	 * header names none; `pieces`: the image after `front` in PIECE_BYTES steps, each with its SHA-256 (none without a front).
+	 * header names none; `pieces`: the image after `front` in PIECE_BYTES steps, each with its SHA-256 (none without a front);
+	 * `remap`: the chunk map of a remapped image (servedImage), null without one; `trace`: a trace build (KW_SITE_TRACE), whose
+	 * page has no front, no pieces and no read-ahead.
 	 */
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }> };
+	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	/** The page's GL renderer (pageSource()'s), by file. */
 	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
 }
@@ -657,6 +660,31 @@ export async function imageParts(file: string): Promise<{ front: { bytes: number
 	return {
 		front: bytes ? { bytes, sha256: await rangeSha256(file, 0, bytes) } : null,
 		pieces,
+	};
+}
+
+/**
+ * The front, pieces and chunk map of the served image `file`. With `<file>.remap.json` (`{ chunkSize, served, front, apps }`)
+ * the front is [0, front) of the file, the pieces start there and the map is the json's (refused with checkChunkMap's reason
+ * when it does not fit the file); without it, imageParts. `trace`: no front, no pieces, no map.
+ */
+export async function servedImage(file: string, opts: { trace: boolean }): Promise<{ front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null }> {
+	if (opts.trace) return { front: null, pieces: [], remap: null };
+	const text = await readFile(`${file}.remap.json`, "utf8").catch(() => null);
+	if (text === null) return { ...(await imageParts(file)), remap: null };
+	const json = JSON.parse(text) as { chunkSize: number; served: number[]; front: number };
+	const size = (await stat(file)).size;
+	const why = checkChunkMap({ chunkSize: json.chunkSize, served: Uint32Array.from(json.served) }, size);
+	if (why) throw new Error(`${rel(file)}.remap.json: ${why}`);
+	const pieces: Array<{ offset: number; bytes: number; sha256: string }> = [];
+	for (let offset = json.front; json.front && offset < size; offset += PIECE_BYTES) {
+		const n = Math.min(PIECE_BYTES, size - offset);
+		pieces.push({ offset, bytes: n, sha256: await rangeSha256(file, offset, n) });
+	}
+	return {
+		front: json.front ? { bytes: json.front, sha256: await rangeSha256(file, 0, json.front) } : null,
+		pieces,
+		remap: { chunkSize: json.chunkSize, served: json.served },
 	};
 }
 
@@ -698,13 +726,15 @@ export async function androidSource(dev: boolean): Promise<{ page: AndroidPage |
 	checkWasm(bytes, rel(files.kernel));
 	const buildId = kernelBuildId(bytes);
 	if (!buildId) throw new Error(`${rel(files.kernel)}: its banner has no build id (#<id>)`);
-	const parts = await imageParts(files.distro);
+	const trace = process.env.KW_SITE_TRACE === "1";
+	if (trace) log("trace mode: the android page has no front, no pieces and no read-ahead (KW_SITE_TRACE=1)");
+	const parts = await servedImage(files.distro, { trace });
 	const id = await readFile(path.join(path.dirname(files.distro), "android.id"), "utf8").then((t) => t.trim(), () => "");
 	const [wasm, mjs] = await Promise.all([readFile(s.gl.wasm), readFile(s.gl.mjs)]);
 	return {
 		page: {
 			kernel: { url: urls.kernel, size: bytes.length, sha256: sha256(bytes), buildId },
-			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: await fileSha256(files.distro), imageId: /^android-[\w.-]+$/.test(id) ? id : null, ...parts },
+			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: await fileSha256(files.distro), imageId: /^android-[\w.-]+$/.test(id) ? id : null, ...parts, trace },
 			gl: { virgl: { file: "virgl.wasm", size: wasm.length, sha256: sha256(wasm) }, glue: { file: "virgl.mjs", sha256: sha256(mjs) } },
 		},
 		why: "",
