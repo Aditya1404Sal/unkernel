@@ -110,10 +110,11 @@
 .android-note-hint { margin-top: 4px; font-size: 11.5px; color: var(--color-faint); }
 
 /* The circle in the screen (Circle.tsx): a ring filled to --p percent (about 78 to 120 px on any phone), the green
-   Start button, the words under it. */
+   Start button, the words under it. The screen is dark in both looks, so its buttons take the dark look's tokens. */
 .android-circle {
 	position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
 	padding: 16px; text-align: center; background: #0b0d10; color: #e8eaed;
+	color-scheme: dark; --color-fg: #ededed; --color-ink: #fff; --color-muted: #a1a1a1; --color-accent: #52a8ff;
 }
 .android-ring {
 	flex: none; display: grid; place-items: center; width: min(52cqw, 120px); aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;

@@ -2797,7 +2797,10 @@ toast, the lines as text, and the running panel's state line
   at most at its native size (its width in device pixels); a dark
   bezel (`.android-frame`: 6 px of #161616, 24 px corners outside and
   18 px on the screen) lies in the stage's padding, and the stage
-  clips the frame's shadow. Full screen shows `#left` on black, without the
+  clips the frame's shadow. The screen is dark in both looks, so the
+  circle (`.android-circle`) takes the dark look's tokens: its buttons
+  (Copy link, Retry, the report's, Delete's question) read on it in
+  the light look too. Full screen shows `#left` on black, without the
   stage's padding or the bezel. An APK dragged over the page
   (`#android`'s `drop` class, android-apk.ts) outlines the stage.
   `#android`'s `data-phase` shows the column's landing words
