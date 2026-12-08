@@ -79,7 +79,7 @@ export interface AndroidUi {
 	apkPanel: boolean;
 	/** The page's link as text to copy by hand, after Copy link could not write it to the clipboard (copyLink). */
 	copyText: string | null;
-	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while it is down; null: unknown. */
+	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while none answers; null: unknown (also once its connection closed). */
 	net: "on" | "off" | null;
 	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
 	runningSince: number | null;

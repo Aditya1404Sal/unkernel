@@ -2837,9 +2837,13 @@ toast, the lines as text, and the running panel's state line
   (only when the page knows it) and the uptime, counted each second
   while the line is in view (`stateLine()`, `uptimeText()`; the store's
   `net` and `runningSince`, which `src/android.ts` sets: `net` off
-  without a Wisp server, on once the Wisp answers, off while it is down;
-  `runningSince` when the phone turns touchable, null again when the
-  machine ends, which also marks the session ended); a 2 by 2 grid of
+  without a Wisp server, on once the Wisp answers (the probe at Start)
+  and whenever the guest's Wisp client connects, off when it cannot
+  reach a server, unknown again once its connection closed
+  (`netOfLog()` reads the client's console lines); `runningSince` when
+  the phone turns touchable, null again when the machine ends or the
+  start fails, which also marks the session ended: Ended, not
+  Starting, beside the "Android did not start" card); a 2 by 2 grid of
   tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
   screen `#row-full`, Look `#row-look` (dark or light) and Restart
   Android `#restart`; the rows Back `#row-back` (its key, Esc, at the

@@ -4,7 +4,7 @@
 // a DOM: the top bar's boot ring and its text while Android starts, else a state pill (stageView, pillView); the
 // toast an event gives (toastFor); the Details text (statusLines). The rules read the values android.ts and
 // android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
-// uptimeText), from the store's fields (android-ui.ts).
+// uptimeText), from the store's fields (android-ui.ts), and its internet from the Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
 
 /** Where the machine is, from the status lines. */
@@ -88,6 +88,17 @@ export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" |
 	if (ui.runningSince === null) return { tone: "warn", name: "Starting", facts };
 	facts.push(uptimeText(now - ui.runningSince));
 	return { tone: "ok", name: "Running", facts };
+}
+
+/**
+ * The phone's internet after a console line of the Wisp client (js/core/net-wisp.ts): on once it connected, off when it
+ * could not reach a server, unknown (null) once the connection closed, until it connects again; undefined: no change.
+ */
+export function netOfLog(line: string): AndroidUi["net"] | undefined {
+	if (/\[net\] wisp connected/.test(line)) return "on";
+	if (/\[net\] wisp servers? .* unavailable; guest network offline/.test(line)) return "off";
+	if (/\[net\] wisp connection closed/.test(line)) return null;
+	return undefined;
 }
 
 /** The message of an `apk` status line, `<file> (<size>): <m>` (android-apk.ts show()), else null. */

@@ -8,7 +8,7 @@
 //   node --test web/test/android-view.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pillView, stageView, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
+import { netOfLog, pillView, stageView, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
 
 const BOOTING = "booting: 4 CPUs, 2048 MiB, a fresh data disk (kwdisk:android-gpu1)";
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
@@ -176,4 +176,13 @@ test("stateLine: Running with its facts in order; internet only when known; Star
 	const ended = stateLine({ ...ui, ended: true }, 724000);
 	assert.deepEqual([ended.name, ended.tone], ["Ended", "off"]);
 	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), { tone: "warn", name: "Starting", facts: [] }, "nothing known yet");
+});
+
+test("netOfLog: the Wisp's lines set the phone's internet: connected on, unavailable off, closed unknown; others leave it", () => {
+	assert.equal(netOfLog("[net] wisp connected: ws://127.0.0.1:8483/ (handshake 12 ms, buffer 128 packets)"), "on");
+	assert.equal(netOfLog("[net] wisp server wss://wisp.example/ unavailable; guest network offline"), "off");
+	assert.equal(netOfLog("[net] wisp servers wss://a/, wss://b/ unavailable; guest network offline"), "off");
+	assert.equal(netOfLog("[net] wisp connection closed"), null);
+	assert.equal(netOfLog("[net] the wisp server refused a UDP stream; it may not carry UDP"), undefined);
+	assert.equal(netOfLog("[host] android: the machine has ended"), undefined);
 });

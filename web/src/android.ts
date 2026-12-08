@@ -89,7 +89,7 @@ import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-in
 import {
 	androidUi, askCpus, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
-import { toastFor } from "./android-view.ts";
+import { netOfLog, toastFor } from "./android-view.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
 	restoreManifest, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf,
@@ -128,7 +128,8 @@ const wispParam = q.get("wisp");
 const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
-// The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp).
+// The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp),
+// then as the guest's Wisp client says (netOfLog): on when it connects, off when it cannot, unknown once it closed.
 if (!net) setNet("off");
 const storedRes = (): Res => {
 	try {
@@ -228,9 +229,10 @@ function onOutput(bytes: Uint8Array) {
 	scheduleLog();
 }
 const log = (m: string) => {
-	if (/\[net\] wisp connected/.test(m)) {
-		mark("wisp_connected");
-		setNet("on");
+	const on = netOfLog(m);
+	if (on !== undefined) {
+		if (on === "on") mark("wisp_connected");
+		setNet(on);
 		netState.server = m.replace(/^.*\[net\] /, "");
 		netStatus();
 	}
@@ -1567,6 +1569,9 @@ main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
 	page.error = String((e as Error)?.stack ?? e);
 	startMark(false);
+	// The panel's state line says Ended, not Starting, beside the card.
+	setRunningSince(null);
+	uiEnded();
 	report(`Android did not start: ${(e as Error)?.message ?? String(e)}`);
 	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
