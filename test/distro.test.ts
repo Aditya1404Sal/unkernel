@@ -13,6 +13,7 @@
 // the tests run does not matter, and checked byte for byte at the end.
 import test, { after, describe } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -402,6 +403,12 @@ for (const name of ["alpine", "debian"]) {
 			assert.equal(r.exitCode, 127, r.stderr);
 			// As root (through sudo): Alpine fetches its index first, Debian runs apt-get.
 			assert.match(r.stderr, name === "alpine" ? /rg: not found, fetching the apk index/ : /rg: not found, sudo apt-get install ripgrep/);
+			// A name that differs from a command in PATH only by its case is a typo (a phone's
+			// keyboard capitalises the line), not a package: named at once, the package manager
+			// not asked, so the prompt returns.
+			const typo = await vm.exec(cnf, ["Ls"], EXEC);
+			assert.equal(typo.exitCode, 127, typo.stderr);
+			assert.match(typo.stderr, name === "alpine" ? /^sh: Ls: not found \(ls: only the case differs\)\n$/ : /^bash: Ls: command not found \(ls: only the case differs\)\n$/);
 			if (name === "alpine") {
 				// A fixed version, so that the shim goes on to the library before any download.
 				const s = await vm.exec("node", ["--version"], { ...EXEC, env: { KW_NODE_VERSION: "24.0.0" } });
@@ -410,6 +417,10 @@ for (const name of ["alpine", "debian"]) {
 			} else {
 				// A failed install fetches the lists; the update fails too, so no second install.
 				assert.match(r.stderr, /fetching the package lists/);
+				// HEAD is a package's command (libwww-perl): installed, not reported as a typo of head.
+				const head = await vm.exec(cnf, ["HEAD"], EXEC);
+				assert.equal(head.exitCode, 127, head.stderr);
+				assert.match(head.stderr, /HEAD: not found, sudo apt-get install libwww-perl/);
 				const d = await vm.exec("docker", ["ps"], EXEC);
 				assert.equal(d.exitCode, 127, d.stderr);
 				assert.match(d.stderr, /docker: sudo apt-get install docker\.io docker-cli crun/);
@@ -421,6 +432,8 @@ for (const name of ["alpine", "debian"]) {
 				// Both ran apt-get as root.
 				assert.equal(await sh(vm, "cat /tmp/kw-apt.log"), [
 					"0 install -y -q --no-install-recommends ripgrep",
+					"0 update -q",
+					"0 install -y -q --no-install-recommends libwww-perl",
 					"0 update -q",
 					"0 install -y -q --no-install-recommends docker.io docker-cli crun",
 					"0 update -q",
@@ -453,10 +466,50 @@ test("openDistroDisk({ sha256 }): the hash is the snapshot's stamp, so the same 
 	const disks = [await openDistroDisk(b, { sha256: sha(b) }), await openDistroDisk(b), await openDistroDisk(c, { sha256: sha(c) })];
 	try {
 		assert.equal(snapshotDiskMismatch(state, [disks[0]!]), null);
-		assert.match(snapshotDiskMismatch(state, [disks[1]!]) ?? "", /was changed by another program after the snapshot/);
+		assert.match(snapshotDiskMismatch(state, [disks[1]!]) ?? "", /the snapshot knows this image by its SHA-256 \(\w{64}\): give that as the distro's sha256/);
 		assert.match(snapshotDiskMismatch(state, [disks[2]!]) ?? "", /is not the disk of the snapshot/);
 		await assert.rejects(openDistroDisk(b, { sha256: sha(b).toUpperCase() }), /sha256 must be 64 lowercase hex digits/);
 	} finally {
 		for (const d of [saved, ...disks]) d.close();
+	}
+});
+
+test("a distro snapshot taken on a file restores over HTTP when both sides give the image's sha256 (issue #125)", async () => {
+	const img = new Uint8Array(65536);
+	new DataView(img.buffer).setUint32(1024, 0xe0f5e1e2, true);
+	img.set(new TextEncoder().encode("kwroot"), 1024 + 64);
+	img[1024 + 48] = 2;
+	const file = path.join(tmp, "sha-http.erofs");
+	writeFileSync(file, img);
+	const hash = sha(file);
+	// A Range server with an ETag of its own, as a CDN serves the image.
+	const server = http.createServer((req, res) => {
+		const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+		const head = { "accept-ranges": "bytes", etag: '"cdn-1"' };
+		if (!m) { res.writeHead(200, { ...head, "content-length": img.length }); res.end(img); return; }
+		const start = Number(m[1]), end = Math.min(img.length - 1, Number(m[2]));
+		res.writeHead(206, { ...head, "content-range": `bytes ${start}-${end}/${img.length}`, "content-length": end - start + 1 });
+		res.end(img.subarray(start, end + 1));
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/sha-http.erofs`;
+	const disks: { close(): void }[] = [];
+	try {
+		const plain = await openDistroDisk(file), hashed = await openDistroDisk(file, { sha256: hash });
+		disks.push(plain, hashed);
+		const overHttp = await openDistroDisk(url, { prefetch: false }), overHttpHashed = await openDistroDisk(url, { prefetch: false, sha256: hash });
+		disks.push(overHttp, overHttpHashed);
+		// Without the hash the stamps are the file's and the URL's: refused, with a message that says why.
+		assert.match(snapshotDiskMismatch([plain.snapshotState()], [overHttp]) ?? "",
+			/was changed by another program after the snapshot .*, or it is the same image from another file or URL/);
+		assert.equal(snapshotDiskMismatch([hashed.snapshotState()], [overHttpHashed]), null);
+		assert.match(snapshotDiskMismatch([plain.snapshotState()], [overHttpHashed]) ?? "", /was given a SHA-256, but the snapshot knows this image by its source/);
+		const other = await openDistroDisk(url, { prefetch: false, sha256: "0".repeat(64) });
+		disks.push(other);
+		assert.match(snapshotDiskMismatch([hashed.snapshotState()], [other]) ?? "", new RegExp(`was given the SHA-256 0{64}, the snapshot's image has ${hash}`));
+	} finally {
+		for (const d of disks) d.close();
+		server.closeAllConnections();
+		await new Promise<void>((r) => server.close(() => r()));
 	}
 });
