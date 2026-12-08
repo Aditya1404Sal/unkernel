@@ -11,8 +11,9 @@
 //   again); while the phone runs, Screen (ResSwitch.tsx: a change takes effect after a restart); Look, Auto, Dark or
 //   Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three
 //   radio inputs drawn as a segmented control (android.css .android-seg);
-// - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (the report's two links, once
-//   android.ts has made them at Start), Advanced, and Close below 640 px (the sheet covers the slim row there);
+// - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
+//   report's two links, which android.ts makes at each click), Advanced, and Close below 640 px (the sheet covers the
+//   slim row there);
 // - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a fresh boot can save), Sync disk
 //   (#sync), Stop (#stop) and Delete download (#delete-download; asks #delete-download-yes or -no first, only for a
 //   download kept in storage), each with what it does (Save's note says what a Save waits for, while it waits).
@@ -119,7 +120,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 				<button type="button" className="cc-link" aria-expanded={apkPanel} aria-controls="apk-panel"
 					onClick={() => androidUi.set((s) => ({ popover: false, apkPanel: !s.apkPanel }))}>Will my app work?</button>
 				<button id="android-details" type="button" className="cc-link" onClick={() => sheet("details")}>Details</button>
-				{report && <button type="button" className="cc-link" aria-expanded={reporting} aria-controls="android-report" onClick={() => setReporting(!reporting)}>{REPORT_PROBLEM_LABEL}</button>}
+				<button id="android-report-open" type="button" className="cc-link" aria-expanded={reporting} aria-controls="android-report" onClick={() => setReporting(!reporting)}>{REPORT_PROBLEM_LABEL}</button>
 				<button id="advanced" type="button" className="cc-link" aria-expanded={advanced} aria-controls="android-advanced"
 					onClick={() => androidUi.set((s) => ({ advanced: !s.advanced }))}>
 					Advanced
@@ -127,7 +128,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 				</button>
 				<button id="android-settings-close" type="button" className="cc-link android-pop-close" onClick={() => close(true)}>Close</button>
 			</nav>
-			{report && <div id="android-report" className="cc-report" hidden={!reporting}><ReportLinks links={report} /></div>}
+			<div id="android-report" className="cc-report" hidden={!reporting}>{report && <ReportLinks links={report} />}</div>
 			<div id="android-advanced" hidden={!advanced} className="cc-advanced">
 				<div className="android-pop-item">
 					<button id="save" type="button" className="btn btn-sm" hidden>Save snapshot</button>

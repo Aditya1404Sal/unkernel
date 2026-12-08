@@ -67,8 +67,8 @@ export interface AndroidUi {
 	layout: "wide" | "stack";
 	column: number;
 	/**
-	 * The links of the report to the site's contact (reportLinks): a visit that cannot run shows them; from Start on,
-	 * the panel's Report a problem.
+	 * The links of the report to the site's contact (reportLinks): a visit that cannot run shows them; the panel's Report
+	 * a problem makes them at its click.
 	 */
 	report: ReportLinks | null;
 	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */

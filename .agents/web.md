@@ -2855,8 +2855,10 @@ toast, the lines as text, and the running panel's state line
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Look (Auto, Dark, Light: three radio
   inputs drawn as a segmented control); the links Will my app work?
-  (`#apk-panel`, shown under the tiles), Details, Report a problem (the
-  report's two links, which `src/android.ts` makes at Start) and
+  (`#apk-panel`, shown under the tiles), Details, Report a problem
+  (`#android-report-open`: the report's two links, which `src/android.ts`
+  makes at each click, with that moment's time and window; after a
+  failure, the card's own) and
   Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync
   disk `#sync`, Stop `#stop` and Delete download `#delete-download` with
   its question, each with what it does; Save's note says what a Save

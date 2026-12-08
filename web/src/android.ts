@@ -898,10 +898,12 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 
 let pressStart: (() => void) | null = null;
 const startPressed = new Promise<void>((resolve) => { pressStart = resolve; });
-// The circle's buttons (Circle.tsx renders them when they apply).
+// The circle's buttons (Circle.tsx renders them when they apply), and the panel's Report a problem, whose links are
+// made at the click (this moment's time and window), unless a failure's card already holds its own.
 document.addEventListener("click", (e) => {
 	const t = e.target instanceof Element ? e.target : null;
-	if (t?.closest("#start")) pressStart?.();
+	if (t?.closest("#android-report-open")) { if (!androidUi.get().error) report("a problem with the running phone"); }
+	else if (t?.closest("#start")) pressStart?.();
 	else if (t?.closest("#retry")) location.reload();
 	else if (t?.closest("#copy-link")) void copyLink(PAGE.href, navigator.clipboard).then((ok) => androidUi.set({ copyText: ok ? null : PAGE.href }));
 	else if (t?.closest("#boot-fresh")) location.href = freshHref(PAGE);
@@ -1072,8 +1074,6 @@ async function main() {
 	startMark(true);
 	setPhase("phone");
 	setRan(visit.res);
-	// The panel's Report a problem (made now: the facts of this visit, the time it started).
-	report("a problem with the running phone");
 	useScreen(visit.res);
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
