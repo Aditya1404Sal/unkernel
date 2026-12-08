@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The slim row under the phone once it runs: Back, Home, Apps, Install APK (#apkfile is its hidden file input) with
-// "Will my app work?" beside it, Look, Full screen, Off, and More, which opens the settings popover (CPUs, Advanced,
-// About, Details) over the row. android.ts wires #row-back, #row-home, #row-apps, #row-apk and #row-off and alone sets
-// their .disabled; Look and Full screen are the page's own. Hidden in the landing, but mounted, so the ids exist.
+// The slim row once the phone runs (under the stage; at the column's foot on a wide window): Back, Home, Apps,
+// Install APK (#apkfile is its hidden file input) with "Will my app work?" beside it, Look, Full screen, Off, and More,
+// which opens the settings popover (CPUs, Advanced, About, Details) over the row. android.ts wires #row-back,
+// #row-home, #row-apps, #row-apk and #row-off and alone sets their .disabled; Look and Full screen are the page's own.
+// Hidden in the landing, but mounted, so the ids exist.
 import { androidUi, pageTheme, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, PowerIcon, SettingsIcon, WallpaperIcon } from "../icons.tsx";
 import { ApkPanel } from "./ApkPanel.tsx";

@@ -6,6 +6,7 @@
 // #save, #sync and #stop; #cpus's options, value and disabled): React renders those elements once (#cpus disabled
 // and #save hidden at first) and never writes those properties again, so a render never undoes a write of android.ts.
 import { useSyncExternalStore } from "react";
+import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
@@ -33,7 +34,7 @@ export interface AndroidUi {
 	advanced: boolean;
 	/** The Install APK button's label while an install runs, else null. */
 	apkBusy: string | null;
-	/** Why Android does not run on this visit: a card in the phone's place. */
+	/** Why Android does not run on this visit: a card among the notices (Page.tsx Notes). */
 	error: { title: string; msg: string } | null;
 	/** A Save's files, as links to download (again). */
 	saved: Array<{ name: string; url: string; mib: number }> | null;
@@ -58,8 +59,11 @@ export interface AndroidUi {
 	has1440: boolean;
 	/** The screen size the running phone has (Start sets it; `res` may change after, for the next visit), else null. */
 	ran: Res | null;
-	/** The landing (its words, the circle) or the phone alone with its row. */
+	/** The landing (the column's words, the circle in the screen) or the running phone (the column's panel, the row). */
 	phase: "landing" | "phone";
+	/** The phone beside the column ("wide", the column `column` px wide) or above it ("stack"); setLayout. */
+	layout: "wide" | "stack";
+	column: number;
 	/** The links of the report to the site's contact (reportLinks), while a visit that cannot run shows them. */
 	report: ReportLinks | null;
 	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */
@@ -78,7 +82,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
-	copyText: null,
+	copyText: null, layout: "stack", column: 0,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -128,6 +132,12 @@ export const setRes = (res: Res) => androidUi.set({ res });
 export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
+/** The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. */
+export function setLayout(win: Size, screen: Size) {
+	const { layout, column } = chooseLayout(win, screen);
+	const now = androidUi.get();
+	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column });
+}
 /** Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE instead. */
 export function reloadWith(next: Next) {
 	let ok: boolean;

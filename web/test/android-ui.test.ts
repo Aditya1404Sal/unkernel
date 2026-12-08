@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's UI store (src/android-ui.ts) without a DOM: the CPU question (askCpus: one at a
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
-// listener (onTheme: only on a change) and the status lines (uiStatus: one copy into the store a frame), with Node's
-// mock timers for the clock (and the frame: a timer where there are no frames).
+// listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame) and the layout
+// (setLayout: wide or stacked, set only on a change), with Node's mock timers for the clock (and the frame: a timer
+// where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setPhase, setRes, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setPhase, setRes, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -141,4 +142,22 @@ test("the landing's state: circle, resolution and phase; has1440 is false until 
 	assert.equal(androidUi.get().has1440, true);
 	setPhase("phone");
 	assert.equal(androidUi.get().phase, "phone", "the landing words are shown only in the landing phase");
+});
+
+test("setLayout: the layout rule's choice in the store; a call with the same choice notifies no one", () => {
+	const S = { w: 1080, h: 1920 };
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0], "stacked until the page is measured");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
+	let calls = 0;
+	const off = androidUi.subscribe(() => calls++);
+	setLayout({ w: 1440, h: 900 }, S);
+	setLayout({ w: 1600, h: 900 }, S);
+	assert.equal(calls, 0, "the same choice from the same or another window");
+	setLayout({ w: 901, h: 800 }, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0]);
+	assert.equal(calls, 1);
+	setLayout({ w: 901, h: 800 }, S);
+	assert.equal(calls, 1);
+	off();
 });

@@ -1,52 +1,98 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
-/* The android page's layout (android.html, components/android/), on style.css's tokens and components: a column the
-   height of the page, over the safe areas. In the landing (data-phase="landing", "center stage") the words (Landing.tsx)
-   over the phone with the circle in its screen (Circle.tsx), the screen size switch, the line of how it works and the
-   footer; the page scrolls where the window is short. Once the phone runs (data-phase="phone") the words fade away and
-   it is just the phone, drawn at its native size and only scaled down, with one slim row (#android-row) and its
-   popovers over it; the sheets About and Details. Below 640 px (the end of this file) the popover and the sheets are
-   sheets along the bottom edge. Only this page loads this file: its ids are the page's own. */
+/* The android page's layout (android.html, components/android/), on style.css's tokens and components: the phone on a
+   deep green stage (#left) and the column (#android-column) in one grid on the window, over the safe areas. #android's
+   data-layout (setLayout, android-layout.ts) picks how: "wide", the stage on the left and the column (--col wide) on the
+   right, the page fixed and the column scrolling; "stack", the stage as tall as the window on top and the column under
+   it, the page scrolling (once the phone runs, the stage takes what the row leaves). data-phase shows the column's
+   landing words (Landing.tsx) or, once the phone runs, the panel's slot. The notices (Page.tsx Notes) sit over the
+   column (at the top of the stacked page); the slim row (#android-row) and its popovers at the column's foot (under the
+   stage when stacked); the sheets About and Details. Below 640 px (the end of this file) the stacked page has narrow
+   edges, and the popover and the sheets are sheets along the bottom edge. Only this page loads this file: its ids are
+   the page's own. */
+[hidden] { display: none !important; }
+/* --gutter, --gap and the stage's padding are android-layout.ts's GUTTER, GAP, STAGE_PAD_Y and stagePadX. */
 #android {
-	position: fixed; inset: 0; display: flex; flex-direction: column;
+	--gutter: 24px; --gap: 48px; --stage-py: 32px; --stage-px: clamp(40px, 5vw, 88px);
+	position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+	padding: max(var(--gutter), var(--st)) max(var(--gutter), var(--sr)) max(var(--gutter), var(--sb)) max(var(--gutter), var(--sl));
 	background: var(--color-bg); color: var(--color-fg);
 }
-
-[hidden] { display: none !important; }
-#android[data-phase="landing"] {
-	overflow-y: auto; padding-top: var(--st);
-	background: radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--color-ok) 18%, var(--color-bg)) 0%, var(--color-bg) 60%);
+#android[data-layout="wide"] {
+	grid-template-columns: minmax(0, 1fr) var(--col); grid-template-rows: auto minmax(0, 1fr) auto;
+	grid-template-areas: "stage notes" "stage column" "stage row"; column-gap: var(--gap); overflow: hidden;
 }
-#android[data-phase="landing"] #left { flex: 1 0 340px; }
+/* The stage's row is the window's height inside the gutters (100% of the content box). */
+#android[data-layout="stack"] { grid-template-rows: auto 100% auto auto; grid-template-areas: "notes" "stage" "column" "row"; overflow-y: auto; }
+#android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 
-/* The landing's words: they fade away, and take no room, once the phone runs. */
-.android-landing { flex: none; text-align: center; transition: opacity .4s, max-height .5s; max-height: 40rem; overflow: hidden; }
-#android[data-phase="phone"] .android-landing { opacity: 0; max-height: 0; pointer-events: none; }
-.android-landing-top { padding: 12px max(18px, var(--sr)) 0 max(18px, var(--sl)); }
-.android-landing-nav { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--color-muted); }
+/* The stage: deep green in both looks, with an edge on the dark page. An APK over the page (android-apk.ts toggles
+   #android's `drop`) outlines it. Full screen shows the phone alone on black. */
+#left {
+	grid-area: stage; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size;
+	padding: var(--stage-py) var(--stage-px); border-radius: 12px;
+	background: radial-gradient(130% 100% at 50% 0%, #0f3d27 0%, #05140d 70%);
+}
+:root[data-theme="dark"] #left { box-shadow: inset 0 0 0 1px #12301f; }
+#android.drop #left { outline: 2px dashed var(--color-accent); outline-offset: -6px; }
+#android #left:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
+#android #left:fullscreen .android-frame { margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+
+/* The screen: the largest rectangle of its ratio in the stage, at most native size (--native), in both phases. The
+   bezel (padding) sits in the stage's padding (negative margin), so the screen is android-layout.ts's size. */
+.android-frame {
+	--bezel: 6px;
+	box-sizing: content-box; display: grid; width: min(100cqw, calc(100cqh * var(--pw) / var(--ph)), var(--native));
+	aspect-ratio: var(--pw) / var(--ph); margin: calc(-1 * var(--bezel)); padding: var(--bezel);
+	border-radius: 24px; background: #161616;
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 40px -10px rgb(0 0 0 / 80%);
+}
+.android-screen {
+	position: relative; display: grid; place-items: center; overflow: hidden; container-type: inline-size;
+	border-radius: 18px; background: #000;
+}
+#fb { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+/* The focus ring inside the screen, which clips what is outside. */
+#fb:focus-visible { outline-offset: -2px; }
+
+/* The column: the landing's words in the landing phase, the panel's slot once the phone runs. Wide, the words sit in
+   its middle, and from its top once they are taller (auto margins never clip them); stacked, under the stage. */
+#android-column { grid-area: column; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#android[data-phase="phone"] .android-col-landing, #android[data-phase="landing"] .android-col-panel { display: none; }
+#android[data-layout="wide"] #android-column { overflow-y: auto; overscroll-behavior: contain; }
+#android[data-layout="wide"] .android-col-landing { margin-block: auto; }
+#android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
+
+/* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows (the
+   screen size switch); the line of how it works; the requirements and the credits. */
+.android-col-landing { display: flex; flex-direction: column; gap: 16px; }
+.android-landing-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--color-muted); }
 .android-brand { font-size: 15px; font-weight: 600; letter-spacing: .2px; color: var(--color-fg); }
 .android-brand span { color: var(--color-ok); }
 .android-landing-links { display: flex; gap: 14px; }
 .android-landing-links :is(a, button) { color: var(--color-muted); }
 .android-landing-links :is(a, button):hover { color: var(--color-fg); }
-.android-headline { margin-top: 14px; font-size: clamp(24px, 4vw, 34px); font-weight: 700; letter-spacing: -.5px; line-height: 1.1; text-wrap: balance; }
-.android-lead { max-width: 460px; margin: 8px auto 0; font-size: 13px; line-height: 1.45; color: var(--color-muted); text-wrap: balance; }
-.android-landing-bottom { padding: 4px max(18px, var(--sr)) calc(10px + var(--sb)) max(18px, var(--sl)); font-size: 11px; color: var(--color-faint); }
-.android-how { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--color-muted); }
+.android-headline { margin-top: 20px; font-size: clamp(24px, 2.4vw, 30px); font-weight: 700; letter-spacing: -.5px; line-height: 1.12; text-wrap: balance; }
+.android-lead { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--color-muted); }
+.android-col-rule { border: 0; border-top: 1px solid var(--color-line); }
+.android-col-rows:empty { display: none; }
+.android-how { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--color-muted); }
 .android-how span { padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 7px; }
-.android-how i { color: var(--color-ok); font-style: normal; }
-.android-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
-/* The screen size switch under the circle. */
-.android-res { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
+.android-how i { color: var(--color-faint); font-style: normal; }
+.android-foot { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-faint); }
+/* The screen size switch: in the column's rows, and in Settings once the phone runs. */
+.android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
 .android-res .android-seg-item { height: 24px; font-size: 12px; }
 .android-res .android-seg-item[aria-checked="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 
-/* The cards over the phone (Page.tsx Notes): #fresh, a restore whose screen failed its check (its edge in the warning
-   tone), and #saved, a Save's files: a title, the three links with their sizes, how to restore them. */
-.android-notes { flex: none; display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, var(--sr)) 0 max(16px, var(--sl)); }
+/* The notices (Page.tsx Notes) over the column, at the top of the stacked page: the error card, #fresh (its edge in the
+   warning tone), #saved (a title, the three links with their sizes, how to restore them), the last visit's stop. */
+.android-notes { grid-area: notes; min-width: 0; display: flex; flex-direction: column; }
+#android[data-layout="stack"] .android-notes { justify-self: center; width: min(100%, 560px); }
+.android-notes > * { margin: 0 0 12px; }
+.android-notes > .alert { width: auto; }
 .android-note {
-	max-width: min(560px, 100%); margin-top: 10px; padding: 8px 12px;
-	border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
+	padding: 8px 12px; border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
 	font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere;
 }
 .android-note[data-tone="warn"] { border-color: color-mix(in srgb, var(--color-warn) 55%, transparent); }
@@ -57,36 +103,14 @@
 .android-note-files span { color: var(--color-faint); font-variant-numeric: tabular-nums; }
 .android-note-hint { margin-top: 4px; font-size: 11.5px; color: var(--color-faint); }
 
-/* The phone: #left takes the space left (a size container), the frame as large as fits in it at the screen size's own
-   ratio, and never larger than its native size (--native: its width in device pixels), so it is only scaled down. In the
-   landing it is a small phone. Round corners, the line and the shadow are the frame's; #fb fills it with no border or
-   padding of its own. #left is the APK drop zone: `drop` while a file is over it (android-apk.ts). */
-#left {
-	flex: 1; min-height: 0; display: grid; place-items: center; container-type: size;
-	padding: 12px max(16px, var(--sr)) 8px max(16px, var(--sl));
-}
-.android-frame {
-	position: relative; display: grid; place-items: center; overflow: hidden; container-type: inline-size;
-	width: min(100cqw, calc(100cqh * var(--pw) / var(--ph)), var(--native));
-	aspect-ratio: var(--pw) / var(--ph);
-	border-radius: 18px; background: #000;
-	box-shadow: 0 0 0 1px var(--color-line-strong), var(--wm-shadow);
-}
-#android[data-phase="landing"] .android-frame { width: min(100cqw, calc(100cqh * var(--pw) / var(--ph)), 260px); }
-#left.drop .android-frame { outline: 2px dashed var(--color-accent); outline-offset: 4px; }
-#fb { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
-/* The focus ring inside the frame, which clips what is outside. */
-#fb:focus-visible { outline-offset: -2px; }
-/* A visit that cannot run Android: the card inside the frame. */
-.android-frame > .alert { width: calc(100% - 24px); max-height: calc(100% - 24px); }
-
-/* The circle in the screen (Circle.tsx): a ring filled to --p percent, the green Start button, the words under it. */
+/* The circle in the screen (Circle.tsx): a ring filled to --p percent (about 78 to 120 px on any phone), the green
+   Start button, the words under it. */
 .android-circle {
 	position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
 	padding: 16px; text-align: center; background: #0b0d10; color: #e8eaed;
 }
 .android-ring {
-	flex: none; display: grid; place-items: center; width: 52cqw; aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;
+	flex: none; display: grid; place-items: center; width: min(52cqw, 120px); aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;
 	background: conic-gradient(var(--color-ok) calc(var(--p) * 1%), #1f2933 0); position: relative;
 	font: 600 clamp(13px, 7cqw, 20px) var(--font-sans); color: #86efac;
 }
@@ -112,11 +136,12 @@
 /* The report links (ReportLinks.tsx): the mail button and the Gmail link beside it; the notice that the last visit stopped. */
 .android-report { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 10px; font-size: 12px; }
 .android-report a:not(.btn) { color: inherit; text-decoration: underline; }
-.android-last-stopped { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); text-align: center; }
+.android-last-stopped { font-size: 12px; color: var(--color-muted); }
 .android-last-stopped .android-report { margin: 0 0 0 6px; }
 
-/* The row under the phone: one slim line of buttons, the popovers over it. */
-#android-row { flex: none; position: relative; display: flex; justify-content: center; padding: 4px max(8px, var(--sr)) calc(10px + var(--sb)) max(8px, var(--sl)); touch-action: manipulation; }
+/* The slim row once the phone runs (at the column's foot; under the stage when stacked): one line of buttons, which
+   wraps in the column, the popovers over it. */
+#android-row { grid-area: row; position: relative; display: flex; justify-content: center; padding-top: 12px; touch-action: manipulation; }
 .android-row-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .android-row-btn { gap: 6px; }
 .android-row-green { color: var(--color-ok); border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); }
@@ -210,11 +235,10 @@
 
 /* Below 640 px. */
 @media (max-width: 639.98px) {
-	/* The phone as wide as the page, at the bottom of the space it has, so the row sits right under it. */
-	#android[data-phase="phone"] #left { padding: 8px var(--sr) 6px var(--sl); place-items: end center; }
-	.android-frame { border-radius: 12px; }
+	/* Narrow edges, so the phone is about as wide as the window, in both phases; the bezel still fits the stage's padding. */
+	#android[data-layout="stack"] { --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
+	#android[data-layout="stack"] :is(.android-col-landing, .android-notes) { padding-inline: 8px; }
 	#android-row { padding-top: 6px; }
-	.android-foot { flex-direction: column; align-items: center; gap: 4px; }
 	/* About and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;

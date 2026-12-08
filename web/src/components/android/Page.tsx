@@ -1,32 +1,53 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: in
-// the landing ("center stage": Landing.tsx's words around the phone, with the circle, Circle.tsx, in its screen) and,
-// once the phone starts, just the phone with one slim row under it (PhoneRow.tsx). Between them the page's cards over
-// the phone (#fresh: a restore whose screen failed its check, with the link that boots fresh; #saved: a Save's three
-// files and how to restore them); the toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details
-// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
-import { useRef } from "react";
-import { useAndroidUi } from "../../android-ui.ts";
+// The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
+// phone on its deep green stage (Phone.tsx, the circle in its screen before Start) and the column (Column.tsx: the
+// landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
+// data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
+// the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
+// #saved (a Save's three files and how to restore them), the notice that the last visit stopped, and the card of a
+// visit that cannot run Android. While the phone runs, its slim row (PhoneRow.tsx); the toast; the CPU question; and
+// the sheets, About (AboutSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log: always
+// mounted, as android.ts writes it from its load on).
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { setLayout, useAndroidUi } from "../../android-ui.ts";
+import { RES } from "../../wasmdroid-visit.ts";
+import { LAST_STOPPED } from "../../wasmdroid-text.ts";
+import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
+import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
-import { Landing, LandingFoot } from "./Landing.tsx";
 import { Phone } from "./Phone.tsx";
 import { PhoneRow } from "./PhoneRow.tsx";
+import { ReportLinks } from "./ReportLinks.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
 
 export function Page() {
 	const phase = useAndroidUi((s) => s.phase);
+	const layout = useAndroidUi((s) => s.layout);
+	const column = useAndroidUi((s) => s.column);
+	const res = useAndroidUi((s) => s.ran ?? s.res);
+	const page = useRef<HTMLDivElement>(null);
+	// #android is fixed to the window: its border box is the window the layout rule takes. Measured before the first
+	// paint, then on each resize; a new screen size measures again.
+	useLayoutEffect(() => {
+		const el = page.current!;
+		const { width, height } = RES[res];
+		const measure = () => setLayout({ w: el.offsetWidth, h: el.offsetHeight }, { w: width, h: height });
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el, { box: "border-box" });
+		return () => ro.disconnect();
+	}, [res]);
 	return (
-		<div id="android" data-phase={phase}>
-			<Landing />
+		<div id="android" ref={page} data-phase={phase} data-layout={layout} style={{ "--col": `${column}px` } as CSSProperties}>
 			<Notes />
 			<Phone />
-			<LandingFoot />
+			<Column />
 			<PhoneRow />
 			<Toast />
 			<CpuQuestion />
@@ -37,15 +58,20 @@ export function Page() {
 }
 
 /**
- * #fresh and #saved, cards over the phone, each hidden while it has nothing to say. #fresh's text and its link are
- * what a check reads ("This restore's screen failed its check (<why>): boot LineageOS fresh"). #saved's links are the
- * Save's files again, should the browser hold a download back.
+ * The notices, each hidden while it has nothing to say. #fresh's text and its link are what a check reads ("This
+ * restore's screen failed its check (<why>): boot LineageOS fresh"). #saved's links are the Save's files again, should
+ * the browser hold a download back. The card says why Android does not run on this visit (with the report's links once
+ * the page has them; the phone's screen stays dark); the last visit's stop is a landing notice.
  */
 function Notes() {
 	const fresh = useAndroidUi((s) => s.fresh);
 	const saved = useAndroidUi((s) => s.saved);
+	const lastStopped = useAndroidUi((s) => (s.phase === "landing" ? s.lastStopped : null));
+	const error = useAndroidUi((s) => s.error);
+	const report = useAndroidUi((s) => s.report);
 	return (
 		<div className="android-notes">
+			{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} actions={report ? <ReportLinks links={report} /> : undefined} />}
 			<p id="fresh" role="alert" hidden={!fresh} className="android-note" data-tone="warn">
 				{fresh && <>{`This restore's screen failed its check (${fresh.why}): `}<a href={fresh.href}>boot LineageOS fresh</a></>}
 			</p>
@@ -61,6 +87,7 @@ function Notes() {
 					<p className="android-note-hint">To restore it, put the three files in one folder on a site that serves this page, then open this page with <span className="whitespace-nowrap">?restore=</span> and the URL of manifest.json.</p>
 				</>}
 			</section>
+			{lastStopped && <p className="android-last-stopped">{LAST_STOPPED} <ReportLinks links={lastStopped} /></p>}
 		</div>
 	);
 }

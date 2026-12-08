@@ -7,7 +7,7 @@ import type { Circle } from "./wasmdroid-visit.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
 export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
-/** The line under the phone, as its steps. */
+/** The line of how it works (#how, in the column), as its steps. */
 export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"] as const;
 export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download";
 export const FOOT = "built on unkernel · open source";
