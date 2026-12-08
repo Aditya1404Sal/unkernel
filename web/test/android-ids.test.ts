@@ -19,7 +19,7 @@ const scripts = [
 	...read("test", (n) => n.endsWith(".ts")),
 ];
 
-const all = (sources: string[], re: RegExp): string[] => sources.flatMap((s) => [...s.matchAll(re)].map((m) => m[1]));
+const all = (sources: string[], re: RegExp): string[] => sources.flatMap((s) => [...s.matchAll(re)].map((m) => m[1] as string));
 
 const literalIds = all(components, /\bid="([^"$`{}]+)"/g);
 const prefixes = all(components, /\bid=\{`([^`$]*)\$\{/g);
