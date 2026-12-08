@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width.
+// Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
+// running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers.
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, nativeSize, stackedPhoneHeight, widePhoneHeight } from "../src/android-layout.ts";
+import { readFileSync } from "node:fs";
+import {
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, stackedPhoneHeight, stagePadX, widePhoneHeight,
+} from "../src/android-layout.ts";
 
 const S = { w: 1080, h: 1920 };
 const S2 = { w: 1440, h: 2560 };
@@ -60,4 +64,77 @@ test("on a tall 2x window the native cap lets the column beside the phone (the s
 	const win = { w: 1200, h: 1400 };
 	assert.equal(chooseLayout(win, S).layout, "stack", "in device px the stacked phone looks larger");
 	assert.deepEqual(chooseLayout(win, nativeSize(S, 2)), { layout: "wide", column: 420 });
+});
+
+test("below 640 px the page always stacks", () => {
+	for (let w = 320; w < 640; w += 7) {
+		for (let h = 300; h <= 2000; h += 50) assert.deepEqual(chooseLayout({ w, h }, S), { layout: "stack", column: 0 }, JSON.stringify({ w, h }));
+	}
+});
+
+// The running phone of the page before this layout (v6, 5de9a11): at most the window's height less 84.5 px (24 px above
+// it, the button row under it; measured in Chrome by the page-stage plan's Task 6), and the window's width less 32 px
+// (the window's width below 640 px, edge to edge).
+const TODAY_OVERHEAD = 84.5;
+const today = (win: { w: number; h: number }, screen: { w: number; h: number }) =>
+	Math.min(screen.h, win.h - TODAY_OVERHEAD, ((win.w < STACK_BELOW ? win.w : win.w - 32) * screen.h) / screen.w);
+const chosenHeight = (win: { w: number; h: number }, screen: { w: number; h: number }) => {
+	const { layout, column } = chooseLayout(win, screen);
+	return layout === "wide" ? widePhoneHeight(win, screen, column) : stackedPhoneHeight(win, screen);
+};
+
+test("not smaller than today: the chosen layout's running phone is at least what the page before it drew", () => {
+	for (const screen of [S, S2, nativeSize(S, 2), nativeSize(S2, 2)]) {
+		for (let w = 320; w <= 2400; w += 10) {
+			for (let h = 400; h <= 1500; h += 10) {
+				const win = { w, h };
+				assert.ok(chosenHeight(win, screen) >= today(win, screen) - 1e-9, `${JSON.stringify(win)} ${JSON.stringify(screen)}`);
+			}
+		}
+	}
+});
+
+test("the five windows of the plan draw the measured old sizes or more", () => {
+	// [window, layout, old #fb height] (Task 6's old running page).
+	const rows: Array<[number, number, "wide" | "stack", number]> = [[1440, 900, "wide", 815.5], [1280, 720, "wide", 635.5], [1366, 768, "wide", 683.5], [901, 800, "stack", 715.5], [390, 844, "stack", 693.3]];
+	for (const [w, h, layout, old] of rows) {
+		assert.equal(chooseLayout({ w, h }, S).layout, layout, `${w}x${h}`);
+		assert.ok(chosenHeight({ w, h }, S) >= old, `${w}x${h}: ${chosenHeight({ w, h }, S)} < ${old}`);
+	}
+});
+
+// android.css as text: the declarations of the first rule with exactly the selector `sel` at or after `from`.
+const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+function decls(sel: string, from = 0): Record<string, string> {
+	const i = css.indexOf(`\n${sel} {`, from), j = css.indexOf(`\t${sel} {`, from);
+	const at = [i, j].filter((k) => k >= 0).sort((a, b) => a - b)[0];
+	assert.ok(at !== undefined, `android.css has no rule ${sel}`);
+	const body = css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
+	return Object.fromEntries(body.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
+}
+
+test("android.css draws with the rule's numbers", () => {
+	const page = decls("#android");
+	assert.equal(page["--gutter"], `${GUTTER}px`);
+	assert.equal(page["--gap"], `${GAP}px`);
+	assert.equal(page["--stage-py"], `${STAGE_PAD_Y}px`);
+	assert.equal(page["--stage-px"], "clamp(40px, 5vw, 88px)");
+	assert.deepEqual([stagePadX(0), stagePadX(1000), stagePadX(1e5)], [40, 50, 88]);
+	const running = decls('#android[data-layout="stack"][data-phase="phone"]');
+	assert.equal(running["--gutter"], `${RUN_GUTTER}px`);
+	assert.equal(running["--stage-py"], `${RUN_PAD_Y}px`);
+	assert.equal(running["--stage-px"], `${RUN_PAD_X}px`);
+	// The slim row: its padding and one line of .btn-sm (24.5 px, measured), rounded down.
+	const row = decls('#android[data-layout="stack"] .android-cc');
+	assert.equal(row["padding-top"], "12px");
+	assert.equal(ROW_H, Math.floor(12 + 24.5));
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	assert.ok(narrow > 0, "the 640 px block");
+	const edge = decls('#android[data-layout="stack"][data-phase="phone"]', narrow);
+	assert.equal(edge["--gutter"], "0px", "below 640 px the running phone is edge to edge");
+	assert.equal(edge["--stage-px"], "0px");
+	assert.equal(edge["--stage-py"], `${EDGE_PAD_Y}px`);
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-frame', narrow)["--bezel"], "0px");
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-cc', narrow).padding, "6px 8px 10px");
+	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
 });

@@ -2773,21 +2773,28 @@ toast, the lines as text, and the running panel's state line
   changes; `web/test/android-layout.test.ts`,
   `web/test/android-ui.test.ts`):
   `wide`, the stage on the left and the column on the right, `--col`
-  wide (420 px, down to 340 px), with 24 px gutters and a 48 px gap,
+  wide (420 px, down to 340 px), with 16 px gutters and a 48 px gap,
   the page fixed and the column scrolling; or `stack`, the stage as
   tall as the window inside the gutters on top and the column under
-  it, the page scrolling. The page is wide only where the wide stage
-  draws the phone at least as large as the stacked one would. The
-  stage's padding is 32 px top and bottom and clamp(40px, 5vw, 88px)
-  at the sides (the rule's numbers); below 640 px a stacked page has
-  8 px gutters and 12 by 8 px of padding, so the phone is about as
-  wide as the window. In the stage the phone's screen
-  (`.android-screen`: `#fb` and, before Start, the circle) is the
-  largest rectangle of the screen size's ratio, drawn at most at its
-  native size (its width in device pixels), the same size before
-  Start and while it runs; a dark bezel (`.android-frame`: 6 px of
-  #161616, 24 px corners outside and 18 px on the screen) lies in the
-  stage's padding. Full screen shows `#left` on black, without the
+  it, the page scrolling. The stage's padding is 20 px top and bottom
+  and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
+  stacked page has 8 px gutters, 12 by 8 px of padding and the slim
+  row under the stage; below 640 px it is edge to edge (no gutters,
+  no bezel, a flat stage with 8 px above and below the phone), and
+  before Start 8 px gutters and 12 by 8 px of padding. The rule knows
+  each of these (its constants; `web/test/android-layout.test.ts`
+  reads `android.css` and checks that it draws with them): the page
+  is wide only where the wide stage draws the phone at least as
+  large as either stacked phone would, it always stacks below
+  640 px, and the chosen layout's running phone is never smaller
+  than the page before this layout drew it (the window's height less
+  84.5 px, measured; the test sweeps the windows). In the stage the
+  phone's screen (`.android-screen`: `#fb` and, before Start, the
+  circle) is the largest rectangle of the screen size's ratio, drawn
+  at most at its native size (its width in device pixels); a dark
+  bezel (`.android-frame`: 6 px of #161616, 24 px corners outside and
+  18 px on the screen) lies in the stage's padding, and the stage
+  clips the frame's shadow. Full screen shows `#left` on black, without the
   stage's padding or the bezel. An APK dragged over the page
   (`#android`'s `drop` class, android-apk.ts) outlines the stage.
   `#android`'s `data-phase` shows the column's landing words

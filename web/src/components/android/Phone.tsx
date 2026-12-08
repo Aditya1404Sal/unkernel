@@ -3,7 +3,8 @@
 // The phone on its stage (#left, the deep green area): Android's screen (.android-screen: the canvas #fb that
 // android.ts paints and takes input on, and in the landing the circle, Circle.tsx) in a dark bezel (.android-frame).
 // In both phases the screen is as large as the stage leaves it, at the chosen screen size's own ratio and drawn at most
-// at its native size (scaled down, never up, so it stays sharp; android.css), so nothing jumps at Start.
+// at its native size (scaled down, never up, so it stays sharp; android.css): on a wide page nothing jumps at Start; a
+// stacked one gives the running phone narrower edges (edge to edge below 640 px).
 // #left is the stage the APK drop outlines (android-apk.ts toggles #android's `drop` class) and what Full screen shows.
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
 // visit that cannot run Android hides it (the card with why is a notice, Page.tsx). A press on the phone takes a
