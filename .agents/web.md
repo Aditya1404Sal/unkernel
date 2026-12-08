@@ -3142,7 +3142,10 @@ the next one is uploaded) on the page's own origin (`?fresh=1`
 boots fresh, and the "boot fresh" link of a failed restore, `freshHref`,
 is that URL). `main()` goes: the refusal of a phone or tablet that is not
 Android (`isMobile` and the user agent, no request; an iPhone or iPad does
-not run it yet), the
+not run it yet), the refusal of an app's built-in browser that is not
+cross-origin isolated (`inAppBrowser`: Android WebView's `; wv)` and the
+Instagram, X, Facebook, Line, Snapchat and LinkedIn apps; the circle's
+`inapp` kind says to open the link in Chrome, with no report), the
 browser checks, the one-tab lock (before any Worker request), the human
 check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
 (`wasmdroid-session.ts`), the download into the browser's storage
