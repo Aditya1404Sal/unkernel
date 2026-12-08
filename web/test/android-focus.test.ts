@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the wide running panel's Tab order (src/android-focus.ts): rows from the top, left to right, page
+// order within one grid item, from the panel's geometry at 1440x900.
+//
+//   node --test web/test/android-focus.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
+
+const L = 1004, R = 1218, OFF = 1348;
+const box = (top: number, bottom: number, left = L): Box => ({ top, bottom, left });
+// In page order: the slim row's buttons (#android-row), then the rest of the panel (#android-settings); each focusable
+// with its grid item's box (Source and About share the brand row's, the links share theirs, 1080p and 1440p Screen's).
+const PAGE: Array<[string, Box]> = [
+	["Back", box(312, 344)], ["Home", box(344, 376)], ["Apps", box(376, 408)],
+	["Install APK", box(152, 216)], ["Look tile", box(224, 288)], ["Full screen", box(152, 216, R)], ["Off", box(561.75, 586.25, OFF)],
+	["Source", box(100, 122.5)], ["About", box(100, 122.5)], ["Restart", box(224, 288, R)], ["CPUs", box(437, 465)],
+	["1080p", box(475, 500)], ["1440p", box(475, 500)], ["Look Auto", box(510, 535)],
+	["Will my app work?", box(560, 588)], ["Details", box(560, 588)], ["Report a problem", box(560, 588)], ["Advanced", box(560, 588)],
+];
+const names = (page: Array<[string, Box]>) => readingOrder(page.map(([, b]) => b)).map((i) => page[i]![0]);
+
+test("readingOrder: the wide panel's rows from the top, left to right, page order within a grid item", () => {
+	assert.deepEqual(names(PAGE), [
+		"Source", "About", "Install APK", "Full screen", "Look tile", "Restart", "Back", "Home", "Apps", "CPUs", "1080p", "1440p",
+		"Look Auto", "Will my app work?", "Details", "Report a problem", "Advanced", "Off",
+	]);
+});
+
+test("readingOrder: Off, centred beside links that wrap onto two lines, comes after all of them", () => {
+	const page: Array<[string, Box]> = [["Off", box(575.75, 600.25, OFF)], ["Will my app work?", box(560, 616)], ["Advanced", box(560, 616)]];
+	assert.deepEqual(names(page), ["Will my app work?", "Advanced", "Off"]);
+});
+
+test("readingOrder: open parts under the links (the report, Advanced) are rows of their own", () => {
+	const page: Array<[string, Box]> = [["Off", box(561.75, 586.25, OFF)], ["Advanced", box(560, 588)], ["Stop", box(640, 700)], ["Email us the report", box(596, 630)]];
+	assert.deepEqual(names(page), ["Advanced", "Off", "Email us the report", "Stop"]);
+});
+
+test("tabStep: the next or previous one, or out past either end", () => {
+	assert.equal(tabStep(0, 3, false), 1);
+	assert.equal(tabStep(2, 3, true), 1);
+	assert.equal(tabStep(2, 3, false), "out");
+	assert.equal(tabStep(0, 3, true), "out");
+});

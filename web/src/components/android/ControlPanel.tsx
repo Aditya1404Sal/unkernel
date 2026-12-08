@@ -9,9 +9,10 @@
 // - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Look, Full screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx) as a popover over the row, a bottom sheet below 640 px.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
-// the grid's own items. The row comes first, so on a stacked page Tab goes from More into its sheet. After the session
-// ended (`ended`) the keys that need the machine dim.
-import { useEffect, useReducer } from "react";
+// the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
+// goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.
+import { useEffect, useReducer, useRef, type RefObject } from "react";
+import { readingOrder, tabStep } from "../../android-focus.ts";
 import { useAndroidUi } from "../../android-ui.ts";
 import { stateLine } from "../../android-view.ts";
 import { ApkPanel } from "./ApkPanel.tsx";
@@ -21,8 +22,11 @@ import { SettingsPopover } from "./SettingsPopover.tsx";
 
 export function ControlPanel() {
 	const ended = useAndroidUi((s) => s.ended);
+	const wide = useAndroidUi((s) => s.layout === "wide");
+	const cc = useRef<HTMLDivElement>(null);
+	useWideTabOrder(cc, wide);
 	return (
-		<div className="android-cc" data-ended={ended || undefined}>
+		<div ref={cc} className="android-cc" data-ended={ended || undefined}>
 			<PhoneRow />
 			<SettingsPopover>
 				<BrandRow aboutId="android-about" className="cc-brand" />
@@ -31,6 +35,70 @@ export function ControlPanel() {
 			<ApkPanel />
 		</div>
 	);
+}
+
+const FOCUSABLE = "a[href], button, input, select, summary, [tabindex]";
+
+/** The panel's Tab stops in page order: shown, enabled, tabIndex 0 or more; of the radios only the checked one. */
+function tabStops(cc: HTMLElement): HTMLElement[] {
+	return [...cc.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !el.matches(":disabled")
+		&& el.getClientRects().length > 0 && !(el instanceof HTMLInputElement && el.type === "radio" && !el.checked));
+}
+
+/** The grid item that holds `el`: el or its ancestor whose parent is the panel or a `display: contents` box. */
+function gridItem(el: HTMLElement, cc: HTMLElement): HTMLElement {
+	let at = el;
+	while (at.parentElement && at.parentElement !== cc && getComputedStyle(at.parentElement).display !== "contents") at = at.parentElement;
+	return at;
+}
+
+/**
+ * While `on` (a wide page), Tab and Shift+Tab move through the panel by its grid's rows (android-focus.ts), and Tab
+ * into the panel lands on the first (Shift+Tab: the last) of them; past either end the page's own order goes on.
+ */
+function useWideTabOrder(cc: RefObject<HTMLDivElement | null>, on: boolean) {
+	useEffect(() => {
+		const panel = cc.current;
+		if (!on || !panel) return;
+		let tab: { back: boolean; at: number } | null = null;
+		const order = () => {
+			const stops = tabStops(panel);
+			const boxes = stops.map((el) => {
+				const r = gridItem(el, panel).getBoundingClientRect();
+				return { top: r.top, bottom: r.bottom, left: r.left };
+			});
+			return { stops, order: readingOrder(boxes) };
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+			tab = { back: e.shiftKey, at: e.timeStamp };
+			if (!panel.contains(document.activeElement)) return;
+			const { stops, order: o } = order();
+			const at = o.indexOf(stops.indexOf(document.activeElement as HTMLElement));
+			if (at < 0) return;
+			const to = tabStep(at, o.length, e.shiftKey);
+			if (to === "out") {
+				// The browser's Tab goes on from the panel's first or last stop in page order.
+				(e.shiftKey ? stops[0] : stops.at(-1))!.focus();
+				return;
+			}
+			e.preventDefault();
+			stops[o[to]!]!.focus();
+		};
+		const onFocusIn = (e: FocusEvent) => {
+			const from = e.relatedTarget;
+			if (!tab || e.timeStamp - tab.at > 100 || (from instanceof Node && panel.contains(from))) return;
+			const { stops, order: o } = order();
+			const first = stops[o[tab.back ? o.length - 1 : 0]!];
+			if (first && first !== e.target) first.focus();
+		};
+		document.addEventListener("keydown", onKey, true);
+		panel.addEventListener("focusin", onFocusIn);
+		return () => {
+			document.removeEventListener("keydown", onKey, true);
+			panel.removeEventListener("focusin", onFocusIn);
+		};
+	}, [cc, on]);
 }
 
 /** Renders again each second while `on`. */

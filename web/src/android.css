@@ -150,13 +150,13 @@
 /* The running phone's Control Center (ControlPanel.tsx), one tree in two layouts. Wide: a two-column grid in the
    column, top to bottom the brand row, the state line, the tiles (Install APK, Full screen, Look, Restart), the rows
    Back, Home and Apps, the settings rows (CPUs, Screen, Look) and the links with Off beside them; #android-settings and
-   #android-row are `display: contents` there, so their buttons are the grid's items, placed by area and focused in the
-   grid's order (reading-flow; Off, which shares the links' cell, after them by `order`). Stacked: the slim row under the phone (#android-row), More's popover over it
+   #android-row are `display: contents` there, so their buttons are the grid's items, placed by area (Tab follows the
+   grid's rows: ControlPanel.tsx). Stacked: the slim row under the phone (#android-row), More's popover over it
    (#android-settings; a sheet along the bottom edge below 640 px), and "Will my app work?" over it too. */
 .android-cc { position: relative; touch-action: manipulation; }
 #android[data-layout="wide"] .android-cc {
 	--off-w: 76px;
-	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; reading-flow: grid-rows;
+	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px;
 	grid-template-areas:
 		"brand brand" "state state" "apk full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
 		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "rule3 rule3"
@@ -182,7 +182,7 @@
 #android[data-layout="wide"] .cc-lookset { grid-area: lookset; }
 #android[data-layout="wide"] .cc-rule-3 { grid-area: rule3; }
 #android[data-layout="wide"] .cc-links { grid-area: links; margin-right: calc(var(--off-w) + 12px); }
-#android[data-layout="wide"] #row-off { grid-area: links; justify-self: end; align-self: center; width: var(--off-w); order: 1; }
+#android[data-layout="wide"] #row-off { grid-area: links; justify-self: end; align-self: center; width: var(--off-w); }
 #android[data-layout="wide"] #android-report { grid-area: report; }
 #android[data-layout="wide"] #android-advanced { grid-area: adv; }
 #android[data-layout="wide"] .cc-rule { margin-block: 12px; }

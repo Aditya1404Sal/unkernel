@@ -2886,8 +2886,10 @@ panel's rows, tiles and settings with their components.
   has it. The boxes of the two groups,
   `#android-settings` and `#android-row`, are `display: contents` on a
   wide page, so their buttons are the panel grid's items, placed by area
-  and focused in the grid's order (`reading-flow`; Off, in the links'
-  cell, after the links by `order`): no element exists
+  (Tab and Shift+Tab follow the grid's rows, left to right, Off after
+  the links: `readingOrder()` of `src/android-focus.ts` over the items'
+  boxes, `web/test/android-focus.test.ts`; Chrome's `reading-flow`
+  orders each `display: contents` box apart and is not used): no element exists
   twice, and a window that crosses between the layouts keeps every
   control and its state (`#cpus` is never remounted; a popover left open
   closes as the page turns wide, `setLayout()`). More and Advanced are
