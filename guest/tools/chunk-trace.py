@@ -7,13 +7,17 @@ image-remap.py.
     chunk-trace.py [--path PATH] OUT_DIR LOG...
 
 Each LOG is a read log of a served page (READ_LOG): one "MS METHOD PATH
-RANGE ..." line per request (MS: when it arrived), with the marker lines
-"# hot-end" and "# apps-end". Only GET lines of the image (PATH, default
-/files/distros/android.erofs) with a "bytes=A-B" range count, and each
-marks every 256 KiB chunk it touches. A chunk read before "# hot-end" in
-any log is hot; one read between "# hot-end" and "# apps-end" in any log,
-and not hot, is an app chunk; lines after "# apps-end" are ignored. A log
-without "# hot-end" is an error.
+RANGE ..." line per request (MS: when it arrived), written when its
+response ends, with the marker lines "# hot-end" and "# apps-end". The
+sections follow the order of the lines, not MS: a range still in flight
+at "# hot-end" is written after it, so it counts as an app read. Only GET
+lines of the image (PATH, default /files/distros/android.erofs) with one
+"bytes=A-B" range count, and each marks every 256 KiB chunk it touches;
+any other image GET (no range, an open-ended or suffix range, several
+ranges) is skipped with a warning on stderr. A chunk read before
+"# hot-end" in any log is hot; one read between "# hot-end" and
+"# apps-end" in any log, and not hot, is an app chunk; lines after
+"# apps-end" are ignored. A log without "# hot-end" is an error.
 
 Writes OUT_DIR/hot.txt and OUT_DIR/apps.txt, one guest chunk index per line,
 in first-read order: the time since that log's first image read, the
@@ -25,13 +29,15 @@ import sys
 
 CHUNK = 262144
 IMAGE = "/files/distros/android.erofs"
-GET = re.compile(r"(\d+) GET (\S+) bytes=(\d+)-(\d+)(?:\s|$)")
+LINE = re.compile(r"(\d+) (\S+) (\S+) (\S+)")
+RANGE = re.compile(r"bytes=(\d+)-(\d+)$")
 
 
 def read_log(log, image):
     """The log's hot and app sections: chunk -> its first read, in ms since the log's first image read."""
     reads = ([], [])
     section = 0
+    skipped = []
     with open(log, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             line = line.strip()
@@ -43,11 +49,19 @@ def read_log(log, image):
                 if section == 2:
                     break
                 continue
-            m = GET.match(line)
-            if m and m[2] == image and int(m[4]) >= int(m[3]):
-                reads[section].append((int(m[1]), int(m[3]) // CHUNK, int(m[4]) // CHUNK))
+            m = LINE.match(line)
+            if not m or m[2] != "GET" or m[3] != image:
+                continue
+            r = RANGE.match(m[4])
+            if r and int(r[2]) >= int(r[1]):
+                reads[section].append((int(m[1]), int(r[1]) // CHUNK, int(r[2]) // CHUNK))
+            else:
+                skipped.append(f"{n}: {m[4]}")
     if section == 0:
         raise SystemExit(f"chunk-trace: {log}: no '# hot-end' marker line")
+    if skipped:
+        print(f"chunk-trace: warning: {log}: {len(skipped)} image GETs without one closed range skipped "
+              f"(line: range): {', '.join(skipped[:5])}{' ...' if len(skipped) > 5 else ''}", file=sys.stderr)
     t0 = min((t for rs in reads for t, _, _ in rs), default=0)
     sets = ({}, {})
     for rs, first in zip(reads, sets):

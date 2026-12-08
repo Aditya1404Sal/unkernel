@@ -99,6 +99,27 @@ class ChunkTrace(unittest.TestCase):
             self.assertEqual(hot, [2])
             self.assertEqual(apps, [6])
 
+    def test_image_gets_it_cannot_read_are_skipped_with_a_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "read.log")
+            with open(log, "w") as f:
+                f.write("".join(line + "\n" for line in [
+                    chunk(100, 1),
+                    f"110 GET {IMG} bytes={2 * CS}- 262144 206 done+1ms",
+                    f"120 GET {IMG} bytes=0-10,{4 * CS}-{4 * CS + 10} 22 206 done+1ms",
+                    f"130 GET {IMG} - 2048 200 done+1ms",
+                    f"140 GET {IMG} bytes=-4096 4096 206 done+1ms",
+                    f"150 HEAD {IMG} - 0 200 done+0ms",
+                    "# hot-end",
+                    chunk(200, 5),
+                ]))
+            r = run("chunk-trace.py", os.path.join(d, "set"), log)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f"{log}: 4 image GETs without one closed range skipped", r.stderr)
+            self.assertIn(f"3: bytes=0-10,{4 * CS}-{4 * CS + 10}", r.stderr)
+            with open(os.path.join(d, "set", "hot.txt")) as f:
+                self.assertEqual(f.read().split(), ["1"])
+
     def test_path_flag_picks_the_image(self):
         with tempfile.TemporaryDirectory() as d:
             hot, apps = self.trace(d, [chunk(0, 1), chunk(10, 2, path="/x.img"), "# hot-end", chunk(20, 3, path="/x.img")],
