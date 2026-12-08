@@ -9,7 +9,8 @@
 // - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, Look, Full screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx) as a popover over the row, a bottom sheet below 640 px.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
-// the grid's own items. After the session ended (`ended`) the keys that need the machine dim.
+// the grid's own items. The row comes first, so on a stacked page Tab goes from More into its sheet. After the session
+// ended (`ended`) the keys that need the machine dim.
 import { useEffect, useReducer } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { stateLine } from "../../android-view.ts";
@@ -22,6 +23,7 @@ export function ControlPanel() {
 	const ended = useAndroidUi((s) => s.ended);
 	return (
 		<div className="android-cc" data-ended={ended || undefined}>
+			<PhoneRow />
 			<SettingsPopover>
 				<nav className="android-landing-nav cc-brand" aria-label="wasmdroid">
 					<b className="android-brand">wasm<span>droid</span></b>
@@ -32,7 +34,6 @@ export function ControlPanel() {
 				</nav>
 				<StateLine />
 			</SettingsPopover>
-			<PhoneRow />
 			<ApkPanel />
 		</div>
 	);

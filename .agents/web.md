@@ -2864,14 +2864,17 @@ toast, the lines as text, and the running panel's state line
   work? opens over the row too. The boxes of the two groups,
   `#android-settings` and `#android-row`, are `display: contents` on a
   wide page, so their buttons are the panel grid's items, placed by area
-  and focused in the grid's order (`reading-flow`): no element exists
+  and focused in the grid's order (`reading-flow`; Off, in the links'
+  cell, after the links by `order`): no element exists
   twice, and a window that crosses between the layouts keeps every
   control and its state (`#cpus` is never remounted; a popover left open
   closes as the page turns wide, `setLayout()`). More and Advanced are
-  toggles with `aria-expanded` (a second click closes); Esc or a press
-  outside closes the popover (a press on the phone that closes it does
-  not reach Android); it stays mounted while closed, so its controls
-  exist from the first paint.
+  toggles with `aria-expanded` (a second click closes). The popover
+  follows the row in the page's order and takes the focus when it
+  opens, so Tab goes from More into it; Esc (which gives the focus back
+  to More) or a press outside closes it (a press on the phone that
+  closes it does not reach Android); it stays mounted while closed, so
+  its controls exist from the first paint.
 - **Toasts and sheets**: events show as a toast (`#toast`, `toastFor()`,
   in the status lines' words without their times: for example "Installed
   and opened: <package>", each stage of a Save, "Saving: compressing the

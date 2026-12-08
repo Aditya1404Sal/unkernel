@@ -16,8 +16,9 @@
 // - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a fresh boot can save), Sync disk
 //   (#sync), Stop (#stop) and Delete download (#delete-download; asks #delete-download-yes or -no first, only for a
 //   download kept in storage), each with what it does (Save's note says what a Save waits for, while it waits).
-// On a stacked page Esc, or a press outside it (not on More, not in one of the page's dialogs), closes it; a press on
-// the phone that closes it goes no further (Android gets no tap from it).
+// On a stacked page it takes the focus when it opens (Tab goes on into it); Esc, or a press outside it (not on More, not
+// in one of the page's dialogs), closes it; a press on the phone that closes it goes no further (Android gets no tap
+// from it).
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
@@ -52,6 +53,9 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 		close(false);
 	}, open);
 	useEffect(() => {
+		if (open) box.current?.focus({ preventScroll: true });
+	}, [open]);
+	useEffect(() => {
 		if (!open) return;
 		// A dialog's own keys stop in it (Dialog.tsx), so its Esc does not get here.
 		const key = (e: KeyboardEvent) => {
@@ -82,7 +86,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const report = useAndroidUi((s) => s.report);
 	return (
-		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open}
+		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover android-cc-more">
 			{children}
 			<hr className="cc-rule cc-rule-1" />
