@@ -703,13 +703,13 @@ echo "$sha  android.erofs" > "$img.sha256"
 python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
 	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
 	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "${kept[*]}" "${capex[*]}" "$work/trim.json" \
-	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" "${preopt[*]}" <<'EOF'
+	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" "$(printf '%s\n' ${preopt[@]+"${preopt[@]}"})" <<'EOF'
 import json, sys
 (out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
  capex, tc, apexcut, apk, test_key, looks, preopt) = sys.argv[1:]
 tc, apk = json.load(open(tc)), json.load(open(apk))
 cut = {}
-for line in open(apexcut).read().split():
+for line in filter(None, open(apexcut).read().splitlines()):
     a, _, f = line.partition(":")
     cut.setdefault(a, []).append(f)
 j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch": int(epoch), "uuid": uuid, "erofs": erofs,
@@ -719,7 +719,7 @@ j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch"
      "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
      "apexRepacked": repacked.split(), "apexPayloadCut": cut, "capexExpanded": capex.split(),
      "apkEdited": [a["path"] for a in apk["apks"]], "looks": json.load(open(looks)), "certificate": apk["certificate"],
-     "preopt": preopt.split(), "testKey": test_key == "true"}
+     "preopt": preopt.splitlines(), "testKey": test_key == "true"}
 open(out, "w").write(json.dumps(j, indent=2) + "\n")
 EOF
 # The id, written last: it says the image is complete.
