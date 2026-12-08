@@ -2861,7 +2861,10 @@ toast, the lines as text
   disk (`HttpDiskSpec.remap`). The build refuses a map that
   `checkChunkMap` rejects for the file's size, and a json without
   `imageSha256` or whose `imageSha256` is not what the file read through
-  the map gives. Without the json, `imageParts()` as before.
+  the map gives. Without the json, `imageParts()` as before; only a
+  json that does not exist means no map, one that cannot be read or
+  parsed fails the build (a remapped file read as the image is a corrupt
+  phone).
   `Served.distro.sha256` is the sha256 of the served file (its front's and
   pieces' files are its bytes); `Served.distro.imageSha256` is the image's
   the guest sees (the json's; without a remap, `sha256`). A save records

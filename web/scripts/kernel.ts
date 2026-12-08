@@ -685,21 +685,31 @@ async function remappedSha256(file: string, chunkSize: number, served: number[],
  * through the map, null when the file is the image. With `<file>.remap.json` (`{ chunkSize, served, front, apps,
  * imageSha256 }`) the front is [0, front) of the file, the pieces start there and the map is the json's (refused with
  * checkChunkMap's reason when it does not fit the file); its imageSha256 is required and must be what the file read
- * through the map gives. Without it, imageParts. `trace`: no front, no pieces, no map.
+ * through the map gives. Only a json that does not exist means no map (imageParts): one that cannot be read or parsed
+ * fails the build, since a remapped file read without its map is a corrupt image. `trace`: no front, no pieces, no map.
  */
 export async function servedImage(file: string, opts: { trace: boolean }): Promise<{ front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; imageSha256: string | null }> {
 	if (opts.trace) return { front: null, pieces: [], remap: null, imageSha256: null };
-	const text = await readFile(`${file}.remap.json`, "utf8").catch(() => null);
+	const name = `${rel(file)}.remap.json`;
+	const text = await readFile(`${file}.remap.json`, "utf8").catch((e: NodeJS.ErrnoException) => {
+		if (e.code === "ENOENT") return null;
+		throw new Error(`${name}: cannot be read (${e.code ?? e.message})`, { cause: e });
+	});
 	if (text === null) return { ...(await imageParts(file)), remap: null, imageSha256: null };
-	const json = JSON.parse(text) as { chunkSize: number; served: number[]; front: number; imageSha256?: unknown };
+	let json: { chunkSize: number; served: number[]; front: number; imageSha256?: unknown };
+	try {
+		json = JSON.parse(text);
+	} catch (e) {
+		throw new Error(`${name}: not JSON (${(e as Error).message})`, { cause: e });
+	}
 	const size = (await stat(file)).size;
 	const why = checkChunkMap({ chunkSize: json.chunkSize, served: Uint32Array.from(json.served) }, size);
-	if (why) throw new Error(`${rel(file)}.remap.json: ${why}`);
+	if (why) throw new Error(`${name}: ${why}`);
 	const image = json.imageSha256;
 	if (typeof image !== "string" || !/^[0-9a-f]{64}$/.test(image))
-		throw new Error(`${rel(file)}.remap.json: no imageSha256 (the SHA-256 of the image the guest sees, 64 lowercase hex digits)`);
+		throw new Error(`${name}: no imageSha256 (the SHA-256 of the image the guest sees, 64 lowercase hex digits)`);
 	const seen = await remappedSha256(file, json.chunkSize, json.served, size);
-	if (seen !== image) throw new Error(`${rel(file)}.remap.json: imageSha256 ${image.slice(0, 12)}…, but the file read through the map gives ${seen.slice(0, 12)}…`);
+	if (seen !== image) throw new Error(`${name}: imageSha256 ${image.slice(0, 12)}…, but the file read through the map gives ${seen.slice(0, 12)}…`);
 	const pieces: Array<{ offset: number; bytes: number; sha256: string }> = [];
 	for (let offset = json.front; json.front && offset < size; offset += PIECE_BYTES) {
 		const n = Math.min(PIECE_BYTES, size - offset);

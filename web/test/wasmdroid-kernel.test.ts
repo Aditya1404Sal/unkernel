@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PIECE_BYTES, imageParts, servedImage } from "../scripts/kernel.ts";
@@ -92,12 +92,18 @@ function guestSha(file: Buffer, served: number[], cs = 16384): string {
 	return h.digest("hex");
 }
 
-async function served(json: object | null, trace = false, size = SIZE) {
+/** In served(): a folder where the remap json would be. */
+const FOLDER = Symbol("a folder in the json's place");
+
+/** servedImage of a served file with `json` beside it: an object (as JSON), raw text, FOLDER, or null (none). */
+async function served(json: object | string | typeof FOLDER | null, trace = false, size = SIZE) {
 	const dir = await mkdtemp(path.join(tmpdir(), "wd-kernel-"));
 	try {
-		const file = path.join(dir, "android.erofs");
+		const file = path.join(dir, "android.erofs"), remap = `${file}.remap.json`;
 		await writeFile(file, servedBytes(size));
-		if (json) await writeFile(`${file}.remap.json`, JSON.stringify(json));
+		if (json === FOLDER) await mkdir(remap);
+		else if (typeof json === "string") await writeFile(remap, json);
+		else if (json) await writeFile(remap, JSON.stringify(json));
 		return await servedImage(file, { trace });
 	} finally {
 		await rm(dir, { recursive: true });
@@ -132,4 +138,9 @@ test("servedImage in trace mode, or without a json, serves the image itself (no 
 	const plain = await served(null);
 	assert.equal(plain.remap, null);
 	assert.equal(plain.imageSha256, null);
+});
+
+test("servedImage fails when the remap json is there but cannot be read or parsed: only a missing json means no map", async () => {
+	await assert.rejects(served(FOLDER), /android\.erofs\.remap\.json: cannot be read \(EISDIR\)/);
+	await assert.rejects(served("{ not json"), /android\.erofs\.remap\.json: not JSON/);
 });
