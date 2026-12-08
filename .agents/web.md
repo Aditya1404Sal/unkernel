@@ -2886,9 +2886,24 @@ toast, the lines as text, and the running panel's state line
   set restores follow the theme the page shows (Night mode and A
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
   snapshot, and the page keeps its own theme.
+- **No pills**: every control on the page is unkernel's `.btn` /
+  `.btn-sm` (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a
+  hairline edge; `.btn-primary` for the one main action, a danger style
+  for Off) or a segmented control with 8 px corners. No control has round
+  ends (`border-radius: 999px`, `rounded-full`, or a radius of half its
+  height or more). Only the Start ring in the phone's screen and plain
+  status dots are round; popovers (14 px corners), bottom sheets (16 px
+  top corners) and cards are panels, not controls.
+- **Page-stage rulings** (2026-12-09: page-stage redesign): P1, the save
+  tiles, Continue my phone, Load from file and the two cue cards are not
+  built here, since their behaviour is the save feature's own design (the
+  tile grid is 2 by 2 and the before-Start column has no save row); P2,
+  #row-look is the Look tile with today's handler, and the Auto/Dark/Light
+  radio group stays as the settings row LOOK, under Screen, so no choice
+  is lost; P3, Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `error`) and `globalThis.vm`; `#fb`, a
-  2D canvas of 720x1280, focusable, the first canvas on the page, with no
+  2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
   border or padding of its own; `#left`; `#log`, one element whose text
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
