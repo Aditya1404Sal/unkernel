@@ -53,15 +53,18 @@ test("phoneRefused: an Android phone is let through and an iPhone or iPad is ref
 	const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 	const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
 	const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
-	assert.equal(phoneRefused(true, android, false), false);
-	assert.equal(phoneRefused(true, iphone, false), true);
-	assert.equal(phoneRefused(true, ipad, false), true); // iPadOS says Macintosh; isMobile() sees its touch screen
-	assert.equal(phoneRefused(true, iphone, true), false);
-	assert.equal(phoneRefused(false, mac, false), false);
-	assert.equal(phoneRefused(false, mac, true), false);
+	const luneos = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.36 Safari/537.36";
+	assert.equal(phoneRefused(true, android, false, 5), false);
+	assert.equal(phoneRefused(true, iphone, false, 5), true);
+	assert.equal(phoneRefused(true, ipad, false, 5), true); // iPadOS says Macintosh; its touch points give it away
+	assert.equal(phoneRefused(true, iphone, true, 5), false);
+	assert.equal(phoneRefused(false, mac, false, 0), false);
+	assert.equal(phoneRefused(false, mac, true, 0), false);
+	assert.equal(phoneRefused(true, luneos, false, 5), false); // a touch-only Linux phone is not iOS; the capability checks judge it
+	assert.equal(phoneRefused(true, mac, false, 0), false); // a Macintosh user agent without touch points is a Mac
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
-test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Android through", () => {
+test("phoneDoor: only the test site with ?iphone=1 lets an iPhone through", () => {
 	assert.equal(phoneDoor(true, new URLSearchParams("iphone=1")), true);
 	assert.equal(phoneDoor(true, new URLSearchParams("start=1&iphone=1")), true);
 	assert.equal(phoneDoor(true, new URLSearchParams("")), false, "the test site refuses an iPhone before the download, as the live site does");

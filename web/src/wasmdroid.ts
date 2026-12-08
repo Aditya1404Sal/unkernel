@@ -39,12 +39,13 @@ export const SITE = {
 /** A build of the test site (KW_WASMDROID_TEST=1): ?iphone=1 lets any phone through (phoneDoor) and the circle has a red Boot fresh. */
 export const TEST_SITE: boolean = typeof __KW_WASMDROID_TEST__ === "boolean" ? __KW_WASMDROID_TEST__ : false;
 
-/** Whether a phone or tablet is refused before any request: one that is not Android (`ua`, the user agent; an iPhone or iPad does not run it yet), unless `door` (phoneDoor). */
-export function phoneRefused(mobile: boolean, ua: string, door: boolean): boolean {
-	return mobile && !/Android/i.test(ua) && !door;
+/** Whether a phone or tablet is refused before any request: a real iPhone or iPad (`ua`, the user agent, plus `touchPoints` for an iPad that reports a Macintosh user agent; neither runs it yet), unless `door` (phoneDoor). A touch-only device with another user agent goes on to the capability checks. */
+export function phoneRefused(mobile: boolean, ua: string, door: boolean, touchPoints: number): boolean {
+	const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1);
+	return mobile && ios && !door;
 }
 
-/** The test site's way to try a phone that is not Android: ?iphone=1, only where `testSite`. */
+/** The test site's way to try an iPhone: ?iphone=1, only where `testSite`. */
 export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 	return testSite && search.get("iphone") === "1";
 }
