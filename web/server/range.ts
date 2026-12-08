@@ -7,8 +7,9 @@
 // 256 KiB (`cache: "no-cache"`), then reads the prefetch its distro header
 // asks for (a whole small image: one plain GET; else one Range request), its
 // background tier once the guest reads in it (4 MiB Range requests, one at a
-// time), read-ahead and lazy 256 KiB-aligned ranges, all with `cache: "force-cache"`: from the
-// browser's HTTP cache without asking again, each response's ETag compared
+// time), read-ahead and lazy 256 KiB-aligned ranges, with `cache: "force-cache"`: from the
+// browser's HTTP cache without asking again (one request at a time; others
+// meanwhile with `cache: "no-store"`), each response's ETag compared
 // with the opening one's (a mismatch is fetched again with `cache:
 // "reload"`). So: the file as it is (erofs compresses inside; never
 // content-encoded, so a 200's Content-Length is the image's size), one range

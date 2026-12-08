@@ -2124,7 +2124,8 @@ parts that are easy to get wrong.
   so a changed image fails reads instead of mixing two images.
   `ignoreValidator` (also in the `http` spec and `openDistroDisk()`; #239)
   drops the validator from every check, strict or not, and from the
-  identity, and leaves the HTTP cache in its default mode: for hosts
+  identity, and leaves the HTTP cache in its default mode (`no-store` for
+  a request without the turn, `cacheTurns` below): for hosts
   whose edge nodes disagree on a file's ETag (GitHub Pages: its unpack
   time, a second apart between nodes). Only the size then tells a
   changed image, so it is safe with a URL that names one build (a
@@ -2187,6 +2188,19 @@ parts that are easy to get wrong.
   that made Debian's warm set with apt's `srcpkgcache.bin` (4 to 27 MiB)
   23 MiB of a first visit's 31.5 MiB, for files most visitors never
   read; `srcpkgcache.bin` is now out of the warm set (Debian's build.sh).
+- `HttpBase` `cacheTurns` (default false; on in js/web's `http` disks,
+  `openHttpDisk()` and `openDistroDisk()`, `cacheTurns: false` there turns
+  it off): one request at a time uses the image URL's HTTP cache entry
+  (`#turn`); a lazy or read-ahead range asked meanwhile skips the cache
+  (`no-store`, still checked), the prefetch and a background piece wait
+  for the turn before they mark their chunks pending (a read meanwhile
+  fetches its own chunks, and the piece then asks only from the first
+  chunk still missing to the last), and the first read-ahead window right
+  after a lazy run comes in that run's request (read-ahead chunks still
+  settle without data on failure). Why: Chrome 158 lets one request at a
+  time use a URL's cache entry (the others wait for its response
+  headers), and dropped the entry when a range joined it while another
+  was written; 2026-12-08. Off on Node, which has no HTTP cache.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the
   CLI's `--distro`): an erofs or ext4 file system labelled kwroot that the
   base initramfs of the bundle (`unkernel.wasm`) mounts under the root

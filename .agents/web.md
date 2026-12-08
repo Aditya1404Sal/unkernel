@@ -248,8 +248,15 @@ deploying the page needs no kernel toolchain.
     warm set, apt's files, from 4 MiB, in 4 MiB Range requests one at a
     time),
     and lazy and read-ahead ranges (256 KiB-aligned; read-ahead up to 4 MiB),
-    all `cache: "force-cache"`, comparing each response's
-    ETag with the opening one's and fetching a mismatch again with
+    with `cache: "force-cache"` one request at a time (js/web turns on
+    `HttpBase` `cacheTurns`; Node keeps it off): a lazy or read-ahead
+    range asked while another is in flight skips the HTTP cache (`cache:
+    "no-store"`), and the prefetch and background pieces wait for their
+    turn (Chrome 158 made concurrent requests for one URL wait for each
+    other's headers, and dropped the image's cache entry when two ranges
+    were written into it at once; 2026-12-08). Each response's ETag is
+    compared with the opening one's, and a cached copy that differs is
+    fetched again with
     `cache: "reload"`. So every response for an image, 200 and 206 alike,
     must carry the same strong ETag, be cacheable (never `no-store`) and
     not be content-encoded (a 200's Content-Length is checked against the

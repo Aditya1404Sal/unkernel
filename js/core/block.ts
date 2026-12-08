@@ -1153,9 +1153,11 @@ export interface HttpBaseOptions {
 	 * chunks already here (or on their way) also fetches the chunks after
 	 * it, in a separate request, four chunks at first and doubling while the
 	 * reader keeps up, up to this many bytes; the next window is asked for
-	 * once the reader is halfway into the last one. Chunks arrive streamed,
-	 * so a read waits only for its own bytes, and a failed read-ahead only
-	 * leaves its chunks to lazy reads. Default 4 MiB; 0 or false: off.
+	 * once the reader is halfway into the last one (with `cacheTurns`, a
+	 * window right after the read's own range comes in that range's
+	 * request). Chunks arrive streamed, so a read waits only for its own
+	 * bytes, and a failed read-ahead only leaves its chunks to lazy reads.
+	 * Default 4 MiB; 0 or false: off.
 	 */
 	readAhead?: number | false;
 	/**
@@ -1168,7 +1170,8 @@ export interface HttpBaseOptions {
 	/**
 	 * Hold ranges to the image's size only, never to the ETag or
 	 * Last-Modified open() saw, also with `strict` (which then checks the
-	 * size alone), and use the HTTP cache in its default mode. For hosts
+	 * size alone), and use the HTTP cache in its default mode (`no-store`
+	 * for a request that goes around it, `cacheTurns`). For hosts
 	 * whose edge nodes give one file different validators: GitHub Pages'
 	 * ETag is its unpack time, which can differ by a second between nodes,
 	 * so a range from another node failed although its bytes were the same.
@@ -1194,11 +1197,24 @@ export interface HttpBaseOptions {
 	 * runs one of them; a guest that never does fetches none of it),
 	 * in sequential streamed pieces of `maxRequest` bytes, one at a time, so
 	 * a read waits at most for its own bytes of the piece in flight and
-	 * fetches chunks of a later piece itself. Not with the browser's Save-Data
+	 * fetches chunks of a later piece (or of one waiting for its turn,
+	 * `cacheTurns`) itself. Not with the browser's Save-Data
 	 * set. Default: what the image's distro header says, unless `prefetch`
 	 * is false; false: nothing.
 	 */
 	background?: number | false;
+	/**
+	 * Browsers: take turns on the HTTP cache. Chrome lets one request at a
+	 * time use a URL's cache entry: the others wait for its response
+	 * headers, and a range that joins an entry while another is written into
+	 * it can make Chrome drop the entry. With this, one request at a time
+	 * uses it: a lazy or read-ahead range asked meanwhile skips the cache
+	 * (`cache: "no-store"`, still checked like any other), and the prefetch
+	 * and background pieces wait for their turn. Default false: every
+	 * request uses the cache, as on Node (which has none); js/web's HTTP
+	 * disks turn it on.
+	 */
+	cacheTurns?: boolean;
 	/** Host diagnostics (a failed prefetch); default console.warn. */
 	log?: (msg: string) => void;
 }
@@ -1208,7 +1224,7 @@ export interface HttpBaseStats {
 	/** Requests (open()'s probe included) and the bytes they brought. */
 	requests: number;
 	bytes: number;
-	/** Range requests made for reads (not the probe, the prefetch or read-ahead). */
+	/** Range requests made for reads (not the probe, the prefetch or read-ahead; one that also brings a read-ahead window counts here and in aheadRequests). */
 	lazyRequests: number;
 	/** The prefetch: its size (0: none), the bytes it brought, and how it went. */
 	prefetch: number;
@@ -1251,7 +1267,7 @@ export class HttpBase implements DiskBase {
 	 * prefetch, if any, starts (see HttpBaseOptions.prefetch), and the
 	 * background tier waits for its turn (HttpBaseOptions.background).
 	 */
-	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, ignoreValidator = false, prefetch, background, log }: HttpBaseOptions = {}): Promise<HttpBase> {
+	static async open(url: string, { chunkSize = 256 * 1024, maxRequest = 4 * 1024 * 1024, readAhead = 4 * 1024 * 1024, strict = false, ignoreValidator = false, prefetch, background, cacheTurns = false, log }: HttpBaseOptions = {}): Promise<HttpBase> {
 		// The one request that asks the server (a cached copy is revalidated):
 		// its validator is what every later, cached response is held to.
 		const r = await fetch(url, { headers: { range: `bytes=0-${chunkSize - 1}` }, cache: "no-cache" });
@@ -1270,6 +1286,7 @@ export class HttpBase implements DiskBase {
 		b.identity = `${url} ${b.size} ${validator}`;
 		if (strict) b.validator = validator;
 		b.#seen = validator;
+		b.#cacheTurns = cacheTurns;
 		b.chunkSize = chunkSize;
 		b.maxChunks = Math.max(1, Math.floor(maxRequest / chunkSize));
 		b.#aheadMax = readAhead ? Math.max(1, Math.floor(readAhead / chunkSize)) : 0;
@@ -1295,9 +1312,10 @@ export class HttpBase implements DiskBase {
 			w.go();
 		}
 		const waits: Promise<void>[] = [];
+		const runs: [number, number][] = [];
 		let runStart = -1, miss = -1;
 		const flushRun = (end: number) => {
-			if (runStart >= 0) waits.push(this.#fetchRun(runStart, end));
+			if (runStart >= 0) runs.push([runStart, end]);
 			runStart = -1;
 		};
 		for (let c = c0; c <= c1; c++) {
@@ -1309,7 +1327,15 @@ export class HttpBase implements DiskBase {
 			if (c - runStart + 1 >= this.maxChunks) flushRun(c + 1);
 		}
 		flushRun(c1 + 1);
-		if (this.#aheadMax) this.#readAhead(miss, c1);
+		const ahead = this.#aheadMax ? this.#readAhead(miss, c1) : null;
+		// cacheTurns: a window right after the last run comes in its request (one turn, not two).
+		const last = runs.at(-1);
+		const fold = !!(this.#cacheTurns && ahead && last && ahead[0] === last[1] && ahead[1] - last[0] <= this.maxChunks);
+		for (const [a, e] of runs) {
+			this.#fetchRun(a, fold && e === last![1] ? ahead![1] : e, e);
+			for (let c = a; c < e; c++) waits.push(this.pending.get(c)!);
+		}
+		if (ahead && !fold) this.#fetchRun(ahead[0], ahead[1], ahead[0]);
 		const assemble = () => {
 			if (c0 === c1) {
 				const s = off - c0 * cs;
@@ -1342,29 +1368,62 @@ export class HttpBase implements DiskBase {
 	#seen = "";
 
 	/**
-	 * Fetch a part of the image, from the browser's HTTP cache if it has it,
-	 * without asking the server again: open() already did, and `ok` holds
-	 * the response to that validator (#check). A cached copy that fails (it
-	 * is of another build of the image) is fetched again from the server.
-	 * Without a validator nothing could tell a stale copy, so the cache
-	 * mode is the browser's default.
+	 * Fetch a part of the image at `url`. With `cached` (the request has its
+	 * turn, #turn), from the browser's HTTP cache if it has it, without
+	 * asking the server again: open() already did, and `ok` holds the
+	 * response to that validator (#check). A cached copy that fails (it is of
+	 * another build of the image) is fetched again from the server. Without
+	 * a validator nothing could tell a stale copy, so the cache mode is the
+	 * browser's default. Without `cached`: around the cache (`no-store`).
 	 */
-	async #get(headers: Record<string, string> | undefined, ok: (r: Response) => void): Promise<Response> {
+	async #get(url: string, headers: Record<string, string> | undefined, ok: (r: Response) => void, cached: boolean): Promise<Response> {
 		const init: RequestInit = headers ? { headers } : {};
-		if (!this.#seen) {
-			const r = await fetch(this.url, init);
+		if (!cached || !this.#seen) {
+			const r = await fetch(url, cached ? init : { ...init, cache: "no-store" });
 			ok(r);
 			return r;
 		}
-		const cached = await fetch(this.url, { ...init, cache: "force-cache" });
+		const c = await fetch(url, { ...init, cache: "force-cache" });
 		try {
-			ok(cached);
-			return cached;
+			ok(c);
+			return c;
 		} catch {}
-		const r = await fetch(this.url, { ...init, cache: "reload" });
+		const r = await fetch(url, { ...init, cache: "reload" });
 		ok(r);
 		return r;
 	}
+
+	/**
+	 * A turn on `url`'s HTTP cache entry (HttpBaseOptions.cacheTurns): the
+	 * function that ends it, to call once the body is read or cancelled.
+	 * While another request has it: null (go around the cache), or with
+	 * `wait` a promise of the turn. Without cacheTurns every request has one.
+	 */
+	#turn(url: string, wait: false): (() => void) | null;
+	#turn(url: string, wait: true): (() => void) | Promise<() => void>;
+	#turn(url: string, wait: boolean): (() => void) | null | Promise<() => void> {
+		if (!this.#cacheTurns) return () => {};
+		const take = () => {
+			let held = true;
+			return () => {
+				if (!held) return;
+				held = false;
+				const next = this.#busy.get(url)?.shift();
+				if (next) next();
+				else this.#busy.delete(url);
+			};
+		};
+		const queue = this.#busy.get(url);
+		if (!queue) {
+			this.#busy.set(url, []);
+			return take();
+		}
+		return wait ? new Promise((go) => queue.push(() => go(take()))) : null;
+	}
+
+	/** cacheTurns: the URLs a request has the turn on (#turn), each with the streams waiting for it. */
+	#cacheTurns = false;
+	#busy = new Map<string, (() => void)[]>();
 
 	/** Read-ahead (HttpBaseOptions.readAhead): the largest window in chunks (0: off), the chunk after the last window (-1: none) and its size. */
 	#aheadMax = 0;
@@ -1377,9 +1436,10 @@ export class HttpBase implements DiskBase {
 	 * way starts a window after the read (or, when the reader caught up with
 	 * the last window, a window twice its size); a read halfway into the last
 	 * window asks for the next one, twice its size. A window stops before a
-	 * chunk that is here or on its way, and at the end of the image.
+	 * chunk that is here or on its way, and at the end of the image. Returns
+	 * the window [from, to) to fetch (read() asks for it), or null.
 	 */
-	#readAhead(miss: number, last: number): void {
+	#readAhead(miss: number, last: number): [number, number] | null {
 		const max = this.#aheadMax;
 		let from: number, win: number;
 		if (miss > 0 && (this.chunks.has(miss - 1) || this.pending.has(miss - 1))) {
@@ -1388,26 +1448,27 @@ export class HttpBase implements DiskBase {
 		} else if (miss < 0 && last < this.#aheadEnd && last >= this.#aheadEnd - Math.ceil(this.#aheadWin / 2)) {
 			win = Math.min(max, this.#aheadWin * 2);
 			from = this.#aheadEnd;
-		} else return;
+		} else return null;
 		const n = Math.ceil(this.size / this.chunkSize);
 		let to = from;
 		while (to < n && to - from < win && !this.chunks.has(to) && !this.pending.has(to)) to++;
-		if (to === from) return;
+		if (to === from) return null;
 		this.#aheadEnd = to;
 		this.#aheadWin = win;
-		void this.#fetchRun(from, to, true);
+		return [from, to];
 	}
 
 	/**
 	 * Fetch chunks [c0, c1) in one Range request, streamed: each chunk is
-	 * kept, and its readers resume, as soon as its bytes are in. If the
-	 * request fails, a read's chunks reject (the guest gets EIO), while a
-	 * read-ahead's (`ahead`) settle without data, so that their reads fetch
-	 * them lazily; the returned promise never rejects for a read-ahead.
+	 * kept, and its readers resume, as soon as its bytes are in (a reader
+	 * waits on its chunks in `pending`). Chunks from `aheadFrom` on are
+	 * read-ahead. If the request fails, a read's chunks reject (the guest
+	 * gets EIO), while read-ahead chunks settle without data, so that their
+	 * reads fetch them lazily.
 	 */
-	#fetchRun(c0: number, c1: number, ahead = false): Promise<void> {
+	#fetchRun(c0: number, c1: number, aheadFrom: number): void {
 		const cs = this.chunkSize;
-		const start = c0 * cs, end = Math.min(this.size, c1 * cs);
+		const start = c0 * cs, end = Math.min(this.size, c1 * cs), aheadAt = Math.min(end, aheadFrom * cs);
 		const settle = new Map<number, { p: Promise<void>; ok: () => void; fail: (e: unknown) => void }>();
 		for (let c = c0; c < c1; c++) {
 			let ok!: () => void, fail!: (e: unknown) => void;
@@ -1421,18 +1482,19 @@ export class HttpBase implements DiskBase {
 			if (!s) return;
 			settle.delete(c);
 			if (this.pending.get(c) === s.p) this.pending.delete(c);
-			if (err === undefined || ahead) s.ok();
+			if (err === undefined || c >= aheadFrom) s.ok();
 			else s.fail(err);
 		};
-		const what = `${ahead ? "read-ahead" : "range"} ${start}-${end - 1}`;
+		const what = `${aheadFrom === c0 ? "read-ahead" : "range"} ${start}-${end - 1}`;
+		const url = this.url, turn = this.#turn(url, false);
 		let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-		return (async () => {
-			this.stats.requests++;
-			if (ahead) this.stats.aheadRequests++;
-			else this.stats.lazyRequests++;
-			const r = await this.#get({ range: `bytes=${start}-${end - 1}` }, (r) => {
+		this.stats.requests++;
+		if (aheadFrom > c0) this.stats.lazyRequests++;
+		if (aheadFrom < c1) this.stats.aheadRequests++;
+		void (async () => {
+			const r = await this.#get(url, { range: `bytes=${start}-${end - 1}` }, (r) => {
 				this.#check(r, rangeSize(r, start, end, this.url), what, this.validator ?? this.#seen);
-			});
+			}, turn !== null);
 			if (!r.body) throw new Error(`${this.url}: ${what}: no response body`);
 			reader = r.body.getReader();
 			let pos = start, c = c0, cur = new Uint8Array(cs), fill = 0;
@@ -1448,22 +1510,27 @@ export class HttpBase implements DiskBase {
 					o += k;
 					if (fill === cs || pos + o === end) {
 						this.#put(c, fill === cs ? cur : cur.subarray(0, fill));
-						done(c++);
+						// Holding a turn, the last chunk settles once it has ended (below): its reader may ask next.
+						if (pos + o < end || !(this.#cacheTurns && turn)) done(c);
+						c++;
 						cur = new Uint8Array(cs);
 						fill = 0;
 					}
 				}
+				this.stats.aheadBytes += Math.max(0, pos + value.length - Math.max(pos, aheadAt));
 				pos += value.length;
 				this.stats.bytes += value.length;
-				if (ahead) this.stats.aheadBytes += value.length;
 			}
 			if (pos !== end) throw new Error(`${this.url}: ${what}: short range read`);
+			turn?.();
+			done(c1 - 1);
 		})().catch((e: unknown) => {
 			void reader?.cancel().catch(() => {});
+			turn?.();
 			const err = e ?? new Error(`${this.url}: ${what} failed`);
-			for (const c of [...settle.keys()]) done(c, err);
-			if (!ahead) throw err;
-			this.log(`[host] ${this.url}: ${what} failed (${(e as Error)?.message ?? e}); reading lazily`);
+			const left = [...settle.keys()];
+			for (const c of left) done(c, err);
+			if (left.some((c) => c >= aheadFrom)) this.log(`[host] ${this.url}: ${what} failed (${(e as Error)?.message ?? e}); reading lazily`);
 		});
 	}
 
@@ -1524,29 +1591,23 @@ export class HttpBase implements DiskBase {
 
 	/**
 	 * Fetch [start, end) in one request, streamed: each chunk is kept as soon
-	 * as its bytes are in, and reads of a chunk not in yet wait for it. The
-	 * request starts at the first chunk not here and ends after the last one
-	 * (nothing missing: no request); chunks in between that are here or on
-	 * their way are left as they are. [0, size): a plain GET (no Range
-	 * header). Every response is checked like a lazy range (size, and the
-	 * validator whether strict or not: a cached copy of another image must
-	 * not mix in). A failure rejects and settles the chunks that did not
-	 * arrive without data, so their reads fall back to lazy ranges.
+	 * as its bytes are in, and reads of a chunk not in yet wait for it. With
+	 * cacheTurns it first waits for its turn on the cache (#turn), and reads
+	 * meanwhile fetch their own chunks. The request then starts at the first
+	 * chunk not here and ends after the last one (nothing missing: no
+	 * request); chunks in between that are here or on their way are left as
+	 * they are. [0, size): a plain GET (no Range header). Every response is
+	 * checked like a lazy range (size, and the validator whether strict or
+	 * not: a cached copy of another image must not mix in). A failure
+	 * rejects and settles the chunks that did not arrive without data, so
+	 * their reads fall back to lazy ranges.
 	 */
 	async #stream(start: number, end: number, validator: string, what: string, count: (n: number) => void): Promise<void> {
 		const cs = this.chunkSize, whole = start === 0 && end >= this.size;
-		let c0 = Math.floor(start / cs), c1 = Math.ceil(Math.min(end, this.size) / cs);
-		if (!whole) {
-			while (c0 < c1 && (this.chunks.has(c0) || this.pending.has(c0))) c0++;
-			while (c1 > c0 && (this.chunks.has(c1 - 1) || this.pending.has(c1 - 1))) c1--;
-		}
-		if (c0 >= c1) return;
+		// Free: taken at once, so that the prefetch's chunks are pending when open() returns.
+		const t = this.#turn(this.url, true);
+		const release = t instanceof Promise ? await t : t;
 		const settle = new Map<number, () => void>();
-		for (let c = c0; c < c1; c++) {
-			if (this.chunks.has(c) || this.pending.has(c)) continue;
-			const p = new Promise<void>((resolve) => settle.set(c, resolve));
-			this.pending.set(c, p);
-		}
 		const done = (c: number) => {
 			const s = settle.get(c);
 			if (!s) return;
@@ -1554,11 +1615,22 @@ export class HttpBase implements DiskBase {
 			this.pending.delete(c);
 			s();
 		};
-		const from = whole ? 0 : c0 * cs, to = whole ? this.size : Math.min(this.size, c1 * cs);
 		let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 		try {
+			let c0 = Math.floor(start / cs), c1 = Math.ceil(Math.min(end, this.size) / cs);
+			if (!whole) {
+				while (c0 < c1 && (this.chunks.has(c0) || this.pending.has(c0))) c0++;
+				while (c1 > c0 && (this.chunks.has(c1 - 1) || this.pending.has(c1 - 1))) c1--;
+			}
+			if (c0 >= c1) return;
+			for (let c = c0; c < c1; c++) {
+				if (this.chunks.has(c) || this.pending.has(c)) continue;
+				const p = new Promise<void>((resolve) => settle.set(c, resolve));
+				this.pending.set(c, p);
+			}
+			const from = whole ? 0 : c0 * cs, to = whole ? this.size : Math.min(this.size, c1 * cs);
 			this.stats.requests++;
-			const r = await this.#get(whole ? undefined : { range: `bytes=${from}-${to - 1}` }, (r) => {
+			const r = await this.#get(this.url, whole ? undefined : { range: `bytes=${from}-${to - 1}` }, (r) => {
 				if (whole) {
 					if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
 					const len = r.headers.get("content-encoding") ? null : r.headers.get("content-length");
@@ -1566,7 +1638,7 @@ export class HttpBase implements DiskBase {
 				} else {
 					this.#check(r, rangeSize(r, from, to, this.url), `${what} ${from}-${to - 1}`, validator);
 				}
-			});
+			}, true);
 			if (!r.body) throw new Error("no response body");
 			reader = r.body.getReader();
 			let pos = from, cur = new Uint8Array(cs), fill = 0;
@@ -1584,7 +1656,7 @@ export class HttpBase implements DiskBase {
 					if (fill === cs || at === to) {
 						const c = Math.floor((at - 1) / cs);
 						if (!this.chunks.has(c)) this.#put(c, fill === cs ? cur : cur.subarray(0, fill));
-						done(c);
+						if (at < to || !this.#cacheTurns) done(c);   // with a turn, the last one once it has ended (finally)
 						cur = new Uint8Array(cs);
 						fill = 0;
 					}
@@ -1598,6 +1670,7 @@ export class HttpBase implements DiskBase {
 			void reader?.cancel().catch(() => {});
 			throw e;
 		} finally {
+			release();
 			for (const c of [...settle.keys()]) done(c);
 		}
 	}
