@@ -31,7 +31,8 @@ import { diskState, type DeviceRegistry, type DiskState } from "./devices.ts";
 import { createKernelOn, type InstanceStats, type KernelInstance, type Platform } from "./instance.ts";
 import type { ExitResult, Kernel } from "./kernel.ts";
 import { DistroDisk } from "./distro.ts";
-import { BaseDisk, CowDisk, HttpBase, type BlockDevice, type FrontReader } from "./block.ts";
+import { BaseDisk, CowDisk, type BlockDevice, type FrontReader } from "./block.ts";
+import { httpBaseOf } from "./remap.ts";
 import { OpfsDisk } from "./opfs-disk.ts";
 import { BootError } from "./load.ts";
 import { RemoteTunnel } from "./net-tunnel.ts";
@@ -645,8 +646,8 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 	const extendFront = async (msg: Extract<ToWorker, { t: "extend-front" }>): Promise<boolean> => {
 		const disk = instance?.distro ? instance.kernel.block.disks[0] : undefined;
 		const inner = disk instanceof DistroDisk ? disk.inner : undefined;
-		const base = inner instanceof BaseDisk ? inner.base : undefined;
-		if (!(base instanceof HttpBase)) throw new Error("the kernel has no HTTP distro image");
+		const base = inner instanceof BaseDisk ? httpBaseOf(inner.base) : undefined;
+		if (!base) throw new Error("the kernel has no HTTP distro image");
 		const reader = await options.openFront?.(msg.opfs, msg.bytes);
 		if (!reader) {
 			base.log(`[host] extend front: ${msg.opfs}: none`);

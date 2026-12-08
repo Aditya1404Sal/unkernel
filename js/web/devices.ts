@@ -20,24 +20,27 @@ import { bundledBoot } from "../core/kernel.ts";
 import { coreDevices, extendDevices, type DataDiskSpec, type DeviceContext, type DeviceRegistry, type HttpDiskSpec } from "../core/devices.ts";
 import { IdbStore, openDataDisk } from "./disk.ts";
 import { opfsFrontReader } from "./opfs.ts";
+import { RemapBase } from "../core/remap.ts";
 
 export const webDevices: DeviceRegistry = extendDevices(coreDevices, {
 	disks: {
 		async http(spec: HttpDiskSpec, ctx: DeviceContext) {
 			const front = spec.front ? await opfsFrontReader(spec.front.opfs, spec.front.bytes) : null;
 			if (spec.front && !front) ctx.log(`[host] front ${spec.front.opfs}: none`);
-			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, httpCache: spec.httpCache, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
-			const base = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
+			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, readAhead: spec.readAhead, httpCache: spec.httpCache, front: front ?? undefined, onRefused: ctx.onRefused, log: ctx.log };
+			const http = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
 			// Each part must start where the one before ends: the first that fails ends the list.
 			for (const [i, part] of front ? (spec.parts ?? []).entries() : []) {
 				const reader = await opfsFrontReader(part.opfs, part.bytes);
 				if (!reader) ctx.log(`[host] part ${i} ${part.opfs}: none`);
-				else if (base.extendFront(reader, part.offset)) {
+				else if (http.extendFront(reader, part.offset)) {
 					ctx.log(`[host] ${spec.url}: front extended by ${part.bytes} bytes at ${part.offset}`);
 					continue;
 				}
 				break;
 			}
+			// The front and parts are offsets in the served file: the chunk map goes on top of them.
+			const base = spec.remap ? new RemapBase(http, { chunkSize: spec.remap.chunkSize, served: Uint32Array.from(spec.remap.served) }) : http;
 			if (spec.readOnly) return new BaseDisk(base);
 			const store = spec.persist && typeof indexedDB !== "undefined" ? new IdbStore(spec.persist, { log: ctx.log }) : null;
 			return new CowDisk(base, { store, log: ctx.log, onError: (e) => ctx.onDiskError(ctx.index, e) }).open({ onMismatch: "clear" });

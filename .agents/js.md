@@ -2156,8 +2156,8 @@ parts that are easy to get wrong.
   missing chunks to lazy ranges. `stats` (`HttpBaseStats`, also on
   `BaseDisk` and `DistroDisk`): requests, bytes, lazy requests, the
   prefetch's size, bytes and state.
-- `HttpBase` `readAhead` (default 4 MiB; 0 or `false` turns it off; not
-  in the `http` spec): a read that misses right after chunks already
+- `HttpBase` `readAhead` (default 4 MiB; 0 or `false` turns it off; the
+  `http` spec's `readAhead`): a read that misses right after chunks already
   here or on their way also fetches the chunks after it in a separate
   request, 1 MiB first and doubling while the reader keeps up (the next
   window is asked for once the reader is halfway into the last one), up
@@ -2187,6 +2187,21 @@ parts that are easy to get wrong.
   that made Debian's warm set with apt's `srcpkgcache.bin` (4 to 27 MiB)
   23 MiB of a first visit's 31.5 MiB, for files most visitors never
   read; `srcpkgcache.bin` is now out of the warm set (Debian's build.sh).
+- `RemapBase` (`js/core/remap.ts`; the `http` spec's `remap`): the served
+  file is the image with its chunks in another order (the chunks a boot
+  reads first, first), and a `ChunkMap` (`served[g]`: the served chunk of
+  the image's chunk `g`) makes the guest see the image. It goes on top of
+  the HttpBase after `front` and `parts`, which, like `prefetch` and
+  `background`, are offsets in the served file. A read is one inner read
+  per run of guest chunks whose served chunks follow each other, and
+  stays synchronous when every inner read is. `checkChunkMap` refuses a
+  map that is not one entry per chunk, not a permutation, or moves a short
+  last chunk (it must stay last); the constructor throws its reason, so a
+  spec with a bad map fails the disk instead of reading wrong data.
+  `size`, `identity` and `stats` are the inner's (the served file's);
+  DistroDisk's identity is read through the map, so it is the image's.
+  `httpBaseOf()` finds the HttpBase under one (worker-serve's
+  `extend-front`). `test/remap.test.ts`.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the
   CLI's `--distro`): an erofs or ext4 file system labelled kwroot that the
   base initramfs of the bundle (`unkernel.wasm`) mounts under the root

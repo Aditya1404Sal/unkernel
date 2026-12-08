@@ -33,6 +33,7 @@
 
 import { BaseDisk, CowDisk, F_RO, HttpBase, type BlockDevice, type CowDiskStats } from "./block.ts";
 import { OpfsDisk, type OpfsDiskStats } from "./opfs-disk.ts";
+import { RemapBase } from "./remap.ts";
 import { BootError } from "./load.ts";
 import { NetStack, type NetBackend, type NetTunnel } from "./net.ts";
 import type { ControlState } from "./tailscale/control.ts";
@@ -75,6 +76,14 @@ export interface HttpDiskSpec extends SpecCommon {
 	readOnly?: boolean;
 	/** Bytes to fetch ahead at open, in one streaming request (HttpBaseOptions.prefetch); default: what the image's distro header says; false: none. */
 	prefetch?: number | false;
+	/** Read-ahead for sequential readers (HttpBaseOptions.readAhead); default 4 MiB; 0 or false: off. */
+	readAhead?: number | false;
+	/**
+	 * The file at `url` is the image with its chunks in another order: `served[g]` is the served chunk of the image's
+	 * chunk `g` (core/remap.ts RemapBase; a map that checkChunkMap refuses fails the disk). The guest sees the image;
+	 * `front`, `parts` and `prefetch` are offsets in the served file.
+	 */
+	remap?: { chunkSize: number; served: number[] };
 	/** false: every range skips the browser's HTTP cache (HttpBaseOptions.httpCache); default true. Node ignores it. */
 	httpCache?: boolean;
 	/** Browsers: a local copy of the image's first `bytes` bytes, in the file `opfs` ("/"-separated, under the OPFS root); reads inside it make no request (HttpBaseOptions.front). Missing or short: none. Node ignores it. */
@@ -190,9 +199,11 @@ export interface DeviceRegistry {
 export const coreDevices: DeviceRegistry = {
 	disks: {
 		async http(spec: HttpDiskSpec, ctx: DeviceContext) {
-			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, httpCache: spec.httpCache, log: ctx.log };
-			if (spec.readOnly) return new BaseDisk(await HttpBase.open(spec.url, { ...opts, strict: true }));
-			return new CowDisk(await HttpBase.open(spec.url, opts), { log: ctx.log });
+			const opts = { chunkSize: spec.chunkSize, prefetch: spec.prefetch, readAhead: spec.readAhead, httpCache: spec.httpCache, log: ctx.log };
+			const http = await HttpBase.open(spec.url, spec.readOnly ? { ...opts, strict: true } : opts);
+			const base = spec.remap ? new RemapBase(http, { chunkSize: spec.remap.chunkSize, served: Uint32Array.from(spec.remap.served) }) : http;
+			if (spec.readOnly) return new BaseDisk(base);
+			return new CowDisk(base, { log: ctx.log });
 		},
 	},
 	backends: {
