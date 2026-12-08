@@ -47,6 +47,9 @@
 #                    exemptions are in rootfs/product/etc
 #   APK edits        apk-edits (tools/apk.py): changed and signed again with
 #                    KW_ANDROID_KEY
+#   compiled code    KW_ANDROID_PREOPT's files (see below) next to the APKs,
+#                    where ART looks for an app's compiled code before it
+#                    compiles one into the data disk
 #   looks            the light and dark looks' wallpapers, made here
 #                    (tools/wallpaper.py, 1440x2560: a gradient, and a crop
 #                    of AOSP's default wallpaper), and DeskClock's overlay
@@ -96,6 +99,13 @@
 #   KW_ANDROID_APEX_KEEP="LINES"  the lines instead of ANDROID_APEX_KEEP, for
 #                           a bisect (virt.apex's stays: its lz4 payload does
 #                           not mount)
+#   KW_ANDROID_PREOPT=DIR   every file under DIR copied into the stage at the
+#                           same path, e.g. an app's compiled code that a
+#                           first boot of the image wrote to /data/dalvik-cache,
+#                           as product/priv-app/P/oat/arm64/P.odex and .vdex
+#                           (ART takes it while the APK, the boot class path
+#                           and the class loader context are the same); a
+#                           path the stage has already stops the build
 #   KW_ANDROID_KEEP=1       keep the work folder (stage, tar, partitions)
 #   KW_EROFS_COMPRESS, KW_EROFS_OPTS   as guest/lib/image.sh's (default
 #                           zstd,level=22 and -C131072 -Efragments)
@@ -131,7 +141,8 @@ tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --p
 # neuralnetworks (no jar; nothing links or maps its libneuralnetworks.so),
 # cameraserver and the external camera and Bluetooth HALs (no camera, no
 # Bluetooth: each with its program, .rc, VINTF fragment and the libraries
-# only it links).
+# only it links; zz-kw-android.rc sets config.disable_cameraservice, so
+# nothing looks for the camera service).
 # None is on a class path: an APEX with a jar there is on ANDROID_APEX_KEEP.
 # compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
 ANDROID_TRIM="
@@ -314,6 +325,16 @@ for a in "${ANDROID_PRIV_APPS[@]}"; do
 	app_file[$f]=$(input "$f" "$sum" "" "$url")
 done
 echo "inputs: $zip, ${#ANDROID_APPS[@]} apps and ${#ANDROID_PRIV_APPS[@]} privileged apps checked"
+# KW_ANDROID_PREOPT's files, by their paths under it.
+preopt=()
+if [ -n "${KW_ANDROID_PREOPT:-}" ]; then
+	[ -d "$KW_ANDROID_PREOPT" ] || die "no folder $KW_ANDROID_PREOPT (KW_ANDROID_PREOPT)"
+	[ -z "$(find "$KW_ANDROID_PREOPT" -mindepth 1 ! -type f ! -type d -print -quit)" ] ||
+		die "KW_ANDROID_PREOPT: $KW_ANDROID_PREOPT holds more than files and folders"
+	mapfile -t preopt < <(cd "$KW_ANDROID_PREOPT" && find . -type f -printf '%P\n' | LC_ALL=C sort)
+	[ "${#preopt[@]}" -gt 0 ] || die "KW_ANDROID_PREOPT: no file in $KW_ANDROID_PREOPT"
+	echo "preopt: ${#preopt[@]} files in $KW_ANDROID_PREOPT"
+fi
 # erofs-utils as the one who ran the build through sudo, so that a rebuild of
 # it in vendor/toolchain is theirs, as the rest of vendor is.
 if [ -n "${SUDO_UID:-}" ]; then
@@ -496,7 +517,8 @@ patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo li
 # 9. The preinstalled apps, system apps the platform scans at every boot. A
 # system app's libraries are never extracted (PackageManager takes them from
 # its lib/ folder or, stored, from the APK): ANDROID_APPS_LIBS' compressed
-# lib/arm64-v8a/*.so go into the app's lib/arm64, its nativeLibraryDir.
+# lib/arm64-v8a/*.so go into the app's lib/arm64, its nativeLibraryDir. Then
+# KW_ANDROID_PREOPT's compiled code, which a first boot then does not compile.
 say "9 apps"
 apps=()
 applabels=()
@@ -546,6 +568,16 @@ EOF
 	echo "$pkg: $((${#libs[@]} - 2)) libraries in /$rel/lib/arm64"
 done
 echo "apps: ${apps[*]}"
+# The apps' compiled code (KW_ANDROID_PREOPT), with the folders it needs.
+for rel in ${preopt[@]+"${preopt[@]}"}; do
+	[ ! -e "$S/$rel" ] && [ ! -L "$S/$rel" ] || die "KW_ANDROID_PREOPT: /$rel is in the stage already"
+	d=$(dirname "$rel") new=()
+	while [ "$d" != . ] && [ ! -d "$S/$d" ]; do new=("/$d" ${new[@]+"${new[@]}"}); d=$(dirname "$d"); done
+	for d in ${new[@]+"${new[@]}"}; do install -d -m 0755 -o 0 -g 0 "$S$d"; done
+	install -m 0644 -o 0 -g 0 "$KW_ANDROID_PREOPT/$rel" "$S/$rel"
+	applabels+=(${new[@]+"${new[@]}"} "/$rel")
+done
+[ "${#preopt[@]}" = 0 ] || echo "compiled code: ${#preopt[@]} files from KW_ANDROID_PREOPT"
 
 # 10. The APKs the image ships changed, signed with the key.
 say "10 APK edits"
@@ -671,10 +703,10 @@ echo "$sha  android.erofs" > "$img.sha256"
 python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
 	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
 	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "${kept[*]}" "${capex[*]}" "$work/trim.json" \
-	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" <<'EOF'
+	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" "${preopt[*]}" <<'EOF'
 import json, sys
 (out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
- capex, tc, apexcut, apk, test_key, looks) = sys.argv[1:]
+ capex, tc, apexcut, apk, test_key, looks, preopt) = sys.argv[1:]
 tc, apk = json.load(open(tc)), json.load(open(apk))
 cut = {}
 for line in open(apexcut).read().split():
@@ -687,7 +719,7 @@ j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch"
      "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
      "apexRepacked": repacked.split(), "apexPayloadCut": cut, "capexExpanded": capex.split(),
      "apkEdited": [a["path"] for a in apk["apks"]], "looks": json.load(open(looks)), "certificate": apk["certificate"],
-     "testKey": test_key == "true"}
+     "preopt": preopt.split(), "testKey": test_key == "true"}
 open(out, "w").write(json.dumps(j, indent=2) + "\n")
 EOF
 # The id, written last: it says the image is complete.

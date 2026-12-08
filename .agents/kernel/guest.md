@@ -533,7 +533,8 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   fresh data disk's first look; once the boot completed no lock screen,
   Fennec as the browser role), after boot completed `kw-apps.sh` (app-ops); early properties
   (`sys.use_memfd`: no ashmem device; the music stream's first volume; no
-  lock screen; `ro.hw_timeout_multiplier`); the vendor's module loader
+  lock screen; `ro.hw_timeout_multiplier`; `config.disable_cameraservice`:
+  no camera service, so nothing retries it); the vendor's module loader
   replaced by `/system/bin/true` (no modules); `nonencrypted` triggered
   (no fstab entry for `/data`); the patched netbpfload bound over the
   tethering APEX's. Left out: LineageSetupWizard, `ANDROID_TRIM` in
@@ -553,7 +554,9 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   binaries are patched (`tools/patch-bins.py`: init's restorecon thread
   and enforcing, netbpfload without an eBPF JIT, libmeminfo without the
   gpu_mem map), the seven apps are system apps in `/product/app` (Fennec's
-  libraries extracted into its `lib/arm64`), `apk-edits` changes and signs
+  libraries extracted into its `lib/arm64`), `KW_ANDROID_PREOPT` puts the
+  apps' compiled code from a first boot next to their APKs (`oat/arm64`), so
+  a first boot compiles none of it into the data disk, `apk-edits` changes and signs
   again (`tools/apk.py`, APK Signature Scheme v2/v3 by openssl, the same
   bytes as apksigner's with `--alignment-preserved`) with `KW_ANDROID_KEY`
   or the local test key, what the build added is labelled
