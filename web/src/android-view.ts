@@ -3,7 +3,9 @@
 // What the android page shows for its status lines (the `state` record of android.ts, window.android.state), without
 // a DOM: the top bar's boot ring and its text while Android starts, else a state pill (stageView, pillView); the
 // toast an event gives (toastFor); the Details text (statusLines). The rules read the values android.ts and
-// android-apk.ts write, so a change of those texts changes these.
+// android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
+// uptimeText), from the store's fields (android-ui.ts).
+import type { AndroidUi } from "./android-ui.ts";
 
 /** Where the machine is, from the status lines. */
 type Phase = "Not started" | "Stopped" | "Running" | "Restoring" | "Starting";
@@ -63,6 +65,29 @@ export function pillView(state: Record<string, string>, cpus: number | undefined
 	const text = phase === "Running" && cpus ? `Running · ${cpus} CPUs` : phase;
 	if (state.kernel !== undefined) return { tone: "warn", text, title: PERCPU_TEXT };
 	return { tone: phase === "Running" ? "ok" : "off", text };
+}
+
+/** How long the phone has run: "12m 04s" under an hour, "1h 02m" from an hour on (whole seconds, never negative). */
+export function uptimeText(ms: number): string {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	const two = (n: number) => String(n).padStart(2, "0");
+	return s < 3600 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${Math.floor(s / 3600)}h ${two(Math.floor(s / 60) % 60)}m`;
+}
+
+/**
+ * The running panel's state line at `now` (performance.now()): Ended (off) once the session ended; Running (ok) once
+ * the phone is touchable (`runningSince`); else Starting (warn). Its facts, each only when known: the CPU count, the
+ * screen size it runs at, internet on or off, and the uptime while it runs.
+ */
+export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number): { tone: "ok" | "warn" | "off"; name: "Running" | "Starting" | "Ended"; facts: string[] } {
+	const facts: string[] = [];
+	if (ui.cpus) facts.push(`${ui.cpus} CPUs`);
+	if (ui.ran) facts.push(ui.ran);
+	if (ui.net) facts.push(`internet ${ui.net}`);
+	if (ui.ended) return { tone: "off", name: "Ended", facts };
+	if (ui.runningSince === null) return { tone: "warn", name: "Starting", facts };
+	facts.push(uptimeText(now - ui.runningSince));
+	return { tone: "ok", name: "Running", facts };
 }
 
 /** The message of an `apk` status line, `<file> (<size>): <m>` (android-apk.ts show()), else null. */

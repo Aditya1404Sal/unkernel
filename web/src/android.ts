@@ -87,7 +87,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from ".
 import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
-	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setPhase, setRan, setRes, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, onTheme, pageTheme, setCircle, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
 import { toastFor } from "./android-view.ts";
 import {
@@ -128,6 +128,8 @@ const wispParam = q.get("wisp");
 const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
+// The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp).
+if (!net) setNet("off");
 const storedRes = (): Res => {
 	try {
 		return resOf(localStorage.getItem(RES_KEY));
@@ -228,6 +230,7 @@ function onOutput(bytes: Uint8Array) {
 const log = (m: string) => {
 	if (/\[net\] wisp connected/.test(m)) {
 		mark("wisp_connected");
+		setNet("on");
 		netState.server = m.replace(/^.*\[net\] /, "");
 		netStatus();
 	}
@@ -438,6 +441,7 @@ function probeWisp(url: string) {
 		ws = new WebSocket(url);
 	} catch (e) {
 		netState.server = `Wisp ${url}: DOWN (${(e as Error).message})`;
+		setNet("off");
 		return netStatus();
 	}
 	ws.binaryType = "arraybuffer";
@@ -445,6 +449,7 @@ function probeWisp(url: string) {
 	ws.onmessage = () => {
 		netState.server = `Wisp ${url}: up (${Math.round(performance.now() - t)} ms)`;
 		facts.wisp = { url, handshakeMs: Math.round(performance.now() - t) };
+		setNet("on");
 		clearTimeout(timer);
 		ws.close();
 		netStatus();
@@ -452,6 +457,7 @@ function probeWisp(url: string) {
 	ws.onclose = () => {
 		if (netState.server.endsWith("connecting")) {
 			netState.server = `Wisp ${url}: DOWN (no answer)`;
+			setNet("off");
 			netStatus();
 		}
 	};
@@ -1060,6 +1066,8 @@ async function main() {
 	startMark(true);
 	setPhase("phone");
 	setRan(visit.res);
+	// The panel's Report a problem (made now: the facts of this visit, the time it started).
+	report("a problem with the running phone");
 	useScreen(visit.res);
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
@@ -1165,7 +1173,12 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	// after a restore).
 	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
 	else apk.ready(vm);
-	void vm.exited.then((r) => status("stage", `exited: ${r.reason} (code ${r.code})`));
+	void vm.exited.then((r) => {
+		status("stage", `exited: ${r.reason} (code ${r.code})`);
+		// The panel's state line says Ended; Back, Home, Apps and Install APK dim, as after a Save.
+		setRunningSince(null);
+		uiEnded();
+	});
 	paint(vm);
 	inputs(vm);
 	// The host renderer (WebGL2's implementation, once loaded), the capset profile, and the guest's GLES line at the
@@ -1381,6 +1394,7 @@ function paint(vm: WorkerKernel) {
 	const touchable = () => {
 		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
+			setRunningSince(performance.now());
 			startMark(false);
 			status("touchable", `${secs()} s after the link was opened`);
 		}

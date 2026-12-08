@@ -4,12 +4,12 @@
    deep green stage (#left) and the column (#android-column) in one grid on the window, over the safe areas. #android's
    data-layout (setLayout, android-layout.ts) picks how: "wide", the stage on the left and the column (--col wide) on the
    right, the page fixed and the column scrolling; "stack", the stage as tall as the window on top and the column under
-   it, the page scrolling (once the phone runs, the stage takes what the row leaves). data-phase shows the column's
-   landing words (Landing.tsx) or, once the phone runs, the panel's slot. The notices (Page.tsx Notes) sit over the
-   column (at the top of the stacked page); the slim row (#android-row) and its popovers at the column's foot (under the
-   stage when stacked); the sheets About and Details. Below 640 px (the end of this file) the stacked page has narrow
-   edges, and the popover and the sheets are sheets along the bottom edge. Only this page loads this file: its ids are
-   the page's own. */
+   it, the page scrolling (once the phone runs, the stage takes what the slim row leaves). data-phase shows the column's
+   landing words (Landing.tsx) or, once the phone runs, the Control Center (ControlPanel.tsx): wide, the panel in the
+   column; stacked, the slim row under the stage and More's popover over it. The notices (Page.tsx Notes) sit over the
+   column (at the top of the stacked page); the sheets About and Details. Below 640 px (the end of this file) the
+   stacked page has narrow edges, and the popover and the sheets are sheets along the bottom edge. Only this page loads
+   this file: its ids are the page's own. */
 [hidden] { display: none !important; }
 /* --gutter, --gap and the stage's padding are android-layout.ts's GUTTER, GAP, STAGE_PAD_Y and stagePadX. */
 #android {
@@ -19,12 +19,13 @@
 	background: var(--color-bg); color: var(--color-fg);
 }
 #android[data-layout="wide"] {
-	grid-template-columns: minmax(0, 1fr) var(--col); grid-template-rows: auto minmax(0, 1fr) auto;
-	grid-template-areas: "stage notes" "stage column" "stage row"; column-gap: var(--gap); overflow: hidden;
+	grid-template-columns: minmax(0, 1fr) var(--col); grid-template-rows: auto minmax(0, 1fr);
+	grid-template-areas: "stage notes" "stage column"; column-gap: var(--gap); overflow: hidden;
 }
-/* The stage's row is the window's height inside the gutters (100% of the content box). */
-#android[data-layout="stack"] { grid-template-rows: auto 100% auto auto; grid-template-areas: "notes" "stage" "column" "row"; overflow-y: auto; }
-#android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+/* The stage's row is the window's height inside the gutters (100% of the content box); once the phone runs, what the
+   slim row (the column's only part in the flow then) leaves. */
+#android[data-layout="stack"] { grid-template-rows: auto 100% auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
+#android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; }
 
 /* The stage: deep green in both looks, with an edge on the dark page. An APK over the page (android-apk.ts toggles
    #android's `drop`) outlines it. Full screen shows the phone alone on black. */
@@ -55,12 +56,12 @@
 /* The focus ring inside the screen, which clips what is outside. */
 #fb:focus-visible { outline-offset: -2px; }
 
-/* The column: the landing's words in the landing phase, the panel's slot once the phone runs. Wide, the words sit in
-   its middle, and from its top once they are taller (auto margins never clip them); stacked, under the stage. */
+/* The column: the landing's words in the landing phase, the panel once the phone runs. Wide, each sits in its middle,
+   and from its top once it is taller (auto margins never clip them); stacked, under the stage. */
 #android-column { grid-area: column; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #android[data-phase="phone"] .android-col-landing, #android[data-phase="landing"] .android-col-panel { display: none; }
 #android[data-layout="wide"] #android-column { overflow-y: auto; overscroll-behavior: contain; }
-#android[data-layout="wide"] .android-col-landing { margin-block: auto; }
+#android[data-layout="wide"] :is(.android-col-landing, .android-col-panel) { margin-block: auto; }
 #android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
 
 /* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows (the
@@ -80,7 +81,7 @@
 .android-how span { padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 7px; }
 .android-how i { color: var(--color-faint); font-style: normal; }
 .android-foot { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-faint); }
-/* The screen size switch: in the column's rows, and in Settings once the phone runs. */
+/* The screen size switch: in the column's rows, and in the panel's Screen row once the phone runs. */
 .android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
 .android-res .android-seg-item { height: 24px; font-size: 12px; }
 .android-res .android-seg-item[aria-checked="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
@@ -139,54 +140,118 @@
 .android-last-stopped { font-size: 12px; color: var(--color-muted); }
 .android-last-stopped .android-report { margin: 0 0 0 6px; }
 
-/* The slim row once the phone runs (at the column's foot; under the stage when stacked): one line of buttons, which
-   wraps in the column, the popovers over it. */
-#android-row { grid-area: row; position: relative; display: flex; justify-content: center; padding-top: 12px; touch-action: manipulation; }
-.android-row-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.android-row-btn { gap: 6px; }
-.android-row-green { color: var(--color-ok); border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); }
-/* A button that needs a machine, on a visit that has none (android.ts disables it). */
-.android-row-btn:disabled { opacity: .38; cursor: default; }
-/* After a Save ended the session: the keys dim, and Sync disk and Stop in Advanced (they stay enabled). */
-#android-row[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #sync, #stop) { opacity: .38; }
-/* "Will my app work?" over the row. */
-.android-apk-panel {
-	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 4px;
-	width: min(380px, calc(100vw - 16px)); max-height: 60dvh; overflow-y: auto; padding: 12px 16px; border-radius: 14px; font-size: 12px; line-height: 1.45; color: var(--color-muted);
+/* The running phone's Control Center (ControlPanel.tsx), one tree in two layouts. Wide: a two-column grid in the
+   column, top to bottom the brand row, the state line, the tiles (Install APK, Full screen, Look, Restart), the rows
+   Back, Home and Apps, the settings rows (CPUs, Screen, Look) and the links with Off beside them; #android-settings and
+   #android-row are `display: contents` there, so their buttons are the grid's items, placed by area and focused in the
+   grid's order (reading-flow). Stacked: the slim row under the phone (#android-row), More's popover over it
+   (#android-settings; a sheet along the bottom edge below 640 px), and "Will my app work?" over it too. */
+.android-cc { position: relative; touch-action: manipulation; }
+#android[data-layout="wide"] .android-cc {
+	--off-w: 76px;
+	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; reading-flow: grid-rows;
+	grid-template-areas:
+		"brand brand" "state state" "apk full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
+		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "rule3 rule3"
+		"links links" "report report" "adv adv";
 }
-.android-apk-panel h3 { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--color-fg); }
-.android-apk-panel ul { padding-left: 1.15em; list-style: disc; }
-.android-apk-panel .btn { align-self: flex-end; margin-top: 6px; }
+#android[data-layout="wide"] :is(#android-settings, #android-row) { display: contents; }
+#android[data-layout="wide"] :is(#settings, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
+#android[data-layout="wide"] .cc-brand { grid-area: brand; margin-bottom: 18px; }
+#android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
+#android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }
+#android[data-layout="wide"] #row-full { grid-area: full; margin-bottom: 8px; }
+#android[data-layout="wide"] #row-look { grid-area: look; }
+#android[data-layout="wide"] .cc-restart { grid-area: restart; display: grid; }
+#android[data-layout="wide"] .cc-nostore { grid-area: nostore; margin-top: 8px; }
+#android[data-layout="wide"] #apk-panel { grid-area: apkinfo; }
+#android[data-layout="wide"] .cc-rule-1 { grid-area: rule1; }
+#android[data-layout="wide"] #row-back { grid-area: back; }
+#android[data-layout="wide"] #row-home { grid-area: home; }
+#android[data-layout="wide"] #row-apps { grid-area: apps; }
+#android[data-layout="wide"] .cc-rule-2 { grid-area: rule2; }
+#android[data-layout="wide"] .cc-cpus { grid-area: cpus; }
+#android[data-layout="wide"] .cc-screen { grid-area: screen; }
+#android[data-layout="wide"] .cc-lookset { grid-area: lookset; }
+#android[data-layout="wide"] .cc-rule-3 { grid-area: rule3; }
+#android[data-layout="wide"] .cc-links { grid-area: links; padding-right: calc(var(--off-w) + 12px); }
+#android[data-layout="wide"] #row-off { grid-area: links; justify-self: end; align-self: center; width: var(--off-w); }
+#android[data-layout="wide"] #android-report { grid-area: report; }
+#android[data-layout="wide"] #android-advanced { grid-area: adv; }
+#android[data-layout="wide"] .cc-rule { margin-block: 12px; }
+#android[data-layout="wide"] :is(.cc-cpus, .cc-screen, .cc-lookset) { margin-block: 5px; }
+/* Tiles: icon over label, in unkernel's .btn tint and edge. */
+#android[data-layout="wide"] .cc-tile {
+	flex-direction: column; gap: 6px; height: 64px; padding: 0 8px; border-radius: 10px;
+	font-size: 12px; line-height: 1.25; white-space: normal; text-align: center;
+}
+#android[data-layout="wide"] .cc-tile svg { flex: none; width: 20px; height: 20px; }
+/* Rows: as the menus' items, an icon and a label, the quiet tint on hover. */
+#android[data-layout="wide"] .cc-item {
+	justify-content: flex-start; gap: 10px; height: 32px; padding: 0 8px; border-color: transparent; background: transparent;
+	font-weight: 400; color: var(--color-muted);
+}
+#android[data-layout="wide"] .cc-item:not(:disabled):hover { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-fg); }
 
-/* The settings popover over the row; below 640 px a sheet along the bottom edge. These rules are not in a layer, so
-   they win over Tailwind's utilities (in theirs): the components set neither on the same property. */
-#android-settings {
-	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0;
-	display: flex; flex-direction: column; width: min(320px, calc(100vw - 16px));
-	max-height: calc(100dvh - var(--st) - var(--tb-h) - 96px); overflow-y: auto; overscroll-behavior: contain;
-	border-radius: 14px; color: var(--color-fg); touch-action: manipulation;
-}
-/* The light theme's popover tint over the black phone: style.css's own, opaque (as style.css has it where there is no
-   backdrop blur), since its glass (86 %) let the phone through as grey; so no blur either. */
-:root[data-theme="light"] #android-settings { --popover-bg: rgb(252 252 252); --popover-blur: none; }
-.android-pop-part { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; }
-.android-pop-part + .android-pop-part { border-top: 1px solid var(--color-line); }
-.android-pop-advanced { gap: 0; padding-block: 4px; }
-.android-pop-links { flex-direction: row; gap: 4px; padding: 6px 8px; }
+/* The state line: a dot in the state's colour and its name; the facts in mono. */
+.cc-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12.5px; }
+.cc-state-name { display: inline-flex; align-items: center; gap: 8px; color: var(--color-fg); }
+.cc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-off); }
+.cc-dot[data-tone="ok"] { background: var(--color-ok); }
+.cc-dot[data-tone="warn"] { background: var(--color-warn); }
+.cc-facts { font: 11.5px/1.4 var(--font-mono); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.cc-rule { margin: 0; border: 0; border-top: 1px solid var(--color-line); }
+/* The settings rows: an uppercase mono label, the control at the end, its note under both. */
+.cc-set { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; }
+.cc-set .android-res { display: contents; }
+.cc-set :is(select, .android-seg) { justify-self: end; }
+.cc-set :is(.android-pop-note, .android-res-note) { grid-column: 1 / -1; }
+.cc-set .android-seg { font-family: var(--font-mono); }
+.cc-label { font: 500 10.5px/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--color-faint); }
+/* The links (Will my app work?, Details, Report a problem, Advanced); Off, a danger-outlined button. */
+.cc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 12px; }
+.cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
+.cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
+#row-off.cc-off { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: transparent; color: var(--color-err); }
+#row-off.cc-off:not(:disabled):hover { background: color-mix(in srgb, var(--color-err) 10%, transparent); }
+.cc-report .android-report { justify-content: flex-start; margin: 2px 0 6px; }
+.cc-advanced { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; }
 .android-pop-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
 .android-pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 /* The Save item's note goes with its button (hidden until a fresh boot can save). */
 #save[hidden] + .android-pop-note { display: none; }
-.android-pop-row, .android-pop-link {
-	display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; margin: 0 -8px; border-radius: 7px;
-	color: var(--color-fg); text-align: left;
-}
-.android-pop-link { margin: 0; color: var(--color-muted); font-family: var(--font-sans); }
-.android-pop-row:hover, .android-pop-link:hover { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-fg); }
-/* Close, below 640 px only (the end of this file), at the row's end. */
-.android-pop-close { display: none; margin-left: auto; }
 #cpus { font-size: 12.5px; }
-/* Look: three radio inputs (keys and screen readers use them, sr-only) drawn as a segmented control. */
+
+/* The keys: a button that needs a machine, on a visit that has none (android.ts disables it), and after the session
+   ended, dim (Sync disk and Stop in Advanced too: they stay enabled). */
+.android-key { gap: 6px; }
+.android-key:disabled { opacity: .38; cursor: default; }
+.android-cc[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #sync, #stop) { opacity: .38; }
+/* Stacked: one line of buttons under the stage, which wraps; the popovers over it. */
+#android[data-layout="stack"] .android-cc { display: flex; justify-content: center; padding-top: 12px; }
+.android-cc-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#android[data-layout="stack"] #android-settings {
+	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0;
+	display: flex; flex-direction: column; gap: 10px; width: min(340px, calc(100vw - 16px)); padding: 12px 16px;
+	max-height: calc(100dvh - var(--st) - var(--tb-h) - 96px); overflow-y: auto; overscroll-behavior: contain;
+	border-radius: 14px; color: var(--color-fg);
+}
+#android[data-layout="stack"] .cc-restart { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+/* The light theme's popover tint over the black phone: style.css's own, opaque (as style.css has it where there is no
+   backdrop blur), since its glass (86 %) let the phone through as grey; so no blur either. */
+:root[data-theme="light"] #android-settings { --popover-bg: rgb(252 252 252); --popover-blur: none; }
+/* Close, below 640 px only (the end of this block), at the links' end. */
+.android-pop-close { display: none; margin-left: auto; }
+/* "Will my app work?": over the slim row; on a wide page in the panel, under the tiles. */
+.android-apk-panel {
+	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 4px;
+	width: min(380px, calc(100vw - 16px)); max-height: 60dvh; overflow-y: auto; padding: 12px 16px; border-radius: 14px; font-size: 12px; line-height: 1.45; color: var(--color-muted);
+}
+#android[data-layout="wide"] .android-apk-panel { position: static; z-index: auto; translate: none; width: auto; max-height: none; margin: 8px 0 0; }
+.android-apk-panel h3 { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--color-fg); }
+.android-apk-panel ul { padding-left: 1.15em; list-style: disc; }
+.android-apk-panel .btn { align-self: flex-end; margin-top: 6px; }
+/* Look and Screen: radio inputs (keys and screen readers use them, sr-only) or radio buttons, as a segmented control. */
 .android-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: 8px; font-family: var(--font-sans); }
 .android-seg-item {
 	display: flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 6px;
@@ -196,18 +261,19 @@
 .android-seg-item:has(:checked) { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 .android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (pointer: coarse) {
-	.android-pop-row, .android-pop-link { height: var(--hit); }
-	#android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+	.cc-link { min-height: var(--hit); }
+	#android[data-layout="stack"] #android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+	#android[data-layout="wide"] .cc-item { height: var(--hit); }
 	.android-seg-item { height: calc(var(--hit) - 6px); padding-inline: 14px; }
 }
 /* iOS zooms into a field under 16 px when it takes the focus. */
 @supports (-webkit-touch-callout: none) { #cpus { font-size: 16px; } }
 @media (max-width: 639.98px) {
-	#android-settings {
+	#android[data-layout="stack"] #android-settings {
 		position: fixed; left: 0; right: 0; bottom: 0; translate: none; width: auto; max-height: 80dvh;
-		padding-bottom: var(--sb); border-radius: 16px 16px 0 0;
+		padding-bottom: calc(12px + var(--sb)); border-radius: 16px 16px 0 0;
 	}
-	.android-pop-close { display: flex; }
+	#android[data-layout="stack"] .android-pop-close { display: flex; }
 }
 
 /* The sheets (AboutSheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
@@ -238,7 +304,7 @@
 	/* Narrow edges, so the phone is about as wide as the window, in both phases; the bezel still fits the stage's padding. */
 	#android[data-layout="stack"] { --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
 	#android[data-layout="stack"] :is(.android-col-landing, .android-notes) { padding-inline: 8px; }
-	#android-row { padding-top: 6px; }
+	#android[data-layout="stack"] .android-cc { padding-top: 6px; }
 	/* About and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;

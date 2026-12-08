@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// "Will my app work?" (#apk-panel): what an app needs to run on this phone, a popover over the phone's row. It opens
-// from the row's "?" next to Install APK, and from a failed install (uiApkPanel(true)).
+// "Will my app work?" (#apk-panel): what an app needs to run on this phone. It opens from the panel's "Will my app
+// work?" (ControlPanel.tsx) and from a failed install (uiApkPanel(true)): on a wide page under the panel's tiles,
+// scrolled into the column's view; on a stacked one a popover over the slim row.
+import { useEffect, useRef } from "react";
 import { uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { APK_DOES_NOT, APK_WORKS } from "../../wasmdroid-text.ts";
 
 export function ApkPanel() {
 	const open = useAndroidUi((s) => s.apkPanel);
+	const wide = useAndroidUi((s) => s.layout === "wide");
+	const box = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (open && wide) box.current?.scrollIntoView({ block: "nearest" });
+	}, [open, wide]);
 	return (
-		<div id="apk-panel" role="dialog" aria-label="Will my app work?" hidden={!open} className="popover android-apk-panel">
+		<div ref={box} id="apk-panel" role="dialog" aria-label="Will my app work?" hidden={!open} className="popover android-apk-panel">
 			<h2 className="android-note-title">Will my app work?</h2>
 			<h3>Works</h3>
 			<ul>{APK_WORKS.map((t) => <li key={t}>{t}</li>)}</ul>

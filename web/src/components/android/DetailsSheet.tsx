@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Details (#details, opened from Settings), a sheet (Dialog size "sheet"; a bottom sheet below 640 px, android.css):
-// what runs (android.ts's sentence), the status lines (statusLines, live while it is open) in the alert's detail
-// look, "For developers" (closed at first: the URL options, Save and restore with the snapshot sets' formats, the
-// CPUs, the measurements with their dates, the memory), and the console's log, #log. android.ts takes #log at its
+// Details (#details, opened from the panel's Details), a sheet (Dialog size "sheet"; a bottom sheet below 640 px,
+// android.css): what runs (android.ts's sentence), the status lines (statusLines, live while it is open) in the alert's
+// detail look, "For developers" (closed at first: the URL options, Save and restore with the snapshot sets' formats,
+// the CPUs, the measurements with their dates, the memory), and the console's log, #log. android.ts takes #log at its
 // load and writes its textContent from then on, so the sheet stays mounted while closed (a closed <dialog>) and React
 // renders #log once, with no children. Opened, the log shows its end; android.ts keeps it there while it is. Only an
 // open sheet reads the status lines (StatusLines), so a closed one does not render again for each. Closed, it gives
-// the focus back to Settings (the button that opened it went with the popover).
+// the focus back to More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef, type ReactNode } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { statusLines } from "../../android-view.ts";
@@ -70,7 +70,7 @@ function Developers() {
 				<li><C>?snapshots=0</C> boots without the snapshot session, for comparison (no Save snapshot then).</li>
 			</ul>
 			<h4>Save and restore</h4>
-			<p>Save snapshot (Settings, Advanced: a fresh boot's, once the home screen is up and Android's look is in place; the
+			<p>Save snapshot (Advanced, beside the phone or under More: a fresh boot's, once the home screen is up and Android's look is in place; the
 				status line save says what it waits for) saves this machine and ends the session: the page downloads
 				home.kwsnap.gz, data.kwsparse.gz and manifest.json, which names that look. Put the three files in one folder on a
 				site that serves this page, and <C>?restore=</C> with the URL of that manifest.json restores it, in seconds, on a

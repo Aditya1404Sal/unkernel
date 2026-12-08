@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's UI store (src/android-ui.ts) without a DOM: the CPU question (askCpus: one at a
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
-// listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame) and the layout
-// (setLayout: wide or stacked, set only on a change), with Node's mock timers for the clock (and the frame: a timer
-// where there are no frames).
+// listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
+// (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
+// (setNet, setRunningSince), with Node's mock timers for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setPhase, setRes, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setRes, setRunningSince, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -159,5 +159,30 @@ test("setLayout: the layout rule's choice in the store; a call with the same cho
 	assert.equal(calls, 1);
 	setLayout({ w: 901, h: 800 }, S);
 	assert.equal(calls, 1);
+	off();
+	androidUi.set({ popover: true });
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().popover], ["wide", false], "a wide page has no popover: one left open closes");
+	androidUi.set({ popover: true });
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.equal(androidUi.get().popover, true, "no change of layout, no change of the popover");
+	setLayout({ w: 901, h: 800 }, S);
+	assert.equal(androidUi.get().popover, true, "turning stacked keeps it");
+	androidUi.set({ popover: false });
+});
+
+test("setNet and setRunningSince: unknown (null) until set; each set stores its value and notifies once", () => {
+	assert.deepEqual([androidUi.get().net, androidUi.get().runningSince], [null, null]);
+	let calls = 0;
+	const off = androidUi.subscribe(() => calls++);
+	setNet("on");
+	assert.equal(androidUi.get().net, "on");
+	assert.equal(calls, 1);
+	setRunningSince(5);
+	assert.equal(androidUi.get().runningSince, 5);
+	assert.equal(calls, 2);
+	setNet(null);
+	setRunningSince(null);
+	assert.deepEqual([androidUi.get().net, androidUi.get().runningSince], [null, null], "unknown again, stopped");
 	off();
 });

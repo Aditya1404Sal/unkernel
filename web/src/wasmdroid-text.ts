@@ -12,6 +12,8 @@ export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your 
 export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone · about 1.2 GB download";
 export const FOOT = "built on unkernel · open source";
 export const REPORT_LABEL = "Email us the report";
+/** The running panel's link that shows the report's two links (REPORT_LABEL, GMAIL_LABEL). */
+export const REPORT_PROBLEM_LABEL = "Report a problem";
 export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
 export const BRAVE_TEXT = "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.";

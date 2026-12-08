@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// About (#about, opened from Settings): the android page's text for visitors, in a sheet (Dialog size "sheet"; a
-// bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
+// About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
+// "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
 // needs (WebGL2, the cores for 8 CPUs), the phone's internet (INTERNET_TEXT), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
-// Settings (the button that opened it went with the popover).
+// More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
@@ -42,9 +42,9 @@ export function AboutSheet() {
 						<li>The screen works as a touchscreen: press, drag and release with the mouse, a finger or a pen to tap, swipe and long press.</li>
 						<li>A right click is Back. The mouse wheel scrolls.</li>
 						<li>Keys type once you have pressed the screen.</li>
-						<li>The bar under the phone has Back, Home, Install APK and Settings.</li>
+						<li>Back, Home, Apps, Install APK and the settings sit beside the phone. On a narrow window they sit under it, and More holds the settings.</li>
 						<li>Sound plays once you tap, click or press a key on the page.</li>
-						<li>Settings has the look, Auto, Dark or Light. Android takes the same look.</li>
+						<li>Look switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same look.</li>
 					</ul>
 					<h3>Its apps</h3>
 					<p>Seven open-source apps from F-Droid come with it. Each name links to its F-Droid page, which links its source.</p>
@@ -66,7 +66,7 @@ export function AboutSheet() {
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
-						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count in Settings; Android then restarts from its home screen.</li>
+						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs in the settings; Android then restarts from its home screen.</li>
 					</ul>
 					<h3>Credits, source and licences</h3>
 					<ul>
@@ -78,7 +78,7 @@ export function AboutSheet() {
 						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>. Android's own parts keep their own licences.</li>
 						<li>Contact: <a href={`mailto:${SITE.contact}`}>{SITE.contact}</a>.</li>
 					</ul>
-					<p className="android-sheet-end">Details, in Settings, shows what runs, its status and its log.</p>
+					<p className="android-sheet-end">Details, beside the phone's settings, shows what runs, its status and its log.</p>
 				</div>
 			</AlertContent>
 		</Dialog>

@@ -2756,8 +2756,8 @@ the CPUs selector and the status line of a per-CPU memory failure
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: the
 starting or running state (or a session a Save ended), an event's
-toast, the lines as text
-(`web/test/android-view.test.ts`).
+toast, the lines as text, and the running panel's state line
+(`stateLine()`, `uptimeText()`; `web/test/android-view.test.ts`).
 
 - **Layout**: one DOM tree that `src/android.css` lays out on a grid
   over the window (`#android`, `Page.tsx`): the phone on a deep green
@@ -2766,9 +2766,12 @@ toast, the lines as text
   stage in the light page) and the column (`#android-column`,
   `Column.tsx`). `#android`'s `data-layout` is `setLayout()`'s
   (`src/android-ui.ts`: `chooseLayout()` of `src/android-layout.ts`
-  for the window, `#android`'s border box, measured before the first
-  paint, by a ResizeObserver and again when the screen size changes;
-  `web/test/android-layout.test.ts`, `web/test/android-ui.test.ts`):
+  for the window, `#android`'s border box, and the screen's native
+  size in CSS px, `nativeSize()`: its device pixels over the device
+  pixel ratio, the most the phone is drawn at; measured before the
+  first paint, by a ResizeObserver and again when the screen size
+  changes; `web/test/android-layout.test.ts`,
+  `web/test/android-ui.test.ts`):
   `wide`, the stage on the left and the column on the right, `--col`
   wide (420 px, down to 340 px), with 24 px gutters and a 48 px gap,
   the page fixed and the column scrolling; or `stack`, the stage as
@@ -2792,53 +2795,82 @@ toast, the lines as text
   with How it works, Source and About; the headline and the lead; a
   hairline; the screen size switch, `#res-1080` and `#res-1440`; the
   line of how it works, `#how`; a hairline; the requirements and the
-  credits) or, once the phone runs, the panel's slot
-  (`.android-col-panel`). The notices (`Page.tsx` Notes) sit over the
-  column, and at the top of the stacked page: the card of a visit that
-  cannot run Android (`#android-error`, "Android did not start", no
-  WebGL2, no Android to serve, or a page that did not load; the screen
-  stays dark), `#fresh` (a restore whose screen failed its check, with
-  the link that boots fresh), `#saved` (a Save's three files as links
-  and how to restore them) and, before Start, the notice that the last
-  visit stopped. While the phone runs its slim row (`#android-row`:
-  Back `#row-back`, Home `#row-home`, Apps `#row-apps`, Install APK
-  `#row-apk` with the hidden file input `#apkfile` and "Will my app
-  work?", Look `#row-look`, Full screen `#row-full`, Off `#row-off`,
-  More `#settings`) sits at the column's foot, under the stage when
-  stacked. More opens the settings popover over the row
-  (`#android-settings`): the CPUs selector `#cpus`, while the phone
-  runs the screen size switch (a change takes effect after a restart),
-  Look (Auto, Dark, Light: three radio inputs drawn as a segmented
-  control), Advanced `#advanced` (closed at first: Save snapshot
-  `#save`, Sync disk `#sync` and Stop `#stop`, each with what it does;
-  Save's note says what a Save waits for while it waits), while the
-  phone runs Restart Android `#restart` and Delete download
-  `#delete-download`, and the links About and Details (and Close below
-  640 px). More and Advanced are toggles with `aria-expanded` (a
-  second click closes); Esc or a press outside closes the popover (a
-  press on the phone that closes it does not reach Android); it stays
-  mounted while closed, so its controls exist from the first paint.
-  Events show as a toast (`#toast`, `toastFor()`, in the status lines'
-  words without their times: for example "Installed and opened:
-  <package>", each stage of a Save, "Saving: compressing the snapshot: N
-  of M MiB", Sync disk's result, or that a Save's files are in the
-  downloads): a Save's stage shows until the next toast; the end of an
-  APK install or of a Save, a Save's refusal and the per-CPU memory
-  failure stay 15 s, or until a press on the phone; others go after 6 s.
-  After a Save, Back, Home, Apps and Install APK dim, and Sync disk and
-  Stop in Advanced. About (`#about`)
-  is a sheet for visitors (how to use the phone, the seven apps with
-  their licences and F-Droid pages, APKs, what it needs), with no URL
-  options or numbers; Details (`#details`) holds what runs, the status
-  lines, "For developers" (closed at first: the URL options, Save and
-  restore with the sets' formats, the CPUs, the measurements and the
-  memory, as below) and the console's log (`#log`, which stays mounted
-  while the sheet is closed); a sheet that closes gives the focus back
-  to More. Before React draws the page, `#root` holds a loading
-  line; a failure before that (a script or a module it imports that does
-  not load, a first render that throws, nothing drawn within 15 s) puts
-  why there, with Reload: the page is never blank. Below 640 px the
-  popover, About and Details are sheets along the bottom edge.
+  credits) or, once the phone runs, the Control Center
+  (`.android-col-panel`, below). The notices (`Page.tsx` Notes) sit
+  over the column, and at the top of the stacked page: the card of a
+  visit that cannot run Android (`#android-error`, "Android did not
+  start", no WebGL2, no Android to serve, or a page that did not load;
+  the screen stays dark), `#fresh` (a restore whose screen failed its
+  check, with the link that boots fresh), `#saved` (a Save's three
+  files as links and how to restore them) and, before Start, the
+  notice that the last visit stopped.
+- **The Control Center** (`ControlPanel.tsx`, in `.android-col-panel`,
+  modelled on unkernel's own, `components/ControlCenter.tsx`): one tree
+  that `src/android.css` lays out for both layouts. Wide, the panel
+  fills the column (in its middle; it scrolls when taller), top to
+  bottom: the brand row (Source, About `#android-about`); the state
+  line, a dot in the state's colour, Running, Starting or Ended, then in
+  mono the CPU count, the screen size, "internet on" or "internet off"
+  (only when the page knows it) and the uptime, counted each second
+  while the line is in view (`stateLine()`, `uptimeText()`; the store's
+  `net` and `runningSince`, which `src/android.ts` sets: `net` off
+  without a Wisp server, on once the Wisp answers, off while it is down;
+  `runningSince` when the phone turns touchable, null again when the
+  machine ends, which also marks the session ended); a 2 by 2 grid of
+  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
+  screen `#row-full`, Look `#row-look` (dark or light) and Restart
+  Android `#restart`; the rows Back `#row-back`, Home `#row-home` and
+  Apps `#row-apps` (no key hints); the settings rows, an uppercase mono
+  label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
+  Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
+  takes effect after a restart) and Look (Auto, Dark, Light: three radio
+  inputs drawn as a segmented control); the links Will my app work?
+  (`#apk-panel`, shown under the tiles), Details, Report a problem (the
+  report's two links, which `src/android.ts` makes at Start) and
+  Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync
+  disk `#sync`, Stop `#stop` and Delete download `#delete-download` with
+  its question, each with what it does; Save's note says what a Save
+  waits for while it waits), and Off `#row-off`, outlined in the danger
+  colour, beside them. Nothing hides behind a menu there. Stacked, the
+  same elements: the slim row under the stage (Back, Home, Apps, Install
+  APK, Look, Full screen, Off and More `#settings`), and the rest of the
+  panel (`#android-settings`: the brand row, the state line, Restart,
+  the settings rows, the links and Advanced) as the popover More opens
+  over the row, a sheet along the bottom edge below 640 px; Will my app
+  work? opens over the row too. The boxes of the two groups,
+  `#android-settings` and `#android-row`, are `display: contents` on a
+  wide page, so their buttons are the panel grid's items, placed by area
+  and focused in the grid's order (`reading-flow`): no element exists
+  twice, and a window that crosses between the layouts keeps every
+  control and its state (`#cpus` is never remounted; a popover left open
+  closes as the page turns wide, `setLayout()`). More and Advanced are
+  toggles with `aria-expanded` (a second click closes); Esc or a press
+  outside closes the popover (a press on the phone that closes it does
+  not reach Android); it stays mounted while closed, so its controls
+  exist from the first paint.
+- **Toasts and sheets**: events show as a toast (`#toast`, `toastFor()`,
+  in the status lines' words without their times: for example "Installed
+  and opened: <package>", each stage of a Save, "Saving: compressing the
+  snapshot: N of M MiB", Sync disk's result, or that a Save's files are
+  in the downloads): a Save's stage shows until the next toast; the end
+  of an APK install or of a Save, a Save's refusal and the per-CPU
+  memory failure stay 15 s, or until a press on the phone; others go
+  after 6 s. Once the session ends (a Save, Off, Stop or a failure),
+  Back, Home, Apps and Install APK dim, and Sync disk and Stop in
+  Advanced. About (`#about`) is a sheet for visitors (how to use the
+  phone, the seven apps with their licences and F-Droid pages, APKs,
+  what it needs), with no URL options or numbers; Details (`#details`)
+  holds what runs, the status lines, "For developers" (closed at first:
+  the URL options, Save and restore with the sets' formats, the CPUs,
+  the measurements and the memory, as below) and the console's log
+  (`#log`, which stays mounted while the sheet is closed); a sheet that
+  closes gives the focus back to the button that opened it (to More on a
+  stacked page, whose sheet went with the click). Before React draws the
+  page, `#root` holds a loading line; a failure before that (a script or
+  a module it imports that does not load, a first render that throws,
+  nothing drawn within 15 s) puts why there, with Reload: the page is
+  never blank. Below 640 px the popover, About and Details are sheets
+  along the bottom edge.
 - **The theme** (`src/android-theme.ts`): unkernel.dev's, from
   localStorage `kw.theme` ("auto", "dark" or "light", read and written
   in try/catch), the main page's key, so on one origin a choice made on
@@ -2846,7 +2878,7 @@ toast, the lines as text
   Auto follows `prefers-color-scheme`. `android.html`'s script applies it
   before the first paint (`data-theme` and the `theme-color`,
   `color-scheme` and Apple status bar metas, as `applyTheme()` does);
-  Settings' Look changes it. Android's night mode and the snapshot a
+  the panel's Look changes it. Android's night mode and the snapshot a
   set restores follow the theme the page shows (Night mode and A
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
   snapshot, and the page keeps its own theme.
@@ -2857,10 +2889,13 @@ toast, the lines as text
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
-  `#home`, `#back`, `#apk`, `#apkfile`, `#fresh` and `#saved`. Save sits
-  in the popover: a tool opens `#settings`, then `#advanced`, each when
-  its `aria-expanded` is false, before it clicks `#save`. The CPU
-  question is the dialog `#cpu-ask` (below), never `confirm()`.
+  `#home`, `#back`, `#apk`, `#apkfile`, `#fresh` and `#saved`;
+  `#row-home`, shown in both layouts while the phone runs (the restore
+  check clicks it). Save sits under Advanced: on a stacked page a tool
+  opens `#settings`, then `#advanced`, each when its `aria-expanded`
+  is false, before it clicks `#save`; on a wide page `#settings` is not
+  shown (Advanced is in the column), so a tool opens `#advanced` alone.
+  The CPU question is the dialog `#cpu-ask` (below), never `confirm()`.
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
   (default `vendor/build-android/bundle/unkernel.wasm`), the image

@@ -6,10 +6,10 @@
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the last visit stopped, and the card of a
-// visit that cannot run Android. While the phone runs, its slim row (PhoneRow.tsx); the toast; the CPU question; and
-// the sheets, About (AboutSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log: always
-// mounted, as android.ts writes it from its load on).
+// visit that cannot run Android. The toast; the CPU question; and the sheets, About (AboutSheet.tsx) and Details
+// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { nativeSize } from "../../android-layout.ts";
 import { setLayout, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { LAST_STOPPED } from "../../wasmdroid-text.ts";
@@ -20,7 +20,6 @@ import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
 import { Phone } from "./Phone.tsx";
-import { PhoneRow } from "./PhoneRow.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
@@ -32,12 +31,13 @@ export function Page() {
 	const column = useAndroidUi((s) => s.column);
 	const res = useAndroidUi((s) => s.ran ?? s.res);
 	const page = useRef<HTMLDivElement>(null);
-	// #android is fixed to the window: its border box is the window the layout rule takes. Measured before the first
-	// paint, then on each resize; a new screen size measures again.
+	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
+	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,
+	// then on each resize; a new screen size measures again.
 	useLayoutEffect(() => {
 		const el = page.current!;
 		const { width, height } = RES[res];
-		const measure = () => setLayout({ w: el.offsetWidth, h: el.offsetHeight }, { w: width, h: height });
+		const measure = () => setLayout({ w: el.offsetWidth, h: el.offsetHeight }, nativeSize({ w: width, h: height }, devicePixelRatio));
 		measure();
 		const ro = new ResizeObserver(measure);
 		ro.observe(el, { box: "border-box" });
@@ -48,7 +48,6 @@ export function Page() {
 			<Notes />
 			<Phone />
 			<Column />
-			<PhoneRow />
 			<Toast />
 			<CpuQuestion />
 			<AboutSheet />

@@ -9,6 +9,7 @@
 // visit that cannot run Android hides it (the card with why is a notice, Page.tsx). A press on the phone takes a
 // toast away (uiPhonePress).
 import type { CSSProperties } from "react";
+import { nativeSize } from "../../android-layout.ts";
 import { uiPhonePress, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { Circle } from "./Circle.tsx";
@@ -19,8 +20,7 @@ export function Phone() {
 	const phase = useAndroidUi((s) => s.phase);
 	const { width, height } = RES[res];
 	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen.
-	const dpr = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
-	const size = { "--pw": width, "--ph": height, "--native": `${width / dpr}px` } as CSSProperties;
+	const size = { "--pw": width, "--ph": height, "--native": `${nativeSize({ w: width, h: height }, devicePixelRatio).w}px` } as CSSProperties;
 	return (
 		<main id="left" aria-label="Android">
 			<div className="android-frame" style={size} onPointerDown={uiPhonePress}>

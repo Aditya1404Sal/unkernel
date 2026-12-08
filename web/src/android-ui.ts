@@ -46,7 +46,7 @@ export interface AndroidUi {
 	cpus: number | null;
 	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
 	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
-	/** A Save ended the session. */
+	/** The session ended: a Save ended it, or the machine stopped (Off, Stop, a failure). */
 	ended: boolean;
 	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
 	theme: Shown;
@@ -64,7 +64,10 @@ export interface AndroidUi {
 	/** The phone beside the column ("wide", the column `column` px wide) or above it ("stack"); setLayout. */
 	layout: "wide" | "stack";
 	column: number;
-	/** The links of the report to the site's contact (reportLinks), while a visit that cannot run shows them. */
+	/**
+	 * The links of the report to the site's contact (reportLinks): a visit that cannot run shows them; from Start on,
+	 * the panel's Report a problem.
+	 */
 	report: ReportLinks | null;
 	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */
 	lastStopped: ReportLinks | null;
@@ -76,13 +79,17 @@ export interface AndroidUi {
 	apkPanel: boolean;
 	/** The page's link as text to copy by hand, after Copy link could not write it to the clipboard (copyLink). */
 	copyText: string | null;
+	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while it is down; null: unknown. */
+	net: "on" | "off" | null;
+	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
+	runningSince: number | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
-	copyText: null, layout: "stack", column: 0,
+	copyText: null, layout: "stack", column: 0, net: null, runningSince: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -132,12 +139,17 @@ export const setRes = (res: Res) => androidUi.set({ res });
 export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
-/** The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. */
+/**
+ * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. A
+ * wide page has no popover (its panel shows all), so one left open closes.
+ */
 export function setLayout(win: Size, screen: Size) {
 	const { layout, column } = chooseLayout(win, screen);
 	const now = androidUi.get();
-	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column });
+	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}) });
 }
+export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
+export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /** Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE instead. */
 export function reloadWith(next: Next) {
 	let ok: boolean;

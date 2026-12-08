@@ -6,6 +6,12 @@ export type Size = { w: number; h: number };
 
 export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 24, STAGE_PAD_Y = 32;
 
+// A screen's native size in CSS px: its device pixels over the device pixel ratio (1 when that is not a usable number).
+export function nativeSize(px: Size, dpr: number | undefined): Size {
+	const d = typeof dpr === "number" && Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+	return { w: px.w / d, h: px.h / d };
+}
+
 export function stagePadX(winW: number): number {
 	return Math.min(88, Math.max(40, 0.05 * winW));
 }

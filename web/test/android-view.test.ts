@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's view functions (src/android-view.ts): what the top bar shows for the status lines
 // android.ts writes (stageView: the boot ring and its text, or a state pill: pillView), the toast an event gives
-// (toastFor), and the Details text (statusLines), from the values android.ts and android-apk.ts write.
+// (toastFor), the Details text (statusLines), from the values android.ts and android-apk.ts write; and the running
+// panel's state line (stateLine, uptimeText) from the store's fields.
 //
 //   node --test web/test/android-view.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pillView, stageView, statusLines, toastFor } from "../src/android-view.ts";
+import { pillView, stageView, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
 
 const BOOTING = "booting: 4 CPUs, 2048 MiB, a fresh data disk (kwdisk:android-gpu1)";
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
@@ -152,4 +153,27 @@ test("statusLines: the key: value lines in the order written, as #status shows t
 	assert.equal(statusLines({ a: "1", b: "2" }), "a: 1\nb: 2");
 	assert.equal(statusLines({}), "");
 	assert.equal(statusLines({ stage: BOOTED, "home screen": "52.3 s" }), `stage: ${BOOTED}\nhome screen: 52.3 s`);
+});
+
+test("uptimeText: minutes and seconds under an hour, hours and minutes from an hour on", () => {
+	assert.equal(uptimeText(724000), "12m 04s");
+	assert.equal(uptimeText(3720000), "1h 02m");
+	assert.equal(uptimeText(5000), "0m 05s");
+	assert.equal(uptimeText(5999), "0m 05s", "whole seconds");
+	assert.equal(uptimeText(3599999), "59m 59s");
+	assert.equal(uptimeText(3600000), "1h 00m");
+	assert.equal(uptimeText(-20), "0m 00s", "a clock that went back");
+});
+
+test("stateLine: Running with its facts in order; internet only when known; Starting without uptime; Ended", () => {
+	const ui = { cpus: 4, ran: "1080", ended: false, net: "on", runningSince: 0 } as const;
+	assert.deepEqual(stateLine(ui, 724000), { tone: "ok", name: "Running", facts: ["4 CPUs", "1080", "internet on", "12m 04s"] });
+	assert.deepEqual(stateLine({ ...ui, net: null }, 724000), { tone: "ok", name: "Running", facts: ["4 CPUs", "1080", "12m 04s"] });
+	assert.deepEqual(stateLine({ ...ui, net: "off" }, 724000).facts, ["4 CPUs", "1080", "internet off", "12m 04s"]);
+	const starting = stateLine({ ...ui, runningSince: null }, 724000);
+	assert.deepEqual([starting.name, starting.tone], ["Starting", "warn"]);
+	assert.deepEqual(starting.facts, ["4 CPUs", "1080", "internet on"], "no uptime");
+	const ended = stateLine({ ...ui, ended: true }, 724000);
+	assert.deepEqual([ended.name, ended.tone], ["Ended", "off"]);
+	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), { tone: "warn", name: "Starting", facts: [] }, "nothing known yet");
 });
