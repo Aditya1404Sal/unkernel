@@ -13,7 +13,4 @@
     <exception package="org.fossify.filemanager">
         <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
     </exception>
-    <exception package="de.baumann.browser">
-        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
-    </exception>
 </exceptions>

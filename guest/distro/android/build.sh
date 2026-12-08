@@ -119,13 +119,14 @@ done
 tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --pax-option)"
 
 # The stage paths the image leaves out: each a duplicate of a kept app or for
-# a device the guest does not have, none on a class path. compos stays: its
-# service-compos.jar is on SYSTEMSERVERCLASSPATH.
+# a device the guest does not have, none on a class path; Twelve (no music on
+# the phone) and Camelot (Fennec opens PDFs) are left out for the same reason.
+# compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
 ANDROID_TRIM="
 	product/app/Aperture product/app/ApertureLensLauncher
 	product/app/Recorder
 	product/app/Jelly
-	product/app/Etar
+	product/app/Etar product/app/Twelve product/app/Camelot
 	product/app/ExactCalculator
 	system_ext/priv-app/Seedvault system_ext/priv-app/Updater system_ext/priv-app/EmergencyInfo
 	system_ext/priv-app/QuickAccessWallet product/app/PhotoTable system/app/EasterEgg system/priv-app/DeviceAsWebcam
