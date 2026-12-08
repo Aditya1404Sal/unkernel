@@ -4,6 +4,7 @@
 # chunk map js/core/remap.ts reads), run as their command lines on small temporary files.
 #
 #   python3 -I guest/tools/test_chunk_remap.py
+import hashlib
 import json
 import os
 import shutil
@@ -166,6 +167,12 @@ class ImageRemap(unittest.TestCase):
             _, _, m, _ = self.remap(d, 10, 0, hot=[6, 0, 3], apps=[3, 9, 1])
             self.assertEqual(m["front"], 3 * CS)
             self.assertEqual(m["apps"], 2 * CS)
+
+    def test_json_names_the_image_the_guest_sees(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out, m, _ = self.remap(d, 6, 1000, hot=[4, 2], apps=[5])
+            self.assertEqual(m["imageSha256"], hashlib.sha256(src).hexdigest())
+            self.assertNotEqual(m["imageSha256"], hashlib.sha256(out).hexdigest())
 
     def test_short_last_chunk_stays_last(self):
         with tempfile.TemporaryDirectory() as d:

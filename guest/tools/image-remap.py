@@ -13,10 +13,12 @@ holds the distro header), the hot chunks, the app chunks, then every other
 chunk in image order; a chunk listed twice goes where it is first listed,
 and a short last chunk stays last. Writes OUT_IMAGE and
 OUT_IMAGE.remap.json: {"chunkSize": 262144, "served": [...], "front": F,
-"apps": A}, where served[g] is the served chunk of guest chunk g, F the
-bytes of chunk 0 and the hot chunks, and A the bytes of the app chunks (a
-short last chunk is counted in neither).
+"apps": A, "imageSha256": H}, where served[g] is the served chunk of guest
+chunk g, F the bytes of chunk 0 and the hot chunks, A the bytes of the app
+chunks (a short last chunk is counted in neither), and H the SHA-256 of
+IMAGE: the image the guest sees, which a snapshot is matched to.
 """
+import hashlib
 import json
 import os
 import sys
@@ -68,16 +70,18 @@ def main():
     for s, g in enumerate(order):
         served[g] = s
 
-    # Chunk by chunk: the image is a few GB.
+    # Chunk by chunk in image order (the image is a few GB), each written at its served place and hashed.
+    h = hashlib.sha256()
     with open(img, "rb") as src, open(out + ".tmp", "wb") as dst:
-        for g in order:
-            src.seek(g * CHUNK)
+        for g in range(n):
             buf = src.read(CHUNK)
             if len(buf) != min(CHUNK, size - g * CHUNK):
                 raise SystemExit(f"image-remap: {img}: chunk {g} is short (the file changed?)")
+            h.update(buf)
+            dst.seek(served[g] * CHUNK)
             dst.write(buf)
     with open(out + ".remap.json.tmp", "w", encoding="utf-8") as f:
-        m = {"chunkSize": CHUNK, "served": served, "front": front * CHUNK, "apps": apps * CHUNK}
+        m = {"chunkSize": CHUNK, "served": served, "front": front * CHUNK, "apps": apps * CHUNK, "imageSha256": h.hexdigest()}
         json.dump(m, f, separators=(",", ":"))
         f.write("\n")
     os.replace(out + ".tmp", out)
