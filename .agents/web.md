@@ -2738,7 +2738,8 @@ once and runs in their order: `src/android-main.tsx` renders the page
 runs, so every element exists when that module takes it by id;
 `src/android-ui.ts` is the page's store, which `src/android.ts` feeds
 (the status lines at most once a frame; `web/test/android-ui.test.ts`).
-React renders `#back`, `#home`, `#apk`, `#save`, `#sync`, `#stop` and
+React renders `#row-back`, `#row-home`, `#row-apps`, `#row-apk`,
+`#row-off`, `#save`, `#sync`, `#stop` and
 `#cpus` once (`#cpus` disabled and `#save` hidden at first) and never
 writes their `disabled`, `hidden` or value again: `src/android.ts`
 does.
@@ -2950,7 +2951,7 @@ panel's rows, tiles and settings with their components.
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
-  `#home`, `#back`, `#apk`, `#apkfile`, `#fresh` and `#saved`;
+  `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`;
   `#row-home`, shown in both layouts while the phone runs (the restore
   check clicks it). Save sits under Advanced: on a stacked page a tool
   opens `#settings`, then `#advanced`, each when its `aria-expanded`

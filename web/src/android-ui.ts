@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
 // the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
-// marks, facts: window.android) and the DOM properties it sets by id (.disabled and .hidden of #back, #home, #apk,
-// #save, #sync and #stop; #cpus's options, value and disabled): React renders those elements once (#cpus disabled
+// marks, facts: window.android) and the DOM properties it sets by id (.disabled of #row-back, #row-home, #row-apps,
+// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled): React renders those elements once (#cpus disabled
 // and #save hidden at first) and never writes those properties again, so a render never undoes a write of android.ts.
 import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";

@@ -680,15 +680,15 @@ async function oneTab(): Promise<() => void> {
 const RETRY_PAUSE_MS = 500;
 
 /**
- * A visit that cannot run Android here (startOf: no WebGL2, or nothing served): the reason, on a card in the phone's
- * place, the buttons that need a machine disabled, and nothing started.
+ * A visit that cannot run Android here (startOf: no WebGL2, or nothing served): the reason, on a card among the page's
+ * notices, the buttons that need a machine disabled, and nothing started.
  */
 function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	facts.start = kind;
 	const why = kind === "no-webgl2" ? "this browser gives the page no WebGL2" : "this page serves no Android";
-	status("stage", `not started: ${why} (the card in the phone's place says more)`);
+	status("stage", `not started: ${why} (the card on the page says more)`);
 	apk.never(why);
-	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card in the phone's place says why)");
+	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card on the page says why)");
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 }
