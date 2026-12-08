@@ -3151,7 +3151,10 @@ check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
 (`wasmdroid-session.ts`), the download into the browser's storage
 (`wasmdroid-store.ts`, `downloadItems`: the circle), Start, and the
 restore from the stored files (the image's front is read from OPFS, the
-rest over HTTP with the cookie). `?start=1` presses Start by itself. A
+rest over HTTP with the cookie). The two refusals' circles have Copy link
+(`copyLink`): where the browser has no clipboard or refuses the write,
+the link shows as text to copy by hand (`#copy-link-text`). `?start=1`
+presses Start by itself. A
 dev server (`import.meta.env.DEV`) skips the check and the session and
 presses Start by itself unless `?start=0`. The page keeps the cookie's
 real end (12 h from the answer of `/session`) and renews when under

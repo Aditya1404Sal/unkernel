@@ -108,6 +108,7 @@
 .android-textbtn:hover { color: #e8eaed; }
 .android-delete { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; font-size: 12px; color: #cfd6de; }
 .android-ts:empty { display: none; }
+.android-copytext { width: 100%; max-width: 32ch; padding: 6px 8px; border: 1px solid #3a424c; border-radius: 6px; background: #12161b; color: #e8eaed; font-size: 12px; text-align: center; }
 /* The report links (ReportLinks.tsx): the mail button and the Gmail link beside it; the notice that the last visit stopped. */
 .android-report { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 10px; font-size: 12px; }
 .android-report a:not(.btn) { color: inherit; text-decoration: underline; }

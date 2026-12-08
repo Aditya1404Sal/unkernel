@@ -49,6 +49,20 @@ export function inAppBrowser(ua: string): boolean {
 	return /; wv\)|Instagram|FBAN|FBAV|TwitterAndroid|Line\/|Snapchat|LinkedInApp/.test(ua);
 }
 
+/**
+ * Copy link: `href` written with `clipboard` (navigator.clipboard, which an app's built-in browser may lack or refuse);
+ * false when it was not, so the page shows the link as text to copy by hand.
+ */
+export async function copyLink(href: string, clipboard: { writeText(text: string): Promise<void> } | undefined): Promise<boolean> {
+	if (!clipboard) return false;
+	try {
+		await clipboard.writeText(href);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** The test site's way to try a phone that is not Android: ?iphone=1, only where `testSite`. */
 export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 	return testSite && search.get("iphone") === "1";

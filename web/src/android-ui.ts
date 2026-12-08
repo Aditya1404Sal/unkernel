@@ -70,12 +70,15 @@ export interface AndroidUi {
 	noStorage: boolean;
 	/** "Will my app work?" (ApkPanel.tsx) is open. */
 	apkPanel: boolean;
+	/** The page's link as text to copy by hand, after Copy link could not write it to the clipboard (copyLink). */
+	copyText: string | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
+	copyText: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */

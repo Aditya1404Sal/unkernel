@@ -4,7 +4,8 @@
 // turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
 // wires), under which a small Delete (#delete; asks #delete-yes or #delete-no first) when the download is kept in
 // storage; grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
-// download, a GPU that cannot run it, a sentence (with #copy-link on a phone, #retry on a failure). #ts is the human check's own box, where
+// download, a GPU that cannot run it, a sentence (with #copy-link on a phone or in an app's browser, and the link as
+// selectable text, #copy-link-text, when the clipboard refused it; #retry on a failure). #ts is the human check's own box, where
 // Turnstile shows itself when it asks for a click. After a delete, the words and #download-again. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
 // once Android runs.
 import type { CSSProperties } from "react";
@@ -20,6 +21,7 @@ export function Circle({ hide }: { hide: boolean }) {
 	const report = useAndroidUi((s) => s.report);
 	const confirm = useAndroidUi((s) => s.confirmDelete === "circle");
 	const noStorage = useAndroidUi((s) => s.noStorage);
+	const copyText = useAndroidUi((s) => s.copyText);
 	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined);
 	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
 	const pct = c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
@@ -50,6 +52,10 @@ export function Circle({ hide }: { hide: boolean }) {
 			{c.kind === "deleted" && <button id="download-again" type="button" className="btn btn-sm" onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>}
 			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
 			{(c.kind === "phone" || c.kind === "inapp") && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
+			{(c.kind === "phone" || c.kind === "inapp") && copyText && (
+				<input id="copy-link-text" className="android-copytext" type="text" readOnly value={copyText} aria-label="The link, to copy by hand"
+					onFocus={(e) => e.currentTarget.select()} />
+			)}
 			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
 			{report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>

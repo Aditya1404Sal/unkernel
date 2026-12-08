@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v6/1080/set.json", auto: false });
@@ -100,6 +100,15 @@ test("turnstileKeyFor: a production android build needs KW_TURNSTILE_SITE_KEY, a
 	assert.throws(() => turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "  " }, false), /KW_TURNSTILE_SITE_KEY is not set/);
 });
 
+test("copyLink: true once the clipboard has the link; false without a clipboard or when it refuses, so the page shows the link", async () => {
+	const href = "https://wasmdroid.dev/";
+	const wrote: string[] = [];
+	assert.equal(await copyLink(href, { writeText: async (t) => { wrote.push(t); } }), true);
+	assert.deepEqual(wrote, [href]);
+	assert.equal(await copyLink(href, undefined), false, "no navigator.clipboard (an in-app browser, plain http)");
+	assert.equal(await copyLink(href, { writeText: () => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")) }), false);
+	assert.equal(await copyLink(href, { writeText: () => { throw new TypeError("not a function"); } }), false, "a clipboard that throws at once");
+});
 test("inAppBrowser: an app's built-in browser (Android WebView, Instagram, X) is told apart from a real browser", () => {
 	const x = "Mozilla/5.0 (Linux; Android 12; CPH2127 Build/RKQ1.211119.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/158.0.8127.92 Mobile Safari/537.36 TwitterAndroid/12.48.1-prod.01 (312481001-r-01) CPH2127/12 (OPPO;CPH2127;OPPO;CPH2127T2;0;;1;2015)";
 	const ig = "Mozilla/5.0 (Linux; Android 16; V2437 Build/BP2A.250605.031.A3_V000L1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.74 Mobile Safari/537.36 Instagram 458.0.0.48.163 Android (36/16; 440dpi; 1080x2408; vivo; V2437; V2437; mt6878; en_US; 1132946455; IABMV/1)";
