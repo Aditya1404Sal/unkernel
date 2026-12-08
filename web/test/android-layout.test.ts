@@ -72,9 +72,9 @@ test("below 640 px the page always stacks", () => {
 	}
 });
 
-// The running phone of the page before this layout (v6, 5de9a11): at most the window's height less 84.5 px (24 px above
-// it, the button row under it; measured in Chrome by the page-stage plan's Task 6), and the window's width less 32 px
-// (the window's width below 640 px, edge to edge).
+// The running phone of the v6 page before the stage: at most the window's height less 84.5 px (24 px above it, the
+// button row under it; measured in Chrome, 2026-12-09), and the window's width less 32 px (the window's width below
+// 640 px, edge to edge).
 const TODAY_OVERHEAD = 84.5;
 const today = (win: { w: number; h: number }, screen: { w: number; h: number }) =>
 	Math.min(screen.h, win.h - TODAY_OVERHEAD, ((win.w < STACK_BELOW ? win.w : win.w - 32) * screen.h) / screen.w);

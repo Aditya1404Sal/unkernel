@@ -2783,7 +2783,7 @@ panel's rows, tiles and settings with their components.
   top and the column under it, the page scrolling: before Start the
   stage is 132 px shorter than the window inside the gutters
   (`LANDING_PEEK`), so the brand row and the headline show under it
-  in the first view, as on the page before it; while the phone runs
+  in the first view; while the phone runs
   the stage takes what the slim row leaves. The stage's padding is 20 px top and bottom
   and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
   stacked page has 8 px gutters, 12 by 8 px of padding and the slim
@@ -2795,8 +2795,9 @@ panel's rows, tiles and settings with their components.
   is wide only where the wide stage draws the phone at least as
   large as either stacked phone would, it always stacks below
   640 px, and the chosen layout's running phone is never smaller
-  than the page before this layout drew it (the window's height less
-  84.5 px, measured; the test sweeps the windows). In the stage the
+  than the v6 page's before the stage (the window's height less
+  84.5 px, measured in Chrome 2026-12-09; the test sweeps the
+  windows). In the stage the
   phone's screen (`.android-screen`: `#fb` and, before Start, the
   circle) is the largest rectangle of the screen size's ratio, drawn
   at most at its native size (its width in device pixels); a dark
@@ -2876,8 +2877,8 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only, one tap as on the page
-  before), Look, Full screen, Off and More `#settings`), and the rest of the
+  APK, "?" for Will my app work? (stacked only: one tap), Look, Full
+  screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens
   over the row, a sheet along the bottom edge below 640 px; Will my app
