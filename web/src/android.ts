@@ -96,7 +96,7 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { RES_KEY, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -954,6 +954,11 @@ async function main() {
 	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
 		status("stage", "not started: a phone or tablet that is not Android");
 		return setCircle({ kind: "phone" });
+	}
+	// An app's built-in browser is not cross-origin isolated: say to open the link in Chrome (not a site fault, so no report).
+	if (inAppBrowser(navigator.userAgent) && !crossOriginIsolated) {
+		status("stage", "not started: an in-app browser");
+		return setCircle({ kind: "inapp" });
 	}
 	const unsupported = (why: string) => {
 		status("stage", `not started: ${why}`);

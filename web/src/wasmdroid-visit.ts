@@ -68,7 +68,7 @@ export function answerKind(r: Response | Error, body = ""): Answer {
 
 /** What the circle shows. */
 export type Circle =
-	| { kind: "phone" } | { kind: "unsupported"; why: string } | { kind: "checking" }
+	| { kind: "phone" } | { kind: "inapp" } | { kind: "unsupported"; why: string } | { kind: "checking" }
 	| { kind: "downloading"; got: number; total: number } | { kind: "ready" } | { kind: "starting" } | { kind: "running" }
 	| { kind: "resting"; until: Date } | { kind: "gpu"; brave?: boolean } | { kind: "captcha-failed" } | { kind: "failed"; text: string }
 	| { kind: "deleted" };

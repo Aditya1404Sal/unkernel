@@ -49,7 +49,7 @@ export function Circle({ hide }: { hide: boolean }) {
 			))}
 			{c.kind === "deleted" && <button id="download-again" type="button" className="btn btn-sm" onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>}
 			{c.kind === "ready" && TEST_SITE && <button id="boot-fresh" type="button" className="btn btn-sm android-fresh">Boot fresh</button>}
-			{c.kind === "phone" && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
+			{(c.kind === "phone" || c.kind === "inapp") && <button id="copy-link" type="button" className="btn btn-sm">Copy link</button>}
 			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
 			{report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>

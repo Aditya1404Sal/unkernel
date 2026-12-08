@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -29,6 +29,8 @@ test("circleWords: checking, downloading, ready, starting", () => {
 
 test("circleWords: phone, unsupported, captcha-failed, failed", () => {
 	assert.equal(circleWords({ kind: "phone" }, now).title, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
+	assert.equal(circleWords({ kind: "inapp" }, now).title, INAPP_TEXT);
+	assert.equal(INAPP_TEXT, "This app's built-in browser cannot run wasmdroid. Open wasmdroid.dev in Chrome.");
 	assert.equal(circleWords({ kind: "unsupported", why: "it has no JSPI" }, now).title, "This browser cannot run wasmdroid: it has no JSPI. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.");
 	assert.equal(circleWords({ kind: "captcha-failed" }, now).title, "The human check could not run. An ad blocker or VPN may block it.");
 	assert.equal(circleWords({ kind: "failed", text: "The download stopped: network" }, now).title, "The download stopped: network");

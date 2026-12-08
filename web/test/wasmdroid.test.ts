@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v5/1080/set.json", auto: false });
@@ -98,4 +98,17 @@ test("turnstileKeyFor: a production android build needs KW_TURNSTILE_SITE_KEY, a
 	assert.equal(turnstileKeyFor({ KW_TURNSTILE_TEST: "1" }, false), TURNSTILE_TEST_KEY);
 	assert.equal(turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "0x4AAAA" }, false), "0x4AAAA");
 	assert.throws(() => turnstileKeyFor({ KW_TURNSTILE_SITE_KEY: "  " }, false), /KW_TURNSTILE_SITE_KEY is not set/);
+});
+
+test("inAppBrowser: an app's built-in browser (Android WebView, Instagram, X) is told apart from a real browser", () => {
+	const x = "Mozilla/5.0 (Linux; Android 12; CPH2127 Build/RKQ1.211119.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/158.0.8127.92 Mobile Safari/537.36 TwitterAndroid/12.48.1-prod.01 (312481001-r-01) CPH2127/12 (OPPO;CPH2127;OPPO;CPH2127T2;0;;1;2015)";
+	const ig = "Mozilla/5.0 (Linux; Android 16; V2437 Build/BP2A.250605.031.A3_V000L1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.74 Mobile Safari/537.36 Instagram 458.0.0.48.163 Android (36/16; 440dpi; 1080x2408; vivo; V2437; V2437; mt6878; en_US; 1132946455; IABMV/1)";
+	assert.equal(inAppBrowser(x), true);
+	assert.equal(inAppBrowser(ig), true);
+	for (const ua of ["FBAN/FB4A;FBAV/450.0", "Mozilla/5.0 Safari Line/14.0", "Mozilla/5.0 Snapchat/12", "Mozilla/5.0 LinkedInApp"]) assert.equal(inAppBrowser(ua), true, ua);
+	assert.equal(inAppBrowser("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"), false);
+	assert.equal(inAppBrowser("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"), false);
+	assert.equal(inAppBrowser("Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0"), false);
+	assert.equal(inAppBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"), false);
+	assert.equal(inAppBrowser("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36"), false);
 });

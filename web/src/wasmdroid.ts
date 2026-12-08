@@ -44,6 +44,11 @@ export function phoneRefused(mobile: boolean, ua: string, door: boolean): boolea
 	return mobile && !/Android/i.test(ua) && !door;
 }
 
+/** Whether `ua` is an app's built-in browser (Android WebView, Instagram, X, Facebook, Line, Snapchat, LinkedIn), which is not cross-origin isolated. */
+export function inAppBrowser(ua: string): boolean {
+	return /; wv\)|Instagram|FBAN|FBAV|TwitterAndroid|Line\/|Snapchat|LinkedInApp/.test(ua);
+}
+
 /** The test site's way to try a phone that is not Android: ?iphone=1, only where `testSite`. */
 export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 	return testSite && search.get("iphone") === "1";

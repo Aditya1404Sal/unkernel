@@ -16,6 +16,8 @@ export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
 export const BRAVE_TEXT = "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.";
 export const LAST_STOPPED = "Your last visit stopped while Android was starting.";
+/** What the circle says in an app's built-in browser. */
+export const INAPP_TEXT = "This app's built-in browser cannot run wasmdroid. Open wasmdroid.dev in Chrome.";
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
 /** What About says about the phone's internet (its Wisp server). */
@@ -66,6 +68,7 @@ export const clock = (d: Date, tz?: string) =>
 export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { title: string; sub: string } {
 	switch (c.kind) {
 		case "phone": return { title: PHONES_TEXT, sub: "" };
+		case "inapp": return { title: INAPP_TEXT, sub: "" };
 		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.`, sub: "" };
 		case "checking": return { title: "Checking you're human…", sub: "" };
 		case "downloading": {
