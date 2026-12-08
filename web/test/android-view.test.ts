@@ -1,80 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Unit tests for the android page's view functions (src/android-view.ts): what the top bar shows for the status lines
-// android.ts writes (stageView: the boot ring and its text, or a state pill: pillView), the toast an event gives
-// (toastFor), the Details text (statusLines), from the values android.ts and android-apk.ts write; and the running
-// panel's state line (stateLine, uptimeText) from the store's fields.
+// Unit tests for the android page's view functions (src/android-view.ts): the toast an event gives (toastFor), the
+// Details text (statusLines), from the values android.ts and android-apk.ts write; and the running panel's state line
+// (stateLine, uptimeText) from the store's fields, and its internet from the Wisp client's lines (netOfLog).
 //
 //   node --test web/test/android-view.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { netOfLog, pillView, stageView, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
+import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
 
-const BOOTING = "booting: 4 CPUs, 2048 MiB, a fresh data disk (kwdisk:android-gpu1)";
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
-const RESTORED = "restored, running (8 CPUs, shared) at 3.4 s";
-
-test("stageView: a boot or a restore under way is busy, with its time; the ring turns (p -1)", () => {
-	assert.deepEqual(stageView({ stage: BOOTING }, 34), { busy: true, phase: "Starting", text: "Starting · 34 s", p: -1 });
-	assert.deepEqual(stageView({ stage: "restoring: 8 CPUs, 6144 MiB, snapshot 171.0 MiB, data 96.0 MiB" }, 3), { busy: true, phase: "Restoring", text: "Restoring · 3 s", p: -1 });
-	assert.deepEqual(stageView({ stage: "restoring, second try: 8 CPUs, 6144 MiB, snapshot 171.0 MiB, data 96.0 MiB" }, 9), { busy: true, phase: "Restoring", text: "Restoring · 9 s", p: -1 });
-	assert.deepEqual(stageView({ stage: BOOTED }, 41), { busy: true, phase: "Starting", text: "Starting · 41 s", p: -1 }, "a boot runs until its home screen");
-	assert.deepEqual(stageView({ stage: "compile (1.2 s)" }, 1), { busy: true, phase: "Starting", text: "Starting · 1 s", p: -1 }, "the SDK's progress");
-	assert.deepEqual(stageView({ stage: "starting" }, 0), { busy: true, phase: "Starting", text: "Starting · 0 s", p: -1 }, "android.ts's first stage");
-	assert.deepEqual(stageView({}, 0), { busy: true, phase: "Starting", text: "Starting · 0 s", p: -1 });
-	assert.deepEqual(stageView({ stage: BOOTING }, 34.9), { busy: true, phase: "Starting", text: "Starting · 34 s", p: -1 }, "whole seconds");
-});
-
-test("stageView: a restore's other stages (the manifest's fetch, the SDK's start-up, a second try) are Restoring; after a fallback the fresh boot is Starting", () => {
-	const restoring = (s: number) => ({ busy: true, phase: "Restoring", text: `Restoring · ${s} s`, p: -1 });
-	assert.deepEqual(stageView({ stage: "starting", snapshot: "fetching the manifest /lineage/set.json (0.1 s)" }, 0), restoring(0), "before the restore's stage");
-	assert.deepEqual(stageView({ stage: "compile (1.9 s)", snapshot: "1732.0 MiB downloaded, 6144.0 MiB decoded: 6144 MiB, 4 CPUs (1.8 s)" }, 1.9), restoring(1), "the SDK's start-up");
-	assert.deepEqual(stageView({ stage: "start (3.4 s)", snapshot: "not restored: a download failed; trying the restore once more: downloading (2.0 s)" }, 3.4), restoring(3), "a second try");
-	const instead = "not restored: the snapshot's kernel is not this page's; booting LineageOS fresh instead (the status line home screen shows when it is up)";
-	assert.deepEqual(stageView({ stage: "compile (1.2 s)", snapshot: instead }, 1.2), { busy: true, phase: "Starting", text: "Starting · 1 s", p: -1 }, "the fresh boot instead");
-	assert.deepEqual(stageView({ stage: BOOTED, snapshot: instead }, 41), { busy: true, phase: "Starting", text: "Starting · 41 s", p: -1 });
-	assert.deepEqual(stageView({ stage: RESTORED, snapshot: "restored at 3.4 s (saved on ANGLE); the page draws the GPU's scanout; waking it" }, 4), { busy: false, phase: "Running", text: "Running", p: 1 });
-});
-
-test("stageView: running once a boot's home screen shows, or at once once a restore runs (its snapshot is at the home screen)", () => {
-	assert.deepEqual(stageView({ stage: BOOTED, "home screen": "52.3 s" }, 60), { busy: false, phase: "Running", text: "Running", p: 1 });
-	assert.deepEqual(stageView({ stage: RESTORED }, 4), { busy: false, phase: "Running", text: "Running", p: 1 }, "no home screen line after a restore");
-});
-
-test("stageView: a page that could not start or a failure is Not started; a kernel panic or an exit is Stopped", () => {
-	const off = (text: string) => ({ busy: false, phase: text, text, p: 1 });
-	assert.deepEqual(stageView({ stage: "failed: x" }, 5), off("Not started"));
-	assert.deepEqual(stageView({ stage: "not started: this browser gives the page no WebGL2 (the card in the phone's place says more)" }, 1), off("Not started"));
-	assert.deepEqual(stageView({ stage: "kernel panic (see the log)" }, 30), off("Stopped"));
-	assert.deepEqual(stageView({ stage: "kernel panic (see the log)", "home screen": "52.3 s" }, 3600), off("Stopped"), "after an hour of running");
-	assert.deepEqual(stageView({ stage: "exited: halt (code 0)" }, 90), off("Stopped"));
-	assert.deepEqual(stageView({ stage: "exited: stopped from the page (code 0)", "home screen": "52.3 s" }, 90), off("Stopped"), "an exit after the home screen");
-});
-
-test("pillView: Running with the CPU count (ok), a per-CPU memory failure (warn), Not started (err), Stopped (off)", () => {
-	assert.deepEqual(pillView({ stage: BOOTED, "home screen": "52.3 s" }, 4), { tone: "ok", text: "Running · 4 CPUs" });
-	assert.deepEqual(pillView({ stage: RESTORED }, 8), { tone: "ok", text: "Running · 8 CPUs" });
-	assert.deepEqual(pillView({ stage: RESTORED }, undefined), { tone: "ok", text: "Running" }, "no count known");
-	assert.deepEqual(pillView({ stage: BOOTED, "home screen": "57.0 s", kernel: "this boot ran out of the kernel's per-CPU memory; reload the page" }, 8),
-		{ tone: "warn", text: "Running · 8 CPUs", title: "Android ran out of per-CPU memory, so some of its services did not start: reload the page" });
-	assert.deepEqual(pillView({ stage: "failed: x" }, 4), { tone: "err", text: "Not started" });
-	assert.deepEqual(pillView({ stage: "exited: halt (code 0)" }, 4), { tone: "off", text: "Stopped" });
-	assert.deepEqual(pillView({ stage: "exited: stopped from the page (code 0)", "home screen": "52.3 s" }, 4), { tone: "off", text: "Stopped" }, "Stop");
-});
-
-test("pillView: a kernel that failed (its panic, or an exit of a panic, trap or fatal error) is Stopped in the error tone, with why", () => {
-	const failed = { tone: "err", text: "Stopped", title: "Android stopped: its kernel failed (Details has its log); reload the page" };
-	assert.deepEqual(pillView({ stage: "kernel panic (see the log)", "home screen": "52.3 s" }, 4), failed);
-	assert.deepEqual(pillView({ stage: "exited: panic: Attempted to kill init! exitcode=0x0000000b (code 253)", "home screen": "52.3 s" }, 4), failed);
-	assert.deepEqual(pillView({ stage: "exited: trap: unreachable (code 254)" }, 8), failed);
-});
-
-test("pillView: a session a Save ended says so, off, whatever the stage", () => {
-	const ended = { tone: "off", text: "This session ended with its Save; reload to start again" };
-	assert.deepEqual(pillView({ stage: BOOTED, "home screen": "52.3 s", save: "saved in 41.2 s: ..." }, 4, true), ended, "before the machine's exit");
-	assert.deepEqual(pillView({ stage: "exited: snapshot (code 0)", "home screen": "52.3 s" }, 8, true), ended, "after it");
-	assert.deepEqual(pillView({ stage: "exited: halt (code 0)" }, 4, false), { tone: "off", text: "Stopped" }, "no Save: Stopped");
-});
 
 test("toastFor apk: the end of an install (opened, no app icon, failed) gives a toast that stays; its stages give none", () => {
 	assert.deepEqual(toastFor("apk", "Etar.apk (3.1 MiB): opened ws.xsoh.etar 9.8 s after the drop (sent in 0.4 s, installed at 6.1 s, cold start)"),

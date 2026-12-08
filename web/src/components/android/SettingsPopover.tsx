@@ -88,7 +88,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const report = useAndroidUi((s) => s.report);
 	return (
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
-			className="popover android-cc-more">
+			className="popover">
 			{children}
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

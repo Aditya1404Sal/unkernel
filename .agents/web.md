@@ -2754,10 +2754,14 @@ the APK install (`web/test/android-apk.test.ts`); `src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
-`src/android-view.ts` what the page shows for its status lines: the
-starting or running state (or a session a Save ended), an event's
-toast, the lines as text, and the running panel's state line
-(`stateLine()`, `uptimeText()`; `web/test/android-view.test.ts`).
+`src/android-view.ts` what the page shows for its status lines: an
+event's toast, the lines as text, and the running panel's state line
+and its internet (`stateLine()`, `uptimeText()`, `netOfLog()`;
+`web/test/android-view.test.ts`). The page's sentences are in
+`src/wasmdroid-text.ts` (`downloadRow` included); the state line's
+machine facts (Running, Starting, Ended, "internet on") live with
+their rule in `src/android-view.ts`, and the short labels of the
+panel's rows, tiles and settings with their components.
 
 - **Layout**: one DOM tree that `src/android.css` lays out on a grid
   over the window (`#android`, `Page.tsx`): the phone on a deep green

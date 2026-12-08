@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The running phone's Control Center (.android-cc, in the column's panel slot, Column.tsx), modelled on unkernel's own
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
-// - wide, top to bottom in a two-column grid: the brand row (the wordmark; Source, About), the state line (a dot in the
+// - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About), the state line (a dot in the
 //   state's colour, its name, the facts in mono: stateLine), the tiles Install APK, Full screen, Look and Restart
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Look,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
@@ -12,10 +12,10 @@
 // the grid's own items. The row comes first, so on a stacked page Tab goes from More into its sheet. After the session
 // ended (`ended`) the keys that need the machine dim.
 import { useEffect, useReducer } from "react";
-import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { useAndroidUi } from "../../android-ui.ts";
 import { stateLine } from "../../android-view.ts";
-import { SITE } from "../../wasmdroid.ts";
 import { ApkPanel } from "./ApkPanel.tsx";
+import { BrandRow } from "./BrandRow.tsx";
 import { PhoneRow } from "./PhoneRow.tsx";
 import { SettingsPopover } from "./SettingsPopover.tsx";
 
@@ -25,13 +25,7 @@ export function ControlPanel() {
 		<div className="android-cc" data-ended={ended || undefined}>
 			<PhoneRow />
 			<SettingsPopover>
-				<nav className="android-landing-nav cc-brand" aria-label="wasmdroid">
-					<b className="android-brand">wasm<span>droid</span></b>
-					<span className="android-landing-links">
-						<a href={SITE.source[0].href} target="_blank" rel="noopener">Source</a>
-						<button id="android-about" type="button" onClick={() => androidUi.set({ popover: false, sheet: "about" })}>About</button>
-					</span>
-				</nav>
+				<BrandRow aboutId="android-about" className="cc-brand" />
 				<StateLine />
 			</SettingsPopover>
 			<ApkPanel />
