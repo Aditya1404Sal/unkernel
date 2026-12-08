@@ -96,6 +96,21 @@
   less RAM available at boot at 2 GiB (2026-11-29). Measured on the same
   base and off: UDF_FS +94 KB lowered (+37 KB gzip), HFSPLUS_FS +118 KB
   (+47 KB), NTFS3_FS +229 KB (+96 KB; ntfs-3g runs on FUSE).
+- FS_VERITY (CRYPTO_HASH_INFO and the SHA-512 library follow; the SHA-256
+  one was already in): files with fs-verity on ext4, the only file system
+  here that has it (not erofs, tmpfs or 9p; overlayfs's `verity=`, which
+  composefs uses, checks a data layer's files with it: untested). Without
+  it such a file does not open (EOPNOTSUPP), as in composefs object stores
+  (bootc) and on Android. On an ext4 image made with `mkfs.ext4 -b 4096
+  -O verity` (the Merkle tree block may not exceed the fs block),
+  FS_IOC_ENABLE_VERITY, FS_IOC_MEASURE_VERITY (the digest matches one
+  computed on the host), reading the file back and EPERM for opening it
+  to write work, on 1 and 2 CPUs. The data disk's template is made
+  without the `verity` feature (`tune2fs -O verity` adds it). The UP `vmlinux32.wasm` grows 32,700
+  bytes, +13,798 gzip -n -9; the SMP one 32,880 bytes, +12,613 gzip; the
+  minimum of `env.memory` and the imports are unchanged, the boot
+  `Memory:` line at 2 GiB 4 KiB less on UP and the same on SMP
+  (2026-12-08, LLVM 22.1.8 and Binaryen 133).
 - kwcam (devices.md): MEDIA_SUPPORT, MEDIA_SUPPORT_FILTER with every
   media category off and MEDIA_SUBDRV_AUTOSELECT off, VIDEO_KWCAM (which
   selects VIDEO_DEV and VIDEOBUF2_DMA_CONTIG): the V4L2 core, videobuf2 and
@@ -128,6 +143,17 @@
   (`wasm_driver_usb_*`) (2026-11-29, LLVM 22.1.8 and Binaryen 133). Of the
   objects, usbcore is about 257 KB, the four serial drivers with
   usbserial 126 KB, kwusb 15 KB.
+- kwsnd's PCM timer: SND_PCM_TIMER (SND_TIMER follows), which alsa-lib's
+  dmix waits on, so that several programs share the card without a sound
+  server: two `aplay` through a dmix of hw:0,0 play at once and the host
+  gets them mixed, where a second open of hw:0,0 is EBUSY (on 1 and 2
+  CPUs). The guest's ALSA configuration has to name dmix: alsa-lib has no
+  card file for kwsnd, so its default is a plug over hw:0,0, and dmix's
+  `ipc_gid` must be a group that exists. kwtest's `sound timer:` check
+  (`/dev/snd/timer`). The UP `vmlinux32.wasm` grows 22,022 bytes, +8,916
+  gzip -n -9; the SMP one 22,476 bytes, +7,567 gzip; the minimum of
+  `env.memory`, the imports and the boot `Memory:` line at 2 GiB are
+  unchanged (2026-12-08, LLVM 22.1.8 and Binaryen 133).
 - COREDUMP (ELF_CORE follows): the notes come from the ptrace regsets
   (`CORE_DUMP_USE_REGSET`, as arm64), so `gdb prog core` works; +23.5 KB
   lowered (8,553,809 to 8,577,327 bytes), +9.1 KB gzip, +25 KB wasm64,
@@ -194,6 +220,20 @@
   unmovable, and with files 0.07 to 0.23 MiB per pod made (256 KiB)
   against 0.09 to 0.23 MiB (4 MiB). Other large allocations are not
   measured (THP is off).
+- Landlock with the LSM framework (SECURITY, SECURITY_LANDLOCK; the
+  `.config` gains SECURITY_PATH, SECURITY_NETWORK and INTEGRITY with them,
+  and LSM keeps its default list, of which only landlock is built): sandbox
+  runtimes that confine their own workloads need it, such as OpenShell's
+  `openshell-sandbox`, which requires ABI 3 or later; with it, that
+  runtime's `capability-probe` qualifies in the guest (Landlock, seccomp
+  user notification with ADDFD, task memory, socket confinement). kwtest's
+  `landlock:` check. The UP `vmlinux32.wasm` grows 81,557 bytes, +25,316
+  gzip -n -9, one Wasm page to the minimum of `env.memory` (174 to 175),
+  36 KiB less in the boot `Memory:` line at 2 GiB; the SMP one 80,933
+  bytes, +26,988 gzip, its minimum unchanged (184); no new imports
+  (2026-12-08, LLVM 22.1.8 and Binaryen 133).
+  Runtime cost (the LSM hooks Landlock registers run without a ruleset
+  too) is not measured.
 - `FRAME_WARN=3072`: clang's wasm backend gives each variadic call its own
   16-byte stack slot (`snmp_seq_show` 2304 bytes, all others under 1024).
   The kernel builds without warnings; keep it that way.
