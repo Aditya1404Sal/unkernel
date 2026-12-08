@@ -271,7 +271,9 @@
 .android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (pointer: coarse) {
 	.cc-link { min-height: var(--hit); }
-	#android[data-layout="stack"] #android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+	/* Touch-sized in both layouts (a tablet can be wide); the wide tiles' rule wins for Restart. */
+	#android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+	#android[data-layout="wide"] #row-off { height: var(--hit); }
 	#android[data-layout="wide"] .cc-item { height: var(--hit); }
 	.android-seg-item { height: calc(var(--hit) - 6px); padding-inline: 14px; }
 }

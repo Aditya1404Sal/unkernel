@@ -2865,7 +2865,10 @@ toast, the lines as text, and the running panel's state line
   disk `#sync`, Stop `#stop` and Delete download `#delete-download` with
   its question, each with what it does; Save's note says what a Save
   waits for while it waits), and Off `#row-off`, outlined in the danger
-  colour, beside them. Nothing hides behind a menu there. Stacked, the
+  colour, beside them. Nothing hides behind a menu there. With a coarse
+  pointer (a touch screen, a tablet can be wide) the rows, the links,
+  the buttons of the settings' part and Off are touch-sized (`--hit`,
+  40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
   APK, Look, Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
