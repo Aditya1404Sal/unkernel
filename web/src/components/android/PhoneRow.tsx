@@ -20,7 +20,7 @@ export function PhoneRow() {
 	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">
-			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (a right click on the screen is Back too)"><BackIcon size={16} />Back</button>
+			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (Esc on the focused screen, or a right click on it, is Back too)"><BackIcon size={16} />Back<kbd className="cc-kbd">Esc</kbd></button>
 			<button id="row-home" type="button" className={`${B} cc-item`}><HomeIcon size={16} />Home</button>
 			<button id="row-apps" type="button" className={`${B} cc-item`}><GridIcon size={16} />Apps</button>
 			<button id="row-apk" type="button" className={`${B} cc-tile`} title="Install APK: pick an APK, or drop one anywhere on the page"><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>

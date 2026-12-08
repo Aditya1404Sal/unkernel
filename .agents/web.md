@@ -2823,8 +2823,9 @@ toast, the lines as text, and the running panel's state line
   machine ends, which also marks the session ended); a 2 by 2 grid of
   tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
   screen `#row-full`, Look `#row-look` (dark or light) and Restart
-  Android `#restart`; the rows Back `#row-back`, Home `#row-home` and
-  Apps `#row-apps` (no key hints); the settings rows, an uppercase mono
+  Android `#restart`; the rows Back `#row-back` (its key, Esc, at the
+  row's end: Android takes Esc on the focused screen as Back), Home
+  `#row-home` and Apps `#row-apps`; the settings rows, an uppercase mono
   label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Look (Auto, Dark, Light: three radio

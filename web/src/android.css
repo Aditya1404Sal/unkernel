@@ -194,6 +194,9 @@
 	font-weight: 400; color: var(--color-muted);
 }
 #android[data-layout="wide"] .cc-item:not(:disabled):hover { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-fg); }
+/* Back's key: Android takes Esc on the focused screen as Back. Wide only: the slim row has no hints. */
+.cc-kbd { display: none; }
+#android[data-layout="wide"] .cc-kbd { display: inline; margin-left: auto; font: 500 10.5px/1 var(--font-mono); color: var(--color-faint); }
 
 /* The state line: a dot in the state's colour and its name; the facts in mono. */
 .cc-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12.5px; }
