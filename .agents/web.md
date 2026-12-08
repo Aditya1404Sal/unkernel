@@ -2870,11 +2870,13 @@ toast, the lines as text, and the running panel's state line
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, Look, Full screen, Off and More `#settings`), and the rest of the
+  APK, "?" for Will my app work? (stacked only, one tap as on the page
+  before), Look, Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens
   over the row, a sheet along the bottom edge below 640 px; Will my app
-  work? opens over the row too. The boxes of the two groups,
+  work? opens over the row too, and takes the focus unless the screen
+  has it. The boxes of the two groups,
   `#android-settings` and `#android-row`, are `display: contents` on a
   wide page, so their buttons are the panel grid's items, placed by area
   and focused in the grid's order (`reading-flow`; Off, in the links'

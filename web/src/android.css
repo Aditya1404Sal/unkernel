@@ -162,7 +162,7 @@
 		"links links" "report report" "adv adv";
 }
 #android[data-layout="wide"] :is(#android-settings, #android-row) { display: contents; }
-#android[data-layout="wide"] :is(#settings, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
+#android[data-layout="wide"] :is(#settings, .cc-apk-q, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
 #android[data-layout="wide"] .cc-brand { grid-area: brand; margin-bottom: 18px; }
 #android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
 #android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }

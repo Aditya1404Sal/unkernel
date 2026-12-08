@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
-// Home, Apps, Install APK (#apkfile is its hidden file input), Look, Full screen, Off, and More (#settings), which
-// opens the rest of the panel as a sheet on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
+// Home, Apps, Install APK (#apkfile is its hidden file input) with "?" (Will my app work?, on a stacked page only: the
+// wide panel has the link), Look, Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
+// on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
 // and #row-off and alone sets their .disabled; Look and Full screen are the page's own. android.css lays these same
 // buttons out: on a wide page in the panel's grid (Install APK, Full screen and Look as tiles, Back, Home and Apps as
 // rows, Off at its foot, More not shown), on a stacked one as the slim row under the phone. A click on Back, Home or
 // Apps leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
 import type { MouseEvent } from "react";
-import { androidUi, pageTheme, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, pageTheme, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, PowerIcon, SettingsIcon, WallpaperIcon } from "../icons.tsx";
 
 /** Look: the other of dark and light (the panel's Look row has Auto too). */
@@ -22,6 +23,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
 export function PhoneRow() {
 	const apkBusy = useAndroidUi((s) => s.apkBusy);
 	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
+	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">
 			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (Esc on the focused screen, or a right click on it, is Back too)" aria-keyshortcuts="Escape"
@@ -29,6 +31,8 @@ export function PhoneRow() {
 			<button id="row-home" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><HomeIcon size={16} />Home</button>
 			<button id="row-apps" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><GridIcon size={16} />Apps</button>
 			<button id="row-apk" type="button" className={`${B} cc-tile`} title="Install APK: pick an APK, or drop one anywhere on the page"><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
+			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
+				onClick={() => uiApkPanel(!apkPanel)}>?</button>
 			<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
 			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}><WallpaperIcon size={16} />Look</button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>

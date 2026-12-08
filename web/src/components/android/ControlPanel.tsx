@@ -6,7 +6,7 @@
 //   state's colour, its name, the facts in mono: stateLine), the tiles Install APK, Full screen, Look and Restart
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Look,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
-// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, Look, Full screen, Off, More);
+// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Look, Full screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx) as a popover over the row, a bottom sheet below 640 px.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items. The row comes first, so on a stacked page Tab goes from More into its sheet. After the session
