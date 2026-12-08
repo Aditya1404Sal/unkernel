@@ -2199,7 +2199,7 @@ parts that are easy to get wrong.
   lazy run, a read-ahead window and a background piece each stay in one
   block; the opening request and the prefetch keep the image's URL. One
   request at a time uses a URL's HTTP cache entry
-  (`#turn`); a lazy or read-ahead range asked meanwhile skips the cache
+  (`#tryTurn`); a lazy or read-ahead range asked meanwhile skips the cache
   (`no-store`, still checked), the prefetch and a background piece wait
   for the turn before they mark their chunks pending (a read meanwhile
   fetches its own chunks, and the piece then asks only from the first

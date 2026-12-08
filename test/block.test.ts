@@ -1279,7 +1279,7 @@ test("HttpBase cacheTurns: a folded request that fails fails the read's own chun
 		assert.deepEqual(await b.read(5 * CS, 4096), s.img.subarray(5 * CS, 5 * CS + 4096));
 		assert.deepEqual(s.ranges.at(-1), [5 * CS, 10 * CS]);
 		await settled(b);
-		assert.ok(logs.some((m) => /range 1310720-2621439 failed .* reading lazily/.test(m)), logs.join("\n"));
+		assert.ok(logs.some((m) => /range 1310720-2621439 failed .* reading its read-ahead part lazily/.test(m)), logs.join("\n"));
 		assert.ok(!b.chunks.has(6));
 		assert.deepEqual(await b.read(6 * CS + 100, 4096), s.img.subarray(6 * CS + 100, 6 * CS + 4196));
 		assert.deepEqual(s.ranges.at(-1)?.[0], 6 * CS);
