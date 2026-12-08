@@ -3128,7 +3128,7 @@ toast, the lines as text
 
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores the set of the chosen screen size
-(`DEFAULT_SET`: `/lineage/v5/1080/set.json` or `/lineage/v5/1440/set.json`,
+(`DEFAULT_SET`: `/lineage/v6/1080/set.json` or `/lineage/v6/1440/set.json`,
 `localStorage` `wasmdroid.res`; a release whose kernel, renderer or image
 changes has a folder of its own, so the live site's set stays whole while
 the next one is uploaded) on the page's own origin (`?fresh=1`
@@ -3158,7 +3158,7 @@ stored, fetched, stopped; marks `pieces_start`, `pieces_stored`). The build take
 check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
-page restores (`web/public/lineage/v5/<size>/set.json` and the folders beside
+page restores (`web/public/lineage/v6/<size>/set.json` and the folders beside
 it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
@@ -3173,7 +3173,7 @@ status line `snapshot` and on the "Android did not start" card.
 
 A visit that restores a set checks the GPU before the big download
 (`wasmdroid-gpu-check.ts` `checkGpu`, started while the human check runs;
-`?fresh=1` skips it): the set's `/lineage/v5/gpu.json` (untracked, like the
+`?fresh=1` skips it): the set's `/lineage/v6/gpu.json` (untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
 device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,
