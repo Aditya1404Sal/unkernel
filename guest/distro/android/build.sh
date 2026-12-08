@@ -24,15 +24,17 @@
 #                    apps' permissions and app-ops, Fennec as the browser,
 #                    no Bluetooth features, a /data-less fstab
 #   left out         LineageSetupWizard (provision.sh sets what it would),
-#                    the apps and APEXes of ANDROID_TRIM (duplicates of kept
-#                    apps, or for hardware the guest does not have), what
-#                    else names their packages (tools/trim.py: XML entries
-#                    and files, overlays; apk-edits: kept overlays' values),
-#                    and virt.apex's payload but VIRT_KEEP
-#   APEXes           virt.apex's payload as zstd erofs (its lz4 payload
-#                    does not mount on this kernel: erofs' lz4 maps scattered
-#                    pages, and there is no vmap), every compressed APEX
-#                    expanded (tools/apex.py)
+#                    the apps, APEXes and font of ANDROID_TRIM (duplicates of
+#                    kept apps, for hardware the guest does not have, or
+#                    what a phone in a browser does not use), what else
+#                    names them (tools/trim.py: XML entries and files,
+#                    overlays, font entries; apk-edits: kept overlays'
+#                    values), and the payload of each ANDROID_APEX_KEEP APEX
+#                    but what its line keeps
+#   APEXes           every compressed APEX expanded, then each
+#                    ANDROID_APEX_KEEP payload as zstd erofs (virt.apex's lz4
+#                    payload does not mount on this kernel: erofs' lz4 maps
+#                    scattered pages, and there is no vmap) (tools/apex.py)
 #   patches          init, netbpfload, libmeminfo, libandroid_runtime (tools/patch-bins.py)
 #   apps             pins.sh's ANDROID_APPS as system apps in
 #                    /product/app/PACKAGE, ANDROID_APPS_LIBS' libraries
@@ -91,6 +93,9 @@
 #                           work/ folder holds the stage while it builds
 #   KW_ANDROID_TRIM="P..."  the stage paths to leave out instead of
 #                           ANDROID_TRIM (set and empty: none), for a bisect
+#   KW_ANDROID_APEX_KEEP="LINES"  the lines instead of ANDROID_APEX_KEEP, for
+#                           a bisect (virt.apex's stays: its lz4 payload does
+#                           not mount)
 #   KW_ANDROID_KEEP=1       keep the work folder (stage, tar, partitions)
 #   KW_EROFS_COMPRESS, KW_EROFS_OPTS   as guest/lib/image.sh's (default
 #                           zstd,level=22 and -C131072 -Efragments)
@@ -118,9 +123,16 @@ done
 [ -n "${KW_ANDROID_INPUTS:-}" ] || command -v curl >/dev/null || die "needs curl to fetch the inputs (or KW_ANDROID_INPUTS)"
 tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --pax-option)"
 
-# The stage paths the image leaves out: each a duplicate of a kept app or for
-# a device the guest does not have, none on a class path; Twelve (no music on
-# the phone) and Camelot (Fennec opens PDFs) are left out for the same reason.
+# The stage paths the image leaves out: duplicates of kept apps, apps and
+# APEXes for hardware the guest does not have (Twelve: no music on the phone;
+# Camelot: Fennec opens PDFs), and what a phone in a browser does not use:
+# phone and SIM, printing, backup and transfer, work profiles and system
+# updates, dreams and pickers, the serif CJK font (the sans one stays),
+# neuralnetworks (no jar; nothing links or maps its libneuralnetworks.so),
+# cameraserver and the external camera and Bluetooth HALs (no camera, no
+# Bluetooth: each with its program, .rc, VINTF fragment and the libraries
+# only it links).
+# None is on a class path: an APEX with a jar there is on ANDROID_APEX_KEEP.
 # compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
 ANDROID_TRIM="
 	product/app/Aperture product/app/ApertureLensLauncher
@@ -135,35 +147,87 @@ ANDROID_TRIM="
 	vendor/apex/com.android.hardware.drm.clearkey.apex vendor/apex/com.android.hardware.cas.apex
 	system/apex/com.android.apex.cts.shim.apex
 	product/etc/permissions/android.software.freeform_window_management.xml
-	product/etc/permissions/device_virt-android.software.freeform_window_management.xml"
-# What virt.apex's payload keeps (fnmatch on its paths; its links into
-# /system/lib64 stay): its manifest, the class-path jars and etc/classpaths
-# (derive_classpath), its aconfig flag files, the app that defines the AVF
-# permissions, the preinstall list (trim.py drops the left-out apps'
-# entries), the library its manifest provides (libavf) and the JNI libraries
-# framework-virtualization.jar loads with the two they link, and
-# virtualizationservice with its .rc: the APEX's VirtualizationSystemService,
-# which system_server starts whatever the device's features, waits after each
-# uninstall for android.system.virtualizationmaintenance, a lazy service only
-# that .rc declares. Out: virtmgr, crosvm and the other programs, their .rc
-# and VINTF files, the microdroid images and firmware, VmTerminalApp and
-# EmptyPayloadApp. There is no hypervisor (ro.boot.hypervisor.* unset), so
-# AVF reports no VM capability either way.
-VIRT_KEEP="apex_manifest.pb javalib/*.jar etc/classpaths/* etc/aconfig_flags.pb etc/flag.* etc/package.map
-	app/android.system.virtualmachine.res@*/* etc/sysconfig/*.xml lib64/libavf.so lib64/libvirtualizationservice_jni.so
-	lib64/libvirtualmachine_jni.so lib64/android.system.virtualization*-ndk.so
-	bin/virtualizationservice etc/virtualizationservice.rc"
+	product/etc/permissions/device_virt-android.software.freeform_window_management.xml
+	system/priv-app/TeleService system/priv-app/TelephonyProvider system/priv-app/MmsService system/app/SimAppDialog
+	system/priv-app/TelecomShim system/priv-app/BlockedNumberProvider system_ext/app/WAPPushManager
+	system/app/PrintSpooler system/priv-app/BuiltInPrintService system/app/PrintRecommendationService
+	system/priv-app/BackupRestoreConfirmation system/priv-app/LocalTransport system/priv-app/SharedStorageBackup
+	system/app/WallpaperBackup system_ext/app/LocalContactsBackup
+	system/app/CameraExtensionsProxy system/app/SecureElement system/app/BluetoothMidiService system/priv-app/MtpService
+	system/priv-app/DeviceDiagnostics system_ext/priv-app/AudioFX
+	system/priv-app/ManagedProvisioning system/priv-app/DynamicSystemInstallationService system/priv-app/PrivateSpace
+	system/app/CompanionDeviceManager
+	system/app/BasicDreams system/priv-app/LiveWallpapersPicker system_ext/priv-app/AvatarPicker system/priv-app/EyeDropper
+	product/app/Canvas
+	system/apex/com.android.neuralnetworks.apex
+	system/fonts/NotoSerifCJK-Regular.ttc
+	system/bin/cameraserver system/etc/init/cameraserver.rc system/etc/vintf/manifest/manifest_android.frameworks.cameraservice.service.xml
+	vendor/bin/hw/android.hardware.camera.provider-V1-external-service
+	vendor/etc/init/android.hardware.camera.provider-V1-external-service.rc
+	vendor/etc/vintf/manifest/manifest_mainline_common_external-camera-provider-hal.xml
+	vendor/etc/external_camera_config.xml vendor/lib64/android.hardware.camera.provider-V1-external-impl.so
+	vendor/lib64/camera.device-external-impl.so vendor/lib64/android.hardware.camera.provider-V1-ndk.so
+	vendor/lib64/android.hardware.camera.device-V1-ndk.so vendor/lib64/android.hardware.camera.common-V1-ndk.so
+	vendor/lib64/android.hardware.camera.metadata-V1-ndk.so
+	vendor/bin/hw/android.hardware.bluetooth-service.default vendor/etc/init/bluetooth-service-default.rc
+	vendor/etc/vintf/manifest/bluetooth-service-default.xml vendor/lib64/android.hardware.bluetooth-V1-ndk.so"
+# The APEXes that keep only part of their payload, one a line: the stage path,
+# then fnmatch patterns on the payload's paths (its links stay). Each keeps
+# $JARS: its manifest, the jars and etc/classpaths (derive_classpath, the
+# boot class path or system_server), its aconfig flag files; what else goes
+# names its packages (trim.py). Two with jars there stay whole: npumanager
+# (the rest is the JNI library service-npumanager loads, with the libraries it
+# links) and healthfitness (its HealthConnectController defines the health
+# permissions the platform's split permissions name: without it system_server
+# stops at its start, "Unknown implicit permission").
+#   virt.apex: the app that defines the AVF permissions, the preinstall list
+#     (trim.py drops the left-out apps' entries), the library its manifest
+#     provides (libavf) and the JNI libraries framework-virtualization.jar
+#     loads with the two they link, and virtualizationservice with its .rc:
+#     the APEX's VirtualizationSystemService, which system_server starts
+#     whatever the device's features, waits after each uninstall for
+#     android.system.virtualizationmaintenance, a lazy service only that .rc
+#     declares. Out: virtmgr, crosvm and the other programs, their .rc and
+#     VINTF files, the microdroid images and firmware, VmTerminalApp and
+#     EmptyPayloadApp. There is no hypervisor (ro.boot.hypervisor.* unset),
+#     so AVF reports no VM capability either way.
+#   adservices: SdkSandbox and its preinstall entry (PackageManager stops
+#     the boot unless there is one SDK sandbox package), etc/sdkinfo.pb
+#     (derive_sdk's extension versions). Out: AdServicesApk and the two JNI
+#     libraries only it loads.
+#   ondevicepersonalization: out its two apps and the JNI libraries they load.
+#   rkpd: out rkpdapp.
+#   uwb: out service-uwb's JNI library with the three it links (no UWB
+#     hardware: nothing loads it), and ServiceUwbResources.
+#   nfcservices: its boot image profile. Out: the NFC app, its JNI library
+#     and its libnfc-nci.conf (no NFC hardware).
+#   devicelock: out DeviceLockController and the XML that declares the
+#     device_lock feature with its permissions, so system_server no longer
+#     starts DeviceLockService (service-devicelock) for it.
+JARS="apex_manifest.pb javalib/*.jar etc/classpaths/* etc/aconfig_flags.pb etc/flag.* etc/package.map"
+ANDROID_APEX_KEEP="
+	system/apex/com.android.virt.apex $JARS app/android.system.virtualmachine.res@*/* etc/sysconfig/*.xml lib64/libavf.so \
+		lib64/libvirtualizationservice_jni.so lib64/libvirtualmachine_jni.so lib64/android.system.virtualization*-ndk.so \
+		bin/virtualizationservice etc/virtualizationservice.rc
+	system/apex/com.android.adservices.apex $JARS etc/sdkinfo.pb app/SdkSandbox@*/* \
+		etc/sysconfig/preinstalled-packages-com.android.sdksandbox.xml
+	system/apex/com.android.ondevicepersonalization.apex $JARS etc/sdkinfo.pb
+	system/apex/com.android.rkpd.apex $JARS
+	system/apex/com.android.uwb.apex $JARS
+	system/apex/com.android.nfcservices.apex $JARS etc/boot-image.prof
+	system/apex/com.android.devicelock.apex $JARS etc/sdkinfo.pb"
 PARTS="system system_ext product vendor odm vendor_dlkm system_dlkm"
-VIRT=system/apex/com.android.virt.apex
 TETHERING=system/apex/com.android.tethering.apex
 KW_EROFS_COMPRESS="${KW_EROFS_COMPRESS:-zstd,level=22}"
 KW_EROFS_OPTS="${KW_EROFS_OPTS:--C131072 -Efragments}"
 
 set -f                                  # words, not patterns
 read -r -a trim <<<"$(echo ${KW_ANDROID_TRIM-$ANDROID_TRIM})"
-read -r -a virt_keep <<<"$(echo $VIRT_KEEP)"
 set +f
 [ "${#trim[@]}" = 0 ] || trim=("${trim[@]%/}")
+mapfile -t apex_keep < <(sed -e 's/^[[:space:]]*//' -e '/^$/d' <<<"${KW_ANDROID_APEX_KEEP-$ANDROID_APEX_KEEP}")
+printf '%s\n' "${apex_keep[@]}" | grep -q '^system/apex/com\.android\.virt\.apex[[:space:]]' ||
+	die "ANDROID_APEX_KEEP has no virt.apex line: its lz4 payload does not mount"
 
 out="$(realpath -m "${KW_ANDROID_OUT:-$build/android}")"
 work="$out/work"
@@ -336,24 +400,43 @@ echo android > "$S/usr/lib/kw-distro"
 install_tree "$here/rootfs" "$S"
 
 # 6. What the image leaves out, each one there: LineageSetupWizard, the trims
-# and virt.apex's payload but VIRT_KEEP (apex.py cut takes the payload's tar
-# down to VIRT_KEEP, its headers as they are; the rest goes to $T/cut, the
-# kept XML files to $T/xml; step 7 makes the payload of it). Before they go,
-# trim.py takes their packages (an APEX's payload, mounted here, and the cut
-# hold APKs too) and removes what else names one.
+# and each ANDROID_APEX_KEEP payload but what its line keeps. First every
+# compressed APEX is expanded, so that the lists name .apex files: each
+# .capex replaced by its original APEX, with the .capex's SELinux label
+# (apexd and zygote are denied an unlabelled one). apex.py cut takes a kept
+# payload's tar down to its line, its headers as they are; the rest goes to
+# $K/cut, the kept XML files to $K/xml (step 7 makes the payload of it).
+# Before they go, trim.py takes their packages (an APEX's payload, mounted
+# here, and the cuts hold APKs too) and removes what else names one.
 say "6 removals"
-T="$work/virt-apex"
-mkdir -p "$T"
-python3 -I "$tools/apex.py" fs "$S/$VIRT" "$T/fs.img"
-mount_ro "$T/fs.img" "$work/mnt/virt"
-tar --sort=name --numeric-owner --xattrs --xattrs-include='*' -C "$work/mnt/virt" -cf "$T/full.tar" .
-unmount_all
-rm -f "$T/fs.img"
-python3 -I "$tools/apex.py" cut "$T/full.tar" "$T/fs.tar" "$T/cut" "$T/xml" "${virt_keep[@]}"
-rm -f "$T/full.tar"
-mapfile -t virtcut < <(find "$T/cut" ! -type d -printf '%P\n' | LC_ALL=C sort)
+capex=()
+for d in system/apex system_ext/apex product/apex vendor/apex; do
+	[ -d "$S/$d" ] || continue
+	python3 -I "$tools/apex.py" expand "$S/$d" > "$work/capex.txt"
+	while IFS= read -r c; do capex+=("/$d/$c"); done < "$work/capex.txt"
+done
+echo "capex expanded: ${#capex[@]}"
 gone=(system_ext/priv-app/LineageSetupWizard ${trim[@]+"${trim[@]}"})
-roots=("--apk-root=$VIRT payload cut=$T/cut" "--xml-root=$VIRT payload=$T/xml")
+roots=()
+kept=()
+: > "$work/apex-cut.txt"
+for i in "${!apex_keep[@]}"; do
+	read -r -a w <<<"${apex_keep[$i]}"
+	a=${w[0]} K="$work/apex-keep/$i"
+	[ -f "$S/$a" ] || die "ANDROID_APEX_KEEP: no /$a"
+	case " ${gone[*]} " in *" $a "*) die "/$a is on ANDROID_TRIM and ANDROID_APEX_KEEP" ;; esac
+	mkdir -p "$K"
+	python3 -I "$tools/apex.py" fs "$S/$a" "$K/fs.img"
+	mount_ro "$K/fs.img" "$work/mnt/keep-$i"
+	tar --sort=name --numeric-owner --xattrs --xattrs-include='*' -C "$work/mnt/keep-$i" -cf "$K/full.tar" .
+	unmount_all
+	rm -f "$K/fs.img"
+	python3 -I "$tools/apex.py" cut "$K/full.tar" "$K/fs.tar" "$K/cut" "$K/xml" "${w[@]:1}"
+	rm -f "$K/full.tar"
+	find "$K/cut" ! -type d -printf "/$a:/%P\n" | LC_ALL=C sort >> "$work/apex-cut.txt"
+	roots+=("--apk-root=$a payload cut=$K/cut" "--xml-root=$a payload=$K/xml")
+	kept+=("/$a")
+done
 n=0
 for t in "${gone[@]}"; do
 	case "$t" in /* | *..* | "") die "removal: $t is not a stage path" ;; esac
@@ -375,23 +458,18 @@ for t in "${gone[@]}"; do
 	removed+=("/$t")
 done
 
-# 7. virt.apex keeps its payload (its jars are on the boot class path), made
-# from step 6's tar with trim.py's XML edits, as zstd erofs with a UUID of
-# its contents and the image's time; then every compressed APEX expanded,
-# with its .capex's SELinux label (apexd and zygote are denied an
-# unlabelled one).
+# 7. Each ANDROID_APEX_KEEP APEX keeps the rest of its payload (its jars are
+# on a class path), made from step 6's tar with trim.py's XML edits, as zstd
+# erofs with a UUID of its contents and the image's time.
 say "7 APEXes"
-python3 -I "$tools/apex.py" edit "$T/fs.tar" "$T/xml"
-"$erofs/mkfs.erofs" --quiet --tar=f -U "$(uuid_of "android/virt.apex/$(sha256sum < "$T/fs.tar" | cut -d' ' -f1)")" \
-	-T "$ANDROID_EPOCH" --mkfs-time -zzstd,level=9 -C65536 "$T/new.img" "$T/fs.tar"
-python3 -I "$tools/apex.py" put "$S/$VIRT" "$T/new.img"
-capex=()
-for d in system/apex system_ext/apex product/apex vendor/apex; do
-	[ -d "$S/$d" ] || continue
-	python3 -I "$tools/apex.py" expand "$S/$d" > "$work/capex.txt"
-	while IFS= read -r c; do capex+=("/$d/$c"); done < "$work/capex.txt"
+for i in "${!apex_keep[@]}"; do
+	read -r a _ <<<"${apex_keep[$i]}"
+	K="$work/apex-keep/$i" b=${a##*/}
+	python3 -I "$tools/apex.py" edit "$K/fs.tar" "$K/xml"
+	"$erofs/mkfs.erofs" --quiet --tar=f -U "$(uuid_of "android/${b#com.android.}/$(sha256sum < "$K/fs.tar" | cut -d' ' -f1)")" \
+		-T "$ANDROID_EPOCH" --mkfs-time -zzstd,level=9 -C65536 "$K/new.img" "$K/fs.tar"
+	python3 -I "$tools/apex.py" put "$S/$a" "$K/new.img"
 done
-echo "capex expanded: ${#capex[@]}"
 
 # 8. The binary patches (each checks its input's sha256 and bytes).
 say "8 binary patches"
@@ -592,18 +670,22 @@ bytes=$(stat -c %s "$img")
 echo "$sha  android.erofs" > "$img.sha256"
 python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
 	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
-	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "/$VIRT" "${capex[*]}" "$work/trim.json" \
-	"${virtcut[*]}" "$work/apk.json" "$test_key" "$work/looks.json" <<'EOF'
+	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "${kept[*]}" "${capex[*]}" "$work/trim.json" \
+	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" <<'EOF'
 import json, sys
 (out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
- capex, tc, virtcut, apk, test_key, looks) = sys.argv[1:]
+ capex, tc, apexcut, apk, test_key, looks) = sys.argv[1:]
 tc, apk = json.load(open(tc)), json.load(open(apk))
+cut = {}
+for line in open(apexcut).read().split():
+    a, _, f = line.partition(":")
+    cut.setdefault(a, []).append(f)
 j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch": int(epoch), "uuid": uuid, "erofs": erofs,
      "input": {"zip": {"name": zname, "url": zurl, "bytes": int(zbytes), "sha256": zsha},
                "member": {"name": mname, "bytes": int(mbytes), "sha256": msha}},
      "patches": json.loads(patches), "removed": removed.split() + tc["removed"], "apps": apps.split(),
      "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
-     "apexRepacked": repacked.split(), "virtPayloadCut": virtcut.split(), "capexExpanded": capex.split(),
+     "apexRepacked": repacked.split(), "apexPayloadCut": cut, "capexExpanded": capex.split(),
      "apkEdited": [a["path"] for a in apk["apks"]], "looks": json.load(open(looks)), "certificate": apk["certificate"],
      "testKey": test_key == "true"}
 open(out, "w").write(json.dumps(j, indent=2) + "\n")

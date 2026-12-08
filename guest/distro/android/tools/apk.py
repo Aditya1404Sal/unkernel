@@ -35,7 +35,8 @@
                                     written in place (its mode, owner and
                                     SELinux label stay); a when:PACKAGE token
                                     skips the line unless trim.py's
-                                    PACKAGES.json lists PACKAGE as removed.
+                                    PACKAGES.json lists PACKAGE as removed,
+                                    and a PATH it removed is skipped.
                                     OUT.json: what was changed
 
 The key: an RSA key (signatures by RSASSA-PKCS1-v1_5, which, unlike ECDSA,
@@ -459,7 +460,8 @@ def verify(d):
 # ---- the spec ----
 
 def apply(stage, spec, key, packages, out):
-    removed = {p for ps in json.load(open(packages))["packages"].values() for p in ps}
+    tc = json.load(open(packages))
+    removed = {p for ps in tc["packages"].values() for p in ps}
     signer = Signer(key)
     done = []
     for line in open(spec):
@@ -473,6 +475,9 @@ def apply(stage, spec, key, packages, out):
         tokens = [t for t in tokens if not t.startswith("when:")]
         if when and not set(when) <= removed:
             print(f"kept /{rel} as it is (not every package of {' '.join(when)} is removed)")
+            continue
+        if f"/{rel}" in tc["removed"]:
+            print(f"skipped /{rel}: trim.py removed it")
             continue
         p = os.path.join(stage, rel)
         d = open(p, "rb").read()

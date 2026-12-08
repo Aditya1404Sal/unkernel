@@ -6,8 +6,9 @@ run by guest/distro/android/build.sh before it removes them:
 
     trim.py STAGE OUT.json PATH... [--apk-root=NAME=DIR]... [--xml-root=NAME=DIR]...
 
-  packages  of each removed PATH (an XML file under etc/permissions names
-            none): an app folder's APKs (AndroidManifest.xml
+  packages  of each removed PATH (a file that is not an APK or APEX, such
+            as an XML file, a font, a program or its .rc, names none): an
+            app folder's APKs (AndroidManifest.xml
             `package`), an APEX's apex_manifest.pb name, and the APKs under
             each --apk-root=NAME=DIR (a removed APEX's payload, which the
             build mounts at DIR, or what it cuts from virt.apex's payload)
@@ -17,6 +18,9 @@ run by guest/distro/android/build.sh before it removes them:
             payload tree): each element with an attribute that is a removed
             package or one of its components (PACKAGE/CLASS) goes, with its
             lines; a file left with no element goes
+  fonts     {system,system_ext,product}/etc/{fonts,font_fallback}.xml: each
+            <font> element whose file is a removed font file goes, with its
+            lines; a <family> left with no font stops the build
   overlays  {system,system_ext,product,vendor,odm}/overlay: an RRO whose
             target is a removed package, or that is a removed package's own
             (its package is PACKAGE.SUFFIX), goes (its folder too, if it holds
@@ -38,6 +42,8 @@ import zipfile
 
 PARTS = ("system", "system_ext", "product", "vendor", "odm")
 XML_DIRS = [f"{p}/etc/{d}" for p in PARTS for d in ("permissions", "sysconfig", "default-permissions")]
+FONT_XMLS = [f"{p}/etc/{f}" for p in ("system", "system_ext", "product") for f in ("fonts.xml", "font_fallback.xml")]
+FONTS = (".ttc", ".ttf", ".otf")
 TARGET_PACKAGE = 0x01010021                     # android:targetPackage
 
 
@@ -183,6 +189,36 @@ def edit_xml(path, pkgs):
     return len(spans), False
 
 
+def edit_fonts(path, files):
+    """Drop each <font> element whose text is one of FILES; returns the elements dropped."""
+    text = open(path, encoding="utf-8").read()
+    spans = []
+    for m in re.finditer(r"<font\b[^>]*>\s*([^<\s]+)\s*(?:<axis\b[^>]*/>\s*)*</font>", text):
+        if m.group(1) not in files:
+            continue
+        a, b = m.start(), m.end()
+        line_a = text.rfind("\n", 0, a) + 1
+        line_b = text.find("\n", b)
+        line_b = len(text) if line_b < 0 else line_b + 1
+        if not text[line_a:a].strip() and not text[b:line_b].strip():
+            a, b = line_a, line_b
+        spans.append((a, b))
+    if not spans:
+        return 0
+    for a, b in sorted(spans, reverse=True):
+        text = text[:a] + text[b:]
+    doc = ET.fromstring(text.encode("utf-8"))
+    for e in doc.iter("font"):
+        if (e.text or "").strip() in files:
+            die(f"{path}: a <font> still names a removed font")
+    for e in doc.iter("family"):
+        if e.find("font") is None:
+            die(f"{path}: a <family> is left with no font")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return len(spans)
+
+
 def main():
     args = sys.argv[1:]
     roots = [a[len("--apk-root="):].split("=", 1) for a in args if a.startswith("--apk-root=")]
@@ -195,7 +231,7 @@ def main():
 
     for g in gone:
         p = os.path.join(stage, g)
-        if p.endswith(".xml") and os.path.isfile(p):
+        if os.path.isfile(p) and not p.endswith((".apk", ".apex")):
             res["packages"][f"/{g}"] = []
             continue
         if os.path.isdir(p):
@@ -233,6 +269,13 @@ def main():
                 elif k:
                     res["edited"].append(rel)
                     print(f"edited {rel}: {k} element(s) naming removed packages")
+
+    fonts = {os.path.basename(g) for g in gone if g.endswith(FONTS)}
+    for x in FONT_XMLS if fonts else ():
+        f = os.path.join(stage, x)
+        if os.path.isfile(f) and not os.path.islink(f) and (k := edit_fonts(f, fonts)):
+            res["edited"].append(f"/{x}")
+            print(f"edited /{x}: {k} font element(s) of removed fonts")
 
     for part in PARTS:
         for a in list(apks(os.path.join(stage, part, "overlay"))):

@@ -537,12 +537,19 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   replaced by `/system/bin/true` (no modules); `nonencrypted` triggered
   (no fstab entry for `/data`); the patched netbpfload bound over the
   tethering APEX's. Left out: LineageSetupWizard, `ANDROID_TRIM` in
-  build.sh (duplicate apps, apps and APEXes for hardware the guest lacks),
-  virt.apex's payload but what system_server and the boot class path need
-  (`VIRT_KEEP`), and what names a left-out package (`tools/trim.py`: XML
-  entries and files, overlays; `apk-edits`: the kept overlays' values).
-  virt.apex's payload becomes zstd erofs (its lz4 one does not mount: no
-  vmap), compressed APEXes are expanded with their `.capex`'s label, three
+  build.sh (duplicate apps, apps and APEXes for hardware the guest lacks,
+  and what a phone in a browser does not use: phone and SIM, printing,
+  backup, work profiles and system updates, dreams and pickers, the serif
+  CJK font, the neuralnetworks APEX, cameraserver and the camera and
+  Bluetooth HALs), the payload of each `ANDROID_APEX_KEEP` APEX but its
+  line (virt.apex, and adservices, ondevicepersonalization, rkpd, uwb,
+  nfcservices and devicelock, whose jars are on a class path:
+  they keep the jars, their metadata and what the jars load, not their
+  apps), and what names a left-out package or font (`tools/trim.py`: XML
+  entries and files, overlays, font entries; `apk-edits`: the kept
+  overlays' values). Compressed APEXes are expanded with their `.capex`'s
+  label, the kept payloads become zstd erofs (virt.apex's lz4 one does not
+  mount: no vmap), three
   binaries are patched (`tools/patch-bins.py`: init's restorecon thread
   and enforcing, netbpfload without an eBPF JIT, libmeminfo without the
   gpu_mem map), the seven apps are system apps in `/product/app` (Fennec's
