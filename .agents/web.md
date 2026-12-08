@@ -2774,9 +2774,12 @@ toast, the lines as text, and the running panel's state line
   `web/test/android-ui.test.ts`):
   `wide`, the stage on the left and the column on the right, `--col`
   wide (420 px, down to 340 px), with 16 px gutters and a 48 px gap,
-  the page fixed and the column scrolling; or `stack`, the stage as
-  tall as the window inside the gutters on top and the column under
-  it, the page scrolling. The stage's padding is 20 px top and bottom
+  the page fixed and the column scrolling; or `stack`, the stage on
+  top and the column under it, the page scrolling: before Start the
+  stage is 132 px shorter than the window inside the gutters
+  (`LANDING_PEEK`), so the brand row and the headline show under it
+  in the first view, as on the page before it; while the phone runs
+  the stage takes what the slim row leaves. The stage's padding is 20 px top and bottom
   and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
   stacked page has 8 px gutters, 12 by 8 px of padding and the slim
   row under the stage; below 640 px it is edge to edge (no gutters,

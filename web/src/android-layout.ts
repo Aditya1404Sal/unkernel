@@ -4,8 +4,11 @@
 // All sizes are CSS px; pure functions, no DOM. android.css draws with these numbers (android-layout.test.ts reads it).
 export type Size = { w: number; h: number };
 
-/** Wide, and a stacked page before Start: the column, the gap, the gutters, the stage's top and bottom padding. */
-export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 16, STAGE_PAD_Y = 20;
+/**
+ * Wide, and a stacked page before Start: the column, the gap, the gutters, the stage's top and bottom padding; and the
+ * window's height a stacked page before Start leaves under its stage, so the brand row and the headline show with it.
+ */
+export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 132;
 /** A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's). */
 export const RUN_GUTTER = 8, RUN_PAD_Y = 12, RUN_PAD_X = 8, ROW_H = 36;
 /** Below this width the page always stacks (android.css's 640 px block), and the running phone is edge to edge: no
@@ -29,7 +32,7 @@ export function phoneHeight(stage: Size, screen: Size): number {
 
 // The larger of the two phones a stacked page draws: before Start, and while it runs (the slim row under it).
 export function stackedPhoneHeight(win: Size, screen: Size): number {
-	const before = phoneHeight({ w: win.w - 2 * GUTTER - 2 * stagePadX(win.w), h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
+	const before = phoneHeight({ w: win.w - 2 * GUTTER - 2 * stagePadX(win.w), h: win.h - 2 * GUTTER - LANDING_PEEK - 2 * STAGE_PAD_Y }, screen);
 	const running = win.w < STACK_BELOW
 		? phoneHeight({ w: win.w, h: win.h - 2 * EDGE_PAD_Y - EDGE_ROW_H }, screen)
 		: phoneHeight({ w: win.w - 2 * RUN_GUTTER - 2 * RUN_PAD_X, h: win.h - 2 * RUN_GUTTER - 2 * RUN_PAD_Y - ROW_H }, screen);

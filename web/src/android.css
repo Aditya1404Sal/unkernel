@@ -3,8 +3,9 @@
 /* The android page's layout (android.html, components/android/), on style.css's tokens and components: the phone on a
    deep green stage (#left) and the column (#android-column) in one grid on the window, over the safe areas. #android's
    data-layout (setLayout, android-layout.ts) picks how: "wide", the stage on the left and the column (--col wide) on the
-   right, the page fixed and the column scrolling; "stack", the stage as tall as the window on top and the column under
-   it, the page scrolling (once the phone runs, narrow edges, and the stage takes what the slim row leaves). data-phase shows the column's
+   right, the page fixed and the column scrolling; "stack", the stage on top and the column under it, the page scrolling
+   (before Start the brand row and the headline show under the stage; once the phone runs, narrow edges, and the stage
+   takes what the slim row leaves). data-phase shows the column's
    landing words (Landing.tsx) or, once the phone runs, the Control Center (ControlPanel.tsx): wide, the panel in the
    column; stacked, the slim row under the stage and More's popover over it. The notices (Page.tsx Notes) sit over the
    column (at the top of the stacked page); the sheets About and Details. Below 640 px (the end of this file) the
@@ -23,9 +24,10 @@
 	grid-template-columns: minmax(0, 1fr) var(--col); grid-template-rows: auto minmax(0, 1fr);
 	grid-template-areas: "stage notes" "stage column"; column-gap: var(--gap); overflow: hidden;
 }
-/* The stage's row is the window's height inside the gutters (100% of the content box); once the phone runs, what the
-   slim row (the column's only part in the flow then) leaves, with narrow edges, so the phone is at least today's. */
-#android[data-layout="stack"] { grid-template-rows: auto 100% auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
+/* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
+   brand row and the headline in the first view; once the phone runs, what the slim row (the column's only part in the
+   flow then) leaves, with narrow edges, so the phone is at least today's. */
+#android[data-layout="stack"] { grid-template-rows: auto calc(100% - 132px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
 
 /* The stage: deep green in both looks, with an edge on the dark page; it clips the frame's shadow. An APK over the page

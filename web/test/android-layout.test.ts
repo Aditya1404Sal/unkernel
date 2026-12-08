@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, stackedPhoneHeight, stagePadX, widePhoneHeight,
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, stackedPhoneHeight, stagePadX, widePhoneHeight,
 } from "../src/android-layout.ts";
 
 const S = { w: 1080, h: 1920 };
@@ -120,6 +120,8 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(page["--stage-py"], `${STAGE_PAD_Y}px`);
 	assert.equal(page["--stage-px"], "clamp(40px, 5vw, 88px)");
 	assert.deepEqual([stagePadX(0), stagePadX(1000), stagePadX(1e5)], [40, 50, 88]);
+	// A stacked page before Start: the stage leaves LANDING_PEEK of the window for the brand row and the headline.
+	assert.match(decls('#android[data-layout="stack"]')["grid-template-rows"], new RegExp(`^auto calc\\(100% - ${LANDING_PEEK}px\\) auto$`));
 	const running = decls('#android[data-layout="stack"][data-phase="phone"]');
 	assert.equal(running["--gutter"], `${RUN_GUTTER}px`);
 	assert.equal(running["--stage-py"], `${RUN_PAD_Y}px`);
