@@ -2849,8 +2849,10 @@ toast, the lines as text, and the running panel's state line
   Android `#restart` (it asks first, as a change of the CPUs does: the
   dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
   Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc); the rows Back `#row-back` (its key, Esc, at the
-  row's end: Android takes Esc on the focused screen as Back), Home
-  `#row-home` and Apps `#row-apps`; the settings rows, an uppercase mono
+  row's end, `aria-keyshortcuts`: Android takes Esc on the focused
+  screen as Back), Home `#row-home` and Apps `#row-apps` (a click on
+  the three takes no focus, so a focused screen keeps Esc and typing);
+  the settings rows, an uppercase mono
   label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Look (Auto, Dark, Light: three radio
