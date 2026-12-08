@@ -18,9 +18,7 @@ const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> =
 	["Calculator (Fossify)", "org.fossify.math", "GPL-3.0 or later"],
 	["Notes (Fossify)", "org.fossify.notes", "GPL-3.0 or later"],
 	["File Manager (Fossify)", "org.fossify.filemanager", "GPL-3.0 or later"],
-	["2048 (Privacy Friendly)", "org.secuso.privacyfriendly2048", "GPL-3.0 or later"],
 	["Etar, a calendar", "ws.xsoh.etar", "GPL-3.0 or later"],
-	["FOSS Browser", "de.baumann.browser", "GPL-3.0 or later", "in the app list"],
 	["Fennec F-Droid (Firefox)", "org.mozilla.fennec_fdroid", "MPL-2.0", "the default browser, the browser icon on the home screen"],
 ];
 
