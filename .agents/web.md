@@ -2825,7 +2825,9 @@ toast, the lines as text, and the running panel's state line
   modelled on unkernel's own, `components/ControlCenter.tsx`): one tree
   that `src/android.css` lays out for both layouts. Wide, the panel
   fills the column (in its middle; it scrolls when taller), top to
-  bottom: the brand row (Source, About `#android-about`); the state
+  bottom: the brand row (Source, About `#android-about`; Source, like
+  every link that leaves the page, the report's mail link included,
+  opens a new tab, so a click never ends the running phone); the state
   line, a dot in the state's colour, Running, Starting or Ended, then in
   mono the CPU count, the screen size, "internet on" or "internet off"
   (only when the page knows it) and the uptime, counted each second

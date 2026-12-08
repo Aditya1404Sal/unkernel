@@ -26,7 +26,7 @@ export function ControlPanel() {
 				<nav className="android-landing-nav cc-brand" aria-label="wasmdroid">
 					<b className="android-brand">wasm<span>droid</span></b>
 					<span className="android-landing-links">
-						<a href={SITE.source[0].href}>Source</a>
+						<a href={SITE.source[0].href} target="_blank" rel="noopener">Source</a>
 						<button id="android-about" type="button" onClick={() => androidUi.set({ popover: false, sheet: "about" })}>About</button>
 					</span>
 				</nav>

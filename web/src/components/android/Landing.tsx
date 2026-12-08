@@ -21,7 +21,7 @@ export function Landing() {
 					<b className="android-brand">wasm<span>droid</span></b>
 					<span className="android-landing-links">
 						<a href="#how">How it works</a>
-						<a href={SITE.source[0].href}>Source</a>
+						<a href={SITE.source[0].href} target="_blank" rel="noopener">Source</a>
 						<button type="button" onClick={() => androidUi.set({ sheet: "about" })}>About</button>
 					</span>
 				</nav>
