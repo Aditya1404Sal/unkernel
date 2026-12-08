@@ -680,13 +680,17 @@ async function remappedSha256(file: string, chunkSize: number, served: number[],
 	return h.digest("hex");
 }
 
+/** The chunk size of a served image's chunk map: HttpBase's own, since the page gives the disk no chunkSize. */
+export const REMAP_CHUNK_BYTES = 256 * 1024;
+
 /**
  * The front, pieces and chunk map of the served image `file`, and `imageSha256`: the SHA-256 of the image the guest sees
  * through the map, null when the file is the image. With `<file>.remap.json` (`{ chunkSize, served, front, apps,
  * imageSha256 }`) the front is [0, front) of the file, the pieces start there and the map is the json's (refused with
- * checkChunkMap's reason when it does not fit the file); its imageSha256 is required and must be what the file read
- * through the map gives. Only a json that does not exist means no map (imageParts): one that cannot be read or parsed
- * fails the build, since a remapped file read without its map is a corrupt image. `trace`: no front, no pieces, no map.
+ * checkChunkMap's reason when it does not fit the file); its chunkSize must be REMAP_CHUNK_BYTES, its front whole
+ * chunks (at least one, at most the file), and its imageSha256 what the file read through the map gives. Only a json
+ * that does not exist means no map (imageParts): one that cannot be read or parsed fails the build, since a remapped
+ * file read without its map is a corrupt image. `trace`: no front, no pieces, no map.
  */
 export async function servedImage(file: string, opts: { trace: boolean }): Promise<{ front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; imageSha256: string | null }> {
 	if (opts.trace) return { front: null, pieces: [], remap: null, imageSha256: null };
@@ -696,29 +700,33 @@ export async function servedImage(file: string, opts: { trace: boolean }): Promi
 		throw new Error(`${name}: cannot be read (${e.code ?? e.message})`, { cause: e });
 	});
 	if (text === null) return { ...(await imageParts(file)), remap: null, imageSha256: null };
-	let json: { chunkSize: number; served: number[]; front: number; imageSha256?: unknown };
+	let json: { chunkSize: unknown; served: number[]; front: unknown; imageSha256?: unknown };
 	try {
 		json = JSON.parse(text);
 	} catch (e) {
 		throw new Error(`${name}: not JSON (${(e as Error).message})`, { cause: e });
 	}
-	const size = (await stat(file)).size;
-	const why = checkChunkMap({ chunkSize: json.chunkSize, served: Uint32Array.from(json.served) }, size);
+	const size = (await stat(file)).size, cs = REMAP_CHUNK_BYTES;
+	if (json.chunkSize !== cs) throw new Error(`${name}: chunkSize ${json.chunkSize}, but the page reads the image in chunks of ${cs} bytes`);
+	const why = checkChunkMap({ chunkSize: cs, served: Uint32Array.from(json.served) }, size);
 	if (why) throw new Error(`${name}: ${why}`);
+	const front = json.front;
+	if (typeof front !== "number" || !Number.isSafeInteger(front) || front < cs || front % cs || front > size)
+		throw new Error(`${name}: front ${front} is not whole chunks of ${cs} bytes, at least one and at most the file's ${size}`);
 	const image = json.imageSha256;
 	if (typeof image !== "string" || !/^[0-9a-f]{64}$/.test(image))
 		throw new Error(`${name}: no imageSha256 (the SHA-256 of the image the guest sees, 64 lowercase hex digits)`);
-	const seen = await remappedSha256(file, json.chunkSize, json.served, size);
+	const seen = await remappedSha256(file, cs, json.served, size);
 	if (seen !== image) throw new Error(`${name}: imageSha256 ${image.slice(0, 12)}…, but the file read through the map gives ${seen.slice(0, 12)}…`);
 	const pieces: Array<{ offset: number; bytes: number; sha256: string }> = [];
-	for (let offset = json.front; json.front && offset < size; offset += PIECE_BYTES) {
+	for (let offset = front; offset < size; offset += PIECE_BYTES) {
 		const n = Math.min(PIECE_BYTES, size - offset);
 		pieces.push({ offset, bytes: n, sha256: await rangeSha256(file, offset, n) });
 	}
 	return {
-		front: json.front ? { bytes: json.front, sha256: await rangeSha256(file, 0, json.front) } : null,
+		front: { bytes: front, sha256: await rangeSha256(file, 0, front) },
 		pieces,
-		remap: { chunkSize: json.chunkSize, served: json.served },
+		remap: { chunkSize: cs, served: json.served },
 		imageSha256: image,
 	};
 }

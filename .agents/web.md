@@ -2859,9 +2859,11 @@ toast, the lines as text
   `[0, front)` of that file, the pieces start there and the json's map
   goes to the page as `Served.distro.remap`; the page passes it to the
   disk (`HttpDiskSpec.remap`). The build refuses a map that
-  `checkChunkMap` rejects for the file's size, and a json without
-  `imageSha256` or whose `imageSha256` is not what the file read through
-  the map gives. Without the json, `imageParts()` as before; only a
+  `checkChunkMap` rejects for the file's size, a `chunkSize` other than
+  the page's 256 KiB (`REMAP_CHUNK_BYTES`, HttpBase's chunk), a `front`
+  that is not whole chunks (at least one, at most the file), and a json
+  without `imageSha256` or whose `imageSha256` is not what the file read
+  through the map gives. Without the json, `imageParts()` as before; only a
   json that does not exist means no map, one that cannot be read or
   parsed fails the build (a remapped file read as the image is a corrupt
   phone).

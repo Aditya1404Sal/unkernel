@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PIECE_BYTES, imageParts, servedImage } from "../scripts/kernel.ts";
+import { PIECE_BYTES, REMAP_CHUNK_BYTES, imageParts, servedImage } from "../scripts/kernel.ts";
 
 const SIZE = 64 * 1024;
 
@@ -82,11 +82,13 @@ test("imageParts: no front, no pieces", async () => {
 	assert.deepEqual(p.pieces, []);
 });
 
-/** The served file of the servedImage tests: chunk k (16 KiB) holds the byte k + 1. */
-const servedBytes = (size = SIZE) => Buffer.from(Array.from({ length: size }, (_, i) => (i >> 14) + 1));
+/** The servedImage tests' chunk (the page's) and served file: four chunks, chunk k holds the byte k + 1. */
+const CS = REMAP_CHUNK_BYTES;
+const SERVED = 4 * CS;
+const servedBytes = (size = SERVED) => Buffer.from(Array.from({ length: size }, (_, i) => Math.floor(i / CS) + 1));
 
 /** The SHA-256 of the image a guest sees in `file` through `served` (guest chunk g at served chunk served[g]). */
-function guestSha(file: Buffer, served: number[], cs = 16384): string {
+function guestSha(file: Buffer, served: number[], cs = CS): string {
 	const h = createHash("sha256");
 	served.forEach((s, g) => h.update(file.subarray(s * cs, s * cs + Math.min(cs, file.length - g * cs))));
 	return h.digest("hex");
@@ -96,7 +98,7 @@ function guestSha(file: Buffer, served: number[], cs = 16384): string {
 const FOLDER = Symbol("a folder in the json's place");
 
 /** servedImage of a served file with `json` beside it: an object (as JSON), raw text, FOLDER, or null (none). */
-async function served(json: object | string | typeof FOLDER | null, trace = false, size = SIZE) {
+async function served(json: object | string | typeof FOLDER | null, trace = false, size = SERVED) {
 	const dir = await mkdtemp(path.join(tmpdir(), "wd-kernel-"));
 	try {
 		const file = path.join(dir, "android.erofs"), remap = `${file}.remap.json`;
@@ -112,28 +114,28 @@ async function served(json: object | string | typeof FOLDER | null, trace = fals
 
 test("servedImage with a remap json takes its front, its map and the image's SHA-256", async () => {
 	const order = [3, 2, 1, 0], image = guestSha(servedBytes(), order);
-	const json = { chunkSize: 16384, served: order, front: 16384, apps: 0, imageSha256: image };
+	const json = { chunkSize: CS, served: order, front: CS, apps: 0, imageSha256: image };
 	const p = await served(json);
-	assert.equal(p.front?.bytes, 16384);
-	assert.equal(p.pieces[0]?.offset, 16384);
-	assert.deepEqual(p.remap, { chunkSize: 16384, served: json.served });
+	assert.equal(p.front?.bytes, CS);
+	assert.equal(p.pieces[0]?.offset, CS);
+	assert.deepEqual(p.remap, { chunkSize: CS, served: json.served });
 	assert.equal(p.imageSha256, image);
 	assert.notEqual(image, createHash("sha256").update(servedBytes()).digest("hex"), "the image is not the served file");
 });
 
 test("servedImage refuses a json whose map does not fit the file", async () => {
-	await assert.rejects(served({ chunkSize: 16384, served: [0, 1, 2], front: 0, apps: 0, imageSha256: "0".repeat(64) }), /remap/);
+	await assert.rejects(served({ chunkSize: CS, served: [0, 1, 2], front: CS, apps: 0, imageSha256: "0".repeat(64) }), /3 entries for an image of 4 chunks/);
 });
 
 test("servedImage refuses a remap json without the image's SHA-256, or with one the file read through the map does not give", async () => {
-	const order = [3, 2, 1, 0], json = { chunkSize: 16384, served: order, front: 16384, apps: 0 };
+	const order = [3, 2, 1, 0], json = { chunkSize: CS, served: order, front: CS, apps: 0 };
 	await assert.rejects(served(json), /imageSha256/);
 	await assert.rejects(served({ ...json, imageSha256: "ABC" }), /imageSha256/);
 	await assert.rejects(served({ ...json, imageSha256: guestSha(servedBytes(), [0, 1, 2, 3]) }), /imageSha256 .* the file read through the map gives/);
 });
 
 test("servedImage in trace mode, or without a json, serves the image itself (no image SHA-256 of its own)", async () => {
-	const json = { chunkSize: 16384, served: [3, 2, 1, 0], front: 16384, apps: 0, imageSha256: "0".repeat(64) };
+	const json = { chunkSize: CS, served: [3, 2, 1, 0], front: CS, apps: 0, imageSha256: "0".repeat(64) };
 	assert.deepEqual(await served(json, true), { front: null, pieces: [], remap: null, imageSha256: null });
 	const plain = await served(null);
 	assert.equal(plain.remap, null);
@@ -143,4 +145,14 @@ test("servedImage in trace mode, or without a json, serves the image itself (no 
 test("servedImage fails when the remap json is there but cannot be read or parsed: only a missing json means no map", async () => {
 	await assert.rejects(served(FOLDER), /android\.erofs\.remap\.json: cannot be read \(EISDIR\)/);
 	await assert.rejects(served("{ not json"), /android\.erofs\.remap\.json: not JSON/);
+});
+
+test("servedImage refuses a remap json whose chunk is not the page's or whose front is not whole chunks within the file", async () => {
+	const order = [3, 2, 1, 0], json = { chunkSize: CS, served: order, front: CS, apps: 0, imageSha256: guestSha(servedBytes(), order) };
+	await assert.rejects(served({ ...json, chunkSize: CS / 2, served: [7, 6, 5, 4, 3, 2, 1, 0] }), /chunkSize 131072, but the page reads the image in chunks of 262144 bytes/);
+	for (const front of [0, CS / 2, CS + 4096, 5 * CS, -CS, "262144", null])
+		await assert.rejects(served({ ...json, front }), /front .* is not whole chunks of 262144 bytes/, `front ${front}`);
+	const all = await served({ ...json, front: SERVED });
+	assert.equal(all.front?.bytes, SERVED);
+	assert.deepEqual(all.pieces, []);
 });
