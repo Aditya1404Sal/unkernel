@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -94,4 +94,14 @@ test("canDelete: only a download kept in storage", () => {
 test("the requirements carry no download size; the Android row names its version", () => {
 	assert.doesNotMatch(REQS, /GB|MB/);
 	assert.equal(ANDROID_VERSION, "17 · LineageOS 24");
+});
+
+test("downloadRow: files kept in storage say so; else (none yet, or memory only) the visit's size once known, else nothing", () => {
+	assert.equal(downloadRow(null, null), null);
+	assert.equal(downloadRow(null, { bytes: 414_000_000 }), "kept in this browser");
+	assert.equal(downloadRow(414_000_000, null), "414 MB before Start");
+	assert.equal(downloadRow(414_000_000, { bytes: 414_000_000 }), "kept in this browser");
+	// A private window: the files are in memory for this visit only, and the next visit downloads them again.
+	assert.equal(downloadRow(414_000_000, { bytes: 414_000_000, memory: true }), "414 MB before Start");
+	assert.equal(downloadRow(null, { bytes: 414_000_000, memory: true }), null);
 });

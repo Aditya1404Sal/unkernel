@@ -59,6 +59,12 @@ export const deleteFailed = (why: string) => `Could not delete: ${why}. Close ot
 export const NO_STORAGE = "This browser refused the page's storage, so it cannot do this. Reload the page instead.";
 /** A download kept in storage (not only in memory) can be deleted. */
 export const canDelete = (kept: Kept | null | undefined): boolean => !!kept && !kept.memory;
+/**
+ * The Download row of the landing: "kept in this browser" once the files are in storage (canDelete), else the size the
+ * visit fetches before Start (null while unknown: no row). Files kept in memory only download again on the next visit.
+ */
+export const downloadRow = (total: number | null, kept: Kept | null): string | null =>
+	canDelete(kept) ? "kept in this browser" : total === null ? null : `${MB(total)} MB before Start`;
 
 /** The time of day (HH:MM) of `d` in `tz` (an IANA zone; default this browser's). */
 export const clock = (d: Date, tz?: string) =>

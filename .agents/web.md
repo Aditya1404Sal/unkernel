@@ -2808,10 +2808,14 @@ toast, the lines as text, and the running panel's state line
   with How it works, Source and About; the headline and the lead; a
   hairline; the rows, with uppercase mono labels (Screen: the size
   switch, `#res-1080` and `#res-1440`; Android: `ANDROID_VERSION`;
-  Download: `downloadRow`, "N MB before Start" from the store's
-  `downloadTotal`, which `visitFor` sets to every item the visit
-  fetches before Start, kernel included, or "kept in this browser",
-  hidden while unknown); the line of how it works, `#how`; a hairline; the requirements and the
+  Download: `downloadRow` of `src/wasmdroid-text.ts`, "N MB before
+  Start" from the store's `downloadTotal`, which `visitFor` sets to
+  every item the visit fetches before Start, kernel included, or
+  "kept in this browser" once the files are in storage (`kept`, not
+  memory only, as in a private window: those download again on the
+  next visit); `visitFor` resets both at its start, so a switch of
+  the screen size hides the row until the new size is known); the
+  line of how it works, `#how`; a hairline; the requirements and the
   credits) or, once the phone runs, the Control Center
   (`.android-col-panel`, below). The notices (`Page.tsx` Notes) sit
   over the column, and at the top of the stacked page: the card of a

@@ -47,10 +47,6 @@ export function visitItems(s: Served, m: Manifest, manifestUrl: URL, page: URL):
 export const pieceItems = (s: Served, page: URL): StoreItem[] =>
 	s.distro.pieces.map((p) => ({ key: `piece-${p.offset}`, url: new URL(s.distro.url, page).href, bytes: p.bytes, sha256: p.sha256, range: { start: p.offset, end: p.offset + p.bytes } }));
 
-/** The Download row of the landing: "kept in this browser" once the files are stored, else the size the visit fetches before Start (null while unknown: no row). */
-export const downloadRow = (total: number | null, kept: boolean): string | null =>
-	kept ? "kept in this browser" : total === null ? null : `${Math.round(total / 1e6)} MB before Start`;
-
 export const totalBytes = (items: readonly StoreItem[]): number => items.reduce((n, i) => n + i.bytes, 0);
 
 /** When the daily limit lifts: the next 00:00 UTC. */

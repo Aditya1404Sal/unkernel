@@ -819,6 +819,9 @@ function onResChosen(res: Res) {
  */
 async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
 	setCircle({ kind: "downloading", got: 0, total: 0 });
+	// A visit at another screen size fetches other files: the Download row is unknown again until this one knows.
+	setKept(null);
+	setDownloadTotal(null);
 	const site = siteStart(q, res);
 	const start = startOf(site.restore, "", s, "", PAGE);
 	let items: StoreItem[] = [kernelItem(s, PAGE)];

@@ -6,14 +6,13 @@
 // requirements and the credits. Shown only in the landing phase (android.css).
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { ANDROID_VERSION, FOOT, HEADLINE, HOW, LEAD, REQS } from "../../wasmdroid-text.ts";
-import { downloadRow } from "../../wasmdroid-visit.ts";
+import { ANDROID_VERSION, FOOT, HEADLINE, HOW, LEAD, REQS, downloadRow } from "../../wasmdroid-text.ts";
 import { ResSwitch } from "./ResSwitch.tsx";
 
 export function Landing() {
 	const phase = useAndroidUi((s) => s.phase);
 	const has1440 = useAndroidUi((s) => s.has1440);
-	const download = useAndroidUi((s) => downloadRow(s.downloadTotal, s.kept !== null));
+	const download = useAndroidUi((s) => downloadRow(s.downloadTotal, s.kept));
 	return (
 		<>
 			<header className="android-landing-head">
