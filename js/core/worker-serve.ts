@@ -490,11 +490,11 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 			const message = (e as Error)?.message ?? String(e);
 			post({ t: "boot-error", stage, message: stage === "support" ? `in the kernel worker: ${message}` : message });
 			return;
-		} finally {
-			// The kernel's memory holds the snapshot now (or the boot failed): the copy goes, so a
-			// restored tab does not keep the machine's memory twice (the Kernel keeps the object).
-			if (restore) restore.memory = new Uint8Array(0);
 		}
+		// The kernel's memory holds the snapshot now: the copy goes, so a restored tab does not keep
+		// the machine's memory twice. Not after a failed boot (the owner ends this worker then): a boot
+		// aborted while the kernel instantiated still loads the snapshot (Kernel.boot()).
+		if (restore) restore.memory = new Uint8Array(0);
 		instance = vm;
 		const shmDev = vm.kernel.shm;
 		if (spec.shm) {
