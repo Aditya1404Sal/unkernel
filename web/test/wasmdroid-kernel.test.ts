@@ -135,8 +135,7 @@ test("servedImage refuses a remap json without the image's SHA-256, or with one 
 });
 
 test("servedImage in trace mode, or without a json, serves the image itself (no image SHA-256 of its own)", async () => {
-	const json = { chunkSize: CS, served: [3, 2, 1, 0], front: CS, apps: 0, imageSha256: "0".repeat(64) };
-	assert.deepEqual(await served(json, true), { front: null, pieces: [], remap: null, imageSha256: null });
+	assert.deepEqual(await served(null, true), { front: null, pieces: [], remap: null, imageSha256: null });
 	const plain = await served(null);
 	assert.equal(plain.remap, null);
 	assert.equal(plain.imageSha256, null);
@@ -155,4 +154,9 @@ test("servedImage refuses a remap json whose chunk is not the page's or whose fr
 	const all = await served({ ...json, front: SERVED });
 	assert.equal(all.front?.bytes, SERVED);
 	assert.deepEqual(all.pieces, []);
+});
+
+test("servedImage refuses trace mode beside a remap json: a trace of a remapped file would record served chunks as the guest's", async () => {
+	const order = [3, 2, 1, 0], json = { chunkSize: CS, served: order, front: CS, apps: 0, imageSha256: guestSha(servedBytes(), order) };
+	await assert.rejects(served(json, true), /remap\.json: trace mode \(KW_SITE_TRACE=1\) beside a chunk map/);
 });

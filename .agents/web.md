@@ -2876,7 +2876,9 @@ toast, the lines as text
   image. The image id still comes from `android.id`.
   `KW_SITE_TRACE=1` builds a trace page (`Served.distro.trace`): no front,
   no pieces, no map and no read-ahead (`readAhead: false`), for clean read
-  traces; the build log's first android line names the mode.
+  traces; the build log's first android line names the mode. It refuses
+  an image with a `.remap.json` beside it: a trace records the chunks it
+  reads as the guest's, so it traces the image itself.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
   says so; a page that serves no Android says why; `?restore=URL`
   restores; else LineageOS boots fresh: the visit's CPU count (CPUs,

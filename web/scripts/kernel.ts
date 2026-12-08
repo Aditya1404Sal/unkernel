@@ -690,15 +690,19 @@ export const REMAP_CHUNK_BYTES = 256 * 1024;
  * checkChunkMap's reason when it does not fit the file); its chunkSize must be REMAP_CHUNK_BYTES, its front whole
  * chunks (at least one, at most the file), and its imageSha256 what the file read through the map gives. Only a json
  * that does not exist means no map (imageParts): one that cannot be read or parsed fails the build, since a remapped
- * file read without its map is a corrupt image. `trace`: no front, no pieces, no map.
+ * file read without its map is a corrupt image. `trace`: no front, no pieces, no map; refused beside a json, since a
+ * trace records the chunks it reads as the guest's.
  */
 export async function servedImage(file: string, opts: { trace: boolean }): Promise<{ front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; imageSha256: string | null }> {
-	if (opts.trace) return { front: null, pieces: [], remap: null, imageSha256: null };
 	const name = `${rel(file)}.remap.json`;
 	const text = await readFile(`${file}.remap.json`, "utf8").catch((e: NodeJS.ErrnoException) => {
 		if (e.code === "ENOENT") return null;
 		throw new Error(`${name}: cannot be read (${e.code ?? e.message})`, { cause: e });
 	});
+	if (opts.trace) {
+		if (text !== null) throw new Error(`${name}: trace mode (KW_SITE_TRACE=1) beside a chunk map: a trace records guest chunks, so trace the image itself`);
+		return { front: null, pieces: [], remap: null, imageSha256: null };
+	}
 	if (text === null) return { ...(await imageParts(file)), remap: null, imageSha256: null };
 	let json: { chunkSize: unknown; served: number[]; front: unknown; imageSha256?: unknown };
 	try {
