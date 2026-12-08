@@ -318,20 +318,28 @@ export function wispBackend(url: string | readonly string[], opts: WispBackendOp
 		 * A snapshot's map (restore, before the guest runs): replaces this one's.
 		 * Only what lookup() could have handed out is taken: a next index within
 		 * the range (else the state is ignored), and entries whose address is
-		 * one of those before it, each name and each address once.
+		 * one of those before it, each name and each address once. A table at
+		 * the end of the range holds every address (lookup() then reuses the
+		 * least recently used one), so one with fewer is ignored too.
 		 */
 		restoreState(s) {
 			const next = s.next as number;
 			if (s.wisp !== 1 || !Array.isArray(s.names) || !Number.isInteger(next) || next < 1 || next > FAKE_SIZE) return;
-			nameToIp.clear();
-			ipToName.clear();
+			const names = new Map<string, number>(), ips = new Map<number, string>();
 			for (const e of s.names as unknown[]) {
-				if (nameToIp.size >= next - 1) break;
+				if (names.size >= next - 1) break;
 				if (!Array.isArray(e) || typeof e[0] !== "string" || !Number.isInteger(e[1])) continue;
 				const ip = e[1] as number;
-				if (ip <= FAKE_BASE || ip >= FAKE_BASE + next || nameToIp.has(e[0]) || ipToName.has(ip)) continue;
-				nameToIp.set(e[0], ip);
-				ipToName.set(ip, e[0]);
+				if (ip <= FAKE_BASE || ip >= FAKE_BASE + next || names.has(e[0]) || ips.has(ip)) continue;
+				names.set(e[0], ip);
+				ips.set(ip, e[0]);
+			}
+			if (next === FAKE_SIZE && names.size < FAKE_SIZE - 1) return;
+			nameToIp.clear();
+			ipToName.clear();
+			for (const [name, ip] of names) {
+				nameToIp.set(name, ip);
+				ipToName.set(ip, name);
 			}
 			nextFake = next;
 		},
