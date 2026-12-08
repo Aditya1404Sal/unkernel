@@ -2854,13 +2854,21 @@ toast, the lines as text
   with Range requests, one strong ETag and CORP, as `/distros/` files
   have). A build without both has no Android.
 - **A remapped image** (`servedImage()` in `web/scripts/kernel.ts`): with
-  `<image>.remap.json` (`{ chunkSize, served, front, apps }`) beside the
-  served file, the front is `[0, front)` of that file, the pieces start
-  there and the json's map goes to the page as `Served.distro.remap`; the
-  page passes it to the disk (`HttpDiskSpec.remap`). The build refuses a
-  map that `checkChunkMap` rejects for the file's size. Without the json,
-  `imageParts()` as before. `Served.distro.sha256` is the sha256 of the
-  served file; the image id still comes from `android.id`.
+  `<image>.remap.json` (`{ chunkSize, served, front, apps, imageSha256 }`,
+  `guest/tools/image-remap.py`) beside the served file, the front is
+  `[0, front)` of that file, the pieces start there and the json's map
+  goes to the page as `Served.distro.remap`; the page passes it to the
+  disk (`HttpDiskSpec.remap`). The build refuses a map that
+  `checkChunkMap` rejects for the file's size, and a json without
+  `imageSha256` or whose `imageSha256` is not what the file read through
+  the map gives. Without the json, `imageParts()` as before.
+  `Served.distro.sha256` is the sha256 of the served file (its front's and
+  pieces' files are its bytes); `Served.distro.imageSha256` is the image's
+  the guest sees (the json's; without a remap, `sha256`). A save records
+  `imageSha256` as the manifest's `distro.sha256`, and `planOf()` and the
+  restore's disk check (the distro spec's `sha256`, the snapshot's stamp)
+  match a snapshot to it, so a snapshot restores on any chunk order of its
+  image. The image id still comes from `android.id`.
   `KW_SITE_TRACE=1` builds a trace page (`Served.distro.trace`): no front,
   no pieces, no map and no read-ahead (`readAhead: false`), for clean read
   traces; the build log's first android line names the mode.
@@ -2937,15 +2945,17 @@ toast, the lines as text
   night` (`readScheme()`), and refused unless the look service has
   reported that look in place (`schemeRefusal()`); left out when Android
   answers neither yes nor no; and the size and SHA-256 of each file and
-  of the kernel, image and renderer it ran). A refused save says why in
-  plain words (`saveRefusalText()`), and the machine goes on.
+  of the kernel, image (the one the guest saw) and renderer it ran). A
+  refused save says why in plain words (`saveRefusalText()`), and the
+  machine goes on.
 - **A restore** (`?restore=` of a manifest on the page's origin, its
   files beside it, no redirect, fetched within 20 s): `planOf()`
   refuses, before any download, a manifest of another format than
   `unkernel-android-snapshot 1`, one whose machine is no machine (CPUs
   and memory not positive integers), one of another kernel build (the
   `#id` of its banner), image or renderer (`virgl.wasm`, `virgl.mjs`),
-  by SHA-256, or of another network (the page must have one exactly when
+  by SHA-256 (the image's the guest sees, `Served.distro.imageSha256`),
+  or of another network (the page must have one exactly when
   the snapshot has one), and LineageOS boots fresh with the reason. A
   link to one manifest restores on that manifest's own CPU count, which
   must be 4 or 8 (`plainCpus()`). The link names one snapshot, so its

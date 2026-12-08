@@ -90,7 +90,7 @@ export interface HttpDiskSpec extends SpecCommon {
 	front?: { opfs: string; bytes: number };
 	/** Browsers, with `front`: local copies of the image after the front, in order, each starting where the one before ends (HttpBase.extendFront); the first that is missing, short or refused ends the list. Node ignores it. */
 	parts?: Array<{ opfs: string; offset: number; bytes: number }>;
-	/** With readOnly, as a distro image: its SHA-256 (hex), the stamp a snapshot records (distro.ts). */
+	/** With readOnly, as a distro image: its SHA-256 (hex), the stamp a snapshot records (distro.ts); with `remap`, of the image the guest sees, not of the served file. */
 	sha256?: string;
 }
 

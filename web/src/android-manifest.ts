@@ -75,13 +75,13 @@ export type ManifestFile = { file: string; size: number; sha256: string };
 
 /**
  * What this page serves (virtual:unkernel-android): the kernel's android variant (a bundle with its SMP patch; its
- * build id is the #id of its banner), the LineageOS image (read lazily; its SHA-256 is what a snapshot records of
- * it), and the GL renderer the page loads (virgl.wasm and its glue virgl.mjs, by SHA-256). URLs are relative to the
- * page.
+ * build id is the #id of its banner), the LineageOS image (read lazily; `sha256` is the served file's, `imageSha256`
+ * the image's the guest sees through a chunk map, the same without one: what a snapshot records of it), and the GL
+ * renderer the page loads (virgl.wasm and its glue virgl.mjs, by SHA-256). URLs are relative to the page.
  */
 export interface Served {
 	kernel: { url: string; size: number; sha256: string; buildId: string };
-	distro: { url: string; size: number; sha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
+	distro: { url: string; size: number; sha256: string; imageSha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	gl: { virgl: ManifestFile; glue: { file: string; sha256: string } };
 }
 
@@ -599,15 +599,16 @@ function planned(m: Manifest, url: URL, page: URL): Plan {
 
 /**
  * A snapshot that cannot restore on what this page serves ("mismatch"), else null: a kernel of another build (the SDK
- * matches a snapshot to its kernel by the banner), another image (a snapshot holds the image's SHA-256: the guest's
- * page cache and mounts are of those bytes), another GL renderer (the renderer refuses a blob of another build). The
+ * matches a snapshot to its kernel by the banner), another image (a snapshot holds the SHA-256 of the image the guest
+ * saw, imageSha256, not of a served file in another chunk order: the guest's page cache and mounts are of those
+ * bytes), another GL renderer (the renderer refuses a blob of another build). The
  * renderer is compared by its files' SHA-256s, stricter than its build id (which only the blob holds).
  */
 function buildMismatch(m: Manifest, s: Served): NotRestored | null {
 	const id = buildIdOf(m.fingerprint);
 	if (id !== s.kernel.buildId) return new NotRestored("mismatch", `the snapshot is of kernel build #${id}, this page serves #${s.kernel.buildId}`);
-	if (m.distro.sha256 !== s.distro.sha256)
-		return new NotRestored("mismatch", `the snapshot was taken on the image ${short(m.distro.sha256)}, this page serves ${short(s.distro.sha256)}`);
+	if (m.distro.sha256 !== s.distro.imageSha256)
+		return new NotRestored("mismatch", `the snapshot was taken on the image ${short(m.distro.sha256)}, this page serves ${short(s.distro.imageSha256)}`);
 	if (m.gpu.virgl.sha256 !== s.gl.virgl.sha256)
 		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer virgl.wasm ${short(m.gpu.virgl.sha256)}, this page serves ${short(s.gl.virgl.sha256)}`);
 	if (m.gpu.glue.sha256 !== s.gl.glue.sha256)

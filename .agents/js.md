@@ -2199,7 +2199,9 @@ parts that are easy to get wrong.
   last chunk (it must stay last); the constructor throws its reason, so a
   spec with a bad map fails the disk instead of reading wrong data.
   `size`, `identity` and `stats` are the inner's (the served file's);
-  DistroDisk's identity is read through the map, so it is the image's.
+  DistroDisk's identity is read through the map, so it is the image's,
+  and a distro spec's `sha256` (the snapshot's stamp) must be the image's
+  too, not the served file's, for a snapshot of the image to restore.
   `httpBaseOf()` finds the HttpBase under one (worker-serve's
   `extend-front`). `test/remap.test.ts`.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the

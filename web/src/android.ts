@@ -581,7 +581,7 @@ async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan })
 		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
-		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.sha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
+		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
@@ -980,8 +980,8 @@ async function main() {
 	// fresh boot saves nothing to compare, so it skips the check.
 	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
 	const gpuCheck = reportSet ? checkGpu(glUrl!).catch(() => null) : null;
-	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.sha256 };
-	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.sha256.slice(0, 12)}…`}`);
+	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
+	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
 	const blocker = webCpuBlocker({ worker: true });
 	if (blocker) return unsupported(`${bootCpus.cpus} CPUs: ${blocker}`);
@@ -1321,7 +1321,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 			await night.hold();
 			const r = await saveGpuSnapshot(vm, gpu, {
 				kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
-				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.sha256 },
+				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
 				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
 				stage: (w) => status("save", `${w} (${secs()} s)`),
 			}, f);

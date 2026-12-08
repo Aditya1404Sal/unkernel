@@ -7,9 +7,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { BaseDisk, HttpBase, SparseBase, type BlockDevice, type DiskBase, type MaybePromise } from "../js/core/block.ts";
 import { coreDevices, type DeviceContext, type HttpDiskSpec } from "../js/core/devices.ts";
+import { openDistro, type DistroDisk } from "../js/core/distro.ts";
 import { RemapBase, checkChunkMap, httpBaseOf, type ChunkMap } from "../js/core/remap.ts";
+import { snapshotDiskMismatch } from "../js/core/snapshot.ts";
 
 const CS = 4096;
 
@@ -220,5 +223,32 @@ test("httpBaseOf unwraps a RemapBase", async () => {
 		assert.equal(httpBaseOf(new RemapBase(sparse, map([1, 0]))), undefined);
 	} finally {
 		await s.close();
+	}
+});
+
+test("a remapped distro restores its image's snapshot when its spec's sha256 is the image's, not the served file's", async () => {
+	// The first 64 KiB are what DistroDisk.open() reads: an erofs superblock labelled kwroot.
+	const size = 4 * HCS, guest = image(size, 10);
+	guest.fill(0, 0, 65536);
+	new DataView(guest.buffer).setUint32(1024, 0xe0f5e1e2, true);
+	guest.set(new TextEncoder().encode("kwroot"), 1024 + 64);
+	const served = [2, 0, 3, 1], file = serve(guest, served, HCS);
+	const hex = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+	const plain = await rangeServer(guest), remapped = await rangeServer(file);
+	const disks: DistroDisk[] = [];
+	const open = async (url: string, extra: Partial<HttpDiskSpec>) => {
+		const { disk } = await openDistro({ kind: "http", url, readOnly: true, prefetch: false, ...extra }, coreDevices, ctx);
+		disks.push(disk);
+		return disk;
+	};
+	try {
+		const saved = [(await open(plain.url, { sha256: hex(guest) })).snapshotState()];
+		const remap = { chunkSize: HCS, served };
+		assert.equal(snapshotDiskMismatch(saved, [await open(remapped.url, { remap, sha256: hex(guest) })]), null);
+		assert.match(snapshotDiskMismatch(saved, [await open(remapped.url, { remap, sha256: hex(file) })]) ?? "", /was changed by another program after the snapshot/);
+	} finally {
+		for (const d of disks) d.close();
+		await plain.close();
+		await remapped.close();
 	}
 });

@@ -45,7 +45,8 @@ const FINGERPRINT = "Linux version 7.3.4+ (unkernel@unkernel) (Ubuntu clang vers
 function served(): Served {
 	return {
 		kernel: { url: "/_android/unkernel.wasm", size: 14557262, sha256: "73b7b4685ec1dac32dbe091f082f9ad69faf421aa084033074de11f5cb21c21b", buildId: "6d76af28e3c0" },
-		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, pieces: [], remap: null, trace: false },
+		distro: { url: "/distros/android.erofs", size: 891351040, sha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff",
+			imageSha256: "611eb3a3af5d5ddb50e46e191851aec3075277c13069e1c01c66a2b792fbf1ff", imageId: "android-24.0-20261129-1d4e585095aa5722", front: null, pieces: [], remap: null, trace: false },
 		gl: { virgl: { file: "virgl.wasm", size: 530655, sha256: sha("1") }, glue: { file: "virgl.mjs", sha256: sha("2") } },
 	};
 }
@@ -62,7 +63,7 @@ function snapshot(): Manifest {
 		snapshot: { file: "home.kwsnap.gz", encoding: "gzip", size: 301821740, rawSize: 1635871423, sha256: sha("3") },
 		data: { file: "data.kwsparse.gz", size: 25597176, sha256: "6f09f97fbf7ab3f070c251d63e4fbafd2cc82ead3c34c1beeee3220c6b398165",
 			name: "android", version: "gpu1", uid: "a7eb9604aaa9f605af6f20a95358537a", gen: 1, diskSize: 4294967296, blocks: 20560 },
-		distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.sha256 },
+		distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
 		gpu: {
 			profile: 1, renderer: "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
 			guestGles: "GLES: Mesa, virgl (WebGL2), OpenGL ES 3.0 Mesa 26.2.3",
@@ -144,6 +145,17 @@ test("refuses a manifest of another build before downloading", async () => {
 	} finally {
 		globalThis.fetch = real;
 	}
+});
+
+test("planOf matches a snapshot to the image the guest sees (imageSha256), not to the served file: a remapped page restores its image's snapshots and refuses another image's", () => {
+	const s = served(), image = s.distro.imageSha256;
+	const remapped: Served = { ...s, distro: { ...s.distro, sha256: sha("4"), remap: { chunkSize: 262144, served: [1, 0] } } };
+	const m = snapshot();
+	assert.equal(m.distro.sha256, image);
+	assert.equal(planOf(m, AT, PAGE, remapped, true).snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz", "the served file's own sha256 differs");
+	for (const [what, other] of [["another image", sha("7")], ["the served file, not the image", sha("4")]] as const)
+		assert.throws(() => planOf({ ...m, distro: { ...m.distro, sha256: other } }, AT, PAGE, remapped, true), (e: unknown) =>
+			e instanceof NotRestored && e.kind === "mismatch" && e.message === `the snapshot was taken on the image ${other.slice(0, 12)}…, this page serves ${image.slice(0, 12)}…`, what);
 });
 
 test("buildIdOf: the build id of a kernel banner (a snapshot's fingerprint), UP or SMP; none without one", () => {
