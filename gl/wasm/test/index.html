@@ -497,14 +497,15 @@ async function main() {
   // v1.max_texture_array_layers 67, max_aliased_point_size 78 (a float),
   // max_vertex_outputs 88, renderer 174 (64 bytes), max_const_buffer_size
   // 208-213 (virglrenderer's PIPE_SHADER order: vertex 208, fragment 209),
-  // max_uniform_block_size 343
+  // max_uniform_block_size 343, v1.max_render_targets 70, max_anisotropy 190
+  // (a float), supported_readback_formats 140-155, supported_multisample_formats 192-207
   pr.differs = pw.some((w, i) => w !== rw[i]);
   pr.renderer = new TextDecoder().decode(prof[2].data.subarray(174 * 4, 174 * 4 + 64)).replace(/\0.*$/s, '');
   const pf = new Float32Array(prof[2].data.buffer, prof[2].data.byteOffset, pw.length);
   pr.limits = { max_samples: pw[71], max_texture_2d_size: pw[121], max_texture_cube_size: pw[123], max_uniform_blocks: pw[74],
     max_texture_array_layers: pw[67], max_aliased_point_size: pf[78], max_vertex_outputs: pw[88],
     max_const_buffer_size_vertex: pw[208], max_const_buffer_size_fragment: pw[209], max_uniform_block_size: pw[343],
-    max_texture_lod_bias: pf[85] };
+    max_texture_lod_bias: pf[85], max_render_targets: pw[70], max_anisotropy: pf[190] };
   const realRenderer = new TextDecoder().decode(real[2].subarray(174 * 4, 174 * 4 + 64)).replace(/\0.*$/s, '');
   pr.gles31 = { tessellation: (pw[65] >>> 24) & 1, compute_fb_no_attach: (pw[98] >>> 7) & 3, buffers_images_compute: pw.slice(108, 121).some((w) => w) };
   pr.covers = { 1: g.covers(1, prof[1].data), 2: g.covers(2, prof[2].data) };
@@ -522,27 +523,33 @@ async function main() {
   // 4096 bytes (1024 components: Adreno 640's under Chrome on Android, ES
   // 3.0's vertex minimum), so each must be exactly its cap; the texture LOD
   // bias (dword 85, a float) at 2, the GLES 3.0 minimum, which ANGLE's D3D11
-  // backend (Chrome and Edge on Windows) reports
+  // backend (Chrome and Edge on Windows) reports; 4 render targets, the GLES
+  // 3.0 minimum, and no anisotropic filtering, as older Mali and PowerVR phones
   const lim = pr.limits;
   const sizes = [[lim.max_const_buffer_size_vertex, 4096], [lim.max_const_buffer_size_fragment, 4096], [lim.max_uniform_block_size, 16384]];
   if (lim.max_samples > 4 || lim.max_texture_2d_size > 4096 || lim.max_texture_cube_size > 4096 || lim.max_uniform_blocks > 13 ||
       lim.max_texture_array_layers > 256 || lim.max_aliased_point_size > 255 || lim.max_vertex_outputs > 16 || lim.max_texture_lod_bias > 2 ||
-      sizes.some(([n, cap]) => n > cap))
+      lim.max_render_targets > 4 || lim.max_anisotropy !== 0 || sizes.some(([n, cap]) => n > cap))
     throw new Error(`profile: limits ${JSON.stringify(pr.limits)}`);
   if (lim.max_samples < 4 || lim.max_texture_2d_size < 2048 || lim.max_texture_cube_size < 2048 || lim.max_uniform_blocks < 13 ||
       lim.max_texture_array_layers < 256 || lim.max_aliased_point_size < 1 || lim.max_vertex_outputs < 16 || !(lim.max_texture_lod_bias >= 2) ||
-      sizes.some(([n, cap]) => !(n >= cap)))
+      lim.max_render_targets < 4 || sizes.some(([n, cap]) => !(n >= cap)))
     throw new Error(`profile: limits below OpenGL ES 3.0 for the guest ${JSON.stringify(pr.limits)}`);
   // not offered, though the Mac's GPU has them: what Adreno 640 lacks under
   // Chrome on Android, the RGTC and BPTC sampler formats (virgl_hw.h's
   // 113-116 and 255-258; v1.sampler is dwords 1-16) and v1.bset's
   // depth_clip_disable (bit 16) and polygon_offset_clamp (bit 30); what
   // Mali-G57 lacks under Chrome on Android 10, capability_bits' CLIP_HALFZ
-  // (bit 27, EXT_clip_control)
+  // (bit 27, EXT_clip_control); the readback of B5G6R5 (7) and A4B4G4R4 (311),
+  // which ANGLE's D3D11 backend lacks on AMD and NVIDIA GPUs, and the
+  // multisampled 32-bit float formats (28, 29, 31, 160), which PowerVR,
+  // Adreno X1 and D3D11 feature level 10_1 lack
   const has = (w, b) => (w >>> b) & 1;
   pr.phone = { formats: [113, 114, 115, 116, 255, 256, 257, 258].filter((f) => has(pw[1 + (f >> 5)], f & 31)),
-    bset: [16, 30].filter((b) => has(pw[65], b)), caps: [27].filter((b) => has(pw[98], b)) };
-  if (pr.phone.formats.length || pr.phone.bset.length || pr.phone.caps.length) throw new Error(`profile: offers what Adreno 640 or Mali-G57 lacks ${JSON.stringify(pr.phone)}`);
+    bset: [16, 30].filter((b) => has(pw[65], b)), caps: [27].filter((b) => has(pw[98], b)),
+    readback: [7, 311].filter((f) => has(pw[140 + (f >> 5)], f & 31)),
+    multisample: [28, 29, 31, 160].filter((f) => has(pw[192 + (f >> 5)], f & 31)) };
+  if (Object.values(pr.phone).some((l) => l.length)) throw new Error(`profile: offers what a phone's or a D3D11 GPU's WebGL2 lacks ${JSON.stringify(pr.phone)}`);
   if (pr.gles31.tessellation || pr.gles31.compute_fb_no_attach || pr.gles31.buffers_images_compute) throw new Error(`profile: GLES 3.1 features offered ${JSON.stringify(pr.gles31)}`);
   if (pr.covers[1] !== 1 || pr.covers[2] !== 1) throw new Error(`profile: the real capsets do not cover the profiled ones: covers ${JSON.stringify(pr.covers)}`);
   if (pr.raised !== 0) throw new Error(`profile: covers() of a raised max_texture_2d_size gave ${pr.raised}, expected 0`);
@@ -660,8 +667,8 @@ async function main() {
     specs.push([1000 + f, T2D, f, SV | RT, 4, 4, 1, 1, 0, 0, 0]);
     sn.sweep++;
   }
-  if (sn.sweep + sn.blockFormats.length + sn.sweepSkipped.length !== 62)
-    throw new Error(`snapshot: profile 1 reads back ${sn.sweep + sn.blockFormats.length + sn.sweepSkipped.length} formats, expected 62`);
+  if (sn.sweep + sn.blockFormats.length + sn.sweepSkipped.length !== 60)
+    throw new Error(`snapshot: profile 1 reads back ${sn.sweep + sn.blockFormats.length + sn.sweepSkipped.length} formats, expected 60`);
   const isCleared = (s) => s[9] > 1 || s[2] === 16;
   const minify = (x, l) => Math.max(1, x >> l);
   // a resource's pieces: [level, layer, width, height, bytes per row of

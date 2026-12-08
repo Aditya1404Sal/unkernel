@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // kw_snap.c's save and restore on the host, no GL: vrend's transfers, its
 // format table and the module's helpers are stubbed here. A round trip, a
-// save refused while a YV12 resource is alive, the restore's refusals,
+// save refused while a YV12 resource is alive, the profile against the GPUs
+// of wasmdroid.dev's visitor reports (kw_vgpu_covers), the restore's refusals,
 // damaged contents and uploads that go wrong, contents that overlap (refused
 // at once), then hostile blobs: cut at every section edge, every header and
 // table word set to extreme values, and seeded random flips, words and cuts,
@@ -59,20 +60,27 @@ const unsigned char *glGetString(unsigned name)
 	return (const unsigned char *)"Host GL";
 }
 
-// every format in every mask (the profile keeps its own lists)
+// a visitor's capsets while visitors() runs
+static const uint8_t *here[3];
+
+// every format in every mask (the profile keeps its own lists), or here[id]
 int kw_vgpu_real_capset(uint32_t id, uint8_t *out, uint32_t cap, uint32_t *ver)
 {
 	uint32_t n = id == 1 ? KW_VGPU_CAPSET_VIRGL_SIZE : id == 2 ? KW_VGPU_CAPSET_VIRGL2_SIZE : 0;
 
 	if (!n || cap < n)
 		return n ? -ENOSPC : 0;
+	*ver = id;
+	if (here[id]) {
+		memcpy(out, here[id], n);
+		return n;
+	}
 	memset(out, 0, n);
 	for (int w = 1; w < 65; w++)
 		((uint32_t *)out)[w] = 0xffffffff;
 	if (id == 2)
 		for (int w = 140; w < 172; w++)
 			((uint32_t *)out)[w] = 0xffffffff;
-	*ver = id;
 	return n;
 }
 
@@ -661,11 +669,110 @@ static void hostile(int iterations)
 	ok++;
 }
 
+// --- visitors' GPUs: what wasmdroid.dev's GPU check reported (2026-12-06..08) ---
+
+// capset 2 of wasmdroid's sets v4 and v5 (gpu.json: build 47c540c244d6a0ce,
+// profile 1); capset 1 is its first 308 bytes with version 1
+static const char v5_caps2[] =
+	"02000000860737f0000000000b2c0058300100704800101009007677ffabaaaae873002000e07f00000090000000000000000000000000000000000000000000"
+	"00000000860700b0000000000b00005830010010480000100100767777abaaaac873002000000000000090000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000406d00008200000000010000040000000000000008000000040000007f000000000000000d00000001000000000000000000803f00007f4300000000"
+	"000000000000803f0000803f0000000000000000000000400000000000000000100000001000000000000000f8ffffff07000000000000000000000000000000"
+	"000100000000000015600c12cc44000062e62aae957bd9533d17bff199755ac736addbb36e81422c08f4ef100008000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000100000000800000010000000000000000000000000000000000000"
+	"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017000000860700b0000000000b00005830010010"
+	"400000100100767777abaaaac87100200000000000009000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffff"
+	"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff010000000000000000000000576562474c320000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000804120000000"
+	"870737b0000000000b00005830010050480000100100000000000000481200000000000000009000000000000000000000000000000000000000000000000000"
+	"00100000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+	"00000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000";
+
+// a word where a visitor's renderer differs from set v5 (the report's
+// "<capset>:<word> saved->here"; every other word is v5's)
+struct visitor_word {
+	uint8_t id;
+	uint16_t at;
+	uint32_t v;
+};
+
+static const struct visitor {
+	const char *gpu;
+	bool covered; // by this build's profile
+	struct visitor_word w[6];
+} visitors_seen[] = {
+	{ "NVIDIA, ANGLE D3D11", true, { { 2, 149, 0x100000 } } },
+	{ "AMD, ANGLE D3D11", true, { { 2, 140, 0xb0000706 } } },
+	{ "Intel HD Graphics, ANGLE D3D11 feature level 10_1", true,
+	  { { 2, 140, 0xb0000706 }, { 2, 149, 0x100000 }, { 2, 192, 0x30370787 } } },
+	{ "Adreno X1-45, ANGLE D3D11", true, { { 2, 149, 0x100000 }, { 2, 192, 0x30370787 } } },
+	{ "PowerVR Rogue GE8320", true, { { 2, 82, 0x41800000 }, { 2, 190, 0 }, { 2, 192, 0x370787 }, { 2, 197, 0 } } },
+	{ "PowerVR DXT-48", true, { { 2, 82, 0x41800000 }, { 2, 192, 0x370787 }, { 2, 197, 0 } } },
+	{ "Mali-G72", true, { { 1, 70, 4 }, { 2, 70, 4 }, { 2, 82, 0x457fff00 }, { 2, 122, 0x1000 }, { 2, 190, 0 } } },
+	{ "Mali-G52", true, { { 1, 70, 4 }, { 2, 70, 4 }, { 2, 82, 0x457fff00 }, { 2, 85, 0x42fdfe00 }, { 2, 122, 0x2000 } } },
+	{ "Mali-G51", true, { { 1, 70, 4 }, { 2, 70, 4 }, { 2, 82, 0x457fff00 }, { 2, 89, 0x20 }, { 2, 122, 0x3fff } } },
+	// Brave's Shields: fewer uniform blocks or uniforms than the guest's
+	// OpenGL ES 3.0 needs, which no profile can offer
+	{ "Brave, Windows", false, { { 1, 74, 0xb }, { 2, 74, 0xb }, { 2, 140, 0xb0000706 } } },
+	{ "Brave, Android", false, { { 2, 82, 0x41000000 }, { 2, 208, 0xffc }, { 2, 209, 0xffc } } },
+};
+
+// Set v5's capsets are not covered on any of them, as the reports said;
+// what this build's profile makes of them is, on all but Brave
+static void visitors(void)
+{
+	static const uint32_t n[2] = { KW_VGPU_CAPSET_VIRGL_SIZE, KW_VGPU_CAPSET_VIRGL2_SIZE };
+	uint8_t v5[2][KW_VGPU_CAPSET_VIRGL2_SIZE], prof[2][KW_VGPU_CAPSET_VIRGL2_SIZE], vis[2][KW_VGPU_CAPSET_VIRGL2_SIZE];
+	int wrong = 0;
+
+	assert(strlen(v5_caps2) == 2 * KW_VGPU_CAPSET_VIRGL2_SIZE);
+	for (uint32_t i = 0; i < KW_VGPU_CAPSET_VIRGL2_SIZE; i++)
+		assert(sscanf(v5_caps2 + 2 * i, "%2hhx", &v5[1][i]) == 1);
+	memcpy(v5[0], v5[1], n[0]);
+	put(v5[0], 0, 1);
+	// the profile (set by round_trip) only lowers, so over v5's capsets it
+	// gives what it gives over the real ones they were made of
+	for (int c = 0; c < 2; c++) {
+		memcpy(prof[c], v5[c], n[c]);
+		kw_snap_capset(prof[c], n[c]);
+	}
+	for (size_t i = 0; i < sizeof(visitors_seen) / sizeof(visitors_seen[0]); i++) {
+		const struct visitor *v = &visitors_seen[i];
+		bool saved, now;
+
+		for (int c = 0; c < 2; c++)
+			memcpy(vis[c], v5[c], n[c]);
+		for (const struct visitor_word *w = v->w; w < v->w + 6 && w->id; w++)
+			put(vis[w->id - 1], 4 * w->at, w->v);
+		here[1] = vis[0];
+		here[2] = vis[1];
+		saved = kw_vgpu_covers(1, v5[0], n[0]) == 1 && kw_vgpu_covers(2, v5[1], n[1]) == 1;
+		now = kw_vgpu_covers(1, prof[0], n[0]) == 1 && kw_vgpu_covers(2, prof[1], n[1]) == 1;
+		printf("visitors: %s: set v5 %s, this profile %s\n", v->gpu, saved ? "covered" : "not covered",
+		       now ? "covered" : "not covered");
+		if (saved || now != v->covered)
+			wrong++;
+	}
+	here[1] = here[2] = NULL;
+	assert(!wrong);
+	ok++;
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	round_trip();
 	yv12();
+	visitors();
 	refusals();
 	contents();
 	overlapping_contents();

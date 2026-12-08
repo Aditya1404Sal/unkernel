@@ -1361,7 +1361,15 @@ texture LOD bias of 2, the GLES 3.0 minimum, and Mali-G57 under Chrome on
 Android 10 has no `EXT_clip_control`, so the profile caps the bias at 2
 and turns off `VIRGL_CAP_CLIP_HALFZ`. Brave with Shields up reports fewer
 uniform blocks than the guest needs (see `max_uniform_blocks`), which no
-profile can meet. A profile
+profile can meet. The visitor reports up to 2026-12-08 lowered it again:
+ANGLE's D3D11 backend (Chrome, Edge and Firefox on Windows) reads back no
+B5G6R5 on AMD GPUs and no A4B4G4R4 on NVIDIA GPUs and Adreno X1, and
+neither on an older Intel GPU at D3D11 feature level 10_1; Adreno X1 and
+feature level 10_1 multisample no RGBA32F, PowerVR phones no R32F, RG32F,
+RGBA32F or L32F; older Mali phones (G51, G52, G72) offer 4 render targets;
+PowerVR Rogue and Mali-G72 phones no anisotropic filtering. So the profile
+reads back neither format, multisamples none of the four, offers 4 render
+targets (the GLES 3.0 minimum) and no anisotropy. A profile
 number names this shape of capsets, not one fixed list: a blob's exact
 lists are those of the build that saved it, which a restore checks first
 (another build id: -116 ESTALE), then the profile number, then the
@@ -1371,11 +1379,13 @@ both:
 
 | Capset field | SwiftShader (ANGLE, Vulkan) | Mac GPU (ANGLE, Metal) | Profile 1 |
 | --- | --- | --- | --- |
-| sampler / render / readback / multisample formats | 98 / 64 / 62 / 36 | 109 / 70 / 68 / 42 | 90 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`), less the eight sampler formats Adreno 640 lacks (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC). The sampler counts include YV12, which vrend offers wherever it samples R8 (patch 24; `check.mjs`, 2026-12-02); it is not read back, so a save with a YV12 resource alive is refused |
+| sampler / render / readback / multisample formats | 98 / 64 / 62 / 36 | 109 / 70 / 68 / 42 | 90 / 64 / 60 / 32: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`), less the eight sampler formats Adreno 640 lacks (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC), the readback of B5G6R5 and A4B4G4R4 (ANGLE's D3D11 backend on AMD and NVIDIA GPUs; Mesa's virgl then reads such a texture through a blit to RGBA8, and a save refuses a texture of a format the profile does not read back) and the multisampling of R32F, RG32F, RGBA32F and L32F (PowerVR, Adreno X1, D3D11 feature level 10_1). The sampler counts include YV12, which vrend offers wherever it samples R8 (patch 24; `check.mjs`, 2026-12-02); it is not read back, so a save with a YV12 resource alive is refused |
 | depth-stencil / vertex buffer formats | none | none | none |
 | `depth_clip_disable`, `polygon_offset_clamp` (`bset`) | on | on | off: from `EXT_depth_clamp` and `EXT_polygon_offset_clamp`, which Adreno 640 under Chrome on Android lacks (`bset` 0x6d40 there, 0x40016d40 on both) |
 | scanout formats | every one | every one | as given |
 | `max_samples` | 4 | 8 | 4 |
+| `max_render_targets` | 8 | 8 | 4, the GLES 3.0 minimum: older Mali GPUs (G51, G52, G72) under Chrome on Android offer 4 |
+| `max_anisotropy` | 16 | 16 | 0: PowerVR Rogue and Mali-G72 under Chrome on Android offer no anisotropic filtering; the guest then has no `EXT_texture_filter_anisotropic` |
 | `max_texture_2d_size` | 8192 | 16384 | 4096 |
 | `max_texture_cube_size` | 16384 | 16384 | 4096, as the 2D size |
 | `max_uniform_blocks` | 14 | 16 | 13: the guest gets 12 uniform blocks, the GLES 3.0 minimum. The field counts the default uniform block too (vrend: `GL_MAX_VERTEX_UNIFORM_BLOCKS`, plus that block, less its own `VirglBlock`), and Mesa's virgl gives the guest one less; at 12 the guest's Mesa had no uniform buffers and offered OpenGL ES 2.0 (`unkernel-check.mjs --gpu-snapshot`, 2026-11-25). A WebGL2 that reports fewer than 13 (D3D11 has 14 constant buffer slots and ANGLE keeps some for itself) gives its guests OpenGL ES 2.0 with or without the profile, and does not cover it |
@@ -1392,8 +1402,7 @@ both:
 
 Every other field is the same on both and is left as the renderer gives it:
 above the GLES 3.0 minimum, with no desktop backend known to report less,
-`max_texture_3d_size` 2048, `max_render_targets` 8, `max_texture_lod_bias`
-15 and `max_anisotropy` 16; `max_texture_samplers` is vrend's constant.
+`max_texture_3d_size` 2048; `max_texture_samplers` is vrend's constant.
 `max_vertex_attrib_stride` is vrend's 2048 for a GLES 3.0 host, where
 WebGL2 refuses a stride above 255; left as it is. The profile is applied to
 the real capsets (format masks ANDed, limits lowered, the alignment raised,
@@ -1674,13 +1683,17 @@ blob byte for byte.
 
 Test (no GL: vrend's transfers, its format table and the module's helpers
 are stubbed; `vendor` from `gl/wasm/build.sh lib`, whose meson directory
-has `config.h` and the generated headers), `ok 5`: a round trip (nine
+has `config.h` and the generated headers), `ok 7`: a round trip (nine
 resources of every kind, a context with a replay stream, restored into
-the emptied resources and saved again byte for byte), the restore's
-refusals, a byte of each content changed (-22 before any upload) and an
-upload of a buffer and of a texture that goes wrong (-5, the resource
-named), a 16 MiB blob whose contents' table has 524288 entries, each the
-whole data with its right hash (-22 at the second entry, in under 1 s;
+the emptied resources and saved again byte for byte), a save refused
+while a YV12 resource is alive, the visitors' GPUs (wasmdroid's set v5
+capsets with each GPU's reported words: set v5 not covered on any, as
+reported; the profile of this build over them covered on all but Brave's
+two, through `kw_vgpu_covers`), the restore's refusals, a byte of each
+content changed (-22 before any upload) and an upload of a buffer and
+of a texture that goes wrong (-5, the resource named), a 16 MiB blob
+whose contents' table has 524288 entries, each the whole data with its
+right hash (-22 at the second entry, in under 1 s;
 about 4 TiB to hash if overlaps were let through: without the check the
 run stops after 5 s, checked 2026-11-25), then hostile blobs: cut at
 every section edge and a byte either side, every header and table word

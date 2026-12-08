@@ -113,8 +113,10 @@ static const uint16_t render_formats[] = {
 	F(R10G10B10A2_UINT), F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM),
 };
 
+// not B5G6R5 (AMD) or A4B4G4R4 (NVIDIA), which ANGLE's D3D11 backend does not read
+// back on those GPUs; the guest's Mesa then reads such a texture through a blit to RGBA8
 static const uint16_t readback_formats[] = {
-	F(B8G8R8A8_UNORM), F(B8G8R8X8_UNORM), F(B5G6R5_UNORM), F(R10G10B10A2_UNORM), F(L8_UNORM),
+	F(B8G8R8A8_UNORM), F(B8G8R8X8_UNORM), F(R10G10B10A2_UNORM), F(L8_UNORM),
 	F(A8_UNORM), F(R32_FLOAT), F(R32G32_FLOAT), F(R32G32B32A32_FLOAT), F(R8_UNORM), F(R8G8_UNORM),
 	F(R8G8B8A8_UNORM), F(R16_FLOAT), F(R16G16_FLOAT), F(R16G16B16A16_FLOAT), F(B8G8R8A8_SRGB),
 	F(B8G8R8X8_SRGB), F(R8G8B8A8_SRGB), F(R11G11B10_FLOAT), F(R8G8B8X8_UNORM), F(L16_FLOAT),
@@ -125,18 +127,19 @@ static const uint16_t readback_formats[] = {
 	F(L16_UINT), F(A16_SINT), F(L16_SINT), F(A32_UINT), F(L32_UINT), F(A32_SINT), F(L32_SINT),
 	F(R8G8_R8B8_422_UNORM), F(R8G8B8X8_SRGB), F(R8G8B8X8_UINT), F(R8G8B8X8_SINT),
 	F(R16G16B16X16_FLOAT), F(R16G16B16X16_UINT), F(R16G16B16X16_SINT), F(R10G10B10A2_UINT),
-	F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM),
+	F(R10G10B10X2_UNORM),
 };
 
+// not the 32-bit float formats (R32, R32G32, R32G32B32A32, L32): PowerVR GPUs,
+// Adreno X1 and D3D11 feature level 10_1 do not multisample them
 static const uint16_t multisample_formats[] = {
 	F(NONE), F(B8G8R8A8_UNORM), F(B8G8R8X8_UNORM), F(B5G6R5_UNORM), F(R10G10B10A2_UNORM), F(L8_UNORM),
 	F(A8_UNORM), F(Z16_UNORM), F(Z32_UNORM), F(Z32_FLOAT), F(S8_UINT_Z24_UNORM), F(Z24X8_UNORM),
-	F(R32_FLOAT), F(R32G32_FLOAT), F(R32G32B32A32_FLOAT), F(R8_UNORM), F(R8G8_UNORM),
-	F(R8G8B8A8_UNORM), F(R16_FLOAT), F(R16G16_FLOAT), F(R16G16B16A16_FLOAT), F(B8G8R8A8_SRGB),
-	F(B8G8R8X8_SRGB), F(R8G8B8A8_SRGB), F(R11G11B10_FLOAT), F(Z32_FLOAT_S8X24_UINT),
-	F(B10G10R10A2_UNORM), F(R8G8B8X8_UNORM), F(L16_FLOAT), F(L32_FLOAT), F(R8G8_R8B8_422_UNORM),
-	F(R8G8B8X8_SRGB), F(B10G10R10X2_UNORM), F(R16G16B16X16_FLOAT), F(R10G10B10X2_UNORM),
-	F(A4B4G4R4_UNORM),
+	F(R8_UNORM), F(R8G8_UNORM), F(R8G8B8A8_UNORM), F(R16_FLOAT), F(R16G16_FLOAT),
+	F(R16G16B16A16_FLOAT), F(B8G8R8A8_SRGB), F(B8G8R8X8_SRGB), F(R8G8B8A8_SRGB), F(R11G11B10_FLOAT),
+	F(Z32_FLOAT_S8X24_UINT), F(B10G10R10A2_UNORM), F(R8G8B8X8_UNORM), F(L16_FLOAT),
+	F(R8G8_R8B8_422_UNORM), F(R8G8B8X8_SRGB), F(B10G10R10X2_UNORM), F(R16G16B16X16_FLOAT),
+	F(R10G10B10X2_UNORM), F(A4B4G4R4_UNORM),
 };
 #undef F
 
@@ -175,6 +178,8 @@ static void profile_v1(struct virgl_caps_v1 *c)
 	// the GLES 3.0 minimum: D3D11 feature level 10_1 (ES 3.0 in ANGLE) has 512
 	// array layers; 2048, 2048
 	c->max_texture_array_layers = MIN(c->max_texture_array_layers, 256);
+	// the GLES 3.0 minimum: Mali-G72, G52 and G51 under Chrome offer 4; 8, 8
+	c->max_render_targets = MIN(c->max_render_targets, 4);
 }
 
 static void profile_v2(struct virgl_caps_v2 *c)
@@ -196,6 +201,9 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	for (int i = 0; i < 6; i++)
 		c->max_const_buffer_size[i] = MIN(c->max_const_buffer_size[i], 4096);     // 65536, 16384
 	c->max_uniform_block_size = MIN(c->max_uniform_block_size, 16384);                // 65536, 16384
+	// no anisotropic filtering (EXT_texture_filter_anisotropic), which PowerVR
+	// GE8320 and Mali-G72 under Chrome lack; 16, 16
+	c->max_anisotropy = 0.0f;
 	// GLES 3.1 and 3.2 (none offered on either): compute, a framebuffer
 	// without attachments, tessellation, shader buffers and images, atomic
 	// counters; the journal does not keep their state (kw_journal.c)
