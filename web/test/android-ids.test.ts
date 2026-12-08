@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Guard: every element id the android page's scripts and tests take is rendered by a component, and the
-// ids the restore check needs are rendered exactly once. Reads the sources as text (Node cannot load .tsx).
+// ids the restore check needs are rendered exactly once; #cpus stays a native select and #fb the one canvas. Reads the
+// sources as text (Node cannot load .tsx).
 //
 //   node --test web/test/android-ids.test.ts
 import test from "node:test";
@@ -26,9 +27,12 @@ const prefixes = all(components, /\bid=\{`([^`$]*)\$\{/g);
 const rendered = new Set(literalIds);
 
 const taken = new Set([
-	...all(scripts, /\$\("([\w-]+)"\)/g),
+	// The $ lookup, typed (a type argument) or not.
+	...all(scripts, /\$(?:<[^>]+>)?\("([\w-]+)"\)/g),
 	...all(scripts, /getElementById\("([\w-]+)"\)/g),
 	...all(scripts, /querySelector(?:All)?\("#([\w-]+)"\)/g),
+	// closest() with an id, the first of a list too (as the settings popover's test of a press).
+	...all(scripts, /closest\("#([\w-]+)/g),
 	"fb", "fresh", "row-home", // gpu/android/scripts/check.mjs
 ]);
 
@@ -48,4 +52,14 @@ test("the wired ids are each rendered exactly once", () => {
 		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
 		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+});
+
+test("the typed lookups and closest() are collected", () => {
+	for (const id of ["cpus", "save", "row-apk", "apkfile", "start", "android-report-open"]) assert.ok(taken.has(id), id);
+});
+
+test("#cpus is a native select, and the android components draw one canvas (#fb, the page's first)", () => {
+	assert.equal(components.join("\n").match(/<select id="cpus"/g)?.length, 1);
+	assert.equal(components.join("\n").match(/<canvas\b/g)?.length, 1);
+	assert.match(components.join("\n"), /<canvas id="fb"/);
 });
