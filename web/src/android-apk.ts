@@ -16,11 +16,10 @@
 //      because Android answers Success with the declared size even when fewer came, and any failure before
 //      the commit ends the session with install-abandon. One idle limit (IDLE_MS) covers the session: it
 //      is re-armed by every chunk sent and every answer, and its end kills the running write.
-//      An .xapk's game data (OBB files) is copied after the commit, as root, into the app's OBB folder
-//      (writeGameData): the app's uid first; a folder the app already owns is taken from it (root, never a
-//      link) for the copy; one dd per file (target removed first) with the file's bytes on stdin, held to the
-//      entry's size; then files and folder are handed back to the app's uid. A failure removes the files begun
-//      and leaves the app installed.
+//      An .xapk's game data (OBB files) is copied after the commit, as root, through a root-only staging folder
+//      (writeGameData): one dd per file into the stage, held to the entry's size, then each file is renamed into the
+//      app's OBB folder, so no root call touches a path the app can change. A failure removes the stage and the files
+//      moved, and leaves the app installed.
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
@@ -167,6 +166,8 @@ export async function freeBytes(v: KernelHandle): Promise<number> {
 /** Where an app's game data goes: the data disk's own path (the guest's /storage bind mounts are not used), written as root. */
 export const OBB_ROOT = "/data/media/0/Android/obb";
 export const OBB_USER = 0;
+/** The root-only folder a copy is staged in (/data/local/tmp is not writable by apps). */
+export const OBB_STAGE = "/data/local/tmp/wasmdroid-obb";
 /** The group Android gives an app's OBB folder (ext_obb_rw). */
 const OBB_GROUP = 1079;
 
@@ -242,12 +243,10 @@ async function cleanup(v: KernelHandle, what: string, cmd: string, args: string[
 }
 
 /**
- * Copies an .xapk's game data into OBB_ROOT/<pkg>, as root, in a folder the app may own: the app's uid is looked up
- * first; a folder that was already there is taken from the app (root, 2700, never a link) for the copy, each target is
- * removed before its dd (it may be a link), the file's bytes (read from the zip, inflated) go on dd's stdin counted
- * against the entry's size; then files and folder go back to the app's uid and group, without -R. Any failure removes
- * every file begun, removes the folder this call made or gives an existing one back, and throws the reason. `say` gets
- * the progress line without the file's head.
+ * Copies an .xapk's game data, as root, through a root-only staging folder (OBB_STAGE): each file is written there (dd,
+ * counted against the entry's size), given to the app's uid, then renamed into OBB_ROOT/<pkg> with `mv -T`, which never
+ * follows a link at the target. No root call opens or changes a path the app can change. Any failure removes the stage,
+ * the files moved and the folder this call made, and throws the reason. `say` gets the progress line without the file's head.
  */
 export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
 	const dir = `${OBB_ROOT}/${pkg}`;
@@ -260,25 +259,17 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 		if (x.exitCode !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
 		return x;
 	};
-	const begun: string[] = [];
-	let made = false, taken = false, uid: string | undefined;
+	const moved: string[] = [];
+	let made = false;
 	try {
 		w.arm();
 		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
-		uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
+		const uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
 		if (!uid) throw new Error(`Android gave no user id for ${pkg}: ${listed.stdout.trim()}`);
-		made = (await w.guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
-		await sh("mkdir", ["-p", dir]);
-		if (!made) {
-			if ((await w.guard(v.exec("test", ["-L", dir], as))).exitCode === 0) throw new Error(`the game data folder ${dir} is a link`);
-			taken = true;
-			await sh("chown", [`0:${OBB_GROUP}`, dir]);
-			await sh("chmod", ["2700", dir]);
-		}
+		await sh("rm", ["-rf", OBB_STAGE]);
+		await sh("mkdir", ["-m", "700", OBB_STAGE]);
 		for (const [i, g] of game.entries()) {
-			const path = `${dir}/${g.name}`;
-			begun.push(path);
-			await sh("rm", ["-f", path]);
+			const path = `${OBB_STAGE}/${g.name}`;
 			r.sending ??= Math.round(performance.now());
 			const stream = await w.guard(openEntry(file, g.entry, g.name));
 			const p = running = await w.guard(v.spawn("dd", [`of=${path}`, "bs=1048576"], { pty: false, user: OBB_USER }));
@@ -315,22 +306,28 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			if (sent !== g.entry.size) throw new Error(`${g.name}: ${sent} of ${g.entry.size} bytes written`);
 			line();
 		}
-		const paths = game.map((g) => `${dir}/${g.name}`);
-		for (const path of paths) await sh("chmod", ["660", path]);
-		await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, ...paths]);
-		await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, dir]);
-		await sh("chmod", ["2770", dir]);
+		const staged = game.map((g) => `${OBB_STAGE}/${g.name}`);
+		await sh("chmod", ["660", ...staged]);
+		await sh("chown", [`${uid}:${OBB_GROUP}`, ...staged]);
+		made = (await w.guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
+		if (made) {
+			// The folder may have appeared since the test: then it is the app's, as an existing one.
+			made = (await w.guard(v.exec("mkdir", ["-m", "2770", dir], as))).exitCode === 0;
+			if (made) await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, dir]);
+		}
+		if (!made && (await w.guard(v.exec("test", ["-L", dir], as))).exitCode === 0) throw new Error(`the game data folder ${dir} is a link`);
+		for (const g of game) {
+			await sh("mv", ["-T", `${OBB_STAGE}/${g.name}`, `${dir}/${g.name}`]);
+			moved.push(`${dir}/${g.name}`);
+		}
+		await sh("rm", ["-rf", OBB_STAGE]);
 	} catch (e) {
 		w.stop();
 		if (!(e instanceof Idle)) running?.kill("KILL"); // an idle end killed it already
 		const root = { user: OBB_USER };
-		let also = "";
-		if (begun.length) also += await cleanup(v, "remove the game data", "rm", ["-f", ...begun], root);
+		let also = await cleanup(v, "remove the staging folder", "rm", ["-rf", OBB_STAGE], root);
+		if (moved.length) also += await cleanup(v, "remove the game data", "rm", ["-f", ...moved], root);
 		if (made) also += await cleanup(v, `remove the folder ${dir}`, "rmdir", [dir], root);
-		else if (taken && uid) {
-			also += await cleanup(v, `give ${dir} back to the app`, "chown", ["-h", `${uid}:${OBB_GROUP}`, dir], root);
-			also += await cleanup(v, `give ${dir} back to the app`, "chmod", ["2770", dir], root);
-		}
 		const message = e instanceof Idle ? `no progress from Android for ${limitMs / 1000} s; the copy was stopped` : (e as Error).message;
 		throw also || e instanceof Idle ? new Error(message + also) : e;
 	} finally {
@@ -406,7 +403,7 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		if (!id) throw new Error(`Android gave no install session: ${made}`);
 		for (const [i, part] of plan.parts.entries()) await writePart(id, i, part);
 		r.sent = Math.round(performance.now());
-		say(`sent ${plan.parts.length} parts in ${s(r.sent - r.sending!)} s; installing (${since()})`);
+		say(`sent ${plan.parts.length} part${plan.parts.length === 1 ? "" : "s"} in ${s(r.sent - r.sending!)} s; installing (${since()})`);
 		committed = true;
 		const done = await run(["install-commit", id]);
 		const text = outText(done);
@@ -584,11 +581,12 @@ export function apkInstall(o: Options) {
 			show(r, r.message);
 		} catch (e) {
 			// The line says what the install does to the save; one that did not happen leaves no line.
-			if (!r.installed) {
+			if (!r.installed && r.saveRoom !== undefined) {
 				o.status("apk room", null);
 				r.saveRoom = undefined;
 			}
 			if (e instanceof Refusal) {
+				o.status("apk", null);
 				refuse(r, `${e.message} See "Will my app work?"`);
 				o.explain?.();
 				return;

@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_USER, plainReason, saveRoomAfter, writeGameData, type ApkRun } from "../src/android-apk.ts";
+import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_STAGE, OBB_USER, plainReason, saveRoomAfter, writeGameData, type ApkRun } from "../src/android-apk.ts";
 import { bundlePlan, damaged, gameNoRoom, REFUSE_AAB, REFUSE_UNKNOWN } from "../src/android-bundle.ts";
 import { toastFor } from "../src/android-view.ts";
 import { saveRoomLost } from "../src/wasmdroid-text.ts";
@@ -103,6 +103,7 @@ test("a second file while one installs is refused, with no guest command for it"
 	assert.match(p.apk.runs[1]!.message!, /^Notes\.apk: refused, one install at a time \(Etar\.apk is installing\); try again when it is done$/);
 	assert.equal(p.statuses.at(-1)![0], "apk refused");
 	assert.deepEqual(p.busy, [[true, "Installing…"]], "the first install runs on");
+	assert.deepEqual(p.cleared, [], "the running install's line stays");
 });
 
 test("a file while the page is busy (a Save runs) is refused, with no guest command", async () => {
@@ -313,7 +314,7 @@ function android(o: Over = {}) {
 			if (a === "package list packages -f") return done(lists++ ? `package:/data/app/~~A1==/${o.installs ?? "org.test.app"}-B2==/base.apk=${o.installs ?? "org.test.app"}` : "");
 			if (cmd === "df") return done(`Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/vdb 16337788 1234 ${o.free ?? 15000000} 1% /data\n`);
 			if (cmd === "test") return done("", 1);
-			if (cmd === "mkdir" || cmd === "rm" || cmd === "rmdir" || cmd === "chown" || cmd === "chmod") return done("");
+			if (cmd === "mkdir" || cmd === "mv" || cmd === "rm" || cmd === "rmdir" || cmd === "chown" || cmd === "chmod") return done("");
 			if (a.startsWith("package list packages -U")) return done(`package:${args[4]} uid:10098\n`);
 			if (a.startsWith("package install-create")) return done("Success: created install session [7]\n"); // D3
 			if (a === "package install-commit 7") return done("Success\n");
@@ -522,6 +523,7 @@ const xapk = () => zipFile("game.xapk", [
 ]);
 const gamePlan = async (f: File) => bundlePlan(f, await zipDirectory(f), "xapk");
 const DIR = `${OBB_ROOT}/${GAME}`;
+const STAGE_MAIN = `${OBB_STAGE}/${MAIN}`, STAGE_PATCH = `${OBB_STAGE}/${PATCH}`;
 
 test("OBB_ROOT and OBB_USER: the data disk's path, written as root", () => {
 	assert.equal(OBB_ROOT, "/data/media/0/Android/obb");
@@ -551,19 +553,20 @@ test("apkInstall: an .xapk installs, then its OBB files are copied as root and h
 	assert.deepEqual(c[0], ["df", "-k", "/data"]);
 	assert.ok(at(["df", "-k", "/data"]) < at(["cmd", "package", "install-create", "-r", "-g", "-S", "8192"]));
 	const tail = c.slice(c.findIndex((y) => y[2] === "install-commit") + 1).filter((y) => y[0] !== "cmd" || y[2] !== "list" || y[3] !== "packages" || y[4] === "-U");
-	assert.deepEqual(tail.slice(0, 12), [
+	assert.deepEqual(tail.slice(0, 13), [
 		["cmd", "package", "list", "packages", "-U", GAME],
+		["rm", "-rf", OBB_STAGE],
+		["mkdir", "-m", "700", OBB_STAGE],
+		["spawn", "dd", `of=${STAGE_MAIN}`, "bs=1048576"],
+		["spawn", "dd", `of=${STAGE_PATCH}`, "bs=1048576"],
+		["chmod", "660", STAGE_MAIN, STAGE_PATCH],
+		["chown", "10098:1079", STAGE_MAIN, STAGE_PATCH],
 		["test", "-d", DIR],
-		["mkdir", "-p", DIR],
-		["rm", "-f", `${DIR}/${MAIN}`],
-		["spawn", "dd", `of=${DIR}/${MAIN}`, "bs=1048576"],
-		["rm", "-f", `${DIR}/${PATCH}`],
-		["spawn", "dd", `of=${DIR}/${PATCH}`, "bs=1048576"],
-		["chmod", "660", `${DIR}/${MAIN}`],
-		["chmod", "660", `${DIR}/${PATCH}`],
-		["chown", "-h", "10098:1079", `${DIR}/${MAIN}`, `${DIR}/${PATCH}`],
+		["mkdir", "-m", "2770", DIR],
 		["chown", "-h", "10098:1079", DIR],
-		["chmod", "2770", DIR],
+		["mv", "-T", STAGE_MAIN, `${DIR}/${MAIN}`],
+		["mv", "-T", STAGE_PATCH, `${DIR}/${PATCH}`],
+		["rm", "-rf", OBB_STAGE],
 	]);
 	assert.ok(!c.some((y) => y.includes("-R")), "no -R anywhere");
 	assert.deepEqual(p.a.spawnOpts, [{ pty: false, user: 0 }, { pty: false, user: 0 }]);
@@ -598,7 +601,7 @@ test("apkInstall: Android installs another package than the manifest names: fail
 	assert.ok(!p.a.calls.some((y) => y[0] === "mkdir" || y[0] === "spawn" && y[1] === "dd" || y[2] === "install-abandon" || y[2] === "uninstall"));
 });
 
-test("apkInstall: the second dd fails: failed with its reason, every file begun removed as root, the folder this install made removed, the app kept", async () => {
+test("apkInstall: the second dd fails: failed with its reason, the stage removed as root, nothing in the app's folder, the app kept", async () => {
 	const p = bundlePage({ installs: GAME, dd: (n) => n === PATCH ? { code: 1, stderr: "dd: write error: No space left on device\n0+1 records in\n" } : undefined }), f = xapk();
 	p.pick(f);
 	await ended(p);
@@ -606,11 +609,9 @@ test("apkInstall: the second dd fails: failed with its reason, every file begun 
 	assert.equal(r.result, "failed");
 	assert.ok(r.message!.endsWith(`installed ${GAME}, but its game data was not copied: ${PATCH}: dd: write error: No space left on device`), r.message);
 	const c = p.a.calls;
-	const rm = c.findLastIndex((y) => y[0] === "rm");
-	assert.deepEqual(c[rm], ["rm", "-f", `${DIR}/${MAIN}`, `${DIR}/${PATCH}`]);
-	assert.equal(p.a.users[rm], 0);
-	assert.deepEqual(c[rm + 1], ["rmdir", DIR]);
-	assert.ok(!c.some((y) => y[0] === "chown" || y[2] === "uninstall" || y[2] === "install-abandon"));
+	assert.deepEqual(c.at(-1), ["rm", "-rf", OBB_STAGE], "the stage removed");
+	assert.equal(p.a.users[c.length - 1], 0);
+	assert.ok(!c.some((y) => y[0] === "mv" || y[0] === "rmdir" || y[0] === "chown" && y[1] === "-h" || y[2] === "uninstall" || y[2] === "install-abandon"), "nothing reached the app's folder");
 });
 
 test("writeGameData: a stdin count that is not the entry's size fails", async () => {
@@ -618,59 +619,66 @@ test("writeGameData: a stdin count that is not the entry's size fails", async ()
 	const f = zipFile("g.xapk", [{ name: "manifest.json", data: JSON.stringify({ package_name: GAME }) }, { name: `${GAME}.apk`, data: "x" }, { name: `Android/obb/${GAME}/${MAIN}`, data: OBB2, size: 5000 }]);
 	const plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `${MAIN}: 4096 of 5000 bytes written` });
-	assert.deepEqual(a.calls.filter((y) => y[0] === "rm"), [["rm", "-f", `${DIR}/${MAIN}`], ["rm", "-f", `${DIR}/${MAIN}`]], "the target before its dd, the file begun after the failure");
+	assert.deepEqual(a.calls.filter((y) => y[0] === "rm"), [["rm", "-rf", OBB_STAGE], ["rm", "-rf", OBB_STAGE]], "the stage made fresh, and removed after the failure");
 });
 
 const gameFile = (obb: FixtureEntry["data"], size?: number) => zipFile("g.xapk", [{ name: "manifest.json", data: JSON.stringify({ package_name: GAME }) }, { name: `${GAME}.apk`, data: "x" }, { name: `Android/obb/${GAME}/${MAIN}`, data: obb, size }]);
 const folderThere = (link: boolean) => (x: string) => x === `-d ${DIR}` ? done("") : x === `-L ${DIR}` ? done("", link ? 0 : 1) : undefined;
 
-test("writeGameData: a folder that was already there is taken from the app for the copy (root, 2700, no link) and handed back, without -R", async () => {
+test("writeGameData: an existing folder is left as it is (no chown, no chmod, no mkdir): the files are renamed into it", async () => {
 	const a = android({ exec: folderThere(false) }), f = xapk(), plan = await gamePlan(f);
 	await writeGameData(a.vm, f, plan.game, GAME, run(f), () => {});
 	assert.deepEqual(a.calls, [
 		["cmd", "package", "list", "packages", "-U", GAME],
+		["rm", "-rf", OBB_STAGE],
+		["mkdir", "-m", "700", OBB_STAGE],
+		["spawn", "dd", `of=${STAGE_MAIN}`, "bs=1048576"],
+		["spawn", "dd", `of=${STAGE_PATCH}`, "bs=1048576"],
+		["chmod", "660", STAGE_MAIN, STAGE_PATCH],
+		["chown", "10098:1079", STAGE_MAIN, STAGE_PATCH],
 		["test", "-d", DIR],
-		["mkdir", "-p", DIR],
 		["test", "-L", DIR],
-		["chown", `0:1079`, DIR],
-		["chmod", "2700", DIR],
-		["rm", "-f", `${DIR}/${MAIN}`],
-		["spawn", "dd", `of=${DIR}/${MAIN}`, "bs=1048576"],
-		["rm", "-f", `${DIR}/${PATCH}`],
-		["spawn", "dd", `of=${DIR}/${PATCH}`, "bs=1048576"],
-		["chmod", "660", `${DIR}/${MAIN}`],
-		["chmod", "660", `${DIR}/${PATCH}`],
-		["chown", "-h", "10098:1079", `${DIR}/${MAIN}`, `${DIR}/${PATCH}`],
-		["chown", "-h", "10098:1079", DIR],
-		["chmod", "2770", DIR],
+		["mv", "-T", STAGE_MAIN, `${DIR}/${MAIN}`],
+		["mv", "-T", STAGE_PATCH, `${DIR}/${PATCH}`],
+		["rm", "-rf", OBB_STAGE],
 	]);
 	assert.ok(a.users.every((u) => u === 0), "every call as root");
 });
 
-test("writeGameData: an existing folder that is a link writes nothing and throws", async () => {
+test("writeGameData: an existing folder that is a link gets nothing, the stage is removed, and it throws", async () => {
 	const a = android({ exec: folderThere(true) }), f = xapk(), plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `the game data folder ${DIR} is a link` });
-	assert.deepEqual(a.calls, [["cmd", "package", "list", "packages", "-U", GAME], ["test", "-d", DIR], ["mkdir", "-p", DIR], ["test", "-L", DIR]]);
+	assert.ok(!a.calls.some((y) => y[0] === "mv" || y[0] === "rmdir"));
+	assert.deepEqual(a.calls.slice(-2), [["test", "-L", DIR], ["rm", "-rf", OBB_STAGE]]);
+});
+
+test("writeGameData: a mkdir that finds the folder there since the test goes on as with an existing folder", async () => {
+	const a = android({ exec: (x) => x === `-m 2770 ${DIR}` ? done("", 1, "exists") : x === `-L ${DIR}` ? done("", 1) : undefined }), f = xapk(), plan = await gamePlan(f);
+	await writeGameData(a.vm, f, plan.game, GAME, run(f), () => {});
+	assert.ok(a.calls.some((y) => y[0] === "test" && y[1] === "-L") && a.calls.filter((y) => y[0] === "mv").length === 2);
+	assert.ok(!a.calls.some((y) => y[0] === "chown" && y[1] === "-h" || y[0] === "rmdir"));
 });
 
 test("writeGameData: no user id for the package fails before anything is written", async () => {
 	const a = android({ exec: (x) => x.startsWith("package list packages -U") ? done("") : undefined }), f = xapk(), plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), /^Error: Android gave no user id for com\.example\.game: $/);
-	assert.deepEqual(a.calls, [["cmd", "package", "list", "packages", "-U", GAME]]);
+	assert.deepEqual(a.calls, [["cmd", "package", "list", "packages", "-U", GAME], ["rm", "-rf", OBB_STAGE]], "only the stage cleanup follows");
 });
 
-test("writeGameData: a failure in an existing folder removes the files begun and gives the folder back to the app, never removing it", async () => {
-	const a = android({ exec: folderThere(false), dd: (n) => n === PATCH ? { code: 1, stderr: "dd: write error: No space left on device\n" } : undefined }), f = xapk(), plan = await gamePlan(f);
-	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `${PATCH}: dd: write error: No space left on device` });
-	assert.deepEqual(a.calls.slice(-3), [["rm", "-f", `${DIR}/${MAIN}`, `${DIR}/${PATCH}`], ["chown", "-h", "10098:1079", DIR], ["chmod", "2770", DIR]]);
-	assert.ok(!a.calls.some((y) => y[0] === "rmdir"));
+test("writeGameData: a failure after the first move removes the moved path, the stage and the folder this call made", async () => {
+	const a = android({ exec: (x) => x === `-T ${STAGE_PATCH} ${DIR}/${PATCH}` ? done("", 1, "busy") : undefined }), f = xapk(), plan = await gamePlan(f);
+	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), /^Error: mv -T .*: busy$/);
+	assert.deepEqual(a.calls.slice(-3), [["rm", "-rf", OBB_STAGE], ["rm", "-f", `${DIR}/${MAIN}`], ["rmdir", DIR]]);
+	const b = android({ exec: (x) => x === `-d ${DIR}` ? done("") : x === `-T ${STAGE_PATCH} ${DIR}/${PATCH}` ? done("", 1, "busy") : undefined });
+	await assert.rejects(writeGameData(b.vm, f, plan.game, GAME, run(f), () => {}), /busy$/);
+	assert.deepEqual(b.calls.slice(-2), [["rm", "-rf", OBB_STAGE], ["rm", "-f", `${DIR}/${MAIN}`]], "an existing folder is never removed");
 });
 
 test("writeGameData: a game file that inflates past its directory size stops the stream, kills dd and cleans up", async () => {
 	const a = android(), f = gameFile(OBB2, 1000), plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `the file is damaged: ${MAIN} holds more than the 1000 bytes its directory says` });
 	assert.deepEqual(a.kills, ["KILL"]);
-	assert.deepEqual(a.calls.slice(-2), [["rm", "-f", `${DIR}/${MAIN}`], ["rmdir", DIR]]);
+	assert.deepEqual(a.calls.slice(-1), [["rm", "-rf", OBB_STAGE]]);
 });
 
 test("installSession: a part that inflates past its directory size stops the stream, kills the write and abandons once", async () => {
@@ -711,18 +719,17 @@ test("installSession: a part that does not parse is a part of the bundle, not th
 });
 
 test("writeGameData: a failed rm and a failed rmdir are added to the error", async () => {
-	const a = android({ exec: (x) => x.startsWith("-f ") ? done("", 1, "read-only") : x === DIR ? done("", 1, "busy") : undefined, dd: () => ({ code: 1, stderr: "dd: boom\n" }) });
+	const a = android({ exec: (x) => x === `-T ${STAGE_PATCH} ${DIR}/${PATCH}` ? done("", 1, "busy") : x.startsWith("-f ") ? done("", 1, "read-only") : x === DIR ? done("", 1, "gone") : undefined });
 	const f = xapk(), plan = await gamePlan(f);
-	// The target's own rm -f fails first, so the copy stops there and the cleanup's rm fails too.
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), (e: Error) =>
-		e.message.startsWith("rm -f ") && e.message.includes("; also: could not remove the game data: read-only") && e.message.endsWith(`; also: could not remove the folder ${DIR}: busy`));
+		e.message.startsWith("mv -T ") && e.message.includes("; also: could not remove the game data: read-only") && e.message.endsWith(`; also: could not remove the folder ${DIR}: gone`));
 });
 
-test("writeGameData: no progress for limitMs ends it, kills dd, removes the files begun", async () => {
+test("writeGameData: no progress for limitMs ends it, kills dd, removes the stage", async () => {
 	const a = android({ dd: () => ({ hold: new Promise<void>(() => {}) }) }), f = xapk(), plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}, 30), { message: "no progress from Android for 0.03 s; the copy was stopped" });
 	assert.deepEqual(a.kills, ["KILL"]);
-	assert.deepEqual(a.calls.filter((y) => y[0] === "rm").at(-1), ["rm", "-f", `${DIR}/${MAIN}`]);
+	assert.deepEqual(a.calls.filter((y) => y[0] === "rm").at(-1), ["rm", "-rf", OBB_STAGE]);
 });
 
 test("installing() names the file while a game-data dd runs", async () => {
@@ -803,7 +810,7 @@ test("apkInstall: a bundle refused for no room leaves no apk room line", async (
 	await ended(p);
 	assert.equal(p.apk.runs[0]!.result, "refused");
 	assert.deepEqual(roomLines(p), []);
-	assert.deepEqual(p.cleared, ["apk room"]);
+	assert.deepEqual(p.cleared, ["apk"], "the line was never written, so only the apk line goes");
 	assert.equal(p.apk.runs[0]!.saveRoom, undefined);
 });
 
@@ -825,4 +832,24 @@ test("apkInstall: a phone already over the limit gets the line without 'Remove t
 	assert.equal(text, saveRoomLost(saveRoomAfter(290_000, 4096), 1024 ** 3, false));
 	assert.ok(!text.includes("Remove the app"));
 	assert.ok(text.endsWith("a save holds at most 1.1 GB."));
+});
+
+test("apkInstall: a refused file clears the stale apk line, and keeps an earlier run's apk room line", async () => {
+	let blocks = 261_632;
+	const p = bundlePage({}, () => blocks);
+	p.pick(apkFile("Etar.apk"));
+	await ended(p);
+	assert.equal(roomLines(p).length, 1);
+	blocks = 1000;
+	p.pick(zipFile("game.aab", [{ name: "BundleConfig.pb", data: "x" }, { name: "base/manifest/AndroidManifest.xml", data: "x" }]));
+	await ended(p, 2);
+	assert.equal(p.apk.runs[1]!.result, "refused");
+	assert.deepEqual(p.cleared, ["apk"], "the apk line goes, the room line of the first run stays");
+});
+
+test("installSession: one part is 'sent 1 part in', several are 'parts'", async () => {
+	const one = zipFile("one.apkm", [{ name: "base.apk", data: BASE, method: 0 }, { name: "info.json", data: "{}" }]);
+	const say: string[] = [];
+	await installSession(android().vm, one, await planOf(one), run(one), (m) => say.push(m));
+	assert.match(say.at(-1)!, /^sent 1 part in \d+\.\d s; installing/);
 });
