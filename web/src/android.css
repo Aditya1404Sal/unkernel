@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The android page's layout (android.html, components/android/), on style.css's tokens and components: the phone on a
-   deep green stage (#left) and the column (#android-column) in one grid on the window, over the safe areas. #android's
+   green stage (#left) and the column (#android-column) in one grid on the window, over the safe areas. #android's
    data-layout (setLayout, android-layout.ts) picks how: "wide", the stage on the left and the column (--col wide) on the
    right, the page fixed and the column scrolling; "stack", the stage on top and the column under it, the page scrolling
    (before Start the brand row and the headline show under the stage; once the phone runs, narrow edges, and the stage
@@ -30,14 +30,17 @@
 #android[data-layout="stack"] { grid-template-rows: auto calc(100% - 132px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
 
-/* The stage: deep green in both looks, with an edge on the dark page; it clips the frame's shadow. An APK over the page
-   (android-apk.ts toggles #android's `drop`) outlines it. Full screen shows the phone alone on black. */
+/* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's
+   shadow. An APK over the page (android-apk.ts toggles #android's `drop`) outlines it. Full screen shows the phone alone
+   on black (#android #left:fullscreen outranks the dark rule). */
 #left {
 	grid-area: stage; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; overflow: clip;
 	padding: var(--stage-py) var(--stage-px); border-radius: 12px;
-	background: radial-gradient(130% 100% at 50% 0%, #0f3d27 0%, #05140d 70%);
+	background: radial-gradient(130% 100% at 50% 0%, #eef7f1 0%, #d9eadf 70%); box-shadow: inset 0 0 0 1px #cfe3d6;
 }
-:root[data-theme="dark"] #left { box-shadow: inset 0 0 0 1px #12301f; }
+:root[data-theme="dark"] #left {
+	background: radial-gradient(130% 100% at 50% 0%, #0f3d27 0%, #05140d 70%); box-shadow: inset 0 0 0 1px #12301f;
+}
 #android.drop #left { outline: 2px dashed var(--color-accent); outline-offset: -6px; }
 #android #left:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
 #android #left:fullscreen .android-frame { margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }

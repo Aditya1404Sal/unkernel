@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
-// phone on its deep green stage (Phone.tsx, the circle in its screen before Start) and the column (Column.tsx: the
+// phone on its green stage (Phone.tsx, the circle in its screen before Start) and the column (Column.tsx: the
 // landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),

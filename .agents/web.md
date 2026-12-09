@@ -2765,10 +2765,11 @@ their rule in `src/android-view.ts`, and the short labels of the
 panel's rows, tiles and settings with their components.
 
 - **Layout**: one DOM tree that `src/android.css` lays out on a grid
-  over the window (`#android`, `Page.tsx`): the phone on a deep green
-  stage (`#left`: a radial from #0f3d27 at the top centre to #05140d,
-  12 px corners, on the dark page a 1 px inset edge #12301f; the same
-  stage in the light page) and the column (`#android-column`,
+  over the window (`#android`, `Page.tsx`): the phone on a green
+  stage (`#left`: on the dark page a radial from #0f3d27 at the top centre
+  to #05140d with a 1 px inset edge #12301f; on the light page a pale
+  green radial from #eef7f1 to #d9eadf with a 1 px edge #cfe3d6 (owner,
+  2026-12-09); 12 px corners) and the column (`#android-column`,
   `Column.tsx`). `#android`'s `data-layout` is `setLayout()`'s
   (`src/android-ui.ts`: `chooseLayout()` of `src/android-layout.ts`
   for the window, `#android`'s border box, and the screen's native
