@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-delete.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEPT_KEYS, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
+import { CHOICE_KEYS, clearedKeys, forgetChoices, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { START_MARK } from "../src/wasmdroid-report.ts";
 
 const mapStorage = (m = new Map<string, string>()) => ({
@@ -92,12 +92,27 @@ test("reloadFor: a session storage that refuses the write does not reload", () =
 	assert.equal(reloads, 0);
 });
 
-test("KEPT_KEYS: the page's own keys", () => {
-	assert.deepEqual(KEPT_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.starting"]);
+test("clearedKeys: Delete download keeps the visitor's choices", () => {
+	assert.deepEqual(clearedKeys(false), ["wasmdroid.starting"]);
+});
+
+test("clearedKeys: the full Delete clears the choices and the start mark", () => {
+	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.starting"]);
+});
+
+test("CHOICE_KEYS: the screen, the CPUs and the Theme", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme"]);
 });
 
 test("deletePathOutcome: another tab's lock deletes nothing", () => {
 	assert.deepEqual(deletePathOutcome("refused", null), { kind: "other-tab" });
 	assert.deepEqual(deletePathOutcome("held", { ok: true }), { kind: "deleted" });
 	assert.deepEqual(deletePathOutcome("held", { ok: false, why: "busy" }), { kind: "failed", why: "busy" });
+});
+
+test("forgetChoices: removes the three choices only, and a refused removal does not throw", () => {
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["other", "x"]]));
+	forgetChoices(s);
+	assert.deepEqual([...s.m.keys()], ["other"]);
+	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));
 });

@@ -146,3 +146,16 @@ test("the wordmark is Jersey 10, served by the page", () => {
 	assert.match(readFileSync(`${web}vite.config.ts`, "utf8"), /src\/assets\/fonts\/OFL\.txt/);
 	assert.match(readFileSync(`${web}../THIRD-PARTY.md`, "utf8"), /Jersey 10/);
 });
+
+test("delete branch: a saved phone that stays is told to the page; deleteStored loops over clearedKeys", () => {
+	const src = readFileSync(`${web}src/android.ts`, "utf8");
+	const branch = src.slice(src.indexOf('if (next === "delete" || next === "delete-download")'));
+	const at = branch.indexOf("readSaved()"), ui = branch.indexOf("uiSavedPhone("), circle = branch.indexOf('setCircle({ kind: "deleted"');
+	assert.ok(at > 0 && at < ui && ui < circle, "uiSavedPhone( sits between readSaved() and the deleted circle");
+	assert.match(branch.slice(at, ui), /isSaved\(kept\)/);
+	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved\)\)/);
+	assert.match(branch, /if \(!all && out\.kind === "deleted" && kept === null\) forgetChoices\(/);
+	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
+	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
+	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
+});

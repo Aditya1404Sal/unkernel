@@ -3446,7 +3446,9 @@ a CPU or screen change and the update card reload or open the page with a one-sh
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
 `autoStart`), because a running phone holds the one-tab lock and the files;
 only a fresh load can take them. `delete` removes everything the page keeps,
-the saved phone too; `delete-download` the same but the saved phone. Such a
+the saved phone too; `delete-download` removes the files, the data disk and the
+start mark, and keeps the saved phone and the Theme, CPUs and screen (with no
+saved phone left it clears those three keys too). Such a
 load skips the GPU check, takes the lock, runs `deleteStored`, shows the
 deleted circle and stops before the store and the human check. When another
 tab holds the lock or the removal fails, the flag is set again so Retry (a

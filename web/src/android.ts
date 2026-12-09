@@ -14,7 +14,7 @@
 // by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
 // Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
 // the stored files, the data disk, the page's keys and the saved phone, and stops there, and Advanced's Delete download
-// to one that keeps the saved phone: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
+// to one that removes the files, the data disk and the start mark and keeps the saved phone, the Theme, CPUs and screen: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
 // the session, and presses Start by itself unless ?start=0). A visit that finds a saved phone of this page's build
 // (saved-phone.ts readSaved, under the one-tab lock; saveBuildMismatch) shows the welcome card and the Start ring reads
 // Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
@@ -136,7 +136,7 @@ import {
 	deleteFailed, fileRefused, savedWhen, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
-import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, reloadFor, takeNext } from "./wasmdroid-delete.ts";
+import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
@@ -1172,6 +1172,14 @@ async function main() {
 		const kept = !all && out.kind === "deleted" ? await withSavedLock(() => readSaved(), holds) : null;
 		const stays = kept !== null && kept !== "other-tab";
 		releaseLock();
+		// No saved phone left: nothing stays, so the picks go too (the circle says so).
+		if (!all && out.kind === "deleted" && kept === null) forgetChoices(localStorage);
+		if (stays && isSaved(kept)) {
+			// The deleted page offers no Continue (Download again reloads), so `mine` and `slower` are the next load's.
+			const m = kept.manifest;
+			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: false, slower: null });
+			facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: false };
+		}
 		if (out.kind === "deleted") {
 			setKept(null);
 			status("stage", all ? "deleted what wasmdroid kept in this browser" : `deleted the download${stays ? "; the saved phone stays" : ""}`);
