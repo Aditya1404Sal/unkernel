@@ -97,11 +97,11 @@ test("clearedKeys: Delete download keeps the visitor's choices", () => {
 });
 
 test("clearedKeys: the full Delete clears the choices and the start mark", () => {
-	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.starting"]);
 });
 
-test("CHOICE_KEYS: the screen, the CPUs and the Theme", () => {
-	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme"]);
+test("CHOICE_KEYS: the screen, the CPUs, the Theme and the read news", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen"]);
 });
 
 test("deletePathOutcome: another tab's lock deletes nothing", () => {
@@ -110,8 +110,8 @@ test("deletePathOutcome: another tab's lock deletes nothing", () => {
 	assert.deepEqual(deletePathOutcome("held", { ok: false, why: "busy" }), { kind: "failed", why: "busy" });
 });
 
-test("forgetChoices: removes the three choices only, and a refused removal does not throw", () => {
-	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["other", "x"]]));
+test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["other", "x"]]));
 	forgetChoices(s);
 	assert.deepEqual([...s.m.keys()], ["other"]);
 	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));

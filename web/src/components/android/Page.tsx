@@ -7,7 +7,7 @@
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the last visit stopped, and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a save that replaces
-// another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx) and Details
+// another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";

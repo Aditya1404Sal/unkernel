@@ -8,7 +8,7 @@
    takes what the slim row leaves). data-phase shows the column's
    landing words (Landing.tsx) or, once the phone runs, the Control Center (ControlPanel.tsx): wide, the panel in the
    column; stacked, the slim row under the stage and More's popover over it. The notices (Page.tsx Notes) sit over the
-   column (at the top of the stacked page); the sheets About and Details. Below 640 px (the end of this file) the
+   column (at the top of the stacked page); the sheets About, What's new and Details. Below 640 px (the end of this file) the
    stacked page has narrow edges, the running phone is edge to edge, and the popover and the sheets are sheets along the
    bottom edge. Only this page loads this file: its ids are the page's own. */
 [hidden] { display: none !important; }
@@ -314,7 +314,7 @@
 	#android[data-layout="stack"] .android-pop-close { display: flex; }
 }
 
-/* The sheets (AboutSheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
+/* The sheets (AboutSheet.tsx, WhatsNewSheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
    Details: its title alone, the status lines and the console's log, each scrolling inside the sheet. */
 .android-sheet-body { margin-top: 4px; text-align: left; font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
 .android-sheet-body :is(h3, h4) { margin-top: 14px; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
@@ -348,7 +348,7 @@
 	#android[data-layout="stack"][data-phase="phone"] .android-screen { border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-cc { padding: 6px 8px 10px; }
 	#android[data-layout="stack"] :is(.android-col-landing, .android-notes) { padding-inline: 8px; }
-	/* About and Details along the bottom edge, as the popover is. */
+	/* About, What's new and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;
 		padding: 20px max(16px, var(--sr)) calc(16px + var(--sb)) max(16px, var(--sl));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's and the APK panel's
-// copy, without a DOM.
+// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's and
+// What's new's copy, without a DOM.
 
 import type { Circle } from "./wasmdroid-visit.ts";
 
@@ -30,11 +30,12 @@ export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's serv
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
 	"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
-	"Apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
+	"Many apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 ] as const;
 export const APK_DOES_NOT = [
 	// Aurora's token dispenser answers 403 to the Wisp server's address (measured 2026-12-09).
 	"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
+	"Apps that need Google Play Integrity, such as many banking apps.",
 	"Split bundles (.apks, .xapk, .aab).",
 	"Games that need Vulkan or OpenGL ES newer than 3.0.",
 	"Camera, GPS, calls and SMS.",

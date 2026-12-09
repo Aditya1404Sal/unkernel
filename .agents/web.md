@@ -2931,7 +2931,7 @@ panel's rows, tiles and settings with their components.
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
   nothing drawn within 15 s) puts why there, with Reload: the page is
-  never blank. Below 640 px the popover, About and Details are sheets
+  never blank. Below 640 px the popover, About, What's new and Details are sheets
   along the bottom edge.
 - **The theme** (`src/android-theme.ts`): unkernel.dev's, from
   localStorage `kw.theme` ("auto", "dark" or "light", read and written
@@ -3448,15 +3448,15 @@ mark is under 24 h old, shows `LAST_STOPPED` with the same links.
 The page keeps in the browser: the OPFS folders `wasmdroid` (the downloaded
 files) and `wasmdroid-saved` (the saved phone), the IndexedDB data disk
 `kwdisk:android-gpu1`, and the `localStorage` keys `wasmdroid.res`,
-`kw.android-cpus`, `kw.theme` and `wasmdroid.starting`. The circle's Delete,
+`kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read) and `wasmdroid.starting`. The circle's Delete,
 Advanced's Delete download, the panel's Restart Android (after its question),
 a CPU or screen change and the update card reload or open the page with a one-shot
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
 `autoStart`), because a running phone holds the one-tab lock and the files;
 only a fresh load can take them. `delete` removes everything the page keeps,
 the saved phone too; `delete-download` removes the files, the data disk and the
-start mark, and keeps the saved phone and the Theme, CPUs and screen (with no
-saved phone left it clears those three keys too). Such a
+start mark, and keeps the saved phone and the Theme, CPUs, screen and read news (with no
+saved phone left it clears those four keys too). Such a
 load skips the GPU check, takes the lock, runs `deleteStored`, shows the
 deleted circle and stops before the store and the human check. When another
 tab holds the lock or the removal fails, the flag is set again so Retry (a

@@ -67,10 +67,11 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
-		"Apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
+		"Many apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 	]);
 	assert.deepEqual(APK_DOES_NOT, [
 		"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
+		"Apps that need Google Play Integrity, such as many banking apps.",
 		"Split bundles (.apks, .xapk, .aab).",
 		"Games that need Vulkan or OpenGL ES newer than 3.0.",
 		"Camera, GPS, calls and SMS.",
@@ -266,6 +267,12 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 	const dates = WHATS_NEW.map((e) => e.date);
 	assert.deepEqual(dates, [...dates].sort().reverse());
 	assert.equal(new Set(dates).size, dates.length);
+	for (const e of WHATS_NEW) {
+		assert.match(e.date, /^\d{4}-\d{2}-\d{2}$/);
+		assert.equal(new Date(e.date + "T00:00:00Z").toISOString().slice(0, 10), e.date);
+		assert.ok(e.lines.length > 0);
+		for (const l of e.lines) assert.match(l, /\S/);
+	}
 	assert.deepEqual([NEWS_LABEL, NEWS_NEW_LABEL, NEWS_TITLE, NEWS_LEAD],
 		["What's new", "What's new, with news you have not read", "What's new", "What changed on wasmdroid.dev, newest first."]);
 });
@@ -274,6 +281,7 @@ test("About's text matches the image's apps and what a reload keeps", () => {
 	const src = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
 	for (const want of [
 		"Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services.",
+		"Each app's name links to its F-Droid page, which links its source; microG's line links its source.",
 		"An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.",
 		"com.aurora.store",
 		"github.com/microg/GmsCore",

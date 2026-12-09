@@ -20,12 +20,31 @@ test("hasNews: a refused read shows no dot and does not throw", () => {
 	assert.equal(hasNews(() => { throw new Error("denied"); }, "2026-12-09"), false);
 });
 
-test("markNewsSeen stores the newest date under wasmdroid.news-seen, and a refused write does not throw", () => {
+test("markNewsSeen stores the newest date under wasmdroid.news-seen", () => {
 	const got: Array<[string, string]> = [];
-	markNewsSeen((k, v) => got.push([k, v]), "2026-12-09");
+	markNewsSeen(() => null, (k, v) => got.push([k, v]), "2026-12-09");
 	assert.deepEqual(got, [["wasmdroid.news-seen", "2026-12-09"]]);
-	assert.doesNotThrow(() => markNewsSeen(() => { throw new Error("denied"); }, "2026-12-09"));
 	assert.equal(NEWS_SEEN_KEY, "wasmdroid.news-seen");
+});
+
+test("markNewsSeen never lowers the stored date, and replaces an older or invalid one", () => {
+	const run = (stored: string | null) => {
+		const got: Array<[string, string]> = [];
+		markNewsSeen(() => stored, (k, v) => got.push([k, v]), "2026-12-09");
+		return got;
+	};
+	assert.deepEqual(run("2026-12-20"), []);
+	assert.deepEqual(run("2026-12-09"), []);
+	assert.deepEqual(run("2026-12-08"), [["wasmdroid.news-seen", "2026-12-09"]]);
+	assert.deepEqual(run(null), [["wasmdroid.news-seen", "2026-12-09"]]);
+	assert.deepEqual(run("abc"), [["wasmdroid.news-seen", "2026-12-09"]]);
+});
+
+test("markNewsSeen: a refused read writes nothing, a refused write does not throw", () => {
+	const got: string[] = [];
+	assert.doesNotThrow(() => markNewsSeen(() => { throw new Error("denied"); }, (k) => got.push(k), "2026-12-09"));
+	assert.deepEqual(got, []);
+	assert.doesNotThrow(() => markNewsSeen(() => null, () => { throw new Error("denied"); }, "2026-12-09"));
 });
 
 test("newsDate shows a day, a short English month and the year", () => {

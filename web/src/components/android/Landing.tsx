@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The landing's words (wasmdroid-text.ts) in the column (Column.tsx), left-aligned, top to bottom: the brand row
-// (BrandRow.tsx: the wordmark; How it works, Source, About), the headline and the lead; the save slot: Load from file
+// (BrandRow.tsx: the wordmark; How it works, Source, About, What's new), the headline and the lead; the save slot: Load from file
 // (#load-file and its hidden file input #loadfile, both android.ts's; enabled once the visit waits for Start: a button
 // with a hint beside it when the browser holds no saved phone and the page can load a file, else a quiet link) and why
 // the last file was not loaded, with a link to its release's page (#load-release) when another kept release runs it;

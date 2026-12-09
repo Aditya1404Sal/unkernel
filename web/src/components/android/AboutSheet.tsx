@@ -27,8 +27,9 @@ export function AboutSheet() {
 	const open = useAndroidUi((s) => s.sheet === "about");
 	const close = () => androidUi.set({ sheet: null });
 	const was = useRef(open);
-	// After the dialog's own effect (it is a child), which closed it.
+	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at Close.
 	useEffect(() => {
+		if (open) document.getElementById("about")!.scrollTop = 0;
 		if (was.current && !open) document.getElementById("settings")?.focus();
 		was.current = open;
 	}, [open]);
@@ -48,7 +49,7 @@ export function AboutSheet() {
 						<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
 					</ul>
 					<h3>Its apps</h3>
-					<p>Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services. Each name links to its F-Droid page, which links its source.</p>
+					<p>Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services. Each app's name links to its F-Droid page, which links its source; microG's line links its source.</p>
 					<ul>
 						{APPS.map(([name, pkg, licence, note]) => (
 							<li key={pkg}>

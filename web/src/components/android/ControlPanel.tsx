@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The running phone's Control Center (.android-cc, in the column's panel slot, Column.tsx), modelled on unkernel's own
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
-// - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About), the state line (a dot in the
+// - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About, What's new), the state line (a dot in the
 //   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the tiles Save my
 //   phone (the primary one) and Download, then Install APK, Full screen, Theme and Restart
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Theme,

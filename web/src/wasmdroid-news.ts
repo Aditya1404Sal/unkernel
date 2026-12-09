@@ -18,9 +18,11 @@ export function hasNews(get: () => string | null, newest: string): boolean {
 	}
 }
 
-/** Stores `newest` as read; a refused write changes nothing. */
-export function markNewsSeen(set: (key: string, value: string) => void, newest: string): void {
+/** Stores `newest` as read unless a newer date is stored (an older release's page never lowers it); a refused read or write changes nothing. */
+export function markNewsSeen(get: () => string | null, set: (key: string, value: string) => void, newest: string): void {
 	try {
+		const seen = get();
+		if (seen !== null && /^\d{4}-\d{2}-\d{2}$/.test(seen) && seen >= newest) return;
 		set(NEWS_SEEN_KEY, newest);
 	} catch { /* the dot shows again at the next visit */ }
 }

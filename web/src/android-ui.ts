@@ -16,7 +16,8 @@ import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
-import { SAVE_HOLDS, type Kept } from "./wasmdroid-text.ts";
+import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
+import { SAVE_HOLDS, WHATS_NEW, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 
 /**
@@ -42,7 +43,7 @@ export interface AndroidUi {
 	toast: Toast | null;
 	/** The sheet open over the page, if any. */
 	sheet: "about" | "details" | "whatsnew" | null;
-	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts). */
+	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** The settings popover is open, and its Advanced part. */
 	popover: boolean;
@@ -137,7 +138,7 @@ export interface AndroidUi {
 }
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, news: false, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,

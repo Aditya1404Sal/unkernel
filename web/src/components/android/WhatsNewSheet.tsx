@@ -13,8 +13,9 @@ export function WhatsNewSheet() {
 	const open = useAndroidUi((s) => s.sheet === "whatsnew");
 	const close = () => androidUi.set({ sheet: null });
 	const was = useRef(open);
-	// After the dialog's own effect (it is a child), which closed it.
+	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at Close.
 	useEffect(() => {
+		if (open) document.getElementById("whatsnew")!.scrollTop = 0;
 		if (was.current && !open) document.getElementById("settings")?.focus();
 		was.current = open;
 	}, [open]);
