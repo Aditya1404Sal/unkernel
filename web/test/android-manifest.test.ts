@@ -1406,11 +1406,11 @@ test("checkSaveManifest refuses pieces out of order, overlapping, with a gap or 
 
 test("checkSaveManifest refuses a piece over 256 MiB, a total over 4 GiB and wrong bytes", () => {
 	const big = clone(); big.pieces[0].size = 256 * 1048576 + 1; big.bytes = 10 + big.pieces[0].size + 30 + 40; saveRefused(big, /over 256 MiB/);
-	const raw = clone(); raw.pieces[0].rawSize = 512 * 65536 + 1; saveRefused(raw, /chunks/);
+	const wide = clone(); wide.pieces[0].end = 513; wide.pieces[1].first = 513; saveRefused(wide, /more than 512 chunks/);
+	const raw = clone(); raw.pieces[0].rawSize = 512 * 65540 + 1; saveRefused(raw, /more records than/);
 	const total = clone();
-	total.memoryMiB = 4096 * 2;
+	total.memoryMiB = 33 * 32;
 	total.pieces = Array.from({ length: 33 }, (_, i) => ({ file: `p${i}.bin`, size: 200 * 1048576, sha256: "c".repeat(64), first: i * 512, end: (i + 1) * 512, rawSize: 1 }));
-	total.pieces[32].end = total.memoryMiB * 16;
 	total.bytes = 10 + 40 + 33 * 200 * 1048576;
 	saveRefused(total, /over 4 GiB/);
 	const bytes = clone(); bytes.bytes = 99; saveRefused(bytes, /bytes/);
@@ -1431,4 +1431,9 @@ test("saveBuildMismatch makes buildMismatch's four comparisons", () => {
 		const e = saveBuildMismatch({ ...m, build: { ...m.build, [k]: k === "kernel" ? "dead" : sha("9") } }, sv);
 		assert.ok(e instanceof NotRestored && e.kind === "mismatch" && re.test(e.message), k);
 	}
+});
+
+test("checkSaveManifest accepts a full piece: 512 chunk records of 65540 bytes", () => {
+	const m = clone(); m.pieces[0].rawSize = 512 * 65540;
+	assert.equal(checkSaveManifest(m).pieces[0]!.rawSize, 512 * 65540);
 });

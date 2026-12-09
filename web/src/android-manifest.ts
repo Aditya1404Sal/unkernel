@@ -214,7 +214,9 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 		if (p.end <= p.first) bad(`its piece ${i} is empty`);
 		if (p.end > chunks) bad(`its piece ${i} is past the machine's memory`);
 		if (p.size > PIECE_MAX) bad(`its piece ${i} is over 256 MiB`);
-		if (p.rawSize > PIECE_CHUNKS * CHUNK) bad(`its piece ${i} holds more than ${PIECE_CHUNKS} chunks`);
+		if (p.end - p.first > PIECE_CHUNKS) bad(`its piece ${i} holds more than ${PIECE_CHUNKS} chunks`);
+		// A piece's raw bytes are chunk records (a u32 index and 64 KiB each), at most one per chunk of its range.
+		if (p.rawSize > (p.end - p.first) * (CHUNK + 4)) bad(`its piece ${i} holds more records than its range has chunks`);
 		if (names.has(p.file)) bad(`its file ${JSON.stringify(p.file)} is named twice`);
 		names.add(p.file);
 		next = p.end;
