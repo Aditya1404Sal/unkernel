@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
-// Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work) with "?" (Will my app work?, on a stacked page only: the
+// Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
 // wide panel has the link), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
 // and #row-off and alone sets their .disabled; Theme and Full screen are the page's own. android.css lays these same
@@ -35,7 +35,7 @@ export function PhoneRow() {
 			<button id="row-apk" type="button" className={`${B} cc-tile`} data-help={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
 			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 				onClick={() => uiApkPanel(!apkPanel)}>?</button>
-			<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
+			<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
 			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}>{theme === "dark" ? <MoonIcon size={16} /> : <SunIcon size={16} />}{THEME_LABEL}</button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>
 			<button id="row-off" type="button" className={`${B} cc-off`}><PowerIcon size={16} />Off</button>

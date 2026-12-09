@@ -19,6 +19,7 @@ import {
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { saveRoomLost } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
+import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
 
@@ -68,16 +69,20 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
+		"App bundles: .apks (from SAI or bundletool), .xapk with its game data, and .apkm. Only the parts for 64-bit ARM are installed.",
 		"Many apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 	]);
 	assert.deepEqual(APK_DOES_NOT, [
 		"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
 		"Apps that need Google Play Integrity, such as many banking apps.",
-		"Split bundles (.apks, .xapk, .aab).",
+		".aab files: an upload format for app stores, not for phones.",
+		"Several files at once, such as a base.apk with its split_*.apk files. Install the bundle file they came in.",
 		"Games that need Vulkan or OpenGL ES newer than 3.0.",
 		"Camera, GPS, calls and SMS.",
 		"32-bit-only apps (the kernel has no AArch32).",
+		"Saving a phone with more than 1.1 GB of new apps and data, such as one with a big game. Remove the game to save again.",
 	]);
+	assert.equal(sizeText(DATA_RAW_MAX), "1.1 GB");
 });
 
 test("the internet line says where the phone's internet goes", () => {
@@ -197,7 +202,7 @@ test("the update card and the gone card: the Copy's words", () => {
 		"lines without their own end get the Copy's full stop");
 	assert.equal(updateLine("v8", ["  ", ""], "v7"), "There is a new phone image (v8). Your saved phone is on v7.", "no change lines");
 	assert.equal(updateLine("v7", RELEASE_CHANGES, "v6"),
-		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Your saved phone is on v6.");
+		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Install app bundles (.apks, .xapk and .apkm files), not only .apk files. Your saved phone is on v6.");
 	assert.equal(continueOn("v7"), "Continue on v7");
 	assert.equal(startNewOn("v8"), "Start a new phone on v8");
 	assert.equal(goneLine("v6"), "Your saved phone is on v6, which this site no longer runs.");
@@ -235,7 +240,7 @@ test("Load from file's hint, the screen-change question and the tiles' hover hel
 	assert.ok(!saved.includes("offers your saved phone again") && !screenNote("1440p", false).includes("offers your saved phone again"));
 	assert.equal(SAVE_PHONE_TIP, "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.");
 	assert.equal(DOWNLOAD_TIP, "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.");
-	assert.equal(INSTALL_APK_TIP, "Installs one .apk file, built for 64-bit ARM (arm64-v8a) or with no native code. Split bundles (.apks, .xapk, .aab) do not work. Pick a file, or drop it anywhere on the page.");
+	assert.equal(INSTALL_APK_TIP, "Installs one app file: an .apk built for 64-bit ARM (arm64-v8a) or with no native code, or an app bundle (.apks, .xapk or .apkm). Pick a file, or drop it anywhere on the page.");
 });
 
 test("the theme switch is called Theme", () => {
@@ -244,13 +249,17 @@ test("the theme switch is called Theme", () => {
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-10", lines: [
+			"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
+			"Games in .xapk files get their game data.",
+		] },
 		{ date: "2026-12-09", lines: [
 			"Google Play services through microG, and Aurora Store: sign in with your Google account and install apps.",
 			"Save your phone in this browser and continue it later.",
 			"Download your phone as one file and load it on another computer.",
-			"A smaller first download: about 400 MB (it was about 600 MB).",
-			"The phone is ready to touch about 2.6 s after Start (it was about 4 s).",
-			"The phone's internet: up to 3 MB/s (it was 1 MB/s).",
+			"A smaller first download: about 400\u00a0MB (it was about 600\u00a0MB).",
+			"The phone is ready to touch about 2.6\u00a0s after Start (it was about 4\u00a0s).",
+			"The phone's internet: up to 3\u00a0MB/s (it was 1\u00a0MB/s).",
 			"More graphics chips can run it, among them NVIDIA and AMD on Windows.",
 			"A new page: the phone on a stage with its controls beside it, a light or dark Theme, and a mascot.",
 		] },
@@ -286,8 +295,14 @@ test("About's text matches the image's apps and what a reload keeps", () => {
 		"An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.",
 		"com.aurora.store",
 		"github.com/microg/GmsCore",
+		"Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.",
 	]) assert.ok(src.includes(want), want);
 	assert.ok(!src.includes("Seven open-source apps"));
+});
+
+test("the APK picker's accept list names the bundle types", () => {
+	const src = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(src, /accept="\.apk,\.apks,\.xapk,\.apkm,application\/vnd\.android\.package-archive,application\/zip,application\/octet-stream"/);
 });
 
 test("saveRoomLost: both sizes, and how to save again", () => {

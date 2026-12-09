@@ -61,7 +61,7 @@ export function AboutSheet() {
 					</ul>
 					<h3>Your own apps</h3>
 					<ul>
-						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
+						<li>Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.</li>
 						<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
 					</ul>
 					<h3>Internet</h3>

@@ -3112,6 +3112,17 @@ panel's rows, tiles and settings with their components.
   (`saveRoomLost`), that the phone can no longer be saved; its toast
   stays, `ApkRun.saveRoom` records the size, and removing the app frees
   the room again (the data disk is mounted with discard, measured).
+  The words are in `wasmdroid-text.ts`: the Will my app work? panel's
+  lines (`APK_WORKS`: single .apk files, app bundles .apks, .xapk and
+  .apkm with only the 64-bit ARM parts installed, microG apps;
+  `APK_DOES_NOT`: Aurora's anonymous login, Play Integrity, .aab files,
+  several files at once, new Vulkan or GL ES, camera and calls, 32-bit
+  apps, a save past `DATA_RAW_MAX`), Install APK's tip
+  (`INSTALL_APK_TIP`), and What's new; the picker (`#apkfile`) accepts
+  `.apk,.apks,.xapk,.apkm` and the types
+  `application/vnd.android.package-archive`, `application/zip` and
+  `application/octet-stream`, because a browser may grey out an
+  extension it has no type for (pinned in `wasmdroid-text.test.ts`).
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in

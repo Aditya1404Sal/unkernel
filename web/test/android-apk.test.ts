@@ -207,7 +207,7 @@ test("the status lines of real runs give the page's toasts: an app opened, a fai
 	assert.deepEqual(toasts(f.statuses), [{ msg: "The APK did not install: cmd package list packages -f: no list here", stay: true }]);
 });
 
-const SPLIT = "This file is not a complete, signed APK. Split bundles (.apks, .xapk, .aab) do not work.";
+const SPLIT = "This file is not a complete, signed APK. If it came out of a bundle, install the whole bundle file (.apks, .xapk or .apkm).";
 test("plainReason: one plain sentence per Android reason", () => {
 	const cases: [string, string][] = [
 		["INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113", "This app has no version for 64-bit ARM phones."],

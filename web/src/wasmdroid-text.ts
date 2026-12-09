@@ -30,16 +30,19 @@ export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's serv
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
 	"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
+	"App bundles: .apks (from SAI or bundletool), .xapk with its game data, and .apkm. Only the parts for 64-bit ARM are installed.",
 	"Many apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 ] as const;
 export const APK_DOES_NOT = [
 	// Aurora's token dispenser answers 403 to the Wisp server's address (measured 2026-12-09).
 	"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
 	"Apps that need Google Play Integrity, such as many banking apps.",
-	"Split bundles (.apks, .xapk, .aab).",
+	".aab files: an upload format for app stores, not for phones.",
+	"Several files at once, such as a base.apk with its split_*.apk files. Install the bundle file they came in.",
 	"Games that need Vulkan or OpenGL ES newer than 3.0.",
 	"Camera, GPS, calls and SMS.",
 	"32-bit-only apps (the kernel has no AArch32).",
+	"Saving a phone with more than 1.1 GB of new apps and data, such as one with a big game. Remove the game to save again.",
 ] as const;
 
 /** What a visit's download is kept as: `bytes` is what is stored; `memory`: the browser refused storage, so it is kept for this visit only. */
@@ -124,7 +127,7 @@ export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps a
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
 /** Hover help of Install APK (#row-apk). */
-export const INSTALL_APK_TIP = "Installs one .apk file, built for 64-bit ARM (arm64-v8a) or with no native code. Split bundles (.apks, .xapk, .aab) do not work. Pick a file, or drop it anywhere on the page.";
+export const INSTALL_APK_TIP = "Installs one app file: an .apk built for 64-bit ARM (arm64-v8a) or with no native code, or an app bundle (.apks, .xapk or .apkm). Pick a file, or drop it anywhere on the page.";
 /** A file that was not loaded (`why`: its refusal, a sentence's own end dropped); the browser's saved phone is unchanged. */
 export const fileRefused = (why: string) => `This file was not loaded: ${why.replace(/\.$/, "")}.`;
 /** Why a .wasmdroid file dropped or picked while a phone runs, or before the visit can start one, is not loaded. */
@@ -250,13 +253,17 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-10", lines: [
+		"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
+		"Games in .xapk files get their game data.",
+	] },
 	{ date: "2026-12-09", lines: [
 		"Google Play services through microG, and Aurora Store: sign in with your Google account and install apps.",
 		"Save your phone in this browser and continue it later.",
 		"Download your phone as one file and load it on another computer.",
-		"A smaller first download: about 400 MB (it was about 600 MB).",
-		"The phone is ready to touch about 2.6 s after Start (it was about 4 s).",
-		"The phone's internet: up to 3 MB/s (it was 1 MB/s).",
+		"A smaller first download: about 400\u00a0MB (it was about 600\u00a0MB).",
+		"The phone is ready to touch about 2.6\u00a0s after Start (it was about 4\u00a0s).",
+		"The phone's internet: up to 3\u00a0MB/s (it was 1\u00a0MB/s).",
 		"More graphics chips can run it, among them NVIDIA and AMD on Windows.",
 		"A new page: the phone on a stage with its controls beside it, a light or dark Theme, and a mascot.",
 	] },

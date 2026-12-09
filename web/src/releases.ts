@@ -17,6 +17,7 @@ export const RELEASE = "v7";
 export const RELEASE_CHANGES: readonly string[] = [
 	"Save your phone in this browser and continue it later.",
 	"Download your phone as one file and load it on another computer.",
+	"Install app bundles (.apks, .xapk and .apkm files), not only .apk files.",
 ];
 
 /** The site's list of kept releases (static, beside the latest page's index.html). */

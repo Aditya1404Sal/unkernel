@@ -131,7 +131,7 @@ export function androidReason(out: string): string {
 	return (f ? f[1]! : out).trim();
 }
 
-const BUNDLE = "This file is not a complete, signed APK. Split bundles (.apks, .xapk, .aab) do not work.";
+const BUNDLE = "This file is not a complete, signed APK. If it came out of a bundle, install the whole bundle file (.apks, .xapk or .apkm).";
 
 /** One plain sentence for Android's reason (androidReason's text). */
 export function plainReason(reason: string): string {
