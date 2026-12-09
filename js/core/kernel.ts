@@ -450,6 +450,8 @@ export class Kernel {
 	snapshotHeld = false;
 	/** A GPU snapshot session's snapshot point waits for the renderer (#gpuPoint()). */
 	#gpuSaving = false;
+	/** While a hold decides (holdForCommit()): its signal's controller, which the kernel's end aborts. */
+	#holdEnded: AbortController | null = null;
 	/** While snapshotHeld: settles once the sealed disks are durable (true) or failed (false); sync() answers with it. */
 	heldDurable: Promise<boolean> | null = null;
 	/**
@@ -585,6 +587,7 @@ export class Kernel {
 			for (const c of this.standby.values()) c.ep.terminate();
 			this.standby.clear();
 		});
+		void this.exited.then((r) => this.#holdEnded?.abort(new Error(`the kernel has ended (${r.reason})`)));
 		this.exports = undefined;
 		this.irqAddr = undefined;
 	}
@@ -1285,16 +1288,18 @@ export class Kernel {
 		}
 		cancel();
 		if (w.hold && !this.result) {
-			// Stored: no timeout from here on; the hold's own decision, or the kernel's end.
-			const ended = new AbortController();
-			void this.exited.then((r) => ended.abort(new Error(`the kernel has ended (${r.reason})`)));
-			const exited = this.exited.then(() => "ended" as const);
+			// Stored: no timeout from here on; the hold's own decision, or the kernel's end (through
+			// #holdEnded: a reaction on `exited` would keep this frame, and `snap`, past a "continue").
+			const ended = (this.#holdEnded = new AbortController());
+			const exited = new Promise<"ended">((r) => ended.signal.addEventListener("abort", () => r("ended"), { once: true }));
 			let how: string;
 			try {
 				how = String(await Promise.race([Promise.resolve().then(() => w.hold!(snap, ended.signal)), exited]));
 			} catch (e) {
 				this.log(`[host] snapshot: the hold failed (${(e as Error)?.message ?? e}); stopping at the snapshot`);
 				how = "stop";
+			} finally {
+				if (this.#holdEnded === ended) this.#holdEnded = null;
 			}
 			if (how === "continue" && !this.result) {
 				this.#leaveHold(heldAt);
