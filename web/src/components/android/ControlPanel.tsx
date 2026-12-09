@@ -4,10 +4,10 @@
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
 // - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About), the state line (a dot in the
 //   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the tiles Save my
-//   phone (the primary one) and Download, then Install APK, Full screen, Look and Restart
-//   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Look,
+//   phone (the primary one) and Download, then Install APK, Full screen, Theme and Restart
+//   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Theme,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
-// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Look, Full screen, Off, More);
+// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Theme, Full screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx, Save my phone and Download among it) as a popover over the row, a bottom sheet below 640 px.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab

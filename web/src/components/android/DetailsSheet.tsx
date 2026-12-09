@@ -63,7 +63,7 @@ function Developers() {
 				<li><C>?restore=URL</C> restores the snapshot a manifest.json on this site names, or one of a snapshot set (below).</li>
 				<li><C>?cpus=4</C> or <C>?cpus=8</C> picks the CPU count; without it the page takes the last choice made in this browser, else 4.
 					A count the page cannot offer gives the next one below, and the status line cpus says why.</li>
-				<li><C>?dark=1</C> or <C>?dark=0</C> picks Android's dark or light look, whatever the page's Look.</li>
+				<li><C>?dark=1</C> or <C>?dark=0</C> picks Android's dark or light look, whatever the page's Theme.</li>
 				<li><C>?wisp=URL</C> picks the Wisp server that gives Android its network (without it, the servers this build was made
 					with, if any); <C>?wisp=0</C>: no network.</li>
 				<li><C>?sound=0</C> boots without the sound card.</li>
@@ -107,10 +107,10 @@ function Developers() {
 				MiB at a restore and 8806 to 8859 MiB at a Save, on 4 CPUs (2026-12-04). On 8 CPUs it needs about 700 to 800 MiB
 				more at a restore, and up to 9030 MiB at a Save. With less memory free a restore can fail (the page tries it once
 				more, then boots fresh) or the browser can end the tab.</p>
-			<h4>Look and sound</h4>
-			<p>Android's night mode follows the page's Look (Auto follows this computer's colour scheme): set once the boot
+			<h4>Theme and sound</h4>
+			<p>Android's night mode follows the page's Theme (Auto follows this computer's colour scheme): set once the boot
 				completes or a restore wakes, unless the restored snapshot's manifest says it has that look already, and again
-				when the Look changes; <C>?dark=1</C> or <C>?dark=0</C> picks one. A fresh boot starts in the page's look.</p>
+				when the Theme changes; <C>?dark=1</C> or <C>?dark=0</C> picks one. A fresh boot starts in the page's theme.</p>
 			<p>Android's sound plays once the page is tapped, clicked or gets a key: the status line sound says "idle: nothing
 				playing" while Android plays nothing, "tap the phone to hear it" when it plays before that, and "on" after; what it
 				played before is not kept. A snapshot saved with sound restores with it.</p>

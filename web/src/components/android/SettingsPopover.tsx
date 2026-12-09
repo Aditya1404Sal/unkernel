@@ -13,7 +13,7 @@
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
-//   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Look, Auto, Dark or
+//   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Theme, Auto, Dark or
 //   Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three
 //   radio inputs drawn as a segmented control (android.css .android-seg);
 // - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
+import { THEME_LABEL } from "../../wasmdroid-text.ts";
 import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
@@ -122,7 +123,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			{/* The landing has its own switch: one mounted at a time, so its ids stay unique. */}
 			{phase === "phone" && has1440 && <div className="cc-set cc-screen"><span className="cc-label">Screen</span><ResSwitch running /></div>}
 			<div role="radiogroup" aria-labelledby="look-label" className="cc-set cc-lookset">
-				<span id="look-label" className="cc-label">Look</span>
+				<span id="look-label" className="cc-label">{THEME_LABEL}</span>
 				<span className="android-seg">
 					{LOOKS.map(([value, label]) => (
 						<label key={value} className="android-seg-item">

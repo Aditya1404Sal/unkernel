@@ -117,6 +117,8 @@ export const screenAsk = (size: string) => `Switch to ${size}?`;
 export const screenNote = (size: string, hasSave: boolean) =>
 	`Android restarts from its home screen at ${size}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
 /** Hover help of Save my phone (#row-save). */
+/** The switch of dark and light: its tile, and the settings row. */
+export const THEME_LABEL = "Theme";
 export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";

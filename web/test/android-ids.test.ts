@@ -101,3 +101,15 @@ test("the tiles carry their hover help as data-help, not a title, and the page m
 	assert.equal(component("Page.tsx").match(/<HelpTip \/>/g)?.length, 1);
 	assert.match(component("HelpTip.tsx"), /createPortal\(/);
 });
+
+test("the theme switch is Theme with a sun or a moon, and no visible text says Look", () => {
+	const row = component("PhoneRow.tsx");
+	for (const word of ["SunIcon", "MoonIcon", "THEME_LABEL"]) assert.match(row, new RegExp(word), word);
+	assert.ok(!row.includes("WallpaperIcon") && !/>Look</.test(row));
+	assert.match(row, /s\.theme\)/);
+	assert.match(component("SettingsPopover.tsx"), /id="look-label"[^>]*>\{THEME_LABEL\}/);
+	for (const src of components) {
+		const text = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+		assert.ok(!/>[^<{]*\bLook\b/.test(text), "a component still says Look");
+	}
+});

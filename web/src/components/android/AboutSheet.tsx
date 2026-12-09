@@ -44,7 +44,7 @@ export function AboutSheet() {
 						<li>Keys type once you have pressed the screen.</li>
 						<li>Back, Home, Apps, Install APK and the settings sit beside the phone. On a narrow window they sit under it, and More holds the settings.</li>
 						<li>Sound plays once you tap, click or press a key on the page.</li>
-						<li>Look switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same look.</li>
+						<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
 					</ul>
 					<h3>Its apps</h3>
 					<p>Seven open-source apps from F-Droid come with it. Each name links to its F-Droid page, which links its source.</p>
