@@ -104,7 +104,7 @@ import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
-import { NoRoom, continuePhone, gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
+import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
 	androidUi, askCpus, askDeleteSave, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy,
@@ -1324,9 +1324,16 @@ async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
 	phoneRuns(vm, s, plan ? { m: plan.m, night: visit.saved, tries } : undefined, crypto.randomUUID(), releaseLock);
 }
 
+/** The screen size a saved phone runs at (its own), refused when this page does not run it. */
+function savedRes(m: SaveManifest): Res {
+	const r = resOfDisplay(m.display);
+	if (!r) throw new NotRestored("manifest", `the saved phone's screen is ${m.display.width}x${m.display.height}, which this page does not run`);
+	return r;
+}
+
 /**
  * Continue my phone (the welcome card's, or the Start ring while the card offers the save): the saved phone's machine
- * as it was saved (its CPUs, savedCpus, and its screen, resOfDisplay: the page's CPUs and screen show them, and a
+ * as it was saved (its CPUs, savedCpus, and its screen, savedRes: the page's CPUs and screen show them, and a
  * change of either starts a new phone), continued (continueSaved), tried as a set's restore is (restoreTwice). It then
  * runs as that phone: its id and its GPU facts, which its next saves name. A failure keeps the saved phone as it is and
  * brings the landing back, the welcome card saying why (continue again, start a new phone or delete it); false then.
@@ -1337,9 +1344,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	let cpus: CpuCounts, res: Res;
 	try {
 		cpus = savedCpus(m, bootOffered, cpuWish.cores);
-		const r = resOfDisplay(m.display);
-		if (!r) throw new NotRestored("manifest", `the saved phone's screen is ${m.display.width}x${m.display.height}, which this page does not run`);
-		res = r;
+		res = savedRes(m);
 	} catch (e) {
 		notContinued(notRestored(e), 1);
 		return false;
@@ -1797,9 +1802,10 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 
 /**
  * Load from file (the landing's #load-file, or a .wasmdroid file dropped on the page): the file becomes the browser's
- * saved phone (loadFile, under the phone's lock: its header, manifest, build and every part's SHA-256 checked first, the
- * replace question when the browser holds another save) and is continued as Continue my phone continues (the welcome
- * card's choice, at Start). Only on the landing, once main() has read the saved phone; a refusal leaves the saved phone
+ * saved phone (loadFile, under the phone's lock: its header, manifest and build, whether this page and device run it
+ * (its CPUs, its screen, this device's GPU against its GPU facts) and every part's SHA-256 checked first, the replace
+ * question when the browser holds another save) and is continued as Continue my phone continues (the welcome card's
+ * choice, at Start). Only on the landing, once main() has read the saved phone; a refusal leaves the saved phone
  * as it was, the save slot and the status line `load` saying why.
  */
 async function loadSaveFile(f: File) {
@@ -1810,8 +1816,18 @@ async function loadSaveFile(f: File) {
 	const t0 = performance.now();
 	mark("load");
 	uiLoad({ loading: true, loadNote: null });
+	// This page must run the file's phone before it may replace the saved one: its CPUs and screen, and this device's
+	// GPU (the check the continue then takes as its own).
+	let gpu: Promise<GpuCheck | null> | undefined;
+	const fits = async (m: SaveManifest) => {
+		savedCpus(m, bootOffered, cpuWish.cores);
+		savedRes(m);
+		say("checking this device's GPU against the file's");
+		const refused = gpuRefusal(await gpuCheckOf(gpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null), "the file's phone"));
+		if (refused) throw refused;
+	};
 	try {
-		const r = await withSavedLock(() => loadFile(f, { served, replace: (saved) => askReplace(savedWhen(new Date(saved.made), new Date())), stage: say }), holds);
+		const r = await withSavedLock(() => loadFile(f, { served, fits, replace: (saved) => askReplace(savedWhen(new Date(saved.made), new Date())), stage: say }), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		if (r === "cancelled") {
 			facts.load = { outcome: "cancelled", file: f.name };
@@ -1823,7 +1839,7 @@ async function loadSaveFile(f: File) {
 		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, loaded: true };
 		// The browser's saved phone now: the welcome card's, with its own GPU check.
 		offered = r;
-		offeredGpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
+		offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 		uiWelcome({ note: null });
 		const landing = androidUi.get().phase === "landing";

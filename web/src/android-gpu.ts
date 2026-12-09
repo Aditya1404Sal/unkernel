@@ -432,6 +432,11 @@ async function savedBytes(f: Blob, want: ManifestFile, what: string): Promise<Ui
 	return bytes;
 }
 
+/** Why this device's GPU (`gpu`: the check against a save's GPU facts) cannot run the saved phone ("mismatch"), else null. */
+export function gpuRefusal(gpu: GpuCheck | null): NotRestored | null {
+	return gpuOk(gpu) ? null : new NotRestored("mismatch", `this device's GPU cannot run the saved phone: ${gpu!.error ?? gpu!.diffs?.join("; ") ?? "its capsets differ"} (${gpu!.renderer})`);
+}
+
 /**
  * Continue my phone: the browser's saved phone (`saved`, readSaved's) started again. This device's GPU must cover the
  * save's GPU facts (ctx.gpu; refused, "mismatch", when it does not); the head (its SHA-256, then gunzipped to its raw
@@ -445,8 +450,8 @@ export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a
 	const m = saved.manifest;
 	const file = (name: string) => savedFile(saved.slot, name, seams.root);
 	ctx.stage("checking this device's GPU against the saved phone's");
-	const gpu = await ctx.gpu();
-	if (!gpuOk(gpu)) throw new NotRestored("mismatch", `this device's GPU cannot run the saved phone: ${gpu!.error ?? gpu!.diffs?.join("; ") ?? "its capsets differ"} (${gpu!.renderer})`);
+	const refused = gpuRefusal(await ctx.gpu());
+	if (refused) throw refused;
 	ctx.stage("reading its head");
 	const raw = await gunzipAtMost(await savedBytes(await file(m.head.file), m.head, "head"), m.head.rawSize, "the saved phone's head");
 	if (raw.length !== m.head.rawSize) throw new NotRestored("manifest", `the saved phone's head unpacks to ${raw.length} bytes, its manifest says ${m.head.rawSize}`);

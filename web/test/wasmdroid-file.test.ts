@@ -217,3 +217,23 @@ test("a loaded file becomes the browser's saved phone, after the replace questio
 	assert.deepEqual(loaded !== "cancelled" && loaded.manifest, b.m);
 	assert.equal((await readSaved(root))?.manifest.phoneId, "B");
 });
+
+test("a file this page cannot run (fits refuses it) is refused before the hashes, the question and any write", async () => {
+	const { root } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	const before = await slotHashes(root);
+	const b = fakeSave({ phoneId: "B" });
+	const stages: string[] = [];
+	let asked = 0;
+	const fits = async (m: SaveManifest) => {
+		if (m.cpus === 4) throw new NotRestored("mismatch", "this device's GPU cannot run the saved phone: capset 1 differs (SwiftShader)");
+	};
+	await assert.rejects(loadFile(await fileOfSave(b.m, b.part), { served: SERVED, fits, replace: async () => (asked++, true), stage: (w) => void stages.push(w) }, { root }),
+		(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && /GPU cannot run/.test(e.message));
+	assert.equal(asked, 0);
+	assert.equal(stages.some((s) => s.startsWith("checking the file")), false, "refused before the hashes");
+	assert.deepEqual(await slotHashes(root), before);
+	// One it can run goes on.
+	const ok = await loadFile(await fileOfSave(b.m, b.part), { served: SERVED, fits: async () => {}, replace: async () => true }, { root });
+	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "B");
+});

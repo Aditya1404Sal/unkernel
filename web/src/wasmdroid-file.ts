@@ -149,19 +149,25 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
 	};
 }
 
-/** What loadFile needs of the page: what it serves, the replace question (with the browser's saved phone), and its stages. */
+/**
+ * What loadFile needs of the page: what it serves, whether it can run the save (`fits`: rejects when this computer or
+ * page cannot, as a continue would: its CPUs, its screen, this device's GPU), the replace question (with the browser's
+ * saved phone), and its stages.
+ */
 export interface LoadContext {
 	served: Served;
+	fits?: (m: SaveManifest) => Promise<void>;
 	replace: (saved: SaveManifest) => Promise<boolean>;
 	stage?: (what: string) => void;
 }
 
 /**
  * Load from file: the .wasmdroid file `f` made the browser's saved phone. Its header and manifest (readFile), its build
- * (this page's: saveBuildMismatch) and every part's SHA-256 (one part read at a time) are checked first; then, when the
- * browser holds a save that is not this one (another phone, or another save of it), the replace question; then the
- * parts are written beside the saved phone and committed (beginSave). Any refusal or failure leaves the saved phone as
- * it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the question. The caller holds the lock.
+ * (this page's: saveBuildMismatch), whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a
+ * time) are checked first; then, when the browser holds a save that is not this one (another phone, or another save of
+ * it), the replace question; then the parts are written beside the saved phone and committed (beginSave). Any refusal
+ * or failure leaves the saved phone as it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the
+ * question. The caller holds the lock.
  */
 export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<NonNullable<Awaited<ReturnType<typeof readSaved>>> | "cancelled"> {
 	const stage = ctx.stage ?? (() => {});
@@ -169,6 +175,7 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 	const { manifest: m, part } = await readFile(f);
 	const other = saveBuildMismatch(m, ctx.served);
 	if (other) throw other;
+	await ctx.fits?.(m);
 	const parts = partsOf(m);
 	for (const [i, { what, f: p }] of parts.entries()) {
 		stage(`checking the file: part ${i + 1} of ${parts.length}`);
