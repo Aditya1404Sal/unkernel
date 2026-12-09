@@ -2943,9 +2943,10 @@ panel's rows, tiles and settings with their components.
   status dots are round; popovers (14 px corners), bottom sheets (16 px
   top corners) and cards are panels, not controls.
 - **Page-stage decisions** (2026-12-09: page-stage redesign): the save
-  tiles, Continue my phone, Load from file and the two cue cards are not
-  built here, since their behaviour is the save feature's own design (the
-  tile grid is 2 by 2 and the before-Start column has no save row);
+  tiles (Save my phone and Download, the grid's first row), Continue my
+  phone (the welcome card), Load from file (the before-Start column's save
+  slot, under the lead) and the two cue cards are the save feature's
+  (android.ts, SaveCards.tsx, wasmdroid-file.ts);
   #row-look is the Look tile with today's handler, and the Auto/Dark/Light
   radio group stays as the settings row LOOK, under Screen, so no choice
   is lost; Restart `#restart` is a tile, not a button beside Off.

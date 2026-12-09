@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// One .wasmdroid file (src/wasmdroid-file.ts): a save's parts as one file and back (fileOfSave, readFile), the file's
+// refusals (Review Focus 3: not a wasmdroid file, cut short, a manifest too big or not JSON, parts outside the file or
+// overlapping, a manifest the save's own rules refuse), its name, a save kept in Blobs (blobSave), and a load
+// (loadFile) that replaces the browser's saved phone only once every part's SHA-256 is right, after the replace
+// question when the browser holds another save.
+//
+//   node --test web/test/wasmdroid-file.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { NotRestored, type SaveManifest, type Served } from "../src/android-manifest.ts";
+import { beginSave, readSaved, savedFile } from "../src/saved-phone.ts";
+import { FILE_MAGIC, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
+import { fakeOpfs } from "./fake-opfs.ts";
+import { saveManifest } from "./save-manifest.ts";
+
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const bytesOf = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) & 255);
+const HEADER = FILE_MAGIC.length + 4;
+
+/** A small save: saveManifest's files (10, 20, 30 and 40 bytes) filled with bytes, their SHA-256s the bytes'. */
+function fakeSave(over: Partial<SaveManifest> = {}) {
+	const base = saveManifest(over);
+	const parts = new Map<string, Uint8Array<ArrayBuffer>>();
+	const fill = <F extends { file: string; size: number; sha256: string }>(f: F, seed: number): F => {
+		const b = bytesOf(f.size, seed);
+		parts.set(f.file, b);
+		return { ...f, sha256: sha256(b) };
+	};
+	const m: SaveManifest = { ...base, head: fill(base.head, 1), pieces: base.pieces.map((p, i) => fill(p, 2 + i)), data: fill(base.data, 9) };
+	return { m, parts, part: async (name: string) => new Blob([parts.get(name)!]) };
+}
+
+/** What this page serves, of the build saveManifest names. */
+const SERVED = {
+	kernel: { url: "/_android/unkernel.wasm", size: 5, sha256: "f".repeat(64), buildId: "6d76af28e3c0" },
+	distro: { url: "/distros/android.erofs", size: 6, sha256: "a".repeat(64), imageSha256: "a".repeat(64), imageId: null, front: null, pieces: [], remap: null, trace: false },
+	gl: { virgl: { file: "virgl.wasm", size: 7, sha256: "1".repeat(64) }, glue: { file: "virgl.mjs", sha256: "2".repeat(64) } },
+} satisfies Served;
+
+const refusedWith = (re: RegExp) => (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && re.test(e.message);
+
+/** A file with `manifest` as its manifest (its JSON padded to 4096 bytes, so its parts start at START) and `body` after it. */
+const PAD = 4096, START = HEADER + PAD;
+function rawFile(manifest: unknown, body: BlobPart = new Uint8Array(0), length?: number): Blob {
+	const json = JSON.stringify(manifest).padEnd(PAD, " ");
+	const n = new Uint8Array(4);
+	new DataView(n.buffer).setUint32(0, length ?? json.length, true);
+	return new Blob([FILE_MAGIC, n, json, body]);
+}
+/** `m` with offsets: its parts one after another from START, or at `at`. */
+function placed(m: SaveManifest, at?: number[]) {
+	let o = START;
+	const next = (size: number, i: number) => {
+		const offset = at?.[i] ?? o;
+		o += size;
+		return offset;
+	};
+	return { ...m, head: { ...m.head, offset: next(m.head.size, 0) }, pieces: m.pieces.map((p, i) => ({ ...p, offset: next(p.size, i + 1) })), data: { ...m.data, offset: next(m.data.size, m.pieces.length + 1) } };
+}
+
+test("file round-trip", async () => {
+	const { m, parts, part } = fakeSave();
+	const f = await fileOfSave(m, part);
+	assert.equal(await f.slice(0, FILE_MAGIC.length).text(), FILE_MAGIC);
+	assert.equal(FILE_MAGIC, "WASMDROID SAVE 1\n");
+	const len = new DataView(await f.slice(FILE_MAGIC.length, HEADER).arrayBuffer()).getUint32(0, true);
+	assert.equal(f.size, HEADER + len + m.bytes, "the header, the manifest, then the files and nothing else");
+	// The manifest gives each part's offset from the file's start: the head, the pieces and the data disk, in that order.
+	const fm = JSON.parse(await f.slice(HEADER, HEADER + len).text());
+	assert.deepEqual([fm.head, ...fm.pieces, fm.data].map((p: { offset: number }) => p.offset), [0, 10, 30, 60].map((o) => HEADER + len + o));
+	const r = await readFile(f);
+	assert.deepEqual(r.manifest, m, "the same manifest, without the offsets");
+	for (const [name, b] of parts) assert.deepEqual(new Uint8Array(await r.part(name).arrayBuffer()), b, name);
+	assert.throws(() => r.part("other.bin"), /other\.bin/);
+	// A part of another size than its manifest's is refused.
+	await assert.rejects(fileOfSave(m, async (n) => (n === "p1.bin" ? new Blob([new Uint8Array(3)]) : part(n))), /p1\.bin/);
+});
+
+test("file round-trip: a save of many pieces, whose offsets need more digits", async () => {
+	// 64 pieces of 16 chunks (1 GiB of 64 KiB chunks), each 100000 bytes: offsets up to 6.5 MB.
+	const pieces = Array.from({ length: 64 }, (_, i) => ({ file: `piece-${String(i).padStart(3, "0")}.gz`, size: 100000, sha256: "c".repeat(64), first: i * 256, end: (i + 1) * 256, rawSize: 1 }));
+	const m = saveManifest({ memoryMiB: 1024, pieces, bytes: 10 + 64 * 100000 + 40 });
+	const zeros = new Blob([new Uint8Array(100000)]);
+	const f = await fileOfSave(m, async (n) => (n === m.head.file ? new Blob([new Uint8Array(10)]) : n === m.data.file ? new Blob([new Uint8Array(40)]) : zeros));
+	const r = await readFile(f);
+	assert.deepEqual(r.manifest, m);
+	assert.equal(r.part("piece-063.gz").size, 100000);
+});
+
+test("refusals", async () => {
+	const { m, part } = fakeSave();
+	const f = await fileOfSave(m, part);
+	// Not a wasmdroid file: another magic, an APK (a zip), a file shorter than the header, an empty one.
+	await assert.rejects(readFile(new Blob(["WASMDROID SAVE 2\n", f.slice(FILE_MAGIC.length)])), refusedWith(/not a wasmdroid file/));
+	await assert.rejects(readFile(new Blob(["PK\x03\x04", new Uint8Array(64)])), refusedWith(/not a wasmdroid file/));
+	await assert.rejects(readFile(f.slice(0, HEADER - 1)), refusedWith(/not a wasmdroid file/));
+	await assert.rejects(readFile(new Blob([])), refusedWith(/not a wasmdroid file/));
+	// Cut short: by one byte (the data disk ends past the file), or inside the manifest.
+	await assert.rejects(readFile(f.slice(0, f.size - 1)), refusedWith(/outside the file/));
+	await assert.rejects(readFile(f.slice(0, HEADER + 10)), refusedWith(/outside the file/));
+	// A manifest of 2 MiB is refused before it is read; one that is not JSON, or not UTF-8.
+	await assert.rejects(readFile(rawFile({}, new Uint8Array(2 << 20), 2 << 20)), refusedWith(/manifest is over 1 MiB/));
+	await assert.rejects(readFile(new Blob([FILE_MAGIC, Uint8Array.of(9, 0, 0, 0), "{not json"])), refusedWith(/manifest is not JSON/));
+	await assert.rejects(readFile(new Blob([FILE_MAGIC, Uint8Array.of(2, 0, 0, 0), Uint8Array.of(0xc3, 0x28)])), refusedWith(/manifest is not JSON/));
+	// The parts as laid out are accepted (the check of the helpers); then two parts overlapping, a part inside the header,
+	// a part without an offset, and a part past the file's end.
+	const body = new Uint8Array(m.bytes);
+	assert.deepEqual((await readFile(rawFile(placed(m), body))).manifest, m);
+	await assert.rejects(readFile(rawFile(placed(m, [START, START + 5]), body)), refusedWith(/its head and piece 0 overlap/));
+	await assert.rejects(readFile(rawFile(placed(m, [START + 10, START]), body)), refusedWith(/overlap/));
+	await assert.rejects(readFile(rawFile(placed(m, [HEADER]), body)), refusedWith(/its head overlaps the file's manifest/));
+	const none = placed(m) as any;
+	delete none.pieces[1].offset;
+	await assert.rejects(readFile(rawFile(none, body)), refusedWith(/its piece 1 has no offset/));
+	await assert.rejects(readFile(rawFile(placed(m, [START, START + 10, START + 30, START + m.bytes]), body)), refusedWith(/its data disk lies outside the file/));
+	await assert.rejects(readFile(rawFile(placed(m, [-1]), body)), refusedWith(/its head has no offset/));
+	// A manifest the save's own rules refuse: format 1, with checkSaveManifest's text.
+	await assert.rejects(readFile(rawFile(placed({ ...m, format: "unkernel-android-snapshot 1" as SaveManifest["format"] }), body)),
+		refusedWith(/^the saved phone's manifest is refused: its format is "unkernel-android-snapshot 1", not "unkernel-android-snapshot 2"$/));
+	await assert.rejects(readFile(rawFile([1, 2], body)), refusedWith(/not an object/));
+});
+
+test("name", () => {
+	assert.equal(fileName(saveManifest({ release: "v7", made: "2026-12-09T10:42:00Z" }), "UTC"), "wasmdroid-v7-2026-12-09.wasmdroid");
+	assert.equal(fileName(saveManifest({ release: "v7", made: "2026-12-09T10:42:00Z" }), "Asia/Kolkata"), "wasmdroid-v7-2026-12-09.wasmdroid");
+	// The save's day where the visitor is.
+	assert.equal(fileName(saveManifest({ release: "v7", made: "2026-12-09T10:42:00Z" }), "Pacific/Pago_Pago"), "wasmdroid-v7-2026-12-08.wasmdroid");
+	assert.match(fileName(saveManifest({ release: "v7", made: "2026-12-09T10:42:00Z" })), /^wasmdroid-v7-2026-12-0[89]\.wasmdroid$/);
+	// A release of a loaded file names nothing but a plain name.
+	assert.equal(fileName(saveManifest({ release: "../v 8/x", made: "2026-12-09T10:42:00Z" }), "UTC"), "wasmdroid-..-v-8-x-2026-12-09.wasmdroid");
+	assert.equal(isSaveFile("wasmdroid-v7-2026-12-09.wasmdroid"), true);
+	assert.equal(isSaveFile("Phone.WASMDROID"), true);
+	assert.equal(isSaveFile("app.apk"), false);
+	assert.equal(isSaveFile("x.wasmdroid.apk"), false);
+});
+
+test("blobSave keeps a save's files in Blobs and gives them as one file once committed", async () => {
+	const { m, parts } = fakeSave();
+	const s = blobSave();
+	await assert.rejects(s.file(), /no save/);
+	for (const [name, b] of parts) await s.put(name, name === "p0.bin" ? new Blob([b]) : b);
+	await assert.rejects(s.commit({ ...m, data: { ...m.data, size: 41 }, bytes: 101 }), /incomplete/);
+	await s.commit(m);
+	const r = await readFile(await s.file());
+	assert.deepEqual(r.manifest, m);
+	for (const [name, b] of parts) assert.deepEqual(new Uint8Array(await r.part(name).arrayBuffer()), b, name);
+	await s.abort();
+	await assert.rejects(s.file(), /no save/);
+});
+
+/** The browser's saved phone: `save`'s files put and committed in `root`. */
+async function saveInBrowser(root: FileSystemDirectoryHandle, save: ReturnType<typeof fakeSave>) {
+	const s = await beginSave(root);
+	for (const [name, b] of save.parts) await s.put(name, b);
+	await s.commit(save.m);
+}
+
+/** Every file of the browser's saved phone, with its SHA-256. */
+async function slotHashes(root: FileSystemDirectoryHandle) {
+	const saved = (await readSaved(root))!;
+	const out: Record<string, string> = {};
+	for (const f of [saved.manifest.head, ...saved.manifest.pieces, saved.manifest.data])
+		out[f.file] = sha256(new Uint8Array(await (await savedFile(saved.slot, f.file, root)).arrayBuffer()));
+	return { saved, out };
+}
+
+test("a damaged part leaves the save", async () => {
+	const { root } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	const before = await slotHashes(root);
+	const b = fakeSave({ phoneId: "B" });
+	const damaged = b.parts.get("p1.bin")!.slice();
+	damaged[7]! ^= 1;
+	const f = await fileOfSave(b.m, async (n) => (n === "p1.bin" ? new Blob([damaged]) : b.part(n)));
+	let asked = 0;
+	await assert.rejects(loadFile(f, { served: SERVED, replace: async () => (asked++, true) }, { root }),
+		refusedWith(/^its piece 1 \(p1\.bin\) has sha256 [0-9a-f]{12}…, its manifest says [0-9a-f]{12}…$/));
+	assert.equal(asked, 0, "refused before the replace question");
+	assert.deepEqual(await slotHashes(root), before, "the browser's saved phone is unchanged");
+	// A file cut short and a file of another build are refused the same way, before anything is written.
+	await assert.rejects(loadFile(f.slice(0, f.size - 1), { served: SERVED, replace: async () => true }, { root }), refusedWith(/outside the file/));
+	const other = fakeSave({ phoneId: "C", build: { ...b.m.build, kernel: "0badc0de" } });
+	await assert.rejects(loadFile(await fileOfSave(other.m, other.part), { served: SERVED, replace: async () => true }, { root }),
+		(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && /^the snapshot is of kernel build #0badc0de, this page serves #6d76af28e3c0$/.test(e.message));
+	assert.deepEqual(await slotHashes(root), before);
+	assert.equal(asked, 0);
+});
+
+test("a loaded file becomes the browser's saved phone, after the replace question when the browser holds another save", async () => {
+	const { root } = fakeOpfs();
+	const stages: string[] = [];
+	// No save in the browser: no question.
+	const a = fakeSave({ phoneId: "A" });
+	const fa = new File([await fileOfSave(a.m, a.part)], "wasmdroid-7.0.0-2026-12-09.wasmdroid");
+	const got = await loadFile(fa, { served: SERVED, replace: async () => assert.fail("asked"), stage: (w) => void stages.push(w) }, { root });
+	assert.notEqual(got, "cancelled");
+	assert.deepEqual(got !== "cancelled" && got.manifest, a.m, "the stored manifest has no offsets");
+	assert.deepEqual((await readSaved(root))?.manifest, a.m);
+	for (const [name, bytes] of a.parts) assert.deepEqual(new Uint8Array(await (await savedFile((await readSaved(root))!.slot, name, root)).arrayBuffer()), bytes, name);
+	assert.ok(stages.some((s) => /^checking the file: part 4 of 4$/.test(s)), stages.join("\n"));
+	// The same save again: no question.
+	await loadFile(fa, { served: SERVED, replace: async () => assert.fail("asked") }, { root });
+	// Another phone's save, or another save of the same phone: the question, with the browser's save; Cancel keeps it.
+	const b = fakeSave({ phoneId: "B" });
+	const fb = await fileOfSave(b.m, b.part);
+	const asked: string[] = [];
+	assert.equal(await loadFile(fb, { served: SERVED, replace: async (saved) => (asked.push(saved.phoneId), false) }, { root }), "cancelled");
+	assert.equal((await readSaved(root))?.manifest.phoneId, "A");
+	const later = fakeSave({ phoneId: "A", made: "2026-12-10T08:00:00Z" });
+	assert.equal(await loadFile(await fileOfSave(later.m, later.part), { served: SERVED, replace: async (saved) => (asked.push(`${saved.phoneId} ${saved.made}`), false) }, { root }), "cancelled");
+	assert.deepEqual(asked, ["A", "A 2026-12-09T10:00:00Z"]);
+	// Replace: B is the browser's saved phone.
+	const loaded = await loadFile(fb, { served: SERVED, replace: async () => true }, { root });
+	assert.deepEqual(loaded !== "cancelled" && loaded.manifest, b.m);
+	assert.equal((await readSaved(root))?.manifest.phoneId, "B");
+});

@@ -18,10 +18,12 @@
 // never navigates away from the running Android to show the file. The page is told when an install
 // starts and ends (`setBusy`, for its Install APK button), and wires that button's click to the
 // file input. installing() names the file of the install that runs, which the page's change of
-// CPUs waits for.
+// CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped or picked alone
+// is no APK: it goes to the page's load (`saveFile`).
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { Subprocess } from "../../js/core/tty.ts";
+import { isSaveFile } from "./wasmdroid-file.ts";
 
 export interface ApkRun {
 	file: string;
@@ -58,6 +60,8 @@ interface Options {
 	busy?: () => string | undefined;
 	/** Opens the "Will my app work?" panel (#apk-panel), for a refused bundle or a failed install. */
 	explain?: () => void;
+	/** Where one saved phone's file (a .wasmdroid, dropped or picked alone) goes instead of an install: the page's load. */
+	saveFile?: (f: File) => void;
 }
 
 const INSTALL_TIMEOUT_MS = 600_000;
@@ -251,6 +255,7 @@ export function apkInstall(o: Options) {
 
 	function take(files: FileList | null | undefined, via: ApkRun["via"]) {
 		if (!files?.length) return;
+		if (files.length === 1 && o.saveFile && isSaveFile(files[0]!.name)) return o.saveFile(files[0]!);
 		if (files.length > 1) {
 			o.status("apk refused", `${files.length} files: drop or pick one APK at a time (at ${s(performance.now())} s)`);
 			return;

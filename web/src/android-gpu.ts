@@ -9,7 +9,7 @@
 // manifest.json: GpuManifest), which the page restores on a page that serves the same kernel build, image and
 // renderer (android-manifest.ts has the restore's checks, and the guest commands that quiet Android for a save and
 // wake it after); savePhone() saves it into the browser (Save my phone: format 2, its memory in pieces made on a pool
-// of workers, saved-phone.ts), and the phone runs on; continuePhone() reads such a save back into a snapshot (its
+// of workers, saved-phone.ts), or into Blobs for a download (wasmdroid-file.ts), and the phone runs on; continuePhone() reads such a save back into a snapshot (its
 // pieces unpacked on the same pool) and starts it (Continue my phone).
 import type { GlOptions } from "../../js/core/gl.ts";
 import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
@@ -24,7 +24,7 @@ import {
 } from "./android-manifest.ts";
 import { packPieces, poolSize, unpackPieces } from "./save-pool.ts";
 import { gunzipAtMost } from "./save-pool-worker.ts";
-import { beginSave, roomFor, savedFile } from "./saved-phone.ts";
+import { beginSave, roomFor, savedFile, type SaveWriter } from "./saved-phone.ts";
 import { gpuOk, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 import { roomLine } from "./wasmdroid-text.ts";
 
@@ -274,9 +274,10 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
 /**
  * What savePhone needs besides saveGpuSnapshot's: the page's release, the phone's id, the GPU facts the session's guest
  * saw (gpuSaved), the size of the browser's saved phone if there is one (the room a new save needs; without one, a third
- * of the memory in use), and `goesOn`, called once the guest runs again.
+ * of the memory in use), `goesOn`, called once the guest runs again, and `into`: where the files go instead of the
+ * browser's saved phone (wasmdroid-file.ts blobSave, for a download; the browser's room is not asked then).
  */
-export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; previousBytes?: number; goesOn?: () => void };
+export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
 
 /** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece. */
 export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => Promise<StorageEstimate>; spawn?: () => Worker; cores?: number; quiet?: QuietLimits; pieceChunks?: number }
@@ -292,6 +293,7 @@ export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => 
  * wake (wakeAfterSnapshot), the data disk gzipped and put, and the manifest, checked as a loaded one is, committed: the
  * save is the browser's from then on. Any failure aborts the new save (the saved phone stays as it was), the guest goes
  * on, and the reason is thrown. Resolves to the manifest; nothing keeps the snapshot, whose memory is the kernel's.
+ * With ctx.into the same save goes to that writer instead (no room asked; the browser's saved phone untouched).
  */
 export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: PhoneSaveContext, facts: GpuSaveFacts = {}, seams: SaveSeams = {}): Promise<SaveManifest> {
 	const t0 = performance.now();
@@ -308,7 +310,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	const quietMs = (facts.quietMs = since() - schemeMs);
 	ctx.stage("pausing the phone and exporting its data disk");
 	let parts: BlobPart[] = [], blocks = 0, failed: unknown;
-	let save: Awaited<ReturnType<typeof beginSave>> | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
+	let save: SaveWriter | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
 	let point: { build: string; cpus: number; memoryMiB: number; disk: ReturnType<typeof dataDiskOf>; made: string } | undefined;
 	try {
 		await vm.snapshot({
@@ -329,11 +331,13 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				const t = performance.now();
 				try {
 					const inUse = snap.memory.byteLength - (snap.freeBytes ?? 0);
-					const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
-					const room = await roomFor(guess, seams.estimate);
-					if (!room.ok) throw new NoRoom(room.free, Math.ceil(guess * 1.1));
+					if (!ctx.into) {
+						const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
+						const room = await roomFor(guess, seams.estimate);
+						if (!room.ok) throw new NoRoom(room.free, Math.ceil(guess * 1.1));
+					}
 					point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap), made: new Date().toISOString() };
-					save = await beginSave(seams.root);
+					save = await (ctx.into ? ctx.into() : beginSave(seams.root));
 					const ranges = pieceRanges(snap.memory.byteLength, seams.pieceChunks);
 					const raw = encodeHead(snap, ranges.length) as Uint8Array<ArrayBuffer>;
 					const gz = await gzipBlob([raw]);

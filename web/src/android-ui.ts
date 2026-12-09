@@ -7,7 +7,8 @@
 // renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
 // render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
 // The browser's saved phone (savedPhone) and the welcome card (welcome) are android.ts's to set; their buttons
-// (#continue-saved, #start-new, #delete-saved) are wired by android.ts too.
+// (#continue-saved, #start-new, #delete-saved) are wired by android.ts too, and so are the downloads of a saved phone
+// (#row-download, #saved-download, #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote).
 import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
@@ -112,6 +113,10 @@ export interface AndroidUi {
 	welcome: { note: string | null } | null;
 	/** Delete save's question (askDeleteSave) while it is open: its answer. */
 	deleteSaveAsk: { resolve: (ok: boolean) => void } | null;
+	/** Load from file (Landing.tsx) may run (a visit that waits for Start), one runs, and why the last file was not loaded. */
+	canLoad: boolean;
+	loading: boolean;
+	loadNote: string | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -120,6 +125,7 @@ export const androidUi = createStore<AndroidUi>({
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null, savedPhone: null, welcome: null, deleteSaveAsk: null,
+	canLoad: false, loading: false, loadNote: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -208,6 +214,7 @@ export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set(
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
+export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote">>) => androidUi.set(load);
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

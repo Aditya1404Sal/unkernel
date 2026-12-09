@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // What Save my phone (#row-save, android.ts) shows besides its status line and toasts. In the panel after the state line
 // (SettingsPopover.tsx; on a wide page a row of the grid, on a stacked one in More's sheet): the card after a save
-// (#saved-card: Saved in this browser, its size and time in mono, Not now) or, for a save refused for want of room, the
-// room line (#save-room), until the next save. Over the page, as Restart's question: the question before a save that
-// replaces another phone's save (#replace-ask, android-ui.ts askReplace).
+// (#saved-card: Saved in this browser, its size and time in mono, Download a copy? with Download a copy, #saved-download,
+// primary, and Not now, and the line that a copy is private) or, for a save refused for want of room, the room line
+// (#save-room) with Download a copy (#room-download: the same save made into a file, not into the browser), until the
+// next save; android.ts wires both downloads. Over the page, as Restart's question: the question before a save, or a
+// loaded file, that replaces another save (#replace-ask, android-ui.ts askReplace).
 // Before Start, at the top of the column (Column.tsx), the welcome card of a visit that finds a saved phone this page
 // continues (#welcome): its facts in mono (when, size, Android, CPUs, screen), the cores line when this computer has
 // fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary)
@@ -12,23 +14,35 @@
 // (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
 import { answerDeleteSave, answerReplace, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import {
-	CANCEL_LABEL, CONTINUE_LABEL, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE,
-	replaceNote, roomLine, savedFacts, savedWhen, welcomeFacts,
+	CANCEL_LABEL, CONTINUE_LABEL, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE,
+	START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, replaceNote, roomLine, savedFacts, savedWhen, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
 
 export function SaveCard() {
 	const card = useAndroidUi((s) => s.savedCard);
 	const room = useAndroidUi((s) => s.saveRoom);
-	if (room) return <p id="save-room" role="status" className="android-note cc-savecard">{roomLine(room.free, room.need)}</p>;
+	const ended = useAndroidUi((s) => s.ended);
+	if (room) {
+		return (
+			<section id="save-room" role="status" className="android-note cc-savecard">
+				<p>{roomLine(room.free, room.need)}</p>
+				<span className="cc-savecard-actions"><button id="room-download" type="button" className="btn btn-sm btn-primary" disabled={ended}>{DOWNLOAD_COPY}</button></span>
+				<p className="android-pop-note">{COPY_PRIVATE}</p>
+			</section>
+		);
+	}
 	if (!card) return null;
 	return (
 		<section id="saved-card" aria-labelledby="saved-card-title" className="android-note cc-savecard">
 			<h2 id="saved-card-title" className="android-note-title">{SAVED_TITLE}</h2>
 			<p className="cc-facts">{savedFacts(card.bytes, new Date(card.made))}</p>
+			<p>{DOWNLOAD_ASK}</p>
 			<span className="cc-savecard-actions">
+				<button id="saved-download" type="button" className="btn btn-sm btn-primary">{DOWNLOAD_COPY}</button>
 				<button type="button" className="btn btn-sm" onClick={() => uiSavedCard(null)}>{NOT_NOW}</button>
 			</span>
+			<p className="android-pop-note">{COPY_PRIVATE}</p>
 		</section>
 	);
 }

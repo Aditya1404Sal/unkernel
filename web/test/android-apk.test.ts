@@ -220,3 +220,46 @@ test("bundleRefusal: split bundles by name, any case; an apk passes", () => {
 	for (const n of ["game.xapk", "a.APKS", "b.Aab"]) assert.equal(bundleRefusal(n), SPLIT);
 	assert.equal(bundleRefusal("app.apk"), null);
 });
+
+test("a .wasmdroid file dropped on the phone, or picked, goes to the load path and never to an install; any other file keeps the install path", async () => {
+	// A document whose listeners the test calls, and DOM nodes for the drop's target (the phone's zone).
+	const listeners: Record<string, (e: unknown) => void> = {};
+	const g = globalThis as { document?: unknown; Node?: unknown };
+	const was = { document: g.document, Node: g.Node };
+	class FakeNode {}
+	g.document = { addEventListener: (t: string, f: (e: unknown) => void) => { listeners[t] = f; } };
+	g.Node ??= FakeNode;
+	try {
+		const target = new (g.Node as typeof FakeNode)();
+		const loaded: string[] = [];
+		const statuses: Array<[string, string]> = [];
+		let change: (() => void) | undefined;
+		const input = { files: null as unknown, value: "", addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
+		const zone = { contains: (n: unknown) => n === target, classList: { toggle: () => {}, remove: () => {} } };
+		const apk = apkInstall({
+			zone: zone as unknown as HTMLElement, setBusy: () => {}, input: input as unknown as HTMLInputElement, status: (k, v) => void statuses.push([k, v]), log: () => {},
+			saveFile: (f) => void loaded.push(f.name),
+		});
+		const { vm, calls } = fakeVm(() => done("", 1, "no list here"));
+		apk.ready(vm);
+		const drop = (files: File[]) => listeners.drop!({ dataTransfer: { types: ["Files"], files }, target, preventDefault: () => {} });
+		drop([apkFile("wasmdroid-v7-2026-12-09.wasmdroid")]);
+		input.files = [apkFile("Phone.WASMDROID")];
+		change!();
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(loaded, ["wasmdroid-v7-2026-12-09.wasmdroid", "Phone.WASMDROID"]);
+		assert.equal(apk.runs.length, 0, "no install run for a saved phone's file");
+		assert.deepEqual(calls, [], "nothing reached Android");
+		// Two files (one a .wasmdroid) and an APK keep today's path: a refusal, and an install.
+		drop([apkFile("a.wasmdroid"), apkFile("Etar.apk")]);
+		drop([apkFile("Etar.apk")]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(loaded.length, 2);
+		assert.match(statuses.find(([k]) => k === "apk refused")![1], /^2 files: drop or pick one APK at a time/);
+		assert.equal(apk.runs.length, 1);
+		assert.equal(apk.runs[0]!.file, "Etar.apk");
+	} finally {
+		g.document = was.document;
+		g.Node = was.Node;
+	}
+});

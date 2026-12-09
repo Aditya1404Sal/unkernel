@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
+import { COPY_PRIVATE } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
 
@@ -86,6 +87,15 @@ test("toastFor: a restore's second try, Save's other lines, other keys and a rem
 	assert.equal(toastFor("stage", "failed: x"), null);
 	assert.equal(toastFor("apk", null), null);
 	assert.equal(toastFor("kernel", null), null);
+});
+
+test("toastFor: a download says to keep the copy private; a download or a load that failed says why; a copy's save line and a load's stages give none", () => {
+	assert.deepEqual(toastFor("download", "downloading wasmdroid-v7-2026-12-09.wasmdroid (440 MB) (62.0 s)"), { msg: COPY_PRIVATE, stay: true });
+	assert.deepEqual(toastFor("download", "not downloaded: another tab runs your saved phone (62.0 s)"), { msg: "Another tab runs your saved phone", stay: true });
+	assert.equal(toastFor("save", "a copy made in 4.1 s (the phone waited 2.8 s, then ran on): 436.1 MiB in 32 pieces, the data disk and its head (the dark look)"), null);
+	assert.deepEqual(toastFor("load", "refused: its manifest is not JSON (12.0 s)"), { msg: "This file was not loaded: its manifest is not JSON.", stay: true });
+	assert.equal(toastFor("load", "checking the file: part 3 of 66 (12.0 s)"), null);
+	assert.equal(toastFor("load", "loaded wasmdroid-v7-2026-12-09.wasmdroid (440 MB) in 1.9 s; continuing it (14.0 s)"), null);
 });
 
 test("statusLines: the key: value lines in the order written, as #status shows them", () => {

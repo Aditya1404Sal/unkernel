@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
+import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
 	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
 	deleteSavedLine, welcomeFacts,
@@ -145,6 +146,22 @@ test("the save's words are the copy's", () => {
 	assert.equal(CANCEL_LABEL, "Cancel");
 	assert.equal(roomLine(1_234_000_000, 480_400_000), "This browser keeps too little for a save (1.2 GB free, 480 MB needed). Download a copy instead.");
 	assert.equal(savedFacts(297_200_000, new Date("2026-12-09T14:02:40Z"), "UTC"), "297 MB · 14:02");
+});
+
+test("the download's and the load's words are the copy's", () => {
+	assert.equal(DOWNLOAD_LABEL, "Download");
+	assert.equal(LOAD_FILE_LABEL, "Load from file");
+	assert.equal(DOWNLOAD_ASK, "Download a copy?");
+	assert.equal(DOWNLOAD_COPY, "Download a copy");
+	assert.equal(COPY_PRIVATE, "A copy holds the phone's accounts and logins. Keep it private.");
+	assert.equal(DOWNLOAD_FIRST, "Download a copy first");
+	assert.equal(fileRefused("its manifest is not JSON"), "This file was not loaded: its manifest is not JSON.");
+	assert.equal(fileRefused("Another tab runs your saved phone. Close it, then try again."), "This file was not loaded: Another tab runs your saved phone. Close it, then try again.");
+	assert.equal(LOAD_NOT_NOW, "a saved phone loads from a file before Start: reload the page, then load it");
+	assert.equal(LOAD_NOT_READY, "this page is not ready to load a saved phone; try again once it shows Start");
+	assert.equal(LOAD_RUNS, "a file loads; try again when it is done");
+	assert.equal(NO_SAVED_PHONE, "this browser has no saved phone");
+	assert.equal(SAVED_CHANGED, "the saved phone changed since this card; save again, then download it");
 });
 
 test("sizeText: MB under a gigabyte, else GB with one decimal", () => {

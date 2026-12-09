@@ -36,6 +36,8 @@ export const RamIcon = (p: P) => <Icon {...p}><rect x="2.5" y="6" width="19" hei
 /** A graphics card: the board, its fan, the bus connector (guest GL). */
 export const GpuIcon = (p: P) => <Icon {...p}><rect x="2.5" y="5.5" width="19" height="11" rx="1.5" /><circle cx="9" cy="11" r="3" /><path d="M15.5 9v4M18.5 9v4M6 16.5v3h8v-3" /></Icon>;
 export const DiskIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="5.5" rx="8" ry="3" /><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13" /><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></Icon>;
+/** An arrow down onto a line: a download. */
+export const DownloadIcon = (p: P) => <Icon {...p}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></Icon>;
 export const PauseIcon = (p: P) => <Icon {...p}><path d="M9 5v14M15 5v14" /></Icon>;
 /** A circular arrow. */
 export const RebootIcon = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4.5h-4.5" /></Icon>;

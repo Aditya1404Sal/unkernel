@@ -7,7 +7,8 @@
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
 // - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
-//   android.ts's), which saves the phone into this browser while it runs on;
+//   android.ts's), which saves the phone into this browser while it runs on, and Download (#row-download, beside it:
+//   the same save, then its download as one file);
 // - Restart Android (#restart, a tile on a wide page), with what it does; it asks first (RestartQuestion.tsx);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
@@ -28,9 +29,10 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
-import { ChevronIcon, DiskIcon, RebootIcon } from "../icons.tsx";
+import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon } from "../icons.tsx";
 import {
-	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, RESTART_NOTE, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
+	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, RESTART_NOTE, SAVE_PHONE_LABEL, canDelete, deleteAsk,
+	deleteDownloadNote,
 } from "../../wasmdroid-text.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
@@ -101,6 +103,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
 				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
+				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

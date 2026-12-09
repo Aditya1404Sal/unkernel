@@ -80,8 +80,11 @@ export async function readSaved(root?: FileSystemDirectoryHandle): Promise<{ man
 	}
 }
 
+/** A save being written: its files put, then the manifest committed (the save complete), or abort() (nothing kept). */
+export interface SaveWriter { put(name: string, bytes: Uint8Array | Blob): Promise<void>; commit(m: SaveManifest): Promise<void>; abort(): Promise<void> }
+
 /** Starts a save in the slot `current` does not name, after emptying it; commit() makes it the save, abort() empties it. */
-export async function beginSave(root?: FileSystemDirectoryHandle): Promise<{ put(name: string, bytes: Uint8Array | Blob): Promise<void>; commit(m: SaveManifest): Promise<void>; abort(): Promise<void> }> {
+export async function beginSave(root?: FileSystemDirectoryHandle): Promise<SaveWriter> {
 	const dir = await top(root);
 	const was = (await readText(dir, CURRENT))?.trim();
 	const slot: Slot = was === "a" ? "b" : "a";

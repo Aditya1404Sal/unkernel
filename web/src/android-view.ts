@@ -5,7 +5,7 @@
 // android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
 // uptimeText), from the store's fields (android-ui.ts), and its internet from the Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
-import { SAVED_TITLE } from "./wasmdroid-text.ts";
+import { COPY_PRIVATE, SAVED_TITLE, fileRefused } from "./wasmdroid-text.ts";
 
 /** What the status line `snapshot` says once a restore gave way to a fresh boot (android.ts fallBack). */
 const FRESH_INSTEAD = "; booting LineageOS fresh instead";
@@ -50,8 +50,10 @@ export function netOfLog(line: string): AndroidUi["net"] | undefined {
 /** The message of an `apk` status line, `<file> (<size>): <m>` (android-apk.ts show()), else null. */
 const apkMessage = (v: string) => /^.*? \([^()]*\): ([\s\S]*)$/.exec(v)?.[1] ?? null;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-/** A status line's text for a visitor: without the page time it ends with ("(at 70.2 s)", "(60.1 s)"), from a capital. */
-const plain = (v: string) => capital(v.replace(/ \((?:at )?\d+(?:\.\d+)? s\)$/, ""));
+/** A status line's text without the page time it ends with ("(at 70.2 s)", "(60.1 s)"). */
+const untimed = (v: string) => v.replace(/ \((?:at )?\d+(?:\.\d+)? s\)$/, "");
+/** A status line's text for a visitor: untimed, from a capital. */
+const plain = (v: string) => capital(untimed(v));
 
 /**
  * A toast: it goes after a while, or it stays (`stay`: an end or a refusal the visitor should read, until a press on
@@ -66,8 +68,10 @@ export type ToastSpec = { msg: string; stay?: true; progress?: true };
  * none runs; its other stages give none (the Install APK button's label says it runs). A refusal (`apk refused`, `cpus
  * refused`) is its line. A restore that fell back to a fresh boot (not its second try). Save's stages (progress), its
  * end (Save my phone's: SAVED_TITLE) and its refusal (not its ready and waits lines: the Save button and its note say those), and Sync disk's
- * result. The kernel's per-CPU memory failure. The end of an install and of a Save, a Save's refusal and the per-CPU
- * memory failure stay. The texts are the lines' without their page time, from a capital.
+ * result. The kernel's per-CPU memory failure. A saved phone's download (COPY_PRIVATE; not the line of the copy made
+ * for it, which the download's follows) or why there is none, and a file that was not loaded (fileRefused; a load's
+ * other lines give none). The end of an install and of a Save, a Save's refusal, a download, a refused file and the
+ * per-CPU memory failure stay. The texts are the lines' without their page time, from a capital.
  */
 export function toastFor(key: string, value: string | null): ToastSpec | null {
 	if (value === null) return null;
@@ -92,10 +96,15 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 			if (value.startsWith("saved in this browser")) return { msg: SAVED_TITLE, stay: true };
 			if (value.startsWith("saved in")) return { msg: "Saved: the three files are in your downloads", stay: true };
 			if (value.startsWith("refused: ")) return { msg: plain(value.slice("refused: ".length)), stay: true };
-			if (value.startsWith("ready: ") || value.startsWith("waits: ")) return null;
+			if (value.startsWith("ready: ") || value.startsWith("waits: ") || value.startsWith("a copy made in ")) return null;
 			return { msg: `Saving: ${plain(value).replace(/^./, (c) => c.toLowerCase())}`, progress: true };
 		case "sync":
 			return { msg: value.startsWith("flushed") ? "Disk synced" : "The disk did not sync within 10 s" };
+		case "download":
+			if (value.startsWith("downloading ")) return { msg: COPY_PRIVATE, stay: true };
+			return value.startsWith("not downloaded: ") ? { msg: plain(value.slice("not downloaded: ".length)), stay: true } : null;
+		case "load":
+			return value.startsWith("refused: ") ? { msg: fileRefused(untimed(value.slice("refused: ".length))), stay: true } : null;
 		case "kernel":
 			return { msg: PERCPU_TEXT, stay: true };
 		default:

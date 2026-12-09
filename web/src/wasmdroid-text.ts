@@ -93,8 +93,27 @@ export const savedFacts = (bytes: number, made: Date, tz?: string) => `${sizeTex
 export const roomLine = (free: number, need: number) =>
 	`This browser keeps too little for a save (${sizeText(free)} free, ${sizeText(need)} needed). Download a copy instead.`;
 
+/** The running panel's second save tile (a save, then its download), the saved card's question and button, and the line under them. */
+export const DOWNLOAD_LABEL = "Download";
+export const DOWNLOAD_ASK = "Download a copy?";
+export const DOWNLOAD_COPY = "Download a copy";
+export const COPY_PRIVATE = "A copy holds the phone's accounts and logins. Keep it private.";
+/** Delete's question, when the browser has a saved phone: its copy first. */
+export const DOWNLOAD_FIRST = "Download a copy first";
+/** Before Start: a downloaded copy (a .wasmdroid file) becomes the browser's saved phone and continues. */
+export const LOAD_FILE_LABEL = "Load from file";
+/** A file that was not loaded (`why`: its refusal, a sentence's own end dropped); the browser's saved phone is unchanged. */
+export const fileRefused = (why: string) => `This file was not loaded: ${why.replace(/\.$/, "")}.`;
+/** Why a .wasmdroid file dropped or picked while a phone runs, or before the visit can start one, is not loaded. */
+export const LOAD_NOT_NOW = "a saved phone loads from a file before Start: reload the page, then load it";
+export const LOAD_NOT_READY = "this page is not ready to load a saved phone; try again once it shows Start";
+export const LOAD_RUNS = "a file loads; try again when it is done";
+/** Why a saved phone was not downloaded: none, or another save since the card's (the card offers only its own). */
+export const NO_SAVED_PHONE = "this browser has no saved phone";
+export const SAVED_CHANGED = "the saved phone changed since this card; save again, then download it";
+
 /** The calendar day of `d` in `tz`, as YYYY-MM-DD. */
-const dayOf = (d: Date, tz?: string) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz }).format(d);
+export const dayOf = (d: Date, tz?: string) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz }).format(d);
 /** When a save was made, for a sentence, at `now` in `tz`: "today 14:02", "yesterday 14:02", else "on 5 Dec 14:02" (with the year when it is another). */
 export function savedWhen(made: Date, now: Date, tz?: string): string {
 	const day = dayOf(made, tz), today = dayOf(now, tz), at = clock(made, tz);

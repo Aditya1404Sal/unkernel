@@ -162,13 +162,15 @@ export interface SaveManifest {
 
 const CHUNK = 65536;
 const PIECE_MAX = 256 * 1048576;
+/** A head's raw size: it holds the GPU blob (about 160 MB raw), and a continue allocates it before it unpacks. */
+const HEAD_RAW_MAX = 512 * 1048576;
 const TOTAL_MAX = 4 * 1024 ** 3;
 
 /**
  * The manifest of a saved phone (SAVE_FORMAT), from a file or the store: its rules as planned()'s (plain file names,
- * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot) and its pieces: in order from chunk 0,
- * no gap, no overlap, ending at the machine's memory, none over 256 MiB, all together under 4 GiB. Unknown fields are
- * ignored. Throws NotRestored("manifest").
+ * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its head (at most 256 MiB, unpacking to
+ * at most 512 MiB) and its pieces: in order from chunk 0, no gap, no overlap, ending at the machine's memory, none over
+ * 256 MiB, all together under 4 GiB. Unknown fields are ignored. Throws NotRestored("manifest").
  */
 export function checkSaveManifest(m: unknown): SaveManifest {
 	const bad = (why: string): never => { throw new NotRestored("manifest", `the saved phone's manifest is refused: ${why}`); };
@@ -185,6 +187,7 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 		hex(what, f.sha256);
 	};
 	if (typeof o.release !== "string" || typeof o.phoneId !== "string" || typeof o.made !== "string") bad("no release, phone id or time");
+	if (Number.isNaN(Date.parse(o.made))) bad(`its time ${JSON.stringify(o.made.slice(0, 40))} is not a time`);
 	if (!whole(o.cpus) || !whole(o.memoryMiB)) bad(`its machine is no machine (cpus ${JSON.stringify(o.cpus)}, memoryMiB ${JSON.stringify(o.memoryMiB)})`);
 	if (!whole(o.display?.width) || !whole(o.display?.height)) bad("no display size");
 	if (typeof o.build !== "object" || o.build === null || !/^[0-9a-f]+$/.test(String(o.build.kernel))) bad("no kernel build id");
@@ -193,6 +196,8 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (!parseSavedGpu(o.gpuSaved)) bad("no GPU facts");
 	file("head", o.head);
 	if (!size(o.head.rawSize)) bad("its head has no raw size");
+	if (o.head.rawSize > HEAD_RAW_MAX) bad("its head unpacks to more than 512 MiB");
+	if (o.head.size > PIECE_MAX) bad("its head is over 256 MiB");
 	file("data disk", o.data);
 	if (o.data.name !== GPU_DATA.name || o.data.version !== GPU_DATA.version)
 		bad(`its data disk is kwdisk:${String(o.data.name)}-${String(o.data.version)}, not kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);

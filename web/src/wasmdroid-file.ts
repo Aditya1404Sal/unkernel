@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// One .wasmdroid file: a saved phone (the browser's, saved-phone.ts savedFile, or one kept in Blobs: blobSave, for a
+// browser with no room) as one file to download, and such a file, untrusted, read back into the browser's saved phone
+// (loadFile). Its layout: FILE_MAGIC, the manifest's length (a u32, little-endian, at most 1 MiB), the manifest (a
+// SaveManifest as JSON whose head, pieces and data each carry `offset`: bytes from the file's start), then the files:
+// the head, the pieces in order, the data disk. A file is made of the parts as given and read as slices of itself:
+// only its header and manifest are read into memory, then one part at a time for its SHA-256.
+
+import { NotRestored, checkSaveManifest, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
+import { beginSave, readSaved, type SaveWriter } from "./saved-phone.ts";
+import { dayOf } from "./wasmdroid-text.ts";
+
+export const FILE_MAGIC = "WASMDROID SAVE 1\n";
+export const FILE_EXT = ".wasmdroid";
+const MAGIC = new TextEncoder().encode(FILE_MAGIC);
+const HEADER = MAGIC.length + 4;
+const MANIFEST_MAX = 1048576;
+
+/** A file's manifest: a SaveManifest whose files carry their offsets in the file (checkSaveManifest ignores them). */
+type Placed<F> = F & { offset: number };
+export type FileManifest = Omit<SaveManifest, "head" | "pieces" | "data"> & {
+	head: Placed<SaveManifest["head"]>; pieces: Array<Placed<SaveManifest["pieces"][number]>>; data: Placed<SaveManifest["data"]>;
+};
+
+/** A save's files in the file's order, each with what a refusal calls it. */
+const partsOf = (m: SaveManifest) => [{ what: "head", f: m.head as ManifestFile }, ...m.pieces.map((f, i) => ({ what: `piece ${i}`, f })), { what: "data disk", f: m.data }];
+
+/** A file name a saved phone's file has: any case of FILE_EXT at its end. */
+export const isSaveFile = (name: string) => name.toLowerCase().endsWith(FILE_EXT);
+
+/** wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid: the save's day in `tz` (default this browser's), the release as a plain name. */
+export function fileName(m: SaveManifest, tz?: string): string {
+	const made = new Date(m.made);
+	const day = Number.isNaN(made.getTime()) ? "undated" : dayOf(made, tz);
+	return `wasmdroid-${m.release.replace(/[^\w.-]+/g, "-").slice(0, 32)}-${day}${FILE_EXT}`;
+}
+
+/**
+ * The save `m` as one file, of its files as `part` gives them (OPFS Files, or Blobs): nothing is read into memory.
+ * Rejects when a part is not the size its manifest says.
+ */
+export async function fileOfSave(m: SaveManifest, part: (name: string) => Promise<Blob>): Promise<Blob> {
+	const blobs: Blob[] = [];
+	for (const { what, f } of partsOf(m)) {
+		const b = await part(f.file);
+		if (b.size !== f.size) throw new Error(`the save's ${what} (${f.file}) is ${b.size} bytes, its manifest says ${f.size}`);
+		blobs.push(b);
+	}
+	// The offsets follow the manifest, whose length depends on them: tried until it holds (a try's offsets are never
+	// shorter than the last's), a shorter last try padded with spaces.
+	let json = new Uint8Array(0);
+	for (let len = 0; ; len = json.length) {
+		let at = HEADER + len;
+		const placed = <F extends ManifestFile>(f: F): Placed<F> => {
+			const p = { ...f, offset: at };
+			at += f.size;
+			return p;
+		};
+		const fm: FileManifest = { ...m, head: placed(m.head), pieces: m.pieces.map((p) => placed(p)), data: placed(m.data) };
+		json = new TextEncoder().encode(JSON.stringify(fm));
+		if (json.length > MANIFEST_MAX) throw new Error(`the save's manifest is over 1 MiB (${json.length} bytes)`);
+		if (json.length === len) break;
+		if (json.length < len) {
+			const padded = new Uint8Array(len).fill(0x20);
+			padded.set(json);
+			json = padded;
+			break;
+		}
+	}
+	const n = new Uint8Array(4);
+	new DataView(n.buffer).setUint32(0, json.length, true);
+	return new Blob([MAGIC, n, json, ...blobs], { type: "application/octet-stream" });
+}
+
+const unplaced = <F extends ManifestFile>(p: Placed<F>): F => {
+	const f: Partial<Placed<F>> = { ...p };
+	delete f.offset;
+	return f as unknown as F;
+};
+
+/**
+ * A .wasmdroid file read: its manifest (checkSaveManifest's rules, without the offsets) and its parts as slices of it.
+ * Refused (NotRestored "manifest", a plain reason) when it is not a wasmdroid file, its manifest is over 1 MiB, not
+ * JSON or refused, or a part has no offset, overlaps the manifest or another part, or lies outside the file (a file cut
+ * short). Reads the header and the manifest only.
+ */
+export async function readFile(f: Blob): Promise<{ manifest: SaveManifest; part(name: string): Blob }> {
+	const bad = (why: string): never => { throw new NotRestored("manifest", why); };
+	const head = f.size >= HEADER ? new Uint8Array(await f.slice(0, HEADER).arrayBuffer()) : null;
+	if (!head || MAGIC.some((b, i) => head[i] !== b)) return bad("it is not a wasmdroid file");
+	const len = new DataView(head.buffer).getUint32(MAGIC.length, true);
+	if (len > MANIFEST_MAX) bad("its manifest is over 1 MiB");
+	const start = HEADER + len;
+	if (start > f.size) bad("its manifest lies outside the file");
+	let json: unknown;
+	try {
+		json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await f.slice(HEADER, start).arrayBuffer()));
+	} catch {
+		return bad("its manifest is not JSON");
+	}
+	const m = checkSaveManifest(json) as unknown as FileManifest;
+	const at = new Map<string, { offset: number; size: number }>();
+	const spans = partsOf(m as unknown as SaveManifest).map(({ what, f: p }) => {
+		const offset = (p as Placed<ManifestFile>).offset;
+		if (!Number.isSafeInteger(offset) || offset < 0) bad(`its ${what} has no offset`);
+		if (offset < start) bad(`its ${what} overlaps the file's manifest`);
+		if (offset + p.size > f.size) bad(`its ${what} lies outside the file`);
+		at.set(p.file, { offset, size: p.size });
+		return { what, offset, end: offset + p.size };
+	});
+	spans.sort((a, b) => a.offset - b.offset);
+	for (let i = 1; i < spans.length; i++) if (spans[i]!.offset < spans[i - 1]!.end) bad(`its ${spans[i - 1]!.what} and ${spans[i]!.what} overlap`);
+	const manifest: SaveManifest = { ...m, head: unplaced(m.head), pieces: m.pieces.map((p) => unplaced(p)), data: unplaced(m.data) };
+	return {
+		manifest,
+		part(name) {
+			const p = at.get(name);
+			if (!p) throw new Error(`the file has no part ${JSON.stringify(name)}`);
+			return f.slice(p.offset, p.offset + p.size);
+		},
+	};
+}
+
+/**
+ * A save kept in Blobs, with beginSave's put, commit and abort (savePhone writes through it): for a download when the
+ * browser has no room. file() gives the committed save as one file.
+ */
+export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
+	const files = new Map<string, Blob>();
+	let done: SaveManifest | null = null;
+	return {
+		async put(name, bytes) {
+			files.set(name, bytes instanceof Blob ? bytes : new Blob([bytes as Uint8Array<ArrayBuffer>]));
+		},
+		async commit(m) {
+			const checked = checkSaveManifest(m);
+			for (const { f } of partsOf(checked)) if (files.get(f.file)?.size !== f.size) throw new Error("the save is incomplete: a file its manifest names is missing or of another size");
+			done = checked;
+		},
+		async abort() {
+			files.clear();
+			done = null;
+		},
+		file() {
+			if (!done) return Promise.reject(new Error("no save was made"));
+			return fileOfSave(done, async (name) => files.get(name)!);
+		},
+	};
+}
+
+/** What loadFile needs of the page: what it serves, the replace question (with the browser's saved phone), and its stages. */
+export interface LoadContext {
+	served: Served;
+	replace: (saved: SaveManifest) => Promise<boolean>;
+	stage?: (what: string) => void;
+}
+
+/**
+ * Load from file: the .wasmdroid file `f` made the browser's saved phone. Its header and manifest (readFile), its build
+ * (this page's: saveBuildMismatch) and every part's SHA-256 (one part read at a time) are checked first; then, when the
+ * browser holds a save that is not this one (another phone, or another save of it), the replace question; then the
+ * parts are written beside the saved phone and committed (beginSave). Any refusal or failure leaves the saved phone as
+ * it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the question. The caller holds the lock.
+ */
+export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<NonNullable<Awaited<ReturnType<typeof readSaved>>> | "cancelled"> {
+	const stage = ctx.stage ?? (() => {});
+	stage("reading the file");
+	const { manifest: m, part } = await readFile(f);
+	const other = saveBuildMismatch(m, ctx.served);
+	if (other) throw other;
+	const parts = partsOf(m);
+	for (const [i, { what, f: p }] of parts.entries()) {
+		stage(`checking the file: part ${i + 1} of ${parts.length}`);
+		const got = await sha256Hex(part(p.file));
+		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
+	}
+	const saved = await readSaved(seams.root);
+	if (saved && (saved.manifest.phoneId !== m.phoneId || saved.manifest.made !== m.made) && !(await ctx.replace(saved.manifest))) return "cancelled";
+	stage("writing it into this browser");
+	const save = await beginSave(seams.root);
+	try {
+		for (const { f: p } of parts) await save.put(p.file, part(p.file));
+		await save.commit(m);
+	} catch (e) {
+		await save.abort().catch(() => {});
+		throw e;
+	}
+	const loaded = await readSaved(seams.root);
+	if (!loaded) throw new Error("the loaded phone could not be read back from this browser");
+	return loaded;
+}

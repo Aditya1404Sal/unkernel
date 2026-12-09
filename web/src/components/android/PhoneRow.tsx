@@ -37,7 +37,7 @@ export function PhoneRow() {
 			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}><WallpaperIcon size={16} />Look</button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>
 			<button id="row-off" type="button" className={`${B} cc-off`}><PowerIcon size={16} />Off</button>
-			<button id="settings" type="button" className={B} aria-label="More" title="More: the state, Save my phone, Restart, CPUs, screen, look, Details, Advanced" aria-haspopup="dialog"
+			<button id="settings" type="button" className={B} aria-label="More" title="More: the state, Save my phone, Download, Restart, CPUs, screen, look, Details, Advanced" aria-haspopup="dialog"
 				aria-expanded={open} aria-controls="android-settings" onClick={() => androidUi.set((s) => ({ popover: !s.popover }))}><SettingsIcon size={16} /></button>
 		</nav>
 	);

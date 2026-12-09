@@ -5,7 +5,8 @@
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
 // paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
 // that writes nothing, and a failed save that leaves the previous one. And Continue (android-gpu.ts continuePhone): the
-// saved machine back from the browser's pieces, the refusals before anything runs, and a failure that keeps the save.
+// saved machine back from the browser's pieces, the refusals before anything runs, and a failure that keeps the save. And a
+// save into Blobs (wasmdroid-file.ts blobSave: the room line's copy), loaded as a file into another browser and continued.
 //
 //   node --test web/test/android-save.test.ts
 import test from "node:test";
@@ -24,6 +25,7 @@ import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../s
 import { phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
 import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, coresNote, roomLine } from "../src/wasmdroid-text.ts";
+import { blobSave, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -388,4 +390,46 @@ test("continue keeps the save when memory fails", async () => {
 	// The save is kept: the same manifest, every file as it was (no removal, no write).
 	assert.deepEqual((await readSaved(root))?.manifest, saved.manifest);
 	assert.deepEqual(hashes(), files);
+});
+
+test("savePhone into Blobs (the room line's copy): no room asked, nothing in the browser's saved phone, one file that reads back", async () => {
+	const { root, tree } = fakeOpfs();
+	const events: string[] = [];
+	const { snap, want } = parked();
+	const copy = blobSave();
+	// The browser has no room, and the copy does not ask it.
+	const m = await savePhone(machine({ snap, events }).vm, GPU, { ...context({ events }), into: async () => copy }, {}, seams(root, async () => ({ quota: 1000, usage: 999 })));
+	assert.equal(tree.has("wasmdroid-saved"), false, "nothing written to the browser's saved phone");
+	assert.deepEqual(events, ["hold: continue", "goes on"]);
+	assert.deepEqual(checkSaveManifest(structuredClone(m)), m);
+	const r = await readFile(await copy.file());
+	assert.deepEqual(r.manifest, m);
+	for (const f of [m.head, ...m.pieces, m.data]) assert.equal(sha256(new Uint8Array(await r.part(f.file).arrayBuffer())), f.sha256, f.file);
+	const back = new Uint8Array(2 << 20);
+	for (const p of m.pieces) decodePieceInto(back, gunzipSync(new Uint8Array(await r.part(p.file).arrayBuffer())), { first: p.first, end: p.end });
+	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back");
+	// A failed save into Blobs gives no file.
+	const failed = blobSave();
+	await assert.rejects(savePhone(machine({ exportFails: true }).vm, GPU, { ...context(), into: async () => failed }, {}, seams(root)), /did not export/);
+	await assert.rejects(failed.file(), /no save/);
+});
+
+test("a downloaded copy loads into another browser and continues there", async () => {
+	const copy = blobSave();
+	const { snap, want } = parked();
+	const m = await savePhone(machine({ snap }).vm, GPU, { ...context(), into: async () => copy }, {}, seams(fakeOpfs().root));
+	const other = fakeOpfs();
+	const c = context();
+	const served = {
+		kernel: { url: "/_android/unkernel.wasm", ...c.kernel, buildId: "6d76af28e3c0" },
+		distro: { url: "/distros/android.erofs", size: c.distro.size, sha256: c.distro.sha256, imageSha256: c.distro.sha256, imageId: null, front: null, pieces: [], remap: null, trace: false },
+		gl: c.gl,
+	};
+	const saved = await loadFile(await copy.file(), { served, replace: async () => assert.fail("no save to replace") }, { root: other.root });
+	assert.ok(saved !== "cancelled");
+	assert.deepEqual(saved.manifest, m);
+	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
+	assert.equal(await continuePhone(saved, ctx, { root: other.root, spawn, cores: 4 }), "vm");
+	assert.ok(Buffer.from(got.snap!.memory).equals(Buffer.from(want)), "the memory as saved");
+	assert.equal(sha256(got.seeded!.bytes), m.data.sha256);
 });

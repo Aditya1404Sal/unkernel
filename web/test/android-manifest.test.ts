@@ -1472,6 +1472,16 @@ test("checkSaveManifest refuses a piece over 256 MiB, a total over 4 GiB and wro
 	const bytes = clone(); bytes.bytes = 99; saveRefused(bytes, /bytes/);
 });
 
+test("checkSaveManifest refuses a time that is not one (the cards and a file's name show it)", () => {
+	const t = clone(); t.made = "yesterday"; saveRefused(t, /its time "yesterday" is not a time/);
+});
+
+test("checkSaveManifest caps the head: its raw size at 512 MiB, its size at 256 MiB", () => {
+	const ok = clone(); ok.head.rawSize = 512 * 1048576; assert.equal(checkSaveManifest(ok).head.rawSize, 512 * 1048576);
+	const raw = clone(); raw.head.rawSize = 512 * 1048576 + 1; saveRefused(raw, /its head unpacks to more than 512 MiB/);
+	const big = clone(); big.head.size = 256 * 1048576 + 1; big.bytes = big.head.size + 20 + 30 + 40; saveRefused(big, /its head is over 256 MiB/);
+});
+
 test("checkSaveManifest refuses a data disk that is not GPU_DATA and a gpu part that is not profile 1 / scanout", () => {
 	const d = clone(); d.data.name = "persistent"; saveRefused(d, /data disk/);
 	const v = clone(); v.data.version = "gpu2"; saveRefused(v, /data disk/);
