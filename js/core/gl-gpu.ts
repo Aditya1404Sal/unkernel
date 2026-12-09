@@ -98,6 +98,8 @@ export interface GpuInit {
 	capsets: Array<{ id: number; version: number; data: Uint8Array }>;
 	/** kw_vgpu_format() of each virgl format, by number: block width | height << 8 | bytes << 16. */
 	formats: Uint32Array;
+	/** The renderer module's build id (kw_vgpu_build_id(): hex digits), "" from a module without one. */
+	buildId?: string;
 }
 
 /** A command for the renderer: a copy (rewritten for packed transfers), header first. */
@@ -1174,7 +1176,10 @@ export interface GpuScanout {
  * objects and are made again in the new renderer.
  */
 export class GpuRenderer {
-	/** The capsets and the format table once the renderer is up (after start()); rejects if it cannot be. */
+	/**
+	 * The capsets the guest gets (in a snapshot session, the profile's), the format table and the module's build id,
+	 * once the renderer is up (after start()); rejects if it cannot be.
+	 */
 	readonly init: Promise<GpuInit>;
 	stats: GpuRendererStats = { commands: 0, fenced: 0, parks: 0, parkedMs: 0, presents: 0, reads: 0, images: 0, errors: 0, glErrors: 0, lastError: "", contextLost: false, losses: 0, renewals: 0 };
 	/** A new frame was presented, or the scanout changed. */
@@ -1262,7 +1267,7 @@ export class GpuRenderer {
 				const r = this.#run(req);
 				done?.(r);
 			}
-			return { capsets, formats };
+			return { capsets, formats, buildId: c.gpu.buildId?.() ?? "" };
 		});
 		this.init.catch((e: unknown) => {
 			this.#failed = true;

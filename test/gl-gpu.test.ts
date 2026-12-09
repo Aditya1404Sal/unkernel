@@ -670,6 +670,7 @@ function snapCore(opts: { lag?: number; saves?: number[]; restore?: number; lost
 			events.push(`profile ${id}`);
 			return 0;
 		},
+		buildId: () => "5eab0f68f0a995fd",
 		save() {
 			if (opts.throws) throw new Error("Aborted(OOM)");
 			const code = saves.length > 1 ? saves.shift()! : saves[0]!;
@@ -726,6 +727,7 @@ test("GpuRenderer.save waits for fences", async () => {
 	const s = snapCore({ lag: 2 });
 	const r = await snapRenderer(s);
 	assert.deepEqual(s.events, ["profile 1", "capset 1", "capset 2"]);
+	assert.equal((await r.init).buildId, "5eab0f68f0a995fd", "the module's build id with the capsets");
 	assert.equal(await r.save(), s.blob);
 	assert.deepEqual(s.events.slice(3), ["fence 1", "behind", "behind", "save 0"]);
 	assert.equal(typeof r.stats.snapshot?.saveMs, "number");
@@ -1090,7 +1092,7 @@ test("gl: { snapshots: true } with gpu: a session renderer, loaded before the ke
 	assert.equal(prep.gpu!.snapshots, true);
 	assert.equal(prep.gpu!.started, true, "loading before the boot (its capset profile before any capset)");
 	await prep.loader!.loaded;
-	await prep.gpu!.init;
+	assert.equal((await prep.gpu!.init).buildId, "", "a module without a build id gives none");
 	// Without the option, or without gpu: no session, and the renderer loads on the guest's first GL use.
 	const plain = prepareGl({}, true, false, { module }, log)!;
 	assert.deepEqual([plain.session, plain.opts.eager, plain.gpu!.snapshots, plain.gpu!.started], [false, undefined, false, false]);
