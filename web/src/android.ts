@@ -1198,7 +1198,9 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	if (plan) {
 		const start = screenSample(vm);
 		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
-	} else if (gpu.profile) saveButton(vm, s, gpu);
+	}
+	// Spike: Save on a restored phone too.
+	if (gpu.profile) saveButton(vm, s, gpu, !booted);
 	let losses = 0;
 	setInterval(() => {
 		const st = vm.stats();
@@ -1294,11 +1296,16 @@ function offerFiles(files: Array<{ name: string; blob: Blob }>) {
 }
 
 /** A fresh boot's snapshot session's Save button: from the home screen on, saveGpuSnapshot() and the downloads. */
-function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
+function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored = false) {
 	const button = $<HTMLButtonElement>("save");
 	button.hidden = false;
 	button.disabled = true;
 	let ended = false, home = false, shown: string | null = null;
+	// Spike: a restored guest prints no look-service line, so the look its manifest names counts as in place.
+	if (restored) {
+		facts.lookAtRestore = night.look ? { ...night.look } : null;
+		if (!night.look && night.android) night.look = { look: night.android === "yes" ? "dark" : "light", applied: true };
+	}
 	void vm.exited.then(() => {
 		ended = true;
 		button.disabled = true;
@@ -1318,7 +1325,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts) {
 		home = true;
 		ready();
 	};
-	if (marks.home_screen_line !== undefined) atHome();
+	if (restored || marks.home_screen_line !== undefined) atHome();
 	else onHome.push(atHome);
 	button.onclick = async () => {
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
