@@ -5,8 +5,8 @@
 // visitor's cores, never all of them. The memory is on a SharedArrayBuffer (the kernel's own memory while the phone is
 // paused, or a fresh one for a continue), so the workers share it rather than get copies. A worker runs one piece at
 // a time and takes the next only once the last is done (a packed piece put away first), so at most `workers` pieces
-// are in memory. The first failure ends the pool: no piece is handed out after it, the workers are ended, and the
-// promise rejects with it once the puts that started have settled.
+// are in memory. The first failure, or the pool's signal, ends the pool: no piece is handed out after it, the workers
+// are ended, and the promise rejects with it once the puts that started have settled.
 import { CHUNK, setUsedChunks } from "../../js/core/snapshot.ts";
 import type { PieceRange } from "../../js/core/snapshot-pieces.ts";
 import type { PieceJob, PieceReply } from "./save-pool-worker.ts";
@@ -19,8 +19,19 @@ export function poolSize(cores: number | undefined): number {
 /** Piece `index` of packPieces' ranges: its gzip bytes, its length before gzip, and the SHA-256 (hex) of `gz`. */
 export interface PackedPiece { index: number; range: PieceRange; gz: Uint8Array; rawBytes: number; sha256: string }
 
-/** How a pool runs: `workers` at most (poolSize), started by `spawn` (save-pool-worker.ts), `progress` per piece done. */
-interface PoolOptions { workers: number; spawn?: () => Worker; progress?: (done: number, total: number) => void }
+/**
+ * How a pool runs: `workers` at most (poolSize), started by `spawn` (save-pool-worker.ts), `progress` per piece done;
+ * `signal` ends it (the machine whose memory it reads has ended), as its first failure would.
+ */
+interface PoolOptions { workers: number; spawn?: () => Worker; progress?: (done: number, total: number) => void; signal?: AbortSignal }
+
+/** A stored piece that is not the one its save names (its SHA-256, or bytes that do not unpack): the save is damaged, and reading it again gives the same. */
+export class DamagedPiece extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "DamagedPiece";
+	}
+}
 
 /**
  * Encode, gzip and hash the pieces `ranges` of `memory` (its free pages,
@@ -84,19 +95,26 @@ async function runPool(total: number, o: PoolOptions, job: (i: number) => PieceJ
 			const i = next++;
 			const r = await w.run(await job(i));
 			if (failure) return;
-			if (r.t === "error") throw new Error(r.message);
+			if (r.t === "error") throw r.damaged ? new DamagedPiece(r.message) : new Error(r.message);
 			await took(i, r);
 			if (failure) return;
 			o.progress?.(++done, total);
 		}
 	};
+	const stop = () => fail(o.signal?.reason ?? new Error("the save pool was stopped"));
+	if (o.signal?.aborted) stop();
+	o.signal?.addEventListener("abort", stop);
 	try {
-		const n = Math.min(total, Math.max(1, Math.floor(o.workers) || 1));
+		const n = failure ? 0 : Math.min(total, Math.max(1, Math.floor(o.workers) || 1));
 		for (let k = 0; k < n; k++) workers.push(poolWorker((o.spawn ?? spawnWorker)()));
 	} catch (e) {
 		fail(e);
 	}
-	await Promise.all(workers.map((w) => lane(w).catch(fail)));
+	try {
+		await Promise.all(workers.map((w) => lane(w).catch(fail)));
+	} finally {
+		o.signal?.removeEventListener("abort", stop);
+	}
 	for (const w of workers) w.end();
 	if (failure) throw failure.error;
 }

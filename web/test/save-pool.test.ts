@@ -12,7 +12,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { copySnapshotMemory, newSnapshotMemory, restoreSnapshotMemory, sentSnapshot, type KernelSnapshot } from "../../js/core/snapshot.ts";
 import { encodePiece, pieceRanges, type PieceRange } from "../../js/core/snapshot-pieces.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
-import { packPieces, poolSize, unpackPieces, type PackedPiece } from "../src/save-pool.ts";
+import { DamagedPiece, packPieces, poolSize, unpackPieces, type PackedPiece } from "../src/save-pool.ts";
 
 const CHUNK = 65536, PAGE = 4096, RECORD = 4 + CHUNK;
 
@@ -229,4 +229,36 @@ test("a worker that fails ends the pool", async () => {
 	assert.equal(f.posted.length, 0);
 	assert.equal(f.workers.length, 1);
 	assert.ok(f.workers[0]!.terminated);
+});
+
+test("the pool's signal ends it as a failure does: no piece after it, the workers ended", async () => {
+	const m = machine(), stop = new AbortController();
+	const f = fakes((job) => { if (job.index === 4) stop.abort(new Error("the kernel worker has ended")); });
+	const put: number[] = [];
+	await assert.rejects(packPieces(m.memory, m.free, m.ranges, { workers: 2, spawn: f.spawn, signal: stop.signal, put: async (p) => void put.push(p.index) }), { message: "the kernel worker has ended" });
+	const posted = f.posted.length;
+	await tick(20);
+	assert.equal(f.posted.length, posted, "no piece is handed out after the signal");
+	assert.ok(posted <= 6, `the pool stopped (${posted} of 10 handed out)`);
+	assert.ok(f.workers.every((w) => w.terminated), "the workers are ended");
+	assert.ok(!put.includes(4), "the piece in flight is not put");
+	// A signal that has fired already: no worker starts.
+	const g = fakes();
+	await assert.rejects(packPieces(m.memory, m.free, m.ranges, { workers: 2, spawn: g.spawn, signal: AbortSignal.abort(new Error("ended")), put: async () => {} }), { message: "ended" });
+	assert.equal(g.workers.length, 0);
+});
+
+test("a stored piece that is not its save's is a DamagedPiece; a pack streams its records into the gzip a slice at a time", async () => {
+	const pieces = stored(await packed());
+	pieces[2]!.sha256 = "0".repeat(64);
+	await assert.rejects(unpackPieces(newSnapshotMemory(40 * CHUNK, true), pieces, { workers: 2, spawn: fakes().spawn }), (e: unknown) => e instanceof DamagedPiece && /piece 2 .* has sha256/.test(e.message));
+	const r = { first: 0, end: 4 }, raw = new Uint8Array(5 * RECORD), gz = gzipSync(raw);
+	await assert.rejects(unpackPieces(newSnapshotMemory(40 * CHUNK, true), [{ range: r, sha256: sha256(gz), blob: async () => new Blob([gz]) }], { workers: 1, spawn: fakes().spawn }), DamagedPiece);
+	// Two packs at once in one module (the tests' workers share it) each get their own slice buffer: the same bytes as one at a time.
+	const m = machine();
+	const [a, b] = await Promise.all([handlePiece({ t: "pack", index: 0, memory: m.memory, freePages: m.free, range: { first: 0, end: 40 } }), handlePiece({ t: "pack", index: 1, memory: m.memory, freePages: m.free, range: { first: 1, end: 39 } })]);
+	assert.ok(a.t === "packed" && b.t === "packed");
+	sameBytes(gunzipSync(a.gz), encodePiece(m.memory, m.free, { first: 0, end: 40 }), "pack 0-40");
+	sameBytes(gunzipSync(b.gz), encodePiece(m.memory, m.free, { first: 1, end: 39 }), "pack 1-39");
+	assert.equal(a.rawBytes, encodePiece(m.memory, m.free, { first: 0, end: 40 }).length);
 });
