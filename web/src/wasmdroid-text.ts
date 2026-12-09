@@ -74,6 +74,41 @@ export const downloadRow = (total: number | null, kept: Kept | null): string | n
 export const clock = (d: Date, tz?: string) =>
 	new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(d);
 
+/** Save my phone (the running panel's primary tile) and what it shows (SaveCards.tsx). */
+export const SAVE_PHONE_LABEL = "Save my phone";
+/** The card after a save: its title, its facts (savedFacts) and its button. */
+export const SAVED_TITLE = "Saved in this browser";
+export const NOT_NOW = "Not now";
+/** The question before a save that replaces another phone's save (with replaceNote), and its button. */
+export const REPLACE_ASK = "Replace your saved phone?";
+export const replaceNote = (when: string) => `The phone saved ${when} is replaced by this one.`;
+export const REPLACE_LABEL = "Replace";
+/** A save's size: MB under a gigabyte, else GB with one decimal. */
+export const sizeText = (bytes: number) => (bytes < 999.5e6 ? `${MB(bytes)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+/** The saved card's facts: the save's size and the time of day it was made (in `tz`). */
+export const savedFacts = (bytes: number, made: Date, tz?: string) => `${sizeText(bytes)} · ${clock(made, tz)}`;
+/** The browser's free room and the room a save needs, when it has too little (`free`, `need`: bytes). */
+export const roomLine = (free: number, need: number) =>
+	`This browser keeps too little for a save (${sizeText(free)} free, ${sizeText(need)} needed). Download a copy instead.`;
+
+/** The calendar day of `d` in `tz`, as YYYY-MM-DD. */
+const dayOf = (d: Date, tz?: string) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz }).format(d);
+/** When a save was made, for a sentence, at `now` in `tz`: "today 14:02", "yesterday 14:02", else "on 5 Dec 14:02" (with the year when it is another). */
+export function savedWhen(made: Date, now: Date, tz?: string): string {
+	const day = dayOf(made, tz), today = dayOf(now, tz), at = clock(made, tz);
+	const ago = Math.round((Date.parse(today) - Date.parse(day)) / 864e5);
+	if (ago === 0) return `today ${at}`;
+	if (ago === 1) return `yesterday ${at}`;
+	const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }), timeZone: tz }).format(made);
+	return `on ${date} ${at}`;
+}
+
+/** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
+export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
+export const SAVE_RUNNING = "a save runs; try again when it is done";
+export const FINGER_DOWN = "a finger is down on the screen: lift it, then save";
+export const saveLookWaits = (waits: string) => `Android's look is not in place yet (${waits}); try again when it is`;
+
 /**
  * The circle's words: `title` (in the circle, or the sentence for a state that has no circle) and `sub` (under it).
  * `kept` says what the ready state's files are kept as. A resting circle names the time in `tz`; `now` is the

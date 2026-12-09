@@ -8,17 +8,23 @@
 // compare with). In a session, saveGpuSnapshot() saves the machine as three files (home.kwsnap.gz, data.kwsparse.gz,
 // manifest.json: GpuManifest), which the page restores on a page that serves the same kernel build, image and
 // renderer (android-manifest.ts has the restore's checks, and the guest commands that quiet Android for a save and
-// wake it after).
+// wake it after); savePhone() saves it into the browser (Save my phone: format 2, its memory in pieces made on a pool
+// of workers, saved-phone.ts), and the phone runs on.
 import type { GlOptions } from "../../js/core/gl.ts";
 import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { gzipBlob } from "../../js/core/kwsparse.ts";
 import { encodeSnapshot, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
+import { encodeHead, pieceRanges } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
-	GPU_DATA, MiB, SNAPSHOT_FORMAT, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen, type ManifestFile, type Night,
-	type Scheme, type Served,
+	GPU_DATA, MiB, SAVE_FORMAT, SNAPSHOT_FORMAT, buildIdOf, checkSaveManifest, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen,
+	type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme, type Served,
 } from "./android-manifest.ts";
+import { packPieces, poolSize } from "./save-pool.ts";
+import { beginSave, roomFor } from "./saved-phone.ts";
+import type { SavedGpu } from "./wasmdroid-report.ts";
+import { roomLine } from "./wasmdroid-text.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
 export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 | 1 };
@@ -104,10 +110,16 @@ export interface GpuSaveContext {
 	keep?: boolean;
 }
 
-/** What saveGpuSnapshot() measured (ms, bytes), and the look it read (`scheme`: the manifest's, or why it has none). */
+/**
+ * What saveGpuSnapshot() and savePhone() measured (ms since the click, or of a stage; bytes), and the look they read
+ * (`scheme`: the manifest's, or why it has none). savePhone's: `piecesMs` (the hold: the head and the pieces),
+ * `continueMs` (when the phone went on), `pausedMs` (how long it waited), `dataMs`, `commitMs`, `pieces`, `wake` (why
+ * the wake after the pause failed, "" when it ran).
+ */
 export interface GpuSaveFacts {
 	scheme?: string; schemeMs?: number;
-	quietMs?: number; pointMs?: number; exportMs?: number; continueMs?: number; wake?: string; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
+	quietMs?: number; pointMs?: number; exportMs?: number; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
+	piecesMs?: number; continueMs?: number; pausedMs?: number; dataMs?: number; commitMs?: number; pieces?: number; wake?: string;
 	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
 }
 
@@ -259,6 +271,154 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	const why = ((failed as Error)?.message ?? String(failed)).replace(/^snapshot: /, "");
 	const woke = await undo().then(() => "", (u: unknown) => `; and its wake failed: ${(u as Error)?.message ?? u}`);
 	throw new Error(`${why}${woke}`, { cause: failed });
+}
+
+/** Why savePhone wrote nothing: this browser keeps too little room for the save (`free`, `need`: bytes; the message is roomLine's). */
+export class NoRoom extends Error {
+	readonly free: number;
+	readonly need: number;
+	constructor(free: number, need: number) {
+		super(roomLine(free, need));
+		this.name = "NoRoom";
+		this.free = free;
+		this.need = need;
+	}
+}
+
+/** A saved phone's files in its slot (saved-phone.ts): the head, the memory's pieces in order, the data disk. */
+const HEAD_FILE = "head.kwsnap.gz", DATA_FILE = "data.kwsparse.gz";
+const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
+
+/**
+ * What savePhone needs besides saveGpuSnapshot's: the page's release, the phone's id, the GPU facts the session's guest
+ * saw (gpuSaved), the size of the browser's saved phone if there is one (the room a new save needs; without one, a third
+ * of the memory in use), and `goesOn`, called once the guest runs again.
+ */
+export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; previousBytes?: number; goesOn?: () => void };
+
+/** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece. */
+export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => Promise<StorageEstimate>; spawn?: () => Worker; cores?: number; quiet?: QuietLimits; pieceChunks?: number }
+
+/**
+ * Save my phone: the session into the browser's saved phone (saved-phone.ts), and the phone runs on. As
+ * saveGpuSnapshot: the look Android is in (readScheme; refused until the look service has it in place), quietForSnapshot(),
+ * then a snapshot with `commit` (the data disk exported at its point) and `hold`, in place (inPlace, dropCaches): the
+ * memory is the parked kernel's own, read without a copy while the guest waits. The hold checks the browser's room
+ * (roomFor; too little throws NoRoom before anything is written), begins the save beside the saved one (beginSave), puts
+ * the head and the memory's pieces, each made on the pool of workers (packPieces, poolSize of this computer's cores) and
+ * put as it is done, and answers "continue": the guest waits only while the pieces are made. Then, while it runs, the
+ * wake (wakeAfterSnapshot), the data disk gzipped and put, and the manifest, checked as a loaded one is, committed: the
+ * save is the browser's from then on. Any failure aborts the new save (the saved phone stays as it was), the guest goes
+ * on, and the reason is thrown. Resolves to the manifest; nothing keeps the snapshot, whose memory is the kernel's.
+ */
+export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: PhoneSaveContext, facts: GpuSaveFacts = {}, seams: SaveSeams = {}): Promise<SaveManifest> {
+	const t0 = performance.now();
+	const since = () => Math.round(performance.now() - t0);
+	if (!vm.gl?.gpu?.snapshots) throw new Error("this session is not a GPU snapshot session (?snapshots=0)");
+	ctx.stage("reading Android's night mode (the look the snapshot is saved in)");
+	const { scheme, why: unread } = await readScheme(vm);
+	facts.scheme = scheme ?? unread;
+	const schemeMs = (facts.schemeMs = since());
+	const early = schemeRefusal({ scheme }, ctx.look());
+	if (early) throw new Error(early);
+	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
+	const undo = await quietForSnapshot(vm, seams.quiet);
+	const quietMs = (facts.quietMs = since() - schemeMs);
+	ctx.stage("pausing the phone and exporting its data disk");
+	let parts: BlobPart[] = [], blocks = 0, failed: unknown;
+	let save: Awaited<ReturnType<typeof beginSave>> | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
+	let point: { build: string; cpus: number; memoryMiB: number; disk: ReturnType<typeof dataDiskOf>; made: string } | undefined;
+	try {
+		await vm.snapshot({
+			dropCaches: true,
+			inPlace: true,
+			commitTimeoutMs: 60000,
+			// At the snapshot point: the data disk as the snapshot has it (a copy, which stays right after the guest goes on).
+			commit: async (snap) => {
+				facts.pointMs = since() - schemeMs - quietMs;
+				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
+				const t = performance.now();
+				dataDiskOf(snap);
+				({ parts, blocks } = await vm.exportDisk(0));
+				facts.exportMs = Math.round(performance.now() - t);
+			},
+			// The guest waits here while its memory, read in place, becomes the save's pieces.
+			hold: async (snap): Promise<SnapshotHoldDecision> => {
+				const t = performance.now();
+				try {
+					const inUse = snap.memory.byteLength - (snap.freeBytes ?? 0);
+					const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
+					const room = await roomFor(guess, seams.estimate);
+					if (!room.ok) throw new NoRoom(room.free, Math.ceil(guess * 1.1));
+					point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap), made: new Date().toISOString() };
+					save = await beginSave(seams.root);
+					const ranges = pieceRanges(snap.memory.byteLength, seams.pieceChunks);
+					const raw = encodeHead(snap, ranges.length) as Uint8Array<ArrayBuffer>;
+					const gz = await gzipBlob([raw]);
+					head = { file: HEAD_FILE, size: gz.size, sha256: await sha256Hex(gz), rawSize: raw.length };
+					await save.put(HEAD_FILE, gz);
+					const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency), made: SaveManifest["pieces"] = [];
+					ctx.stage(`compressing the memory (${MiB(inUse)} MiB in use) in ${ranges.length} pieces on ${workers} workers`);
+					await packPieces(snap.memory, snap.freePages ?? null, ranges, {
+						workers,
+						...(seams.spawn ? { spawn: seams.spawn } : {}),
+						progress: (n, total) => ctx.stage(`compressing the memory: piece ${n} of ${total} on ${workers} workers`),
+						put: async (p) => {
+							const file = pieceFile(p.index);
+							await save!.put(file, p.gz);
+							made[p.index] = { file, size: p.gz.length, sha256: p.sha256, first: p.range.first, end: p.range.end, rawSize: p.rawBytes };
+						},
+					});
+					pieces = made;
+				} catch (e) {
+					failed = e;
+				}
+				facts.piecesMs = Math.round(performance.now() - t);
+				facts.continueMs = since();
+				return "continue";
+			},
+		});
+	} catch (e) {
+		failed ??= e;
+	}
+	// The guest runs again: after the hold's "continue", or a snapshot that gave up.
+	facts.pausedMs = (facts.continueMs ?? since()) - schemeMs - quietMs;
+	ctx.goesOn?.();
+	const woke = undo().then(() => "", (u: unknown) => String((u as Error)?.message ?? u));
+	let manifest: SaveManifest;
+	try {
+		if (failed) throw failed;
+		if (!save || !head || !point) throw new Error("the snapshot ended before its pieces were made");
+		let t = performance.now();
+		ctx.stage("the phone runs on; compressing its data disk");
+		const data = await gzipBlob(parts);
+		parts = [];
+		const dataFile = { file: DATA_FILE, size: data.size, sha256: await sha256Hex(data), name: GPU_DATA.name, version: GPU_DATA.version, uid: point.disk.uid, gen: point.disk.gen, diskSize: point.disk.size, blocks };
+		await save.put(DATA_FILE, data);
+		facts.dataMs = Math.round(performance.now() - t);
+		t = performance.now();
+		ctx.stage("writing the save");
+		const bytes = head.size + pieces.reduce((n, p) => n + p.size, 0) + data.size;
+		manifest = checkSaveManifest({
+			format: SAVE_FORMAT, release: ctx.release,
+			build: { kernel: point.build, image: ctx.distro.sha256, virgl: ctx.gl.virgl.sha256, glue: ctx.gl.glue.sha256 },
+			phoneId: ctx.phoneId, made: point.made, cpus: point.cpus, memoryMiB: point.memoryMiB, display: ctx.screen,
+			...(scheme ? { scheme } : {}), gpuSaved: ctx.gpuSaved, head, pieces, data: dataFile, kernel: ctx.kernel, distro: ctx.distro,
+			gpu: gpuManifestPart(gpu, ctx.gl, { homeMs: Math.round(ctx.homeMs), saveMs: since() }), bytes,
+		} satisfies SaveManifest);
+		await save.commit(manifest);
+		facts.commitMs = Math.round(performance.now() - t);
+		Object.assign(facts, { pieces: pieces.length, rawBytes: head.rawSize + pieces.reduce((n, p) => n + p.rawSize, 0), snapshotBytes: bytes - data.size, dataBytes: data.size });
+	} catch (e) {
+		await save?.abort().catch(() => {});
+		const wake = (facts.wake = await woke);
+		if (e instanceof NoRoom) throw e;
+		const why = String((e as Error)?.message ?? e).replace(/^snapshot: /, "");
+		throw new Error(`${why}${wake ? `; and its wake failed: ${wake}` : ""}`, { cause: e });
+	}
+	facts.wake = await woke;
+	facts.totalMs = since();
+	return manifest;
 }
 
 /** The GLES line of the guest's `dumpsys SurfaceFlinger` (its GL vendor, renderer and version), "" if it has none. */

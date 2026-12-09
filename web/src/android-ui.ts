@@ -3,8 +3,9 @@
 // The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
 // the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
 // marks, facts: window.android) and the DOM properties it sets by id (.disabled of #row-back, #row-home, #row-apps,
-// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled): React renders those elements once (#cpus disabled
-// and #save hidden at first) and never writes those properties again, so a render never undoes a write of android.ts.
+// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save): React
+// renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
+// render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
 import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
@@ -87,6 +88,15 @@ export interface AndroidUi {
 	runningSince: number | null;
 	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
 	downloadTotal: number | null;
+	/** Save my phone is offered (a snapshot session runs: uiCanSave), and a save of it runs (uiSaving). */
+	canSave: boolean;
+	saving: boolean;
+	/** The card after a save (SaveCards.tsx): the save's size in bytes and when it was made (ISO); null: none, or Not now. */
+	savedCard: { bytes: number; made: string } | null;
+	/** A save refused for want of room: the browser's free bytes and the bytes it needs (roomLine), until the next save. */
+	saveRoom: { free: number; need: number } | null;
+	/** The question before a save that replaces another phone's save (askReplace) while it is open: when that one was saved, and its answer. */
+	replaceAsk: { when: string; resolve: (ok: boolean) => void } | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -94,6 +104,7 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: false, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
+	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -176,6 +187,10 @@ export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: fil
 export const uiEnded = () => androidUi.set({ ended: true });
 export const uiCpus = (n: number) => androidUi.set({ cpus: n });
 export const uiApkBusy = (busy: boolean, label: string) => androidUi.set({ apkBusy: busy ? label : null });
+export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
+export const uiSaving = (saving: boolean) => androidUi.set({ saving });
+export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
+export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;
@@ -207,6 +222,20 @@ export function answerCpus(ok: boolean) {
 	const ask = androidUi.get().cpuAsk;
 	if (!ask) return;
 	androidUi.set({ cpuAsk: null });
+	ask.resolve(ok);
+}
+
+/** Asks whether a save replaces another phone's save, saved `when` (savedWhen), in the page's dialog (SaveCards.tsx ReplaceQuestion). */
+export function askReplace(when: string): Promise<boolean> {
+	// One question at a time: one still open is answered no.
+	androidUi.get().replaceAsk?.resolve(false);
+	return new Promise((resolve) => androidUi.set({ replaceAsk: { when, resolve } }));
+}
+/** The replace question's answer: it closes. */
+export function answerReplace(ok: boolean) {
+	const ask = androidUi.get().replaceAsk;
+	if (!ask) return;
+	androidUi.set({ replaceAsk: null });
 	ask.resolve(ok);
 }
 

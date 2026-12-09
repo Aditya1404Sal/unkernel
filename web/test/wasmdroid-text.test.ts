@@ -7,6 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
+import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -105,4 +106,33 @@ test("downloadRow: files kept in storage say so; else (none yet, or memory only)
 	// A private window: the files are in memory for this visit only, and the next visit downloads them again.
 	assert.equal(downloadRow(414_000_000, { bytes: 414_000_000, memory: true }), "414 MB before Start");
 	assert.equal(downloadRow(null, { bytes: 414_000_000, memory: true }), null);
+});
+
+test("the save's words are the copy's", () => {
+	assert.equal(SAVE_PHONE_LABEL, "Save my phone");
+	assert.equal(SAVED_TITLE, "Saved in this browser");
+	assert.equal(NOT_NOW, "Not now");
+	assert.equal(`${REPLACE_ASK} ${replaceNote("today 14:02")}`, "Replace your saved phone? The phone saved today 14:02 is replaced by this one.");
+	assert.equal(REPLACE_LABEL, "Replace");
+	assert.equal(CANCEL_LABEL, "Cancel");
+	assert.equal(roomLine(1_234_000_000, 480_400_000), "This browser keeps too little for a save (1.2 GB free, 480 MB needed). Download a copy instead.");
+	assert.equal(savedFacts(297_200_000, new Date("2026-12-09T14:02:40Z"), "UTC"), "297 MB · 14:02");
+});
+
+test("sizeText: MB under a gigabyte, else GB with one decimal", () => {
+	assert.equal(sizeText(0), "0 MB");
+	assert.equal(sizeText(440_400_000), "440 MB");
+	assert.equal(sizeText(999_400_000), "999 MB");
+	assert.equal(sizeText(999_600_000), "1.0 GB");
+	assert.equal(sizeText(12_345_000_000), "12.3 GB");
+});
+
+test("savedWhen: today, yesterday, else the day (and the year when it is another), in the zone asked for", () => {
+	const now = new Date("2026-12-09T20:00:00Z");
+	assert.equal(savedWhen(new Date("2026-12-09T14:02:00Z"), now, "UTC"), "today 14:02");
+	assert.equal(savedWhen(new Date("2026-12-08T23:59:00Z"), now, "UTC"), "yesterday 23:59");
+	assert.equal(savedWhen(new Date("2026-12-05T08:15:00Z"), now, "UTC"), "on 5 Dec 08:15");
+	assert.equal(savedWhen(new Date("2025-12-05T08:15:00Z"), now, "UTC"), "on 5 Dec 2025 08:15");
+	// 20:00 UTC is 01:30 the next day in Kolkata: a save at 14:02 UTC (19:32 there) was yesterday there.
+	assert.equal(savedWhen(new Date("2026-12-09T14:02:00Z"), now, "Asia/Kolkata"), "yesterday 19:32");
 });

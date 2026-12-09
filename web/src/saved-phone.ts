@@ -122,6 +122,9 @@ export async function deleteSaved(root?: FileSystemDirectoryHandle): Promise<voi
 	}
 }
 
+/** Whether a save of phone `phoneId` asks first: the browser's saved phone (`saved`) is another phone's (one phone re-saves without a question). */
+export const replaceNeeded = (saved: Pick<SaveManifest, "phoneId"> | null, phoneId: string): boolean => !!saved && saved.phoneId !== phoneId;
+
 /** Whether the browser has room for `bytes` and 10 % more; free is quota minus usage (0 where the estimate fails). */
 export async function roomFor(bytes: number, est: () => Promise<StorageEstimate> = () => navigator.storage.estimate()): Promise<{ ok: boolean; free: number }> {
 	try {

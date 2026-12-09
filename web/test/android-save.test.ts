@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker), when a save asks before it
+// replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
+// (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
+// paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
+// that writes nothing, and a failed save that leaves the previous one.
+//
+//   node --test web/test/android-save.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "../../js/core/snapshot.ts";
+import { decodeHead, decodePieceInto } from "../../js/core/snapshot-pieces.ts";
+import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { saveBlocker } from "../src/android-cpus.ts";
+import { NoRoom, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
+import { checkSaveManifest, type LookSeen } from "../src/android-manifest.ts";
+import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
+import { readSaved, replaceNeeded } from "../src/saved-phone.ts";
+import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
+import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, roomLine } from "../src/wasmdroid-text.ts";
+import { fakeOpfs } from "./fake-opfs.ts";
+import { saveManifest } from "./save-manifest.ts";
+
+const CHUNK = 65536, PAGE = 4096;
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+test("save refusals", () => {
+	const clear = { home: true, fingerDown: false, saving: false };
+	assert.equal(saveBlocker(clear), undefined);
+	assert.equal(saveBlocker({ ...clear, home: false }), SAVE_NOT_HOME);
+	assert.equal(SAVE_NOT_HOME, "Android is not at the home screen yet; try again when it is");
+	assert.equal(saveBlocker({ ...clear, installing: "x.apk" }), "an APK install runs (x.apk); try again when it is done");
+	assert.equal(saveBlocker({ ...clear, fingerDown: true }), FINGER_DOWN);
+	assert.equal(FINGER_DOWN, "a finger is down on the screen: lift it, then save");
+	assert.equal(saveBlocker({ ...clear, saving: true }), SAVE_RUNNING);
+	assert.equal(SAVE_RUNNING, "a save runs; try again when it is done");
+	assert.equal(saveBlocker({ ...clear, lookWaits: "the image's look service is applying the dark look" }),
+		"Android's look is not in place yet (the image's look service is applying the dark look); try again when it is");
+	// A save that runs answers first; then the home screen.
+	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: true }), SAVE_RUNNING);
+	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: false }), SAVE_NOT_HOME);
+	assert.equal(saveBlocker({ ...clear, lookWaits: "" }), undefined, "an empty wait is none");
+});
+
+test("same phone re-saves without a question", () => {
+	assert.equal(replaceNeeded(null, "p"), false);
+	assert.equal(replaceNeeded(saveManifest({ phoneId: "p" }), "p"), false);
+	assert.equal(replaceNeeded(saveManifest({ phoneId: "q" }), "p"), true);
+});
+
+test("askReplace opens the question in the store; answerReplace answers it; a second question answers the first no", async () => {
+	const first = askReplace("today 14:02");
+	assert.equal(androidUi.get().replaceAsk?.when, "today 14:02");
+	const second = askReplace("yesterday 09:00");
+	assert.equal(await first, false);
+	assert.equal(androidUi.get().replaceAsk?.when, "yesterday 09:00");
+	answerReplace(true);
+	assert.equal(await second, true);
+	assert.equal(androidUi.get().replaceAsk, null);
+	answerReplace(false); // nothing open: nothing happens
+});
+
+/** Deterministic 32-bit words (xorshift32). */
+function words(seed: number): () => number {
+	let x = seed;
+	return () => (x ^= x << 13, x ^= x >>> 17, x ^= x << 5, x >>> 0);
+}
+
+const FINGERPRINT = "Linux version 6.12.0-kw (kw@build) (clang version 19.1.0) #6d76af28e3c0 SMP PREEMPT Tue Dec  9 10:00:00 UTC 2026";
+const DISK = { name: "kwdisk:android-gpu1", identity: "kwdisk:android-gpu1 size=1048576 bs=4096 uid=00c0ffee", gen: 7, stamp: "s" };
+
+/**
+ * A 2 MiB machine parked in place (SnapshotOptions.inPlace): its memory shared, every fourth chunk zero, the others
+ * random, and free pages that hold garbage (chunk 5 all free, chunk 6 half free); and that memory as a restore would
+ * have it (the free pages zero).
+ */
+function parked(seed = 3): { snap: KernelSnapshot; want: Uint8Array } {
+	const memory = newSnapshotMemory(2 << 20, true), next = words(seed);
+	const w = new Uint32Array(memory.buffer, memory.byteOffset, memory.length / 4);
+	for (let i = 0; i < w.length; i++) if (Math.floor((i * 4) / CHUNK) % 4) w[i] = next() | 1;
+	const freePages = new Uint8Array(memory.length / PAGE / 8);
+	freePages[10] = freePages[11] = 0xff; // chunk 5
+	freePages[12] = 0xff; // chunk 6, pages 0-7
+	const want = memory.slice();
+	want.fill(0, 5 * CHUNK, 6 * CHUNK);
+	want.fill(0, 6 * CHUNK, 6 * CHUNK + 8 * PAGE);
+	const snap: KernelSnapshot = {
+		version: 1, fingerprint: FINGERPRINT, cpus: 4, memory64: false, memory, freeBytes: 24 * PAGE, freePages, monotonicMs: 1234.5,
+		consoleSize: 0, input: new Uint8Array(0), disks: [DISK], devices: { display: null, network: { mac: [2, 0, 0, 0, 0, 1] } }, gpu: Uint8Array.of(9, 8, 7, 6),
+	};
+	return { snap, want };
+}
+
+/** A machine as savePhone drives it: the guest's commands, the snapshot (commit, then the hold), the data disk's export. */
+function machine(o: { snap?: KernelSnapshot; exportFails?: boolean; events?: string[] } = {}) {
+	const snap = o.snap ?? parked().snap, events = o.events ?? [];
+	const ran: { opts?: SnapshotOptions; decision?: string; execs: string[] } = { execs: [] };
+	const vm = {
+		gl: { gpu: { snapshots: true, stats: { commands: 1 }, scanout: { seq: 1 } } },
+		async exec(file: string, args: string[]) {
+			ran.execs.push([file, ...args].join(" "));
+			if (file === "cmd") return { stdout: "Night mode: yes\n", stderr: "", exitCode: 0 };
+			return { stdout: "Result: Parcel(NULL)\n", stderr: "", exitCode: 0 };
+		},
+		async exportDisk(index: number) {
+			assert.equal(index, 0);
+			if (o.exportFails) throw new Error("the data disk did not export");
+			return { size: 1 << 20, blocks: 3, parts: [new Uint8Array(3 * 4096 + 64).fill(7)] };
+		},
+		async snapshot(opts: SnapshotOptions) {
+			ran.opts = opts;
+			const signal = new AbortController().signal;
+			try {
+				await opts.commit!(snap, signal);
+			} catch (e) {
+				events.push("commit failed");
+				throw new Error(`snapshot: the commit failed: ${(e as Error).message}`, { cause: e });
+			}
+			ran.decision = await opts.hold!(snap, signal);
+			events.push(`hold: ${ran.decision}`);
+			return snap;
+		},
+	};
+	return { vm: vm as unknown as WorkerKernel, ran, snap };
+}
+
+/** A pool worker that runs save-pool-worker.ts's handler in this thread, through structured clones. */
+class FakeWorker {
+	onmessage: ((e: { data: PieceReply }) => void) | null = null;
+	onerror: ((e: unknown) => void) | null = null;
+	onmessageerror: ((e: unknown) => void) | null = null;
+	terminated = false;
+	postMessage(msg: PieceJob): void {
+		void handlePiece(structuredClone(msg)).then((r) => {
+			if (!this.terminated) this.onmessage?.({ data: structuredClone(r, { transfer: replyTransfer(r) }) });
+		});
+	}
+	terminate(): void {
+		this.terminated = true;
+	}
+}
+const spawn = () => new FakeWorker() as unknown as Worker;
+
+const GPU: AndroidGpuFacts = { renderer: "ANGLE (Apple, Metal)", guestGles: "GLES: Mesa, virgl (WebGL2), OpenGL ES 3.0", profile: 1 };
+const SAVED_GPU = { build: "5eab0f68f0a995fd", profile: 1, capset1: "00ff", capset2: "ff00" };
+const LOOK: LookSeen = { look: "dark", applied: true };
+
+/** savePhone's context for phone `phoneId`; `stages` collects its status stages, `events` when the phone went on. */
+function context(o: { phoneId?: string; previousBytes?: number; events?: string[]; stages?: string[] } = {}) {
+	return {
+		kernel: { file: "unkernel.wasm", size: 5, sha256: "f".repeat(64) },
+		distro: { file: "android.erofs", size: 6, sha256: "a".repeat(64) },
+		gl: { virgl: { file: "virgl.wasm", size: 7, sha256: "1".repeat(64) }, glue: { file: "virgl.mjs", sha256: "2".repeat(64) } },
+		screen: { width: 1080, height: 2400, dpi: 420 }, homeMs: 55000, look: () => LOOK,
+		stage: (w: string) => void o.stages?.push(w),
+		release: "v7", phoneId: o.phoneId ?? "phone-1", gpuSaved: SAVED_GPU,
+		...(o.previousBytes === undefined ? {} : { previousBytes: o.previousBytes }),
+		goesOn: () => void o.events?.push("goes on"),
+	};
+}
+
+const QUIET = { idleMs: 0, waitMs: 2000, wakeMs: 2000 };
+const roomy = async () => ({ quota: 1e12, usage: 0 });
+/** The test seams: the fake OPFS, its room, the pool's in-process workers in pieces of 8 chunks. */
+const seams = (root: FileSystemDirectoryHandle, estimate = roomy) => ({ root, estimate, spawn, cores: 4, quiet: QUIET, pieceChunks: 8 });
+
+const fileOf = (tree: Map<string, any>, slot: string, name: string): Uint8Array => tree.get("wasmdroid-saved").get(slot).get(name);
+
+test("savePhone saves the paused memory in pieces into the browser, and the phone goes on", async () => {
+	const { root, tree } = fakeOpfs();
+	const events: string[] = [], stages: string[] = [];
+	const { snap, want } = parked();
+	const { vm, ran } = machine({ snap, events });
+	const m = await savePhone(vm, GPU, context({ events, stages }), {}, seams(root));
+	// The snapshot in place, with the data disk exported at its point, and the phone goes on once the pieces are made.
+	assert.equal(ran.opts?.inPlace, true);
+	assert.equal(ran.opts?.dropCaches, true);
+	assert.equal(typeof ran.opts?.commit, "function");
+	assert.equal(ran.decision, "continue");
+	assert.deepEqual(events, ["hold: continue", "goes on"]);
+	assert.deepEqual(ran.execs, ["cmd uimode night", "sh -c service call SurfaceFlinger 1004"], "the look read, then the wake after the pause");
+	// The manifest: its own checks, the facts given, and the browser's saved phone.
+	assert.deepEqual(checkSaveManifest(structuredClone(m)), m);
+	assert.equal(m.format, "unkernel-android-snapshot 2");
+	assert.equal(m.release, "v7");
+	assert.equal(m.phoneId, "phone-1");
+	assert.deepEqual(m.build, { kernel: "6d76af28e3c0", image: "a".repeat(64), virgl: "1".repeat(64), glue: "2".repeat(64) });
+	assert.deepEqual(m.gpuSaved, SAVED_GPU);
+	assert.equal(m.scheme, "dark");
+	assert.equal(m.cpus, 4);
+	assert.equal(m.memoryMiB, 2);
+	assert.deepEqual(m.display, { width: 1080, height: 2400, dpi: 420 });
+	assert.ok(!Number.isNaN(Date.parse(m.made)));
+	assert.equal(m.head.file, "head.kwsnap.gz");
+	assert.deepEqual(m.pieces.map((p) => [p.file, p.first, p.end]), [["piece-000.gz", 0, 8], ["piece-001.gz", 8, 16], ["piece-002.gz", 16, 24], ["piece-003.gz", 24, 32]]);
+	assert.deepEqual({ ...m.data, size: 0, sha256: "" }, { file: "data.kwsparse.gz", size: 0, sha256: "", name: "android", version: "gpu1", uid: "00c0ffee", gen: 7, diskSize: 1048576, blocks: 3 });
+	assert.equal(m.gpu.renderer, GPU.renderer);
+	assert.equal(m.bytes, m.head.size + m.pieces.reduce((n, p) => n + p.size, 0) + m.data.size);
+	const saved = await readSaved(root);
+	assert.deepEqual(saved?.manifest, m);
+	// The files are what the manifest says, and they give the machine back: the head, then each piece on its own.
+	const slot = saved!.slot;
+	for (const f of [m.head, ...m.pieces, m.data]) {
+		assert.equal(fileOf(tree, slot, f.file).length, f.size, f.file);
+		assert.equal(sha256(fileOf(tree, slot, f.file)), f.sha256, f.file);
+	}
+	const head = decodeHead(gunzipSync(fileOf(tree, slot, m.head.file)));
+	assert.equal(head.memoryBytes, 2 << 20);
+	assert.equal(head.pieces, 4);
+	assert.equal(head.snapshot.fingerprint, FINGERPRINT);
+	assert.deepEqual([...head.snapshot.gpu!], [9, 8, 7, 6]);
+	const back = new Uint8Array(2 << 20);
+	for (const p of m.pieces) {
+		const raw = gunzipSync(fileOf(tree, slot, p.file));
+		assert.equal(raw.length, p.rawSize, p.file);
+		decodePieceInto(back, raw, { first: p.first, end: p.end });
+	}
+	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back, its free pages zero");
+	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, 3 * 4096 + 64);
+	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
+});
+
+test("savePhone refuses with the room line before anything is written, and the phone goes on", async () => {
+	for (const [previousBytes, need] of [[undefined, Math.ceil(Math.ceil(((2 << 20) - 24 * PAGE) / 3) * 1.1)], [5e9, Math.ceil(5e9 * 1.1)]] as const) {
+		const { root, tree } = fakeOpfs();
+		const events: string[] = [];
+		const { vm, ran } = machine({ events });
+		const err = await savePhone(vm, GPU, context({ events, ...(previousBytes === undefined ? {} : { previousBytes }) }), {}, seams(root, async () => ({ quota: 1000, usage: 400 })))
+			.then(() => assert.fail("saved"), (e: unknown) => e);
+		assert.ok(err instanceof NoRoom, String(err));
+		assert.equal(err.free, 600);
+		assert.equal(err.need, need);
+		assert.equal(err.message, roomLine(600, need));
+		assert.equal(tree.has("wasmdroid-saved"), false, "nothing written");
+		assert.equal(ran.decision, "continue");
+		assert.deepEqual(events, ["hold: continue", "goes on"]);
+		assert.equal(ran.execs.at(-1), "sh -c service call SurfaceFlinger 1004", "woken");
+	}
+});
+
+test("a failed save leaves the previous save whole, and the phone goes on", async () => {
+	const { root, tree } = fakeOpfs();
+	const first = await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	// The pool cannot start: the slot it began is emptied.
+	const events: string[] = [];
+	const { vm, ran } = machine({ snap: parked(9).snap, events });
+	const failing = { ...seams(root), spawn: (): Worker => { throw new Error("no workers here"); } };
+	await assert.rejects(savePhone(vm, GPU, context({ events }), {}, failing), /no workers here/);
+	assert.equal(ran.decision, "continue");
+	assert.deepEqual(events, ["hold: continue", "goes on"]);
+	const saved = await readSaved(root);
+	assert.deepEqual(saved?.manifest, first);
+	const other = saved!.slot === "a" ? "b" : "a";
+	assert.deepEqual([...(tree as Map<string, any>).get("wasmdroid-saved").get(other).keys()], [], "the other slot is empty");
+	// A data disk that does not export: the snapshot gives up before the hold, nothing is written, the phone goes on.
+	const e2: string[] = [];
+	const m2 = machine({ exportFails: true, events: e2 });
+	await assert.rejects(savePhone(m2.vm, GPU, context({ events: e2 }), {}, seams(root)), /the data disk did not export/);
+	assert.deepEqual(e2, ["commit failed", "goes on"]);
+	assert.deepEqual((await readSaved(root))?.manifest, first);
+});
+
+test("savePhone refuses a look not in place before the pause", async () => {
+	const { root } = fakeOpfs();
+	const { vm, ran } = machine();
+	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen };
+	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
+	assert.equal(ran.opts, undefined, "no snapshot");
+});
