@@ -52,3 +52,18 @@ test("zipDirectory reads only the file's head, tail and directory, never the who
 	assert.equal((await zipDirectory(f)).length, 1);
 	assert.ok(ranges.every(([a, b]) => b - a <= 65557), JSON.stringify(ranges));
 });
+test("zipDirectory: an archive comment that holds an end record's signature still reads (the record is the one that reaches the file's end)", async () => {
+	const z = makeZip([{ name: "a.txt", data: "hello" }]);
+	const comment = new Uint8Array(40);
+	comment.set([0x50, 0x4b, 0x05, 0x06], 4);
+	const out = new Uint8Array(z.length + comment.length);
+	out.set(z);
+	out.set(comment, z.length);
+	new DataView(out.buffer).setUint16(z.length - 2, comment.length, true);
+	assert.deepEqual((await zipDirectory(new File([out], "x"))).map((e) => e.name), ["a.txt"]);
+});
+test("zipDirectory: a malformed extra field on an entry that needs no zip64 still reads", async () => {
+	const f = zipFile("t.zip", [{ name: "a.txt", data: "hello", extra: Uint8Array.of(1, 0, 0xff, 0xff, 7) }]);
+	const es = await zipDirectory(f);
+	assert.deepEqual(es.map((e) => [e.name, e.size]), [["a.txt", 5]]);
+});

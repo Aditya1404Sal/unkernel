@@ -48,7 +48,7 @@ export function kindOf(names: readonly string[]): FileKind {
 	if (has("AndroidManifest.xml")) return "apk";
 	if (has("BundleConfig.pb") || has("base/manifest/AndroidManifest.xml")) throw new Refusal(REFUSE_AAB);
 	if (has("manifest.json")) return "xapk";
-	if (has("toc.pb") && names.some((n) => n.startsWith("splits/"))) return "bundletool";
+	if (has("toc.pb") && (has("universal.apk") || names.some((n) => n.startsWith("splits/")))) return "bundletool";
 	if (has("base.apk")) return has("info.json") ? "apkm" : "apks";
 	throw new Refusal(REFUSE_UNKNOWN);
 }
@@ -89,6 +89,9 @@ function candidates(format: BundleFormat, entries: readonly ZipEntry[], manifest
 		return baseFirst(list, byName("base.apk"));
 	}
 	if (format === "bundletool") {
+		// bundletool's --mode=universal set: one installable APK.
+		const universal = byName("universal.apk");
+		if (universal && !byName("splits/base-master.apk")) return [universal];
 		if (entries.some((x) => /^splits\/base-master_\d+\.apk$/.test(x.name))) throw new Refusal(REFUSE_VARIANTS);
 		const list = entries.filter((x) => inDir("splits/")(x.name) || inDir("asset-slices/")(x.name));
 		return baseFirst(list, byName("splits/base-master.apk"));
@@ -101,7 +104,7 @@ function candidates(format: BundleFormat, entries: readonly ZipEntry[], manifest
 			const file = typeof s === "object" && s !== null ? (s as { file?: unknown }).file : undefined;
 			const found = typeof file === "string" ? byName(file) : undefined;
 			if (!found) throw new Refusal(damaged(PART_MISSING));
-			list.push(found);
+			if (!list.includes(found)) list.push(found);
 			if ((s as { id?: unknown }).id === "base") base = found;
 		}
 		return baseFirst(list, base);
@@ -116,7 +119,8 @@ function candidates(format: BundleFormat, entries: readonly ZipEntry[], manifest
 export async function bundlePlan(file: Blob, entries: readonly ZipEntry[], format: BundleFormat): Promise<BundlePlan> {
 	const manifest = format === "xapk" ? await readManifest(file, entries) : undefined;
 	const all = candidates(format, entries, manifest);
-	const withCpu = all.map((entry) => ({ entry, cpu: cpuOf(last(entry.name)) }));
+	// The base (index 0) is never a CPU split, whatever its file name says (com.x86.game.apk).
+	const withCpu = all.map((entry, i) => ({ entry, cpu: i === 0 ? null : cpuOf(last(entry.name)) }));
 	if (withCpu.some((x) => x.cpu) && !withCpu.some((x) => x.cpu === "arm64_v8a")) throw new Refusal(REFUSE_CPU);
 	const left = withCpu.filter((x) => x.cpu && x.cpu !== "arm64_v8a").map((x) => last(x.entry.name));
 	const parts: BundlePart[] = withCpu.filter((x) => !x.cpu || x.cpu === "arm64_v8a").map((x, i) => {
@@ -128,15 +132,16 @@ export async function bundlePlan(file: Blob, entries: readonly ZipEntry[], forma
 		const problem = entryProblem(p.entry);
 		if (problem) throw new Refusal(damaged(problem));
 	}
+	const named = manifest?.package_name;
+	const pkg = typeof named === "string" && PACKAGE_NAME.test(named) ? named : undefined;
 	const game: GameFile[] = format === "xapk" ? entries.filter((x) => x.name.startsWith("Android/obb/")).map((entry) => ({ entry, name: last(entry.name) })) : [];
+	if (game.length > 0 && !pkg) throw new Refusal(REFUSE_NO_PACKAGE);
 	for (const g of game) {
-		if (!OBB_NAME.test(g.name)) throw new Refusal(REFUSE_GAME_NAME);
+		// Only Android/obb/<package_name>/<file>, each name once: the folder in the zip is not the phone's.
+		if (g.entry.name !== `Android/obb/${pkg}/${g.name}` || !OBB_NAME.test(g.name) || game.some((o) => o !== g && o.name === g.name)) throw new Refusal(REFUSE_GAME_NAME);
 		const problem = entryProblem(g.entry);
 		if (problem) throw new Refusal(damaged(problem));
 	}
-	const named = manifest?.package_name;
-	const pkg = typeof named === "string" && PACKAGE_NAME.test(named) ? named : undefined;
-	if (game.length > 0 && !pkg) throw new Refusal(REFUSE_NO_PACKAGE);
 	const sum = (l: readonly { entry: ZipEntry }[]) => l.reduce((a, x) => a + x.entry.size, 0);
 	return { format, parts, left, game, pkg, partBytes: sum(parts), gameBytes: sum(game) };
 }

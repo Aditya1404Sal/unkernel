@@ -33,7 +33,8 @@ test("kindOf: the format by content, AndroidManifest.xml first; .aab and anythin
 	assert.equal(kindOf(["base.apk", "split_config.en.apk", "meta.sai_v2.json"]), "apks");
 	for (const n of [["BundleConfig.pb", "base/dex/classes.dex"], ["base/manifest/AndroidManifest.xml"]])
 		assert.throws(() => kindOf(n), (x) => x instanceof Refusal && x.message === REFUSE_AAB);
-	for (const n of [[], ["toc.pb", "universal.apk"], ["readme.txt"], ["x/base.apk"]])
+	assert.equal(kindOf(["toc.pb", "universal.apk"]), "bundletool");
+	for (const n of [[], ["readme.txt"], ["x/base.apk"]])
 		assert.throws(() => kindOf(n), (x) => x instanceof Refusal && x.message === REFUSE_UNKNOWN);
 });
 test("cpuOf: the CPU token of a split's file name, else null", () => {
@@ -127,4 +128,31 @@ test("the copy and the name patterns", () => {
 	assert.equal(REFUSE_GAME_NAME, "This bundle's game data has a file name wasmdroid does not accept.");
 	assert.equal(REFUSE_NO_PACKAGE, "This bundle's manifest.json does not name its app, so its game data has no place to go.");
 	assert.ok(PART_NAME.test("0-base.apk") && !PART_NAME.test("0-a b.apk") && OBB_NAME.test("main.12.com.x.obb") && !OBB_NAME.test("data.bin") && PACKAGE_NAME.test("com.example.game") && !PACKAGE_NAME.test("com.x;rm"));
+});
+
+test("bundletool's universal set: universal.apk is the one part", async () => {
+	const p = await plan("a.apks", [e("toc.pb"), e("universal.apk")]);
+	assert.equal(p.format, "bundletool");
+	assert.deepEqual(p.parts.map((x) => x.name), ["0-universal.apk"]);
+});
+test("a split that manifest.json lists twice is one part, counted once", async () => {
+	const twice = JSON.stringify({ package_name: "com.example.game", split_apks: [{ file: "base.apk", id: "base" }, { file: "config.arm64_v8a.apk", id: "a" }, { file: "config.arm64_v8a.apk", id: "a" }] });
+	const p = await plan("a.xapk", [e("manifest.json", twice), e("base.apk"), e("config.arm64_v8a.apk")]);
+	assert.deepEqual(p.parts.map((x) => x.name), ["0-base.apk", "1-config.arm64_v8a.apk"]);
+	assert.equal(p.partBytes, size("base.apk") + size("config.arm64_v8a.apk"));
+});
+test("the base is never taken for a CPU split by its file name", async () => {
+	const m = JSON.stringify({ package_name: "com.x86.game", split_apks: [{ file: "com.x86.game.apk", id: "base" }, { file: "config.arm64_v8a.apk", id: "config.arm64_v8a" }] });
+	const p = await plan("a.xapk", [e("manifest.json", m), e("com.x86.game.apk"), e("config.arm64_v8a.apk")]);
+	assert.deepEqual(p.parts.map((x) => x.name), ["0-com.x86.game.apk", "1-config.arm64_v8a.apk"]);
+	assert.deepEqual(p.left, []);
+	const old = await plan("old.xapk", [e("manifest.json", '{"package_name":"com.x86.game"}'), e("com.x86.game.apk")]);
+	assert.deepEqual(old.parts.map((x) => x.name), ["0-com.x86.game.apk"]);
+});
+test("refused: game data outside Android/obb/<package_name>/, or two game files with one name", async () => {
+	const man = e("manifest.json", XAPK);
+	for (const bad of ["Android/obb/other.pkg/main.12.com.example.game.obb", "Android/obb/main.12.com.example.game.obb", "Android/obb/com.example.game/sub/main.12.com.example.game.obb"])
+		await refused(plan("a.xapk", [man, ...xapkApks, e(bad)]), REFUSE_GAME_NAME);
+	await refused(plan("a.xapk", [man, ...xapkApks, e(OBB), e(OBB, "other")]), REFUSE_GAME_NAME);
+	await refused(plan("a.xapk", [man, ...xapkApks, e(OBB), e("Android/obb/other.pkg/main.12.com.example.game.obb")]), REFUSE_GAME_NAME);
 });

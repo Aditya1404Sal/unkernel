@@ -4,7 +4,7 @@
 // must handle (zip64, data descriptors, a long comment, locked or unknown-method parts, a directory that lies).
 import zlib from "node:zlib";
 
-export interface FixtureEntry { name: string; data: Uint8Array | string; method?: 0 | 8 | 12; flags?: number; descriptor?: boolean; size?: number }
+export interface FixtureEntry { name: string; data: Uint8Array | string; method?: 0 | 8 | 12; flags?: number; descriptor?: boolean; size?: number; extra?: Uint8Array }
 export interface FixtureOptions { zip64?: boolean; comment?: number }
 
 const enc = new TextEncoder();
@@ -63,9 +63,10 @@ export function makeZip(entries: FixtureEntry[], o: FixtureOptions = {}): Uint8A
 		cd.setUint32(20, o.zip64 ? 0xffffffff : packed.length, true);
 		cd.setUint32(24, o.zip64 ? 0xffffffff : size, true);
 		cd.setUint16(28, name.length, true);
-		cd.setUint16(30, extra.byteLength, true);
+		const extraBytes = o.zip64 ? new Uint8Array(extra.buffer) : e.extra ?? new Uint8Array(0);
+		cd.setUint16(30, extraBytes.length, true);
 		cd.setUint32(42, o.zip64 ? 0xffffffff : offset, true);
-		dir.push(new Uint8Array(cd.buffer), name, new Uint8Array(extra.buffer));
+		dir.push(new Uint8Array(cd.buffer), name, extraBytes);
 	}
 	const dirOffset = pos;
 	for (const d of dir) push(d);

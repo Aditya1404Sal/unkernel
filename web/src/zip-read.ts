@@ -41,7 +41,8 @@ export async function zipDirectory(file: Blob): Promise<ZipEntry[]> {
 	const tailAt = Math.max(0, file.size - (EOCD_LEN + MAX_COMMENT));
 	const tail = await read(file, tailAt, file.size);
 	let e = tail.byteLength - EOCD_LEN;
-	while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+	// The end record is the last signature whose comment length reaches the file's end (the comment may hold the signature).
+	while (e >= 0 && !(tail.getUint32(e, true) === 0x06054b50 && e + EOCD_LEN + tail.getUint16(e + 20, true) === tail.byteLength)) e--;
 	if (e < 0 || tail.getUint16(e + 4, true) !== 0 || tail.getUint16(e + 6, true) !== 0) throw broken();
 	const eocdAt = tailAt + e;
 	let count = tail.getUint16(e + 10, true), size = tail.getUint32(e + 12, true), offset = tail.getUint32(e + 16, true);
@@ -70,7 +71,9 @@ export async function zipDirectory(file: Blob): Promise<ZipEntry[]> {
 		p = extraAt + extraLen + commentLen;
 		if (p > size) throw broken();
 		const name = utf8.decode(new Uint8Array(dir.buffer, nameAt, nameLen));
-		for (let x = extraAt; x + 4 <= extraAt + extraLen; ) {
+		// The extra field is read only when a size or the offset points into it (zip64).
+		const needsExtra = usize === 0xffffffff || compressedSize === 0xffffffff || localOffset === 0xffffffff;
+		for (let x = extraAt; needsExtra && x + 4 <= extraAt + extraLen; ) {
 			const id = dir.getUint16(x, true), len = dir.getUint16(x + 2, true);
 			if (x + 4 + len > extraAt + extraLen) throw broken();
 			if (id === 1) {
