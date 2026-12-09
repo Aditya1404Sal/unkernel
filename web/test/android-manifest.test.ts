@@ -28,6 +28,7 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
+	SAVE_FORMAT, checkSaveManifest, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, retriesOf, saveRefusalText, schemeRefusal, screenCheck,
@@ -35,6 +36,8 @@ import {
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
 } from "../src/android-manifest.ts";
+
+import { saveManifest } from "./save-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
 const sha = (c: string) => c.repeat(64);
@@ -1355,4 +1358,77 @@ test("planOf: a manifest saved for another screen than this visit's is refused i
 	assert.ok(planOf({ ...m, display: { width: 1080, height: 1920, dpi: 480 } } as Manifest, AT, PAGE, served(), true, screen));
 	assert.ok(planOf(m, AT, PAGE, served(), true));   // no screen given: nothing to compare
 	assert.ok(planOf(snapshot(), AT, PAGE, served(), true, screen));   // an older manifest names no display
+});
+
+// ---- the saved phone's manifest (format 2) ----
+
+const saveRefused = (m: unknown, re: RegExp) => assert.throws(() => checkSaveManifest(m), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && re.test(e.message));
+const clone = () => JSON.parse(JSON.stringify(saveManifest()));
+
+test("checkSaveManifest accepts a valid manifest and ignores unknown fields", () => {
+	assert.equal(SAVE_FORMAT, "unkernel-android-snapshot 2");
+	const m = saveManifest();
+	assert.deepEqual(checkSaveManifest(JSON.parse(JSON.stringify(m))), m);
+	const extra = { ...clone(), later: 1, head: { ...clone().head, offset: 0 } };
+	assert.equal(checkSaveManifest(extra).phoneId, "phone-1");
+});
+
+test("checkSaveManifest refuses a wrong format, a non-object and a format 1 manifest", () => {
+	saveRefused({ ...clone(), format: "unkernel-android-snapshot 1" }, /format/);
+	saveRefused(null, /not an object/);
+	saveRefused("x", /not an object/);
+});
+
+test("checkSaveManifest refuses file names that are not plain", () => {
+	for (const bad of ["../x", "/abs", ".hidden", "a b", "", "http://x/y"]) {
+		const m = clone(); m.pieces[1].file = bad; saveRefused(m, /plain name/);
+		const h = clone(); h.head.file = bad; saveRefused(h, /plain name/);
+		const d = clone(); d.data.file = bad; saveRefused(d, /plain name/);
+	}
+});
+
+test("checkSaveManifest refuses a missing SHA-256", () => {
+	const p = clone(); delete p.pieces[0].sha256; saveRefused(p, /SHA-256/);
+	const h = clone(); h.head.sha256 = "AB"; saveRefused(h, /SHA-256/);
+	const d = clone(); delete d.data.sha256; saveRefused(d, /SHA-256/);
+	const b = clone(); b.build.image = "x"; saveRefused(b, /SHA-256/);
+});
+
+test("checkSaveManifest refuses pieces out of order, overlapping, with a gap or past the memory", () => {
+	const order = clone(); order.pieces.reverse(); saveRefused(order, /overlaps|gap/);
+	const overlap = clone(); overlap.pieces[1].first = 500; saveRefused(overlap, /overlaps/);
+	const gap = clone(); gap.pieces[1].first = 520; saveRefused(gap, /gap/);
+	const past = clone(); past.pieces[1].end = 1025; saveRefused(past, /past the machine's memory/);
+	const short = clone(); short.pieces[1].end = 1000; saveRefused(short, /end before/);
+	const none = clone(); none.pieces = []; saveRefused(none, /no memory pieces/);
+	const dup = clone(); dup.pieces[1].file = "p0.bin"; saveRefused(dup, /twice/);
+});
+
+test("checkSaveManifest refuses a piece over 256 MiB, a total over 4 GiB and wrong bytes", () => {
+	const big = clone(); big.pieces[0].size = 256 * 1048576 + 1; big.bytes = 10 + big.pieces[0].size + 30 + 40; saveRefused(big, /over 256 MiB/);
+	const raw = clone(); raw.pieces[0].rawSize = 512 * 65536 + 1; saveRefused(raw, /chunks/);
+	const total = clone();
+	total.memoryMiB = 4096 * 2;
+	total.pieces = Array.from({ length: 33 }, (_, i) => ({ file: `p${i}.bin`, size: 200 * 1048576, sha256: "c".repeat(64), first: i * 512, end: (i + 1) * 512, rawSize: 1 }));
+	total.pieces[32].end = total.memoryMiB * 16;
+	total.bytes = 10 + 40 + 33 * 200 * 1048576;
+	saveRefused(total, /over 4 GiB/);
+	const bytes = clone(); bytes.bytes = 99; saveRefused(bytes, /bytes/);
+});
+
+test("checkSaveManifest refuses a data disk that is not GPU_DATA and a gpu part that is not profile 1 / scanout", () => {
+	const d = clone(); d.data.name = "persistent"; saveRefused(d, /data disk/);
+	const v = clone(); v.data.version = "gpu2"; saveRefused(v, /data disk/);
+	const p = clone(); p.gpu.profile = 2; saveRefused(p, /gpu part/);
+	const s = clone(); s.gpu.display = "readback"; saveRefused(s, /gpu part/);
+});
+
+test("saveBuildMismatch makes buildMismatch's four comparisons", () => {
+	const sv = served();
+	const m = saveManifest({ build: { kernel: sv.kernel.buildId, image: sv.distro.imageSha256, virgl: sv.gl.virgl.sha256, glue: sv.gl.glue.sha256 } });
+	assert.equal(saveBuildMismatch(m, sv), null);
+	for (const [k, re] of [["kernel", /kernel build/], ["image", /image/], ["virgl", /virgl\.wasm/], ["glue", /glue/]] as const) {
+		const e = saveBuildMismatch({ ...m, build: { ...m.build, [k]: k === "kernel" ? "dead" : sha("9") } }, sv);
+		assert.ok(e instanceof NotRestored && e.kind === "mismatch" && re.test(e.message), k);
+	}
 });

@@ -24,8 +24,10 @@
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
+import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 
 export const MiB = (n: number) => (n / 1048576).toFixed(1);
 /** A SHA-256 (hex) shortened for a message. */
@@ -127,6 +129,101 @@ export interface Manifest {
 	/** The look Android was in at the save (readScheme); none in older saves (schemeNight). */
 	scheme?: Scheme;
 	gpu: GpuManifestPart;
+}
+
+/** The format of a saved phone's manifest (the page's Save my phone): pieces of memory that decode on their own. */
+export const SAVE_FORMAT = "unkernel-android-snapshot 2";
+
+/** A saved phone's manifest: its files (head, memory pieces, data disk) and what they need to restore. */
+export interface SaveManifest {
+	format: typeof SAVE_FORMAT;
+	release: string;
+	/** The kernel build id, the image's and the renderer's SHA-256s the save ran on (saveBuildMismatch). */
+	build: { kernel: string; image: string; virgl: string; glue: string };
+	phoneId: string;
+	made: string;
+	cpus: number;
+	memoryMiB: number;
+	display: { width: number; height: number; dpi?: number };
+	scheme?: Scheme;
+	gpuSaved: SavedGpu;
+	head: ManifestFile & { rawSize: number };
+	/** Memory chunks [first, end) of 64 KiB, in order, covering the machine's memory. */
+	pieces: Array<ManifestFile & { first: number; end: number; rawSize: number }>;
+	data: Manifest["data"];
+	kernel: ManifestFile;
+	distro: ManifestFile;
+	gpu: GpuManifestPart;
+	/** The sum of the head's, the pieces' and the data disk's sizes. */
+	bytes: number;
+}
+
+const CHUNK = 65536;
+const PIECE_MAX = 256 * 1048576;
+const TOTAL_MAX = 4 * 1024 ** 3;
+
+/**
+ * The manifest of a saved phone (SAVE_FORMAT), from a file or the store: its rules as planned()'s (plain file names,
+ * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot) and its pieces: in order from chunk 0,
+ * no gap, no overlap, ending at the machine's memory, none over 256 MiB, all together under 4 GiB. Unknown fields are
+ * ignored. Throws NotRestored("manifest").
+ */
+export function checkSaveManifest(m: unknown): SaveManifest {
+	const bad = (why: string): never => { throw new NotRestored("manifest", `the saved phone's manifest is refused: ${why}`); };
+	if (typeof m !== "object" || m === null || Array.isArray(m)) return bad("it is not an object");
+	const o = m as Record<string, any>;
+	if (o.format !== SAVE_FORMAT) bad(`its format is ${JSON.stringify(o.format)}, not ${JSON.stringify(SAVE_FORMAT)}`);
+	const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
+	const size = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+	const hex = (what: string, h: unknown) => { if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) bad(`no SHA-256 for its ${what}`); };
+	const file = (what: string, f: any) => {
+		if (typeof f !== "object" || f === null) return bad(`no ${what}`);
+		if (!isPlainName(f.file)) bad(`its ${what} file ${JSON.stringify(f.file)} is not a plain name`);
+		if (!size(f.size)) bad(`its ${what} has no size`);
+		hex(what, f.sha256);
+	};
+	if (typeof o.release !== "string" || typeof o.phoneId !== "string" || typeof o.made !== "string") bad("no release, phone id or time");
+	if (!whole(o.cpus) || !whole(o.memoryMiB)) bad(`its machine is no machine (cpus ${JSON.stringify(o.cpus)}, memoryMiB ${JSON.stringify(o.memoryMiB)})`);
+	if (!whole(o.display?.width) || !whole(o.display?.height)) bad("no display size");
+	if (typeof o.build !== "object" || o.build === null || !/^[0-9a-f]+$/.test(String(o.build.kernel))) bad("no kernel build id");
+	for (const k of ["image", "virgl", "glue"]) hex(`${k} build`, o.build[k]);
+	if (o.scheme !== undefined && o.scheme !== "dark" && o.scheme !== "light") bad(`its look ${JSON.stringify(o.scheme)} is neither dark nor light`);
+	if (!parseSavedGpu(o.gpuSaved)) bad("no GPU facts");
+	file("head", o.head);
+	if (!size(o.head.rawSize)) bad("its head has no raw size");
+	file("data disk", o.data);
+	if (o.data.name !== GPU_DATA.name || o.data.version !== GPU_DATA.version)
+		bad(`its data disk is kwdisk:${String(o.data.name)}-${String(o.data.version)}, not kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);
+	file("kernel", o.kernel);
+	file("image", o.distro);
+	const g = o.gpu;
+	if (g?.display !== "scanout" || g.profile !== 1) bad(`its gpu part is not a LineageOS snapshot's (display ${JSON.stringify(g?.display)}, capset profile ${g?.profile})`);
+	file("GL renderer", g.virgl);
+	hex("GL renderer's glue", g.glue?.sha256);
+	if (!isPlainName(g.glue?.file)) bad("its GL renderer's glue file is not a plain name");
+	if (!Array.isArray(o.pieces) || o.pieces.length === 0) bad("no memory pieces");
+	const chunks = o.memoryMiB * (1048576 / CHUNK);
+	let next = 0, total = o.head.size + o.data.size;
+	const names = new Set<string>([o.head.file, o.data.file]);
+	if (names.size < 2) bad("its head and data disk share a file");
+	for (const [i, p] of o.pieces.entries()) {
+		file(`piece ${i}`, p);
+		if (!size(p.first) || !size(p.end) || !size(p.rawSize)) bad(`its piece ${i} has no chunk range or raw size`);
+		if (p.first < next) bad(`its piece ${i} overlaps the one before it`);
+		if (p.first > next) bad(`its pieces leave a gap before piece ${i}`);
+		if (p.end <= p.first) bad(`its piece ${i} is empty`);
+		if (p.end > chunks) bad(`its piece ${i} is past the machine's memory`);
+		if (p.size > PIECE_MAX) bad(`its piece ${i} is over 256 MiB`);
+		if (p.rawSize > PIECE_CHUNKS * CHUNK) bad(`its piece ${i} holds more than ${PIECE_CHUNKS} chunks`);
+		if (names.has(p.file)) bad(`its file ${JSON.stringify(p.file)} is named twice`);
+		names.add(p.file);
+		next = p.end;
+		total += p.size;
+	}
+	if (next !== chunks) bad("its pieces end before the machine's memory does");
+	if (total > TOTAL_MAX) bad("its files are over 4 GiB");
+	if (o.bytes !== total) bad(`its bytes (${JSON.stringify(o.bytes)}) are not the sum of its files (${total})`);
+	return o as SaveManifest;
 }
 
 /** Android's two looks: dark is night mode yes, light is night mode no. */
@@ -556,6 +653,9 @@ export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: bo
 	return p;
 }
 
+/** A plain relative name: letters, digits, `._-`, `/` between names, no segment starting with a dot. */
+export const isPlainName = (f: unknown): f is string => typeof f === "string" && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(f);
+
 /**
  * The manifest's own rules. It is of SNAPSHOT_FORMAT (a later format, even with the same field names, is not read as
  * this one), and its machine is one: whole numbers of CPUs and MiB. Its snapshot and data disk must be plain relative
@@ -573,7 +673,7 @@ function planned(m: Manifest, url: URL, page: URL): Plan {
 		throw new NotRestored("manifest", `the manifest's machine is no machine (cpus ${JSON.stringify(m.cpus)}, memoryMiB ${JSON.stringify(m.memoryMiB)})`);
 	const base = new URL(".", url);
 	const name = (what: string, f: unknown): URL => {
-		const ok = typeof f === "string" && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(f);
+		const ok = isPlainName(f);
 		const u = ok ? new URL(f as string, base) : null;
 		if (!u || base.origin !== page.origin || u.origin !== page.origin || !u.pathname.startsWith(base.pathname))
 			throw new NotRestored("manifest", `the manifest's ${what} file ${JSON.stringify(f)} is not a name beside it on this site (${base.href})`);
@@ -613,6 +713,18 @@ function buildMismatch(m: Manifest, s: Served): NotRestored | null {
 		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer virgl.wasm ${short(m.gpu.virgl.sha256)}, this page serves ${short(s.gl.virgl.sha256)}`);
 	if (m.gpu.glue.sha256 !== s.gl.glue.sha256)
 		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer's glue virgl.mjs ${short(m.gpu.glue.sha256)}, this page serves ${short(s.gl.glue.sha256)}`);
+	return null;
+}
+
+/** The same four comparisons as buildMismatch, for a saved phone's manifest (`build.kernel` is the kernel build id). */
+export function saveBuildMismatch(m: SaveManifest, s: Served): NotRestored | null {
+	if (m.build.kernel !== s.kernel.buildId) return new NotRestored("mismatch", `the snapshot is of kernel build #${m.build.kernel}, this page serves #${s.kernel.buildId}`);
+	if (m.build.image !== s.distro.imageSha256)
+		return new NotRestored("mismatch", `the snapshot was taken on the image ${short(m.build.image)}, this page serves ${short(s.distro.imageSha256)}`);
+	if (m.build.virgl !== s.gl.virgl.sha256)
+		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer virgl.wasm ${short(m.build.virgl)}, this page serves ${short(s.gl.virgl.sha256)}`);
+	if (m.build.glue !== s.gl.glue.sha256)
+		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer's glue virgl.mjs ${short(m.build.glue)}, this page serves ${short(s.gl.glue.sha256)}`);
 	return null;
 }
 

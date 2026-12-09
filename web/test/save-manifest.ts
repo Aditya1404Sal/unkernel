@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// A valid saved-phone manifest (format 2) for the tests: 64 MiB of memory in two pieces.
+
+import type { SaveManifest } from "../src/android-manifest.ts";
+
+const sha = (c: string) => c.repeat(64);
+
+export function saveManifest(over: Partial<SaveManifest> = {}): SaveManifest {
+	return {
+		format: "unkernel-android-snapshot 2",
+		release: "7.0.0",
+		build: { kernel: "6d76af28e3c0", image: sha("a"), virgl: sha("1"), glue: sha("2") },
+		phoneId: "phone-1",
+		made: "2026-12-09T10:00:00Z",
+		cpus: 4,
+		memoryMiB: 64,
+		display: { width: 1080, height: 2400, dpi: 420 },
+		gpuSaved: { build: "abc", profile: 1, capset1: "00ff", capset2: "ff00" },
+		head: { file: "head.bin", size: 10, sha256: sha("b"), rawSize: 100 },
+		pieces: [
+			{ file: "p0.bin", size: 20, sha256: sha("c"), first: 0, end: 512, rawSize: 512 * 65536 },
+			{ file: "p1.bin", size: 30, sha256: sha("d"), first: 512, end: 1024, rawSize: 1000 },
+		],
+		data: { file: "data.bin", size: 40, sha256: sha("e"), name: "android", version: "gpu1", uid: "u", gen: 1, diskSize: 4096, blocks: 1 },
+		kernel: { file: "unkernel.wasm", size: 5, sha256: sha("f") },
+		distro: { file: "android.erofs", size: 6, sha256: sha("a") },
+		gpu: {
+			profile: 1, renderer: "r", guestGles: "g", virgl: { file: "virgl.wasm", size: 7, sha256: sha("1") },
+			glue: { file: "virgl.mjs", sha256: sha("2") }, timings: { homeMs: 1, saveMs: 2 }, display: "scanout",
+		},
+		bytes: 100,
+		...over,
+	};
+}
