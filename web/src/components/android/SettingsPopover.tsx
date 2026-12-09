@@ -11,7 +11,7 @@
 // - Restart Android (#restart, a tile on a wide page), with what it does; it asks first (RestartQuestion.tsx);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
-//   again); while the phone runs, Screen (ResSwitch.tsx: a change takes effect after a restart); Look, Auto, Dark or
+//   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Look, Auto, Dark or
 //   Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three
 //   radio inputs drawn as a segmented control (android.css .android-seg);
 // - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
@@ -19,7 +19,8 @@
 //   slim row there);
 // - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a snapshot session can save), Sync disk
 //   (#sync), Stop (#stop) and Delete download (#delete-download; asks #delete-download-yes or -no first, only for a
-//   download kept in storage), each with what it does (Save's note says what a Save waits for, while it waits).
+//   download kept in storage; the browser's saved phone stays), each with what it does (Save's note says what a Save
+//   waits for, while it waits).
 // On a stacked page it takes the focus when it opens (Tab goes on into it); Esc, or a press outside it (not on More, not
 // in one of the page's dialogs), closes it; a press on the phone that closes it goes no further (Android gets no tap
 // from it).
@@ -103,7 +104,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">
-				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => androidUi.set({ restartAsk: true })}><RebootIcon size={16} />{RESTART_LABEL}</button>
+				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={16} />{RESTART_LABEL}</button>
 				<p className="android-pop-note">{RESTART_NOTE}</p>
 			</div>
 			<p className="android-pop-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
@@ -159,7 +160,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 							<>
 								<p className="android-pop-note" role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}</p>
 								<span className="flex gap-2">
-									{!noStorage && <button id="delete-download-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete")}>{DELETE_LABEL}</button>}
+									{!noStorage && <button id="delete-download-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete-download")}>{DELETE_LABEL}</button>}
 									<button id="delete-download-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
 								</span>
 							</>

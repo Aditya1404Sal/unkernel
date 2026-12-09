@@ -6,6 +6,8 @@
 // #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save): React
 // renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
 // render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
+// The browser's saved phone (savedPhone) and the welcome card (welcome) are android.ts's to set; their buttons
+// (#continue-saved, #start-new, #delete-saved) are wired by android.ts too.
 import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
@@ -13,6 +15,13 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import type { Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
+
+/**
+ * The browser's saved phone, once read (readSaved): when it was made (ISO), its size in bytes, its CPUs and screen;
+ * `mine`: this page continues it (its build is this page's); `slower`: the cores line (coresNote) when this computer
+ * has fewer cores than its CPUs.
+ */
+export type SavedPhone = { made: string; bytes: number; cpus: number; width: number; height: number; mine: boolean; slower: string | null };
 
 /**
  * A toast: it goes after TOAST_MS; `stay`: an end or a refusal to read, until a press on the phone (uiPhonePress),
@@ -47,8 +56,8 @@ export interface AndroidUi {
 	cpus: number | null;
 	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
 	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
-	/** Restart Android's question (RestartQuestion.tsx) is open. */
-	restartAsk: boolean;
+	/** Restart Android's question (RestartQuestion.tsx) while it is open: for Restart Android, or (`res`) for a change of the running phone's screen. */
+	restartAsk: { res?: Res } | null;
 	/** The session ended: a Save ended it, or the machine stopped (Off, Stop, a failure). */
 	ended: boolean;
 	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
@@ -97,14 +106,20 @@ export interface AndroidUi {
 	saveRoom: { free: number; need: number } | null;
 	/** The question before a save that replaces another phone's save (askReplace) while it is open: when that one was saved, and its answer. */
 	replaceAsk: { when: string; resolve: (ok: boolean) => void } | null;
+	/** The browser's saved phone, of any build (Delete names it), else null; once android.ts has read it. */
+	savedPhone: SavedPhone | null;
+	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
+	welcome: { note: string | null } | null;
+	/** Delete save's question (askDeleteSave) while it is open: its answer. */
+	deleteSaveAsk: { resolve: (ok: boolean) => void } | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
-	what: "", cpus: null, cpuAsk: null, restartAsk: false, ended: false, theme: "dark", look: "auto",
+	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
-	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null,
+	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null, savedPhone: null, welcome: null, deleteSaveAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -191,6 +206,8 @@ export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
 export const uiSaving = (saving: boolean) => androidUi.set({ saving });
 export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
+export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
+export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;
@@ -236,6 +253,19 @@ export function answerReplace(ok: boolean) {
 	const ask = androidUi.get().replaceAsk;
 	if (!ask) return;
 	androidUi.set({ replaceAsk: null });
+	ask.resolve(ok);
+}
+
+/** Asks whether the saved phone is deleted (SaveCards.tsx DeleteSaveQuestion); a question still open is answered no. */
+export function askDeleteSave(): Promise<boolean> {
+	androidUi.get().deleteSaveAsk?.resolve(false);
+	return new Promise((resolve) => androidUi.set({ deleteSaveAsk: { resolve } }));
+}
+/** Delete save's answer: it closes. */
+export function answerDeleteSave(ok: boolean) {
+	const ask = androidUi.get().deleteSaveAsk;
+	if (!ask) return;
+	androidUi.set({ deleteSaveAsk: null });
 	ask.resolve(ok);
 }
 

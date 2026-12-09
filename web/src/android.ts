@@ -11,11 +11,19 @@
 // wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
 // (Turnstile, then POST /session: the cookie the big files need) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
-// by itself (the Restart Android button reloads with the same press; the Delete button reloads to a load that removes the
-// stored files, the data disk and the page's keys, and stops there: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and the session, and presses Start by itself
-// unless ?start=0). No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts
-// DEFAULT_SET; ?fresh=1: boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle
-// sets). The cookie is renewed every 11 h 30 min (?renew=SECONDS: another period, for a check).
+// by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
+// Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
+// the stored files, the data disk, the page's keys and the saved phone, and stops there, and Advanced's Delete download
+// to one that keeps the saved phone: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
+// the session, and presses Start by itself unless ?start=0). A visit that finds a saved phone of this page's build
+// (saved-phone.ts readSaved, under the one-tab lock; saveBuildMismatch) shows the welcome card and the Start ring reads
+// Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
+// (continueTo: its CPUs and screen, its GPU check, continuePhone, then the restore's wake and checks as a set's), Start
+// a new phone starts as Start does and keeps the save, Delete save removes it after a question. A Continue that fails
+// keeps the save and brings the landing back, the card saying why.
+// No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts DEFAULT_SET; ?fresh=1:
+// boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
+// every 11 h 30 min (?renew=SECONDS: another period, for a check).
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
@@ -40,11 +48,13 @@
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
 // ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
 // guest's cached DNS answers name the same hosts.
-// Save my phone (a snapshot session's, a fresh boot's or a restore's, from the home screen on, once the image's look
-// service has the look of Android's night mode in place: NightMode.saveWaits) saves the phone into this browser
-// (savePhone: saved-phone.ts) and the phone runs on; a new phone gets a new id (phoneId), and a save over another
-// phone's asks first. Advanced's Save snapshot saves the machine and ends the session: the page downloads
-// home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts), which names that look.
+// Save my phone (a snapshot session's, a fresh boot's, a restore's or a continued phone's, from the home screen on, once
+// the image's look service has the look of Android's night mode in place: NightMode.saveWaits) saves the phone into
+// this browser (savePhone: saved-phone.ts) and the phone runs on; a new phone gets a new id (phoneId), a continued one
+// keeps its save's, and a save over another phone's asks first. Whatever reads or writes the saved phone does so under
+// the one-tab lock (withSavedLock): another tab's says so and changes nothing. Advanced's Save snapshot saves the
+// machine and ends the session: the page downloads home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts),
+// which names that look.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -67,9 +77,9 @@
 // The page's UI (android-main.tsx, components/android/) is React, fed through the store of android-ui.ts: the status
 // lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
 // takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-apk, #row-off, #apkfile,
-// #start, #retry, #copy-link, #save, #row-save, #sync, #stop, #cpus),
-// which the page renders before this module runs (android.html), and alone sets their .disabled, .hidden and #cpus's
-// options.
+// #start, #retry, #copy-link, #save, #row-save, #sync, #stop, #cpus, and the welcome card's #continue-saved, #start-new
+// and #delete-saved), which the page renders before this module runs (android.html), and alone sets their .disabled,
+// .hidden and #cpus's options.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
@@ -87,31 +97,32 @@ import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
-import { NoRoom, gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
+import { NoRoom, continuePhone, gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
-	androidUi, askCpus, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel,
-	uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSaving, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, askDeleteSave, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy,
+	uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiStatus, uiToast,
+	uiWelcome, uiWhat,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import {
-	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
-	restoreManifest, retriesOf, saveRefusalText, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch, sizeMismatch, snapshotMismatch, soundOf,
-	startOf, storedCpus, visibleFor, wakeAfterRestore,
-	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
+	CPU_COUNTS, CPUS_KEY, GPU_DATA, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, nightOf, notRestored, planOf,
+	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch,
+	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
+	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { RELEASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
-import { DELETE_OTHER_TAB, clock, deleteFailed, savedWhen } from "./wasmdroid-text.ts";
-import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid-delete.ts";
-import { checkGpu, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
+import { DELETE_OTHER_TAB, OTHER_TAB_SAVED, clock, continueFailed, coresNote, deleteFailed, savedWhen } from "./wasmdroid-text.ts";
+import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, reloadFor, takeNext } from "./wasmdroid-delete.ts";
+import { checkGpu, checkGpuAgainst, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { readSaved, replaceNeeded } from "./saved-phone.ts";
-import { RES, answerKind, kernelItem, pieceItems, resOf, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { deleteSaved, readSaved, replaceNeeded, withSavedLock } from "./saved-phone.ts";
+import { RES, answerKind, kernelItem, pieceItems, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -190,6 +201,14 @@ let phoneSaving = false;
 let phoneId = "";
 /** A continued save's GPU facts (its manifest's gpuSaved), which the phone's next saves name again; null for a new phone. */
 let sessionGpu: SavedGpu | null = null;
+/** The browser's saved phone, as readSaved gives it. */
+type Saved = NonNullable<Awaited<ReturnType<typeof readSaved>>>;
+/** The saved phone this visit offers (the welcome card's: its build is this page's), until Delete save; and its GPU check, started with the visit. */
+let offered: Saved | null = null;
+let offeredGpu: Promise<GpuCheck | null> | null = null;
+/** This tab holds the phone's one-tab lock (oneTab, kwdisk:android): the saved phone's reads and writes (withSavedLock) run at once then. */
+let holdsLock = false;
+const holds = () => holdsLock;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
@@ -216,7 +235,16 @@ const cpusFill = cpusSelect({
 	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing()),
 	saved: () => saveState() === "saved",
 	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
-	href: () => location.href, go: (href) => location.assign(href),
+	href: () => location.href, go: (href) => {
+		// A new phone at the new count at once (Next "start", also with a saved phone); without the flag the load waits.
+		let ok = false;
+		try {
+			ok = reloadFor("start", sessionStorage, localStorage, () => location.assign(href));
+		} catch {
+			// no session storage: the plain load
+		}
+		if (!ok) location.assign(href);
+	},
 });
 /** The session's CPU count and the counts the selector offers (facts.cpus): a fresh boot's, or the restored link's. */
 function cpusShown(c: CpuCounts) {
@@ -585,21 +613,21 @@ async function readGles(vm: KernelHandle, gpu: AndroidGpuFacts, tries = 6) {
 let started = 0;
 
 /**
- * The machine, booted (no `restore`: bootCpus and MEMORY_MIB) or restored (the snapshot's CPUs and memory, which
- * snapshotMismatch has checked against its manifest), in worker mode in GPU mode, on the page's kernel, image and GL
- * renderer, with the sound card when soundOf says so.
+ * The machine, booted (no `restore`: bootCpus and MEMORY_MIB) or restored from a snapshot (a set's or the saved
+ * phone's: its CPUs and memory, which snapshotMismatch or savedSnapshotMismatch has checked against its manifest), in
+ * worker mode in GPU mode, on the page's kernel, image and GL renderer, with the sound card when soundOf says so.
  */
-async function create(s: Served, restore?: { snap: KernelSnapshot; plan: Plan }): Promise<WorkerKernel> {
+async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel> {
 	mark("create");
 	started++;
-	const sound = soundOf(restore?.snap, soundSink);
-	soundStatus(sound, restore?.snap);
+	const sound = soundOf(restore, soundSink);
+	soundStatus(sound, restore);
 	const kernelUrl = new URL(s.kernel.url, PAGE);
 	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
 	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
-		worker: true, cpus: restore ? restore.snap.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
-		memoryMiB: restore ? restore.snap.memory.byteLength / 1048576 : MEMORY_MIB,
-		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: restore?.snap, transferRestore: true, sound,
+		worker: true, cpus: restore ? restore.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
+		memoryMiB: restore ? restore.memory.byteLength / 1048576 : MEMORY_MIB,
+		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
 		...(net ? { net } : {}),
@@ -656,7 +684,40 @@ async function restoreFrom(s: Served, p: Plan, again = ""): Promise<WorkerKernel
 	const snap = await alongside([kernelBytes(s), seedData(p)], (signal) => loadSnapshot(p, say, signal));
 	const mismatch = snapshotMismatch(m, snap, !!net);
 	if (mismatch) throw mismatch;
-	return create(s, { snap, plan: p });
+	return create(s, snap);
+}
+
+/**
+ * The saved phone's continue (continuePhone, under the phone's lock), as restoreFrom is a set's: the GPU check against
+ * its own GPU facts (offeredGpu: checkGpuAgainst, started with the visit), its head, its memory from its pieces on the
+ * pool, its data disk seeded with the uid and generation it recorded (importDataDisk, as seedData does), then the
+ * machine (create). A failure leaves nothing that runs, as restoreFrom's; the saved phone is only read. `again`: why a
+ * first try failed, said before each of a second try's status lines `snapshot`.
+ */
+async function continueSaved(s: Served, saved: Saved, again = ""): Promise<WorkerKernel> {
+	const m = saved.manifest;
+	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
+	uiWhat("Your saved LineageOS 24 (Android 17) phone, continued from this browser with no boot (Mesa's virgl driver on this browser's WebGL2)");
+	status("stage", `continuing the saved phone${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB in ${m.pieces.length} pieces, ${MiB(m.bytes)} MiB in this browser`);
+	// The kernel is read and checked while the pieces unpack.
+	void kernelBytes(s).catch(() => {});
+	const vm = await withSavedLock(() => continuePhone(saved, {
+		net: !!net,
+		gpu: () => gpuCheckOf(offeredGpu ??= checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null), "the saved phone"),
+		seed: async (bytes, d) => {
+			const res = await importDataDisk(bytes, { ...GPU_DATA, size: d.diskSize, uid: d.uid, gen: d.gen, log });
+			mark("data_seeded");
+			facts.data = { bytes: bytes.length, blocks: res.blocks, uid: res.uid };
+			status("data disk", `kwdisk:${GPU_DATA.name}-${GPU_DATA.version}: ${res.blocks} blocks (${MiB(res.blocks * 4096)} MiB) from the saved phone's ${MiB(bytes.length)} MiB (${secs()} s)`);
+		},
+		start: (snap) => {
+			mark("continue_unpacked");
+			return create(s, snap);
+		},
+		stage: (x) => say(`${x} (${secs()} s)`),
+	}), holds);
+	if (vm === "other-tab") throw new NotRestored("manifest", OTHER_TAB_SAVED);
+	return vm;
 }
 
 /**
@@ -680,6 +741,16 @@ async function oneTab(): Promise<() => void> {
 		if (tries >= 5) throw new Error("another tab runs Android (its data disk is in use)");
 		await new Promise((r) => setTimeout(r, 250));
 	}
+}
+
+/** oneTab(), and holdsLock while this tab holds the lock; the release it gives clears holdsLock. */
+async function takeLock(): Promise<() => void> {
+	const release = await oneTab();
+	holdsLock = true;
+	return () => {
+		holdsLock = false;
+		release();
+	};
 }
 
 /**
@@ -907,14 +978,27 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
-let pressStart: (() => void) | null = null;
-const startPressed = new Promise<void>((resolve) => { pressStart = resolve; });
-// The circle's buttons (Circle.tsx renders them when they apply), and the panel's Report a problem, whose links are
-// made at the click (this moment's time and window), unless a failure's card already holds its own.
+/** What a press of Start does: continue the browser's saved phone, or start a new phone. */
+type StartChoice = "continue" | "new";
+let choose: (c: StartChoice) => void = () => {};
+let startChoice: Promise<StartChoice> = Promise.resolve("new");
+/** A new press to wait for: at the load, and after a Continue that failed. The first press after it counts. */
+const armStart = () => {
+	startChoice = new Promise((resolve) => { choose = resolve; });
+};
+armStart();
+/** The Start ring continues the saved phone while the welcome card offers it. */
+const ringContinues = () => !!androidUi.get().welcome && !!offered;
+// The circle's buttons (Circle.tsx renders them when they apply), the welcome card's (SaveCards.tsx), and the panel's
+// Report a problem, whose links are made at the click (this moment's time and window), unless a failure's card already
+// holds its own.
 document.addEventListener("click", (e) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (t?.closest("#android-report-open")) { if (!androidUi.get().error) report("a problem with the running phone"); }
-	else if (t?.closest("#start")) pressStart?.();
+	else if (t?.closest("#start")) choose(ringContinues() ? "continue" : "new");
+	else if (t?.closest("#continue-saved")) choose("continue");
+	else if (t?.closest("#start-new")) choose("new");
+	else if (t?.closest("#delete-saved")) void deleteSavePressed();
 	else if (t?.closest("#retry")) location.reload();
 	else if (t?.closest("#copy-link")) void copyLink(PAGE.href, navigator.clipboard).then((ok) => androidUi.set({ copyText: ok ? null : PAGE.href }));
 	else if (t?.closest("#boot-fresh")) location.href = freshHref(PAGE);
@@ -928,8 +1012,25 @@ androidUi.subscribe(() => {
 	onResChosen(res);
 });
 
-/** Visits until one stands at Start (a switch of the screen size starts the visit again at the new size). */
-async function settle(s: Served, auto: boolean): Promise<Visit> {
+/**
+ * Delete save (the welcome card's): after its question, the saved phone removed under the phone's lock; the card and
+ * the ring's Continue go. Another tab's lock, or a removal that fails, keeps it, the card saying why.
+ */
+async function deleteSavePressed() {
+	if (!(await askDeleteSave())) return;
+	const why = await withSavedLock(() => deleteSaved(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
+	if (why) {
+		status("saved phone", `not deleted: ${why}`);
+		return uiWelcome({ note: why });
+	}
+	offered = null;
+	status("saved phone", `deleted at ${secs()} s`);
+	uiWelcome(null);
+	uiSavedPhone(null);
+}
+
+/** Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start does there. */
+async function settle(s: Served, auto: boolean): Promise<{ visit: Visit; choice: StartChoice }> {
 	for (;;) {
 		const res = androidUi.get().res;
 		const ac = (current = new AbortController());
@@ -942,34 +1043,56 @@ async function settle(s: Served, auto: boolean): Promise<Visit> {
 		}
 		setCircle({ kind: "ready" });
 		mark("ready");
-		if (auto) return v;
+		if (auto) return { visit: v, choice: "new" };
 		const switched = new Promise<"res">((resolve) => { resWake = () => resolve("res"); });
 		if (androidUi.get().res !== res) continue;
-		if ((await Promise.race([startPressed.then(() => "start" as const), switched])) === "start") return v;
+		const picked = await Promise.race([startChoice, switched]);
+		if (picked !== "res") return { visit: v, choice: picked };
 	}
 }
 
+/**
+ * A GPU check (checkGpu's against the set's gpu.json, or checkGpuAgainst's against the saved phone's facts: `what` it
+ * checks against), given at most 15 s: facts.gpuCheck and the status line `gpucheck`; null when it ran out of time or
+ * had nothing to check against (gpuOk: the visit goes on).
+ */
+async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promise<GpuCheck | null> {
+	const timedOut = Symbol("timeout");
+	const raced = await Promise.race([check, new Promise<typeof timedOut>((r) => setTimeout(() => r(timedOut), 15000))]);
+	const gpu = raced === timedOut ? null : raced;
+	facts.gpuCheck = gpu;
+	status("gpucheck", raced === timedOut ? "not checked: the check took over 15 s" : gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits ${what} (${gpu.build ?? gpu.renderer})` : `cannot run ${what}: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
+	return gpu;
+}
+
 async function main() {
-	// The Delete and Restart buttons reload the page with this one-shot flag; the load acts on it before anything else.
+	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
+	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();
-	const again = () => { try { sessionStorage.setItem(NEXT_KEY, "delete"); } catch { /* the retry then loads normally */ } };
-	if (next === "delete") {
+	if (next === "delete" || next === "delete-download") {
+		// The circle's Delete removes the saved phone too; Advanced's Delete download keeps it.
+		const all = next === "delete";
+		const again = () => { try { sessionStorage.setItem(NEXT_KEY, next); } catch { /* the retry then loads normally */ } };
 		// Delete runs before the phone and support checks: it needs only the one-tab lock, and no request goes to the Worker.
 		let releaseLock: () => void;
 		try {
-			releaseLock = await oneTab();
+			releaseLock = await takeLock();
 		} catch (e) {
 			status("stage", `not started: ${firstLine(e)}`);
 			again();
 			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
 		}
-		const removal = await deleteStored(localStorage).then(() => ({ ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
+		const removal = await withSavedLock(() => deleteStored(localStorage, { saved: all }), holds)
+			.then((r) => (r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
 		const out = deletePathOutcome("held", removal);
+		// A saved phone that stays (Delete download): the circle says so.
+		const kept = !all && out.kind === "deleted" ? await withSavedLock(() => readSaved(), holds) : null;
+		const stays = kept !== null && kept !== "other-tab";
 		releaseLock();
 		if (out.kind === "deleted") {
 			setKept(null);
-			status("stage", "deleted what wasmdroid kept in this browser");
-			return setCircle({ kind: "deleted" });
+			status("stage", all ? "deleted what wasmdroid kept in this browser" : `deleted the download${stays ? "; the saved phone stays" : ""}`);
+			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}) });
 		}
 		again();
 		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
@@ -1014,7 +1137,7 @@ async function main() {
 	// stops here and writes nothing.
 	let releaseLock: () => void;
 	try {
-		releaseLock = await oneTab();
+		releaseLock = await takeLock();
 	} catch (e) {
 		status("stage", `not started: ${firstLine(e)}`);
 		const text = `${firstLine(e)}. Close the other tab, then retry.`;
@@ -1031,6 +1154,23 @@ async function main() {
 		}
 	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
+	// The browser's saved phone, read now that this tab holds the phone's lock. One of this page's build is offered on
+	// the welcome card (unless the load starts a new phone by itself: autoStart), its GPU check run beside the visit; one
+	// of another build is kept, and named only by Delete's question.
+	const found = await withSavedLock(() => readSaved(), holds);
+	if (found === "other-tab") status("saved phone", OTHER_TAB_SAVED);
+	const saved = found === "other-tab" ? null : found;
+	const how = autoStart(next, q, !!saved && !saveBuildMismatch(saved.manifest, s));
+	if (saved) {
+		const m = saved.manifest, other = saveBuildMismatch(m, s);
+		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
+		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: !other && how === "card", ...(other ? { other: other.message } : {}) };
+		if (!other && how === "card") {
+			offered = saved;
+			offeredGpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
+			uiWelcome({ note: null });
+		}
+	}
 	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
 		.then(setHas1440, () => {});
 	// The human check, then the session; a dev server fetches directly.
@@ -1060,37 +1200,56 @@ async function main() {
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
-	const auto = next === "start" || q.get("start") === "1" || (DEV && q.get("start") !== "0");
+	// A new phone at once ("start", or ?start=1 / Restart without a save; a dev server unless ?start=0); with a saved
+	// phone to offer, the welcome card waits for the visitor.
+	const auto = how === "new" || (how === "none" && DEV && q.get("start") !== "0");
 	if (gpuCheck) {
-		const timedOut = Symbol("timeout");
-		const raced = await Promise.race([gpuCheck, new Promise<typeof timedOut>((r) => setTimeout(() => r(timedOut), 15000))]);
-		const gpu = raced === timedOut ? null : raced;
-		facts.gpuCheck = gpu;
-		status("gpucheck", raced === timedOut ? "not checked: the check took over 15 s" : gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits the set (${gpu.build ?? gpu.renderer})` : `cannot run the set: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
+		const gpu = await gpuCheckOf(gpuCheck, "the set");
 		if (!gpuOk(gpu)) {
 			report("gpu check");
 			return setCircle({ kind: "gpu", ...(isBrave(navigator as { brave?: unknown }, gpu?.renderer) ? { brave: true } : {}) });
 		}
 	}
-	let visit: Visit;
-	try {
-		visit = await settle(s, auto);
-	} catch (e) {
-		if (e instanceof Refused) return refuse(e);
-		throw e;
+	// Start: a new phone restores from the stored files; Continue continues the saved phone, and when that fails the
+	// landing comes back with the welcome card saying why.
+	for (let once = auto; ; once = false) {
+		let picked: { visit: Visit; choice: StartChoice };
+		try {
+			picked = await settle(s, once);
+		} catch (e) {
+			if (e instanceof Refused) return refuse(e);
+			throw e;
+		}
+		if (picked.choice === "continue" && offered) {
+			if (await continueTo(s, offered, releaseLock)) return;
+			armStart();
+			continue;
+		}
+		return newPhone(s, picked.visit, releaseLock);
 	}
-	// Start: the phone restores from the stored files.
+}
+
+/** The network's first status (probeWisp), at the first Start. */
+let netProbed = false;
+/** Start: the circle goes and the phone's screen, of size `res` (with a saved phone's own density, `dpi`), takes the stage; the start's mark is set. */
+function enterPhone(res: Res, dpi?: number) {
 	setCircle({ kind: "starting" });
 	uiLastStopped(null);
 	startMark(true);
 	setPhase("phone");
-	setRan(visit.res);
-	useScreen(visit.res);
+	setRan(res);
+	useScreen(res);
+	if (dpi) DPI = dpi;
+	if (netProbed) return;
+	netProbed = true;
 	if (net) probeWisp(wispServers[0]!);
 	else netStatus();
+}
 
+/** A new phone (Start, or Start a new phone): the visit's set restored, or LineageOS booted fresh; the saved phone stays as it is. */
+async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
+	enterPhone(visit.res);
 	let vm: WorkerKernel, plan = visit.plan, tries = 1;
-	const saved = visit.saved;
 	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
 	// reason on the status line `snapshot`.
 	const fallBack = async (why: NotRestored): Promise<WorkerKernel> => {
@@ -1110,42 +1269,106 @@ async function main() {
 	if (!plan) vm = visit.fallback ? await fallBack(visit.fallback) : await boot(s);
 	else {
 		const p = plan;
-		try {
-			const before = started;
-			try {
-				vm = await restoreFrom(s, p);
-			} catch (e) {
-				// A failure that may pass a second time (retriesOf) is tried once more, from nothing the first try left
-				// (restoreFrom): RETRY_PAUSE_MS later if the first try started a kernel worker, else at once.
-				const why = notRestored(e);
-				if (!retriesOf(why)) throw why;
-				tries = 2;
+		// A failure that may pass a second time (retriesOf) is tried once more, from nothing the first try left
+		// (restoreFrom): RETRY_PAUSE_MS later if the first try started a kernel worker, else at once.
+		const r = await restoreTwice((again) => restoreFrom(s, p, again), {
+			started: () => started, pauseMs: RETRY_PAUSE_MS,
+			again: (why, pause) => {
 				// The first try's end. A mark keeps its first time, so the stages both tries pass keep the first try's.
 				mark("retry");
-				const pause = started > before ? RETRY_PAUSE_MS : 0;
 				const again = `not restored: ${why.message}; trying the restore once more`;
 				status("snapshot", pause ? `${again} in ${pause / 1000} s` : again);
 				log(`[host] android: the snapshot was not restored (${why.kind}): ${why.message}; trying the restore once more${pause ? ` in ${pause} ms` : ""}`);
-				if (pause) await new Promise((r) => setTimeout(r, pause));
-				vm = await restoreFrom(s, p, again);
-			}
-		} catch (e) {
+				return again;
+			},
+		});
+		tries = r.tries;
+		if ("vm" in r) vm = r.vm;
+		else {
 			// Every failure boots fresh, with its reason. The failed restore's renderer is gone already: createKernel
 			// drops it (dropGl) on any failure after it made one, and none is made before.
 			plan = undefined;
-			vm = await fallBack(notRestored(e));
+			vm = await fallBack(r.why);
 		}
 	}
+	// A new phone (a fresh boot, or a set's restore): its saves carry a new id.
+	phoneRuns(vm, s, plan ? { m: plan.m, night: visit.saved, tries } : undefined, crypto.randomUUID(), releaseLock);
+}
+
+/**
+ * Continue my phone (the welcome card's, or the Start ring while the card offers the save): the saved phone's machine
+ * as it was saved (its CPUs, savedCpus, and its screen, resOfDisplay: the page's CPUs and screen show them, and a
+ * change of either starts a new phone), continued (continueSaved), tried as a set's restore is (restoreTwice). It then
+ * runs as that phone: its id and its GPU facts, which its next saves name. A failure keeps the saved phone as it is and
+ * brings the landing back, the welcome card saying why (continue again, start a new phone or delete it); false then.
+ */
+async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Promise<boolean> {
+	const m = saved.manifest;
+	mark("continue");
+	let cpus: CpuCounts, res: Res;
+	try {
+		cpus = savedCpus(m, bootOffered, cpuWish.cores);
+		const r = resOfDisplay(m.display);
+		if (!r) throw new NotRestored("manifest", `the saved phone's screen is ${m.display.width}x${m.display.height}, which this page does not run`);
+		res = r;
+	} catch (e) {
+		notContinued(notRestored(e), 1);
+		return false;
+	}
+	enterPhone(res, m.display.dpi);
+	status("cpus", cpus.why);
+	cpusShown(cpus);
+	const r = await restoreTwice((again) => continueSaved(s, saved, again), {
+		started: () => started, pauseMs: RETRY_PAUSE_MS,
+		again: (why, pause) => {
+			mark("continue_retry");
+			const again = `not continued: ${why.message}; trying once more`;
+			status("snapshot", pause ? `${again} in ${pause / 1000} s` : again);
+			log(`[host] android: the saved phone was not continued (${why.kind}): ${why.message}; trying once more${pause ? ` in ${pause} ms` : ""}`);
+			return again;
+		},
+	});
+	if ("why" in r) {
+		notContinued(r.why, r.tries);
+		startMark(false);
+		setPhase("landing");
+		setRan(null);
+		useScreen(androidUi.get().res);
+		return false;
+	}
+	mark("continued");
+	facts.continue = { outcome: "continued", ...(r.tries > 1 ? { tries: r.tries } : {}) };
+	sessionGpu = m.gpuSaved;
+	phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries }, m.phoneId, releaseLock);
+	return true;
+}
+
+/** A Continue that failed (`why`, after `tries`): the status line `snapshot` and the welcome card say why; the saved phone stays. */
+function notContinued(why: NotRestored, tries: number) {
+	facts.continue = { outcome: "failed", kind: why.kind, why: why.message, ...(tries > 1 ? { tries } : {}) };
+	status("snapshot", `not continued${tries > 1 ? " after two tries" : ""}: ${why.message}; the saved phone stays in this browser`);
+	log(`[host] android: the saved phone was not continued (${why.kind}): ${why.message}`);
+	uiWelcome({ note: continueFailed(why.message) });
+}
+
+/** What a running phone was restored from: a set's snapshot or the saved phone (its manifest's gpu part), the look it holds, and the restore's tries. */
+interface Restored { m: { gpu: GpuManifestPart }; night: Night["mode"] | null; tries: number }
+
+/**
+ * The phone runs (a new one, or the continued saved phone; `from`: what it was restored from, none for a fresh boot):
+ * Android's night mode as its snapshot holds it, the one-tab lock released when the machine ends, the phone's id (`id`:
+ * a new one for a new phone, the save's for a continued one), then running().
+ */
+function phoneRuns(vm: WorkerKernel, s: Served, from: Restored | undefined, id: string, releaseLock: () => void) {
 	// A restored snapshot is in the look its manifest names (null: none named, or a fresh boot).
-	night.android = plan ? saved : null;
+	night.android = from ? from.night : null;
 	// The machine ended (a save stops it): its data disk is free for another tab.
 	void vm.exited.then(() => {
 		releaseLock();
 		log("[host] android: the machine has ended; another tab may run Android now");
 	});
-	// A new phone (a fresh boot, or a set's restore): its saves carry this id.
-	phoneId = crypto.randomUUID();
-	running(vm, s, plan, tries);
+	phoneId = id;
+	running(vm, s, from);
 }
 
 /**
@@ -1178,11 +1401,11 @@ async function fetchPieces(vm: WorkerKernel) {
 }
 
 /**
- * The machine runs: the screen, the inputs, the status lines; a restore's wake and screen check (`plan`: what it
- * restored, `tries` 2 after a second try); a fresh boot's Save button.
+ * The machine runs: the screen, the inputs, the status lines; a restore's wake and screen check (`from`: what it
+ * restored, a set's snapshot or the saved phone; its `tries` 2 after a second try); a fresh boot's Save button.
  */
-function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: number) {
-	const booted = !plan;
+function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
+	const booted = !from;
 	mark("running");
 	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
@@ -1208,9 +1431,9 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 	status("gpu", gpuStatus(vm, gpu));
 	if (!booted || marks.home_screen_line !== undefined) void readGles(vm, gpu);
 	else onHome.push(() => void readGles(vm, gpu));
-	if (plan) {
+	if (from) {
 		const start = screenSample(vm);
-		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
+		void wakeRestored(vm, from).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	}
 	// A snapshot session saves from its home screen on: a restored phone is there already, and the look its manifest
 	// names counts as in place (a restored guest prints no look-service line).
@@ -1254,15 +1477,17 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 }
 
 /**
- * After a restore, the quiet's undo, as after a refused save: SurfaceFlinger composites once, so a still screen
- * presents a new picture (marks.woke); then Android's night mode for the visitor (applyNight: none when the snapshot's
- * manifest names their look) and, with a network, the network's renewal (wakeAfterRestore: NETWORK_RENEW,
- * marks.network_renewed), whether the wake ran or not. The wake is tried three times; a renewal that fails or does not
- * answer is not tried again (facts.networkError): the status line `network` says whether Android validates. A restore
- * on its second try (`tries` 2) says so, and facts.restore records `tries`.
+ * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
+ * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then Android's night mode for
+ * the visitor (applyNight: none when the snapshot's manifest names their look) and, with a network, the network's
+ * renewal (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried
+ * three times; a renewal that fails or does not answer is not tried again (facts.networkError): the status line
+ * `network` says whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore
+ * records `tries`.
  */
-async function wakeRestored(vm: WorkerKernel, plan: Plan, tries: number) {
-	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${plan.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
+async function wakeRestored(vm: WorkerKernel, from: Restored) {
+	const { tries } = from;
+	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${from.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
 	facts.restore = { outcome: "restored", ...(tries > 1 ? { tries } : {}) };
 	status("snapshot", `${restored}; waking it`);
 	let woke = restored;
@@ -1430,30 +1655,34 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		uiSaveRoom(null);
 		uiSavedCard(null);
 		try {
-			const saved = await readSaved();
-			if (replaceNeeded(saved?.manifest ?? null, phoneId) && !(await askReplace(savedWhen(new Date(saved!.manifest.made), new Date())))) {
-				save.outcome = "cancelled: the saved phone is kept";
-				return;
-			}
-			if (!persistAsked) {
-				persistAsked = true;
-				void askPersist().then((on) => (facts.persist = on));
-			}
-			const gpuSaved = await (gpuFacts ??= phoneGpuFacts({ continued: sessionGpu, restored, set: readSavedGpu, boot: bootGpu }).catch(() => null));
-			if (!gpuSaved) {
-				gpuFacts = undefined;
-				throw new Error(`the page could not read the GPU facts a save names (${restored ? "the set's gpu.json" : "the renderer's capsets"}); try again`);
-			}
-			// The save reads the look from the guest for its manifest: a scheme change waits for its end.
-			await night.hold();
-			const m = await savePhone(vm, gpu, {
-				...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(saved ? { previousBytes: saved.manifest.bytes } : {}),
-				goesOn: () => { touch.saving = false; },
-			}, f);
-			mark(`phone_saved_${n}`);
-			Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
-			status("save", `saved in this browser in ${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`);
-			uiSavedCard({ bytes: m.bytes, made: m.made });
+			// The saved phone is read and written under the phone's lock (this tab's while its phone runs).
+			const done = await withSavedLock(async () => {
+				const saved = await readSaved();
+				if (replaceNeeded(saved?.manifest ?? null, phoneId) && !(await askReplace(savedWhen(new Date(saved!.manifest.made), new Date())))) {
+					save.outcome = "cancelled: the saved phone is kept";
+					return;
+				}
+				if (!persistAsked) {
+					persistAsked = true;
+					void askPersist().then((on) => (facts.persist = on));
+				}
+				const gpuSaved = await (gpuFacts ??= phoneGpuFacts({ continued: sessionGpu, restored, set: readSavedGpu, boot: bootGpu }).catch(() => null));
+				if (!gpuSaved) {
+					gpuFacts = undefined;
+					throw new Error(`the page could not read the GPU facts a save names (${restored ? "the set's gpu.json" : "the renderer's capsets"}); try again`);
+				}
+				// The save reads the look from the guest for its manifest: a scheme change waits for its end.
+				await night.hold();
+				const m = await savePhone(vm, gpu, {
+					...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(saved ? { previousBytes: saved.manifest.bytes } : {}),
+					goesOn: () => { touch.saving = false; },
+				}, f);
+				mark(`phone_saved_${n}`);
+				Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
+				status("save", `saved in this browser in ${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`);
+				uiSavedCard({ bytes: m.bytes, made: m.made });
+			}, holds);
+			if (done === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		} catch (e) {
 			// The status line in plain words where there are some (the room line as it is); the console and facts keep the reason.
 			const why = (e as Error)?.message ?? String(e);

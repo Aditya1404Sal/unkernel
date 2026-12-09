@@ -50,12 +50,13 @@ test("the prefixed ids are res- and look-", () => {
 test("the wired ids are each rendered exactly once", () => {
 	const once = ["android", "start", "delete", "copy-link", "copy-link-text", "retry", "ts", "left", "fb", "row-back", "row-home", "row-apps",
 		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
-		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "replace-ask", "saved-card", "save-room"];
+		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "replace-ask", "saved-card", "save-room",
+		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
 test("the typed lookups and closest() are collected", () => {
-	for (const id of ["cpus", "save", "row-save", "row-apk", "apkfile", "start", "android-report-open"]) assert.ok(taken.has(id), id);
+	for (const id of ["cpus", "save", "row-save", "row-apk", "apkfile", "start", "android-report-open", "continue-saved", "start-new", "delete-saved"]) assert.ok(taken.has(id), id);
 });
 
 test("#cpus is a native select, and the android components draw one canvas (#fb, the page's first)", () => {

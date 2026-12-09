@@ -2,18 +2,24 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The question Restart Android (#restart, SettingsPopover.tsx) asks first, in unkernel.dev's alert (Dialog.tsx Alert,
 // #restart-ask: its buttons #restart-ask-ok and #restart-ask-cancel), as a change of the CPUs does: Restart reloads
-// Android from its saved home screen (reloadWith), Cancel or Esc keeps the phone.
-import { androidUi, reloadWith, useAndroidUi } from "../../android-ui.ts";
+// (reloadWith "restart": with a saved phone the welcome card, which never picks for the visitor; else a new phone from
+// the saved home screen), Cancel or Esc keeps the phone. A change of the running phone's screen (ResSwitch.tsx) asks
+// the same; its Restart keeps the new size and starts a new phone at it at once (reloadWith "start").
+import { androidUi, reloadWith, setRes, useAndroidUi } from "../../android-ui.ts";
 import { RESTART_ASK, RESTART_NOTE } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
 
 export function RestartQuestion() {
-	const open = useAndroidUi((s) => s.restartAsk);
+	const ask = useAndroidUi((s) => s.restartAsk);
 	return (
-		<Alert id="restart-ask" open={open} title={RESTART_ASK} msg={RESTART_NOTE} ok="Restart" cancel="Cancel"
+		<Alert id="restart-ask" open={!!ask} title={RESTART_ASK} msg={RESTART_NOTE} ok="Restart" cancel="Cancel"
 			onAnswer={(ok) => {
-				androidUi.set({ restartAsk: false });
-				if (ok) reloadWith("start");
+				androidUi.set({ restartAsk: null });
+				if (!ok) return;
+				if (ask?.res) {
+					setRes(ask.res);
+					reloadWith("start");
+				} else reloadWith("restart");
 			}} />
 	);
 }

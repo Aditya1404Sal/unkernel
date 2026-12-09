@@ -228,6 +228,10 @@
 #android[data-layout="stack"] .cc-save { display: flex; flex-direction: column; align-items: flex-start; }
 .cc-savecard { display: flex; flex-direction: column; gap: 4px; }
 .cc-savecard-actions { display: flex; gap: 8px; margin-top: 4px; }
+/* The welcome card (SaveCards.tsx WelcomeCard), at the top of the landing's column: Delete save quiet at the end of its row. */
+.android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
+.android-welcome-delete { margin-left: auto; }
+.android-welcome-note { color: var(--color-fg); }
 /* The links (Will my app work?, Details, Report a problem, Advanced); Off, a danger-outlined button. */
 .cc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 12px; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
