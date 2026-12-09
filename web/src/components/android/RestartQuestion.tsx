@@ -4,17 +4,18 @@
 // #restart-ask: its buttons #restart-ask-ok and #restart-ask-cancel), as a change of the CPUs does: Restart reloads
 // (reloadWith "restart": with a saved phone the welcome card, which never picks for the visitor; else a new phone from
 // the saved home screen), Cancel or Esc keeps the phone. A change of the running phone's screen (ResSwitch.tsx) asks
-// the same; its Restart keeps the new size and starts a new phone at it at once (reloadWith "start"). While a save runs
+// with its own words (the size, and whether a saved phone stays); its Restart keeps the new size and starts a new phone at it at once (reloadWith "start"). While a save runs
 // either Restart reloads nothing (reloadWith says to wait).
 import { androidUi, reloadWith, setRes, useAndroidUi, writesSaved } from "../../android-ui.ts";
-import { RESTART_ASK, restartNote } from "../../wasmdroid-text.ts";
+import { RESTART_ASK, restartNote, screenAsk, screenNote } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
 
 export function RestartQuestion() {
 	const ask = useAndroidUi((s) => s.restartAsk);
-	const note = useAndroidUi((s) => restartNote(!!s.savedPhone || !!s.unreadableSave));
+	const hasSave = useAndroidUi((s) => !!s.savedPhone || !!s.unreadableSave);
+	const size = ask?.res ? `${ask.res}p` : null;
 	return (
-		<Alert id="restart-ask" open={!!ask} title={RESTART_ASK} msg={note} ok="Restart" cancel="Cancel"
+		<Alert id="restart-ask" open={!!ask} title={size ? screenAsk(size) : RESTART_ASK} msg={size ? screenNote(size, hasSave) : restartNote(hasSave)} ok="Restart" cancel="Cancel"
 			onAnswer={(ok) => {
 				androidUi.set({ restartAsk: null });
 				if (!ok) return;

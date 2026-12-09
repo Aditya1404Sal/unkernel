@@ -66,3 +66,27 @@ test("#cpus is a native select, and the android components draw one canvas (#fb,
 	assert.equal(components.join("\n").match(/<canvas\b/g)?.length, 1);
 	assert.match(components.join("\n"), /<canvas id="fb"/);
 });
+
+const component = (name: string): string => readFileSync(`${web}src/components/android/${name}`, "utf8");
+
+test("Load from file is a button with a hint when nothing is saved, a quiet link when something is", () => {
+	const src = component("Landing.tsx");
+	assert.match(src, /LOAD_FILE_HINT/);
+	assert.match(src, /UploadIcon/);
+	assert.match(src, /savedPhone/);
+	assert.match(src, /unreadableSave/);
+});
+
+test("the screen question names the size and says whether a saved phone stays; Restart Android's own question is unchanged", () => {
+	const src = component("RestartQuestion.tsx");
+	for (const word of ["screenAsk", "screenNote", "savedPhone", "unreadableSave", "RESTART_ASK", "restartNote"]) assert.match(src, new RegExp(word), word);
+});
+
+test("the tiles carry their hover help as a title", () => {
+	const pop = component("SettingsPopover.tsx");
+	assert.match(pop, /id="row-save"[^>]*title=\{SAVE_PHONE_TIP\}/);
+	assert.match(pop, /id="row-download"[^>]*title=\{DOWNLOAD_TIP\}/);
+	const row = component("PhoneRow.tsx");
+	assert.match(row, /id="row-apk"[^>]*title=\{INSTALL_APK_TIP\}/);
+	assert.ok(!row.includes("pick an APK, or drop one"));
+});

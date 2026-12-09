@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
-// Home, Apps, Install APK (#apkfile is its hidden file input) with "?" (Will my app work?, on a stacked page only: the
+// Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work) with "?" (Will my app work?, on a stacked page only: the
 // wide panel has the link), Look, Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
 // and #row-off and alone sets their .disabled; Look and Full screen are the page's own. android.css lays these same
@@ -10,6 +10,7 @@
 // Apps leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
 import type { MouseEvent } from "react";
 import { androidUi, pageTheme, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
+import { INSTALL_APK_TIP } from "../../wasmdroid-text.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, PowerIcon, SettingsIcon, WallpaperIcon } from "../icons.tsx";
 
 /** Look: the other of dark and light (the panel's Look row has Auto too). */
@@ -30,7 +31,7 @@ export function PhoneRow() {
 				onMouseDown={keepFocus}><BackIcon size={16} />Back<kbd className="cc-kbd" aria-hidden="true">Esc</kbd></button>
 			<button id="row-home" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><HomeIcon size={16} />Home</button>
 			<button id="row-apps" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><GridIcon size={16} />Apps</button>
-			<button id="row-apk" type="button" className={`${B} cc-tile`} title="Install APK: pick an APK, or drop one anywhere on the page"><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
+			<button id="row-apk" type="button" className={`${B} cc-tile`} title={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
 			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 				onClick={() => uiApkPanel(!apkPanel)}>?</button>
 			<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
