@@ -14,7 +14,7 @@
 // are written as zeros, as a copied snapshot has them, and a chunk with
 // nothing but zeros and free pages is left out.
 
-import { CHUNK, CHUNK_RECORD, PAGE, decodeFileStart, encodeFileStart, readChunkRecord, writeChunkRecord, type KernelSnapshot } from "./snapshot.ts";
+import { CHUNK, CHUNK_RECORD, PAGE, decodeFileStart, encodeFileParts, encodeFileStart, readChunkRecord, writeChunkRecord, type KernelSnapshot } from "./snapshot.ts";
 import { isZeroBytes } from "./zero-scan.ts";
 
 /** Chunks per piece: 32 MiB of memory, so a 2 GiB machine makes 64 pieces for a pool of workers to share. */
@@ -44,10 +44,25 @@ export function pieceRanges(memoryBytes: number, pieceChunks = PIECE_CHUNKS): Pi
 
 /** The head of `s` in `pieces` pieces: the format-1 file of `s` without memory chunks, header version 3. */
 export function encodeHead(s: KernelSnapshot, pieces: number): Uint8Array {
+	checkHeadOf(s, pieces);
+	return encodeFileStart(s, 0, { version: HEAD_VERSION, pieces }).out;
+}
+
+/**
+ * The head of `s` in `pieces` pieces (encodeHead's bytes) as parts, in
+ * order: its start, then the gpu bytes (s.gpu itself, not a copy), so that
+ * a stream can gzip it without a second copy of the gpu bytes.
+ */
+export function headParts(s: KernelSnapshot, pieces: number): Uint8Array[] {
+	checkHeadOf(s, pieces);
+	const { prefix, gpu } = encodeFileParts(s, 0, { version: HEAD_VERSION, pieces });
+	return gpu ? [prefix, gpu] : [prefix];
+}
+
+function checkHeadOf(s: KernelSnapshot, pieces: number): void {
 	const mem = s.memory;
 	if (mem.byteLength % CHUNK || mem.byteOffset % 4) throw new Error("snapshot memory must be whole 64 KiB pages");
 	if (!Number.isSafeInteger(pieces) || pieces < 1 || pieces > mem.byteLength / CHUNK) throw new Error(`snapshot: bad pieces ${pieces}`);
-	return encodeFileStart(s, 0, { version: HEAD_VERSION, pieces }).out;
 }
 
 /**
@@ -104,6 +119,31 @@ export function encodePiece(memory: Uint8Array, freePages: Uint8Array | null, r:
 	const out = new Uint8Array(kept.length * CHUNK_RECORD);
 	for (let i = 0, at = 0; i < kept.length; i++) at = writeChunkRecord(out, at, memory, kept[i]!, masks[i]!);
 	return out;
+}
+
+/**
+ * The piece of range `r` of `memory` (encodePiece's bytes) a slice at a
+ * time, written into `out`, which is reused: each step fills it with the
+ * next whole records that fit (at least one must) and yields their length.
+ * Write each slice away before the next step. A piece is made this way
+ * without a buffer of its own size.
+ */
+export function* pieceSlices(memory: Uint8Array, freePages: Uint8Array | null, r: PieceRange, out: Uint8Array): Generator<number, void, void> {
+	checkRange(memory, r);
+	if (out.length < CHUNK_RECORD) throw new Error(`snapshot: a slice of ${out.length} bytes holds no chunk record`);
+	let at = 0;
+	for (let c = r.first; c < r.end; c++) {
+		const mask = freeMask(freePages, c);
+		if (mask === ALL_FREE || zeroBut(memory, c, mask)) continue;
+		// The free pages are zero in the record; `out` may hold an older slice there.
+		for (let i = 0; mask && i < CHUNK_PAGES; i++) if ((mask >> i) & 1) out.fill(0, at + 4 + i * PAGE, at + 4 + (i + 1) * PAGE);
+		at = writeChunkRecord(out, at, memory, c, mask);
+		if (at + CHUNK_RECORD > out.length) {
+			yield at;
+			at = 0;
+		}
+	}
+	if (at) yield at;
 }
 
 /**

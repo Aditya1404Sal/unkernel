@@ -567,34 +567,42 @@ export function encodeSnapshot(s: KernelSnapshot): Uint8Array {
  * `at`. `fields` replace or add header fields (snapshot-pieces.ts's head).
  */
 export function encodeFileStart(s: KernelSnapshot, records: number, fields: Record<string, unknown> = {}): { out: Uint8Array; at: number } {
+	const { prefix, gpu } = encodeFileParts(s, records, fields);
+	const out = new Uint8Array(prefix.length + (gpu?.length ?? 0) + records * CHUNK_RECORD);
+	out.set(prefix);
+	if (gpu) out.set(gpu, prefix.length);
+	return { out, at: prefix.length + (gpu?.length ?? 0) };
+}
+
+/**
+ * encodeFileStart's bytes before the chunk records as two parts, without
+ * copying the gpu bytes: `prefix` (MAGIC, the header length, the header and
+ * the input), then `gpu` (s.gpu itself, absent when it has none).
+ */
+export function encodeFileParts(s: KernelSnapshot, records: number, fields: Record<string, unknown> = {}): { prefix: Uint8Array; gpu?: Uint8Array } {
 	const gpu = s.gpu?.length ? s.gpu : undefined;
 	const header = encoder.encode(JSON.stringify({
 		version: gpu ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: s.memory.byteLength,
 		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, ...(gpu ? { gpuBytes: gpu.length } : {}), chunks: records,
 		disks: s.disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}), ...fields,
 	}));
-	const out = new Uint8Array(MAGIC.length + 4 + header.length + s.input.length + (gpu?.length ?? 0) + records * CHUNK_RECORD);
+	const prefix = new Uint8Array(MAGIC.length + 4 + header.length + s.input.length);
 	let p = 0;
-	out.set(encoder.encode(MAGIC), p);
+	prefix.set(encoder.encode(MAGIC), p);
 	p += MAGIC.length;
-	new DataView(out.buffer).setUint32(p, header.length, true);
+	new DataView(prefix.buffer).setUint32(p, header.length, true);
 	p += 4;
-	out.set(header, p);
+	prefix.set(header, p);
 	p += header.length;
-	out.set(s.input, p);
-	p += s.input.length;
-	if (gpu) {
-		out.set(gpu, p);
-		p += gpu.length;
-	}
-	return { out, at: p };
+	prefix.set(s.input, p);
+	return gpu ? { prefix, gpu } : { prefix };
 }
 
 /**
  * Write the record of chunk `c` of `mem` at `at` in `out`: its index, then
  * its bytes, but for the 4 KiB pages `freeMask` marks (bit i: the chunk's
- * i-th page), which keep the bytes `out` has there (zero in a new buffer).
- * Returns where the next record starts.
+ * i-th page), which keep the bytes `out` has there (zero in a new buffer;
+ * a reused one must zero them first). Returns where the next record starts.
  */
 export function writeChunkRecord(out: Uint8Array, at: number, mem: Uint8Array, c: number, freeMask = 0): number {
 	new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(at, c, true);

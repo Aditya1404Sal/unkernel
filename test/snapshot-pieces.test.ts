@@ -11,7 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { copySnapshotMemory, decodeSnapshot, encodeSnapshot, newSnapshotMemory, restoreSnapshotMemory, setUsedChunks, type KernelSnapshot } from "../js/core/snapshot.ts";
-import { PIECE_CHUNKS, decodeHead, decodePieceInto, encodeHead, encodePiece, pieceRanges, snapshotOf, type PieceRange } from "../js/core/snapshot-pieces.ts";
+import { PIECE_CHUNKS, decodeHead, decodePieceInto, encodeHead, encodePiece, headParts, pieceRanges, pieceSlices, snapshotOf, type PieceRange } from "../js/core/snapshot-pieces.ts";
 
 const CHUNK = 65536, PAGE = 4096, RECORD = 4 + CHUNK;
 
@@ -111,6 +111,42 @@ test("free pages restore as zeros", () => {
 	sameBytes(snapshot.memory.subarray(2 * CHUNK + 8 * PAGE, 3 * CHUNK), s.memory.subarray(2 * CHUNK + 8 * PAGE, 3 * CHUNK), "chunk 2's used pages");
 	assert.equal(snapshot.freeBytes, inPlace.freeBytes);
 	assert.equal("freePages" in snapshot, false);
+});
+
+test("a piece in slices, through one reused buffer, is the piece's bytes", () => {
+	const s = snap(), next = words(13);
+	for (let p = 0; p < s.memory.length / PAGE; p++) if (p % 7) fillPage(s.memory, p, next);
+	const free = new Uint8Array(s.memory.length / PAGE / 8);
+	free[2] = free[3] = 0xff; // chunk 1: all free
+	free[4] = 0x0f; // chunk 2: pages 0-3 free
+	free[13] = 0x81; // chunk 6: pages 8 and 15 free
+	for (const r of [{ first: 0, end: 64 }, { first: 1, end: 7 }, { first: 5, end: 6 }]) {
+		const want = encodePiece(s.memory, free, r);
+		for (const records of [1, 3, 16, 200]) {
+			// A buffer that holds an older slice's bytes (not zero): the free pages must still come out as zeros.
+			const out = new Uint8Array(records * RECORD + 7).fill(0xa5), got: Uint8Array[] = [];
+			for (const n of pieceSlices(s.memory, free, r, out)) {
+				assert.ok(n > 0 && n % RECORD === 0 && n <= out.length, `a slice of ${n} bytes`);
+				got.push(out.slice(0, n));
+				out.fill(0x5a);
+			}
+			sameBytes(Buffer.concat(got), want, `chunks ${r.first}-${r.end} in slices of ${records}`);
+		}
+	}
+	assert.deepEqual([...pieceSlices(new Uint8Array(4 * CHUNK), null, { first: 0, end: 4 }, new Uint8Array(RECORD))], [], "a zero memory has no slice");
+	assert.throws(() => [...pieceSlices(s.memory, null, { first: 0, end: 4 }, new Uint8Array(RECORD - 1))], /holds no chunk record/);
+});
+
+test("a head in parts is the head's bytes, its gpu bytes not copied", () => {
+	const s = snap();
+	const parts = headParts(s, 3);
+	assert.equal(parts.length, 2);
+	assert.equal(parts[1], s.gpu, "the gpu bytes themselves");
+	sameBytes(Buffer.concat(parts), encodeHead(s, 3), "the head");
+	const none = { ...s, gpu: undefined };
+	assert.equal(headParts(none, 3).length, 1);
+	sameBytes(headParts(none, 3)[0]!, encodeHead(none, 3), "a head without gpu bytes");
+	assert.throws(() => headParts(s, 0), /bad pieces/);
 });
 
 test("ranges cover the memory", () => {
