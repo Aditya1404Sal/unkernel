@@ -3,10 +3,11 @@
 // The page's own hover box for the tiles' help (style B: a dark box with an arrow). Any element with data-help="text"
 // shows it: a mouse or pen resting on it for 400 ms, or keyboard focus at once; never on touch. One box for the page,
 // rendered into document.body with position: fixed, so the popover's and the sheet's overflow cannot clip it. It hides
-// on leaving, a press anywhere, Esc, a scroll or a resize; while shown the element is described by it (#android-help-tip).
+// on leaving, a press anywhere, a click, Esc (and then stays closed on that tile until the pointer or focus has left it);
+// a scroll or resize places it again; while shown the element is described by it (#android-help-tip).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { helpPlace } from "../../help-tip.ts";
+import { helpBlocked, helpPlace, helpSpend } from "../../help-tip.ts";
 
 const DELAY = 400;
 const helpOf = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>("[data-help]") : null);
@@ -17,42 +18,76 @@ export function HelpTip() {
 	const box = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		let timer = 0;
+		let frame = 0;
 		let current: HTMLElement | null = null;
+		let spent: HTMLElement | null = null;
+		let last = "";
+		const rectOf = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; };
+		const usable = (el: HTMLElement) => el.isConnected && el.getClientRects().length > 0;
 		const hide = () => {
 			clearTimeout(timer);
+			cancelAnimationFrame(frame);
 			current?.removeAttribute("aria-describedby");
 			current = null;
 			setShown(null);
 			setAt(null);
 		};
+		// Closes the box and keeps it closed on this tile until the pointer or the focus has left it once.
+		const spend = (el: HTMLElement | null) => { spent = helpSpend(spent, "close", el); hide(); };
+		// Place again while the tile is there; close when it is gone or hidden.
+		const watch = () => {
+			if (!current) return;
+			if (!usable(current)) return hide();
+			const now = rectOf(current);
+			if (now !== last) { last = now; setShown((s) => (s ? { ...s } : s)); }
+			frame = requestAnimationFrame(watch);
+		};
 		const show = (el: HTMLElement) => {
 			hide();
-			if (!el.dataset.help) return;
+			if (!el.dataset.help || !usable(el)) return;
 			current = el;
+			last = rectOf(el);
 			el.setAttribute("aria-describedby", "android-help-tip");
 			setShown({ el, text: el.dataset.help });
+			frame = requestAnimationFrame(watch);
 		};
 		const touch = () => matchMedia("(hover: none)").matches;
 		const over = (e: PointerEvent) => {
 			const el = helpOf(e.target);
-			if (!el || el === current || e.pointerType === "touch" || touch()) return;
+			if (!el || el === current || helpBlocked(spent, el) || e.pointerType === "touch" || touch()) return;
 			if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
 			hide();
 			timer = window.setTimeout(() => show(el), DELAY);
 		};
 		const out = (e: PointerEvent) => {
 			const el = helpOf(e.target);
-			if (el && !el.contains(e.relatedTarget as Node | null)) hide();
+			if (el && !el.contains(e.relatedTarget as Node | null)) { spent = helpSpend(spent, "leave", el); hide(); }
 		};
 		const focus = (e: FocusEvent) => {
 			const el = helpOf(e.target);
-			if (el && !touch() && el.matches(":focus-visible")) show(el);
+			if (el && !helpBlocked(spent, el) && !touch() && el.matches(":focus-visible")) show(el);
 		};
-		const blur = (e: FocusEvent) => { if (helpOf(e.target)) hide(); };
-		const key = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+		const blur = (e: FocusEvent) => {
+			const el = helpOf(e.target);
+			if (el) { spent = helpSpend(spent, "leave", el); hide(); }
+		};
+		// A press or a click (a keyboard Enter or Space sends click only) on a tile closes its box for good.
+		const press = (e: Event) => spend(helpOf(e.target));
+		// Esc that closes a box does not also close the popover.
+		const key = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || !current) return;
+			spend(current);
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		const move = () => {
+			if (current) setShown((s) => (s ? { ...s } : s));
+			else clearTimeout(timer);
+		};
 		const on: Array<[string, EventListener, boolean?]> = [
 			["pointerover", over as EventListener], ["pointerout", out as EventListener], ["focusin", focus as EventListener],
-			["focusout", blur as EventListener], ["pointerdown", hide], ["keydown", key as EventListener], ["scroll", hide, true], ["resize", hide],
+			["focusout", blur as EventListener], ["pointerdown", press, true], ["click", press, true], ["keydown", key as EventListener, true],
+			["scroll", move, true], ["resize", move],
 		];
 		for (const [n, f, c] of on) window.addEventListener(n, f, c);
 		return () => {

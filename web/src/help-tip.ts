@@ -14,3 +14,12 @@ export function helpPlace(target: Box, tip: Size, view: Size, gap = 10, margin =
 	const arrowX = Math.max(12, Math.min(centre - x, tip.width - 12));
 	return { x, y, side, arrowX };
 }
+
+// The tile whose box was closed by a press, a click or Esc stays "spent": its box does not open again until the pointer
+// or the focus has left that tile once.
+export function helpSpend<T>(spent: T | null, event: "close" | "leave", tile: T | null): T | null {
+	if (event === "close") return tile ?? spent;
+	return tile !== null && tile === spent ? null : spent;
+}
+
+export const helpBlocked = <T>(spent: T | null, tile: T): boolean => spent !== null && spent === tile;

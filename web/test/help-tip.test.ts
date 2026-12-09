@@ -3,7 +3,7 @@
 //   node --test web/test/help-tip.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { helpPlace } from "../src/help-tip.ts";
+import { helpBlocked, helpPlace, helpSpend } from "../src/help-tip.ts";
 
 const view = { width: 1000, height: 800 };
 const tip = { width: 290, height: 80 };
@@ -30,4 +30,24 @@ test("x stays inside the window and the arrow keeps pointing at the tile", () =>
 	assert.equal(r.x, 1000 - 8 - 290);
 	assert.equal(r.arrowX, 278);
 	assert.equal(helpPlace({ left: 990, top: 300, width: 10, height: 40 }, tip, view).arrowX, 278);
+});
+
+test("a press or click on the shown tile closes it and the same tile does not reopen until left", () => {
+	const a = { id: "a" };
+	const b = { id: "b" };
+	let spent = helpSpend<object>(null, "close", a);
+	assert.ok(helpBlocked(spent, a));
+	assert.ok(!helpBlocked(spent, b));
+	// a pointerover inside the same tile while spent stays blocked; leaving another tile changes nothing
+	spent = helpSpend(spent, "leave", b);
+	assert.ok(helpBlocked(spent, a));
+	// leaving the tile clears it
+	spent = helpSpend(spent, "leave", a);
+	assert.equal(spent, null);
+	assert.ok(!helpBlocked(spent, a));
+});
+
+test("a press outside any tile keeps the earlier spent tile", () => {
+	const a = { id: "a" };
+	assert.equal(helpSpend<object>(a, "close", null), a);
 });

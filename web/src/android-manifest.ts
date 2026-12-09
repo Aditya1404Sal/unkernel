@@ -879,7 +879,7 @@ export interface Night { mode: "yes" | "no"; why: string }
 export function nightOf(param: string | null, prefersDark: boolean | undefined, chosen = false): Night | null {
 	if (param === "1" || param === "0") return { mode: param === "1" ? "yes" : "no", why: `?dark=${param}` };
 	if (prefersDark === undefined) return null;
-	if (chosen) return { mode: prefersDark ? "yes" : "no", why: "the page's Look" };
+	if (chosen) return { mode: prefersDark ? "yes" : "no", why: "the page's Theme" };
 	return prefersDark ? { mode: "yes", why: "this computer's dark mode" } : { mode: "no", why: "this computer's light mode" };
 }
 

@@ -105,7 +105,8 @@ test("the tiles carry their hover help as data-help, not a title, and the page m
 
 test("the theme switch is Theme with a sun or a moon, and no visible text says Look", () => {
 	const row = component("PhoneRow.tsx");
-	for (const word of ["SunIcon", "MoonIcon", "THEME_LABEL"]) assert.match(row, new RegExp(word), word);
+	assert.match(row, /theme === "dark" \? <MoonIcon size=\{16\} \/> : <SunIcon size=\{16\} \/>/);
+	assert.match(row, /THEME_LABEL/);
 	assert.ok(!row.includes("WallpaperIcon") && !/>Look</.test(row));
 	assert.match(row, /s\.theme\)/);
 	assert.match(component("SettingsPopover.tsx"), /id="look-label"[^>]*>\{THEME_LABEL\}/);

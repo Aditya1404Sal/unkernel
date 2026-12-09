@@ -77,7 +77,7 @@ function Developers() {
 				page that serves the same kernel, image and GL renderer. A manifest.json restores on its own CPU count, 4 or 8.</p>
 			<p><C>?restore=</C> also takes a snapshot set, a manifest <C wrap>{`{"format": "unkernel-android-snapshot-set 2", "cpus": {"4": {"dark": URL, "light": URL}, "8": {"dark": URL, "light": URL}}}`}</C> that
 				names, for each CPU count, the manifest.json of a snapshot saved in the dark look and of one saved in the light
-				look (relative to the set, on this site): it restores the one of the chosen CPU count and of the page's look (or
+				look (relative to the set, on this site): it restores the one of the chosen CPU count and of the page's Theme (or
 				of <C>?dark=</C>), so the look needs no change after the restore; a count without that one, or whose one cannot be
 				fetched, restores the other look of that count, and the look changes after it. A set of version
 				1, <C wrap>{`{"format": "unkernel-android-snapshot-set 1", "dark": URL, "light": URL}`}</C>, is read as the 4-CPU pair.</p>

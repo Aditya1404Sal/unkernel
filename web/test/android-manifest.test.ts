@@ -962,8 +962,8 @@ test("nightOf: ?dark=1 or 0 picks Android's night mode, else this computer's col
 });
 
 test("nightOf: a look the visitor chose for the page (Dark or Light, not Auto) is the reason, not this computer's mode; ?dark= still wins", () => {
-	assert.deepEqual(nightOf(null, true, true), { mode: "yes", why: "the page's Look" });
-	assert.deepEqual(nightOf(null, false, true), { mode: "no", why: "the page's Look" });
+	assert.deepEqual(nightOf(null, true, true), { mode: "yes", why: "the page's Theme" });
+	assert.deepEqual(nightOf(null, false, true), { mode: "no", why: "the page's Theme" });
 	assert.deepEqual(nightOf("1", false, true), { mode: "yes", why: "?dark=1" });
 	assert.deepEqual(nightOf("0", true, true), { mode: "no", why: "?dark=0" });
 	assert.deepEqual(nightOf(null, true, false), { mode: "yes", why: "this computer's dark mode" }, "Auto");

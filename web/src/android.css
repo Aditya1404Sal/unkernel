@@ -85,8 +85,8 @@
 .android-lead { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--color-muted); }
 /* The save slot under the lead: Load from file (a button with its hint, or quiet) and why a file was not loaded. */
 .android-save-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 10px; font-size: 12.5px; }
-.android-load-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.android-load-hint { flex: 1 1 14em; min-width: 0; color: var(--color-muted); }
+.android-load-row { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.android-load-hint { flex: 1 1 14em; min-width: 0; text-wrap: balance; color: var(--color-muted); }
 @media (pointer: coarse) { .android-save-slot .btn { height: var(--hit); padding-inline: var(--hit-pad); } }
 .android-save-slot .cc-link:disabled { opacity: .5; cursor: default; }
 .android-col-rule { border: 0; border-top: 1px solid var(--color-line); }

@@ -2853,7 +2853,7 @@ panel's rows, tiles and settings with their components.
   start fails, which also marks the session ended: Ended, not
   Starting, beside the "Android did not start" card); a 2 by 2 grid of
   tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
-  screen `#row-full`, Look `#row-look` (dark or light) and Restart
+  screen `#row-full`, Theme `#row-look` (dark or light) and Restart
   Android `#restart` (it asks first, as a change of the CPUs does: the
   dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
   Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc); the rows Back `#row-back` (its key, Esc, at the
@@ -2863,7 +2863,7 @@ panel's rows, tiles and settings with their components.
   the settings rows, an uppercase mono
   label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
-  takes effect after a restart) and Look (Auto, Dark, Light: three radio
+  takes effect after a restart) and Theme (Auto, Dark, Light: three radio
   inputs drawn as a segmented control); the links Will my app work?
   (`#apk-panel`, shown under the tiles), Details, Report a problem
   (`#android-report-open`: the report's two links, which `src/android.ts`
@@ -2878,7 +2878,7 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Look, Full
+  APK, "?" for Will my app work? (stacked only: one tap), Theme, Full
   screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens
@@ -2930,7 +2930,7 @@ panel's rows, tiles and settings with their components.
   Auto follows `prefers-color-scheme`. `android.html`'s script applies it
   before the first paint (`data-theme` and the `theme-color`,
   `color-scheme` and Apple status bar metas, as `applyTheme()` does);
-  the panel's Look changes it. Android's night mode and the snapshot a
+  the panel's Theme changes it. Android's night mode and the snapshot a
   set restores follow the theme the page shows (Night mode and A
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
   snapshot, and the page keeps its own theme.
@@ -2947,7 +2947,7 @@ panel's rows, tiles and settings with their components.
   phone (the welcome card), Load from file (the before-Start column's save
   slot, under the lead) and the two cue cards are the save feature's
   (android.ts, SaveCards.tsx, wasmdroid-file.ts);
-  #row-look is the Look tile with today's handler, and the Auto/Dark/Light
+  #row-look is the Theme tile with today's handler, and the Auto/Dark/Light
   radio group stays as the settings row LOOK, under Screen, so no choice
   is lost; Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
@@ -3045,9 +3045,9 @@ panel's rows, tiles and settings with their components.
   `KW_WISP` servers, `?wisp=0` none.
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
   `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
-  (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Look, Auto
+  (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Theme, Auto
   following `prefers-color-scheme`; the status line `look` names the
-  reason: this computer's mode, the page's Look, or `?dark=`), set with
+  reason: this computer's mode, the page's Theme, or `?dark=`), set with
   `cmd uimode night yes|no`
   through the exec path once boot completes, after a restore's wake (not
   when the snapshot's manifest names the visitor's look, its `scheme`)
