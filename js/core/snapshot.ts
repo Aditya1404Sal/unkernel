@@ -347,8 +347,12 @@ export function snapshotDiskMismatch(saved: DiskSnapshotState[], disks: BlockDev
 	return null;
 }
 
-const PAGE = 4096;
-const CHUNK = 65536;
+/** The kernel's page: one bit of a free-page map (KernelSnapshot.freePages). */
+export const PAGE = 4096;
+/** The memory's unit in a snapshot file: each chunk record holds one. */
+export const CHUNK = 65536;
+/** A chunk record's bytes in a snapshot file: a u32 chunk index (little-endian), then the chunk. */
+export const CHUNK_RECORD = 4 + CHUNK;
 
 /**
  * For a snapshot memory this module filled (copySnapshotMemory,
@@ -377,10 +381,11 @@ export const SHARED_SNAPSHOT_BYTES = 2 ** 31;
  * SharedArrayBuffer of up to 4 GiB (a fixed-size one of 2 GiB fails too) and
  * posts it, shared rather than copied (Chrome 151, 2026-11-22). A shared
  * memory crosses threads as it is: snapshot memories are not written after
- * they are made.
+ * they are made. `shared` asks for one below that size too (workers that
+ * fill it in parallel).
  */
-export function newSnapshotMemory(bytes: number): Uint8Array {
-	if (bytes >= SHARED_SNAPSHOT_BYTES && typeof SharedArrayBuffer === "function")
+export function newSnapshotMemory(bytes: number, shared = bytes >= SHARED_SNAPSHOT_BYTES): Uint8Array {
+	if (shared && typeof SharedArrayBuffer === "function")
 		return new Uint8Array(new SharedArrayBuffer(bytes, { maxByteLength: bytes }), 0, bytes);
 	return new Uint8Array(bytes);
 }
@@ -526,27 +531,41 @@ export function restoreSnapshotMemory(dst: Uint8Array, src: Uint8Array, dstUsedE
  * without `cpus` (files from before SMP snapshots) decodes as one CPU. A
  * file with gpu bytes is version 2, one without them version 1, so that a
  * decoder from before the gpu bytes refuses the file by its version
- * instead of reading the blob as memory chunks; both decode either.
+ * instead of reading the blob as memory chunks; both decode either. An
+ * in-place snapshot (one with `freePages`) is refused: its free pages are
+ * not zero (snapshot-pieces.ts writes them as zeros).
  */
 export function encodeSnapshot(s: KernelSnapshot): Uint8Array {
+	if (s.freePages) throw new Error("snapshot: an in-place snapshot (freePages) has no format-1 file: its free pages are not zero");
 	const mem = s.memory;
 	if (mem.byteLength % CHUNK || mem.byteOffset % 4) throw new Error("snapshot memory must be whole 64 KiB pages");
 	const chunks: number[] = [];
 	const known = usedOf(mem);
 	const isZero = !known && hasSimd() ? isZeroUnindexedChunk : isZeroChunk;
 	for (let off = 0, c = 0; off < mem.byteLength; off += CHUNK, c++) if ((!known || known[c]) && !isZero(mem, off)) chunks.push(c);
+	const { out, at } = encodeFileStart(s, chunks.length);
+	for (let i = 0, p = at; i < chunks.length; i++) p = writeChunkRecord(out, p, mem, chunks[i]!);
+	return out;
+}
+
+/**
+ * The start of `s`'s file (encodeSnapshot): MAGIC, the header length, the
+ * JSON header with `chunks: records`, the input and the gpu bytes, in a
+ * buffer with room for `records` chunk records after them, which start at
+ * `at`. `fields` replace or add header fields (snapshot-pieces.ts's head).
+ */
+export function encodeFileStart(s: KernelSnapshot, records: number, fields: Record<string, unknown> = {}): { out: Uint8Array; at: number } {
 	const gpu = s.gpu?.length ? s.gpu : undefined;
 	const header = encoder.encode(JSON.stringify({
-		version: gpu ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: mem.byteLength,
-		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, ...(gpu ? { gpuBytes: gpu.length } : {}), chunks: chunks.length,
-		disks: s.disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}),
+		version: gpu ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: s.memory.byteLength,
+		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, ...(gpu ? { gpuBytes: gpu.length } : {}), chunks: records,
+		disks: s.disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}), ...fields,
 	}));
-	const out = new Uint8Array(MAGIC.length + 4 + header.length + s.input.length + (gpu?.length ?? 0) + chunks.length * (4 + CHUNK));
-	const dv = new DataView(out.buffer);
+	const out = new Uint8Array(MAGIC.length + 4 + header.length + s.input.length + (gpu?.length ?? 0) + records * CHUNK_RECORD);
 	let p = 0;
 	out.set(encoder.encode(MAGIC), p);
 	p += MAGIC.length;
-	dv.setUint32(p, header.length, true);
+	new DataView(out.buffer).setUint32(p, header.length, true);
 	p += 4;
 	out.set(header, p);
 	p += header.length;
@@ -556,21 +575,54 @@ export function encodeSnapshot(s: KernelSnapshot): Uint8Array {
 		out.set(gpu, p);
 		p += gpu.length;
 	}
-	for (const c of chunks) {
-		dv.setUint32(p, c, true);
-		out.set(mem.subarray(c * CHUNK, (c + 1) * CHUNK), p + 4);
-		p += 4 + CHUNK;
-	}
-	return out;
+	return { out, at: p };
+}
+
+/**
+ * Write the record of chunk `c` of `mem` at `at` in `out`: its index, then
+ * its bytes, but for the 4 KiB pages `freeMask` marks (bit i: the chunk's
+ * i-th page), which keep the bytes `out` has there (zero in a new buffer).
+ * Returns where the next record starts.
+ */
+export function writeChunkRecord(out: Uint8Array, at: number, mem: Uint8Array, c: number, freeMask = 0): number {
+	new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(at, c, true);
+	const src = c * CHUNK, dst = at + 4;
+	if (!freeMask) out.set(mem.subarray(src, src + CHUNK), dst);
+	else for (let i = 0; i < CHUNK / PAGE; i++) if (!((freeMask >> i) & 1)) out.set(mem.subarray(src + i * PAGE, src + (i + 1) * PAGE), dst + i * PAGE);
+	return at + CHUNK_RECORD;
+}
+
+/** The chunk record at `at` in `bytes`: its chunk index and a view of its bytes. Throws if it is cut short. */
+export function readChunkRecord(bytes: Uint8Array, at: number): { index: number; data: Uint8Array } {
+	if (at + CHUNK_RECORD > bytes.length) throw new Error(`snapshot: a chunk record cut short (${Math.max(0, bytes.length - at)} of ${CHUNK_RECORD} bytes)`);
+	return { index: new DataView(bytes.buffer, bytes.byteOffset + at, 4).getUint32(0, true), data: bytes.subarray(at + 4, at + CHUNK_RECORD) };
 }
 
 export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
+	const { h, snapshot, at } = decodeFileStart(bytes);
+	const memory = newSnapshotMemory(h.memoryBytes);
+	const used = new Uint8Array(Math.ceil(h.memoryBytes / CHUNK));
+	for (let i = 0, p = at; i < h.chunks; i++, p += CHUNK_RECORD) {
+		const { index: c, data } = readChunkRecord(bytes, p);
+		memory.set(data, c * CHUNK);
+		used[c] = 1;
+	}
+	usedChunks.set(memory, used);
+	return { ...snapshot, memory };
+}
+
+/**
+ * Read the start of a file (encodeFileStart) whose header version is one of
+ * `versions`: the checked header, the snapshot it describes without its
+ * memory, and where the chunk records start.
+ */
+export function decodeFileStart(bytes: Uint8Array, versions: readonly number[] = [1, 2]): { h: ReturnType<typeof JSON.parse>; snapshot: Omit<KernelSnapshot, "memory">; at: number } {
 	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	if (decoder.decode(bytes.subarray(0, MAGIC.length)) !== MAGIC) throw new Error("not an unkernel snapshot");
 	let p = MAGIC.length;
 	const hlen = headerLength(dv.getUint32(p, true));
 	p += 4;
-	const h = checkHeader(JSON.parse(decoder.decode(bytes.subarray(p, p + hlen))));
+	const h = checkHeader(JSON.parse(decoder.decode(bytes.subarray(p, p + hlen))), versions);
 	p += hlen;
 	const input = bytes.slice(p, p + h.inputBytes);
 	p += h.inputBytes;
@@ -579,16 +631,7 @@ export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
 	if (gpuBytes && gpuBytes > bytes.length - p) throw new Error(`snapshot: the file ended early (gpuBytes ${gpuBytes}, ${Math.max(0, bytes.length - p)} bytes left)`);
 	const gpu = bytes.slice(p, p + gpuBytes);
 	p += gpuBytes;
-	const memory = newSnapshotMemory(h.memoryBytes);
-	const used = new Uint8Array(Math.ceil(h.memoryBytes / CHUNK));
-	for (let i = 0; i < h.chunks; i++) {
-		const c = dv.getUint32(p, true);
-		memory.set(bytes.subarray(p + 4, p + 4 + CHUNK), c * CHUNK);
-		used[c] = 1;
-		p += 4 + CHUNK;
-	}
-	usedChunks.set(memory, used);
-	return fromHeader(h, memory, input, gpu);
+	return { h, snapshot: headerSnapshot(h, input, gpu), at: p };
 }
 
 /** A header's length at most: the largest seen is under 200 KB (a LineageOS machine's, 2026-12-03). */
@@ -604,13 +647,13 @@ function headerLength(n: number): number {
 /**
  * The header's numbers that the decoders allocate from, checked before they
  * do, so that a damaged or hostile header is refused rather than answered
- * with an allocation of many GiB: the version, the memory (whole 64 KiB
- * chunks, at most 4 GiB, or 16 GiB, V8's bound, for memory64), the input
- * and the chunk count (at most the memory's chunks).
+ * with an allocation of many GiB: the version (one of `versions`), the
+ * memory (whole 64 KiB chunks, at most 4 GiB, or 16 GiB, V8's bound, for
+ * memory64), the input and the chunk count (at most the memory's chunks).
  */
-function checkHeader(h: ReturnType<typeof JSON.parse>): ReturnType<typeof JSON.parse> {
+function checkHeader(h: ReturnType<typeof JSON.parse>, versions: readonly number[] = [1, 2]): ReturnType<typeof JSON.parse> {
 	if (!h || typeof h !== "object") throw new Error("snapshot: the header is not an object");
-	if (h.version !== 1 && h.version !== 2) throw new Error(`unsupported snapshot version ${h.version}`);
+	if (!versions.includes(h.version)) throw new Error(`unsupported snapshot version ${h.version}`);
 	const n = h.memoryBytes;
 	if (!Number.isSafeInteger(n) || n <= 0 || n % CHUNK || n > (h.memory64 ? 2 ** 34 : 2 ** 32)) throw new Error(`snapshot: bad memoryBytes ${n}`);
 	if (!Number.isSafeInteger(h.inputBytes) || h.inputBytes < 0 || h.inputBytes > MAX_INPUT_BYTES) throw new Error(`snapshot: bad inputBytes ${h.inputBytes}`);
@@ -629,9 +672,10 @@ function gpuLength(h: ReturnType<typeof JSON.parse>): number {
 	return h.gpuBytes;
 }
 
-function fromHeader(h: ReturnType<typeof JSON.parse>, memory: Uint8Array, input: Uint8Array, gpu?: Uint8Array): KernelSnapshot {
+/** The snapshot a checked header describes, all but its memory, with the file's input and gpu bytes. */
+function headerSnapshot(h: ReturnType<typeof JSON.parse>, input: Uint8Array, gpu?: Uint8Array): Omit<KernelSnapshot, "memory"> {
 	const ttys = Array.isArray(h.ttys) ? (h.ttys as TtySessionSnapshot[]).filter((t) => t && typeof t.id === "string") : [];
-	return { version: 1, fingerprint: h.fingerprint, cpus: Number.isInteger(h.cpus) && h.cpus > 1 ? h.cpus : 1, memory64: h.memory64, memory, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
+	return { version: 1, fingerprint: h.fingerprint, cpus: Number.isInteger(h.cpus) && h.cpus > 1 ? h.cpus : 1, memory64: h.memory64, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
 		disks: Array.isArray(h.disks) ? h.disks : [], devices: h.devices && typeof h.devices === "object" ? h.devices : {}, ...(ttys.length ? { ttys } : {}), ...(gpu?.length ? { gpu } : {}) };
 }
 
@@ -680,7 +724,7 @@ export async function decodeSnapshotStream(stream: ReadableStream<Uint8Array>, {
 			used[c] = 1;
 		}
 		usedChunks.set(memory, used);
-		return fromHeader(h, memory, input, gpu);
+		return { ...headerSnapshot(h, input, gpu), memory };
 	} finally {
 		void reader.cancel().catch(() => {});
 	}

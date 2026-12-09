@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The pieces format (format 2) of a snapshot: its memory in pieces that are
+// made and read on their own, so that a pool of workers can compress a save
+// in parallel and unpack it in parallel into one memory.
+//
+// The head is the format-1 file (snapshot.ts, encodeSnapshot) without memory
+// chunks: its header has `version: 3`, so that a format-1 decoder refuses it
+// by its version, `chunks: 0`, and `pieces`, their count. A piece is the
+// format-1 chunk records (a u32 chunk index, then 64 KiB) of the non-zero
+// chunks of one range of chunks (pieceRanges), in order, and nothing else: a
+// piece has no header, so whatever stores it keeps its range and a hash
+// beside it. An in-place snapshot's free pages (KernelSnapshot.freePages)
+// are written as zeros, as a copied snapshot has them, and a chunk with
+// nothing but zeros and free pages is left out.
+
+import { CHUNK, CHUNK_RECORD, PAGE, decodeFileStart, encodeFileStart, readChunkRecord, writeChunkRecord, type KernelSnapshot } from "./snapshot.ts";
+import { isZeroBytes } from "./zero-scan.ts";
+
+/** Chunks per piece: 32 MiB of memory, so a 2 GiB machine makes 64 pieces for a pool of workers to share. */
+export const PIECE_CHUNKS = 512;
+
+/** The header version of a head (versions 1 and 2 are format 1's). */
+const HEAD_VERSION = 3;
+
+/** The pages of a chunk; one bit each in a chunk's free mask. */
+const CHUNK_PAGES = CHUNK / PAGE;
+const ALL_FREE = 2 ** CHUNK_PAGES - 1;
+
+/** The chunks of one piece: chunk indexes from `first` up to `end` (not included). */
+export interface PieceRange {
+	first: number;
+	end: number;
+}
+
+/** The pieces of a memory of `memoryBytes`: contiguous ranges of `pieceChunks` chunks (the last may be shorter), in order, covering every chunk. */
+export function pieceRanges(memoryBytes: number, pieceChunks = PIECE_CHUNKS): PieceRange[] {
+	if (!Number.isSafeInteger(memoryBytes) || memoryBytes < 0 || memoryBytes % CHUNK) throw new Error(`snapshot: bad memoryBytes ${memoryBytes}`);
+	if (!Number.isSafeInteger(pieceChunks) || pieceChunks < 1) throw new Error(`snapshot: bad pieceChunks ${pieceChunks}`);
+	const chunks = memoryBytes / CHUNK, out: PieceRange[] = [];
+	for (let first = 0; first < chunks; first += pieceChunks) out.push({ first, end: Math.min(first + pieceChunks, chunks) });
+	return out;
+}
+
+/** The head of `s` in `pieces` pieces: the format-1 file of `s` without memory chunks, header version 3. */
+export function encodeHead(s: KernelSnapshot, pieces: number): Uint8Array {
+	const mem = s.memory;
+	if (mem.byteLength % CHUNK || mem.byteOffset % 4) throw new Error("snapshot memory must be whole 64 KiB pages");
+	if (!Number.isSafeInteger(pieces) || pieces < 1 || pieces > mem.byteLength / CHUNK) throw new Error(`snapshot: bad pieces ${pieces}`);
+	return encodeFileStart(s, 0, { version: HEAD_VERSION, pieces }).out;
+}
+
+/**
+ * Read a head (encodeHead): the snapshot without its memory (and without
+ * free pages: the pieces have them as zeros), the memory's size and the
+ * number of pieces. Throws on another version, or bytes it does not account
+ * for (a head cut short, or anything after it).
+ */
+export function decodeHead(bytes: Uint8Array): { snapshot: Omit<KernelSnapshot, "memory">; memoryBytes: number; pieces: number } {
+	const { h, snapshot, at } = decodeFileStart(bytes, [HEAD_VERSION]);
+	if (at !== bytes.length) throw new Error(`snapshot: a head of ${bytes.length} bytes, its header accounts for ${at}`);
+	const memoryBytes: number = h.memoryBytes;
+	if (!Number.isSafeInteger(h.pieces) || h.pieces < 1 || h.pieces > memoryBytes / CHUNK) throw new Error(`snapshot: bad pieces ${h.pieces}`);
+	return { snapshot, memoryBytes, pieces: h.pieces };
+}
+
+/** The pages of chunk `c` that `free` (a free-page map, or null: none) marks free, bit i for the chunk's i-th page. */
+function freeMask(free: Uint8Array | null, c: number): number {
+	if (!free) return 0;
+	const at = c * (CHUNK_PAGES / 8);
+	let mask = 0;
+	for (let i = 0; i < CHUNK_PAGES / 8; i++) mask |= (free[at + i] ?? 0) << (8 * i);
+	return mask;
+}
+
+/** Whether chunk `c` of `mem` is zero in every page `freeMask` does not mark. */
+function zeroBut(mem: Uint8Array, c: number, freeMask: number): boolean {
+	if (!freeMask) return isZeroBytes(mem, c * CHUNK, CHUNK);
+	for (let i = 0; i < CHUNK_PAGES; i++) if (!((freeMask >> i) & 1) && !isZeroBytes(mem, c * CHUNK + i * PAGE, PAGE)) return false;
+	return true;
+}
+
+/** Throw unless `r` is a range of whole chunks of `memory`. */
+function checkRange(memory: Uint8Array, r: PieceRange): void {
+	if (!Number.isSafeInteger(r.first) || !Number.isSafeInteger(r.end) || r.first < 0 || r.first > r.end || r.end * CHUNK > memory.byteLength)
+		throw new Error(`snapshot: piece ${r.first}-${r.end} is outside the memory's ${Math.floor(memory.byteLength / CHUNK)} chunks`);
+}
+
+/**
+ * The piece of range `r` of `memory`: the chunk records of its chunks that
+ * are not zero, in order, the pages `freePages` marks (one bit per 4 KiB
+ * page, least significant bit first; null: none) written as zeros; a chunk
+ * that is all free, or zero but for its free pages, is left out.
+ */
+export function encodePiece(memory: Uint8Array, freePages: Uint8Array | null, r: PieceRange): Uint8Array {
+	checkRange(memory, r);
+	const kept: number[] = [], masks: number[] = [];
+	for (let c = r.first; c < r.end; c++) {
+		const mask = freeMask(freePages, c);
+		if (mask === ALL_FREE || zeroBut(memory, c, mask)) continue;
+		kept.push(c);
+		masks.push(mask);
+	}
+	const out = new Uint8Array(kept.length * CHUNK_RECORD);
+	for (let i = 0, at = 0; i < kept.length; i++) at = writeChunkRecord(out, at, memory, kept[i]!, masks[i]!);
+	return out;
+}
+
+/**
+ * Write the chunk records of a piece of range `r` (encodePiece) to their
+ * places in `memory` (whose other chunks it leaves as they are); returns
+ * how many there were. Throws on a chunk outside `r`, or bytes that are not
+ * whole records (one cut short, or bytes past the last).
+ */
+export function decodePieceInto(memory: Uint8Array, raw: Uint8Array, r: PieceRange): number {
+	checkRange(memory, r);
+	if (raw.length % CHUNK_RECORD)
+		throw new Error(`snapshot: piece ${r.first}-${r.end} of ${raw.length} bytes is not whole chunk records (one cut short, or bytes past the last)`);
+	let n = 0;
+	for (let at = 0; at < raw.length; at += CHUNK_RECORD, n++) {
+		const { index, data } = readChunkRecord(raw, at);
+		if (index < r.first || index >= r.end) throw new Error(`snapshot: chunk ${index} is outside its piece ${r.first}-${r.end}`);
+		memory.set(data, index * CHUNK);
+	}
+	return n;
+}
+
+/** The snapshot of a head (decodeHead) and the memory its pieces were decoded into. */
+export function snapshotOf(head: ReturnType<typeof decodeHead>, memory: Uint8Array): KernelSnapshot {
+	if (memory.byteLength !== head.memoryBytes) throw new Error(`snapshot: a memory of ${memory.byteLength} bytes for a head of ${head.memoryBytes}`);
+	return { ...head.snapshot, memory };
+}
