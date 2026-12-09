@@ -13,8 +13,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { androidReason, apkInstall, codePaths, installSession, plainReason, type ApkRun } from "../src/android-apk.ts";
-import { bundlePlan, damaged, REFUSE_AAB } from "../src/android-bundle.ts";
+import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_USER, plainReason, writeGameData, type ApkRun } from "../src/android-apk.ts";
+import { bundlePlan, damaged, gameNoRoom, REFUSE_AAB } from "../src/android-bundle.ts";
 import { toastFor } from "../src/android-view.ts";
 import { NOT_ZIP, zipDirectory } from "../src/zip-read.ts";
 import { zipFile, type FixtureEntry } from "./zip-fixture.ts";
@@ -282,6 +282,10 @@ const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
 
 interface Write { stdin: WritableStream<Uint8Array>; out: () => Promise<string>; code: number }
 interface Over {
+	/** The package the install makes (default org.test.app), the data disk's free 1K blocks, and a dd's exit code and stderr by file name. */
+	installs?: string;
+	free?: number;
+	dd?: (name: string) => { code?: number; stderr?: string } | undefined;
 	/** An exec answer by its joined args (after `cmd`), else the default. */
 	exec?: (a: string) => Promise<ExecResult> | undefined;
 	/** An install-write's stdin, its answer and its exit code, by part name; `done` ends the write. */
@@ -292,15 +296,22 @@ interface Over {
 function android(o: Over = {}) {
 	const calls: string[][] = [];
 	const got: Record<string, Uint8Array[]> = {};
+	const spawnOpts: object[] = [];
 	const kills: string[] = [];
+	const users: Array<number | undefined> = [];
 	let lists = 0;
 	const vm = {
-		exec: (cmd: string, args: string[]) => {
+		exec: (cmd: string, args: string[], opt?: { user?: number }) => {
 			calls.push([cmd, ...args]);
+			users.push(opt?.user);
 			const a = args.join(" ");
 			const over = o.exec?.(a);
 			if (over) return over;
-			if (a === "package list packages -f") return done(lists++ ? "package:/data/app/~~A1==/org.test.app-B2==/base.apk=org.test.app" : "");
+			if (a === "package list packages -f") return done(lists++ ? `package:/data/app/~~A1==/${o.installs ?? "org.test.app"}-B2==/base.apk=${o.installs ?? "org.test.app"}` : "");
+			if (cmd === "df") return done(`Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/vdb 16337788 1234 ${o.free ?? 15000000} 1% /data\n`);
+			if (cmd === "test") return done("", 1);
+			if (cmd === "mkdir" || cmd === "rm" || cmd === "rmdir" || cmd === "chown" || cmd === "chmod") return done("");
+			if (a.startsWith("package list packages -U")) return done(`package:${args[4]} uid:10098\n`);
 			if (a.startsWith("package install-create")) return done("Success: created install session [7]\n"); // D3
 			if (a === "package install-commit 7") return done("Success\n");
 			if (a === "package install-abandon 7") return done("Success\n");
@@ -308,8 +319,17 @@ function android(o: Over = {}) {
 			if (a.startsWith("activity start-activity")) return done("Status: ok\nLaunchState: COLD\n");
 			return done("", 1, `no ${cmd} ${a}`);
 		},
-		spawn: (cmd: string, args: string[]) => {
+		spawn: (cmd: string, args: string[], opt?: object) => {
 			calls.push(["spawn", cmd, ...args]);
+			users.push((opt as { user?: number } | undefined)?.user);
+			if (cmd === "dd") {
+				const name = args[0]!.slice(args[0]!.lastIndexOf("/") + 1);
+				spawnOpts.push(opt!);
+				const w = o.dd?.(name);
+				const chunks = got[name] = [] as Uint8Array[];
+				const stdin = new WritableStream<Uint8Array>({ write: (c) => void chunks.push(c) });
+				return Promise.resolve({ stdin, stdout: textStream(""), stderr: textStream(w?.stderr ?? "0+1 records in\n"), ended: Promise.resolve({ type: "exit", code: w?.code ?? 0 }), kill: (s: string) => void kills.push(s) });
+			}
 			if (args[1] !== "install-write") {
 				return Promise.resolve({ stdin: new WritableStream(), stdout: textStream("Success\n"), stderr: textStream(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: (s: string) => void kills.push(s) });
 			}
@@ -326,7 +346,7 @@ function android(o: Over = {}) {
 			return Promise.resolve({ stdin, stdout: out, stderr: textStream(""), ended: finished.then(() => ({ type: "exit", code })), kill: (s: string) => void kills.push(s) });
 		},
 	};
-	return { vm: vm as unknown as KernelHandle, calls, got, kills };
+	return { vm: vm as unknown as KernelHandle, calls, got, kills, users, spawnOpts };
 }
 const joined = (c: Uint8Array[]) => Buffer.concat(c);
 const abandons = (calls: string[][]) => calls.filter((c) => c[2] === "install-abandon").length;
@@ -473,4 +493,114 @@ test("apkInstall: a real APK, a part flagged as encrypted (Android ignores that)
 	assert.deepEqual(p.a.calls.find((c) => c[0] === "spawn")!.slice(2, 4), ["package", "install"]);
 	assert.equal(p.apk.runs[0]!.format, "apk");
 	assert.equal(p.apk.runs[0]!.result, "opened");
+});
+
+// ---- .xapk: game data ----
+
+const OBB1 = bytes(204800, 5), OBB2 = bytes(4096, 9);
+const GAME = "com.example.game";
+const MAIN = `main.12.${GAME}.obb`, PATCH = `patch.12.${GAME}.obb`;
+const xapk = () => zipFile("game.xapk", [
+	{ name: "manifest.json", data: JSON.stringify({ package_name: GAME, split_apks: [{ file: "base.apk", id: "base" }, { file: "config.arm64_v8a.apk", id: "config.arm64_v8a" }] }) },
+	{ name: "base.apk", data: bytes(4096, 3), method: 0 },
+	{ name: "config.arm64_v8a.apk", data: bytes(4096, 7), method: 0 },
+	{ name: "config.xxhdpi.apk", data: bytes(4096, 13), method: 0 },
+	{ name: `Android/obb/${GAME}/${MAIN}`, data: OBB1 },
+	{ name: `Android/obb/${GAME}/${PATCH}`, data: OBB2, method: 0 },
+]);
+const gamePlan = async (f: File) => bundlePlan(f, await zipDirectory(f), "xapk");
+const DIR = `${OBB_ROOT}/${GAME}`;
+
+test("OBB_ROOT and OBB_USER: the data disk's path, written as root", () => {
+	assert.equal(OBB_ROOT, "/data/media/0/Android/obb");
+	assert.equal(OBB_USER, 0);
+});
+
+test("freeBytes: the data line's Available field times 1024, whatever its mount point; no numbers rejects", async () => {
+	const a = android();
+	assert.equal(await freeBytes(a.vm), 15000000 * 1024);
+	assert.deepEqual(a.calls, [["df", "-k", "/data"]]);
+	const { vm } = fakeVm(() => done("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/wdb 4103904 37724 4066180 1% /mnt/androidwritable/0/emulated/0/Android/obb\n"));
+	assert.equal(await freeBytes(vm), 4066180 * 1024);
+	const { vm: bad } = fakeVm(() => done("df: /data: No such file or directory\n", 1));
+	await assert.rejects(freeBytes(bad), /^Error: df -k \/data: df: \/data: No such file or directory$/);
+	const { vm: head } = fakeVm(() => done("Filesystem 1K-blocks Used Available Use% Mounted on\n"));
+	await assert.rejects(freeBytes(head), /^Error: df -k \/data: /);
+});
+
+test("apkInstall: an .xapk installs, then its OBB files are copied as root and handed to the app; then it opens", async () => {
+	const p = bundlePage({ installs: GAME }), f = xapk();
+	p.pick(f);
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(r.result, "opened", JSON.stringify(r));
+	const c = p.a.calls;
+	const at = (x: string[]) => c.findIndex((y) => y.join(" ") === x.join(" "));
+	assert.deepEqual(c[0], ["df", "-k", "/data"]);
+	assert.ok(at(["df", "-k", "/data"]) < at(["cmd", "package", "install-create", "-r", "-g", "-S", "8192"]));
+	const tail = c.slice(c.findIndex((y) => y[2] === "install-commit") + 1).filter((y) => y[0] !== "cmd" || y[2] !== "list" || y[3] !== "packages" || y[4] === "-U");
+	assert.deepEqual(tail.slice(0, 9), [
+		["test", "-d", DIR],
+		["mkdir", "-p", DIR],
+		["spawn", "dd", `of=${DIR}/${MAIN}`, "bs=1048576"],
+		["spawn", "dd", `of=${DIR}/${PATCH}`, "bs=1048576"],
+		["cmd", "package", "list", "packages", "-U", GAME],
+		["chown", "-R", "10098:1079", DIR],
+		["chmod", "2770", DIR],
+		["chmod", "660", `${DIR}/${MAIN}`],
+		["chmod", "660", `${DIR}/${PATCH}`],
+	]);
+	assert.deepEqual(p.a.spawnOpts, [{ pty: false, user: 0 }, { pty: false, user: 0 }]);
+	assert.deepEqual(joined(p.a.got[MAIN]!), Buffer.from(OBB1));
+	assert.deepEqual(joined(p.a.got[PATCH]!), Buffer.from(OBB2));
+	assert.equal(r.gameBytes, OBB1.length + OBB2.length);
+	const lines = p.statuses.filter(([k]) => k === "apk").map(([, v]) => v);
+	assert.ok(lines.some((l) => /: game data 2 of 2: \d+\.\d of \d+\.\d MiB \(/.test(l)));
+	assert.equal(p.a.users[c.findIndex((y) => y[0] === "mkdir")], 0, "mkdir as root");
+	assert.ok(c.findIndex((y) => y[0] === "chmod") < c.findIndex((y) => y[2] === "resolve-activity"), "the game data is in place before the app opens");
+	assert.ok(!c.some((y) => y[0] === "rm" || y[2] === "uninstall"));
+});
+
+test("apkInstall: no room for the app and its game data is refused before install-create", async () => {
+	const p = bundlePage({ installs: GAME, free: 1 }), f = xapk();
+	p.pick(f);
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(r.result, "refused", JSON.stringify(r));
+	assert.ok(r.message!.startsWith(`game.xapk: refused, ${gameNoRoom(8192 + OBB1.length + OBB2.length, 1024)} `));
+	assert.deepEqual(p.a.calls, [["df", "-k", "/data"]]);
+	assert.equal(p.explained.n, 1);
+});
+
+test("apkInstall: Android installs another package than the manifest names: failed, nothing written", async () => {
+	const p = bundlePage({ installs: "com.other" }), f = xapk();
+	p.pick(f);
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(r.result, "failed");
+	assert.ok(r.message!.endsWith(`installed com.other, but its game data was not copied: the bundle's manifest.json names ${GAME}, and Android installed com.other`), r.message);
+	assert.ok(!p.a.calls.some((y) => y[0] === "mkdir" || y[0] === "spawn" && y[1] === "dd" || y[2] === "install-abandon" || y[2] === "uninstall"));
+});
+
+test("apkInstall: the second dd fails: failed with its reason, every file begun removed as root, the folder this install made removed, the app kept", async () => {
+	const p = bundlePage({ installs: GAME, dd: (n) => n === PATCH ? { code: 1, stderr: "dd: write error: No space left on device\n0+1 records in\n" } : undefined }), f = xapk();
+	p.pick(f);
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(r.result, "failed");
+	assert.ok(r.message!.endsWith(`installed ${GAME}, but its game data was not copied: ${PATCH}: dd: write error: No space left on device`), r.message);
+	const c = p.a.calls;
+	const rm = c.findIndex((y) => y[0] === "rm");
+	assert.deepEqual(c[rm], ["rm", "-f", `${DIR}/${MAIN}`, `${DIR}/${PATCH}`]);
+	assert.equal(p.a.users[rm], 0);
+	assert.deepEqual(c[rm + 1], ["rmdir", DIR]);
+	assert.ok(!c.some((y) => y[0] === "chown" || y[2] === "uninstall" || y[2] === "install-abandon"));
+});
+
+test("writeGameData: a stdin count that is not the entry's size fails", async () => {
+	const a = android();
+	const f = zipFile("g.xapk", [{ name: "manifest.json", data: JSON.stringify({ package_name: GAME }) }, { name: `${GAME}.apk`, data: "x" }, { name: `Android/obb/${GAME}/${MAIN}`, data: OBB2, size: 5000 }]);
+	const plan = await gamePlan(f);
+	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `${MAIN}: 4096 of 5000 bytes written` });
+	assert.deepEqual(a.calls.filter((y) => y[0] === "rm"), [["rm", "-f", `${DIR}/${MAIN}`]]);
 });

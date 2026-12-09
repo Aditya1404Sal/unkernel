@@ -16,6 +16,9 @@
 //      because Android answers Success with the declared size even when fewer came, and any failure before
 //      the commit ends the session with install-abandon. One idle limit (IDLE_MS) covers the session: it
 //      is re-armed by every chunk sent and every answer, and its end kills the running write.
+//      An .xapk's game data (OBB files) is copied after the commit, as root, into the app's OBB folder
+//      (writeGameData): one dd per file with the file's bytes on stdin, then the folder and files are handed to
+//      the app's uid. A failure removes the files begun and leaves the app installed.
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
@@ -31,7 +34,7 @@
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
-import { bundlePlan, damaged, kindOf, Refusal, type BundlePlan, type FileKind } from "./android-bundle.ts";
+import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
 import { ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
 
@@ -137,6 +140,117 @@ export function plainReason(reason: string): string {
 }
 
 class Idle extends Error {}
+
+/** The free bytes of the data disk: `df -k /data`'s data line, its Available field (4th) times 1024. */
+export async function freeBytes(v: KernelHandle): Promise<number> {
+	const x = await v.exec("df", ["-k", "/data"], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
+	// The mount point column is not /data on this Android, so only the number fields are read.
+	const f = x.stdout.trim().split("\n").at(-1)?.trim().split(/\s+/) ?? [];
+	const n = f.length >= 4 && /^\d+$/.test(f[3]!) && /^\d+$/.test(f[1]!) ? Number(f[3]) : NaN;
+	if (x.exitCode !== 0 || !Number.isFinite(n)) throw new Error(`df -k /data: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
+	return n * 1024;
+}
+
+/** Where an app's game data goes: the data disk's own path (the guest's /storage bind mounts are not used), written as root. */
+export const OBB_ROOT = "/data/media/0/Android/obb";
+export const OBB_USER: number | "app" = 0;
+/** The group Android gives an app's OBB folder (ext_obb_rw). */
+const OBB_GROUP = 1079;
+
+/**
+ * Copies an .xapk's game data into OBB_ROOT/<pkg>: one dd per file, the file's bytes (read from the zip, inflated) on
+ * its stdin, counted against the entry's size; then the folder and files go to the app's uid and group, as Android
+ * gives its own app folders. Any failure removes every file begun (and the folder when this call made it) and throws
+ * the reason. `say` gets the progress line without the file's head.
+ */
+export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
+	const dir = `${OBB_ROOT}/${pkg}`;
+	const ctl = new AbortController();
+	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
+	aborted.catch(() => {});
+	const guard = <T>(p: Promise<T>) => Promise.race([p, aborted]);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let running: Subprocess | undefined;
+	const arm = () => {
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			ctl.abort();
+			running?.kill("KILL");
+		}, limitMs);
+	};
+	const as = { user: OBB_USER as number, signal: ctl.signal };
+	const sh = async (cmd: string, args: string[]) => {
+		const x = await guard(v.exec(cmd, args, as));
+		arm();
+		if (x.exitCode !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
+		return x;
+	};
+	const begun: string[] = [];
+	let made = false;
+	try {
+		arm();
+		made = (await guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
+		await sh("mkdir", ["-p", dir]);
+		for (const [i, g] of game.entries()) {
+			const path = `${dir}/${g.name}`;
+			begun.push(path);
+			r.sending ??= Math.round(performance.now());
+			const p = running = await guard(v.spawn("dd", [`of=${path}`, "bs=1048576"], { pty: false, user: OBB_USER as number }));
+			arm();
+			const out = readText(p.stdout), err = readText(p.stderr);
+			out.catch(() => {});
+			err.catch(() => {});
+			let sent = 0;
+			let shown = 0;
+			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`);
+			line();
+			const counted = (await guard(zipEntryStream(file, g.entry))).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+				transform(c, c2) {
+					sent += c.length;
+					arm();
+					const now = performance.now();
+					if (now - shown > 250) {
+						shown = now;
+						line();
+					}
+					c2.enqueue(c);
+				},
+			}));
+			// EPIPE: dd stopped reading (it failed), and its stderr says why. Any other error is the browser's.
+			let readError: Error | undefined;
+			await guard(counted.pipeTo(p.stdin).catch((e: unknown) => {
+				if ((e as { code?: unknown }).code !== "EPIPE") readError = e as Error;
+			}));
+			if (readError) throw new Error(`${g.name}: the browser could not read it after ${MiB(sent)} MiB: ${readError.message}`);
+			const [, stderr] = await guard(Promise.all([out, err]));
+			const end = await guard(p.ended);
+			arm();
+			running = undefined;
+			if (end.type !== "exit" || end.code !== 0) {
+				const lines = stderr.trim().split("\n").map((l) => l.trim());
+				const why = lines.filter((l) => l.startsWith("dd:")).join("; ") || lines.join(" ").trim();
+				throw new Error(`${g.name}: ${why || (end.type === "exit" ? `exit ${end.code}` : JSON.stringify(end))}`);
+			}
+			if (sent !== g.entry.size) throw new Error(`${g.name}: ${sent} of ${g.entry.size} bytes written`);
+			line();
+		}
+		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
+		const uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
+		if (!uid) throw new Error(`Android gave no user id for ${pkg}: ${listed.stdout.trim()}`);
+		await sh("chown", ["-R", `${uid}:${OBB_GROUP}`, dir]);
+		await sh("chmod", ["2770", dir]);
+		for (const g of game) await sh("chmod", ["660", `${dir}/${g.name}`]);
+	} catch (e) {
+		clearTimeout(timer);
+		running?.kill("KILL");
+		const quick = { user: OBB_USER as number, signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) };
+		if (begun.length) await v.exec("rm", ["-f", ...begun], quick).catch((a: unknown) => say(`could not remove the game data: ${(a as Error).message}`));
+		if (made) await v.exec("rmdir", [dir], quick).catch(() => {});
+		throw e instanceof Idle ? new Error(`no progress from Android for ${limitMs / 1000} s; the copy was stopped`) : e;
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 /**
  * Installs a bundle's parts in one Android install session; resolves to the commit's output. `say` gets the progress
@@ -326,8 +440,11 @@ export function apkInstall(o: Options) {
 			if (plan) {
 				r.parts = plan.parts.map((x) => x.file);
 				r.left = [...plan.left];
-				r.gameBytes = plan.gameBytes;
 				o.log(`[apk] ${r.file}: ${kind}, ${plan.parts.length} parts, left out: ${plan.left.join(", ") || "none"}`);
+			}
+			if (plan?.game.length) {
+				const need = plan.partBytes + plan.gameBytes, free = await freeBytes(v);
+				if (need > free) throw new Refusal(gameNoRoom(need, free));
 			}
 			const before = await codePaths(v);
 			if (plan) r.android = await installSession(v, file, plan, r, (m) => show(r, m));
@@ -339,6 +456,15 @@ export function apkInstall(o: Options) {
 			if (changed.length > 1) o.log(`[apk] ${r.file}: more than one package changed: ${changed.join(", ")}`);
 			const pkg = r.pkg = changed[0]!;
 			if (!/^[\w.]+$/.test(pkg)) throw new Error(`an unexpected package name: ${JSON.stringify(pkg)}`);
+			if (plan?.game.length) {
+				if (pkg !== plan.pkg) throw new Error(`installed ${pkg}, but its game data was not copied: the bundle's manifest.json names ${plan.pkg}, and Android installed ${pkg}`);
+				try {
+					await writeGameData(v, file, plan.game, pkg, r, (m) => show(r, m));
+				} catch (e) {
+					throw new Error(`installed ${pkg}, but its game data was not copied: ${(e as Error).message}`);
+				}
+				r.gameBytes = plan.gameBytes;
+			}
 			show(r, `installed ${pkg} in ${s(r.installed - r.at)} s; looking for its launcher activity (${since(r)})`);
 			const ra = await v.exec("cmd", ["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
 				"-c", "android.intent.category.LAUNCHER", pkg], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });

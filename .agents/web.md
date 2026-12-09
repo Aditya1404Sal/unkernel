@@ -3088,7 +3088,19 @@ panel's rows, tiles and settings with their components.
   because Android answers Success with the declared size even when
   fewer came; a failure before the commit ends the session with
   `install-abandon`, and one idle limit (`IDLE_MS`, 600 s without a
-  chunk or an answer) kills a stuck write. A file the page cannot use
+  chunk or an answer) kills a stuck write. An .xapk's game data (its
+  `Android/obb/` files) is copied after the commit (`writeGameData`),
+  once `freeBytes` (`df -k /data`, the Available field) has shown room
+  for the parts and the data: as root (the guest's tty server runs only
+  root), `mkdir -p /data/media/0/Android/obb/PKG`, one `dd` per file
+  with the file's bytes on stdin (counted against the entry's size),
+  then `chown -R UID:1079`, `chmod 2770` on the folder and `chmod 660`
+  on each file, UID from `cmd package list packages -U PKG`, which is
+  the owner, group and mode Android gives its own app folders. When the
+  package Android installed is not the one manifest.json names, nothing
+  is written. A failure removes every file begun (and the folder this
+  install made), keeps the app installed, and the message names the
+  package; uninstalling the app removes its OBB folder. A file the page cannot use
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
   is refused before anything is sent, with the "Will my app work?"
   panel opened. Install APK's tile shows a bar while it runs, and the
