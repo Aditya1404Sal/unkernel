@@ -3308,11 +3308,27 @@ A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` l
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, the phone's internet (`INTERNET_TEXT`),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
-page (`/licenses.md`, which the site keeps because the page links it) and the contact. The set and the image come
+page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
 through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
+
+Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
+`RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
+(Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
+URLs are absolute, so the site's `/` is a copy of the latest release's
+page) and with `KW_ANDROID_KERNEL_URL=/<id>/_android/unkernel.wasm`. A
+build of the android page writes `android-release.json` beside it (the
+release, its path and `servedBuild`: the kernel build id, the image the
+guest sees, the renderer's SHA-256s), from which the deploy's assembly
+writes the site's `/releases.json` (kept releases, latest last); the sets
+stay at `/lineage/`. A release is one phone build and stays runnable: a
+saved phone of another build (`saveChoice`) gets the update card when a
+kept release runs it (Continue on it opens that release's page with Next
+`continue`, which continues it at once) or the gone card when none does,
+and a loaded file of another kept release's build links to that release's
+page (`OnRelease`).
 
 A visit that restores a set checks the GPU before the big download
 (`wasmdroid-gpu-check.ts` `checkGpu`, started while the human check runs;

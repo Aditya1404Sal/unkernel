@@ -12,10 +12,14 @@
 // fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary)
 // and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
 // (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
+// In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
+// and the save's release; Continue on it, #continue-old, primary, and Start a new phone on the latest, #start-latest,
+// which on the latest's own page waits for the circle's Start) or, when no kept release runs it, the gone card
+// (#gone-card) with Delete save (#delete-gone, which asks first). android.ts wires the three.
 import { answerDeleteSave, answerReplace, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import {
 	CANCEL_LABEL, CONTINUE_LABEL, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE,
-	START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, replaceNote, roomLine, savedFacts, savedWhen, welcomeFacts,
+	START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, replaceNote, roomLine, savedFacts, savedWhen, startNewOn, updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
 
@@ -71,6 +75,31 @@ export function WelcomeCard() {
 				<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled={!ready}>{CONTINUE_LABEL}</button>
 				<button id="start-new" type="button" className="btn btn-sm" disabled={!ready}>{START_NEW_LABEL}</button>
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
+			</span>
+		</section>
+	);
+}
+
+export function UpdateCard() {
+	const old = useAndroidUi((s) => (s.phase === "landing" ? s.oldSave : null));
+	const ready = useAndroidUi((s) => s.circle.kind === "ready");
+	if (!old) return null;
+	const c = old.choice;
+	if (c.kind === "gone") {
+		return (
+			<section id="gone-card" role="status" className="android-note cc-savecard android-welcome">
+				<p>{goneLine(c.old)}</p>
+				{old.note && <p role="alert" className="android-welcome-note">{old.note}</p>}
+				<span className="cc-savecard-actions"><button id="delete-gone" type="button" className="btn btn-sm">{DELETE_SAVE_LABEL}</button></span>
+			</section>
+		);
+	}
+	return (
+		<section id="update-card" role="status" className="android-note cc-savecard android-welcome">
+			<p>{updateLine(c.latest.id, c.latest.changes, c.old.id)}</p>
+			<span className="cc-savecard-actions">
+				<button id="continue-old" type="button" className="btn btn-sm btn-primary">{continueOn(c.old.id)}</button>
+				<button id="start-latest" type="button" className="btn btn-sm" disabled={old.here && !ready}>{startNewOn(c.latest.id)}</button>
 			</span>
 		</section>
 	);

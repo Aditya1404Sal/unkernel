@@ -12,7 +12,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { NotRestored, type SaveManifest, type Served } from "../src/android-manifest.ts";
 import { beginSave, readSaved, savedFile } from "../src/saved-phone.ts";
-import { FILE_MAGIC, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
+import { FILE_MAGIC, OnRelease, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
+import type { Release } from "../src/releases.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -236,4 +237,39 @@ test("a file this page cannot run (fits refuses it) is refused before the hashes
 	// One it can run goes on.
 	const ok = await loadFile(await fileOfSave(b.m, b.part), { served: SERVED, fits: async () => {}, replace: async () => true }, { root });
 	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "B");
+});
+
+test("a file of another build: that release's page when a kept release runs it, else that none does; nothing written", async () => {
+	const { root } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	const before = await slotHashes(root);
+	const build = { kernel: "0badc0de", image: "b".repeat(64), virgl: "3".repeat(64), glue: "4".repeat(64) };
+	const other = fakeSave({ phoneId: "C", release: "v7", build });
+	const f = await fileOfSave(other.m, other.part);
+	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, changes: ["Saves."] };
+	const v8: Release = { id: "v8", path: "/v8/", date: "2027-01-10", build: { kernel: SERVED.kernel.buildId, image: "a".repeat(64), virgl: "1".repeat(64), glue: "2".repeat(64) }, changes: ["Newer."] };
+	const stages: string[] = [];
+	let asked = 0, fitted = 0, lists = 0;
+	const ctx = (releases?: () => Promise<Release[]>) => ({
+		served: SERVED, releases, fits: async () => void fitted++, replace: async () => (asked++, true), stage: (w: string) => void stages.push(w),
+	});
+	// A kept release runs it: OnRelease names that release (its page loads the file).
+	await assert.rejects(loadFile(f, ctx(async () => (lists++, [v7, v8])), { root }),
+		(e: unknown) => e instanceof OnRelease && e.release === v7 && e.message === "its phone runs on v7; open v7 and load it there");
+	// None does: the plain refusal, with the release the file names.
+	await assert.rejects(loadFile(f, ctx(async () => (lists++, [v8])), { root }),
+		(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && e.message === "its phone is on v7, which this site no longer runs");
+	// The list cannot be read, or the page has none: the build's own refusal.
+	for (const releases of [async () => { lists++; throw new Error("/releases.json answered 404"); }, undefined]) {
+		await assert.rejects(loadFile(f, ctx(releases), { root }),
+			(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && /^the snapshot is of kernel build #0badc0de, this page serves #6d76af28e3c0$/.test(e.message));
+	}
+	assert.equal(lists, 3);
+	assert.deepEqual([asked, fitted], [0, 0], "refused before the fits check and the question");
+	assert.equal(stages.some((s) => s.startsWith("checking the file")), false, "refused before the hashes");
+	assert.deepEqual(await slotHashes(root), before, "the browser's saved phone is unchanged");
+	// This page's build never asks for the list.
+	const mine = fakeSave({ phoneId: "D", release: "v6" });
+	const ok = await loadFile(await fileOfSave(mine.m, mine.part), ctx(async () => assert.fail("the list was read")), { root });
+	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "D");
 });

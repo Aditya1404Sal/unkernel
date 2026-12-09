@@ -30,7 +30,7 @@ test("takeNext: any other value is removed and gives null", () => {
 });
 
 test("takeNext keeps restart", () => {
-	for (const v of ["restart", "start", "delete", "delete-download"] as const) {
+	for (const v of ["restart", "start", "delete", "delete-download", "continue"] as const) {
 		const s = mapStorage(new Map([[NEXT_KEY, v]]));
 		assert.equal(takeNext(s), v);
 		assert.equal(s.m.has(NEXT_KEY), false);
@@ -54,6 +54,22 @@ test("autoStart", () => {
 	assert.equal(autoStart("restart", start1, true), "card");
 	assert.equal(autoStart("start", start1, true), "new", "a CPU or screen change starts a new phone at once");
 	assert.equal(autoStart(null, new URLSearchParams("start=0"), true), "card");
+});
+
+test("autoStart: continue (the update card's Continue on an older release) continues that page's save at once, else waits", () => {
+	assert.equal(autoStart("continue", new URLSearchParams(""), true), "continue");
+	assert.equal(autoStart("continue", new URLSearchParams("start=1"), true), "continue");
+	// No save of this page's build there (deleted meanwhile, or another build): nothing is picked.
+	assert.equal(autoStart("continue", new URLSearchParams(""), false), "none");
+	assert.equal(autoStart("continue", new URLSearchParams("start=1"), false), "none");
+});
+
+test("reloadFor: continue goes to another release's page", () => {
+	const session = mapStorage();
+	const went: string[] = [];
+	assert.equal(reloadFor("continue", session, mapStorage(), () => void went.push("/v7/")), true);
+	assert.equal(session.m.get(NEXT_KEY), "continue");
+	assert.deepEqual(went, ["/v7/"]);
 });
 
 test("takeNext: a storage that throws gives null", () => {

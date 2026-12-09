@@ -43,6 +43,10 @@
 // KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
 // A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
 // test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts).
+// KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
+// each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
+// beside it: its release (RELEASE, RELEASE_CHANGES), that path and the build a save of it records (servedBuild), from
+// which the site's releases.json is assembled.
 //
 // A local wland build (.agents/web.md, Wayland desktop): KW_WLAND_PKG=<dir>
 // (a copy of a wland checkout's package.json, LICENSE, README.md and dist/)
@@ -69,7 +73,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
-import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName } from "./scripts/kernel.ts";
+import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, type AndroidPage } from "./scripts/kernel.ts";
+import { RELEASE, RELEASE_CHANGES, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
 import { IMMUTABLE } from "./server/range.ts";
 
@@ -132,6 +137,17 @@ function licenses(bundled: BundledPackage[]): string {
 	return `${notice}\n## The page's packages\n\n${packages.join("\n")}`;
 }
 
+/** KW_BASE: the path the pages are served under, "/" by default; one that does not start and end with "/" fails the build. */
+function pageBase(v: string | undefined): string {
+	if (!v) return "/";
+	if (!/^\/(?:[\w.-]+\/)*$/.test(v)) throw new Error(`KW_BASE=${v}: give a path that starts and ends with "/", such as /v7/`);
+	return v;
+}
+const base = pageBase(process.env.KW_BASE);
+
+/** The android page a build's environment loaded (unkernel:android), whose release facts it writes. */
+const androidBuilt = new Map<string, AndroidPage>();
+
 /** The build output's directories and preset (Nitro's), known once Nitro has compiled. */
 let output: { dir: string; publicDir: string; preset: string } | undefined;
 
@@ -169,6 +185,7 @@ function wlandPkgPlugin(dir: string): Plugin {
 }
 
 export default defineConfig({
+	base,
 	// Every interface, so a phone on the LAN can open http://<this-machine>:8080/.
 	server: {
 		host: true,
@@ -207,14 +224,15 @@ export default defineConfig({
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
 				const turnstile = turnstileKeyFor(process.env, command === "serve", android);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest) } };
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{
 			// src/android.ts's android (scripts/kernel.ts AndroidPage, or null)
 			// and androidWhy (why none), and the dev server's android page files
 			// (serveAndroid()); before kernelPlugin(), whose /distros/ answers
-			// would refuse /distros/android.erofs.
+			// would refuse /distros/android.erofs. A build that has the page writes
+			// its release facts beside it (android-release.json).
 			name: "unkernel:android",
 			configureServer(server) {
 				server.middlewares.use(serveAndroid);
@@ -236,8 +254,16 @@ export default defineConfig({
 			resolveId: (id) => (id === "virtual:unkernel-android" ? `\0${id}` : null),
 			async load(id) {
 				if (id !== "\0virtual:unkernel-android") return null;
-				const a = await androidSource(this.environment.mode === "dev");
+				const dev = this.environment.mode === "dev";
+				const a = await androidSource(dev);
+				if (!dev && a.page) androidBuilt.set(this.environment.name, a.page);
 				return `export const android = ${JSON.stringify(a.page)};\nexport const androidWhy = ${JSON.stringify(a.why)};`;
+			},
+			generateBundle() {
+				const page = androidBuilt.get(this.environment.name);
+				if (!page) return;
+				const release = { id: RELEASE, path: base, build: servedBuild(page), changes: RELEASE_CHANGES };
+				this.emitFile({ type: "asset", fileName: "android-release.json", source: `${JSON.stringify(release, null, "\t")}\n` });
 			},
 		},
 		// src/sdk.ts's kernelUrl and kernelSmpUrl, glUrl and vkShaderUrl, and

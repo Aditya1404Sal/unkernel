@@ -24,6 +24,12 @@
 // .wasmdroid file dropped on the page, makes a downloaded copy the browser's saved phone (wasmdroid-file.ts loadFile:
 // the file is untrusted, so its manifest, build and every part's SHA-256 are checked before anything is replaced, and
 // another save is replaced only after the replace question) and continues it as Continue does.
+// Releases (releases.ts): this page is one release, frozen at its own path (/v7/; wasmdroid.dev/ is a copy of the latest's
+// page), and every kept release's page runs on. A saved phone of another build is looked up in the site's list
+// (/releases.json, read only then): when a kept release runs it, the update card offers Continue on that release (its
+// page, with Next "continue": that page continues it at once) and Start a new phone on the latest (here, or on its page
+// with Next "start"); when none does, the gone card says so and offers Delete save. A loaded file of another kept
+// release's build is not loaded here: the save slot links to that release's page, which loads it.
 // No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts DEFAULT_SET; ?fresh=1:
 // boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
@@ -84,7 +90,8 @@
 // lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
 // takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-apk, #row-off, #apkfile,
 // #start, #retry, #copy-link, #save, #row-save, #row-download, #sync, #stop, #cpus, #load-file and #loadfile, the
-// welcome card's #continue-saved, #start-new and #delete-saved, and the downloads' #saved-download, #room-download and
+// welcome card's #continue-saved, #start-new and #delete-saved, the update and gone cards' #continue-old, #start-latest
+// and #delete-gone, and the downloads' #saved-download, #room-download and
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
 // .hidden and #cpus's options.
 import { android, androidWhy } from "virtual:unkernel-android";
@@ -108,8 +115,8 @@ import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineage
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
 	androidUi, askCpus, askDeleteSave, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy,
-	uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiStatus,
-	uiToast, uiWelcome, uiWhat,
+	uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving,
+	uiStatus, uiToast, uiWelcome, uiWhat,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import {
@@ -118,7 +125,8 @@ import {
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { RELEASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { RELEASE, fetchReleases, saveChoice, type Release, type SaveChoice } from "./releases.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -127,7 +135,7 @@ import {
 	DELETE_OTHER_TAB, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen,
 	sizeText,
 } from "./wasmdroid-text.ts";
-import { blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
+import { OnRelease, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpu, checkGpuAgainst, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
@@ -217,6 +225,9 @@ type Saved = NonNullable<Awaited<ReturnType<typeof readSaved>>>;
 /** The saved phone this visit offers (the welcome card's: its build is this page's), until Delete save; and its GPU check, started with the visit. */
 let offered: Saved | null = null;
 let offeredGpu: Promise<GpuCheck | null> | null = null;
+/** The site's releases list (releases.ts fetchReleases), read once it is needed (a save or a file of another build); a failed read is tried again next time. */
+let releaseList: Promise<Release[]> | null = null;
+const releases = () => (releaseList ??= fetchReleases().catch((e: unknown) => { releaseList = null; throw e; }));
 /** This tab holds the phone's one-tab lock (oneTab, kwdisk:android): the saved phone's reads and writes (withSavedLock) run at once then. */
 let holdsLock = false;
 const holds = () => holdsLock;
@@ -1020,7 +1031,9 @@ document.addEventListener("click", (e) => {
 	else if (t?.closest("#start")) choose(ringContinues() ? "continue" : "new");
 	else if (t?.closest("#continue-saved")) choose("continue");
 	else if (t?.closest("#start-new")) choose("new");
-	else if (t?.closest("#delete-saved")) void deleteSavePressed();
+	else if (t?.closest("#delete-saved") || t?.closest("#delete-gone")) void deleteSavePressed();
+	else if (t?.closest("#continue-old")) continueOld();
+	else if (t?.closest("#start-latest")) startLatest();
 	else if (t?.closest("#saved-download")) void downloadSaved(androidUi.get().savedCard?.made);
 	else if (t?.closest("#room-download")) phoneSave?.("copy");
 	else if (t?.closest("#download-first")) void downloadSaved();
@@ -1038,24 +1051,51 @@ androidUi.subscribe(() => {
 });
 
 /**
- * Delete save (the welcome card's): after its question, the saved phone removed under the phone's lock; the card and
- * the ring's Continue go. Another tab's lock, or a removal that fails, keeps it, the card saying why.
+ * Delete save (the welcome card's, or the gone card's): after its question, the saved phone removed under the phone's
+ * lock; the card and the ring's Continue go. Another tab's lock, or a removal that fails, keeps it, the card saying why.
  */
 async function deleteSavePressed() {
 	if (!(await askDeleteSave())) return;
 	const why = await withSavedLock(() => deleteSaved(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
 	if (why) {
 		status("saved phone", `not deleted: ${why}`);
-		return uiWelcome({ note: why });
+		const old = androidUi.get().oldSave;
+		return old ? uiOldSave({ ...old, note: why }) : uiWelcome({ note: why });
 	}
 	offered = null;
 	status("saved phone", `deleted at ${secs()} s`);
 	uiWelcome(null);
+	uiOldSave(null);
 	uiSavedPhone(null);
 }
 
-/** Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start does there. */
-async function settle(s: Served, auto: boolean): Promise<{ visit: Visit; choice: StartChoice }> {
+/** Goes to another release's page (`path`, on this site), whose load does `next` at once; without session storage it just goes there, where its card waits. */
+function toRelease(next: "continue" | "start", path: string) {
+	status("saved phone", `to ${path} (${next})`);
+	const go = () => location.assign(path);
+	try {
+		if (reloadFor(next, sessionStorage, localStorage, go)) return;
+	} catch { /* no storage: the plain visit */ }
+	go();
+}
+/** The update card's Continue on the save's release: that release's page continues it at once. */
+function continueOld() {
+	const c = androidUi.get().oldSave?.choice;
+	if (c?.kind === "update") toRelease("continue", c.old.path);
+}
+/** The update card's Start a new phone on the latest release: here when this page is it (the save stays), else on its page. */
+function startLatest() {
+	const old = androidUi.get().oldSave;
+	if (old?.choice.kind !== "update") return;
+	if (old.here) choose("new");
+	else toRelease("start", old.choice.latest.path);
+}
+
+/**
+ * Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start
+ * does there; `auto` is pressed by itself there ("new" unless a file loaded meanwhile, "continue" while a save is offered).
+ */
+async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
 	for (;;) {
 		const res = androidUi.get().res;
 		const ac = (current = new AbortController());
@@ -1069,7 +1109,8 @@ async function settle(s: Served, auto: boolean): Promise<{ visit: Visit; choice:
 		setCircle({ kind: "ready" });
 		mark("ready");
 		// A file loaded meanwhile is continued (its Continue is already chosen), not a new phone.
-		if (auto && !offered) return { visit: v, choice: "new" };
+		if (auto === "new" && !offered) return { visit: v, choice: "new" };
+		if (auto === "continue" && offered) return { visit: v, choice: "continue" };
 		const switched = new Promise<"res">((resolve) => { resWake = () => resolve("res"); });
 		if (androidUi.get().res !== res) continue;
 		const picked = await Promise.race([startChoice, switched]);
@@ -1089,6 +1130,21 @@ async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promis
 	facts.gpuCheck = gpu;
 	status("gpucheck", raced === timedOut ? "not checked: the check took over 15 s" : gpu === null ? "not checked: no saved GPU file" : gpuOk(gpu) ? `fits ${what} (${gpu.build ?? gpu.renderer})` : `cannot run ${what}: ${gpu.error ?? gpu.diffs?.join("; ") ?? "its capsets differ"} (${gpu.renderer})`);
 	return gpu;
+}
+
+/**
+ * The saved phone `m` of another build than this page's: which kept release runs it (saveChoice against the site's
+ * releases list), or null when the list cannot be read (no card then: the save stays, and the status line says why).
+ */
+async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> {
+	try {
+		const c = saveChoice(m, s, await releases());
+		status("saved phone", c.kind === "update" ? `of ${c.old.id}'s build: the update card offers it there (latest ${c.latest.id})` : c.kind === "gone" ? `of ${c.old}, which no kept release runs` : "of this page's build");
+		return c;
+	} catch (e) {
+		status("saved phone", `of another build; the releases list was not read: ${firstLine(e)}`);
+		return null;
+	}
 }
 
 async function main() {
@@ -1181,20 +1237,28 @@ async function main() {
 	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
 	// The browser's saved phone, read now that this tab holds the phone's lock. One of this page's build is offered on
-	// the welcome card (unless the load starts a new phone by itself: autoStart), its GPU check run beside the visit; one
-	// of another build is kept, and named only by Delete's question.
+	// the welcome card (unless the load starts a new phone by itself: autoStart; Next "continue" continues it at once),
+	// its GPU check run beside the visit; one of another build is kept (Delete's question names it), and the update or
+	// gone card says which kept release runs it (choiceOf).
 	const found = await withSavedLock(() => readSaved(), holds);
 	if (found === "other-tab") status("saved phone", OTHER_TAB_SAVED);
 	const saved = found === "other-tab" ? null : found;
 	const how = autoStart(next, q, !!saved && !saveBuildMismatch(saved.manifest, s));
 	if (saved) {
-		const m = saved.manifest, other = saveBuildMismatch(m, s);
+		const m = saved.manifest, other = saveBuildMismatch(m, s), offers = !other && (how === "card" || how === "continue");
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
-		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: !other && how === "card", ...(other ? { other: other.message } : {}) };
-		if (!other && how === "card") {
+		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
+		facts.saved = savedRecord;
+		if (offers) {
 			offered = saved;
 			offeredGpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
 			uiWelcome({ note: null });
+		} else if (other && how !== "new") {
+			const c = await choiceOf(m, s);
+			if (c && c.kind !== "continue") {
+				Object.assign(savedRecord, { choice: c.kind, old: c.kind === "update" ? c.old.id : c.old, ...(c.kind === "update" ? { latest: c.latest.id } : {}) });
+				uiOldSave({ choice: c, here: c.kind === "update" && c.latest.id === RELEASE, note: null });
+			}
 		}
 	}
 	// From here a saved phone's file may load, and its Continue waits for Start as the welcome card's does.
@@ -1230,8 +1294,8 @@ async function main() {
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
 	// A new phone at once ("start", or ?start=1 / Restart without a save; a dev server unless ?start=0); with a saved
-	// phone to offer, the welcome card waits for the visitor.
-	const auto = how === "new" || (how === "none" && DEV && q.get("start") !== "0");
+	// phone to offer, the welcome card waits for the visitor, unless Next "continue" pressed Continue already.
+	const auto: StartChoice | null = how === "new" || (how === "none" && DEV && q.get("start") !== "0") ? "new" : how === "continue" ? "continue" : null;
 	if (gpuCheck) {
 		const gpu = await gpuCheckOf(gpuCheck, "the set");
 		if (!gpuOk(gpu)) {
@@ -1241,7 +1305,7 @@ async function main() {
 	}
 	// Start: a new phone restores from the stored files; Continue continues the saved phone, and when that fails the
 	// landing comes back with the welcome card saying why.
-	for (let once = auto; ; once = false) {
+	for (let once = auto; ; once = null) {
 		let picked: { visit: Visit; choice: StartChoice };
 		try {
 			picked = await settle(s, once);
@@ -1806,7 +1870,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
  * (its CPUs, its screen, this device's GPU against its GPU facts) and every part's SHA-256 checked first, the replace
  * question when the browser holds another save) and is continued as Continue my phone continues (the welcome card's
  * choice, at Start). Only on the landing, once main() has read the saved phone; a refusal leaves the saved phone
- * as it was, the save slot and the status line `load` saying why.
+ * as it was, the save slot and the status line `load` saying why. A file of another kept release's build is that
+ * release's page's to load: the save slot links to it (#load-release).
  */
 async function loadSaveFile(f: File) {
 	const say = (x: string) => status("load", `${x} (${secs()} s)`);
@@ -1815,7 +1880,7 @@ async function loadSaveFile(f: File) {
 	if (androidUi.get().loading) return say(`refused: ${LOAD_RUNS}`);
 	const t0 = performance.now();
 	mark("load");
-	uiLoad({ loading: true, loadNote: null });
+	uiLoad({ loading: true, loadNote: null, loadRelease: null });
 	// This page must run the file's phone before it may replace the saved one: its CPUs and screen, and this device's
 	// GPU (the check the continue then takes as its own).
 	let gpu: Promise<GpuCheck | null> | undefined;
@@ -1827,7 +1892,7 @@ async function loadSaveFile(f: File) {
 		if (refused) throw refused;
 	};
 	try {
-		const r = await withSavedLock(() => loadFile(f, { served, fits, replace: (saved) => askReplace(savedWhen(new Date(saved.made), new Date())), stage: say }), holds);
+		const r = await withSavedLock(() => loadFile(f, { served, releases, fits, replace: (saved) => askReplace(savedWhen(new Date(saved.made), new Date())), stage: say }), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		if (r === "cancelled") {
 			facts.load = { outcome: "cancelled", file: f.name };
@@ -1837,8 +1902,9 @@ async function loadSaveFile(f: File) {
 		mark("loaded");
 		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0) };
 		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, loaded: true };
-		// The browser's saved phone now: the welcome card's, with its own GPU check.
+		// The browser's saved phone now: the welcome card's (in place of an update or gone card), with its own GPU check.
 		offered = r;
+		uiOldSave(null);
 		offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 		uiWelcome({ note: null });
@@ -1850,7 +1916,7 @@ async function loadSaveFile(f: File) {
 		facts.load = { outcome: "refused", file: f.name, why };
 		log(`[host] android: the file ${f.name} was not loaded: ${why}`);
 		say(`refused: ${why}`);
-		uiLoad({ loadNote: fileRefused(why) });
+		uiLoad({ loadNote: fileRefused(why), loadRelease: e instanceof OnRelease ? { id: e.release.id, path: e.release.path } : null });
 	} finally {
 		uiLoad({ loading: false });
 	}

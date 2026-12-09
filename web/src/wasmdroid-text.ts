@@ -148,6 +148,25 @@ export const coresNote = (cpus: number, cores: number | undefined): string | nul
 /** The welcome card's line after a Continue that failed (`why`: the restore's reason); the save stays. */
 export const continueFailed = (why: string) => `Your phone could not continue here: ${why}. It stays saved in this browser.`;
 
+/**
+ * The update card (SaveCards.tsx UpdateCard): a saved phone of another kept release (`old`), on a visit where `latest` is
+ * the site's newest, with its change lines (sentences; the Copy's full stop only when they lack their own end).
+ */
+export function updateLine(latest: string, changes: readonly string[], old: string): string {
+	const lines = changes.map((c) => c.trim()).filter(Boolean).join(" ");
+	const news = lines ? `: ${lines}${/[.!?]$/.test(lines) ? "" : "."}` : ".";
+	return `There is a new phone image (${latest})${news} Your saved phone is on ${old}.`;
+}
+export const continueOn = (old: string) => `Continue on ${old}`;
+export const startNewOn = (latest: string) => `Start a new phone on ${latest}`;
+/** The gone card: a saved phone whose build no kept release runs (`old`: the release it names); Delete save goes with it. */
+export const goneLine = (old: string) => `Your saved phone is on ${old}, which this site no longer runs.`;
+/** Why a loaded file of another kept release is not loaded here (fileRefused's `why`), and the link to that release's page. */
+export const fileOnRelease = (old: string) => `its phone runs on ${old}; open ${old} and load it there`;
+export const openRelease = (old: string) => `Open ${old}`;
+/** Why a loaded file whose build no kept release runs is not loaded. */
+export const fileGone = (old: string) => `its phone is on ${old}, which this site no longer runs`;
+
 /** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
 export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
 export const SAVE_RUNNING = "a save runs; try again when it is done";

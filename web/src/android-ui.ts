@@ -6,12 +6,14 @@
 // #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save): React
 // renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
 // render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
-// The browser's saved phone (savedPhone) and the welcome card (welcome) are android.ts's to set; their buttons
-// (#continue-saved, #start-new, #delete-saved) are wired by android.ts too, and so are the downloads of a saved phone
-// (#row-download, #saved-download, #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote).
+// The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
+// android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
+// #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
+// #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
 import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
+import type { Release, SaveChoice } from "./releases.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import type { Kept } from "./wasmdroid-text.ts";
@@ -111,12 +113,18 @@ export interface AndroidUi {
 	savedPhone: SavedPhone | null;
 	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
 	welcome: { note: string | null } | null;
+	/**
+	 * The update card (a saved phone of another kept release's build: `choice` names it and the latest, `here` whether
+	 * this page is the latest) or the gone card (no kept release runs it), on the landing; `note`: why Delete save failed.
+	 */
+	oldSave: { choice: Exclude<SaveChoice, { kind: "continue" }>; here: boolean; note: string | null } | null;
 	/** Delete save's question (askDeleteSave) while it is open: its answer. */
 	deleteSaveAsk: { resolve: (ok: boolean) => void } | null;
-	/** Load from file (Landing.tsx) may run (a visit that waits for Start), one runs, and why the last file was not loaded. */
+	/** Load from file (Landing.tsx) may run (a visit that waits for Start), one runs, and why the last file was not loaded (with its release's page, when another kept release runs it). */
 	canLoad: boolean;
 	loading: boolean;
 	loadNote: string | null;
+	loadRelease: Pick<Release, "id" | "path"> | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -124,8 +132,8 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
-	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null, savedPhone: null, welcome: null, deleteSaveAsk: null,
-	canLoad: false, loading: false, loadNote: null,
+	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null, savedPhone: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -214,7 +222,8 @@ export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set(
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
-export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote">>) => androidUi.set(load);
+export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
+export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

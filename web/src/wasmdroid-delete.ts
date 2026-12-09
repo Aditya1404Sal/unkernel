@@ -15,10 +15,12 @@ export const NEXT_KEY = "wasmdroid.next";
 /**
  * What the next load does: "delete" removes everything the page keeps, the saved phone too (the circle's Delete);
  * "delete-download" the same but the saved phone (Advanced's Delete download); "start" starts a new phone at once (a
- * change of the CPUs or the screen); "restart" is Restart Android's, which never picks for the visitor (autoStart).
+ * change of the CPUs or the screen, or the update card's Start a new phone on another release's page); "restart" is
+ * Restart Android's, which never picks for the visitor (autoStart); "continue" continues the saved phone at once (the
+ * update card's Continue on its release's page).
  */
-export type Next = "delete" | "delete-download" | "start" | "restart";
-const NEXTS: readonly string[] = ["delete", "delete-download", "start", "restart"] satisfies Next[];
+export type Next = "delete" | "delete-download" | "start" | "restart" | "continue";
+const NEXTS: readonly string[] = ["delete", "delete-download", "start", "restart", "continue"] satisfies Next[];
 
 /** The flag the last page left (sessionStorage), removed on read; null where there is none or the browser refuses. */
 export function takeNext(s: Pick<Storage, "getItem" | "removeItem">): Next | null {
@@ -34,10 +36,12 @@ export function takeNext(s: Pick<Storage, "getItem" | "removeItem">): Next | nul
 /**
  * How a load starts, given its flag (`next`), its query (`q`: ?start=1 presses Start) and whether the browser has a
  * saved phone this page continues (`saved`): "new" starts a new phone at once, "card" shows the welcome card and waits
- * (with a save, only a CPU or screen change starts by itself), "none" waits for Start.
+ * (with a save, only a CPU or screen change starts by itself), "continue" shows it and continues the save at once (the
+ * visitor pressed Continue on another release's page), "none" waits for Start.
  */
-export function autoStart(next: Next | null, q: URLSearchParams, saved: boolean): "new" | "card" | "none" {
+export function autoStart(next: Next | null, q: URLSearchParams, saved: boolean): "new" | "card" | "continue" | "none" {
 	if (next === "start") return "new";
+	if (next === "continue") return saved ? "continue" : "none";
 	if (next === "restart" || q.get("start") === "1") return saved ? "card" : "new";
 	return saved ? "card" : "none";
 }

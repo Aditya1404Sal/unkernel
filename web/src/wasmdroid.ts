@@ -9,12 +9,12 @@ import { RES, type Res } from "./wasmdroid-visit.ts";
 /** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
 export const RES_KEY = "wasmdroid.res";
 
-/** This page's release, which a saved phone's manifest names (SaveManifest.release). */
-export const RELEASE = "v7";
+/** The path this page's build is served under (KW_BASE, vite.config.ts: a release's folder, /v7/), "/" where nothing defines it. */
+export const PAGE_BASE: string = typeof __KW_BASE__ === "string" ? __KW_BASE__ : "/";
 
 /**
  * The site: its name, contact, the project it is built on, where its source is (the wasmdroid repo, then the owner's
- * unkernel fork, branch wasmdroid/v3), its licences page (the build's licenses.md) and where LineageOS's source and
+ * unkernel fork, branch wasmdroid/v3), its licences page (the build's licenses.md, in the release's folder) and where LineageOS's source and
  * the build the image starts from are (guest/distro/android/pins.sh).
  */
 export const SITE = {
@@ -29,7 +29,7 @@ export const SITE = {
 		{ label: "the Android port (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3" },
 		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/guest/distro/android" },
 	],
-	licenses: "/licenses.md",
+	licenses: `${PAGE_BASE}licenses.md`,
 	lineage: {
 		source: "https://github.com/LineageOS",
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29",

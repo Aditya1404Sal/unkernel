@@ -14,6 +14,9 @@ import {
 	deleteSavedLine, welcomeFacts,
 } from "../src/wasmdroid-text.ts";
 
+import { RELEASE_CHANGES } from "../src/releases.ts";
+import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
+
 const now = new Date("2026-12-05T20:00:00Z");
 
 test("circleWords: the GPU circle says GPU_TEXT, or BRAVE_TEXT in Brave", () => {
@@ -180,4 +183,22 @@ test("savedWhen: today, yesterday, else the day (and the year when it is another
 	assert.equal(savedWhen(new Date("2025-12-05T08:15:00Z"), now, "UTC"), "on 5 Dec 2025 08:15");
 	// 20:00 UTC is 01:30 the next day in Kolkata: a save at 14:02 UTC (19:32 there) was yesterday there.
 	assert.equal(savedWhen(new Date("2026-12-09T14:02:00Z"), now, "Asia/Kolkata"), "yesterday 19:32");
+});
+
+test("the update card and the gone card: the Copy's words", () => {
+	assert.equal(updateLine("v8", ["Faster saves.", "A newer Android."], "v7"), "There is a new phone image (v8): Faster saves. A newer Android. Your saved phone is on v7.");
+	assert.equal(updateLine("v8", ["faster saves", "a newer Android"], "v7"), "There is a new phone image (v8): faster saves a newer Android. Your saved phone is on v7.",
+		"lines without their own end get the Copy's full stop");
+	assert.equal(updateLine("v8", ["  ", ""], "v7"), "There is a new phone image (v8). Your saved phone is on v7.", "no change lines");
+	assert.equal(updateLine("v7", RELEASE_CHANGES, "v6"),
+		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Your saved phone is on v6.");
+	assert.equal(continueOn("v7"), "Continue on v7");
+	assert.equal(startNewOn("v8"), "Start a new phone on v8");
+	assert.equal(goneLine("v6"), "Your saved phone is on v6, which this site no longer runs.");
+});
+
+test("a loaded file of another release: where it runs, or that none does", () => {
+	assert.equal(fileRefused(fileOnRelease("v7")), "This file was not loaded: its phone runs on v7; open v7 and load it there.");
+	assert.equal(openRelease("v7"), "Open v7");
+	assert.equal(fileRefused(fileGone("v6")), "This file was not loaded: its phone is on v6, which this site no longer runs.");
 });

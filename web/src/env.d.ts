@@ -19,6 +19,9 @@ declare const __KW_TURNSTILE__: string | undefined;
 /** KW_WASMDROID_TEST=1 at build time: wasmdroid's test site (wasmdroid.ts TEST_SITE); undefined where nothing defines it. */
 declare const __KW_WASMDROID_TEST__: boolean | undefined;
 
+/** KW_BASE at build time: the path the page is served under (vite.config.ts base: a wasmdroid release's /v7/); undefined where nothing defines it. */
+declare const __KW_BASE__: string | undefined;
+
 /** KW_WISP at build time, split at commas: the page's default Wisp servers (net.ts); empty for the project's own. */
 declare const __KW_WISP__: readonly string[];
 

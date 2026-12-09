@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, PAGE_BASE, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v6/1080/set.json", auto: false });
@@ -69,6 +69,8 @@ test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Andr
 	assert.equal(phoneDoor(false, new URLSearchParams("iphone=1")), false, "the live site has no door");
 });
 test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {
+	// The release's own licences page: a build for /v7/ links /v7/licenses.md, from / as from /v7/.
+	assert.equal(PAGE_BASE, "/", "a build without KW_BASE (and the tests) is at the site's root");
 	assert.equal(SITE.licenses, "/licenses.md");
 	assert.equal(SITE.lineage.source, "https://github.com/LineageOS");
 	assert.equal(SITE.lineage.build, "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29");

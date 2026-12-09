@@ -8,8 +8,9 @@
 // only its header and manifest are read into memory, then one part at a time for its SHA-256.
 
 import { NotRestored, checkSaveManifest, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
+import { saveChoice, type Release } from "./releases.ts";
 import { beginSave, readSaved, type SaveWriter } from "./saved-phone.ts";
-import { dayOf } from "./wasmdroid-text.ts";
+import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
 export const FILE_MAGIC = "WASMDROID SAVE 1\n";
 export const FILE_EXT = ".wasmdroid";
@@ -150,31 +151,47 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
 }
 
 /**
- * What loadFile needs of the page: what it serves, whether it can run the save (`fits`: rejects when this computer or
- * page cannot, as a continue would: its CPUs, its screen, this device's GPU), the replace question (with the browser's
- * saved phone), and its stages.
+ * What loadFile needs of the page: what it serves, the site's kept releases (for a file of another build: releases.ts
+ * fetchReleases), whether it can run the save (`fits`: rejects when this computer or page cannot, as a continue would:
+ * its CPUs, its screen, this device's GPU), the replace question (with the browser's saved phone), and its stages.
  */
 export interface LoadContext {
 	served: Served;
+	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
 	replace: (saved: SaveManifest) => Promise<boolean>;
 	stage?: (what: string) => void;
 }
 
+/** A loaded file of another kept release's build: that release's page loads it (the save slot links to it). */
+export class OnRelease extends Error {
+	readonly release: Release;
+	constructor(release: Release) {
+		super(fileOnRelease(release.id));
+		this.name = "OnRelease";
+		this.release = release;
+	}
+}
+
 /**
  * Load from file: the .wasmdroid file `f` made the browser's saved phone. Its header and manifest (readFile), its build
- * (this page's: saveBuildMismatch), whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a
- * time) are checked first; then, when the browser holds a save that is not this one (another phone, or another save of
- * it), the replace question; then the parts are written beside the saved phone and committed (beginSave). Any refusal
- * or failure leaves the saved phone as it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the
- * question. The caller holds the lock.
+ * (this page's: saveBuildMismatch; another kept release's is OnRelease, one that no kept release runs says so, and
+ * without the releases list the build's own refusal stands), whether the page can run it (ctx.fits) and every part's
+ * SHA-256 (one part read at a time) are checked first; then, when the browser holds a save that is not this one
+ * (another phone, or another save of it), the replace question; then the parts are written beside the saved phone and
+ * committed (beginSave). Any refusal or failure leaves the saved phone as it was. Resolves to the new saved phone
+ * (readSaved's), or "cancelled" at the question. The caller holds the lock.
  */
 export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<NonNullable<Awaited<ReturnType<typeof readSaved>>> | "cancelled"> {
 	const stage = ctx.stage ?? (() => {});
 	stage("reading the file");
 	const { manifest: m, part } = await readFile(f);
 	const other = saveBuildMismatch(m, ctx.served);
-	if (other) throw other;
+	if (other) {
+		const list = await ctx.releases?.().catch(() => null);
+		const c = list ? saveChoice(m, ctx.served, list) : null;
+		throw c?.kind === "update" ? new OnRelease(c.old) : c?.kind === "gone" ? new NotRestored("mismatch", fileGone(c.old)) : other;
+	}
 	await ctx.fits?.(m);
 	const parts = partsOf(m);
 	for (const [i, { what, f: p }] of parts.entries()) {
