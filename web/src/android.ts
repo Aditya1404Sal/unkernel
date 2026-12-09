@@ -133,8 +133,9 @@ import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, clock, continueFailed, coresNote,
-	deleteFailed, fileRefused, savedWhen, sizeText,
+	WHATS_NEW, deleteFailed, fileRefused, savedWhen, sizeText,
 } from "./wasmdroid-text.ts";
+import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { OnRelease, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
@@ -1149,6 +1150,8 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
 }
 
 async function main() {
+	// The brand row's What's new dot: shown until this browser has read the newest entry.
+	androidUi.set({ news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date) });
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();

@@ -2815,7 +2815,7 @@ panel's rows, tiles and settings with their components.
   (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
   (wordmark in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
   through /licenses.md; mascot 55.5 px)
-  with How it works, Source and About; the headline and the lead; a
+  with How it works, Source, About and What's new; the headline and the lead; a
   hairline; the rows, with uppercase mono labels (Screen: the size
   switch, `#res-1080` and `#res-1440`; Android: `ANDROID_VERSION`;
   Download: `downloadRow` of `src/wasmdroid-text.ts`, "N MB before
@@ -2839,7 +2839,7 @@ panel's rows, tiles and settings with their components.
   modelled on unkernel's own, `components/ControlCenter.tsx`): one tree
   that `src/android.css` lays out for both layouts. Wide, the panel
   fills the column (in its middle; it scrolls when taller), top to
-  bottom: the brand row (Source, About `#android-about`; Source, like
+  bottom: the brand row (Source, About `#android-about`, What's new; Source, like
   every link that leaves the page, the report's mail link included,
   opens a new tab, so a click never ends the running phone); the state
   line, a dot in the state's colour, Running, Starting or Ended, then in
@@ -2919,7 +2919,15 @@ panel's rows, tiles and settings with their components.
   the measurements and the memory, as below) and the console's log
   (`#log`, which stays mounted while the sheet is closed); a sheet that
   closes gives the focus back to the button that opened it (to More on a
-  stacked page, whose sheet went with the click). Before React draws the
+  stacked page, whose sheet went with the click). What's new (`#whatsnew`)
+  is a sheet of `WHATS_NEW` (`src/wasmdroid-text.ts`, newest first: each
+  release adds its entry on top, with the day as ISO). The brand row's
+  button shows a dot (the store's `news`, set at the start of `main()`)
+  until this browser has opened the sheet since the newest entry:
+  localStorage `wasmdroid.news-seen` holds that entry's date
+  (`src/wasmdroid-news.ts`; a refused read shows no dot, a stored value
+  that is not a date counts as unread), and the button's name says
+  there is news while the dot shows. Before React draws the
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
   nothing drawn within 15 s) puts why there, with Reload: the page is

@@ -6,6 +6,7 @@
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, WHATS_NEW } from "../src/wasmdroid-text.ts";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
@@ -236,4 +237,34 @@ test("Load from file's hint, the screen-change question and the tiles' hover hel
 
 test("the theme switch is called Theme", () => {
 	assert.equal(THEME_LABEL, "Theme");
+});
+
+test("WHATS_NEW: the exact entries, newest first", () => {
+	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-09", lines: [
+			"Google Play services through microG, and Aurora Store: sign in with your Google account and install apps.",
+			"Save your phone in this browser and continue it later.",
+			"Download your phone as one file and load it on another computer.",
+			"A smaller first download: about 400 MB (it was about 600 MB).",
+			"The phone is ready to touch about 2.6 s after Start (it was about 4 s).",
+			"The phone's internet: up to 3 MB/s (it was 1 MB/s).",
+			"More graphics chips can run it, among them NVIDIA and AMD on Windows.",
+			"A new page: the phone on a stage with its controls beside it, a light or dark Theme, and a mascot.",
+		] },
+		{ date: "2026-12-08", lines: ["On a first visit, the phone is no longer slow in its first seconds."] },
+		{ date: "2026-12-07", lines: [
+			"Internet in the phone: open the browser and load any site.",
+			"More Windows computers and phones with Mali graphics can run it, and Brave users get a message on what to change.",
+		] },
+		{ date: "2026-12-06", lines: [
+			"wasmdroid launched: Android 17 in a browser tab. Drop an APK on the phone to install and open it.",
+			"Chrome on Android phones can run it.",
+			"New buttons: Report a problem, Delete download and Restart Android.",
+		] },
+	]);
+	const dates = WHATS_NEW.map((e) => e.date);
+	assert.deepEqual(dates, [...dates].sort().reverse());
+	assert.equal(new Set(dates).size, dates.length);
+	assert.deepEqual([NEWS_LABEL, NEWS_NEW_LABEL, NEWS_TITLE, NEWS_LEAD],
+		["What's new", "What's new, with news you have not read", "What's new", "What changed on wasmdroid.dev, newest first."]);
 });

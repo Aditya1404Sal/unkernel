@@ -17,6 +17,7 @@ import { LAST_STOPPED } from "../../wasmdroid-text.ts";
 import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
+import { WhatsNewSheet } from "./WhatsNewSheet.tsx";
 import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
@@ -59,6 +60,7 @@ export function Page() {
 			<ReplaceQuestion />
 			<DeleteSaveQuestion />
 			<AboutSheet />
+			<WhatsNewSheet />
 			<DetailsSheet />
 		</div>
 	);

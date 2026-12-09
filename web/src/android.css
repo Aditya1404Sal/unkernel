@@ -83,6 +83,7 @@
 .android-landing-links { display: flex; gap: 14px; }
 .android-landing-links :is(a, button) { color: var(--color-muted); }
 .android-landing-links :is(a, button):hover { color: var(--color-fg); }
+.android-news-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--color-ok); vertical-align: middle; }
 .android-headline { margin-top: 20px; font-size: clamp(28px, 2.6vw, 34px); font-weight: 600; letter-spacing: -.5px; line-height: 1.12; text-wrap: balance; }
 .android-lead { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--color-muted); }
 /* The save slot under the lead: Load from file (a button with its hint, or quiet) and why a file was not loaded. */

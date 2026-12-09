@@ -244,3 +244,34 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : DELETED_TEXT, sub: "" };
 	}
 }
+
+/** One day's changes to wasmdroid.dev (What's new): `date` is ISO (YYYY-MM-DD). */
+export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
+/** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
+export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-09", lines: [
+		"Google Play services through microG, and Aurora Store: sign in with your Google account and install apps.",
+		"Save your phone in this browser and continue it later.",
+		"Download your phone as one file and load it on another computer.",
+		"A smaller first download: about 400 MB (it was about 600 MB).",
+		"The phone is ready to touch about 2.6 s after Start (it was about 4 s).",
+		"The phone's internet: up to 3 MB/s (it was 1 MB/s).",
+		"More graphics chips can run it, among them NVIDIA and AMD on Windows.",
+		"A new page: the phone on a stage with its controls beside it, a light or dark Theme, and a mascot.",
+	] },
+	{ date: "2026-12-08", lines: ["On a first visit, the phone is no longer slow in its first seconds."] },
+	{ date: "2026-12-07", lines: [
+		"Internet in the phone: open the browser and load any site.",
+		"More Windows computers and phones with Mali graphics can run it, and Brave users get a message on what to change.",
+	] },
+	{ date: "2026-12-06", lines: [
+		"wasmdroid launched: Android 17 in a browser tab. Drop an APK on the phone to install and open it.",
+		"Chrome on Android phones can run it.",
+		"New buttons: Report a problem, Delete download and Restart Android.",
+	] },
+];
+export const NEWS_LABEL = "What's new";
+/** The button's name while the dot shows, so a screen reader hears the news too. */
+export const NEWS_NEW_LABEL = "What's new, with news you have not read";
+export const NEWS_TITLE = "What's new";
+export const NEWS_LEAD = "What changed on wasmdroid.dev, newest first.";
