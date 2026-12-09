@@ -107,7 +107,7 @@ import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import { DELETE_OTHER_TAB, clock, deleteFailed, savedWhen } from "./wasmdroid-text.ts";
 import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid-delete.ts";
-import { checkGpu, readSavedGpu } from "./wasmdroid-gpu-check.ts";
+import { checkGpu, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { readSaved, replaceNeeded } from "./saved-phone.ts";
@@ -188,6 +188,8 @@ const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.
 let phoneSaving = false;
 /** The phone's id (SaveManifest.phoneId): a new one for each new phone (a fresh boot or a set's restore), kept by its saves. */
 let phoneId = "";
+/** A continued save's GPU facts (its manifest's gpuSaved), which the phone's next saves name again; null for a new phone. */
+let sessionGpu: SavedGpu | null = null;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
@@ -1219,7 +1221,7 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 		}
 		const home = new Promise<void>((resolve) => (!booted || marks.home_screen_line !== undefined ? resolve() : onHome.push(resolve)));
 		saveButton(vm, s, gpu, home);
-		phoneSaves(vm, s, gpu, home);
+		phoneSaves(vm, s, gpu, home, !booted);
 	}
 	let losses = 0;
 	setInterval(() => {
@@ -1391,8 +1393,6 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 
 /** Save my phone's presses in this session (marks phone_save_N and phone_saved_N; facts.phoneSaves). */
 let phoneSaveCount = 0;
-/** The GPU facts this phone's guest saw, which its saves name (readSavedGpu: gpu.json's), read at the first save; again after a failed read. */
-let phoneGpu: Promise<SavedGpu | null> | undefined;
 /** Persistent storage is asked for once, at the first save. */
 let persistAsked = false;
 const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
@@ -1402,9 +1402,13 @@ const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
  * nothing written) while a save runs, before the home screen (`home`), while an APK install runs, while the look of
  * Android's night mode is not in place, or with a finger down. A save over another phone's saved phone asks first
  * (replaceNeeded, askReplace); the same phone re-saves without a question. No input reaches Android from the press until
- * the phone goes on. Its end: the card after the save (its size and time), or for want of room the room line.
+ * the phone goes on. Its end: the card after the save (its size and time), or for want of room the room line. A save
+ * names the GPU facts the guest saw (phoneGpuFacts: a continued save's, a `restored` set's gpu.json, or this fresh
+ * boot's renderer's), read at the first save, and again after a read that gave none.
  */
-function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Promise<void>) {
+function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Promise<void>, restored: boolean) {
+	let gpuFacts: Promise<SavedGpu | null> | undefined;
+	const bootGpu = async () => (vm.gl?.gpu ? savedGpuOf(await vm.gl.gpu.init) : null);
 	let atHome = false;
 	void home.then(() => { atHome = true; });
 	uiCanSave(true);
@@ -1435,10 +1439,10 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				persistAsked = true;
 				void askPersist().then((on) => (facts.persist = on));
 			}
-			const gpuSaved = await (phoneGpu ??= readSavedGpu());
+			const gpuSaved = await (gpuFacts ??= phoneGpuFacts({ continued: sessionGpu, restored, set: readSavedGpu, boot: bootGpu }).catch(() => null));
 			if (!gpuSaved) {
-				phoneGpu = undefined;
-				throw new Error("the page could not read the GPU facts a save names (gpu.json); try again");
+				gpuFacts = undefined;
+				throw new Error(`the page could not read the GPU facts a save names (${restored ? "the set's gpu.json" : "the renderer's capsets"}); try again`);
 			}
 			// The save reads the look from the guest for its manifest: a scheme change waits for its end.
 			await night.hold();

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
-// whether this device's capsets cover the ones the snapshots were saved with (gpu.json); readSavedGpu reads gpu.json,
-// which a saved phone's manifest names too.
+// whether this device's capsets cover the ones the snapshots were saved with (gpu.json). And the GPU facts a saved
+// phone's manifest names (phoneGpuFacts): gpu.json's (readSavedGpu), or a fresh boot's renderer's (savedGpuOf).
 
+import type { GpuInit } from "../../js/core/gl-gpu.ts";
 import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 
 /** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
@@ -23,11 +24,30 @@ function unhex(s: string): Uint8Array {
 	return Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 }
 
+/** Bytes as gpu.json holds them: lowercase hex, two digits a byte (unhex's inverse; check.mjs --dump-capsets writes the same). */
+const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+
 /**
- * The GPU facts the site's phones were saved with (gpu.json), or null when it is missing or unreadable. Capset profile 1
- * gives every WebGL2 that covers it the same capsets (.agents/gl.md, The capset profile), so they are also what the
- * guest of a session saw: a saved phone's manifest names them (SaveManifest.gpuSaved).
+ * The GPU facts of a session's renderer (GpuRenderer.init: the capsets its guest got, in a snapshot session capset
+ * profile 1's, and the module's build id) in gpu.json's shape, or null without capset 1 or 2 or a build id.
  */
+export function savedGpuOf(init: Pick<GpuInit, "capsets" | "buildId">): SavedGpu | null {
+	const c1 = init.capsets.find((c) => c.id === 1)?.data, c2 = init.capsets.find((c) => c.id === 2)?.data;
+	if (!c1 || !c2 || !init.buildId) return null;
+	return { build: init.buildId, profile: 1, capset1: hexOf(c1), capset2: hexOf(c2) };
+}
+
+/**
+ * The GPU facts a phone's guest saw, which its saves name: a continued save's own (`continued`); after a set's restore
+ * the set's gpu.json (`set`: the guest kept the capsets it was saved with); after a fresh boot this session's renderer's
+ * (`boot`). Null when the source has none.
+ */
+export async function phoneGpuFacts(o: { continued: SavedGpu | null; restored: boolean; set: () => Promise<SavedGpu | null>; boot: () => Promise<SavedGpu | null> }): Promise<SavedGpu | null> {
+	if (o.continued) return o.continued;
+	return o.restored ? o.set() : o.boot();
+}
+
+/** The GPU facts the site's phones were saved with (gpu.json), or null when it is missing or unreadable. */
 export async function readSavedGpu(savedUrl: string = SAVED_GPU_URL): Promise<SavedGpu | null> {
 	try {
 		const res = await fetch(savedUrl, { signal: AbortSignal.timeout(10000) });

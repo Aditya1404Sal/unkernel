@@ -20,6 +20,8 @@ import { checkSaveManifest, type LookSeen } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { readSaved, replaceNeeded } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
+import { phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
+import { parseSavedGpu, type SavedGpu } from "../src/wasmdroid-report.ts";
 import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, roomLine } from "../src/wasmdroid-text.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
@@ -61,6 +63,33 @@ test("askReplace opens the question in the store; answerReplace answers it; a se
 	assert.equal(await second, true);
 	assert.equal(androidUi.get().replaceAsk, null);
 	answerReplace(false); // nothing open: nothing happens
+});
+
+test("savedGpuOf: the capsets a fresh boot's guest got, as gpu.json holds them", () => {
+	// The first words of the site's gpu.json capsets (lowercase hex, two digits a byte), from the renderer's init.
+	const capsets = [
+		{ id: 2, version: 2, data: Uint8Array.of(0x02, 0, 0, 0, 0x86, 0x07, 0x37, 0xf0, 0x0a) },
+		{ id: 1, version: 1, data: Uint8Array.of(0x01, 0, 0, 0, 0x86, 0x07, 0x37, 0xf0) },
+	];
+	const want: SavedGpu = { build: "5eab0f68f0a995fd", profile: 1, capset1: "01000000860737f0", capset2: "02000000860737f00a" };
+	assert.deepEqual(savedGpuOf({ capsets, buildId: "5eab0f68f0a995fd" }), want);
+	assert.deepEqual(parseSavedGpu(JSON.parse(JSON.stringify(want))), want, "read back as gpu.json is");
+	assert.equal(savedGpuOf({ capsets: capsets.slice(0, 1), buildId: "5eab0f68f0a995fd" }), null, "no capset 1 or 2: none");
+	assert.equal(savedGpuOf({ capsets, buildId: "" }), null, "a module without a build id: none");
+	assert.equal(savedGpuOf({ capsets }), null);
+});
+
+test("phoneGpuFacts: a continued save's own facts, else the set's gpu.json after a restore, else the renderer's after a fresh boot", async () => {
+	const saved: SavedGpu = { build: "a", profile: 1, capset1: "01", capset2: "02" };
+	const fromSet: SavedGpu = { ...saved, build: "set" }, fromBoot: SavedGpu = { ...saved, build: "boot" };
+	const asked: string[] = [];
+	const set = async () => (asked.push("set"), fromSet), boot = async () => (asked.push("boot"), fromBoot);
+	assert.equal(await phoneGpuFacts({ continued: saved, restored: true, set, boot }), saved);
+	assert.deepEqual(asked, [], "a continue reads nothing");
+	assert.equal(await phoneGpuFacts({ continued: null, restored: true, set, boot }), fromSet);
+	assert.equal(await phoneGpuFacts({ continued: null, restored: false, set, boot }), fromBoot);
+	assert.deepEqual(asked, ["set", "boot"]);
+	assert.equal(await phoneGpuFacts({ continued: null, restored: false, set, boot: async () => null }), null);
 });
 
 /** Deterministic 32-bit words (xorshift32). */
