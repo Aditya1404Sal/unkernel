@@ -163,14 +163,26 @@ export interface SaveManifest {
 const CHUNK = 65536;
 const PIECE_MAX = 256 * 1048576;
 /** A head's raw size: it holds the GPU blob (about 160 MB raw), and a continue allocates it before it unpacks. */
-const HEAD_RAW_MAX = 512 * 1048576;
+export const HEAD_RAW_MAX = 512 * 1048576;
 const TOTAL_MAX = 4 * 1024 ** 3;
+/** The guest memory this page runs (a fresh boot's; a saved phone's must be the same). */
+export const GUEST_MEMORY_MIB = 2048;
+/** A saved phone's data disk at most: the disk's size, and its kwsparse image once gunzipped (a continue holds it whole). */
+const DATA_DISK_MAX = 16 * 1024 ** 3;
+export const DATA_RAW_MAX = 1024 ** 3;
+/** The kwsparse image of a data disk with `blocks` blocks (js/core/kwsparse.ts): its header, the block indices, the blocks. */
+export const dataRawBytes = (blocks: number) => 24 + blocks * (8 + 4096);
+/** A screen's density (dpi) a saved phone may have: Android's ldpi to beyond xxxhdpi. */
+const DPI_MIN = 120, DPI_MAX = 960;
 
 /**
  * The manifest of a saved phone (SAVE_FORMAT), from a file or the store: its rules as planned()'s (plain file names,
- * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its head (at most 256 MiB, unpacking to
- * at most 512 MiB) and its pieces: in order from chunk 0, no gap, no overlap, ending at the machine's memory, none over
- * 256 MiB, all together under 4 GiB. Unknown fields are ignored. Throws NotRestored("manifest").
+ * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its machine (at most GUEST_MEMORY_MIB,
+ * a screen of at most 8192 pixels a side and a density from 120 to 960), its head (at most 256 MiB, unpacking to at
+ * most 512 MiB), its data disk (a hex uid, a generation, a size in whole blocks of at most 16 GiB, at most as many
+ * blocks as that, an image of at most DATA_RAW_MAX, a file at most a little over it) and its pieces: in order from
+ * chunk 0, no gap, no overlap, ending at the machine's memory, none over 256 MiB, all together under 4 GiB. Unknown
+ * fields are ignored. Throws NotRestored("manifest").
  */
 export function checkSaveManifest(m: unknown): SaveManifest {
 	const bad = (why: string): never => { throw new NotRestored("manifest", `the saved phone's manifest is refused: ${why}`); };
@@ -189,7 +201,9 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (typeof o.release !== "string" || typeof o.phoneId !== "string" || typeof o.made !== "string") bad("no release, phone id or time");
 	if (Number.isNaN(Date.parse(o.made))) bad(`its time ${JSON.stringify(o.made.slice(0, 40))} is not a time`);
 	if (!whole(o.cpus) || !whole(o.memoryMiB)) bad(`its machine is no machine (cpus ${JSON.stringify(o.cpus)}, memoryMiB ${JSON.stringify(o.memoryMiB)})`);
-	if (!whole(o.display?.width) || !whole(o.display?.height)) bad("no display size");
+	if (o.memoryMiB > GUEST_MEMORY_MIB) bad(`its machine has ${o.memoryMiB} MiB of memory, more than this page's ${GUEST_MEMORY_MIB}`);
+	if (!whole(o.display?.width) || !whole(o.display?.height) || o.display.width > 8192 || o.display.height > 8192) bad("no display size");
+	if (o.display.dpi !== undefined && (!whole(o.display.dpi) || o.display.dpi < DPI_MIN || o.display.dpi > DPI_MAX)) bad(`its screen's density ${JSON.stringify(o.display.dpi)} is not one from ${DPI_MIN} to ${DPI_MAX}`);
 	if (typeof o.build !== "object" || o.build === null || !/^[0-9a-f]+$/.test(String(o.build.kernel))) bad("no kernel build id");
 	for (const k of ["image", "virgl", "glue"]) hex(`${k} build`, o.build[k]);
 	if (o.scheme !== undefined && o.scheme !== "dark" && o.scheme !== "light") bad(`its look ${JSON.stringify(o.scheme)} is neither dark nor light`);
@@ -199,8 +213,15 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (o.head.rawSize > HEAD_RAW_MAX) bad("its head unpacks to more than 512 MiB");
 	if (o.head.size > PIECE_MAX) bad("its head is over 256 MiB");
 	file("data disk", o.data);
-	if (o.data.name !== GPU_DATA.name || o.data.version !== GPU_DATA.version)
-		bad(`its data disk is kwdisk:${String(o.data.name)}-${String(o.data.version)}, not kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);
+	const d = o.data;
+	if (d.name !== GPU_DATA.name || d.version !== GPU_DATA.version)
+		bad(`its data disk is kwdisk:${String(d.name)}-${String(d.version)}, not kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);
+	if (typeof d.uid !== "string" || !/^[0-9a-f]{1,64}$/.test(d.uid) || !size(d.gen)) bad("its data disk has no uid or generation");
+	if (!whole(d.diskSize) || d.diskSize % 4096 || d.diskSize > DATA_DISK_MAX) bad(`its data disk's size ${JSON.stringify(d.diskSize)} is not whole blocks of at most 16 GiB`);
+	if (!size(d.blocks) || d.blocks * 4096 > d.diskSize) bad(`its data disk holds ${JSON.stringify(d.blocks)} blocks, more than its size has`);
+	const dataRaw = dataRawBytes(d.blocks);
+	if (dataRaw > DATA_RAW_MAX) bad(`its data disk unpacks to more than ${DATA_RAW_MAX / 1048576} MiB`);
+	if (d.size > dataRaw + Math.ceil(dataRaw / 64) + 1024) bad("its data disk's file is larger than the disk it holds");
 	file("kernel", o.kernel);
 	file("image", o.distro);
 	const g = o.gpu;
@@ -825,6 +846,11 @@ export function savedCpus(m: SaveManifest, offered: readonly CpuCount[], cores: 
 	if (!CPU_COUNTS.includes(has as CpuCount)) throw new NotRestored("manifest", `the saved phone has ${JSON.stringify(has)} CPUs: this page runs ${COUNTS_WORDS} CPUs`);
 	const cpus = has as CpuCount;
 	return { cpus, why: coresNote(cpus, coresOf(cores)), offered: CPU_COUNTS.filter((n) => n === cpus || offered.includes(n)) };
+}
+
+/** A saved phone whose memory is not the guest memory this page runs (`mib`), refused ("manifest"), else null. */
+export function memoryRefusal(m: Pick<SaveManifest, "memoryMiB">, mib = GUEST_MEMORY_MIB): NotRestored | null {
+	return m.memoryMiB === mib ? null : new NotRestored("manifest", `the saved phone has ${m.memoryMiB} MiB of memory: this page runs ${mib} MiB`);
 }
 
 /**

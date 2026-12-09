@@ -22,7 +22,7 @@ export function saveManifest(over: Partial<SaveManifest> = {}): SaveManifest {
 			{ file: "p0.bin", size: 20, sha256: sha("c"), first: 0, end: 512, rawSize: 512 * 65536 },
 			{ file: "p1.bin", size: 30, sha256: sha("d"), first: 512, end: 1024, rawSize: 1000 },
 		],
-		data: { file: "data.bin", size: 40, sha256: sha("e"), name: "android", version: "gpu1", uid: "u", gen: 1, diskSize: 4096, blocks: 1 },
+		data: { file: "data.bin", size: 40, sha256: sha("e"), name: "android", version: "gpu1", uid: "00c0ffee", gen: 1, diskSize: 4096, blocks: 1 },
 		kernel: { file: "unkernel.wasm", size: 5, sha256: sha("f") },
 		distro: { file: "android.erofs", size: 6, sha256: sha("a") },
 		gpu: {

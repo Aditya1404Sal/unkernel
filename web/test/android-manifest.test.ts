@@ -28,7 +28,7 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	SAVE_FORMAT, checkSaveManifest, saveBuildMismatch,
+	SAVE_FORMAT, checkSaveManifest, memoryRefusal, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, saveRefusalText, savedCpus,
@@ -1487,6 +1487,33 @@ test("checkSaveManifest refuses a data disk that is not GPU_DATA and a gpu part 
 	const v = clone(); v.data.version = "gpu2"; saveRefused(v, /data disk/);
 	const p = clone(); p.gpu.profile = 2; saveRefused(p, /gpu part/);
 	const s = clone(); s.gpu.display = "readback"; saveRefused(s, /gpu part/);
+});
+
+test("checkSaveManifest caps a loaded file's machine: its memory at the page's, its screen and its density", () => {
+	const mem = clone(); mem.memoryMiB = 4096; saveRefused(mem, /^the saved phone's manifest is refused: its machine has 4096 MiB of memory, more than this page's 2048$/);
+	for (const [w, h] of [[10000, 1920], [1080, 8193], [0, 1920]]) { const d = clone(); d.display = { width: w, height: h }; saveRefused(d, /no display size/); }
+	for (const dpi of [100, 961, 480.5, "480"]) { const d = clone(); d.display.dpi = dpi; saveRefused(d, /its screen's density .* is not one from 120 to 960/); }
+	for (const dpi of [120, 480, 640, 960]) { const d = clone(); d.display.dpi = dpi; assert.equal(checkSaveManifest(d).display.dpi, dpi); }
+	const none = clone(); delete none.display.dpi; assert.equal(checkSaveManifest(none).display.dpi, undefined);
+	// A loaded file's memory must be the page's own (fits, a continue): anything else is refused there.
+	assert.equal(memoryRefusal({ memoryMiB: 2048 }), null);
+	for (const mib of [64, 1024, 4096]) {
+		const e = memoryRefusal({ memoryMiB: mib });
+		assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === `the saved phone has ${mib} MiB of memory: this page runs 2048 MiB`, String(e));
+	}
+});
+
+test("checkSaveManifest checks the data disk's fields and caps what it unpacks to", () => {
+	for (const uid of ["u", "", "A1", "0".repeat(65), 7]) { const d = clone(); d.data.uid = uid; saveRefused(d, /its data disk has no uid or generation/); }
+	for (const gen of [-1, 1.5, "1"]) { const d = clone(); d.data.gen = gen; saveRefused(d, /its data disk has no uid or generation/); }
+	for (const diskSize of [0, 4097, 16 * 1024 ** 3 + 4096, "4096"]) { const d = clone(); d.data.diskSize = diskSize; saveRefused(d, /its data disk's size .* is not whole blocks of at most 16 GiB/); }
+	for (const blocks of [2, -1, 0.5]) { const d = clone(); d.data.blocks = blocks; saveRefused(d, /its data disk holds .* blocks, more than its size has/); }
+	// An image over 1 GiB (its header, 8 bytes and a block for each block): 261,632 blocks fit, 261,633 do not.
+	const fits = clone(); fits.data.diskSize = 4 * 1024 ** 3; fits.data.blocks = 261632; assert.equal(checkSaveManifest(fits).data.blocks, 261632);
+	const over = clone(); over.data.diskSize = 4 * 1024 ** 3; over.data.blocks = 261633; saveRefused(over, /its data disk unpacks to more than 1024 MiB/);
+	// Its file may be a little larger than the image (gzip of bytes that do not compress), not more.
+	const gz = clone(); gz.data.size = 24 + 4104 + Math.ceil(4128 / 64) + 1025; gz.bytes = 10 + 20 + 30 + gz.data.size; saveRefused(gz, /larger than the disk it holds/);
+	const okGz = clone(); okGz.data.size = 4128 + 65 + 1024; okGz.bytes = 10 + 20 + 30 + okGz.data.size; assert.equal(checkSaveManifest(okGz).data.size, 5217);
 });
 
 test("saveBuildMismatch makes buildMismatch's four comparisons", () => {
