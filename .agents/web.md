@@ -2912,7 +2912,7 @@ panel's rows, tiles and settings with their components.
   after 6 s. Once the session ends (a Save, Off, Stop or a failure),
   Back, Home, Apps and Install APK dim, and Sync disk and Stop in
   Advanced. About (`#about`) is a sheet for visitors (how to use the
-  phone, the seven apps with their licences and F-Droid pages, APKs,
+  phone, the six apps and microG with their licences and F-Droid pages, APKs,
   what it needs), with no URL options or numbers; Details (`#details`)
   holds what runs, the status lines, "For developers" (closed at first:
   the URL options, Save and restore with the sets' formats, the CPUs,

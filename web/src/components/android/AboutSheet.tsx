@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
-// "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its seven apps with their licences
+// "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
 // needs (WebGL2, the cores for 8 CPUs), the phone's internet (INTERNET_TEXT), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
@@ -20,6 +20,7 @@ const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> =
 	["File Manager (Fossify)", "org.fossify.filemanager", "GPL-3.0 or later"],
 	["Etar, a calendar", "ws.xsoh.etar", "GPL-3.0 or later"],
 	["Fennec F-Droid (Firefox)", "org.mozilla.fennec_fdroid", "MPL-2.0", "the default browser, the browser icon on the home screen"],
+	["Aurora Store", "com.aurora.store", "GPL-3.0 or later", "installs apps from Google Play; sign in with your Google account"],
 ];
 
 export function AboutSheet() {
@@ -47,7 +48,7 @@ export function AboutSheet() {
 						<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
 					</ul>
 					<h3>Its apps</h3>
-					<p>Seven open-source apps from F-Droid come with it. Each name links to its F-Droid page, which links its source.</p>
+					<p>Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services. Each name links to its F-Droid page, which links its source.</p>
 					<ul>
 						{APPS.map(([name, pkg, licence, note]) => (
 							<li key={pkg}>
@@ -55,11 +56,12 @@ export function AboutSheet() {
 								{`: ${licence}${note ? `; ${note}` : ""}`}
 							</li>
 						))}
+						<li>microG 0.3.18 (GmsCore and its Companion), Apache-2.0: <a href="https://github.com/microg/GmsCore" target="_blank" rel="noopener">github.com/microg/GmsCore</a></li>
 					</ul>
 					<h3>Your own apps</h3>
 					<ul>
 						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
-						<li>An app you install is gone when you reload the page.</li>
+						<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
 					</ul>
 					<h3>Internet</h3>
 					<p>{INTERNET_TEXT}</p>

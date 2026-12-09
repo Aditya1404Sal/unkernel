@@ -5,6 +5,7 @@
 //
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, WHATS_NEW } from "../src/wasmdroid-text.ts";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
@@ -66,10 +67,10 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
+		"Apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 	]);
 	assert.deepEqual(APK_DOES_NOT, [
-		"Apps that need a Google account (microG stands in for Google Play services, with no Google sign-in).",
-		"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Download the app's .apk file and drop it onto the phone, or use Install APK.",
+		"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
 		"Split bundles (.apks, .xapk, .aab).",
 		"Games that need Vulkan or OpenGL ES newer than 3.0.",
 		"Camera, GPS, calls and SMS.",
@@ -267,4 +268,15 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.equal(new Set(dates).size, dates.length);
 	assert.deepEqual([NEWS_LABEL, NEWS_NEW_LABEL, NEWS_TITLE, NEWS_LEAD],
 		["What's new", "What's new, with news you have not read", "What's new", "What changed on wasmdroid.dev, newest first."]);
+});
+
+test("About's text matches the image's apps and what a reload keeps", () => {
+	const src = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	for (const want of [
+		"Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services.",
+		"An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.",
+		"com.aurora.store",
+		"github.com/microg/GmsCore",
+	]) assert.ok(src.includes(want), want);
+	assert.ok(!src.includes("Seven open-source apps"));
 });

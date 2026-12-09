@@ -204,7 +204,7 @@ const SPLIT = "This file is not a complete, signed APK. Split bundles (.apks, .x
 test("plainReason: one plain sentence per Android reason", () => {
 	const cases: [string, string][] = [
 		["INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113", "This app has no version for 64-bit ARM phones."],
-		["INSTALL_FAILED_MISSING_SHARED_LIBRARY: Package requires unavailable shared library x", "This app needs a system library this phone does not have (often Google Play services)."],
+		["INSTALL_FAILED_MISSING_SHARED_LIBRARY: Package requires unavailable shared library x", "This app needs a system library this phone does not have."],
 		["INSTALL_FAILED_OLDER_SDK: Dependency", "This app needs a newer Android version."],
 		["INSTALL_PARSE_FAILED_NOT_APK: not an apk", SPLIT],
 		["INSTALL_PARSE_FAILED_NO_CERTIFICATES: none", SPLIT],

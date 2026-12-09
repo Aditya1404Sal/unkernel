@@ -108,7 +108,7 @@ export function plainReason(reason: string): string {
 	if (code.startsWith("INSTALL_PARSE_FAILED_")) return BUNDLE;
 	switch (code) {
 		case "INSTALL_FAILED_NO_MATCHING_ABIS": return "This app has no version for 64-bit ARM phones.";
-		case "INSTALL_FAILED_MISSING_SHARED_LIBRARY": return "This app needs a system library this phone does not have (often Google Play services).";
+		case "INSTALL_FAILED_MISSING_SHARED_LIBRARY": return "This app needs a system library this phone does not have.";
 		case "INSTALL_FAILED_OLDER_SDK": return "This app needs a newer Android version.";
 		case "INSTALL_FAILED_INSUFFICIENT_STORAGE": return "The phone has no room for this app.";
 		case "INSTALL_FAILED_UPDATE_INCOMPATIBLE": return "A different version of this app with another signature is installed.";
