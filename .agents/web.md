@@ -3084,7 +3084,10 @@ panel's rows, tiles and settings with their components.
   `install-create`, one `install-write` per part, its bytes read from
   the zip and inflated on stdin, `install-commit`), with the parts for
   64-bit ARM only (splits for other CPUs are left out and recorded in
-  `ApkRun.left`). The page counts the bytes it sends for each part,
+  `ApkRun.left`; the base is never taken for one; bundletool's
+  `--mode=universal` set, `toc.pb` plus `universal.apk`, installs
+  `universal.apk` alone). A file that is no zip and has no bundle name
+  is refused as unknown. The page counts the bytes it sends for each part,
   because Android answers Success with the declared size even when
   fewer came; a failure before the commit ends the session with
   `install-abandon`, and one idle limit (`IDLE_MS`, 600 s without a
@@ -3092,15 +3095,21 @@ panel's rows, tiles and settings with their components.
   `Android/obb/` files) is copied after the commit (`writeGameData`),
   once `freeBytes` (`df -k /data`, the Available field) has shown room
   for the parts and the data: as root (the guest's tty server runs only
-  root), `mkdir -p /data/media/0/Android/obb/PKG`, one `dd` per file
-  with the file's bytes on stdin (counted against the entry's size),
-  then `chown -R UID:1079`, `chmod 2770` on the folder and `chmod 660`
-  on each file, UID from `cmd package list packages -U PKG`, which is
-  the owner, group and mode Android gives its own app folders. When the
+  root), UID first (`cmd package list packages -U PKG`), then
+  `mkdir -p /data/media/0/Android/obb/PKG`; a folder that was already
+  there (the app owns it, so it could hold links) is refused when it is
+  a link, else taken (`chown 0:1079`, `chmod 2700`); per file `rm -f`
+  the target, then one `dd` with the file's bytes on stdin, held to the
+  entry's size (more bytes stop the stream and fail the install as
+  damaged); then `chmod 660` on each file, `chown -h UID:1079` on the
+  files and the folder (no `-R`) and `chmod 2770` on the folder, the
+  owner, group and mode Android gives its own app folders. Only
+  `Android/obb/PKG/<name>` entries are game data, each name once. When the
   package Android installed is not the one manifest.json names, nothing
-  is written. A failure removes every file begun (and the folder this
-  install made), keeps the app installed, and the message names the
-  package; uninstalling the app removes its OBB folder. A file the page cannot use
+  is written. A failure removes every file begun, removes the folder this
+  install made or gives an existing one back to the app, keeps the app
+  installed, and the message names the package (a cleanup call that
+  fails is added to it, here and for `install-abandon`); uninstalling the app removes its OBB folder. A file the page cannot use
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
   is refused before anything is sent, with the "Will my app work?"
   panel opened. Install APK's tile shows a bar while it runs, and the
@@ -3108,8 +3117,11 @@ panel's rows, tiles and settings with their components.
   data disk's changed blocks (`dataBlocks`, the worker's `overlayBlocks`)
   plus the install's bytes (a plain .apk, or a bundle's parts and game
   data) would pass `DATA_RAW_MAX` (`saveRoomAfter`), the install goes on
-  and the status line `apk room` says at once, with both sizes
-  (`saveRoomLost`), that the phone can no longer be saved; its toast
+  and the status line `apk room` says, once the free-space check passed
+  and before the install starts, with both sizes (`saveRoomLost`), that
+  the phone can no longer be saved (without "Remove the app to save
+  again." when the phone was over already); a refusal or an install that
+  fails before it ended removes the line; its toast
   stays, `ApkRun.saveRoom` records the size, and removing the app frees
   the room again (the data disk is mounted with discard, measured).
   The words are in `wasmdroid-text.ts`: the Will my app work? panel's

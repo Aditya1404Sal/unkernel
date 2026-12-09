@@ -83,7 +83,11 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 			if (opened) return { msg: `Installed and opened: ${opened[1]}`, stay: true };
 			const installed = /^installed (\S+) in /.exec(m);
 			if (installed && m.includes("no app icon")) return { msg: `Installed ${installed[1]}; it has no app icon to open`, stay: true };
-			if (m.startsWith("failed after")) return { msg: `The APK did not install: ${m.slice(m.indexOf(": ") + 2)}`, stay: true };
+			if (m.startsWith("failed after")) {
+				const why = m.slice(m.indexOf(": ") + 2);
+				// "installed X, but ...": the app is in, so the toast does not say it did not install.
+				return { msg: why.startsWith("installed ") ? capital(why) : `The APK did not install: ${why}`, stay: true };
+			}
 			if (m.startsWith("Android is not ready") || m.startsWith("no Android runs")) return { msg: capital(m) };
 			return null;
 		}

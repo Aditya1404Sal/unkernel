@@ -30,6 +30,13 @@ test("toastFor apk: the end of an install (opened, no app icon, failed) gives a 
 		{ msg: "Installed and opened: a.b", stay: true }, "a file name with brackets");
 });
 
+test("toastFor apk: a failure after the app was installed does not say it did not install", () => {
+	assert.deepEqual(toastFor("apk", "g.xapk (9.0 MiB): failed after 3.2 s: installed com.example.game, but its game data was not copied: main.1.x.obb: dd: write error"),
+		{ msg: "Installed com.example.game, but its game data was not copied: main.1.x.obb: dd: write error", stay: true });
+	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): failed after 3.2 s: installed a.b, but it did not open: Status: error"),
+		{ msg: "Installed a.b, but it did not open: Status: error", stay: true });
+});
+
 test("toastFor apk: a file dropped before Android is ready, or on a visit where none runs, gives a toast that goes", () => {
 	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): Android is not ready yet (the restore or boot still runs): try again once the home screen shows"),
 		{ msg: "Android is not ready yet (the restore or boot still runs): try again once the home screen shows" });

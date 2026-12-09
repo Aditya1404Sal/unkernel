@@ -284,6 +284,6 @@ export const NEWS_NEW_LABEL = "What's new, with news you have not read";
 export const NEWS_TITLE = "What's new";
 export const NEWS_LEAD = "What changed on wasmdroid.dev, newest first.";
 
-/** The status line `apk room`: an install leaves the data disk's save image (`bytes`) over what a save holds (`most`). */
-export const saveRoomLost = (bytes: number, most: number) =>
-	`After this install, this phone can no longer be saved: its new data would be about ${sizeText(bytes)}, and a save holds at most ${sizeText(most)}. Remove the app to save again.`;
+/** The status line `apk room`: an install leaves the data disk's save image (`bytes`) over what a save holds (`most`); `removable` false: it was over already, so removing this app would not help. */
+export const saveRoomLost = (bytes: number, most: number, removable = true) =>
+	`After this install, this phone can no longer be saved: its new data would be about ${sizeText(bytes)}, and a save holds at most ${sizeText(most)}.${removable ? " Remove the app to save again." : ""}`;
