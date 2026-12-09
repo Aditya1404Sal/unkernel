@@ -104,8 +104,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			{children}
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
-				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" title={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
-				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" title={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
+				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
+				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

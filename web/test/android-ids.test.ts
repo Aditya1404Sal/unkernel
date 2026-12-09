@@ -89,11 +89,15 @@ test("the screen question names the size and says whether a saved phone stays; R
 	assert.match(src, /const size = ask\?\.res \?/);
 });
 
-test("the tiles carry their hover help as a title", () => {
+test("the tiles carry their hover help as data-help, not a title, and the page mounts the hover box once", () => {
 	const pop = component("SettingsPopover.tsx");
-	assert.match(pop, /id="row-save"[^>]*title=\{SAVE_PHONE_TIP\}/);
-	assert.match(pop, /id="row-download"[^>]*title=\{DOWNLOAD_TIP\}/);
+	assert.match(pop, /id="row-save"[^>]*data-help=\{SAVE_PHONE_TIP\}/);
+	assert.match(pop, /id="row-download"[^>]*data-help=\{DOWNLOAD_TIP\}/);
+	assert.ok(!/title=\{(SAVE_PHONE|DOWNLOAD|INSTALL_APK)_TIP\}/.test(pop));
 	const row = component("PhoneRow.tsx");
-	assert.match(row, /id="row-apk"[^>]*title=\{INSTALL_APK_TIP\}/);
+	assert.match(row, /id="row-apk"[^>]*data-help=\{INSTALL_APK_TIP\}/);
+	assert.ok(!/title=\{INSTALL_APK_TIP\}/.test(row));
 	assert.ok(!row.includes("pick an APK, or drop one"));
+	assert.equal(component("Page.tsx").match(/<HelpTip \/>/g)?.length, 1);
+	assert.match(component("HelpTip.tsx"), /createPortal\(/);
 });

@@ -20,6 +20,7 @@ import { AboutSheet } from "./AboutSheet.tsx";
 import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
+import { HelpTip } from "./HelpTip.tsx";
 import { Phone } from "./Phone.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
@@ -54,6 +55,7 @@ export function Page() {
 			<Toast />
 			<CpuQuestion />
 			<RestartQuestion />
+			<HelpTip />
 			<ReplaceQuestion />
 			<DeleteSaveQuestion />
 			<AboutSheet />

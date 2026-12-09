@@ -31,7 +31,7 @@ export function PhoneRow() {
 				onMouseDown={keepFocus}><BackIcon size={16} />Back<kbd className="cc-kbd" aria-hidden="true">Esc</kbd></button>
 			<button id="row-home" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><HomeIcon size={16} />Home</button>
 			<button id="row-apps" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><GridIcon size={16} />Apps</button>
-			<button id="row-apk" type="button" className={`${B} cc-tile`} title={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
+			<button id="row-apk" type="button" className={`${B} cc-tile`} data-help={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
 			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 				onClick={() => uiApkPanel(!apkPanel)}>?</button>
 			<input id="apkfile" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
