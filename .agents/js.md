@@ -129,7 +129,9 @@ parts that are easy to get wrong.
   snapshot memory of 2 GiB or more (copied or decoded) is on a growable
   SharedArrayBuffer where there is one (`newSnapshotMemory()`): Chrome
   neither allocates nor posts a plain ArrayBuffer that large, and a shared
-  one crosses threads without a copy.
+  one crosses threads without a copy. `newSnapshotMemory(bytes, true)`
+  asks for a shared one below 2 GiB too (workers that fill it in
+  parallel).
   `snapshot({ commit, commitTimeoutMs })` (`SnapshotOptions`) is the safe
   way to suspend: `wasm_snapshot_point` is a JSPI suspending import, and
   for a commit `Kernel.holdForCommit()` returns a promise, so the kernel
@@ -151,7 +153,22 @@ parts that are easy to get wrong.
   a snapshot without `stop` (the stored snapshot is stale from then on),
   "stop", anything else or a rejection stops there; snapshot() resolves
   with the snapshot once the hold ends, also when the kernel ends meanwhile
-  (`signal` aborts; the snapshot is good). While it waits the guest runs
+  (`signal` aborts; the snapshot is good). The hold's controller is a field
+  that one reaction, made with the kernel, aborts at its end, and the hold
+  drops it once it decides: nothing long-lived reaches the snapshot, so a
+  page that keeps saving and drops each snapshot keeps none of their memory
+  (`test/snapshot-hold.test.ts`: five kept snapshots, worker mode at 2 GiB
+  and inline at 256 MiB). `inPlace: true` (with `commit` and `hold` only,
+  else a TypeError) gives them, instead of a copy, a view of the kernel's
+  own memory, parked at the consistent point and valid until the hold
+  settles, and `freePages`: one bit per 4 KiB page the kernel reported
+  free, least significant bit first (`freePageMap`; their bytes are not
+  zero, and `freeBytes` is the set bits times 4096). The disks, the
+  devices' state and the GPU blob are taken as without it. In worker mode
+  the view crosses by reference, so the kernel's memory must be shared (an
+  SMP kernel's), else the snapshot rejects with "snapshot: in-place needs
+  shared memory" before the guest parks. `encodeSnapshot()` refuses an
+  in-place snapshot: its free pages would be saved. While it waits the guest runs
   nothing and the host only queues (frames, input, vsock packets; host
   terminal sessions stay connected); `sync()` answers at once with whether
   the seals became durable (`Kernel.heldDurable`), since nothing was
@@ -221,7 +238,29 @@ parts that are easy to get wrong.
   chunks up to 4 GiB (16 GiB with `memory64`), `inputBytes` up to 16 MiB
   and `chunks` up to the memory's (`snapshot: bad ...`). `GpuRestoreError`
   (`reason`) is what a refused renderer restore throws. `snapshot()` is on
-  `KernelHandle`.
+  `KernelHandle`. `decodeSnapshot()` refuses a file whose last chunk record
+  is cut short.
+- Snapshot pieces (`js/core/snapshot-pieces.ts`, not exported from the
+  package; the android page's saves): a snapshot as a head and pieces that
+  encode and decode on their own, so a pool of workers does them in
+  parallel. The head is the format-1 file without its chunk records
+  (header version 3, so a format-1 decoder refuses it, with `pieces`):
+  `encodeHead`, or `headParts` (`encodeFileParts` in snapshot.ts: the
+  bytes before the GPU blob, then the blob itself, uncopied) for a caller
+  that compresses them one after another; `decodeHead`. A piece is the
+  format-1 chunk records of a range of 512 chunks (32 MiB; `pieceRanges`,
+  `PIECE_CHUNKS`); a chunk that holds only zeros and free pages is left
+  out, and free pages are written as zeros. `encodePiece` gives a piece in
+  one buffer; `pieceSlices(memory, freePages, range, out)` writes it a
+  slice at a time into a buffer the caller keeps (at least one 65540-byte
+  record), yielding each slice's length, so a worker needs no buffer the
+  size of a piece. `decodePieceInto(memory, raw, range, used?)` writes a
+  piece into a fresh, zeroed memory (`checkRange` first) and marks the
+  chunks it wrote in `used` (one byte per chunk; the workers share one);
+  `setUsedChunks(memory, used)` (snapshot.ts) gives the memory that map,
+  so its restore copies the marked chunks alone instead of scanning the
+  whole size (about 100-250 ms for 2 GiB). `snapshotOf(head, memory)`
+  makes the KernelSnapshot. `test/snapshot-pieces.test.ts`.
   With `gl: { snapshots: true }` and `gpu` (a GPU snapshot session; gl.md,
   The machine) the consistent point first waits for the virtio-gpu
   commands in flight (at most 2 s) and for the renderer's state
@@ -2027,8 +2066,9 @@ parts that are easy to get wrong.
   joined by a `GpuLink`: `inlineGpuLink()` (direct calls, the gather writes
   into the module's heap), or worker messages (`gpu-start` on the first 3D
   use, `gpu` requests with a `rid` when they want an answer, `gpu-reply`,
-  `gpu-init` with the capsets and the format table once the renderer is
-  up, `gpu-reset`; WorkerKernel serves them with the
+  `gpu-init` with the capsets, the format table and the module's build id
+  (`GpuInit.buildId`, `kw_vgpu_build_id()`, "" from a module without one)
+  once the renderer is up, `gpu-reset`; WorkerKernel serves them with the
   GpuRenderer that createKernel made, spec `gpu: "virgl"`).
 - The device side keeps each 3D resource's backing pages (ATTACH_BACKING
   never reaches the renderer) and layout (target, format, size), packs a

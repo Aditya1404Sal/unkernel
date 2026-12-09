@@ -909,7 +909,10 @@ pages and, when it stops, the clean file cache left out: the idle base
 shell in a 2 GiB guest saved to 46 MiB on 2026-11-30) plus a few host values. `snapshot()` alone lets
 the machine run on, `{ stop: true }` stops it, and `{ commit }` stops it only
 once the snapshot is stored, so a failed save never loses the machine.
-Disks are not copied: a restore needs the same disks, unwritten since, and
+With `{ commit, hold }` it waits, parked, until `hold` says `"continue"`
+or `"stop"`, and `inPlace: true` then hands `commit` and `hold` the
+kernel's own memory instead of a copy (in worker mode only when that memory
+is shared, with several CPUs). Disks are not copied: a restore needs the same disks, unwritten since, and
 the same devices and CPU count, or `createKernel()` rejects with the reason.
 Host mounts (in worker mode only with `commit`) and detachable sessions
 survive a restore, and only a session on a pty can be detachable; other

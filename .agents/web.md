@@ -3314,6 +3314,90 @@ that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
 
+Save my phone (`android-gpu.ts` `savePhone`, the tiles `#row-save` and
+`#row-download`; only at the home screen, `saveBlocker`): the look Android
+is in (`readScheme`), `quietForSnapshot()`, then `vm.snapshot({ inPlace,
+commit, hold, dropCaches })`. The commit exports the data disk. The hold
+reads the parked kernel's own memory (no copy) and, while the guest
+waits: refuses a head over 512 MiB (`HEAD_RAW_MAX`: the GPU's state) or a
+data disk whose image is over 1 GiB (`DATA_RAW_MAX`) in plain words;
+checks the browser's room (`roomFor`: the last save's size, else a third
+of the memory in use, plus 10 %; too little is `NoRoom`, the room line
+with Download a copy, and so is storage that fills up or is missing
+during the save); begins the save in the other slot (`beginSave`); puts
+the head, gzipped from its parts (the GPU blob is not copied), and the
+memory's pieces as the pool makes them; and answers "continue". Then,
+while the phone runs: the wake (`wakeAfterSnapshot`), the data disk
+gzipped and put, and the manifest, checked as a loaded one is, and
+committed. Any failure aborts the new save and the old one stays.
+The pool (`save-pool.ts`, `save-pool-worker.ts`) runs `poolSize()`
+workers, 80 % of `navigator.hardwareConcurrency` rounded down (14 on an
+18-core Mac); a worker takes one piece at a time, writes its chunk
+records into one 1 MiB buffer it keeps (`pieceSlices`), passes each
+slice to a `CompressionStream`, and hands the page the gzip bytes in one
+buffer with their SHA-256. A machine that ends during the pause stops the
+pool through the hold's signal.
+Measured (2026-12-09; M5 Pro with 18 cores, so 14 workers; headless
+Chrome 158; a 2 GiB guest on 4 CPUs; saves of 346-355 MB in 64 pieces):
+press to saved 2.8-2.9 s, the guest paused 1.9-2.0 s; Chrome's resident
+size (all its processes, host side) rose 455-591 MiB during a save, and
+1151 MiB during a page's first save, of which about 0.6-0.8 GiB stays in
+the renderer process afterwards (not the pool's: its workers end with it).
+With a raw buffer per piece (the same Mac, the same day, saves of 442 MB)
+it rose 1.5-2.1 GiB.
+
+While a save runs or a file loads into the saved phone (`writesSaved`),
+Off, Stop, Restart Android, a screen change and Delete download wait with
+`SAVE_HOLDS`, a CPU change is refused (`cpusBusy`), and the browser asks before the
+tab is closed or reloaded (`beforeunload`). The one-tab lock
+(`kwdisk:android`) is released only after the machine has ended and the
+saved phone is no longer written (`savedIdle`); a tab reads and writes its
+saved phone one task at a time (`withSavedLock`).
+
+The saved phone (`saved-phone.ts`) is the OPFS folder `wasmdroid-saved`,
+beside `wasmdroid` (so Delete download never touches it): two slots, `a/`
+and `b/`, each with `manifest.json`, `head.kwsnap.gz`, `piece-NNN.gz`
+(32 MiB of memory each, 512 chunks of 64 KiB: 64 pieces for 2 GiB) and
+`data.kwsparse.gz`, and the file `current` (`a` or `b`), written last. A
+new save goes into the other slot, so the old one is whole until the
+commit. `readSaved` gives no saved phone (null), one this page reads
+(`Saved`), or one it cannot read (`Unreadable`: another format, a newer
+release's, a pointer that names no slot, a missing manifest or file, damage). The last gets its card
+(`#unreadable-card`, Delete save, and on a release's page the link to the
+latest), and a save or a loaded file replaces it only after the replace
+question, as for another phone's save.
+
+The manifest (`SAVE_FORMAT`, `checkSaveManifest`, for a stored save and a
+loaded file alike): the release and build it ran on, its machine (CPUs,
+`memoryMiB`, at most the page's 2048; the screen at most 8192 pixels a
+side, a density from 120 to 960 dpi), the look, the GPU facts it was saved
+with (`gpuSaved`), the head, the pieces and the data disk with their sizes
+and SHA-256s (the data disk's uid, generation, disk size up to 16 GiB and
+block count checked against each other and its file's size), and the sum
+of their sizes (at most 4 GiB).
+
+A `.wasmdroid` file (`wasmdroid-file.ts`; Download, and the room line's
+Download a copy) is `WASMDROID SAVE 1\n`, the manifest's length (a u32,
+little-endian, at most 1 MiB), the manifest as JSON with an `offset` for
+the head, each piece and the data disk, then those files in that order.
+It is named `wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid`. Load from file
+(before Start, until the visit stops at a circle) reads only its header
+and manifest into memory, refuses one of another build (a kept release's
+page is linked), one whose machine or GPU this device cannot run, and one
+whose parts do not match their SHA-256s, asks before it replaces the
+browser's saved phone, and writes it into the other slot.
+
+Continue (`continuePhone`, the welcome card's Continue my phone, the
+Start ring's Continue): the manifest checks, the GPU check against the
+save's `gpuSaved` (a failed set check does not stop a save whose own facts
+fit), the head gunzipped to exactly its `rawSize`, a memory of the page's
+own size refused otherwise (`memoryRefusal`) before it is allocated
+(shared, `newSnapshotMemory(bytes, true)`), the pieces unpacked into it on
+the pool (each SHA-256 checked), and the data disk gunzipped to exactly
+the image its blocks make (`dataRawBytes`), which seeds the data disk. A
+stored file that is not its manifest's is refused as the manifest's, and
+is not tried a second time.
+
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
@@ -3328,10 +3412,15 @@ saved phone of another build (`saveChoice`) gets the update card when a
 kept release runs it (Continue on it opens that release's page with Next
 `continue`, which continues it at once) or the gone card when none does,
 and a loaded file of another kept release's build links to that release's
-page (`OnRelease`).
+page (`OnRelease`). On an older release's page, a save of the newest one is
+named as newer (`newerLine`) rather than as news. Going to another
+release's page keeps this page's query (`releaseHref`). The card waits for
+`/releases.json` beside the human check, not before it.
 
 A visit that restores a set checks the GPU before the big download
-(`wasmdroid-gpu-check.ts` `checkGpu`, started while the human check runs;
+(`wasmdroid-gpu-check.ts`: `readSavedGpu`, read once for the visit and
+kept for a first save's GPU facts, `keptRead`; then `checkGpuAgainst`,
+started while the human check runs;
 `?fresh=1` skips it): the set's `/lineage/v6/gpu.json` (untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
@@ -3346,17 +3435,23 @@ crashed) leaves `localStorage` `wasmdroid.starting`, written at Start and
 removed when the phone is touchable or the start fails; the next visit, if the
 mark is under 24 h old, shows `LAST_STOPPED` with the same links.
 
-The page keeps in the browser: the OPFS folder `wasmdroid` (the downloaded
-files), the IndexedDB data disk `kwdisk:android-gpu1`, and the `localStorage`
-keys `wasmdroid.res`, `kw.android-cpus`, `kw.theme` and `wasmdroid.starting`.
-The circle's Delete and the panel's Restart Android (after its question) reload the page with a
-one-shot `sessionStorage` flag, `wasmdroid.next` (`delete` or `start`;
-`wasmdroid-delete.ts` `takeNext`), because a running phone holds the one-tab
-lock and the files; only a fresh load can take them. A `delete` load skips the
-GPU check, takes the lock, runs `deleteStored`, shows the deleted circle and
-stops before the store and the human check. When another tab holds the lock or
-the removal fails, the flag is set again so Retry (a reload) tries again. A
-`start` load presses Start by itself, as `?start=1` does.
+The page keeps in the browser: the OPFS folders `wasmdroid` (the downloaded
+files) and `wasmdroid-saved` (the saved phone), the IndexedDB data disk
+`kwdisk:android-gpu1`, and the `localStorage` keys `wasmdroid.res`,
+`kw.android-cpus`, `kw.theme` and `wasmdroid.starting`. The circle's Delete,
+Advanced's Delete download, the panel's Restart Android (after its question),
+a CPU or screen change and the update card reload or open the page with a one-shot
+`sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
+`autoStart`), because a running phone holds the one-tab lock and the files;
+only a fresh load can take them. `delete` removes everything the page keeps,
+the saved phone too; `delete-download` the same but the saved phone. Such a
+load skips the GPU check, takes the lock, runs `deleteStored`, shows the
+deleted circle and stops before the store and the human check. When another
+tab holds the lock or the removal fails, the flag is set again so Retry (a
+reload) tries again. `start` starts a new phone at once (as `?start=1` does
+without a saved phone); `restart` does the same without a saved phone and
+shows the welcome card with one; `continue` continues the saved phone at once
+(Continue on another release's page).
 
 ## Running and deploying
 
