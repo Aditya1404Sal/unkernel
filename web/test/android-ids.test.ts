@@ -73,13 +73,20 @@ test("Load from file is a button with a hint when nothing is saved, a quiet link
 	const src = component("Landing.tsx");
 	assert.match(src, /LOAD_FILE_HINT/);
 	assert.match(src, /UploadIcon/);
-	assert.match(src, /savedPhone/);
-	assert.match(src, /unreadableSave/);
+	const cond = /const (\w+) = useAndroidUi\(\(s\) => s\.savedPhone === null && s\.unreadableSave === null && \(s\.canLoad \|\| s\.loading\)\)/.exec(src);
+	assert.ok(cond, "the button form needs nothing saved and a file that can load");
+	const v = cond[1];
+	assert.match(src, new RegExp(`className=\\{${v} \\? "btn btn-sm" : "cc-link"\\}`));
+	assert.match(src, new RegExp(`\\{${v} && <p id="load-file-hint" className="android-load-hint">`));
+	assert.match(src, new RegExp(`aria-describedby=\\{${v} \\? "load-file-hint" : undefined\\}`));
 });
 
 test("the screen question names the size and says whether a saved phone stays; Restart Android's own question is unchanged", () => {
 	const src = component("RestartQuestion.tsx");
-	for (const word of ["screenAsk", "screenNote", "savedPhone", "unreadableSave", "RESTART_ASK", "restartNote"]) assert.match(src, new RegExp(word), word);
+	for (const word of ["savedPhone", "unreadableSave"]) assert.match(src, new RegExp(word), word);
+	assert.match(src, /title=\{size \? screenAsk\(size\) : RESTART_ASK\}/);
+	assert.match(src, /msg=\{size \? screenNote\(size, hasSave\) : restartNote\(hasSave\)\}/);
+	assert.match(src, /const size = ask\?\.res \?/);
 });
 
 test("the tiles carry their hover help as a title", () => {

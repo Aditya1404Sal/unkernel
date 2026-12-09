@@ -227,8 +227,7 @@ test("Load from file's hint, the screen-change question and the tiles' hover hel
 	assert.equal(screenAsk("1440p"), "Switch to 1440p?");
 	assert.equal(screenNote("1440p", false), "Android restarts from its home screen at 1440p. Changes you did not save are gone.");
 	const saved = screenNote("1080p", true);
-	assert.ok(saved.includes("at 1080p."));
-	assert.ok(saved.endsWith(" Your saved phone stays in this browser."));
+	assert.equal(saved, "Android restarts from its home screen at 1080p. Changes you did not save are gone. Your saved phone stays in this browser.");
 	assert.ok(!saved.includes("offers your saved phone again") && !screenNote("1440p", false).includes("offers your saved phone again"));
 	assert.equal(SAVE_PHONE_TIP, "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.");
 	assert.equal(DOWNLOAD_TIP, "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.");
