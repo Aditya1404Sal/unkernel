@@ -137,4 +137,6 @@ package its JavaScript and CSS bundle, with the package's license text:
 among them [wland](https://github.com/pithings/wland) (MPL-2.0 AND MIT;
 source in that repository and its npm package),
 [wterm](https://wterm.dev/) (Apache-2.0), React (MIT) and the Geist fonts
-(SIL Open Font License 1.1).
+(SIL Open Font License 1.1). The wordmark is set in Jersey 10 by The Soft
+Type Project Authors (SIL Open Font License 1.1), vendored unmodified in
+web/src/assets/fonts; its license text is in the packages list below.

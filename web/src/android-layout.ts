@@ -8,7 +8,7 @@ export type Size = { w: number; h: number };
  * Wide, and a stacked page before Start: the column, the gap, the gutters, the stage's top and bottom padding; and the
  * window's height a stacked page before Start leaves under its stage, so the brand row and the headline show with it.
  */
-export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 132;
+export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 151;
 /** A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's). */
 export const RUN_GUTTER = 8, RUN_PAD_Y = 12, RUN_PAD_X = 8, ROW_H = 36;
 /** Below this width the page always stacks (android.css's 640 px block), and the running phone is edge to edge: no

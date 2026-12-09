@@ -11,7 +11,7 @@ export function BrandRow({ how, aboutId, className = "" }: { how?: boolean; abou
 	return (
 		<nav className={`android-landing-nav ${className}`} aria-label="Site links">
 			<span className="android-brand-row">
-				<img src={MASCOT_URL} width={37} height={37} alt="" />
+				<img src={MASCOT_URL} width={56} height={56} alt="" />
 				<b className="android-brand">wasm<span>droid</span></b>
 			</span>
 			<span className="android-landing-links">

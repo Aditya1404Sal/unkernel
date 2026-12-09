@@ -2813,6 +2813,8 @@ panel's rows, tiles and settings with their components.
   (`#android`'s `drop` class, android-apk.ts) outlines the stage.
   `#android`'s `data-phase` shows the column's landing words
   (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
+  (wordmark in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
+  through /licenses.md; mascot 55.5 px)
   with How it works, Source and About; the headline and the lead; a
   hairline; the rows, with uppercase mono labels (Screen: the size
   switch, `#res-1080` and `#res-1440`; Android: `ANDROID_VERSION`;

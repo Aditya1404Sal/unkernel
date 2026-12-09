@@ -27,7 +27,7 @@
 /* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
    brand row and the headline in the first view; once the phone runs, what the slim row (the column's only part in the
    flow then) leaves, with narrow edges, so the phone is at least today's. */
-#android[data-layout="stack"] { grid-template-rows: auto calc(100% - 132px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
+#android[data-layout="stack"] { grid-template-rows: auto calc(100% - 151px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
 
 /* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's
@@ -73,10 +73,12 @@
 /* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows
    (Screen, Android, Download: uppercase mono labels, mono values); the line of how it works; the requirements and the credits. */
 .android-col-landing { display: flex; flex-direction: column; gap: 16px; }
-.android-landing-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--color-muted); }
+.android-landing-nav { display: flex; flex-wrap: wrap; row-gap: 6px; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--color-muted); }
 .android-brand-row { display: inline-flex; align-items: center; gap: 8px; }
-.android-brand-row img { width: 37px; height: 37px; display: block; image-rendering: pixelated; }
-.android-brand { font-size: 15px; font-weight: 600; letter-spacing: .2px; color: var(--color-fg); }
+/* 1.5x the 37-px art: whole device pixels at DPR 2. */
+.android-brand-row img { width: 55.5px; height: 55.5px; display: block; image-rendering: pixelated; }
+@font-face { font-family: "kw-wordmark"; src: url("./assets/fonts/jersey10-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+.android-brand { font-family: "kw-wordmark", ui-monospace, monospace; font-size: 32px; font-weight: 400; letter-spacing: 0; line-height: 1; color: var(--color-fg); }
 .android-brand span { color: var(--color-ok); }
 .android-landing-links { display: flex; gap: 14px; }
 .android-landing-links :is(a, button) { color: var(--color-muted); }

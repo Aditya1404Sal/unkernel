@@ -132,6 +132,13 @@ function licenses(bundled: BundledPackage[]): string {
 		if (!file) throw new Error(`[licenses] ${name} has no license file`);
 		all.set(name, { name, version: pkg.version, identifier: pkg.license, text: readFileSync(file, "utf8").trim() });
 	}
+	// Vendored in web/src: Vite's list does not know them.
+	all.set("Jersey 10 (font, web/src/assets/fonts)", {
+		name: "Jersey 10 (font, web/src/assets/fonts)",
+		version: "v4",
+		identifier: "OFL-1.1",
+		text: readFileSync(path.join(import.meta.dirname, "src/assets/fonts/OFL.txt"), "utf8").trim(),
+	});
 	const packages = [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) =>
 		`### ${p.name} ${p.version}${p.identifier ? ` (${p.identifier})` : ""}\n\n${p.text ? `\`\`\`\n${p.text.replaceAll("```", "'''")}\n\`\`\`` : "No license text in the package."}\n`);
 	return `${notice}\n## The page's packages\n\n${packages.join("\n")}`;

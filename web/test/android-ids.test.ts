@@ -123,8 +123,26 @@ test("the mascot is the favicon and sits left of the wordmark, its URL from Vite
 	assert.match(icons[0] as string, /type="image\/svg\+xml"[^>]*wasmdroid-mascot\.svg/);
 	const row = component("BrandRow.tsx");
 	assert.match(row, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
-	const img = row.indexOf('<img src={MASCOT_URL} width={37} height={37} alt=""');
+	const img = row.indexOf('<img src={MASCOT_URL} width={56} height={56} alt=""');
 	assert.ok(img >= 0 && img < row.indexOf('className="android-brand"'));
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
-	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "cc4f3330ac296ae6f79ade5953662c51886025152300d1d9900498ed55ef3bb8");
+	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "687b118b7ed76790dd94867a2ea6101f89ffa087a93b5ad714ba0202867eb2fd");
+});
+
+test("the wordmark is Jersey 10, served by the page", () => {
+	const css = readFileSync(`${web}src/android.css`, "utf8");
+	const faces = css.match(/@font-face\s*\{[^}]*\}/g) ?? [];
+	const face = faces.filter((f) => f.includes('font-family: "kw-wordmark"'));
+	assert.equal(face.length, 1);
+	assert.match(face[0] as string, /url\("\.\/assets\/fonts\/jersey10-latin\.woff2"\)/);
+	assert.match(face[0] as string, /font-display: block/);
+	const brand = css.match(/\.android-brand \{[^}]*\}/)?.[0] ?? "";
+	assert.match(brand, /font-family: "kw-wordmark",/);
+	assert.match(brand, /font-size: 32px/);
+	assert.match(css, /\.android-brand-row img \{[^}]*width: 55\.5px; height: 55\.5px/);
+	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+	assert.equal(sha(`${web}src/assets/fonts/jersey10-latin.woff2`), "c7ea08dca3e711a1e30c3d8faec7e2a50c08f32cfbc0f01f38e456cfdd11983b");
+	assert.ok(readFileSync(`${web}src/assets/fonts/OFL.txt`, "utf8").startsWith("Copyright 2023 The Soft Type Project Authors"));
+	assert.match(readFileSync(`${web}vite.config.ts`, "utf8"), /src\/assets\/fonts\/OFL\.txt/);
+	assert.match(readFileSync(`${web}../THIRD-PARTY.md`, "utf8"), /Jersey 10/);
 });
