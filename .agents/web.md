@@ -3074,11 +3074,25 @@ panel's rows, tiles and settings with their components.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
-  installed (`cmd package install -g -S SIZE`, the file on its stdin,
-  through the exec path) and opened, one at a time and none while a
-  Save runs; it lasts until the page is reloaded. Install APK's tile
-  shows a bar while it runs, and the toast says how it ended
-  ("Installed and opened: <package>").
+  installed and opened, one at a time and none while a Save runs; it
+  lasts until the page is reloaded. The file is told by its content
+  (its zip directory, `zip-read.ts`, `android-bundle.ts`), not its
+  extension: an .apk goes in as before (`cmd package install -g -S
+  SIZE`, the file on its stdin, through the exec path; an .apk the zip
+  reader cannot read goes the same way); a bundle (.apks, .xapk,
+  .apkm) goes in as one install session (`installSession`:
+  `install-create`, one `install-write` per part, its bytes read from
+  the zip and inflated on stdin, `install-commit`), with the parts for
+  64-bit ARM only (splits for other CPUs are left out and recorded in
+  `ApkRun.left`). The page counts the bytes it sends for each part,
+  because Android answers Success with the declared size even when
+  fewer came; a failure before the commit ends the session with
+  `install-abandon`, and one idle limit (`IDLE_MS`, 600 s without a
+  chunk or an answer) kills a stuck write. A file the page cannot use
+  (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
+  is refused before anything is sent, with the "Will my app work?"
+  panel opened. Install APK's tile shows a bar while it runs, and the
+  toast says how it ended ("Installed and opened: <package>").
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in

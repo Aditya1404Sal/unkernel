@@ -2,12 +2,20 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page's APK install: a file dropped on the phone (the screen and its buttons) or picked
 // with "Install APK" is installed into the running Android and opened, through the guest's tty server
-// (kwbox tty: vm.spawn and vm.exec, as root):
+// (kwbox tty: vm.spawn and vm.exec, as root). What the file is comes from its content (a zip's directory,
+// zip-read.ts, android-bundle.ts): an .apk goes in as one file (step 2), a bundle (.apks, .xapk, .apkm) goes in
+// as one install session (installSession) with the parts for 64-bit ARM; a file the page cannot use is refused
+// before anything is sent. A .apk the zip reader cannot read installs as it always did (Android answers):
 //   1. the code path of every package (cmd package list packages -f), to tell afterwards which
 //      package the install made or replaced: every install gets a new code path, an update too;
 //   2. cmd package install -g -S <size>, the file on its stdin as a stream: File.stream() piped
 //      into the program's stdin, paced by the guest's vsock credit, so the page holds a chunk or
 //      two of the file, never all of it;
+//      A bundle: cmd package install-create, one install-write per part (the part's bytes, read from the
+//      zip and inflated, on stdin) and install-commit; the page counts the bytes it sends for each part,
+//      because Android answers Success with the declared size even when fewer came, and any failure before
+//      the commit ends the session with install-abandon. One idle limit (IDLE_MS) covers the session: it
+//      is re-armed by every chunk sent and every answer, and its end kills the running write.
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
@@ -22,8 +30,10 @@
 // is no APK: it goes to the page's load (`saveFile`).
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
-import type { Subprocess } from "../../js/core/tty.ts";
+import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
+import { bundlePlan, damaged, kindOf, Refusal, type BundlePlan, type FileKind } from "./android-bundle.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
+import { ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
 
 export interface ApkRun {
 	file: string;
@@ -40,6 +50,13 @@ export interface ApkRun {
 	/** The package the install made or replaced, and its launcher activity. */
 	pkg?: string;
 	activity?: string;
+	/** What the file is, by its content; for a bundle: the parts sent and the other-CPU parts left out (file names), and the game data bytes. */
+	format?: FileKind;
+	parts?: string[];
+	left?: string[];
+	gameBytes?: number;
+	/** The room left for a Save after the install (bytes). */
+	saveRoom?: number;
 	/** What Android printed: install, then start-activity. */
 	android?: string;
 	launch?: string;
@@ -66,6 +83,8 @@ interface Options {
 
 const INSTALL_TIMEOUT_MS = 600_000;
 const EXEC_TIMEOUT_MS = 120_000;
+/** A bundle's install session may go this long with no chunk sent and no answer from Android. */
+export const IDLE_MS = 600_000;
 const MiB = (n: number) => (n / 1048576).toFixed(1);
 const size = (n: number) => (n < 1048576 ? `${Math.ceil(n / 1024)} KiB` : `${MiB(n)} MiB`);
 const s = (ms: number) => (Math.max(0, ms) / 1000).toFixed(1);
@@ -117,9 +136,101 @@ export function plainReason(reason: string): string {
 	}
 }
 
-/** The refusal for a split bundle, by file name (checked before any install), else null. */
-export function bundleRefusal(fileName: string): string | null {
-	return /\.(apks|xapk|aab)$/i.test(fileName) ? BUNDLE : null;
+class Idle extends Error {}
+
+/**
+ * Installs a bundle's parts in one Android install session; resolves to the commit's output. `say` gets the progress
+ * line without the file's head. Android's install-write answers Success with the declared size even when fewer bytes
+ * came, so the page counts what it sends and abandons the session when a part's count is not its size.
+ */
+export async function installSession(v: KernelHandle, file: Blob, plan: BundlePlan, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<string> {
+	const ctl = new AbortController();
+	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
+	aborted.catch(() => {});
+	const guard = <T>(p: Promise<T>) => Promise.race([p, aborted]);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let running: Subprocess | undefined;
+	const arm = () => {
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			ctl.abort();
+			running?.kill("KILL");
+		}, limitMs);
+	};
+	const since = () => `${s(performance.now() - r.at)} s`;
+	const outText = (x: ExecResult) => `${x.stdout}${x.stderr}`.trim();
+	const run = async (args: string[]) => {
+		const x = await guard(v.exec("cmd", ["package", ...args], { signal: ctl.signal }));
+		arm();
+		return x;
+	};
+	const writePart = async (id: string, i: number, part: BundlePlan["parts"][number]) => {
+		const entry: ZipEntry = part.entry;
+		r.sending ??= Math.round(performance.now());
+		const p = running = await guard(v.spawn("cmd", ["package", "install-write", "-S", String(entry.size), id, part.name, "-"], { pty: false }));
+		arm();
+		const out = readText(p.stdout), err = readText(p.stderr);
+		out.catch(() => {});
+		err.catch(() => {});
+		let sent = 0;
+		const head = `part ${i + 1} of ${plan.parts.length} (${part.file}): sending `;
+		const line = () => say(`${head}${MiB(sent)} of ${MiB(entry.size)} MiB to Android (${since()})`);
+		line();
+		let shown = performance.now();
+		const counted = (await guard(zipEntryStream(file, entry))).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+			transform(c, c2) {
+				sent += c.length;
+				arm();
+				const now = performance.now();
+				if (now - shown > 250) {
+					shown = now;
+					line();
+				}
+				c2.enqueue(c);
+			},
+		}));
+		// EPIPE: Android stopped reading (it refused the part), and its answer says why. Any other error is the
+		// browser's: the part could not be read.
+		let readError: Error | undefined;
+		await guard(counted.pipeTo(p.stdin).catch((e: unknown) => {
+			if ((e as { code?: unknown }).code !== "EPIPE") readError = e as Error;
+		}));
+		if (readError) throw new Error(`the browser could not read ${part.file} after ${MiB(sent)} MiB: ${readError.message}`);
+		const [stdout, stderr] = await guard(Promise.all([out, err]));
+		const end = await guard(p.ended);
+		arm();
+		running = undefined;
+		const answer = `${stdout}${stderr}`.trim();
+		if (end.type !== "exit" || end.code !== 0 || !/^Success/m.test(stdout))
+			throw new Error(answer ? plainReason(androidReason(answer)) : `cmd package install-write ended: ${JSON.stringify(end)}`);
+		if (sent !== entry.size) throw new Error(`the file is damaged: ${part.file} holds ${sent} bytes, and its directory says ${entry.size}`);
+	};
+	let id: string | undefined;
+	let committed = false;
+	try {
+		arm();
+		const created = await run(["install-create", "-r", "-g", "-S", String(plan.partBytes)]);
+		const made = outText(created);
+		if (created.exitCode !== 0) throw new Error(plainReason(androidReason(made)));
+		id = /Success: created install session \[(\d+)\]/.exec(created.stdout)?.[1];
+		if (!id) throw new Error(`Android gave no install session: ${made}`);
+		for (const [i, part] of plan.parts.entries()) await writePart(id, i, part);
+		r.sent = Math.round(performance.now());
+		say(`sent ${plan.parts.length} parts in ${s(r.sent - r.sending!)} s; installing (${since()})`);
+		committed = true;
+		const done = await run(["install-commit", id]);
+		const text = outText(done);
+		if (done.exitCode !== 0 || !/^Success/m.test(done.stdout)) throw new Error(plainReason(androidReason(text)));
+		return text;
+	} catch (e) {
+		if (id && !committed) {
+			await v.exec("cmd", ["package", "install-abandon", id], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) })
+				.catch((a: unknown) => say(`could not end install session ${id}: ${(a as Error).message}`));
+		}
+		throw e instanceof Idle ? new Error(`no progress from Android for ${limitMs / 1000} s; the install was stopped`) : e;
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 export function apkInstall(o: Options) {
@@ -186,12 +297,6 @@ export function apkInstall(o: Options) {
 	async function install(file: File, via: ApkRun["via"]) {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
-		const bundle = bundleRefusal(file.name);
-		if (bundle) {
-			refuse(r, `${bundle} See "Will my app work?"`);
-			o.explain?.();
-			return;
-		}
 		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`);
 		const busy = o.busy?.();
 		if (busy) return refuse(r, busy);
@@ -207,8 +312,26 @@ export function apkInstall(o: Options) {
 		o.setBusy(true, "Installing…");
 		try {
 			show(r, `reading the installed packages (${since(r)})`);
+			// What the file is comes from its zip directory. A .apk the reader cannot read goes the plain way (Android answers).
+			let entries: ZipEntry[] | undefined;
+			try {
+				entries = await zipDirectory(file);
+			} catch (e) {
+				if (!(e instanceof ZipDamaged)) throw e;
+				if (!/\.apk$/i.test(file.name)) throw new Refusal(damaged(e.message));
+			}
+			const kind = entries ? kindOf(entries.map((x) => x.name)) : "apk";
+			r.format = kind;
+			const plan = kind === "apk" ? undefined : await bundlePlan(file, entries!, kind);
+			if (plan) {
+				r.parts = plan.parts.map((x) => x.file);
+				r.left = [...plan.left];
+				r.gameBytes = plan.gameBytes;
+				o.log(`[apk] ${r.file}: ${kind}, ${plan.parts.length} parts, left out: ${plan.left.join(", ") || "none"}`);
+			}
 			const before = await codePaths(v);
-			await send(v, file, r);
+			if (plan) r.android = await installSession(v, file, plan, r, (m) => show(r, m));
+			else await send(v, file, r);
 			r.installed = Math.round(performance.now());
 			const after = await codePaths(v);
 			const changed = [...after].filter(([pkg, path]) => before.get(pkg) !== path).map(([pkg]) => pkg);
@@ -242,6 +365,11 @@ export function apkInstall(o: Options) {
 				`installed at ${s(r.installed - r.at)} s${state ? `, ${state.toLowerCase()} start` : ""})`;
 			show(r, r.message);
 		} catch (e) {
+			if (e instanceof Refusal) {
+				refuse(r, `${e.message} See "Will my app work?"`);
+				o.explain?.();
+				return;
+			}
 			r.result = "failed";
 			r.message = `failed after ${since(r)}: ${(e as Error).message}`;
 			show(r, r.message);

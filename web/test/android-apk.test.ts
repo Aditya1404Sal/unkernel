@@ -5,15 +5,19 @@
 // (androidReason), the installs the page refuses before any guest command (apkInstall: one at a time, and none
 // while the page is busy), and what the page's Install APK button is told while one runs (setBusy), against a fake
 // machine and fake page elements; and the toasts the page shows for the status lines a run writes (android-view.ts
-// toastFor reads their texts).
+// toastFor reads their texts); and a bundle's install session (installSession, apkInstall) against a fake Android
+// that answers as Android 17 measured.
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { androidReason, apkInstall, bundleRefusal, codePaths, plainReason } from "../src/android-apk.ts";
+import { androidReason, apkInstall, codePaths, installSession, plainReason, type ApkRun } from "../src/android-apk.ts";
+import { bundlePlan, damaged, REFUSE_AAB } from "../src/android-bundle.ts";
 import { toastFor } from "../src/android-view.ts";
+import { NOT_ZIP, zipDirectory } from "../src/zip-read.ts";
+import { zipFile, type FixtureEntry } from "./zip-fixture.ts";
 
 /** A machine whose exec answers with `answer` and records each call. */
 function fakeVm(answer: (cmd: string, args: string[]) => Promise<ExecResult>) {
@@ -71,15 +75,16 @@ function page(busy?: () => string | undefined) {
 	const input = { files: null as unknown, value: "", click: () => {}, addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
 	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
 	const told: Array<[boolean, string]> = [];
+	const explained = { n: 0 };
 	const apk = apkInstall({
 		zone: zone as unknown as HTMLElement, setBusy: (b, label) => void told.push([b, label]), input: input as unknown as HTMLInputElement,
-		status: (k, v) => statuses.push([k, v]), log: () => {}, busy,
+		status: (k, v) => statuses.push([k, v]), log: () => {}, busy, explain: () => void explained.n++,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
 		change!();
 	};
-	return { apk, statuses, pick, busy: told };
+	return { apk, statuses, pick, busy: told, explained };
 }
 const apkFile = (name: string) => new File([new Uint8Array(4096)], name);
 
@@ -216,11 +221,6 @@ test("plainReason: one plain sentence per Android reason", () => {
 	for (const [reason, want] of cases) assert.equal(plainReason(reason), want);
 });
 
-test("bundleRefusal: split bundles by name, any case; an apk passes", () => {
-	for (const n of ["game.xapk", "a.APKS", "b.Aab"]) assert.equal(bundleRefusal(n), SPLIT);
-	assert.equal(bundleRefusal("app.apk"), null);
-});
-
 test("a .wasmdroid file dropped on the phone, or picked, goes to the load path and never to an install; any other file keeps the install path", async () => {
 	// A document whose listeners the test calls, and DOM nodes for the drop's target (the phone's zone).
 	const listeners: Record<string, (e: unknown) => void> = {};
@@ -262,4 +262,215 @@ test("a .wasmdroid file dropped on the phone, or picked, goes to the load path a
 		g.document = was.document;
 		g.Node = was.Node;
 	}
+});
+
+// ---- bundles: one install session ----
+
+const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * seed + (i >> 8)) % 251);
+const BASE = bytes(5000, 3), ARM64 = bytes(3000, 7), V7 = bytes(1000, 11), XXHDPI = bytes(2000, 13);
+const apkmEntries = (arm64Size?: number): FixtureEntry[] => [
+	{ name: "base.apk", data: BASE, method: 0 },
+	{ name: "split_config.arm64_v8a.apk", data: ARM64, size: arm64Size },
+	{ name: "split_config.armeabi_v7a.apk", data: V7 },
+	{ name: "split_config.xxhdpi.apk", data: XXHDPI },
+	{ name: "info.json", data: "{}" },
+];
+const apkm = (arm64Size?: number) => zipFile("app.apkm", apkmEntries(arm64Size));
+const run = (f: File): ApkRun => ({ file: f.name, size: f.size, via: "drop", result: "running", at: 0 });
+const textStream = (t: string) => new ReadableStream<Uint8Array>({ start(c) { if (t) c.enqueue(new TextEncoder().encode(t)); c.close(); } });
+const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+
+interface Write { stdin: WritableStream<Uint8Array>; out: () => Promise<string>; code: number }
+interface Over {
+	/** An exec answer by its joined args (after `cmd`), else the default. */
+	exec?: (a: string) => Promise<ExecResult> | undefined;
+	/** An install-write's stdin, its answer and its exit code, by part name; `done` ends the write. */
+	write?: (name: string, declared: string, done: () => void) => Partial<Write> | undefined;
+}
+
+/** A fake Android: the install session commands (answers as measured on Android 17), the package list, resolve and start. */
+function android(o: Over = {}) {
+	const calls: string[][] = [];
+	const got: Record<string, Uint8Array[]> = {};
+	const kills: string[] = [];
+	let lists = 0;
+	const vm = {
+		exec: (cmd: string, args: string[]) => {
+			calls.push([cmd, ...args]);
+			const a = args.join(" ");
+			const over = o.exec?.(a);
+			if (over) return over;
+			if (a === "package list packages -f") return done(lists++ ? "package:/data/app/~~A1==/org.test.app-B2==/base.apk=org.test.app" : "");
+			if (a.startsWith("package install-create")) return done("Success: created install session [7]\n"); // D3
+			if (a === "package install-commit 7") return done("Success\n");
+			if (a === "package install-abandon 7") return done("Success\n");
+			if (a.startsWith("package resolve-activity")) return done("priority=0\norg.test.app/.Main\n");
+			if (a.startsWith("activity start-activity")) return done("Status: ok\nLaunchState: COLD\n");
+			return done("", 1, `no ${cmd} ${a}`);
+		},
+		spawn: (cmd: string, args: string[]) => {
+			calls.push(["spawn", cmd, ...args]);
+			if (args[1] !== "install-write") {
+				return Promise.resolve({ stdin: new WritableStream(), stdout: textStream("Success\n"), stderr: textStream(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: (s: string) => void kills.push(s) });
+			}
+			const name = args[5]!, declared = args[3]!;
+			let finish = () => {};
+			const finished = new Promise<void>((r) => { finish = r; });
+			const w = o.write?.(name, declared, finish) ?? {};
+			const chunks = got[name] = [] as Uint8Array[];
+			const stdin = w.stdin ?? new WritableStream<Uint8Array>({ write: (c) => void chunks.push(c), close: finish, abort: finish });
+			// D3: install-write answers Success with the DECLARED size, whatever came.
+			const text = w.out ?? (async () => { await finished; return `Success: streamed ${declared} bytes\n`; });
+			const code = w.code ?? 0;
+			const out = new ReadableStream<Uint8Array>({ async start(c) { c.enqueue(new TextEncoder().encode(await text())); c.close(); } });
+			return Promise.resolve({ stdin, stdout: out, stderr: textStream(""), ended: finished.then(() => ({ type: "exit", code })), kill: (s: string) => void kills.push(s) });
+		},
+	};
+	return { vm: vm as unknown as KernelHandle, calls, got, kills };
+}
+const joined = (c: Uint8Array[]) => Buffer.concat(c);
+const abandons = (calls: string[][]) => calls.filter((c) => c[2] === "install-abandon").length;
+
+const planOf = async (f: File) => bundlePlan(f, await zipDirectory(f), "apkm");
+
+test("installSession: create, one install-write per part with its bytes on stdin, commit", async () => {
+	const a = android(), f = apkm(), plan = await planOf(f);
+	const say: string[] = [];
+	const r = run(f);
+	assert.match(await installSession(a.vm, f, plan, r, (m) => say.push(m)), /^Success/m);
+	assert.deepEqual(a.calls, [
+		["cmd", "package", "install-create", "-r", "-g", "-S", "10000"],
+		["spawn", "cmd", "package", "install-write", "-S", "5000", "7", "0-base.apk", "-"],
+		["spawn", "cmd", "package", "install-write", "-S", "3000", "7", "1-split_config.arm64_v8a.apk", "-"],
+		["spawn", "cmd", "package", "install-write", "-S", "2000", "7", "2-split_config.xxhdpi.apk", "-"],
+		["cmd", "package", "install-commit", "7"],
+	]);
+	assert.deepEqual(Object.keys(a.got), ["0-base.apk", "1-split_config.arm64_v8a.apk", "2-split_config.xxhdpi.apk"]);
+	assert.deepEqual(joined(a.got["0-base.apk"]!), Buffer.from(BASE));
+	assert.deepEqual(joined(a.got["1-split_config.arm64_v8a.apk"]!), Buffer.from(ARM64), "the deflate part arrives inflated");
+	assert.deepEqual(joined(a.got["2-split_config.xxhdpi.apk"]!), Buffer.from(XXHDPI));
+	assert.ok(r.sending !== undefined && r.sent !== undefined && r.sent >= r.sending);
+	assert.match(say[0]!, /^part 1 of 3 \(base\.apk\): sending 0\.0 of 0\.0 MiB to Android \(\d+\.\d s\)$/);
+	assert.match(say.at(-1)!, /^sent 3 parts in \d+\.\d s; installing \(\d+\.\d s\)$/);
+});
+
+test("installSession: a write Android refuses ends the session with install-abandon, no commit", async () => {
+	const a = android({ write: (name, _d, done) => name.startsWith("2-") ? { out: async () => { await new Promise((r) => setTimeout(r, 5)); done(); return "Failure [INSTALL_FAILED_INVALID_APK: Split lib was defined multiple times]\n"; }, code: 1 } : undefined });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}), /^Error: Android refused this app: INSTALL_FAILED_INVALID_APK/);
+	assert.deepEqual(a.calls.at(-1), ["cmd", "package", "install-abandon", "7"]);
+	assert.ok(!a.calls.some((c) => c[2] === "install-commit"));
+	assert.equal(abandons(a.calls), 1);
+});
+
+test("installSession: install-create answers Failure: rejected, no session to abandon", async () => {
+	const a = android({ exec: (x) => x.startsWith("package install-create") ? done("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n", 1) : undefined });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}), /^Error: The phone has no room for this app\.$/);
+	assert.equal(a.calls.length, 1);
+});
+
+test("installSession: install-create answers Success with no [N]: rejected, no abandon", async () => {
+	const a = android({ exec: (x) => x.startsWith("package install-create") ? done("Success\n") : undefined });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}), /^Error: Android gave no install session: Success$/);
+	assert.equal(a.calls.length, 1);
+});
+
+test("installSession: a failed commit is Android's reason, and no abandon follows it", async () => {
+	const a = android({ exec: (x) => x === "package install-commit 7" ? done("Failure [INSTALL_FAILED_OLDER_SDK: x]\n", 1) : undefined });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}), { message: "This app needs a newer Android version." });
+	assert.equal(abandons(a.calls), 0);
+});
+
+test("installSession: a part whose directory size is not what it inflates to is damaged, though Android said Success (D3)", async () => {
+	const a = android(), f = apkm(3100);
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}),
+		{ message: "the file is damaged: split_config.arm64_v8a.apk holds 3000 bytes, and its directory says 3100" });
+	assert.equal(abandons(a.calls), 1);
+	assert.ok(!a.calls.some((c) => c[2] === "install-commit"));
+});
+
+test("installSession: stdin that breaks with EPIPE gives Android's own reason; one abandon", async () => {
+	const a = android({ write: (name, _d, done) => name.startsWith("0-") ? {
+		stdin: new WritableStream({ write: () => { done(); return Promise.reject(epipe()); } }),
+		out: async () => { await new Promise((r) => setTimeout(r, 5)); return "Failure [INSTALL_FAILED_INVALID_APK: x]\n"; }, code: 1,
+	} : undefined });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}), { message: "Android refused this app: INSTALL_FAILED_INVALID_APK: x." });
+	assert.equal(abandons(a.calls), 1);
+});
+
+test("installSession: a write that takes no chunk for limitMs is killed, the session abandoned once", async () => {
+	const a = android({ write: () => ({ stdin: new WritableStream({ write: () => new Promise(() => {}) }) }) });
+	const f = apkm();
+	await assert.rejects(installSession(a.vm, f, await planOf(f), run(f), () => {}, 30), { message: "no progress from Android for 0.03 s; the install was stopped" });
+	assert.deepEqual(a.kills, ["KILL"]);
+	assert.equal(abandons(a.calls), 1);
+});
+
+/** apkInstall on a fake Android. */
+function bundlePage(o: Over = {}) {
+	const p = page();
+	const a = android(o);
+	p.apk.ready(a.vm);
+	const toasts = () => p.statuses.map(([k, v]) => toastFor(k, v)).filter((t) => t !== null);
+	return { ...p, a, toasts };
+}
+const settle = () => new Promise((r) => setTimeout(r, 100));
+
+test("apkInstall: an .apkm installs in one session and opens; the run records the parts and the CPU splits left out", async () => {
+	const p = bundlePage(), f = apkm();
+	p.pick(f);
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(r.result, "opened", JSON.stringify(r));
+	assert.equal(r.format, "apkm");
+	assert.deepEqual(r.parts, ["base.apk", "split_config.arm64_v8a.apk", "split_config.xxhdpi.apk"]);
+	assert.deepEqual(r.left, ["split_config.armeabi_v7a.apk"]);
+	const lines = p.statuses.filter(([k]) => k === "apk").map(([, v]) => v);
+	const head = `app.apkm (${Math.ceil(f.size / 1024)} KiB): `;
+	for (const [i, file] of [[1, "base.apk"], [2, "split_config.arm64_v8a.apk"], [3, "split_config.xxhdpi.apk"]] as const)
+		assert.ok(lines.some((l) => l.startsWith(`${head}part ${i} of 3 (${file}): sending 0.0 of `)), `part ${i}`);
+	assert.ok(lines.some((l) => /: sent 3 parts in \d+\.\d s; installing \(/.test(l)));
+	assert.deepEqual(p.toasts().at(-1), { msg: "Installed and opened: org.test.app", stay: true });
+});
+
+test("apkInstall: an .aab is refused before any guest call, with the panel opened", async () => {
+	const p = bundlePage();
+	p.pick(zipFile("game.aab", [{ name: "BundleConfig.pb", data: "x" }, { name: "base/manifest/AndroidManifest.xml", data: "x" }]));
+	await settle();
+	assert.equal(p.apk.runs[0]!.result, "refused");
+	assert.match(p.statuses.find(([k]) => k === "apk refused")![1], /^game\.aab: refused, /);
+	assert.ok(p.statuses.find(([k]) => k === "apk refused")![1].startsWith(`game.aab: refused, ${REFUSE_AAB} See "Will my app work?" (at `));
+	assert.equal(p.explained.n, 1);
+	assert.deepEqual(p.a.calls, []);
+});
+
+test("apkInstall: an .apks that is no zip is refused as damaged, with no guest call", async () => {
+	const p = bundlePage();
+	p.pick(new File([new Uint8Array(4096)], "x.apks"));
+	await settle();
+	assert.equal(p.apk.runs[0]!.result, "refused");
+	assert.equal(p.apk.runs[0]!.message, `x.apks: refused, ${damaged(NOT_ZIP)} See "Will my app work?"`);
+	assert.deepEqual(p.a.calls, []);
+});
+
+test("apkInstall: a .apk the zip reader cannot read installs the plain way", async () => {
+	const p = bundlePage();
+	p.pick(new File([new Uint8Array(4096)], "Etar.apk"));
+	await settle();
+	assert.deepEqual(p.a.calls.find((c) => c[0] === "spawn")!.slice(2), ["package", "install", "-g", "-S", "4096"]);
+	assert.equal(p.apk.runs[0]!.format, "apk");
+	assert.equal(p.apk.runs[0]!.result, "opened");
+});
+
+test("apkInstall: a real APK, a part flagged as encrypted (Android ignores that), installs the plain way", async () => {
+	const p = bundlePage();
+	p.pick(zipFile("any.apk", [{ name: "AndroidManifest.xml", data: "x" }, { name: "classes.dex", data: "dex", flags: 1 }]));
+	await settle();
+	assert.deepEqual(p.a.calls.find((c) => c[0] === "spawn")!.slice(2, 4), ["package", "install"]);
+	assert.equal(p.apk.runs[0]!.format, "apk");
+	assert.equal(p.apk.runs[0]!.result, "opened");
 });
