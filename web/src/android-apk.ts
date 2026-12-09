@@ -17,8 +17,10 @@
 //      the commit ends the session with install-abandon. One idle limit (IDLE_MS) covers the session: it
 //      is re-armed by every chunk sent and every answer, and its end kills the running write.
 //      An .xapk's game data (OBB files) is copied after the commit, as root, into the app's OBB folder
-//      (writeGameData): one dd per file with the file's bytes on stdin, then the folder and files are handed to
-//      the app's uid. A failure removes the files begun and leaves the app installed.
+//      (writeGameData): the app's uid first; a folder the app already owns is taken from it (root, never a
+//      link) for the copy; one dd per file (target removed first) with the file's bytes on stdin, held to the
+//      entry's size; then files and folder are handed back to the app's uid. A failure removes the files begun
+//      and leaves the app installed.
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
@@ -32,15 +34,16 @@
 // CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped or picked alone
 // is no APK: it goes to the page's load (`saveFile`).
 // An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
-// ahead; the status line `apk room` says so at once, before any guest call, with both sizes (`ApkRun.saveRoom`).
+// ahead; the status line `apk room` says so before the install starts (after the free-space check), with both sizes
+// (`ApkRun.saveRoom`), and is removed when the file is refused or the install fails before it ended.
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
-import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
+import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, REFUSE_UNKNOWN, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
 import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
 import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
-import { ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
+import { NOT_ZIP, ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
 
 export interface ApkRun {
 	file: string;
@@ -62,7 +65,7 @@ export interface ApkRun {
 	parts?: string[];
 	left?: string[];
 	gameBytes?: number;
-	/** The room left for a Save after the install (bytes). */
+	/** The save image's size after the install (bytes), when it passes what a save holds. */
 	saveRoom?: number;
 	/** What Android printed: install, then start-activity. */
 	android?: string;
@@ -78,7 +81,8 @@ interface Options {
 	setBusy: (busy: boolean, label: string) => void;
 	/** The file input a pick comes from (its change event). */
 	input: HTMLInputElement;
-	status: (key: string, value: string) => void;
+	/** A status line set (null: removed). */
+	status: (key: string, value: string | null) => void;
 	log: (m: string) => void;
 	/** Why no install may start now (a Save runs), with what to do instead; undefined when one may. */
 	busy?: () => string | undefined;
@@ -162,50 +166,123 @@ export async function freeBytes(v: KernelHandle): Promise<number> {
 
 /** Where an app's game data goes: the data disk's own path (the guest's /storage bind mounts are not used), written as root. */
 export const OBB_ROOT = "/data/media/0/Android/obb";
-export const OBB_USER: number | "app" = 0;
+export const OBB_USER = 0;
 /** The group Android gives an app's OBB folder (ext_obb_rw). */
 const OBB_GROUP = 1079;
 
-/**
- * Copies an .xapk's game data into OBB_ROOT/<pkg>: one dd per file, the file's bytes (read from the zip, inflated) on
- * its stdin, counted against the entry's size; then the folder and files go to the app's uid and group, as Android
- * gives its own app folders. Any failure removes every file begun (and the folder when this call made it) and throws
- * the reason. `say` gets the progress line without the file's head.
- */
-export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
-	const dir = `${OBB_ROOT}/${pkg}`;
+/** A streamed entry held more bytes than its directory says. */
+class TooLong extends Error {}
+
+/** The idle limit of a copy or a session: `arm()` after every chunk and answer; at `limitMs` of none, `signal` aborts, `guard` rejects with Idle and `onIdle` runs. */
+function idleWatch(limitMs: number, onIdle: () => void) {
 	const ctl = new AbortController();
 	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
 	aborted.catch(() => {});
-	const guard = <T>(p: Promise<T>) => Promise.race([p, aborted]);
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let running: Subprocess | undefined;
-	const arm = () => {
-		clearTimeout(timer);
-		timer = setTimeout(() => {
-			ctl.abort();
-			running?.kill("KILL");
-		}, limitMs);
+	return {
+		signal: ctl.signal,
+		guard: <T>(p: Promise<T>) => Promise.race([p, aborted]),
+		arm() {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				ctl.abort();
+				onIdle();
+			}, limitMs);
+		},
+		stop() {
+			clearTimeout(timer);
+		},
 	};
-	const as = { user: OBB_USER as number, signal: ctl.signal };
+}
+
+/**
+ * Pipes `src` into `dst`, counting the bytes (`tick` gets the count so far). Resolves with the bytes sent; EPIPE (the
+ * reader stopped, its own answer says why) resolves too. More than `size` bytes rejects with TooLong and ends the pipe;
+ * any other error rejects with the bytes sent so far in its message.
+ */
+async function pipeCounted(src: ReadableStream<Uint8Array>, dst: WritableStream<Uint8Array>, size: number, tick: (sent: number) => void): Promise<number> {
+	let sent = 0;
+	const counted = src.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(c, ctl) {
+			sent += c.length;
+			if (sent > size) return ctl.error(new TooLong());
+			tick(sent);
+			ctl.enqueue(c);
+		},
+	}));
+	try {
+		await counted.pipeTo(dst);
+	} catch (e) {
+		if (e instanceof TooLong) throw e;
+		if ((e as { code?: unknown }).code !== "EPIPE") throw new Error(`after ${MiB(sent)} MiB: ${(e as Error).message}`);
+	}
+	return sent;
+}
+
+/** An entry's stream; a damaged zip says which file. */
+async function openEntry(file: Blob, entry: ZipEntry, name: string): Promise<ReadableStream<Uint8Array>> {
+	try {
+		return await zipEntryStream(file, entry);
+	} catch (e) {
+		if (e instanceof ZipDamaged) throw new Error(`the file is damaged: ${name}: ${e.message}`);
+		throw e;
+	}
+}
+
+const tooLong = (name: string, size: number) => new Error(`the file is damaged: ${name} holds more than the ${size} bytes its directory says`);
+
+/** Runs a cleanup call; what failed (it rejected or answered a nonzero exit code) is returned as `; also: could not ...`, else "". */
+async function cleanup(v: KernelHandle, what: string, cmd: string, args: string[], opt: { user?: number } = {}): Promise<string> {
+	try {
+		const x = await v.exec(cmd, args, { ...opt, signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
+		return x.exitCode === 0 ? "" : `; also: could not ${what}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`;
+	} catch (a) {
+		return `; also: could not ${what}: ${(a as Error).message}`;
+	}
+}
+
+/**
+ * Copies an .xapk's game data into OBB_ROOT/<pkg>, as root, in a folder the app may own: the app's uid is looked up
+ * first; a folder that was already there is taken from the app (root, 2700, never a link) for the copy, each target is
+ * removed before its dd (it may be a link), the file's bytes (read from the zip, inflated) go on dd's stdin counted
+ * against the entry's size; then files and folder go back to the app's uid and group, without -R. Any failure removes
+ * every file begun, removes the folder this call made or gives an existing one back, and throws the reason. `say` gets
+ * the progress line without the file's head.
+ */
+export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
+	const dir = `${OBB_ROOT}/${pkg}`;
+	let running: Subprocess | undefined;
+	const w = idleWatch(limitMs, () => running?.kill("KILL"));
+	const as = { user: OBB_USER, signal: w.signal };
 	const sh = async (cmd: string, args: string[]) => {
-		const x = await guard(v.exec(cmd, args, as));
-		arm();
+		const x = await w.guard(v.exec(cmd, args, as));
+		w.arm();
 		if (x.exitCode !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
 		return x;
 	};
 	const begun: string[] = [];
-	let made = false;
+	let made = false, taken = false, uid: string | undefined;
 	try {
-		arm();
-		made = (await guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
+		w.arm();
+		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
+		uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
+		if (!uid) throw new Error(`Android gave no user id for ${pkg}: ${listed.stdout.trim()}`);
+		made = (await w.guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
 		await sh("mkdir", ["-p", dir]);
+		if (!made) {
+			if ((await w.guard(v.exec("test", ["-L", dir], as))).exitCode === 0) throw new Error(`the game data folder ${dir} is a link`);
+			taken = true;
+			await sh("chown", [`0:${OBB_GROUP}`, dir]);
+			await sh("chmod", ["2700", dir]);
+		}
 		for (const [i, g] of game.entries()) {
 			const path = `${dir}/${g.name}`;
 			begun.push(path);
+			await sh("rm", ["-f", path]);
 			r.sending ??= Math.round(performance.now());
-			const p = running = await guard(v.spawn("dd", [`of=${path}`, "bs=1048576"], { pty: false, user: OBB_USER as number }));
-			arm();
+			const stream = await w.guard(openEntry(file, g.entry, g.name));
+			const p = running = await w.guard(v.spawn("dd", [`of=${path}`, "bs=1048576"], { pty: false, user: OBB_USER }));
+			w.arm();
 			const out = readText(p.stdout), err = readText(p.stderr);
 			out.catch(() => {});
 			err.catch(() => {});
@@ -213,27 +290,22 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			let shown = 0;
 			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`);
 			line();
-			const counted = (await guard(zipEntryStream(file, g.entry))).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-				transform(c, c2) {
-					sent += c.length;
-					arm();
+			try {
+				sent = await w.guard(pipeCounted(stream, p.stdin, g.entry.size, (n) => {
+					sent = n;
+					w.arm();
 					const now = performance.now();
 					if (now - shown > 250) {
 						shown = now;
 						line();
 					}
-					c2.enqueue(c);
-				},
-			}));
-			// EPIPE: dd stopped reading (it failed), and its stderr says why. Any other error is the browser's.
-			let readError: Error | undefined;
-			await guard(counted.pipeTo(p.stdin).catch((e: unknown) => {
-				if ((e as { code?: unknown }).code !== "EPIPE") readError = e as Error;
-			}));
-			if (readError) throw new Error(`${g.name}: the browser could not read it after ${MiB(sent)} MiB: ${readError.message}`);
-			const [, stderr] = await guard(Promise.all([out, err]));
-			const end = await guard(p.ended);
-			arm();
+				}));
+			} catch (e) {
+				throw e instanceof TooLong ? tooLong(g.name, g.entry.size) : e instanceof Idle ? e : new Error(`${g.name}: the browser could not read it ${(e as Error).message}`);
+			}
+			const [, stderr] = await w.guard(Promise.all([out, err]));
+			const end = await w.guard(p.ended);
+			w.arm();
 			running = undefined;
 			if (end.type !== "exit" || end.code !== 0) {
 				const lines = stderr.trim().split("\n").map((l) => l.trim());
@@ -243,23 +315,32 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			if (sent !== g.entry.size) throw new Error(`${g.name}: ${sent} of ${g.entry.size} bytes written`);
 			line();
 		}
-		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
-		const uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
-		if (!uid) throw new Error(`Android gave no user id for ${pkg}: ${listed.stdout.trim()}`);
-		await sh("chown", ["-R", `${uid}:${OBB_GROUP}`, dir]);
+		const paths = game.map((g) => `${dir}/${g.name}`);
+		for (const path of paths) await sh("chmod", ["660", path]);
+		await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, ...paths]);
+		await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, dir]);
 		await sh("chmod", ["2770", dir]);
-		for (const g of game) await sh("chmod", ["660", `${dir}/${g.name}`]);
 	} catch (e) {
-		clearTimeout(timer);
-		running?.kill("KILL");
-		const quick = { user: OBB_USER as number, signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) };
-		if (begun.length) await v.exec("rm", ["-f", ...begun], quick).catch((a: unknown) => say(`could not remove the game data: ${(a as Error).message}`));
-		if (made) await v.exec("rmdir", [dir], quick).catch(() => {});
-		throw e instanceof Idle ? new Error(`no progress from Android for ${limitMs / 1000} s; the copy was stopped`) : e;
+		w.stop();
+		if (!(e instanceof Idle)) running?.kill("KILL"); // an idle end killed it already
+		const root = { user: OBB_USER };
+		let also = "";
+		if (begun.length) also += await cleanup(v, "remove the game data", "rm", ["-f", ...begun], root);
+		if (made) also += await cleanup(v, `remove the folder ${dir}`, "rmdir", [dir], root);
+		else if (taken && uid) {
+			also += await cleanup(v, `give ${dir} back to the app`, "chown", ["-h", `${uid}:${OBB_GROUP}`, dir], root);
+			also += await cleanup(v, `give ${dir} back to the app`, "chmod", ["2770", dir], root);
+		}
+		const message = e instanceof Idle ? `no progress from Android for ${limitMs / 1000} s; the copy was stopped` : (e as Error).message;
+		throw also || e instanceof Idle ? new Error(message + also) : e;
 	} finally {
-		clearTimeout(timer);
+		w.stop();
 	}
 }
+
+/** One plain sentence for Android's reason in a bundle's session: a part that does not parse is a part, not "the file". */
+const sessionReason = (reason: string) =>
+	/^INSTALL_PARSE_FAILED_/.test(reason.trim()) ? "A part of this bundle is not a complete, signed APK." : plainReason(reason);
 
 /**
  * Installs a bundle's parts in one Android install session; resolves to the commit's output. `say` gets the progress
@@ -267,31 +348,21 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
  * came, so the page counts what it sends and abandons the session when a part's count is not its size.
  */
 export async function installSession(v: KernelHandle, file: Blob, plan: BundlePlan, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<string> {
-	const ctl = new AbortController();
-	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
-	aborted.catch(() => {});
-	const guard = <T>(p: Promise<T>) => Promise.race([p, aborted]);
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	let running: Subprocess | undefined;
-	const arm = () => {
-		clearTimeout(timer);
-		timer = setTimeout(() => {
-			ctl.abort();
-			running?.kill("KILL");
-		}, limitMs);
-	};
+	const w = idleWatch(limitMs, () => running?.kill("KILL"));
 	const since = () => `${s(performance.now() - r.at)} s`;
 	const outText = (x: ExecResult) => `${x.stdout}${x.stderr}`.trim();
 	const run = async (args: string[]) => {
-		const x = await guard(v.exec("cmd", ["package", ...args], { signal: ctl.signal }));
-		arm();
+		const x = await w.guard(v.exec("cmd", ["package", ...args], { signal: w.signal }));
+		w.arm();
 		return x;
 	};
 	const writePart = async (id: string, i: number, part: BundlePlan["parts"][number]) => {
 		const entry: ZipEntry = part.entry;
 		r.sending ??= Math.round(performance.now());
-		const p = running = await guard(v.spawn("cmd", ["package", "install-write", "-S", String(entry.size), id, part.name, "-"], { pty: false }));
-		arm();
+		const stream = await w.guard(openEntry(file, entry, part.file));
+		const p = running = await w.guard(v.spawn("cmd", ["package", "install-write", "-S", String(entry.size), id, part.name, "-"], { pty: false }));
+		w.arm();
 		const out = readText(p.stdout), err = readText(p.stderr);
 		out.catch(() => {});
 		err.catch(() => {});
@@ -300,41 +371,37 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		const line = () => say(`${head}${MiB(sent)} of ${MiB(entry.size)} MiB to Android (${since()})`);
 		line();
 		let shown = performance.now();
-		const counted = (await guard(zipEntryStream(file, entry))).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-			transform(c, c2) {
-				sent += c.length;
-				arm();
+		// EPIPE: Android stopped reading (it refused the part), and its answer says why. Any other error is the
+		// browser's: the part could not be read.
+		try {
+			sent = await w.guard(pipeCounted(stream, p.stdin, entry.size, (n) => {
+				sent = n;
+				w.arm();
 				const now = performance.now();
 				if (now - shown > 250) {
 					shown = now;
 					line();
 				}
-				c2.enqueue(c);
-			},
-		}));
-		// EPIPE: Android stopped reading (it refused the part), and its answer says why. Any other error is the
-		// browser's: the part could not be read.
-		let readError: Error | undefined;
-		await guard(counted.pipeTo(p.stdin).catch((e: unknown) => {
-			if ((e as { code?: unknown }).code !== "EPIPE") readError = e as Error;
-		}));
-		if (readError) throw new Error(`the browser could not read ${part.file} after ${MiB(sent)} MiB: ${readError.message}`);
-		const [stdout, stderr] = await guard(Promise.all([out, err]));
-		const end = await guard(p.ended);
-		arm();
+			}));
+		} catch (e) {
+			throw e instanceof TooLong ? tooLong(part.file, entry.size) : e instanceof Idle ? e : new Error(`the browser could not read ${part.file} ${(e as Error).message}`);
+		}
+		const [stdout, stderr] = await w.guard(Promise.all([out, err]));
+		const end = await w.guard(p.ended);
+		w.arm();
 		running = undefined;
 		const answer = `${stdout}${stderr}`.trim();
 		if (end.type !== "exit" || end.code !== 0 || !/^Success/m.test(stdout))
-			throw new Error(answer ? plainReason(androidReason(answer)) : `cmd package install-write ended: ${JSON.stringify(end)}`);
+			throw new Error(answer ? sessionReason(androidReason(answer)) : `cmd package install-write ended: ${JSON.stringify(end)}`);
 		if (sent !== entry.size) throw new Error(`the file is damaged: ${part.file} holds ${sent} bytes, and its directory says ${entry.size}`);
 	};
 	let id: string | undefined;
 	let committed = false;
 	try {
-		arm();
+		w.arm();
 		const created = await run(["install-create", "-r", "-g", "-S", String(plan.partBytes)]);
 		const made = outText(created);
-		if (created.exitCode !== 0) throw new Error(plainReason(androidReason(made)));
+		if (created.exitCode !== 0) throw new Error(sessionReason(androidReason(made)));
 		id = /Success: created install session \[(\d+)\]/.exec(created.stdout)?.[1];
 		if (!id) throw new Error(`Android gave no install session: ${made}`);
 		for (const [i, part] of plan.parts.entries()) await writePart(id, i, part);
@@ -343,16 +410,16 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		committed = true;
 		const done = await run(["install-commit", id]);
 		const text = outText(done);
-		if (done.exitCode !== 0 || !/^Success/m.test(done.stdout)) throw new Error(plainReason(androidReason(text)));
+		if (done.exitCode !== 0 || !/^Success/m.test(done.stdout)) throw new Error(sessionReason(androidReason(text)));
 		return text;
 	} catch (e) {
-		if (id && !committed) {
-			await v.exec("cmd", ["package", "install-abandon", id], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) })
-				.catch((a: unknown) => say(`could not end install session ${id}: ${(a as Error).message}`));
-		}
-		throw e instanceof Idle ? new Error(`no progress from Android for ${limitMs / 1000} s; the install was stopped`) : e;
+		w.stop();
+		if (!(e instanceof Idle)) running?.kill("KILL");
+		const also = id && !committed ? await cleanup(v, `end install session ${id}`, "cmd", ["package", "install-abandon", id]) : "";
+		const message = e instanceof Idle ? `no progress from Android for ${limitMs / 1000} s; the install was stopped` : (e as Error).message;
+		throw also || e instanceof Idle ? new Error(message + also) : e;
 	} finally {
-		clearTimeout(timer);
+		w.stop();
 	}
 }
 
@@ -441,7 +508,11 @@ export function apkInstall(o: Options) {
 				entries = await zipDirectory(file);
 			} catch (e) {
 				if (!(e instanceof ZipDamaged)) throw e;
-				if (!/\.apk$/i.test(file.name)) throw new Refusal(damaged(e.message));
+				if (!/\.apk$/i.test(file.name)) {
+					// A file that is no zip and names no bundle is no app file at all.
+					if (e.message === NOT_ZIP && !/\.(apks|xapk|apkm)$/i.test(file.name)) throw new Refusal(REFUSE_UNKNOWN);
+					throw new Refusal(damaged(e.message));
+				}
 			}
 			const kind = entries ? kindOf(entries.map((x) => x.name)) : "apk";
 			r.format = kind;
@@ -451,19 +522,21 @@ export function apkInstall(o: Options) {
 				r.left = [...plan.left];
 				o.log(`[apk] ${r.file}: ${kind}, ${plan.parts.length} parts, left out: ${plan.left.join(", ") || "none"}`);
 			}
-			// The install goes on either way; the visitor is told at once when the phone can no longer be saved.
+			if (plan?.game.length) {
+				const need = plan.partBytes + plan.gameBytes, free = await freeBytes(v);
+				if (need > free) throw new Refusal(gameNoRoom(need, free));
+			}
+			// The install goes on either way; the visitor is told when the phone can no longer be saved.
 			const blocks = o.dataBlocks?.(v);
 			if (blocks !== undefined) {
 				const after = saveRoomAfter(blocks, plan ? plan.partBytes + plan.gameBytes : file.size);
 				if (after > DATA_RAW_MAX) {
 					r.saveRoom = after;
-					o.status("apk room", saveRoomLost(after, DATA_RAW_MAX));
-					o.log(`[apk] ${r.file}: ${saveRoomLost(after, DATA_RAW_MAX)}`);
+					// A phone already over the limit cannot be saved by removing this app.
+					const text = saveRoomLost(after, DATA_RAW_MAX, saveRoomAfter(blocks, 0) <= DATA_RAW_MAX);
+					o.status("apk room", text);
+					o.log(`[apk] ${r.file}: ${text}`);
 				}
-			}
-			if (plan?.game.length) {
-				const need = plan.partBytes + plan.gameBytes, free = await freeBytes(v);
-				if (need > free) throw new Refusal(gameNoRoom(need, free));
 			}
 			const before = await codePaths(v);
 			if (plan) r.android = await installSession(v, file, plan, r, (m) => show(r, m));
@@ -510,6 +583,11 @@ export function apkInstall(o: Options) {
 				`installed at ${s(r.installed - r.at)} s${state ? `, ${state.toLowerCase()} start` : ""})`;
 			show(r, r.message);
 		} catch (e) {
+			// The line says what the install does to the save; one that did not happen leaves no line.
+			if (!r.installed) {
+				o.status("apk room", null);
+				r.saveRoom = undefined;
+			}
 			if (e instanceof Refusal) {
 				refuse(r, `${e.message} See "Will my app work?"`);
 				o.explain?.();
