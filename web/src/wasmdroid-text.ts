@@ -109,6 +109,19 @@ export const COPY_FALLBACK = "If your copy did not download, take it here:";
 export const DOWNLOAD_FIRST = "Download a copy first";
 /** Before Start: a downloaded copy (a .wasmdroid file) becomes the browser's saved phone and continues. */
 export const LOAD_FILE_LABEL = "Load from file";
+/** Beside the Load from file button on the landing, when nothing is saved in this browser. */
+export const LOAD_FILE_HINT = "Have a downloaded phone? Open its .wasmdroid file, or drop it on this page.";
+/** The question when the phone's screen size is switched (`size`: the switch's label, 1080p or 1440p). */
+export const screenAsk = (size: string) => `Switch to ${size}?`;
+/** The note under that question; `hasSave`: the browser holds a saved phone (readable or not), which stays. */
+export const screenNote = (size: string, hasSave: boolean) =>
+	`Android restarts from its home screen at ${size}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
+/** Hover help of Save my phone (#row-save). */
+export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
+/** Hover help of Download (#row-download). */
+export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
+/** Hover help of Install APK (#row-apk). */
+export const INSTALL_APK_TIP = "Installs one .apk file, built for 64-bit ARM (arm64-v8a) or with no native code. Split bundles (.apks, .xapk, .aab) do not work. Pick a file, or drop it anywhere on the page.";
 /** A file that was not loaded (`why`: its refusal, a sentence's own end dropped); the browser's saved phone is unchanged. */
 export const fileRefused = (why: string) => `This file was not loaded: ${why.replace(/\.$/, "")}.`;
 /** Why a .wasmdroid file dropped or picked while a phone runs, or before the visit can start one, is not loaded. */

@@ -15,6 +15,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
+import { DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
 
@@ -219,4 +220,17 @@ test("Restart's note, a save without a time, an unreadable save, a newer save, a
 	assert.equal(saveGpuTooBig(600e6, 512 * 2 ** 20), "Android's GPU state is too large to save (600 MB, at most 537 MB): close some apps, then try again");
 	assert.equal(saveDataTooBig(1.2e9, 2 ** 30), "the phone's data is too large to save (1.2 GB, at most 1.1 GB): remove some apps or files, then try again");
 	assert.equal(COPY_FALLBACK, "If your copy did not download, take it here:");
+});
+
+test("Load from file's hint, the screen-change question and the tiles' hover help", () => {
+	assert.equal(LOAD_FILE_HINT, "Have a downloaded phone? Open its .wasmdroid file, or drop it on this page.");
+	assert.equal(screenAsk("1440p"), "Switch to 1440p?");
+	assert.equal(screenNote("1440p", false), "Android restarts from its home screen at 1440p. Changes you did not save are gone.");
+	const saved = screenNote("1080p", true);
+	assert.ok(saved.includes("at 1080p."));
+	assert.ok(saved.endsWith(" Your saved phone stays in this browser."));
+	assert.ok(!saved.includes("offers your saved phone again") && !screenNote("1440p", false).includes("offers your saved phone again"));
+	assert.equal(SAVE_PHONE_TIP, "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.");
+	assert.equal(DOWNLOAD_TIP, "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.");
+	assert.equal(INSTALL_APK_TIP, "Installs one .apk file, built for 64-bit ARM (arm64-v8a) or with no native code. Split bundles (.apks, .xapk, .aab) do not work. Pick a file, or drop it anywhere on the page.");
 });
