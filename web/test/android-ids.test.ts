@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -112,4 +113,17 @@ test("the theme switch is Theme with a sun or a moon, and no visible text says L
 		const text = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 		assert.ok(!/>[^<{]*\bLook\b/.test(text), "a component still says Look");
 	}
+});
+
+test("the mascot is the favicon and sits left of the wordmark, its URL from Vite", () => {
+	const html = readFileSync(`${web}android.html`, "utf8");
+	const icons = html.match(/<link rel="icon"[^>]*>/g) ?? [];
+	assert.equal(icons.length, 1);
+	assert.match(icons[0] as string, /type="image\/svg\+xml"[^>]*wasmdroid-mascot\.svg/);
+	const row = component("BrandRow.tsx");
+	assert.match(row, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
+	const img = row.indexOf('<img src={MASCOT_URL} width={37} height={37} alt=""');
+	assert.ok(img >= 0 && img < row.indexOf('className="android-brand"'));
+	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "cc4f3330ac296ae6f79ade5953662c51886025152300d1d9900498ed55ef3bb8");
 });

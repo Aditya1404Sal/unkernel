@@ -74,6 +74,8 @@
    (Screen, Android, Download: uppercase mono labels, mono values); the line of how it works; the requirements and the credits. */
 .android-col-landing { display: flex; flex-direction: column; gap: 16px; }
 .android-landing-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--color-muted); }
+.android-brand-row { display: inline-flex; align-items: center; gap: 8px; }
+.android-brand-row img { width: 37px; height: 37px; display: block; image-rendering: pixelated; }
 .android-brand { font-size: 15px; font-weight: 600; letter-spacing: .2px; color: var(--color-fg); }
 .android-brand span { color: var(--color-ok); }
 .android-landing-links { display: flex; gap: 14px; }
