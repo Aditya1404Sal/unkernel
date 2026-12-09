@@ -1282,9 +1282,11 @@ async function checkScreen(vm: WorkerKernel, start: ScreenSample) {
 }
 
 /** The files of a save, downloaded (with links to them on the page, should the browser hold the later downloads back). */
-function offerFiles(files: Array<{ name: string; blob: Blob }>) {
+function offerFiles(files: Array<{ name: string; blob: Blob }>, note = true) {
 	const links = files.map((f) => ({ name: f.name, url: URL.createObjectURL(f.blob), mib: f.blob.size / 1048576 }));
-	uiSaved(links);
+	// Spike: a save the phone runs on from shows no "session has ended" note, and frees its files later.
+	if (note) uiSaved(links);
+	else setTimeout(() => { for (const l of links) URL.revokeObjectURL(l.url); }, 120000);
 	for (const [i, f] of links.entries()) {
 		setTimeout(() => {
 			const a = document.createElement("a");
@@ -1295,6 +1297,7 @@ function offerFiles(files: Array<{ name: string; blob: Blob }>) {
 	}
 }
 
+let savesKept = 0;
 /** A fresh boot's snapshot session's Save button: from the home screen on, saveGpuSnapshot() and the downloads. */
 function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored = false) {
 	const button = $<HTMLButtonElement>("save");
@@ -1318,7 +1321,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored 
 		button.disabled = !!waits;
 		if (waits === shown) return;
 		shown = waits;
-		status("save", waits ? `waits: ${waits} (the status line look applied says when it is)` : "ready: Save snapshot saves this machine as three files and ends the session");
+		status("save", waits ? `waits: ${waits} (the status line look applied says when it is)` : "ready: Save snapshot saves this machine as three files; the phone runs on");
 	};
 	lookChanged = ready;
 	const atHome = () => {
@@ -1349,14 +1352,20 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored 
 				kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
 				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
 				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
-				stage: (w) => status("save", `${w} (${secs()} s)`),
+				stage: (w) => status("save", `${w} (${secs()} s)`), keep: true,
 			}, f);
-			mark("saved");
+			// Spike: the phone runs on; no marks.saved (saveState "saved" ends the page's session).
+			savesKept++;
+			mark(`saved_${savesKept}`);
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
-			Object.assign(save, { outcome: "saved", manifest: r.manifest });
-			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); this session has ended (stopped at the snapshot), downloading the three files`);
-			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }]);
-			uiEnded();
+			Object.assign(save, { outcome: "saved", manifest: r.manifest, n: savesKept });
+			const frozen = (f.continueMs ?? 0) - (f.schemeMs ?? 0) - (f.quietMs ?? 0);
+			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s (the guest waited ${(frozen / 1000).toFixed(1)} s, then ran on): home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); the phone runs on, downloading the three files`);
+			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }], false);
+			touch.saving = false;
+			const late = night.release();
+			button.disabled = ended || !!night.saveWaits();
+			if (late && !ended) void applyNight(vm);
 		} catch (e) {
 			// The status line in plain words where there are some; the console and facts.save keep the reason as it was.
 			const why = (e as Error)?.message ?? String(e);
