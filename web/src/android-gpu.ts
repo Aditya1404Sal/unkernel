@@ -106,8 +106,6 @@ export interface GpuSaveContext {
 	look: () => LookSeen | null;
 	/** Each stage of the save, for the status line. */
 	stage: (what: string) => void;
-	/** Spike: the guest goes on right after the commit, and the files are made while it runs. */
-	keep?: boolean;
 }
 
 /**
@@ -179,7 +177,6 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	facts.quietMs = Math.round(since() - facts.schemeMs);
 	ctx.stage("parking the guest and copying its memory");
 	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
-	let held: KernelSnapshot | undefined;
 	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
 		const disk = dataDiskOf(snap);
 		let t = performance.now();
@@ -236,12 +233,6 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 				facts.exportMs = Math.round(performance.now() - t);
 			},
 			hold: async (snap): Promise<SnapshotHoldDecision> => {
-				// Spike: the memory, the GPU blob and the exported disk are copies, so the guest may go on now.
-				if (ctx.keep) {
-					held = snap;
-					facts.continueMs = Math.round(since());
-					return "continue";
-				}
 				try {
 					made = await build(snap);
 					return "stop";
@@ -253,17 +244,6 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 		});
 	} catch (e) {
 		failed ??= e;
-	}
-	if (ctx.keep && held && !failed) {
-		try {
-			made = await build(held);
-		} catch (e) {
-			failed = e;
-		}
-		if (made) {
-			facts.wake = await undo().then(() => "", (u: unknown) => String((u as Error)?.message ?? u));
-			return made;
-		}
 	}
 	// Made while the guest waited, and the hold stopped it there: the files are the machine at its snapshot.
 	if (made) return made;

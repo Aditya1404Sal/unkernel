@@ -5,6 +5,9 @@
 // row (style.css .popover; in the light theme its tint opaque, android.css, as the phone under it is black), a bottom
 // sheet below 640 px. It stays mounted while closed (hidden), so the controls android.ts takes by id at its load exist
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
+// - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
+// - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
+//   android.ts's), which saves the phone into this browser while it runs on;
 // - Restart Android (#restart, a tile on a wide page), with what it does; it asks first (RestartQuestion.tsx);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
@@ -14,7 +17,7 @@
 // - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
 //   report's two links, which android.ts makes at each click), Advanced, and Close below 640 px (the sheet covers the
 //   slim row there);
-// - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a fresh boot can save), Sync disk
+// - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a snapshot session can save), Sync disk
 //   (#sync), Stop (#stop) and Delete download (#delete-download; asks #delete-download-yes or -no first, only for a
 //   download kept in storage), each with what it does (Save's note says what a Save waits for, while it waits).
 // On a stacked page it takes the focus when it opens (Tab goes on into it); Esc, or a press outside it (not on More, not
@@ -24,12 +27,13 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
-import { ChevronIcon, RebootIcon } from "../icons.tsx";
+import { ChevronIcon, DiskIcon, RebootIcon } from "../icons.tsx";
 import {
-	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, RESTART_NOTE, canDelete, deleteAsk, deleteDownloadNote,
+	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, RESTART_NOTE, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 } from "../../wasmdroid-text.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
+import { SaveCard } from "./SaveCards.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
@@ -86,10 +90,17 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const waits = useAndroidUi((s) => saveWaits(s.status.save));
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const report = useAndroidUi((s) => s.report);
+	const canSave = useAndroidUi((s) => s.canSave);
+	const saving = useAndroidUi((s) => s.saving);
+	const ended = useAndroidUi((s) => s.ended);
 	return (
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover">
 			{children}
+			<SaveCard />
+			<div className="cc-save" hidden={!canSave}>
+				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
+			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">
 				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => androidUi.set({ restartAsk: true })}><RebootIcon size={16} />{RESTART_LABEL}</button>

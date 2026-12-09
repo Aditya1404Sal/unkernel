@@ -151,7 +151,8 @@
 .android-last-stopped .android-report { margin: 0 0 0 6px; }
 
 /* The running phone's Control Center (ControlPanel.tsx), one tree in two layouts. Wide: a two-column grid in the
-   column, top to bottom the brand row, the state line, the tiles (Install APK, Full screen, Look, Restart), the rows
+   column, top to bottom the brand row, the state line, the card after a save, the tiles (Save my phone across the grid,
+   the primary one; Install APK, Full screen, Look, Restart), the rows
    Back, Home and Apps, the settings rows (CPUs, Screen, Look) and the links with Off beside them; #android-settings and
    #android-row are `display: contents` there, so their buttons are the grid's items, placed by area (Tab follows the
    grid's rows: ControlPanel.tsx). Stacked: the slim row under the phone (#android-row), More's popover over it
@@ -161,7 +162,7 @@
 	--off-w: 76px;
 	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px;
 	grid-template-areas:
-		"brand brand" "state state" "apk full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
+		"brand brand" "state state" "savecard savecard" "save save" "apk full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
 		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "rule3 rule3"
 		"links links" "report report" "adv adv";
 }
@@ -169,6 +170,8 @@
 #android[data-layout="wide"] :is(#settings, .cc-apk-q, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
 #android[data-layout="wide"] .cc-brand { grid-area: brand; margin-bottom: 18px; }
 #android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
+#android[data-layout="wide"] .cc-savecard { grid-area: savecard; margin-bottom: 12px; }
+#android[data-layout="wide"] .cc-save { grid-area: save; display: grid; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-full { grid-area: full; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-look { grid-area: look; }
@@ -221,6 +224,10 @@
 .cc-set :is(.android-pop-note, .android-res-note) { grid-column: 1 / -1; }
 .cc-set .android-seg { font-family: var(--font-mono); }
 .cc-label { font: 500 10.5px/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--color-faint); }
+/* Save my phone: the primary tile (wide), a row of More's sheet (stacked); the card after a save, or the room line. */
+#android[data-layout="stack"] .cc-save { display: flex; flex-direction: column; align-items: flex-start; }
+.cc-savecard { display: flex; flex-direction: column; gap: 4px; }
+.cc-savecard-actions { display: flex; gap: 8px; margin-top: 4px; }
 /* The links (Will my app work?, Details, Report a problem, Advanced); Off, a danger-outlined button. */
 .cc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 12px; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
@@ -231,7 +238,7 @@
 .cc-advanced { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; }
 .android-pop-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
 .android-pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-/* The Save item's note goes with its button (hidden until a fresh boot can save). */
+/* The Save item's note goes with its button (hidden until a snapshot session can save). */
 #save[hidden] + .android-pop-note { display: none; }
 #cpus { font-size: 12.5px; }
 

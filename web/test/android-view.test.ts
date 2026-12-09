@@ -47,6 +47,10 @@ test("toastFor: refusals, a restore that fell back, Save's end (it stays) and th
 	assert.deepEqual(toastFor("snapshot", "not restored after two tries: a download failed; booting LineageOS fresh instead (the status line home screen shows when it is up)"), fresh);
 	assert.deepEqual(toastFor("save", "saved in 14.9 s: home.kwsnap.gz 171.0 MiB (6144.0 MiB raw), data.kwsparse.gz 96.0 MiB, manifest.json (the dark look); this session has ended (stopped at the snapshot), downloading the three files"),
 		{ msg: "Saved: the three files are in your downloads", stay: true });
+	assert.deepEqual(toastFor("save", "saved in this browser in 4.2 s (the phone waited 2.9 s, then ran on): 436.1 MiB in 32 pieces, the data disk and its head (the dark look)"),
+		{ msg: "Saved in this browser", stay: true }, "Save my phone's end");
+	assert.deepEqual(toastFor("save", "refused: This browser keeps too little for a save (120 MB free, 480 MB needed). Download a copy instead. (61.0 s)"),
+		{ msg: "This browser keeps too little for a save (120 MB free, 480 MB needed). Download a copy instead.", stay: true }, "the room line as it is");
 	assert.deepEqual(toastFor("save", "refused: a finger is down on the screen: lift it, then save; the session goes on (60.1 s)"),
 		{ msg: "A finger is down on the screen: lift it, then save; the session goes on", stay: true }, "from a capital, without the page time");
 	assert.deepEqual(toastFor("kernel", "this boot ran out of the kernel's per-CPU memory; reload the page"),

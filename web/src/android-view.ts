@@ -5,6 +5,7 @@
 // android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
 // uptimeText), from the store's fields (android-ui.ts), and its internet from the Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
+import { SAVED_TITLE } from "./wasmdroid-text.ts";
 
 /** What the status line `snapshot` says once a restore gave way to a fresh boot (android.ts fallBack). */
 const FRESH_INSTEAD = "; booting LineageOS fresh instead";
@@ -64,7 +65,7 @@ export type ToastSpec = { msg: string; stay?: true; progress?: true };
  * (opened, installed with no app icon, failed) and a file that came before Android was ready, or on a visit where
  * none runs; its other stages give none (the Install APK button's label says it runs). A refusal (`apk refused`, `cpus
  * refused`) is its line. A restore that fell back to a fresh boot (not its second try). Save's stages (progress), its
- * end and its refusal (not its ready and waits lines: the Save button and its note say those), and Sync disk's
+ * end (Save my phone's: SAVED_TITLE) and its refusal (not its ready and waits lines: the Save button and its note say those), and Sync disk's
  * result. The kernel's per-CPU memory failure. The end of an install and of a Save, a Save's refusal and the per-CPU
  * memory failure stay. The texts are the lines' without their page time, from a capital.
  */
@@ -88,6 +89,7 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 		case "snapshot":
 			return value.startsWith("not restored") && value.includes(FRESH_INSTEAD) ? { msg: "The saved phone did not restore; Android starts fresh" } : null;
 		case "save":
+			if (value.startsWith("saved in this browser")) return { msg: SAVED_TITLE, stay: true };
 			if (value.startsWith("saved in")) return { msg: "Saved: the three files are in your downloads", stay: true };
 			if (value.startsWith("refused: ")) return { msg: plain(value.slice("refused: ".length)), stay: true };
 			if (value.startsWith("ready: ") || value.startsWith("waits: ")) return null;

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
-// whether this device's capsets cover the ones the snapshots were saved with (gpu.json).
+// whether this device's capsets cover the ones the snapshots were saved with (gpu.json); readSavedGpu reads gpu.json,
+// which a saved phone's manifest names too.
 
-import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck } from "./wasmdroid-report.ts";
+import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 
 /** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
 export const SAVED_GPU_URL = "/lineage/v6/gpu.json";
@@ -22,16 +23,23 @@ function unhex(s: string): Uint8Array {
 	return Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 }
 
-/** The check's result, or null when gpu.json is missing or unreadable (the visit then goes on without a check). */
-export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
-	let saved;
+/**
+ * The GPU facts the site's phones were saved with (gpu.json), or null when it is missing or unreadable. Capset profile 1
+ * gives every WebGL2 that covers it the same capsets (.agents/gl.md, The capset profile), so they are also what the
+ * guest of a session saw: a saved phone's manifest names them (SaveManifest.gpuSaved).
+ */
+export async function readSavedGpu(savedUrl: string = SAVED_GPU_URL): Promise<SavedGpu | null> {
 	try {
 		const res = await fetch(savedUrl, { signal: AbortSignal.timeout(10000) });
-		if (!res.ok) return null;
-		saved = parseSavedGpu(await res.json());
+		return res.ok ? parseSavedGpu(await res.json()) : null;
 	} catch {
 		return null;
 	}
+}
+
+/** The check's result, or null when gpu.json is missing or unreadable (the visit then goes on without a check). */
+export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
+	const saved = await readSavedGpu(savedUrl);
 	if (!saved) return null;
 
 	const gl = document.createElement("canvas").getContext("webgl2", { antialias: false, depth: false, stencil: false });

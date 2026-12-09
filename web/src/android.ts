@@ -40,8 +40,10 @@
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
 // ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
 // guest's cached DNS answers name the same hosts.
-// Save (a fresh boot's snapshot session, from the home screen on, once the image's look service has the look of
-// Android's night mode in place: NightMode.saveWaits) saves the machine and ends the session: the page downloads
+// Save my phone (a snapshot session's, a fresh boot's or a restore's, from the home screen on, once the image's look
+// service has the look of Android's night mode in place: NightMode.saveWaits) saves the phone into this browser
+// (savePhone: saved-phone.ts) and the phone runs on; a new phone gets a new id (phoneId), and a save over another
+// phone's asks first. Advanced's Save snapshot saves the machine and ends the session: the page downloads
 // home.kwsnap.gz, data.kwsparse.gz and manifest.json (android-gpu.ts), which names that look.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
@@ -53,7 +55,8 @@
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
 // and a release of the mouse, a finger or a pen are one finger (android-input.ts), a right click is Back, the wheel
 // scrolls (a short swipe at the pointer; Ctrl and the wheel zoom the page); no pointer lock. Keys go to Android while
-// the screen has focus. While a Save runs, no new input reaches Android, and a dropped APK is refused.
+// the screen has focus. While a Save runs (Save my phone: until the phone goes on), no new input reaches Android, and a
+// dropped APK is refused.
 // Sound: Android plays through kwsnd's card (ALSA hw:0,0, which its audio HAL finds) to this page's Web Audio, one
 // AudioOut (createAudioOut) for the page's life: a boot gets the card, a restore exactly when its snapshot has one
 // (soundOf). Nothing is heard until the first tap, click or key on the page starts the output, and what Android played
@@ -64,7 +67,7 @@
 // The page's UI (android-main.tsx, components/android/) is React, fed through the store of android-ui.ts: the status
 // lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
 // takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-apk, #row-off, #apkfile,
-// #start, #retry, #copy-link, #save, #sync, #stop, #cpus),
+// #start, #retry, #copy-link, #save, #row-save, #sync, #stop, #cpus),
 // which the page renders before this module runs (android.html), and alone sets their .disabled, .hidden and #cpus's
 // options.
 import { android, androidWhy } from "virtual:unkernel-android";
@@ -83,11 +86,12 @@ import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
-import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, type SaveState } from "./android-cpus.ts";
-import { gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, scanoutPainter, type AndroidGpuFacts, type GpuSaveFacts } from "./android-gpu.ts";
+import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
+import { NoRoom, gpuGl, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
-	androidUi, askCpus, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaved, uiStatus, uiToast, uiWhat,
+	androidUi, askCpus, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy, uiApkPanel,
+	uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiMachineRan, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSaving, uiStatus, uiToast, uiWhat,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import {
@@ -96,16 +100,17 @@ import {
 	startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type Night, type NotRestored, type Plan, type Restore, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { RELEASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
-import { DELETE_OTHER_TAB, clock, deleteFailed } from "./wasmdroid-text.ts";
+import { DELETE_OTHER_TAB, clock, deleteFailed, savedWhen } from "./wasmdroid-text.ts";
 import { NEXT_KEY, deletePathOutcome, deleteStored, takeNext } from "./wasmdroid-delete.ts";
-import { checkGpu } from "./wasmdroid-gpu-check.ts";
-import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts } from "./wasmdroid-report.ts";
+import { checkGpu, readSavedGpu } from "./wasmdroid-gpu-check.ts";
+import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
+import { readSaved, replaceNeeded } from "./saved-phone.ts";
 import { RES, answerKind, kernelItem, pieceItems, resOf, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
 const q = new URLSearchParams(location.search);
@@ -179,6 +184,10 @@ function mark(name: string) {
 }
 /** The session's Save: it ended the session (marks.saved; touch.saving stays set after it), it runs, or none runs. */
 const saveState = (): SaveState => (marks.saved !== undefined ? "saved" : touch.saving ? "running" : "none");
+/** Save my phone runs, from its press to its end (the input waits only until the phone goes on: touch.saving). */
+let phoneSaving = false;
+/** The phone's id (SaveManifest.phoneId): a new one for each new phone (a fresh boot or a set's restore), kept by its saves. */
+let phoneId = "";
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
@@ -202,7 +211,7 @@ page.apk = apk.runs;
 // question is the page's dialog (askCpus), for the count the selector shows while it is open.
 const cpusEl = $<HTMLSelectElement>("cpus");
 const cpusFill = cpusSelect({
-	select: cpusEl, status, busy: () => cpusBusy(saveState(), apk.installing()),
+	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing()),
 	saved: () => saveState() === "saved",
 	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => location.assign(href),
@@ -1132,6 +1141,8 @@ async function main() {
 		releaseLock();
 		log("[host] android: the machine has ended; another tab may run Android now");
 	});
+	// A new phone (a fresh boot, or a set's restore): its saves carry this id.
+	phoneId = crypto.randomUUID();
 	running(vm, s, plan, tries);
 }
 
@@ -1199,8 +1210,17 @@ function running(vm: WorkerKernel, s: Served, plan: Plan | undefined, tries: num
 		const start = screenSample(vm);
 		void wakeRestored(vm, plan, tries).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	}
-	// Spike: Save on a restored phone too.
-	if (gpu.profile) saveButton(vm, s, gpu, !booted);
+	// A snapshot session saves from its home screen on: a restored phone is there already, and the look its manifest
+	// names counts as in place (a restored guest prints no look-service line).
+	if (gpu.profile) {
+		if (!booted) {
+			facts.lookAtRestore = night.look ? { ...night.look } : null;
+			if (!night.look && night.android) night.look = { look: night.android === "yes" ? "dark" : "light", applied: true };
+		}
+		const home = new Promise<void>((resolve) => (!booted || marks.home_screen_line !== undefined ? resolve() : onHome.push(resolve)));
+		saveButton(vm, s, gpu, home);
+		phoneSaves(vm, s, gpu, home);
+	}
 	let losses = 0;
 	setInterval(() => {
 		const st = vm.stats();
@@ -1282,11 +1302,9 @@ async function checkScreen(vm: WorkerKernel, start: ScreenSample) {
 }
 
 /** The files of a save, downloaded (with links to them on the page, should the browser hold the later downloads back). */
-function offerFiles(files: Array<{ name: string; blob: Blob }>, note = true) {
+function offerFiles(files: Array<{ name: string; blob: Blob }>) {
 	const links = files.map((f) => ({ name: f.name, url: URL.createObjectURL(f.blob), mib: f.blob.size / 1048576 }));
-	// Spike: a save the phone runs on from shows no "session has ended" note, and frees its files later.
-	if (note) uiSaved(links);
-	else setTimeout(() => { for (const l of links) URL.revokeObjectURL(l.url); }, 120000);
+	uiSaved(links);
 	for (const [i, f] of links.entries()) {
 		setTimeout(() => {
 			const a = document.createElement("a");
@@ -1297,18 +1315,20 @@ function offerFiles(files: Array<{ name: string; blob: Blob }>, note = true) {
 	}
 }
 
-let savesKept = 0;
-/** A fresh boot's snapshot session's Save button: from the home screen on, saveGpuSnapshot() and the downloads. */
-function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored = false) {
+/** What both saves name besides the machine: the page's kernel, image and renderer, the screen, the time to the home screen, the look; their stages go on the status line `save`. */
+const saveContext = (s: Served): GpuSaveContext => ({
+	kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
+	distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
+	gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
+	stage: (w) => status("save", `${w} (${secs()} s)`),
+});
+
+/** A snapshot session's Save snapshot button (Advanced): from the home screen (`home`) on, saveGpuSnapshot() and the downloads; the session ends. */
+function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Promise<void>) {
 	const button = $<HTMLButtonElement>("save");
 	button.hidden = false;
 	button.disabled = true;
-	let ended = false, home = false, shown: string | null = null;
-	// Spike: a restored guest prints no look-service line, so the look its manifest names counts as in place.
-	if (restored) {
-		facts.lookAtRestore = night.look ? { ...night.look } : null;
-		if (!night.look && night.android) night.look = { look: night.android === "yes" ? "dark" : "light", applied: true };
-	}
+	let ended = false, atHome = false, shown: string | null = null;
 	void vm.exited.then(() => {
 		ended = true;
 		button.disabled = true;
@@ -1316,27 +1336,26 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored 
 	// From the home screen on, once the image's look service has the look of Android's night mode in place
 	// (NightMode.saveWaits): the snapshot then holds the look its manifest names. The status line changes with that.
 	const ready = () => {
-		if (ended || !home || touch.saving) return;
+		if (ended || !atHome || touch.saving) return;
 		const waits = night.saveWaits();
 		button.disabled = !!waits;
 		if (waits === shown) return;
 		shown = waits;
-		status("save", waits ? `waits: ${waits} (the status line look applied says when it is)` : "ready: Save snapshot saves this machine as three files; the phone runs on");
+		status("save", waits ? `waits: ${waits} (the status line look applied says when it is)` : "ready: Save snapshot saves this machine as three files and ends the session");
 	};
 	lookChanged = ready;
-	const atHome = () => {
-		home = true;
+	void home.then(() => {
+		atHome = true;
 		ready();
-	};
-	if (restored || marks.home_screen_line !== undefined) atHome();
-	else onHome.push(atHome);
+	});
 	button.onclick = async () => {
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
-		// Android as a tap: no save then, and no new press while one runs. A wheel step's swipe ends here.
+		// Android as a tap: no save then, and no new press while one runs (Save my phone's too). A wheel step's swipe ends here.
 		touch.end();
-		if (touch.fingerDown) {
-			facts.save = { outcome: "refused", error: "a finger is down on the screen" };
-			status("save", `refused: a finger is down on the screen: lift it, then save; the session goes on (${secs()} s)`);
+		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving });
+		if (why) {
+			facts.save = { outcome: "refused", error: why };
+			status("save", `refused: ${why}; the session goes on (${secs()} s)`);
 			return;
 		}
 		touch.saving = true;
@@ -1348,24 +1367,13 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored 
 			// The save reads the look from the guest for its manifest: a scheme change waits for its end, and every night
 			// mode command asked for ends first.
 			await night.hold();
-			const r = await saveGpuSnapshot(vm, gpu, {
-				kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
-				distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
-				gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
-				stage: (w) => status("save", `${w} (${secs()} s)`), keep: true,
-			}, f);
-			// Spike: the phone runs on; no marks.saved (saveState "saved" ends the page's session).
-			savesKept++;
-			mark(`saved_${savesKept}`);
+			const r = await saveGpuSnapshot(vm, gpu, saveContext(s), f);
+			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
-			Object.assign(save, { outcome: "saved", manifest: r.manifest, n: savesKept });
-			const frozen = (f.continueMs ?? 0) - (f.schemeMs ?? 0) - (f.quietMs ?? 0);
-			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s (the guest waited ${(frozen / 1000).toFixed(1)} s, then ran on): home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); the phone runs on, downloading the three files`);
-			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }], false);
-			touch.saving = false;
-			const late = night.release();
-			button.disabled = ended || !!night.saveWaits();
-			if (late && !ended) void applyNight(vm);
+			Object.assign(save, { outcome: "saved", manifest: r.manifest });
+			status("save", `saved in ${((f.totalMs ?? 0) / 1000).toFixed(1)} s: home.kwsnap.gz ${MiB(r.snapshot.size)} MiB (${MiB(r.manifest.snapshot.rawSize)} MiB raw), data.kwsparse.gz ${MiB(r.data.size)} MiB, manifest.json (${r.manifest.scheme ? `the ${r.manifest.scheme} look` : `no look: ${f.scheme}`}); this session has ended (stopped at the snapshot), downloading the three files`);
+			offerFiles([{ name: "home.kwsnap.gz", blob: r.snapshot }, { name: "data.kwsparse.gz", blob: r.data }, { name: "manifest.json", blob: manifest }]);
+			uiEnded();
 		} catch (e) {
 			// The status line in plain words where there are some; the console and facts.save keep the reason as it was.
 			const why = (e as Error)?.message ?? String(e);
@@ -1377,6 +1385,83 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, restored 
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();
 			if (late && !ended) void applyNight(vm);
+		}
+	};
+}
+
+/** Save my phone's presses in this session (marks phone_save_N and phone_saved_N; facts.phoneSaves). */
+let phoneSaveCount = 0;
+/** The GPU facts this phone's guest saw, which its saves name (readSavedGpu: gpu.json's), read at the first save; again after a failed read. */
+let phoneGpu: Promise<SavedGpu | null> | undefined;
+/** Persistent storage is asked for once, at the first save. */
+let persistAsked = false;
+const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
+
+/**
+ * Save my phone (#row-save): savePhone() into this browser while the phone runs on. A press is refused (saveBlocker,
+ * nothing written) while a save runs, before the home screen (`home`), while an APK install runs, while the look of
+ * Android's night mode is not in place, or with a finger down. A save over another phone's saved phone asks first
+ * (replaceNeeded, askReplace); the same phone re-saves without a question. No input reaches Android from the press until
+ * the phone goes on. Its end: the card after the save (its size and time), or for want of room the room line.
+ */
+function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Promise<void>) {
+	let atHome = false;
+	void home.then(() => { atHome = true; });
+	uiCanSave(true);
+	$<HTMLButtonElement>("row-save").onclick = async () => {
+		// A wheel step's swipe ends here; a finger still down refuses the save.
+		touch.end();
+		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, lookWaits: night.saveWaits() });
+		if (blocked) {
+			record("phoneSaves", { outcome: "refused", error: blocked });
+			status("save", `refused: ${blocked} (${secs()} s)`);
+			return;
+		}
+		const n = ++phoneSaveCount, f: GpuSaveFacts = {};
+		const save: Record<string, unknown> = { n, outcome: "saving", facts: f };
+		record("phoneSaves", save);
+		mark(`phone_save_${n}`);
+		phoneSaving = touch.saving = true;
+		uiSaving(true);
+		uiSaveRoom(null);
+		uiSavedCard(null);
+		try {
+			const saved = await readSaved();
+			if (replaceNeeded(saved?.manifest ?? null, phoneId) && !(await askReplace(savedWhen(new Date(saved!.manifest.made), new Date())))) {
+				save.outcome = "cancelled: the saved phone is kept";
+				return;
+			}
+			if (!persistAsked) {
+				persistAsked = true;
+				void askPersist().then((on) => (facts.persist = on));
+			}
+			const gpuSaved = await (phoneGpu ??= readSavedGpu());
+			if (!gpuSaved) {
+				phoneGpu = undefined;
+				throw new Error("the page could not read the GPU facts a save names (gpu.json); try again");
+			}
+			// The save reads the look from the guest for its manifest: a scheme change waits for its end.
+			await night.hold();
+			const m = await savePhone(vm, gpu, {
+				...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(saved ? { previousBytes: saved.manifest.bytes } : {}),
+				goesOn: () => { touch.saving = false; },
+			}, f);
+			mark(`phone_saved_${n}`);
+			Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
+			status("save", `saved in this browser in ${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`);
+			uiSavedCard({ bytes: m.bytes, made: m.made });
+		} catch (e) {
+			// The status line in plain words where there are some (the room line as it is); the console and facts keep the reason.
+			const why = (e as Error)?.message ?? String(e);
+			Object.assign(save, { outcome: "refused", error: why });
+			log(`[host] android: Save my phone was refused: ${why}`);
+			if (e instanceof NoRoom) uiSaveRoom({ free: e.free, need: e.need });
+			status("save", `refused: ${saveRefusalText(why)} (${secs()} s)`);
+		} finally {
+			phoneSaving = touch.saving = false;
+			uiSaving(false);
+			const late = night.release();
+			if (late && !androidUi.get().ended) void applyNight(vm);
 		}
 	};
 }

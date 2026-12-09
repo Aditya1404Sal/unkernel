@@ -3,11 +3,12 @@
 // The running phone's Control Center (.android-cc, in the column's panel slot, Column.tsx), modelled on unkernel's own
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
 // - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About), the state line (a dot in the
-//   state's colour, its name, the facts in mono: stateLine), the tiles Install APK, Full screen, Look and Restart
+//   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the primary tile
+//   Save my phone across the grid, the tiles Install APK, Full screen, Look and Restart
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Look,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
 // - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Look, Full screen, Off, More);
-//   More opens the rest (SettingsPopover.tsx) as a popover over the row, a bottom sheet below 640 px.
+//   More opens the rest (SettingsPopover.tsx, Save my phone among it) as a popover over the row, a bottom sheet below 640 px.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
 // goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.

@@ -9,6 +9,9 @@ import { RES, type Res } from "./wasmdroid-visit.ts";
 /** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
 export const RES_KEY = "wasmdroid.res";
 
+/** This page's release, which a saved phone's manifest names (SaveManifest.release). */
+export const RELEASE = "v7";
+
 /**
  * The site: its name, contact, the project it is built on, where its source is (the wasmdroid repo, then the owner's
  * unkernel fork, branch wasmdroid/v3), its licences page (the build's licenses.md) and where LineageOS's source and
