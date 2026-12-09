@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The flag a reload carries and the outcome rules of wasmdroid's delete (src/wasmdroid-delete.ts).
+// The flag a reload carries, what a load starts with it (autoStart), and the outcome rules of wasmdroid's delete
+// (src/wasmdroid-delete.ts).
 //
 //   node --test web/test/wasmdroid-delete.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEPT_KEYS, NEXT_KEY, deletePathOutcome, reloadFor, takeNext } from "../src/wasmdroid-delete.ts";
+import { KEPT_KEYS, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { START_MARK } from "../src/wasmdroid-report.ts";
 
 const mapStorage = (m = new Map<string, string>()) => ({
@@ -26,6 +27,33 @@ test("takeNext: any other value is removed and gives null", () => {
 	const s = mapStorage(new Map([[NEXT_KEY, "wipe"]]));
 	assert.equal(takeNext(s), null);
 	assert.equal(s.m.has(NEXT_KEY), false);
+});
+
+test("takeNext keeps restart", () => {
+	for (const v of ["restart", "start", "delete", "delete-download"] as const) {
+		const s = mapStorage(new Map([[NEXT_KEY, v]]));
+		assert.equal(takeNext(s), v);
+		assert.equal(s.m.has(NEXT_KEY), false);
+	}
+});
+
+test("autoStart", () => {
+	const plain = new URLSearchParams(""), start1 = new URLSearchParams("start=1");
+	// Every Next (none, the two deletes, a CPU or screen change's start, Restart's restart), with and without a save.
+	const table: Array<[Next | null, boolean, "new" | "card" | "none"]> = [
+		[null, false, "none"], [null, true, "card"],
+		["delete", false, "none"], ["delete", true, "card"],
+		["delete-download", false, "none"], ["delete-download", true, "card"],
+		["start", false, "new"], ["start", true, "new"],
+		["restart", false, "new"], ["restart", true, "card"],
+	];
+	for (const [next, saved, want] of table) assert.equal(autoStart(next, plain, saved), want, `next ${next}, saved ${saved}`);
+	// ?start=1 presses Start: a new phone without a save; with one, the card (it never picks for the visitor).
+	assert.equal(autoStart(null, start1, false), "new");
+	assert.equal(autoStart(null, start1, true), "card");
+	assert.equal(autoStart("restart", start1, true), "card");
+	assert.equal(autoStart("start", start1, true), "new", "a CPU or screen change starts a new phone at once");
+	assert.equal(autoStart(null, new URLSearchParams("start=0"), true), "card");
 });
 
 test("takeNext: a storage that throws gives null", () => {

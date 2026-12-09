@@ -9,21 +9,23 @@
 // manifest.json: GpuManifest), which the page restores on a page that serves the same kernel build, image and
 // renderer (android-manifest.ts has the restore's checks, and the guest commands that quiet Android for a save and
 // wake it after); savePhone() saves it into the browser (Save my phone: format 2, its memory in pieces made on a pool
-// of workers, saved-phone.ts), and the phone runs on.
+// of workers, saved-phone.ts), and the phone runs on; continuePhone() reads such a save back into a snapshot (its
+// pieces unpacked on the same pool) and starts it (Continue my phone).
 import type { GlOptions } from "../../js/core/gl.ts";
 import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { gzipBlob } from "../../js/core/kwsparse.ts";
-import { encodeSnapshot, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
-import { encodeHead, pieceRanges } from "../../js/core/snapshot-pieces.ts";
+import { encodeSnapshot, newSnapshotMemory, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
+import { decodeHead, encodeHead, pieceRanges, snapshotOf } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
-	GPU_DATA, MiB, SAVE_FORMAT, SNAPSHOT_FORMAT, buildIdOf, checkSaveManifest, quietForSnapshot, readScheme, schemeRefusal, sha256Hex, type GpuManifestPart, type LookSeen,
-	type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme, type Served,
+	GPU_DATA, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, quietForSnapshot, readScheme, savedSnapshotMismatch, schemeRefusal, sha256Hex,
+	short, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme, type Served,
 } from "./android-manifest.ts";
-import { packPieces, poolSize } from "./save-pool.ts";
-import { beginSave, roomFor } from "./saved-phone.ts";
-import type { SavedGpu } from "./wasmdroid-report.ts";
+import { packPieces, poolSize, unpackPieces } from "./save-pool.ts";
+import { gunzipAtMost } from "./save-pool-worker.ts";
+import { beginSave, roomFor, savedFile } from "./saved-phone.ts";
+import { gpuOk, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 import { roomLine } from "./wasmdroid-text.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
@@ -399,6 +401,69 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	facts.wake = await woke;
 	facts.totalMs = since();
 	return manifest;
+}
+
+/** What continuePhone needs of the page: its network, the GPU check, the data disk's seed and the machine's start; `stage` says each step. */
+export interface ContinueContext<T> {
+	/** This page has a network (?wisp=): the saved snapshot must have a network device exactly then. */
+	net: boolean;
+	/** This device's GPU against the save's GPU facts (checkGpuAgainst's answer; null: not checked). */
+	gpu: () => Promise<GpuCheck | null>;
+	/** The data disk seeded from the save's data file (importDataDisk with its uid, generation and size). */
+	seed: (bytes: Uint8Array<ArrayBuffer>, data: SaveManifest["data"]) => Promise<unknown>;
+	/** The machine restored from the snapshot. */
+	start: (snap: KernelSnapshot) => Promise<T>;
+	stage: (what: string) => void;
+}
+
+/** continuePhone's seams, for the tests: the OPFS root, the pool's workers and cores, the memory's allocation. */
+export interface ContinueSeams { root?: FileSystemDirectoryHandle; spawn?: () => Worker; cores?: number; memory?: (bytes: number) => Uint8Array }
+
+/** A saved phone's file `f` (a Blob of the store), refused ("manifest") unless its size and SHA-256 are the manifest's (`want`). */
+async function savedBytes(f: Blob, want: ManifestFile, what: string): Promise<Uint8Array<ArrayBuffer>> {
+	if (f.size !== want.size) throw new NotRestored("manifest", `the saved phone's ${what} is ${f.size} bytes, its manifest says ${want.size}`);
+	const bytes = new Uint8Array(await f.arrayBuffer());
+	const got = await sha256Hex(bytes);
+	if (got !== want.sha256) throw new NotRestored("manifest", `the saved phone's ${what} has sha256 ${short(got)}, its manifest says ${short(want.sha256)}`);
+	return bytes;
+}
+
+/**
+ * Continue my phone: the browser's saved phone (`saved`, readSaved's) started again. This device's GPU must cover the
+ * save's GPU facts (ctx.gpu; refused, "mismatch", when it does not); the head (its SHA-256, then gunzipped to its raw
+ * size) must be the manifest's machine, of this page's network (savedSnapshotMismatch), all before the memory is
+ * allocated: a shared one of the save's size (newSnapshotMemory, shared at every size, so the pool's workers and then
+ * the kernel worker take it by reference). Then its pieces are unpacked into it on poolSize() workers (each piece's
+ * SHA-256 checked) while the data disk's file, checked, seeds the data disk (ctx.seed), and ctx.start restores the
+ * machine from the snapshot. Rejects with the first failure; it writes nothing to the saved phone, which stays as it is.
+ */
+export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a" | "b" }, ctx: ContinueContext<T>, seams: ContinueSeams = {}): Promise<T> {
+	const m = saved.manifest;
+	const file = (name: string) => savedFile(saved.slot, name, seams.root);
+	ctx.stage("checking this device's GPU against the saved phone's");
+	const gpu = await ctx.gpu();
+	if (!gpuOk(gpu)) throw new NotRestored("mismatch", `this device's GPU cannot run the saved phone: ${gpu!.error ?? gpu!.diffs?.join("; ") ?? "its capsets differ"} (${gpu!.renderer})`);
+	ctx.stage("reading its head");
+	const raw = await gunzipAtMost(await savedBytes(await file(m.head.file), m.head, "head"), m.head.rawSize, "the saved phone's head");
+	if (raw.length !== m.head.rawSize) throw new NotRestored("manifest", `the saved phone's head unpacks to ${raw.length} bytes, its manifest says ${m.head.rawSize}`);
+	const head = decodeHead(raw);
+	const bytes = m.memoryMiB * 1048576;
+	if (head.memoryBytes !== bytes || head.pieces !== m.pieces.length)
+		throw new NotRestored("manifest", `the saved phone's head is of ${MiB(head.memoryBytes)} MiB in ${head.pieces} pieces, its manifest says ${m.memoryMiB} MiB in ${m.pieces.length}`);
+	const other = savedSnapshotMismatch(m, head.snapshot, ctx.net);
+	if (other) throw other;
+	ctx.stage(`allocating its memory (${m.memoryMiB} MiB)`);
+	const memory = (seams.memory ?? ((n: number) => newSnapshotMemory(n, true)))(bytes);
+	const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency);
+	ctx.stage(`unpacking its memory in ${m.pieces.length} pieces on ${workers} workers, and seeding its data disk`);
+	const seeded = (async () => ctx.seed(await savedBytes(await file(m.data.file), m.data, "data disk"), m.data))();
+	await alongside([seeded], () => unpackPieces(memory, m.pieces.map((p) => ({ range: { first: p.first, end: p.end }, blob: () => file(p.file), sha256: p.sha256 })), {
+		workers,
+		...(seams.spawn ? { spawn: seams.spawn } : {}),
+		progress: (n, total) => ctx.stage(`unpacking its memory: piece ${n} of ${total} on ${workers} workers`),
+	}));
+	ctx.stage("starting it");
+	return ctx.start(snapshotOf(head, memory));
 }
 
 /** The GLES line of the guest's `dumpsys SurfaceFlinger` (its GL vendor, renderer and version), "" if it has none. */

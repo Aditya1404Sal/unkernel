@@ -4,7 +4,8 @@
 // replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
 // paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
-// that writes nothing, and a failed save that leaves the previous one.
+// that writes nothing, and a failed save that leaves the previous one. And Continue (android-gpu.ts continuePhone): the
+// saved machine back from the browser's pieces, the refusals before anything runs, and a failure that keeps the save.
 //
 //   node --test web/test/android-save.test.ts
 import test from "node:test";
@@ -15,14 +16,14 @@ import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "..
 import { decodeHead, decodePieceInto } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { saveBlocker } from "../src/android-cpus.ts";
-import { NoRoom, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
-import { checkSaveManifest, type LookSeen } from "../src/android-manifest.ts";
+import { NoRoom, continuePhone, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
+import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { readSaved, replaceNeeded } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
-import { parseSavedGpu, type SavedGpu } from "../src/wasmdroid-report.ts";
-import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, roomLine } from "../src/wasmdroid-text.ts";
+import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
+import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, coresNote, roomLine } from "../src/wasmdroid-text.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -197,6 +198,7 @@ const roomy = async () => ({ quota: 1e12, usage: 0 });
 const seams = (root: FileSystemDirectoryHandle, estimate = roomy) => ({ root, estimate, spawn, cores: 4, quiet: QUIET, pieceChunks: 8 });
 
 const fileOf = (tree: Map<string, any>, slot: string, name: string): Uint8Array => tree.get("wasmdroid-saved").get(slot).get(name);
+const slotFiles = (tree: Map<string, any>, slot: string): Map<string, Uint8Array> => tree.get("wasmdroid-saved").get(slot);
 
 test("savePhone saves the paused memory in pieces into the browser, and the phone goes on", async () => {
 	const { root, tree } = fakeOpfs();
@@ -298,4 +300,92 @@ test("savePhone refuses a look not in place before the pause", async () => {
 	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen };
 	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
 	assert.equal(ran.opts, undefined, "no snapshot");
+});
+
+test("cores note", () => {
+	assert.equal(coresNote(8, 4), "This phone was saved with 8 CPUs. This computer has 4 cores, so it runs slower.");
+	assert.equal(coresNote(4, 8), null);
+	assert.equal(coresNote(4, 4), null);
+	assert.equal(coresNote(4, undefined), null);
+});
+
+/** continuePhone's context on a page with a network: the GPU check's answer (`gpu`), and what it seeded and started. */
+function continuing(gpu: GpuCheck | null = null) {
+	const got: { seeded?: { bytes: Uint8Array; data: SaveManifest["data"] }; snap?: KernelSnapshot; stages: string[] } = { stages: [] };
+	const ctx = {
+		net: true,
+		gpu: async () => gpu,
+		seed: async (bytes: Uint8Array, data: SaveManifest["data"]) => void (got.seeded = { bytes, data }),
+		start: async (snap: KernelSnapshot) => ((got.snap = snap), "vm"),
+		stage: (w: string) => void got.stages.push(w),
+	};
+	return { ctx, got };
+}
+
+test("continuePhone gives the saved machine back from the browser's pieces", async () => {
+	const { root } = fakeOpfs();
+	const { snap, want } = parked();
+	const m = await savePhone(machine({ snap }).vm, GPU, context(), {}, seams(root));
+	const saved = (await readSaved(root))!;
+	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
+	assert.equal(await continuePhone(saved, ctx, { root, spawn, cores: 4 }), "vm");
+	const back = got.snap!;
+	assert.ok(back.memory.buffer instanceof SharedArrayBuffer, "a shared memory, which the kernel worker takes by reference");
+	assert.ok(Buffer.from(back.memory).equals(Buffer.from(want)), "the memory as saved, its free pages zero");
+	assert.equal(back.fingerprint, FINGERPRINT);
+	assert.equal(back.cpus, 4);
+	assert.deepEqual(back.disks, [DISK]);
+	assert.deepEqual([...back.gpu!], [9, 8, 7, 6]);
+	assert.equal(back.freePages, undefined);
+	assert.deepEqual(got.seeded!.data, m.data, "the data disk seeded with the save's uid, generation and size");
+	assert.equal(sha256(got.seeded!.bytes), m.data.sha256);
+	assert.ok(got.stages.some((x) => /^unpacking its memory: piece 4 of 4 on 3 workers/.test(x)), got.stages.join("\n"));
+});
+
+test("continuePhone refuses before anything runs: a GPU that cannot run the save, another network, a damaged piece; the save stays", async () => {
+	const { root, tree } = fakeOpfs();
+	await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const saved = (await readSaved(root))!;
+	let allocated = 0;
+	const memory = (n: number) => (allocated++, newSnapshotMemory(n, true));
+	const gpu = continuing({ renderer: "SwiftShader", build: "b", covers: { 1: false, 2: true }, diffs: ["capset 1: max_texture_size 8192 < 16384"] });
+	const e = await continuePhone(saved, gpu.ctx, { root, spawn, cores: 4, memory }).then(() => assert.fail("continued"), (x: unknown) => x);
+	assert.ok(e instanceof NotRestored && e.kind === "mismatch", String(e));
+	assert.equal(e.message, "this device's GPU cannot run the saved phone: capset 1: max_texture_size 8192 < 16384 (SwiftShader)");
+	assert.equal(allocated, 0, "refused before the memory");
+	assert.equal(gpu.got.seeded, undefined);
+	// A page without a network: the snapshot has a network device, refused from its head, before the memory.
+	const offline = continuing();
+	await assert.rejects(continuePhone(saved, { ...offline.ctx, net: false }, { root, spawn, cores: 4, memory }), (x: unknown) => x instanceof NotRestored && x.kind === "mismatch");
+	assert.equal(allocated, 0);
+	// A piece whose bytes changed in the browser's storage: refused by its SHA-256; nothing starts.
+	const piece = fileOf(tree, saved.slot, saved.manifest.pieces[1]!.file);
+	piece[piece.length - 1]! ^= 1;
+	const bad = continuing();
+	await assert.rejects(continuePhone(saved, bad.ctx, { root, spawn, cores: 4 }), /piece 1 \(chunks 8-16\) has sha256/);
+	assert.equal(bad.got.snap, undefined);
+	assert.deepEqual((await readSaved(root))?.manifest, saved.manifest, "the save stays");
+});
+
+test("continue keeps the save when memory fails", async () => {
+	// Review Focus 5: a computer that cannot allocate the phone's memory gets today's allocation message.
+	assert.equal(notRestored(new RangeError("Array buffer allocation failed")).kind, "allocation");
+	const { root, tree } = fakeOpfs();
+	await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const saved = (await readSaved(root))!;
+	const hashes = () => new Map([...slotFiles(tree, saved.slot)].map(([k, v]) => [k, sha256(v)]));
+	const files = hashes();
+	// The continue as the page runs it (tried twice, as a set's restore), on the injected browser storage.
+	const { ctx, got } = continuing();
+	let allocations = 0;
+	const failing = { root, spawn, cores: 4, memory: (): Uint8Array => { allocations++; throw new RangeError("Array buffer allocation failed"); } };
+	const r = await restoreTwice(() => continuePhone(saved, ctx, failing), { started: () => 0, pauseMs: 500, again: (why) => why.message, wait: async () => {} });
+	assert.equal(r.tries, 2, "an allocation is tried once more");
+	assert.equal(allocations, 2);
+	assert.ok("why" in r && r.why.kind === "allocation", JSON.stringify(r));
+	assert.equal(r.why.message, "this browser could not allocate the machine's memory (Array buffer allocation failed)");
+	assert.equal(got.snap, undefined, "nothing started");
+	// The save is kept: the same manifest, every file as it was (no removal, no write).
+	assert.deepEqual((await readSaved(root))?.manifest, saved.manifest);
+	assert.deepEqual(hashes(), files);
 });

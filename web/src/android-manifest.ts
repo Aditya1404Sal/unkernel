@@ -12,8 +12,9 @@
 // the page restores the visitor's count and look (restoreManifest, pickSnapshot, cpusMismatch), and a manifest's
 // `scheme` (readScheme, at the save) says which look a snapshot holds. Here also: the restore link's rules
 // (manifestUrlOf, fetchManifest: http(s) on the page's origin, never a
-// redirect), the snapshot against its manifest after the download (snapshotMismatch), an image's size (sizeMismatch),
-// why a restore failed (notRestored) and whether it is tried once more (retriesOf), the check of a restored machine's
+// redirect), the snapshot against its manifest after the download (snapshotMismatch; a saved phone's head:
+// savedSnapshotMismatch, and the CPU count it runs on: savedCpus), an image's size (sizeMismatch), why a restore
+// failed (notRestored) and whether it is tried once more (retriesOf; restoreTwice tries it), the check of a restored machine's
 // screen (screenSample, visibleFor, screenCheck, screenFailStatus), a refused save's reason in plain words
 // (saveRefusalText), Android's night mode for the visitor (nightOf, nightToSet, schemeNight, setNight; NightMode keeps
 // the page's view of it and of the look service's reports, lookLine, and a Save names a look only once it is in
@@ -28,6 +29,7 @@ import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
+import { coresNote } from "./wasmdroid-text.ts";
 
 export const MiB = (n: number) => (n / 1048576).toFixed(1);
 /** A SHA-256 (hex) shortened for a message. */
@@ -303,6 +305,33 @@ export function notRestored(e: unknown): NotRestored {
  */
 export function retriesOf(why: NotRestored): boolean {
 	return why.kind === "allocation" || why.kind === "failed";
+}
+
+/**
+ * A restore (a set's, or the saved phone's continue: `attempt`), tried once more when its failure may pass a second
+ * time (retriesOf): `again` says why before the second try (and gives the words that try puts before its status
+ * lines), which starts `pauseMs` later when the first try started a kernel worker (`started` counts them: its memory
+ * is free only once it has gone), else at once. Resolves to the machine, or to why the last try failed, with the tries.
+ */
+export async function restoreTwice<T>(attempt: (again: string) => Promise<T>, o: {
+	started: () => number; pauseMs: number; again: (why: NotRestored, pause: number) => string; wait?: (ms: number) => Promise<void>;
+}): Promise<({ vm: T } | { why: NotRestored }) & { tries: 1 | 2 }> {
+	const before = o.started();
+	let why: NotRestored;
+	try {
+		return { vm: await attempt(""), tries: 1 };
+	} catch (e) {
+		why = notRestored(e);
+	}
+	if (!retriesOf(why)) return { why, tries: 1 };
+	const pause = o.started() > before ? o.pauseMs : 0;
+	const again = o.again(why, pause);
+	if (pause) await (o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(pause);
+	try {
+		return { vm: await attempt(again), tries: 2 };
+	} catch (e) {
+		return { why: notRestored(e), tries: 2 };
+	}
 }
 
 /**
@@ -767,6 +796,30 @@ export function snapshotMismatch(m: Manifest, snap: { fingerprint: string; cpus?
 	const had = snap.cpus ?? 1;
 	if (had !== m.cpus) return new NotRestored("mismatch", `the snapshot has ${had} CPU${had === 1 ? "" : "s"}, the manifest says ${m.cpus}`);
 	return deviceMismatch(snap.devices.network !== undefined, net);
+}
+
+/**
+ * Once a saved phone's head is read: a refusal ("mismatch") if its snapshot is of another kernel build or CPU count
+ * than its manifest says, or its network device and this page's network (`net`) differ, else null.
+ */
+export function savedSnapshotMismatch(m: SaveManifest, snap: { fingerprint: string; cpus?: number; devices: { network?: unknown } }, net: boolean): NotRestored | null {
+	const id = buildIdOf(snap.fingerprint);
+	if (id !== m.build.kernel) return new NotRestored("mismatch", `the saved phone's snapshot is of kernel build #${id}, its manifest says #${m.build.kernel}`);
+	const had = snap.cpus ?? 1;
+	if (had !== m.cpus) return new NotRestored("mismatch", `the saved phone's snapshot has ${had} CPU${had === 1 ? "" : "s"}, its manifest says ${m.cpus}`);
+	return deviceMismatch(snap.devices.network !== undefined, net);
+}
+
+/**
+ * The CPU count a saved phone runs on: its own (one of CPU_COUNTS, else refused), also on a computer with fewer cores
+ * (`why`: the cores line then, coresNote); the selector offers the counts a fresh boot may use (`offered`) beside it,
+ * a change of which starts a new phone.
+ */
+export function savedCpus(m: SaveManifest, offered: readonly CpuCount[], cores: number | undefined): CpuCounts {
+	const has: unknown = m.cpus;
+	if (!CPU_COUNTS.includes(has as CpuCount)) throw new NotRestored("manifest", `the saved phone has ${JSON.stringify(has)} CPUs: this page runs ${COUNTS_WORDS} CPUs`);
+	const cpus = has as CpuCount;
+	return { cpus, why: coresNote(cpus, coresOf(cores)), offered: CPU_COUNTS.filter((n) => n === cpus || offered.includes(n)) };
 }
 
 /**

@@ -15,6 +15,10 @@ export const RES: Record<Res, { width: number; height: number; dpi: number; set:
 	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v6/1440/set.json" },
 };
 
+/** The screen size of a display (a saved phone's), by its width and height; null for one the site does not run. */
+export const resOfDisplay = (d: { width: number; height: number }): Res | null =>
+	(Object.keys(RES) as Res[]).find((r) => RES[r].width === d.width && RES[r].height === d.height) ?? null;
+
 /** The stored choice (localStorage `wasmdroid.res`): 1440 only for "1440". */
 export const resOf = (stored: string | null): Res => (stored === "1440" ? "1440" : "1080");
 
@@ -71,4 +75,4 @@ export type Circle =
 	| { kind: "phone" } | { kind: "inapp" } | { kind: "unsupported"; why: string } | { kind: "checking" }
 	| { kind: "downloading"; got: number; total: number } | { kind: "ready" } | { kind: "starting" } | { kind: "running" }
 	| { kind: "resting"; until: Date } | { kind: "gpu"; brave?: boolean } | { kind: "captcha-failed" } | { kind: "failed"; text: string }
-	| { kind: "deleted" };
+	| { kind: "deleted"; saved?: boolean };

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What wasmdroid's Delete and Start-again do around a reload: the flag the next load takes, the outcome of a
-// delete, and the removal of what the page keeps in the browser.
+// What wasmdroid's Delete and Start-again do around a reload: the flag the next load takes, what that load starts
+// with it (autoStart), the outcome of a delete, and the removal of what the page keeps in the browser.
 
+import { deleteSaved } from "./saved-phone.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
 import { resetDataDisk } from "../../js/web/disk.ts";
 import { CPUS_KEY, GPU_DATA } from "./android-manifest.ts";
@@ -11,17 +12,34 @@ import { START_MARK } from "./wasmdroid-report.ts";
 import { RES_KEY } from "./wasmdroid.ts";
 
 export const NEXT_KEY = "wasmdroid.next";
-export type Next = "delete" | "start";
+/**
+ * What the next load does: "delete" removes everything the page keeps, the saved phone too (the circle's Delete);
+ * "delete-download" the same but the saved phone (Advanced's Delete download); "start" starts a new phone at once (a
+ * change of the CPUs or the screen); "restart" is Restart Android's, which never picks for the visitor (autoStart).
+ */
+export type Next = "delete" | "delete-download" | "start" | "restart";
+const NEXTS: readonly string[] = ["delete", "delete-download", "start", "restart"] satisfies Next[];
 
 /** The flag the last page left (sessionStorage), removed on read; null where there is none or the browser refuses. */
 export function takeNext(s: Pick<Storage, "getItem" | "removeItem">): Next | null {
 	try {
 		const v = s.getItem(NEXT_KEY);
 		s.removeItem(NEXT_KEY);
-		return v === "delete" || v === "start" ? v : null;
+		return v !== null && NEXTS.includes(v) ? (v as Next) : null;
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * How a load starts, given its flag (`next`), its query (`q`: ?start=1 presses Start) and whether the browser has a
+ * saved phone this page continues (`saved`): "new" starts a new phone at once, "card" shows the welcome card and waits
+ * (with a save, only a CPU or screen change starts by itself), "none" waits for Start.
+ */
+export function autoStart(next: Next | null, q: URLSearchParams, saved: boolean): "new" | "card" | "none" {
+	if (next === "start") return "new";
+	if (next === "restart" || q.get("start") === "1") return saved ? "card" : "new";
+	return saved ? "card" : "none";
 }
 
 /** Leaves `next` for the next load and reloads; false, with no reload, where the flag cannot be stored. */
@@ -52,8 +70,12 @@ export function deletePathOutcome(lock: "held" | "refused", removal: { ok: true 
 	return { kind: "failed", why: removal?.why ?? "no removal" };
 }
 
-/** Removes the stored files, the data disk and the page's own keys; rejects where the files or the disk cannot go. */
-export async function deleteStored(local: Pick<Storage, "removeItem">): Promise<void> {
+/**
+ * Removes the stored files, the data disk and the page's own keys, and with `saved` the browser's saved phone first;
+ * rejects where any of them cannot go. The caller holds the phone's lock (withSavedLock).
+ */
+export async function deleteStored(local: Pick<Storage, "removeItem">, { saved = false } = {}): Promise<void> {
+	if (saved) await deleteSaved();
 	await deleteAll();
 	await resetDataDisk({ ...GPU_DATA });
 	for (const k of KEPT_KEYS) {

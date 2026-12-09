@@ -55,14 +55,14 @@ function once(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array<ArrayBu
 	return new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } });
 }
 
-/** `gz` gunzipped into one buffer of `most` bytes (the records of every chunk of piece `what`); more is refused as it arrives. */
-async function gunzipAtMost(gz: Uint8Array<ArrayBuffer>, most: number, what: string): Promise<Uint8Array> {
+/** `gz` gunzipped into one buffer of `most` bytes (a piece's: the records of every chunk of `what`); more is refused as it arrives. */
+export async function gunzipAtMost(gz: Uint8Array<ArrayBuffer>, most: number, what: string): Promise<Uint8Array> {
 	const out = new Uint8Array(most), reader = once(gz).pipeThrough(new DecompressionStream("gzip")).getReader();
 	try {
 		for (let n = 0; ;) {
 			const { done, value } = await reader.read();
 			if (done) return out.subarray(0, n);
-			if (value.length > most - n) throw new Error(`save: ${what} unpacks to more than its chunks hold (${most} bytes)`);
+			if (value.length > most - n) throw new Error(`save: ${what} unpacks to more than ${most} bytes`);
 			out.set(value, n);
 			n += value.length;
 		}

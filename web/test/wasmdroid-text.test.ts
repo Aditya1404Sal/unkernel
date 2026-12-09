@@ -8,6 +8,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
+import {
+	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
+	deleteSavedLine, welcomeFacts,
+} from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -79,6 +83,30 @@ test("the report words", () => {
 
 test("circleWords: deleted says nothing is kept", () => {
 	assert.deepEqual(circleWords({ kind: "deleted" }, now), { title: DELETED_TEXT, sub: "" });
+});
+
+test("circleWords: Delete download keeps the saved phone, and says so", () => {
+	assert.deepEqual(circleWords({ kind: "deleted", saved: true }, now), { title: DELETED_SAVE_KEPT, sub: "" });
+	assert.equal(DELETED_SAVE_KEPT, "Deleted the download. Your saved phone stays in this browser.");
+});
+
+test("circleWords: with a saved phone to continue, the ring reads Continue", () => {
+	assert.deepEqual(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6 }, true), { title: "Continue", sub: "Kept in your browser for your next visit (570 MB)" });
+	assert.equal(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6 }, false).title, "Start");
+});
+
+test("the welcome card's, the delete confirms' and the other tab's words are the copy's", () => {
+	assert.equal(WELCOME_TITLE, "Welcome back. Your phone is saved in this browser.");
+	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1080, 1920), "today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
+	assert.equal(WELCOME_ASK, "Continue where you left off?");
+	assert.equal(CONTINUE_LABEL, "Continue my phone");
+	assert.equal(START_NEW_LABEL, "Start a new phone");
+	assert.equal(DELETE_SAVE_LABEL, "Delete save");
+	assert.equal(`${DELETE_SAVE_ASK} ${DELETE_SAVE_NOTE}`, "Delete your saved phone? This cannot be undone.");
+	assert.equal(deleteSavedLine("yesterday 09:00", 297_200_000), "This also deletes your saved phone (yesterday 09:00, 297 MB).");
+	assert.equal(OTHER_TAB_SAVED, "Another tab runs your saved phone. Close it, then try again.");
+	assert.equal(continueFailed("this browser could not allocate the machine's memory (Array buffer allocation failed)"),
+		"Your phone could not continue here: this browser could not allocate the machine's memory (Array buffer allocation failed). It stays saved in this browser.");
 });
 
 test("deleteAsk and deleteDownloadNote name the megabytes", () => {

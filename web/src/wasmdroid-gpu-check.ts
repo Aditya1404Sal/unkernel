@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
-// whether this device's capsets cover the ones the snapshots were saved with (gpu.json). And the GPU facts a saved
-// phone's manifest names (phoneGpuFacts): gpu.json's (readSavedGpu), or a fresh boot's renderer's (savedGpuOf).
+// whether this device's capsets cover the ones the snapshots were saved with (gpu.json: checkGpu), or a saved
+// phone's (its manifest's gpuSaved: checkGpuAgainst). And the GPU facts a saved phone's manifest names
+// (phoneGpuFacts): gpu.json's (readSavedGpu), or a fresh boot's renderer's (savedGpuOf).
 
 import type { GpuInit } from "../../js/core/gl-gpu.ts";
 import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
@@ -60,8 +61,11 @@ export async function readSavedGpu(savedUrl: string = SAVED_GPU_URL): Promise<Sa
 /** The check's result, or null when gpu.json is missing or unreadable (the visit then goes on without a check). */
 export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
 	const saved = await readSavedGpu(savedUrl);
-	if (!saved) return null;
+	return saved ? checkGpuAgainst(moduleUrl, saved) : null;
+}
 
+/** Whether this device's capsets cover `saved` (the GPU facts a snapshot was saved with), on the renderer at `moduleUrl`. */
+export async function checkGpuAgainst(moduleUrl: URL, saved: SavedGpu): Promise<GpuCheck | null> {
 	const gl = document.createElement("canvas").getContext("webgl2", { antialias: false, depth: false, stencil: false });
 	if (!gl) return { renderer: "", error: "no WebGL2" };
 	let renderer = "";

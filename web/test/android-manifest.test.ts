@@ -31,7 +31,8 @@ import {
 	SAVE_FORMAT, checkSaveManifest, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
-	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, retriesOf, saveRefusalText, schemeRefusal, screenCheck,
+	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, saveRefusalText, savedCpus,
+	savedSnapshotMismatch, schemeRefusal, screenCheck,
 	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
@@ -781,6 +782,61 @@ test("notRestored: a renderer's refusal and a failed allocation boot fresh; the 
 	assert.equal(notRestored(new BootError("memory", "could not allocate 2048 MiB")).kind, "allocation");
 	const other = new NotRestored("mismatch", "the snapshot is of kernel build #1, this page serves #2");
 	assert.equal(notRestored(other), other, "the page's own refusal");
+});
+
+test("restoreTwice: a failure that may pass is tried once more, after a pause when a kernel worker started", async () => {
+	const waits: number[] = [], agains: string[] = [], said: Array<[string, number]> = [];
+	let started = 0;
+	const o = (pauseMs = 500) => ({
+		started: () => started, pauseMs, wait: async (ms: number) => void waits.push(ms),
+		again: (why: NotRestored, pause: number) => (said.push([why.kind, pause]), `again: ${why.message}`),
+	});
+	// The first try fails in the kernel worker (allocation), the second restores.
+	let n = 0;
+	const twice = await restoreTwice(async (again) => {
+		agains.push(again);
+		if (n++ === 0) {
+			started++;
+			throw new RangeError("Array buffer allocation failed");
+		}
+		return "vm";
+	}, o());
+	assert.deepEqual(twice, { tries: 2, vm: "vm" });
+	assert.deepEqual(agains, ["", "again: this browser could not allocate the machine's memory (Array buffer allocation failed)"]);
+	assert.deepEqual(said, [["allocation", 500]]);
+	assert.deepEqual(waits, [500]);
+	// A failure before any worker started: tried again at once; the second failure is the answer.
+	said.length = waits.length = 0;
+	const failed = await restoreTwice(async () => { throw new Error("HTTP 503"); }, o());
+	assert.equal(failed.tries, 2);
+	assert.ok("why" in failed && failed.why.kind === "failed" && failed.why.message === "the restore failed (HTTP 503)");
+	assert.deepEqual(said, [["failed", 0]]);
+	assert.deepEqual(waits, [], "no pause");
+	// A refusal answers the same again: one try.
+	said.length = 0;
+	const refused = await restoreTwice(async () => { throw new NotRestored("mismatch", "another build"); }, o());
+	assert.equal(refused.tries, 1);
+	assert.ok("why" in refused && refused.why.kind === "mismatch");
+	assert.deepEqual(said, []);
+	assert.deepEqual(await restoreTwice(async () => 7, o()), { tries: 1, vm: 7 });
+});
+
+test("savedSnapshotMismatch: a saved phone's snapshot of another kernel build, CPU count or network than its manifest and this page", () => {
+	const m = saveManifest({ cpus: 4 });
+	const fp = (id: string) => `Linux version 6.12.0-kw (kw@build) (clang) #${id} SMP PREEMPT Tue Dec  9 10:00:00 UTC 2026`;
+	const snap = (o: { id?: string; cpus?: number; net?: boolean } = {}) => ({ fingerprint: fp(o.id ?? "6d76af28e3c0"), cpus: o.cpus ?? 4, devices: o.net === false ? {} : { network: {} } });
+	assert.equal(savedSnapshotMismatch(m, snap(), true), null);
+	const kinds = [savedSnapshotMismatch(m, snap({ id: "0123abcd" }), true), savedSnapshotMismatch(m, snap({ cpus: 8 }), true), savedSnapshotMismatch(m, snap(), false), savedSnapshotMismatch(m, snap({ net: false }), true)];
+	for (const e of kinds) assert.ok(e instanceof NotRestored && e.kind === "mismatch", String(e));
+	assert.equal(kinds[0]!.message, "the saved phone's snapshot is of kernel build #0123abcd, its manifest says #6d76af28e3c0");
+	assert.equal(kinds[1]!.message, "the saved phone's snapshot has 8 CPUs, its manifest says 4");
+});
+
+test("savedCpus: a saved phone runs on its own count, and the selector offers a fresh boot's counts beside it", () => {
+	assert.deepEqual(savedCpus(saveManifest({ cpus: 8 }), [4], 4), { cpus: 8, why: "This phone was saved with 8 CPUs. This computer has 4 cores, so it runs slower.", offered: [4, 8] });
+	assert.deepEqual(savedCpus(saveManifest({ cpus: 4 }), [4, 8], 18), { cpus: 4, why: null, offered: [4, 8] });
+	assert.deepEqual(savedCpus(saveManifest({ cpus: 8 }), [4, 8], undefined), { cpus: 8, why: null, offered: [4, 8] });
+	assert.throws(() => savedCpus(saveManifest({ cpus: 2 }), [4], 8), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && e.message === "the saved phone has 2 CPUs: this page runs 4 or 8 CPUs");
 });
 
 test("notRestored: every other failure of a restore boots fresh too, with its first line as the reason", () => {

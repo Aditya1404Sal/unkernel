@@ -52,6 +52,8 @@ export const CANCEL_LABEL = "Cancel";
 export const DOWNLOAD_AGAIN = "Download again";
 export const deleteAsk = (bytes: number) => `Delete ${MB(bytes)} MB? Your next visit downloads it again.`;
 export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
+/** What the circle says after Delete download, when the browser's saved phone stays. */
+export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays in this browser.";
 export const RESTART_LABEL = "Restart Android";
 export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
 /** The question Restart Android asks first (RestartQuestion.tsx), with RESTART_NOTE. */
@@ -103,6 +105,30 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 	return `on ${date} ${at}`;
 }
 
+/** The welcome card (SaveCards.tsx WelcomeCard): a visit that finds a saved phone this page continues. */
+export const WELCOME_TITLE = "Welcome back. Your phone is saved in this browser.";
+/** The welcome card's facts: when the phone was saved (savedWhen), its size, Android's version, its CPUs and screen. */
+export const welcomeFacts = (when: string, bytes: number, cpus: number, width: number, height: number) =>
+	`${when} · ${sizeText(bytes)} · Android 17 · ${cpus} CPUs · ${width}x${height}`;
+export const WELCOME_ASK = "Continue where you left off?";
+export const CONTINUE_LABEL = "Continue my phone";
+export const START_NEW_LABEL = "Start a new phone";
+export const DELETE_SAVE_LABEL = "Delete save";
+/** The Start ring's word when a press continues the saved phone. */
+export const CONTINUE_RING = "Continue";
+/** The question before Delete save (with DELETE_SAVE_NOTE). */
+export const DELETE_SAVE_ASK = "Delete your saved phone?";
+export const DELETE_SAVE_NOTE = "This cannot be undone.";
+/** The line Delete's question adds when the browser has a saved phone, which that Delete removes too. */
+export const deleteSavedLine = (when: string, bytes: number) => `This also deletes your saved phone (${when}, ${sizeText(bytes)}).`;
+/** Another tab holds the saved phone (its one-tab lock), so this one changes nothing. */
+export const OTHER_TAB_SAVED = "Another tab runs your saved phone. Close it, then try again.";
+/** A continued phone with more CPUs than this computer's cores, else null: it runs anyway, slower. */
+export const coresNote = (cpus: number, cores: number | undefined): string | null =>
+	cores !== undefined && cores > 0 && cores < cpus ? `This phone was saved with ${cpus} CPUs. This computer has ${cores} cores, so it runs slower.` : null;
+/** The welcome card's line after a Continue that failed (`why`: the restore's reason); the save stays. */
+export const continueFailed = (why: string) => `Your phone could not continue here: ${why}. It stays saved in this browser.`;
+
 /** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
 export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
 export const SAVE_RUNNING = "a save runs; try again when it is done";
@@ -111,10 +137,10 @@ export const saveLookWaits = (waits: string) => `Android's look is not in place 
 
 /**
  * The circle's words: `title` (in the circle, or the sentence for a state that has no circle) and `sub` (under it).
- * `kept` says what the ready state's files are kept as. A resting circle names the time in `tz`; `now` is the
- * moment the words are for.
+ * `kept` says what the ready state's files are kept as; `continues`: the Start ring continues the saved phone. A
+ * resting circle names the time in `tz`; `now` is the moment the words are for.
  */
-export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { title: string; sub: string } {
+export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, continues = false): { title: string; sub: string } {
 	switch (c.kind) {
 		case "phone": return { title: PHONES_TEXT, sub: "" };
 		case "inapp": return { title: INAPP_TEXT, sub: "" };
@@ -126,7 +152,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { t
 			return { title: `${pct}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
 		}
 		case "ready":
-			return { title: "Start", sub: kept?.memory ? "Downloads again on your next visit" : `Kept in your browser for your next visit${kept ? ` (${MB(kept.bytes)} MB)` : ""}` };
+			return { title: continues ? CONTINUE_RING : "Start", sub: kept?.memory ? "Downloads again on your next visit" : `Kept in your browser for your next visit${kept ? ` (${MB(kept.bytes)} MB)` : ""}` };
 		case "starting": return { title: "Starting…", sub: "" };
 		case "running": return { title: "", sub: "" };
 		case "resting": {
@@ -136,6 +162,6 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept): { t
 		case "gpu": return { title: c.brave ? BRAVE_TEXT : GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
-		case "deleted": return { title: DELETED_TEXT, sub: "" };
+		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : DELETED_TEXT, sub: "" };
 	}
 }
