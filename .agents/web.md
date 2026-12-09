@@ -3095,19 +3095,20 @@ panel's rows, tiles and settings with their components.
   `Android/obb/` files) is copied after the commit (`writeGameData`),
   once `freeBytes` (`df -k /data`, the Available field) has shown room
   for the parts and the data: as root (the guest's tty server runs only
-  root), UID first (`cmd package list packages -U PKG`), then
-  `mkdir -p /data/media/0/Android/obb/PKG`; a folder that was already
-  there (the app owns it, so it could hold links) is refused when it is
-  a link, else taken (`chown 0:1079`, `chmod 2700`); per file `rm -f`
-  the target, then one `dd` with the file's bytes on stdin, held to the
-  entry's size (more bytes stop the stream and fail the install as
-  damaged); then `chmod 660` on each file, `chown -h UID:1079` on the
-  files and the folder (no `-R`) and `chmod 2770` on the folder, the
-  owner, group and mode Android gives its own app folders. Only
-  `Android/obb/PKG/<name>` entries are game data, each name once. When the
+  root), UID first (`cmd package list packages -U PKG`), then through a
+  root-only stage (`OBB_STAGE`, /data/local/tmp/wasmdroid-obb, `mkdir -m
+  700`): one `dd` per file into the stage, held to the entry's size
+  (more bytes stop the stream and fail the install as damaged), `chmod
+  660` and `chown UID:1079` on the staged files; the app's folder
+  (`mkdir -m 2770` and `chown -h UID:1079` when it is not there; one
+  that is a link is refused, an existing one is left as it is, the app
+  owns it); then `mv -T` renames each file into it (never following a
+  link at the target), so no root call opens or changes a path the app
+  can change. Only `Android/obb/PKG/<name>` entries are game data, each
+  name once. When the
   package Android installed is not the one manifest.json names, nothing
-  is written. A failure removes every file begun, removes the folder this
-  install made or gives an existing one back to the app, keeps the app
+  is written. A failure removes the stage, the files moved and the folder
+  this install made, keeps the app
   installed, and the message names the package (a cleanup call that
   fails is added to it, here and for `install-abandon`); uninstalling the app removes its OBB folder. A file the page cannot use
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
