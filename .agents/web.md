@@ -2942,13 +2942,13 @@ panel's rows, tiles and settings with their components.
   height or more). Only the Start ring in the phone's screen and plain
   status dots are round; popovers (14 px corners), bottom sheets (16 px
   top corners) and cards are panels, not controls.
-- **Page-stage rulings** (2026-12-09: page-stage redesign): P1, the save
+- **Page-stage decisions** (2026-12-09: page-stage redesign): the save
   tiles, Continue my phone, Load from file and the two cue cards are not
   built here, since their behaviour is the save feature's own design (the
-  tile grid is 2 by 2 and the before-Start column has no save row); P2,
+  tile grid is 2 by 2 and the before-Start column has no save row);
   #row-look is the Look tile with today's handler, and the Auto/Dark/Light
   radio group stays as the settings row LOOK, under Screen, so no choice
-  is lost; P3, Restart `#restart` is a tile, not a button beside Off.
+  is lost; Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `error`) and `globalThis.vm`; `#fb`, a
   2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
