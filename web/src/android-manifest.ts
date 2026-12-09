@@ -360,13 +360,18 @@ export async function restoreTwice<T>(attempt: (again: string) => Promise<T>, o:
 	}
 }
 
+/** What a visitor reads when a save is refused because the renderer and the scanout never went idle. */
+export const SAVE_NOT_QUIET = "Android is still drawing (a blinking cursor or a playing video). Close the keyboard or pause the video, then press Save my phone again.";
+
 /**
  * A refused save's reason (saveGpuSnapshot's) for the status line `save`, in plain words where it has them, else as it
  * is. The renderer refuses a save while a YV12 resource lives (format 163, which no save reads back: kw_snap.c's
  * res_kind), and Android makes one for a video's frames while a player has it open; what the page added after the
- * renderer's code (a wake that failed) stays.
+ * renderer's code (a wake that failed) stays. A save that waited for Android to go quiet in vain says what to close.
  */
 export function saveRefusalText(why: string): string {
+	const quiet = /android did not quieten for a snapshot: the renderer and the scanout did not go idle for \d+ ms within \d+ ms/.exec(why);
+	if (quiet) return `${SAVE_NOT_QUIET}${why.slice(quiet.index + quiet[0].length)}`;
 	if (!/resource \d+ is in \w+ \(163\), which the profile does not read back/.test(why)) return why;
 	const code = "(-95 ENOTSUP)", at = why.indexOf(code);
 	return `a video is open: close it, then save${at < 0 ? "" : why.slice(at + code.length)}`;

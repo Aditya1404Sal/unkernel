@@ -31,7 +31,7 @@ import {
 	SAVE_FORMAT, checkSaveManifest, memoryRefusal, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
-	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, saveRefusalText, savedCpus,
+	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
 	savedSnapshotMismatch, schemeRefusal, screenCheck,
 	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
@@ -929,6 +929,13 @@ test("a restore's file that is not there (HTTP 4xx) is not tried again, and a fa
 	const other = new Promise((r) => setTimeout(r, 50)).then(() => { othersDone = true; });
 	assert.equal(await alongside([other], async () => "snapshot"), "snapshot");
 	assert.equal(othersDone, true);
+});
+
+test("saveRefusalText: a save refused because Android did not go quiet says what to close, in plain words", () => {
+	const quiet = "android did not quieten for a snapshot: the renderer and the scanout did not go idle for 500 ms within 8000 ms";
+	assert.equal(SAVE_NOT_QUIET, "Android is still drawing (a blinking cursor or a playing video). Close the keyboard or pause the video, then press Save my phone again.");
+	assert.equal(saveRefusalText(quiet), SAVE_NOT_QUIET);
+	assert.equal(saveRefusalText(`${quiet}; and the undo failed: no answer`), `${SAVE_NOT_QUIET}; and the undo failed: no answer`);
 });
 
 test("saveRefusalText: a save refused for a YV12 resource (format 163: a video open) says so in plain words; any other refusal as it is", () => {
