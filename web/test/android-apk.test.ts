@@ -10,12 +10,14 @@
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_USER, plainReason, writeGameData, type ApkRun } from "../src/android-apk.ts";
+import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_USER, plainReason, saveRoomAfter, writeGameData, type ApkRun } from "../src/android-apk.ts";
 import { bundlePlan, damaged, gameNoRoom, REFUSE_AAB } from "../src/android-bundle.ts";
 import { toastFor } from "../src/android-view.ts";
+import { saveRoomLost } from "../src/wasmdroid-text.ts";
 import { NOT_ZIP, zipDirectory } from "../src/zip-read.ts";
 import { zipFile, type FixtureEntry } from "./zip-fixture.ts";
 
@@ -68,7 +70,7 @@ test("androidReason: the text in Failure [...], brackets inside it kept; else th
 });
 
 /** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK; `busy` what setBusy was told. */
-function page(busy?: () => string | undefined) {
+function page(busy?: () => string | undefined, dataBlocks?: () => number | undefined) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const statuses: Array<[string, string]> = [];
 	let change: (() => void) | undefined;
@@ -78,7 +80,7 @@ function page(busy?: () => string | undefined) {
 	const explained = { n: 0 };
 	const apk = apkInstall({
 		zone: zone as unknown as HTMLElement, setBusy: (b, label) => void told.push([b, label]), input: input as unknown as HTMLInputElement,
-		status: (k, v) => statuses.push([k, v]), log: () => {}, busy, explain: () => void explained.n++,
+		status: (k, v) => statuses.push([k, v]), log: () => {}, busy, explain: () => void explained.n++, dataBlocks,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
@@ -431,8 +433,8 @@ test("installSession: a write that takes no chunk for limitMs is killed, the ses
 });
 
 /** apkInstall on a fake Android. */
-function bundlePage(o: Over = {}) {
-	const p = page();
+function bundlePage(o: Over = {}, dataBlocks?: () => number | undefined) {
+	const p = page(undefined, dataBlocks);
 	const a = android(o);
 	p.apk.ready(a.vm);
 	const toasts = () => p.statuses.map(([k, v]) => toastFor(k, v)).filter((t) => t !== null);
@@ -603,4 +605,53 @@ test("writeGameData: a stdin count that is not the entry's size fails", async ()
 	const plan = await gamePlan(f);
 	await assert.rejects(writeGameData(a.vm, f, plan.game, GAME, run(f), () => {}), { message: `${MAIN}: 4096 of 5000 bytes written` });
 	assert.deepEqual(a.calls.filter((y) => y[0] === "rm"), [["rm", "-f", `${DIR}/${MAIN}`]]);
+});
+
+// ---- the save-room line ----
+
+test("saveRoomAfter: the save image of the blocks now plus the install's bytes", () => {
+	assert.equal(saveRoomAfter(0, 0), 24);
+	assert.equal(saveRoomAfter(10, 4097), 24 + 12 * 4104);
+});
+
+const roomLines = (p: { statuses: Array<[string, string]> }) => p.statuses.filter(([k]) => k === "apk room");
+
+test("apkInstall: a plain .apk that passes the save limit says so before any guest call, and installs on", async () => {
+	let callsThen = -1;
+	const p: ReturnType<typeof bundlePage> = bundlePage({}, () => (callsThen = p.a.calls.length, 290_000));
+	p.pick(apkFile("Etar.apk"));
+	await settle();
+	const r = p.apk.runs[0]!;
+	assert.equal(callsThen, 0, "no guest call before the count is read");
+	assert.deepEqual(roomLines(p), [["apk room", saveRoomLost(1_190_164_128, 1024 ** 3)]]);
+	assert.equal(r.saveRoom, 1_190_164_128);
+	assert.ok(p.statuses.some(([k, v]) => k === "apk" && v.includes("installed")), "the install goes on");
+	assert.notEqual(r.result, "refused");
+});
+
+test("apkInstall: room left, an unknown count or no counter: no apk room line", async () => {
+	for (const d of [() => 1000, () => undefined, undefined]) {
+		const p = bundlePage({}, d);
+		p.pick(apkFile("Etar.apk"));
+		await settle();
+		assert.deepEqual(roomLines(p), []);
+		assert.equal(p.apk.runs[0]!.saveRoom, undefined);
+	}
+});
+
+test("apkInstall: a bundle's parts alone fit, with its game data they pass the limit: one apk room line", async () => {
+	const p = bundlePage({ installs: GAME }, () => 261_600);
+	p.pick(xapk());
+	await settle();
+	assert.equal(roomLines(p).length, 1);
+	assert.equal(p.apk.runs[0]!.saveRoom, saveRoomAfter(261_600, 8192 + OBB1.length + OBB2.length));
+	const q = bundlePage({ installs: GAME }, () => 261_000);
+	q.pick(xapk());
+	await settle();
+	assert.deepEqual(roomLines(q), []);
+});
+
+test("android.ts wires dataBlocks to the data disk's overlayBlocks", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.ok(src.includes("dataBlocks:") && src.includes("overlayBlocks"));
 });

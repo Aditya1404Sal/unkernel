@@ -249,6 +249,8 @@ const apk = apkInstall({
 		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;
 	},
 	saveFile: (f) => void loadSaveFile(f),
+	// The latest stats (at most about 500 ms old); zeroed blocks count too, so this errs on the early side.
+	dataBlocks: (v) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks,
 });
 page.apk = apk.runs;
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.

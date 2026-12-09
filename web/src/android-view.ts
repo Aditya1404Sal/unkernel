@@ -87,6 +87,8 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 			if (m.startsWith("Android is not ready") || m.startsWith("no Android runs")) return { msg: capital(m) };
 			return null;
 		}
+		case "apk room":
+			return { msg: plain(value), stay: true };
 		case "apk refused":
 		case "cpus refused":
 			return { msg: plain(value) };

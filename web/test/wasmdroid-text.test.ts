@@ -17,6 +17,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
+import { saveRoomLost } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
@@ -287,4 +288,9 @@ test("About's text matches the image's apps and what a reload keeps", () => {
 		"github.com/microg/GmsCore",
 	]) assert.ok(src.includes(want), want);
 	assert.ok(!src.includes("Seven open-source apps"));
+});
+
+test("saveRoomLost: both sizes, and how to save again", () => {
+	assert.equal(saveRoomLost(1_190_164_128, 1024 ** 3),
+		"After this install, this phone can no longer be saved: its new data would be about 1.2 GB, and a save holds at most 1.1 GB. Remove the app to save again.");
 });

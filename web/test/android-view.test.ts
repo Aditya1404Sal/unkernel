@@ -135,3 +135,8 @@ test("netOfLog: the Wisp's lines set the phone's internet: connected on, unavail
 	assert.equal(netOfLog("[net] the wisp server refused a UDP stream; it may not carry UDP"), undefined);
 	assert.equal(netOfLog("[host] android: the machine has ended"), undefined);
 });
+
+test("toastFor apk room: the line, and it stays", () => {
+	const v = "After this install, this phone can no longer be saved: its new data would be about 1.2 GB, and a save holds at most 1.1 GB. Remove the app to save again.";
+	assert.deepEqual(toastFor("apk room", v), { msg: v, stay: true });
+});

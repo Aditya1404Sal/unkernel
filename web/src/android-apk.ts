@@ -31,10 +31,14 @@
 // file input. installing() names the file of the install that runs, which the page's change of
 // CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped or picked alone
 // is no APK: it goes to the page's load (`saveFile`).
+// An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
+// ahead; the status line `apk room` says so at once, before any guest call, with both sizes (`ApkRun.saveRoom`).
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
+import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
+import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
 import { ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
 
@@ -82,7 +86,12 @@ interface Options {
 	explain?: () => void;
 	/** Where one saved phone's file (a .wasmdroid, dropped or picked alone) goes instead of an install: the page's load. */
 	saveFile?: (f: File) => void;
+	/** The data disk's changed blocks now, or undefined when not known: an install that would pass the save limit says so. */
+	dataBlocks?: (vm: KernelHandle) => number | undefined;
 }
+
+/** The save image's bytes (android-manifest.ts dataRawBytes) after `bytes` more are written onto `blocks` changed blocks. */
+export const saveRoomAfter = (blocks: number, bytes: number) => dataRawBytes(blocks + Math.ceil(bytes / 4096));
 
 const INSTALL_TIMEOUT_MS = 600_000;
 const EXEC_TIMEOUT_MS = 120_000;
@@ -441,6 +450,16 @@ export function apkInstall(o: Options) {
 				r.parts = plan.parts.map((x) => x.file);
 				r.left = [...plan.left];
 				o.log(`[apk] ${r.file}: ${kind}, ${plan.parts.length} parts, left out: ${plan.left.join(", ") || "none"}`);
+			}
+			// The install goes on either way; the visitor is told at once when the phone can no longer be saved.
+			const blocks = o.dataBlocks?.(v);
+			if (blocks !== undefined) {
+				const after = saveRoomAfter(blocks, plan ? plan.partBytes + plan.gameBytes : file.size);
+				if (after > DATA_RAW_MAX) {
+					r.saveRoom = after;
+					o.status("apk room", saveRoomLost(after, DATA_RAW_MAX));
+					o.log(`[apk] ${r.file}: ${saveRoomLost(after, DATA_RAW_MAX)}`);
+				}
 			}
 			if (plan?.game.length) {
 				const need = plan.partBytes + plan.gameBytes, free = await freeBytes(v);

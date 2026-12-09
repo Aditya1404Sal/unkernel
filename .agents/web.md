@@ -3104,7 +3104,14 @@ panel's rows, tiles and settings with their components.
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
   is refused before anything is sent, with the "Will my app work?"
   panel opened. Install APK's tile shows a bar while it runs, and the
-  toast says how it ended ("Installed and opened: <package>").
+  toast says how it ended ("Installed and opened: <package>"). When the
+  data disk's changed blocks (`dataBlocks`, the worker's `overlayBlocks`)
+  plus the install's bytes (a plain .apk, or a bundle's parts and game
+  data) would pass `DATA_RAW_MAX` (`saveRoomAfter`), the install goes on
+  and the status line `apk room` says at once, with both sizes
+  (`saveRoomLost`), that the phone can no longer be saved; its toast
+  stays, `ApkRun.saveRoom` records the size, and removing the app frees
+  the room again (the data disk is mounted with discard, measured).
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
