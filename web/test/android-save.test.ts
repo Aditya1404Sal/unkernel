@@ -462,6 +462,22 @@ test("a damaged piece or data disk refuses the continue as the manifest's, not t
 	assert.equal(got.got.snap, undefined);
 });
 
+test("a data disk that unpacks to the right length but is not a kwsparse image (a gzip inside the gzip) is refused before it is seeded", async () => {
+	const { root, tree } = fakeOpfs();
+	await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const saved = await savedIn(root);
+	const inner = new Uint8Array(DISK_IMAGE);
+	inner.set([0x1f, 0x8b, 8, 0]);
+	const nested = gzipSync(inner);
+	slotFiles(tree, saved.slot).set("nested.gz", nested);
+	const m = { ...saved.manifest, data: { ...saved.manifest.data, file: "nested.gz", size: nested.length, sha256: sha256(nested) } };
+	const got = continuing();
+	const e = await continuePhone({ manifest: m, slot: saved.slot }, got.ctx, { root, spawn, cores: 4 }).then(() => assert.fail("continued"), (x: unknown) => x);
+	assert.ok(e instanceof NotRestored && e.kind === "manifest", String(e));
+	assert.equal(e.message, "the saved phone's data disk is not a kwsparse image");
+	assert.equal(got.got.seeded, undefined);
+});
+
 test("savePhone refuses a GPU state or a data disk over a saved phone's limits in plain words, before anything is written", async () => {
 	const { root, tree } = fakeOpfs();
 	const big = { ...parked().snap, gpu: new Uint8Array(600e6) };

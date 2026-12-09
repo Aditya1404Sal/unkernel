@@ -14,7 +14,7 @@
 import type { GlOptions } from "../../js/core/gl.ts";
 import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
 import type { KernelHandle } from "../../js/core/instance.ts";
-import { gzipBlob } from "../../js/core/kwsparse.ts";
+import { KWSPARSE_MAGIC, gzipBlob } from "../../js/core/kwsparse.ts";
 import { encodeSnapshot, newSnapshotMemory, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
 import { decodeHead, headParts, pieceRanges, snapshotOf } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
@@ -447,11 +447,13 @@ async function savedBytes(f: Blob, want: ManifestFile, what: string): Promise<Ui
 	return bytes;
 }
 
-/** A saved phone's data disk file (`gz`, checked) gunzipped to the kwsparse image of its blocks, exactly: no more is unpacked, and another length is refused ("manifest"). */
+/** A saved phone's data disk file (`gz`, checked) gunzipped to the kwsparse image of its blocks, exactly: no more is unpacked, and another length or a non-kwsparse image is refused ("manifest"). */
 async function savedDisk(gz: Uint8Array<ArrayBuffer>, d: SaveManifest["data"]): Promise<Uint8Array<ArrayBuffer>> {
 	const want = dataRawBytes(d.blocks);
 	const raw = await written(() => gunzipAtMost(gz, want, "the saved phone's data disk"));
 	if (raw.length !== want) throw new NotRestored("manifest", `the saved phone's data disk unpacks to ${raw.length} bytes, its ${d.blocks} blocks make ${want}`);
+	// Another gzip layer would be unpacked again, unbounded, by importDataDisk.
+	if (new TextDecoder().decode(raw.subarray(0, KWSPARSE_MAGIC.length)) !== KWSPARSE_MAGIC) throw new NotRestored("manifest", "the saved phone's data disk is not a kwsparse image");
 	return raw as Uint8Array<ArrayBuffer>;
 }
 
