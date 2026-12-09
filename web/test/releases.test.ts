@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { saveBuildMismatch, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, fetchReleases, parseReleases, releaseName, saveChoice, servedBuild, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, fetchReleases, parseReleases, releaseHref, releaseName, saveChoice, servedBuild, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -28,7 +28,7 @@ const release = (id: string, build: Release["build"], over: Partial<Release> = {
 test("saveChoice", () => {
 	const s = served();
 	const v6 = release("v6", OLD_BUILD), v7 = release("v7", servedBuild(s));
-	// This page's build continues, whatever release the save names (C8).
+	// This page's build continues, whatever release the save names (a page-only fix keeps the build).
 	for (const id of ["v7", "v6"]) assert.deepEqual(saveChoice(saveManifest({ release: id }), s, [v6, v7]), { kind: "continue" }, id);
 	assert.deepEqual(saveChoice(saveManifest({ release: "v6" }), s, []), { kind: "continue" }, "no list needed");
 	// Another build that a kept release runs: the update card, with that release and the latest (the list's last).
@@ -110,4 +110,10 @@ test("fetchReleases: /releases.json, not cached by the browser; a failed or wron
 
 test("this page is release v7", () => {
 	assert.equal(RELEASE, "v7");
+});
+
+test("releaseHref: a release's page keeps the visit's query, never a bare question mark", () => {
+	assert.equal(releaseHref("/v6/", ""), "/v6/");
+	assert.equal(releaseHref("/v6/", "?"), "/v6/");
+	assert.equal(releaseHref("/v6/", "?gpu=0&cpus=4"), "/v6/?gpu=0&cpus=4");
 });

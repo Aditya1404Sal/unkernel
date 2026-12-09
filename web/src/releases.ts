@@ -53,7 +53,7 @@ export function releaseName(raw: string): string {
 
 /**
  * What to offer for the saved phone `m` on a page that serves `served`, given the site's kept `releases` (latest last):
- * continue when its build is this page's (C8: whatever release it names); else the update card with the kept release
+ * continue when its build is this page's (whatever release it names: a page-only fix keeps the build); else the update card with the kept release
  * of its build (the one it names, else the newest of them) and the latest; else gone, with the release it names.
  */
 export function saveChoice(m: SaveManifest, served: Served, releases: Release[]): SaveChoice {
@@ -63,6 +63,12 @@ export function saveChoice(m: SaveManifest, served: Served, releases: Release[])
 	const latest = releases.at(-1);
 	return old && latest ? { kind: "update", old, latest } : { kind: "gone", old: releaseName(m.release) };
 }
+
+/**
+ * Another release's page (`path`, /<id>/) with this visit's query (`search`, location.search: ?wisp=, ?cpus= and the
+ * like), so that the visitor's choices go with them.
+ */
+export const releaseHref = (path: string, search: string) => `${path}${search && search !== "?" ? search : ""}`;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 

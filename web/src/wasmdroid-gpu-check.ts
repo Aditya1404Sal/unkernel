@@ -3,7 +3,8 @@
 // wasmdroid.dev's GPU check: starts the page's GL renderer in snapshot mode on a throwaway WebGL2 context and asks
 // whether this device's capsets cover the ones the snapshots were saved with (gpu.json: checkGpu), or a saved
 // phone's (its manifest's gpuSaved: checkGpuAgainst). And the GPU facts a saved phone's manifest names
-// (phoneGpuFacts): gpu.json's (readSavedGpu), or a fresh boot's renderer's (savedGpuOf).
+// (phoneGpuFacts): gpu.json's (readSavedGpu, kept from the visit's check: keptRead), or a fresh boot's renderer's
+// (savedGpuOf).
 
 import type { GpuInit } from "../../js/core/gl-gpu.ts";
 import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
@@ -46,6 +47,21 @@ export function savedGpuOf(init: Pick<GpuInit, "capsets" | "buildId">): SavedGpu
 export async function phoneGpuFacts(o: { continued: SavedGpu | null; restored: boolean; set: () => Promise<SavedGpu | null>; boot: () => Promise<SavedGpu | null> }): Promise<SavedGpu | null> {
 	if (o.continued) return o.continued;
 	return o.restored ? o.set() : o.boot();
+}
+
+/**
+ * `read` once, its answer kept while it gives facts, so that a later need (a save after the visit's GPU check) asks
+ * nothing of the network; an answer of none (null) or a failure is read again at the next call.
+ */
+export function keptRead<T>(read: () => Promise<T | null>): () => Promise<T | null> {
+	let kept: Promise<T | null> | null = null;
+	return () => (kept ??= read().then((v) => {
+		if (v === null) kept = null;
+		return v;
+	}, (e: unknown) => {
+		kept = null;
+		throw e;
+	}));
 }
 
 /** The GPU facts the site's phones were saved with (gpu.json), or null when it is missing or unreadable. */

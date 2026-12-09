@@ -16,17 +16,18 @@ import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { gzipBlob } from "../../js/core/kwsparse.ts";
 import { encodeSnapshot, newSnapshotMemory, type KernelSnapshot, type SnapshotHoldDecision } from "../../js/core/snapshot.ts";
-import { decodeHead, encodeHead, pieceRanges, snapshotOf } from "../../js/core/snapshot-pieces.ts";
+import { decodeHead, headParts, pieceRanges, snapshotOf } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
-	GPU_DATA, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, quietForSnapshot, readScheme, savedSnapshotMismatch, schemeRefusal, sha256Hex,
-	short, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme, type Served,
+	DATA_RAW_MAX, GPU_DATA, HEAD_RAW_MAX, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, dataRawBytes, quietForSnapshot, readScheme,
+	savedSnapshotMismatch, schemeRefusal, sha256Hex, short, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme,
+	type Served,
 } from "./android-manifest.ts";
-import { packPieces, poolSize, unpackPieces } from "./save-pool.ts";
+import { DamagedPiece, packPieces, poolSize, unpackPieces } from "./save-pool.ts";
 import { gunzipAtMost } from "./save-pool-worker.ts";
-import { beginSave, roomFor, savedFile, type SaveWriter } from "./saved-phone.ts";
+import { NoStore, beginSave, roomFor, savedFile, type SaveWriter } from "./saved-phone.ts";
 import { gpuOk, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
-import { roomLine } from "./wasmdroid-text.ts";
+import { roomLine, saveDataTooBig, saveGpuTooBig } from "./wasmdroid-text.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
 export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 | 1 };
@@ -123,16 +124,17 @@ export interface GpuSaveFacts {
 	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
 }
 
-/** gzip (CompressionStream) of a large ArrayBuffer-backed array, read in 4 MiB views: no second copy of it. */
-function gzipBytes(bytes: Uint8Array<ArrayBuffer>, onBytes: (n: number) => void): Promise<Blob> {
-	let off = 0;
+/** gzip (CompressionStream) of large ArrayBuffer-backed arrays, one after another, read in 4 MiB views: no second copy of them. */
+function gzipBytes(parts: Uint8Array[], onBytes: (n: number) => void = () => {}): Promise<Blob> {
+	let i = 0, off = 0, sent = 0;
 	const src = new ReadableStream<Uint8Array<ArrayBuffer>>({
 		pull(ctl) {
-			if (off >= bytes.length) return ctl.close();
-			const n = Math.min(bytes.length - off, 4 << 20);
-			ctl.enqueue(bytes.subarray(off, off + n));
+			while (i < parts.length && off >= parts[i]!.length) [i, off] = [i + 1, 0];
+			if (i >= parts.length) return ctl.close();
+			const p = parts[i]! as Uint8Array<ArrayBuffer>, n = Math.min(p.length - off, 4 << 20);
+			ctl.enqueue(p.subarray(off, off + n));
 			off += n;
-			onBytes(off);
+			onBytes((sent += n));
 		},
 	});
 	return new Response(src.pipeThrough(new CompressionStream("gzip"))).blob();
@@ -188,7 +190,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 		facts.encodeMs = Math.round(performance.now() - t);
 		t = performance.now();
 		let shown = 0;
-		const snapshot = await gzipBytes(raw, (n) => {
+		const snapshot = await gzipBytes([raw], (n) => {
 			if (n - shown < 64 << 20 && n < rawSize) return;
 			shown = n;
 			ctx.stage(`compressing the snapshot: ${MiB(n)} of ${MiB(rawSize)} MiB`);
@@ -286,14 +288,17 @@ export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => 
  * Save my phone: the session into the browser's saved phone (saved-phone.ts), and the phone runs on. As
  * saveGpuSnapshot: the look Android is in (readScheme; refused until the look service has it in place), quietForSnapshot(),
  * then a snapshot with `commit` (the data disk exported at its point) and `hold`, in place (inPlace, dropCaches): the
- * memory is the parked kernel's own, read without a copy while the guest waits. The hold checks the browser's room
- * (roomFor; too little throws NoRoom before anything is written), begins the save beside the saved one (beginSave), puts
- * the head and the memory's pieces, each made on the pool of workers (packPieces, poolSize of this computer's cores) and
- * put as it is done, and answers "continue": the guest waits only while the pieces are made. Then, while it runs, the
- * wake (wakeAfterSnapshot), the data disk gzipped and put, and the manifest, checked as a loaded one is, committed: the
- * save is the browser's from then on. Any failure aborts the new save (the saved phone stays as it was), the guest goes
- * on, and the reason is thrown. Resolves to the manifest; nothing keeps the snapshot, whose memory is the kernel's.
- * With ctx.into the same save goes to that writer instead (no room asked; the browser's saved phone untouched).
+ * memory is the parked kernel's own, read without a copy while the guest waits. The hold refuses a head over
+ * HEAD_RAW_MAX (the GPU's state) or a data disk over DATA_RAW_MAX in plain words, checks the browser's room (roomFor;
+ * too little throws NoRoom before anything is written), begins the save beside the saved one (beginSave), puts the head
+ * (gzipped from its parts: the GPU's state is not copied) and the memory's pieces, each made on the pool of workers
+ * (packPieces, poolSize of this computer's cores) and put as it is done, and answers "continue": the guest waits only
+ * while the pieces are made. A machine that ends meanwhile (the hold's signal) stops the pool, and nothing goes on
+ * before the hold has settled. Then, while it runs, the wake (wakeAfterSnapshot), the data disk gzipped and put, and the
+ * manifest, checked as a loaded one is, committed: the save is the browser's from then on. Any failure aborts the new
+ * save (the saved phone stays as it was), the guest goes on, and the reason is thrown; the browser's storage that is
+ * full or unavailable throws NoRoom too. Resolves to the manifest; nothing keeps the snapshot, whose memory is the
+ * kernel's. With ctx.into the same save goes to that writer instead (no room asked; the browser's saved phone untouched).
  */
 export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: PhoneSaveContext, facts: GpuSaveFacts = {}, seams: SaveSeams = {}): Promise<SaveManifest> {
 	const t0 = performance.now();
@@ -309,9 +314,51 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	const undo = await quietForSnapshot(vm, seams.quiet);
 	const quietMs = (facts.quietMs = since() - schemeMs);
 	ctx.stage("pausing the phone and exporting its data disk");
-	let parts: BlobPart[] = [], blocks = 0, failed: unknown;
+	let parts: BlobPart[] = [], blocks = 0, failed: unknown, need = 0;
 	let save: SaveWriter | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
 	let point: { build: string; cpus: number; memoryMiB: number; disk: ReturnType<typeof dataDiskOf>; made: string } | undefined;
+	let holding: Promise<SnapshotHoldDecision> | undefined;
+	// The guest waits here while its memory, read in place, becomes the save's pieces.
+	const hold = async (snap: KernelSnapshot, signal: AbortSignal): Promise<SnapshotHoldDecision> => {
+		const t = performance.now();
+		try {
+			const ranges = pieceRanges(snap.memory.byteLength, seams.pieceChunks);
+			const headRaw = headParts(snap, ranges.length);
+			const headBytes = headRaw.reduce((n, p) => n + p.length, 0);
+			if (headBytes > HEAD_RAW_MAX) throw new Error(saveGpuTooBig(headBytes, HEAD_RAW_MAX));
+			if (dataRawBytes(blocks) > DATA_RAW_MAX) throw new Error(saveDataTooBig(dataRawBytes(blocks), DATA_RAW_MAX));
+			const inUse = snap.memory.byteLength - (snap.freeBytes ?? 0);
+			if (!ctx.into) {
+				const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
+				need = Math.ceil(guess * 1.1);
+				const room = await roomFor(guess, seams.estimate);
+				if (!room.ok) throw new NoRoom(room.free, need);
+			}
+			point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap), made: new Date().toISOString() };
+			save = await (ctx.into ? ctx.into() : beginSave(seams.root));
+			const gz = await gzipBytes(headRaw);
+			head = { file: HEAD_FILE, size: gz.size, sha256: await sha256Hex(gz), rawSize: headBytes };
+			await save.put(HEAD_FILE, gz);
+			const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency), made: SaveManifest["pieces"] = [];
+			ctx.stage(`compressing the memory (${MiB(inUse)} MiB in use) in ${ranges.length} pieces on ${workers} workers`);
+			await packPieces(snap.memory, snap.freePages ?? null, ranges, {
+				workers, signal,
+				...(seams.spawn ? { spawn: seams.spawn } : {}),
+				progress: (n, total) => ctx.stage(`compressing the memory: piece ${n} of ${total} on ${workers} workers`),
+				put: async (p) => {
+					const file = pieceFile(p.index);
+					await save!.put(file, p.gz);
+					made[p.index] = { file, size: p.gz.length, sha256: p.sha256, first: p.range.first, end: p.range.end, rawSize: p.rawBytes };
+				},
+			});
+			pieces = made;
+		} catch (e) {
+			failed = e;
+		}
+		facts.piecesMs = Math.round(performance.now() - t);
+		facts.continueMs = since();
+		return "continue";
+	};
 	try {
 		await vm.snapshot({
 			dropCaches: true,
@@ -326,47 +373,13 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				({ parts, blocks } = await vm.exportDisk(0));
 				facts.exportMs = Math.round(performance.now() - t);
 			},
-			// The guest waits here while its memory, read in place, becomes the save's pieces.
-			hold: async (snap): Promise<SnapshotHoldDecision> => {
-				const t = performance.now();
-				try {
-					const inUse = snap.memory.byteLength - (snap.freeBytes ?? 0);
-					if (!ctx.into) {
-						const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
-						const room = await roomFor(guess, seams.estimate);
-						if (!room.ok) throw new NoRoom(room.free, Math.ceil(guess * 1.1));
-					}
-					point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap), made: new Date().toISOString() };
-					save = await (ctx.into ? ctx.into() : beginSave(seams.root));
-					const ranges = pieceRanges(snap.memory.byteLength, seams.pieceChunks);
-					const raw = encodeHead(snap, ranges.length) as Uint8Array<ArrayBuffer>;
-					const gz = await gzipBlob([raw]);
-					head = { file: HEAD_FILE, size: gz.size, sha256: await sha256Hex(gz), rawSize: raw.length };
-					await save.put(HEAD_FILE, gz);
-					const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency), made: SaveManifest["pieces"] = [];
-					ctx.stage(`compressing the memory (${MiB(inUse)} MiB in use) in ${ranges.length} pieces on ${workers} workers`);
-					await packPieces(snap.memory, snap.freePages ?? null, ranges, {
-						workers,
-						...(seams.spawn ? { spawn: seams.spawn } : {}),
-						progress: (n, total) => ctx.stage(`compressing the memory: piece ${n} of ${total} on ${workers} workers`),
-						put: async (p) => {
-							const file = pieceFile(p.index);
-							await save!.put(file, p.gz);
-							made[p.index] = { file, size: p.gz.length, sha256: p.sha256, first: p.range.first, end: p.range.end, rawSize: p.rawBytes };
-						},
-					});
-					pieces = made;
-				} catch (e) {
-					failed = e;
-				}
-				facts.piecesMs = Math.round(performance.now() - t);
-				facts.continueMs = since();
-				return "continue";
-			},
+			hold: (snap, signal) => (holding = hold(snap, signal)),
 		});
 	} catch (e) {
 		failed ??= e;
 	}
+	// A machine that ended during the hold settles the snapshot at once; the hold (its pool stopped by the signal) ends after.
+	await holding;
 	// The guest runs again: after the hold's "continue", or a snapshot that gave up.
 	facts.pausedMs = (facts.continueMs ?? since()) - schemeMs - quietMs;
 	ctx.goesOn?.();
@@ -399,6 +412,8 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 		await save?.abort().catch(() => {});
 		const wake = (facts.wake = await woke);
 		if (e instanceof NoRoom) throw e;
+		// The browser's storage filled up, or is not there, while the estimate said there was room: the room line.
+		if (!ctx.into && ((e as Error)?.name === "QuotaExceededError" || e instanceof NoStore)) throw new NoRoom((await roomFor(0, seams.estimate)).free, need);
 		const why = String((e as Error)?.message ?? e).replace(/^snapshot: /, "");
 		throw new Error(`${why}${wake ? `; and its wake failed: ${wake}` : ""}`, { cause: e });
 	}
@@ -413,7 +428,7 @@ export interface ContinueContext<T> {
 	net: boolean;
 	/** This device's GPU against the save's GPU facts (checkGpuAgainst's answer; null: not checked). */
 	gpu: () => Promise<GpuCheck | null>;
-	/** The data disk seeded from the save's data file (importDataDisk with its uid, generation and size). */
+	/** The data disk seeded from the save's data file, gunzipped (its kwsparse image: importDataDisk with its uid, generation and size). */
 	seed: (bytes: Uint8Array<ArrayBuffer>, data: SaveManifest["data"]) => Promise<unknown>;
 	/** The machine restored from the snapshot. */
 	start: (snap: KernelSnapshot) => Promise<T>;
@@ -432,6 +447,24 @@ async function savedBytes(f: Blob, want: ManifestFile, what: string): Promise<Ui
 	return bytes;
 }
 
+/** A saved phone's data disk file (`gz`, checked) gunzipped to the kwsparse image of its blocks, exactly: no more is unpacked, and another length is refused ("manifest"). */
+async function savedDisk(gz: Uint8Array<ArrayBuffer>, d: SaveManifest["data"]): Promise<Uint8Array<ArrayBuffer>> {
+	const want = dataRawBytes(d.blocks);
+	const raw = await written(() => gunzipAtMost(gz, want, "the saved phone's data disk"));
+	if (raw.length !== want) throw new NotRestored("manifest", `the saved phone's data disk unpacks to ${raw.length} bytes, its ${d.blocks} blocks make ${want}`);
+	return raw as Uint8Array<ArrayBuffer>;
+}
+
+/** `f`, whose failure is a saved file of the right SHA-256 that does not unpack: refused ("manifest"), but for memory the browser could not allocate. */
+async function written<T>(f: () => Promise<T> | T): Promise<T> {
+	try {
+		return await f();
+	} catch (e) {
+		const why = String((e as Error)?.message ?? e);
+		throw /allocation failed|out of memory/i.test(why) ? e : new NotRestored("manifest", why.replace(/^(save|snapshot): /, ""), e);
+	}
+}
+
 /** Why this device's GPU (`gpu`: the check against a save's GPU facts) cannot run the saved phone ("mismatch"), else null. */
 export function gpuRefusal(gpu: GpuCheck | null): NotRestored | null {
 	return gpuOk(gpu) ? null : new NotRestored("mismatch", `this device's GPU cannot run the saved phone: ${gpu!.error ?? gpu!.diffs?.join("; ") ?? "its capsets differ"} (${gpu!.renderer})`);
@@ -443,8 +476,10 @@ export function gpuRefusal(gpu: GpuCheck | null): NotRestored | null {
  * size) must be the manifest's machine, of this page's network (savedSnapshotMismatch), all before the memory is
  * allocated: a shared one of the save's size (newSnapshotMemory, shared at every size, so the pool's workers and then
  * the kernel worker take it by reference). Then its pieces are unpacked into it on poolSize() workers (each piece's
- * SHA-256 checked) while the data disk's file, checked, seeds the data disk (ctx.seed), and ctx.start restores the
- * machine from the snapshot. Rejects with the first failure; it writes nothing to the saved phone, which stays as it is.
+ * SHA-256 checked) while the data disk's file, checked and gunzipped to exactly the image its blocks make (no more is
+ * unpacked), seeds the data disk (ctx.seed), and ctx.start restores the machine from the snapshot. A file that is not
+ * its manifest's (a SHA-256, bytes that do not unpack) is refused ("manifest": a second try reads the same). Rejects
+ * with the first failure; it writes nothing to the saved phone, which stays as it is.
  */
 export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a" | "b" }, ctx: ContinueContext<T>, seams: ContinueSeams = {}): Promise<T> {
 	const m = saved.manifest;
@@ -453,9 +488,10 @@ export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a
 	const refused = gpuRefusal(await ctx.gpu());
 	if (refused) throw refused;
 	ctx.stage("reading its head");
-	const raw = await gunzipAtMost(await savedBytes(await file(m.head.file), m.head, "head"), m.head.rawSize, "the saved phone's head");
+	const gzHead = await savedBytes(await file(m.head.file), m.head, "head");
+	const raw = await written(() => gunzipAtMost(gzHead, m.head.rawSize, "the saved phone's head"));
 	if (raw.length !== m.head.rawSize) throw new NotRestored("manifest", `the saved phone's head unpacks to ${raw.length} bytes, its manifest says ${m.head.rawSize}`);
-	const head = decodeHead(raw);
+	const head = await written(() => decodeHead(raw));
 	const bytes = m.memoryMiB * 1048576;
 	if (head.memoryBytes !== bytes || head.pieces !== m.pieces.length)
 		throw new NotRestored("manifest", `the saved phone's head is of ${MiB(head.memoryBytes)} MiB in ${head.pieces} pieces, its manifest says ${m.memoryMiB} MiB in ${m.pieces.length}`);
@@ -465,12 +501,14 @@ export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a
 	const memory = (seams.memory ?? ((n: number) => newSnapshotMemory(n, true)))(bytes);
 	const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency);
 	ctx.stage(`unpacking its memory in ${m.pieces.length} pieces on ${workers} workers, and seeding its data disk`);
-	const seeded = (async () => ctx.seed(await savedBytes(await file(m.data.file), m.data, "data disk"), m.data))();
+	const seeded = (async () => ctx.seed(await savedDisk(await savedBytes(await file(m.data.file), m.data, "data disk"), m.data), m.data))();
 	await alongside([seeded], () => unpackPieces(memory, m.pieces.map((p) => ({ range: { first: p.first, end: p.end }, blob: () => file(p.file), sha256: p.sha256 })), {
 		workers,
 		...(seams.spawn ? { spawn: seams.spawn } : {}),
 		progress: (n, total) => ctx.stage(`unpacking its memory: piece ${n} of ${total} on ${workers} workers`),
-	}));
+	})).catch((e: unknown) => {
+		throw e instanceof DamagedPiece ? new NotRestored("manifest", e.message.replace(/^save: /, "the saved phone's "), e) : e;
+	});
 	ctx.stage("starting it");
 	return ctx.start(snapshotOf(head, memory));
 }

@@ -56,6 +56,10 @@ export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
 export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays in this browser.";
 export const RESTART_LABEL = "Restart Android";
 export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
+/** RESTART_NOTE when the browser has a saved phone: the reload offers it again, and never picks for the visitor. */
+export const RESTART_NOTE_SAVED = "Reloads the page, which offers your saved phone again. What changed since that save is gone.";
+/** Restart's note: RESTART_NOTE, or RESTART_NOTE_SAVED with a saved phone in the browser. */
+export const restartNote = (hasSave: boolean) => (hasSave ? RESTART_NOTE_SAVED : RESTART_NOTE);
 /** The question Restart Android asks first (RestartQuestion.tsx), with RESTART_NOTE. */
 export const RESTART_ASK = "Restart Android?";
 export const DELETE_DOWNLOAD_LABEL = "Delete download";
@@ -83,7 +87,8 @@ export const SAVED_TITLE = "Saved in this browser";
 export const NOT_NOW = "Not now";
 /** The question before a save that replaces another phone's save (with replaceNote), and its button. */
 export const REPLACE_ASK = "Replace your saved phone?";
-export const replaceNote = (when: string) => `The phone saved ${when} is replaced by this one.`;
+/** `when` the saved phone was made (savedWhen); null: a saved phone this page cannot read, with no time it can read. */
+export const replaceNote = (when: string | null) => (when ? `The phone saved ${when} is replaced by this one.` : "The saved phone this page cannot read is replaced by this one.");
 export const REPLACE_LABEL = "Replace";
 /** A save's size: MB under a gigabyte, else GB with one decimal. */
 export const sizeText = (bytes: number) => (bytes < 999.5e6 ? `${MB(bytes)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
@@ -98,6 +103,8 @@ export const DOWNLOAD_LABEL = "Download";
 export const DOWNLOAD_ASK = "Download a copy?";
 export const DOWNLOAD_COPY = "Download a copy";
 export const COPY_PRIVATE = "A copy holds the phone's accounts and logins. Keep it private.";
+/** Before the link to a copy made for want of room, should the browser have held its download back. */
+export const COPY_FALLBACK = "If your copy did not download, take it here:";
 /** Delete's question, when the browser has a saved phone: its copy first. */
 export const DOWNLOAD_FIRST = "Download a copy first";
 /** Before Start: a downloaded copy (a .wasmdroid file) becomes the browser's saved phone and continues. */
@@ -140,6 +147,18 @@ export const DELETE_SAVE_ASK = "Delete your saved phone?";
 export const DELETE_SAVE_NOTE = "This cannot be undone.";
 /** The line Delete's question adds when the browser has a saved phone, which that Delete removes too. */
 export const deleteSavedLine = (when: string, bytes: number) => `This also deletes your saved phone (${when}, ${sizeText(bytes)}).`;
+/** deleteSavedLine for a saved phone this page cannot read (`when` it was made, if that could be read). */
+export const deleteUnreadableLine = (when: string | null) => `This also deletes the saved phone this page cannot read${when ? ` (${when})` : ""}.`;
+/**
+ * The card of a visit whose browser holds a saved phone this page cannot read (another format, a newer release's, a
+ * damaged one): the release it names, when that could be read. Delete save goes with it, and on a release's own page
+ * (not the site's root) the link to the latest page.
+ */
+export const unreadableLine = (release: string | null) =>
+	release ? `Your saved phone is on ${release}, and this page cannot read it.` : "This browser holds a saved phone this page cannot read.";
+export const OPEN_LATEST = "Open the latest wasmdroid";
+/** Why the saved phone was not downloaded: this page cannot read it. */
+export const SAVED_UNREADABLE = "this page cannot read the saved phone";
 /** Another tab holds the saved phone (its one-tab lock), so this one changes nothing. */
 export const OTHER_TAB_SAVED = "Another tab runs your saved phone. Close it, then try again.";
 /** A continued phone with more CPUs than this computer's cores, else null: it runs anyway, slower. */
@@ -161,6 +180,8 @@ export const continueOn = (old: string) => `Continue on ${old}`;
 export const startNewOn = (latest: string) => `Start a new phone on ${latest}`;
 /** The gone card: a saved phone whose build no kept release runs (`old`: the release it names); Delete save goes with it. */
 export const goneLine = (old: string) => `Your saved phone is on ${old}, which this site no longer runs.`;
+/** The update card on an older release's page whose saved phone is on the site's newest release (`old`): no "new image" news then. */
+export const newerLine = (old: string) => `Your saved phone is on ${old}, a newer release than this page.`;
 /** Why a loaded file of another kept release is not loaded here (fileRefused's `why`), and the link to that release's page. */
 export const fileOnRelease = (old: string) => `its phone runs on ${old}; open ${old} and load it there`;
 export const openRelease = (old: string) => `Open ${old}`;
@@ -170,6 +191,11 @@ export const fileGone = (old: string) => `its phone is on ${old}, which this sit
 /** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
 export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
 export const SAVE_RUNNING = "a save runs; try again when it is done";
+/** Why Off, Stop, Restart, a screen change or Delete download waits: a save runs (or a file loads into the browser). */
+export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it is done.";
+/** A save refused for a GPU state (the head) or a data disk larger than a saved phone may hold (`bytes`, at most `most`). */
+export const saveGpuTooBig = (bytes: number, most: number) => `Android's GPU state is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): close some apps, then try again`;
+export const saveDataTooBig = (bytes: number, most: number) => `the phone's data is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): remove some apps or files, then try again`;
 export const FINGER_DOWN = "a finger is down on the screen: lift it, then save";
 export const saveLookWaits = (waits: string) => `Android's look is not in place yet (${waits}); try again when it is`;
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A valid saved-phone manifest (format 2) for the tests: 64 MiB of memory in two pieces.
+// A valid saved-phone manifest (format 2) for the tests: 64 MiB of memory in two pieces; and the browser's saved phone,
+// read back as one this page reads (savedIn).
 
 import type { SaveManifest } from "../src/android-manifest.ts";
+import { isSaved, readSaved, type Saved } from "../src/saved-phone.ts";
 
 const sha = (c: string) => c.repeat(64);
 
@@ -32,4 +34,11 @@ export function saveManifest(over: Partial<SaveManifest> = {}): SaveManifest {
 		bytes: 100,
 		...over,
 	};
+}
+
+/** The saved phone in `root` (readSaved), which must be one this page reads. */
+export async function savedIn(root: FileSystemDirectoryHandle): Promise<Saved> {
+	const s = await readSaved(root);
+	if (!isSaved(s)) throw new Error(`no saved phone this page reads: ${JSON.stringify(s)}`);
+	return s;
 }

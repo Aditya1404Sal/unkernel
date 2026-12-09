@@ -9,7 +9,8 @@
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, uiPhonePress, uiStatus, uiToast } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad, uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved } from "../src/android-ui.ts";
+import { SAVE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -193,4 +194,22 @@ test("setDownloadTotal: unknown (null) until set; stores its value", () => {
 	assert.equal(androidUi.get().downloadTotal, 5);
 	setDownloadTotal(null);
 	assert.equal(androidUi.get().downloadTotal, null);
+});
+
+test("reloadWith: while a save runs or a file loads, it reloads nothing and says to wait", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const reloads: string[] = [];
+	Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get: () => (reloads.push("touched"), undefined) });
+	t.after(() => void delete (globalThis as { sessionStorage?: unknown }).sessionStorage);
+	for (const busy of [() => uiSaving(true), () => uiLoad({ loading: true })]) {
+		androidUi.set({ saving: false, loading: false, noStorage: false, toast: null });
+		busy();
+		assert.equal(writesSaved(), true);
+		reloadWith("restart");
+		assert.deepEqual(androidUi.get().toast, { msg: SAVE_HOLDS, stay: true });
+		assert.equal(androidUi.get().noStorage, false);
+		assert.deepEqual(reloads, [], "the flags' storage is not touched");
+	}
+	androidUi.set({ saving: false, loading: false, toast: null });
+	assert.equal(writesSaved(), false);
 });

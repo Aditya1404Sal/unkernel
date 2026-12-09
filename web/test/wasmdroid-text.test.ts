@@ -14,6 +14,7 @@ import {
 	deleteSavedLine, welcomeFacts,
 } from "../src/wasmdroid-text.ts";
 
+import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
 
@@ -201,4 +202,21 @@ test("a loaded file of another release: where it runs, or that none does", () =>
 	assert.equal(fileRefused(fileOnRelease("v7")), "This file was not loaded: its phone runs on v7; open v7 and load it there.");
 	assert.equal(openRelease("v7"), "Open v7");
 	assert.equal(fileRefused(fileGone("v6")), "This file was not loaded: its phone is on v6, which this site no longer runs.");
+});
+
+test("Restart's note, a save without a time, an unreadable save, a newer save, a save that holds", () => {
+	assert.equal(restartNote(false), RESTART_NOTE);
+	assert.equal(restartNote(true), RESTART_NOTE_SAVED);
+	assert.equal(replaceNote(null), "The saved phone this page cannot read is replaced by this one.");
+	assert.equal(deleteUnreadableLine("today 14:02"), "This also deletes the saved phone this page cannot read (today 14:02).");
+	assert.equal(deleteUnreadableLine(null), "This also deletes the saved phone this page cannot read.");
+	assert.equal(unreadableLine("v9"), "Your saved phone is on v9, and this page cannot read it.");
+	assert.equal(unreadableLine(null), "This browser holds a saved phone this page cannot read.");
+	assert.equal(OPEN_LATEST, "Open the latest wasmdroid");
+	assert.equal(SAVED_UNREADABLE, "this page cannot read the saved phone");
+	assert.equal(newerLine("v8"), "Your saved phone is on v8, a newer release than this page.");
+	assert.equal(SAVE_HOLDS, "A save runs. Off, Restart and a reload wait until it is done.");
+	assert.equal(saveGpuTooBig(600e6, 512 * 2 ** 20), "Android's GPU state is too large to save (600 MB, at most 537 MB): close some apps, then try again");
+	assert.equal(saveDataTooBig(1.2e9, 2 ** 30), "the phone's data is too large to save (1.2 GB, at most 1.1 GB): remove some apps or files, then try again");
+	assert.equal(COPY_FALLBACK, "If your copy did not download, take it here:");
 });

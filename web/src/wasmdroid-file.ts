@@ -9,7 +9,7 @@
 
 import { NotRestored, checkSaveManifest, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
 import { saveChoice, type Release } from "./releases.ts";
-import { beginSave, readSaved, type SaveWriter } from "./saved-phone.ts";
+import { beginSave, isSaved, readSaved, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
 export const FILE_MAGIC = "WASMDROID SAVE 1\n";
@@ -153,13 +153,14 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
 /**
  * What loadFile needs of the page: what it serves, the site's kept releases (for a file of another build: releases.ts
  * fetchReleases), whether it can run the save (`fits`: rejects when this computer or page cannot, as a continue would:
- * its CPUs, its screen, this device's GPU), the replace question (with the browser's saved phone), and its stages.
+ * its CPUs, its memory, its screen, this device's GPU), the replace question (with when the browser's saved phone was
+ * made; null for one this page cannot read and whose time it cannot read either), and its stages.
  */
 export interface LoadContext {
 	served: Served;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
-	replace: (saved: SaveManifest) => Promise<boolean>;
+	replace: (made: string | null) => Promise<boolean>;
 	stage?: (what: string) => void;
 }
 
@@ -178,11 +179,11 @@ export class OnRelease extends Error {
  * (this page's: saveBuildMismatch; another kept release's is OnRelease, one that no kept release runs says so, and
  * without the releases list the build's own refusal stands), whether the page can run it (ctx.fits) and every part's
  * SHA-256 (one part read at a time) are checked first; then, when the browser holds a save that is not this one
- * (another phone, or another save of it), the replace question; then the parts are written beside the saved phone and
- * committed (beginSave). Any refusal or failure leaves the saved phone as it was. Resolves to the new saved phone
- * (readSaved's), or "cancelled" at the question. The caller holds the lock.
+ * (another phone, another save of it, or one this page cannot read), the replace question; then the parts are written
+ * beside the saved phone and committed (beginSave). Any refusal or failure leaves the saved phone as it was. Resolves to
+ * the new saved phone (readSaved's), or "cancelled" at the question. The caller holds the lock.
  */
-export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<NonNullable<Awaited<ReturnType<typeof readSaved>>> | "cancelled"> {
+export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<Saved | "cancelled"> {
 	const stage = ctx.stage ?? (() => {});
 	stage("reading the file");
 	const { manifest: m, part } = await readFile(f);
@@ -200,7 +201,8 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
 	}
 	const saved = await readSaved(seams.root);
-	if (saved && (saved.manifest.phoneId !== m.phoneId || saved.manifest.made !== m.made) && !(await ctx.replace(saved.manifest))) return "cancelled";
+	const same = isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made;
+	if (saved && !same && !(await ctx.replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null))) return "cancelled";
 	stage("writing it into this browser");
 	const save = await beginSave(seams.root);
 	try {
@@ -211,6 +213,6 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		throw e;
 	}
 	const loaded = await readSaved(seams.root);
-	if (!loaded) throw new Error("the loaded phone could not be read back from this browser");
+	if (!isSaved(loaded)) throw new Error("the loaded phone could not be read back from this browser");
 	return loaded;
 }

@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The circle in the phone's screen before Android runs (wasmdroid-text.ts circleWords says what it shows): a ring that
 // turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
-// wires; it reads Continue while the welcome card offers the saved phone, which a press then continues), under which a
+// wires; it reads Continue while the welcome card offers the saved phone, which a press then continues; it waits while
+// a file loads), under which a
 // small Delete (#delete; asks #delete-yes or #delete-no first, its question naming the browser's saved phone, which it
-// deletes too, and offering #download-first, its copy as a file, which android.ts wires) when the download is kept in storage; grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
+// deletes too, and offering #download-first, its copy as a file, which android.ts wires; or naming a saved phone this
+// page cannot read, with no copy to offer) when the download is kept in storage; grey when the daily limit is reached; for a phone, a browser that cannot run it, a failed check or a failed
 // download, a GPU that cannot run it, a sentence (with #copy-link on a phone or in an app's browser, and the link as
 // selectable text, #copy-link-text, when the clipboard refused it; #retry on a failure). #ts is the human check's own box, where
 // Turnstile shows itself when it asks for a click. After a delete, the words and #download-again. On the test site (TEST_SITE), a red #boot-fresh under Start. Hidden
@@ -13,7 +15,7 @@ import type { CSSProperties } from "react";
 import { androidUi, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { TEST_SITE } from "../../wasmdroid.ts";
-import { CANCEL_LABEL, DELETE_LABEL, DOWNLOAD_AGAIN, DOWNLOAD_FIRST, NO_STORAGE, canDelete, circleWords, deleteAsk, deleteSavedLine, savedWhen } from "../../wasmdroid-text.ts";
+import { CANCEL_LABEL, DELETE_LABEL, DOWNLOAD_AGAIN, DOWNLOAD_FIRST, NO_STORAGE, canDelete, circleWords, deleteAsk, deleteSavedLine, deleteUnreadableLine, savedWhen } from "../../wasmdroid-text.ts";
 
 /** `hide`: the phone runs, or a card is in the screen's place; the circle stays mounted so that #ts and #start exist. */
 export function Circle({ hide }: { hide: boolean }) {
@@ -24,6 +26,8 @@ export function Circle({ hide }: { hide: boolean }) {
 	const noStorage = useAndroidUi((s) => s.noStorage);
 	const copyText = useAndroidUi((s) => s.copyText);
 	const saved = useAndroidUi((s) => s.savedPhone);
+	const unreadable = useAndroidUi((s) => s.unreadableSave);
+	const loading = useAndroidUi((s) => s.loading);
 	const continues = useAndroidUi((s) => !!s.welcome && !!s.savedPhone?.mine);
 	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined, continues);
 	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
@@ -35,7 +39,7 @@ export function Circle({ hide }: { hide: boolean }) {
 		<div className="android-circle" data-kind={c.kind} hidden={hide || c.kind === "running"}>
 			<div id="ts" className="android-ts" />
 			{c.kind === "ready" ? (
-				<button id="start" type="button" className="android-ring" data-tone="ok" style={style}><span>{title}</span></button>
+				<button id="start" type="button" className="android-ring" data-tone="ok" style={style} disabled={loading}><span>{title}</span></button>
 			) : ring && (
 				<div className="android-ring" style={style} data-tone={c.kind === "resting" ? "off" : undefined}
 					data-spin={c.kind === "checking" || c.kind === "starting" || undefined}>
@@ -45,7 +49,8 @@ export function Circle({ hide }: { hide: boolean }) {
 			<p role="status" className={ring && c.kind !== "resting" ? "android-circle-sub" : "android-circle-words"}>{line}</p>
 			{c.kind === "ready" && canDelete(kept) && (confirm ? (
 				<span className="android-delete">
-					<span role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}{!noStorage && saved && ` ${deleteSavedLine(savedWhen(new Date(saved.made), new Date()), saved.bytes)}`}</span>
+					<span role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}{!noStorage && saved && ` ${deleteSavedLine(savedWhen(new Date(saved.made), new Date()), saved.bytes)}`}
+						{!noStorage && !saved && unreadable && ` ${deleteUnreadableLine(unreadable.made ? savedWhen(new Date(unreadable.made), new Date()) : null)}`}</span>
 					{!noStorage && saved && <button id="download-first" type="button" className="btn btn-sm">{DOWNLOAD_FIRST}</button>}
 					{!noStorage && <button id="delete-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete")}>{DELETE_LABEL}</button>}
 					<button id="delete-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>

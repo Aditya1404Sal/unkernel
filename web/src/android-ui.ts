@@ -16,7 +16,7 @@ import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
-import type { Kept } from "./wasmdroid-text.ts";
+import { SAVE_HOLDS, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 
 /**
@@ -107,10 +107,17 @@ export interface AndroidUi {
 	savedCard: { bytes: number; made: string } | null;
 	/** A save refused for want of room: the browser's free bytes and the bytes it needs (roomLine), until the next save. */
 	saveRoom: { free: number; need: number } | null;
-	/** The question before a save that replaces another phone's save (askReplace) while it is open: when that one was saved, and its answer. */
-	replaceAsk: { when: string; resolve: (ok: boolean) => void } | null;
-	/** The browser's saved phone, of any build (Delete names it), else null; once android.ts has read it. */
+	/** The room line's copy, as a link to take it by hand (its Blob URL, which android.ts revokes), until the next save. */
+	copyFile: { name: string; url: string; bytes: number } | null;
+	/** The question before a save that replaces another phone's save (askReplace) while it is open: when that one was saved (null: unknown), and its answer. */
+	replaceAsk: { when: string | null; resolve: (ok: boolean) => void } | null;
+	/** The browser's saved phone, of any build (Delete names it), else null; once android.ts has read it, and after each save. */
 	savedPhone: SavedPhone | null;
+	/**
+	 * A saved phone this page cannot read (saved-phone.ts Unreadable: what could be read of it), else null: the landing's
+	 * card says so and offers Delete save, Delete names it, and a save or a loaded file asks before it replaces it.
+	 */
+	unreadableSave: { release: string | null; made: string | null } | null;
 	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
 	welcome: { note: string | null } | null;
 	/**
@@ -132,7 +139,7 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
-	canSave: false, saving: false, savedCard: null, saveRoom: null, replaceAsk: null, savedPhone: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 });
 
@@ -195,8 +202,12 @@ export function setLayout(win: Size, screen: Size) {
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
-/** Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE instead. */
+/**
+ * Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE
+ * instead. While a save runs or a file loads into the browser it reloads nothing: the toast says to wait (SAVE_HOLDS).
+ */
 export function reloadWith(next: Next) {
+	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
 	let ok: boolean;
 	try {
 		ok = reloadFor(next, sessionStorage, localStorage, () => location.reload());
@@ -220,7 +231,11 @@ export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
 export const uiSaving = (saving: boolean) => androidUi.set({ saving });
 export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
+export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
+export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
+/** A save runs, or a file loads into the browser: what writes the saved phone, which a reload or the machine's end would cut short. */
+export const writesSaved = () => androidUi.get().saving || androidUi.get().loading;
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
@@ -258,8 +273,8 @@ export function answerCpus(ok: boolean) {
 	ask.resolve(ok);
 }
 
-/** Asks whether a save replaces another phone's save, saved `when` (savedWhen), in the page's dialog (SaveCards.tsx ReplaceQuestion). */
-export function askReplace(when: string): Promise<boolean> {
+/** Asks whether a save replaces another phone's save, saved `when` (savedWhen; null: a save this page cannot read, of no known time), in the page's dialog (SaveCards.tsx ReplaceQuestion). */
+export function askReplace(when: string | null): Promise<boolean> {
 	// One question at a time: one still open is answered no.
 	androidUi.get().replaceAsk?.resolve(false);
 	return new Promise((resolve) => androidUi.set({ replaceAsk: { when, resolve } }));

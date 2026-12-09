@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // One .wasmdroid file (src/wasmdroid-file.ts): a save's parts as one file and back (fileOfSave, readFile), the file's
-// refusals (Review Focus 3: not a wasmdroid file, cut short, a manifest too big or not JSON, parts outside the file or
+// refusals (not a wasmdroid file, cut short, a manifest too big or not JSON, parts outside the file or
 // overlapping, a manifest the save's own rules refuse), its name, a save kept in Blobs (blobSave), and a load
 // (loadFile) that replaces the browser's saved phone only once every part's SHA-256 is right, after the replace
 // question when the browser holds another save.
@@ -15,7 +15,7 @@ import { beginSave, readSaved, savedFile } from "../src/saved-phone.ts";
 import { FILE_MAGIC, OnRelease, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import type { Release } from "../src/releases.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
-import { saveManifest } from "./save-manifest.ts";
+import { saveManifest, savedIn } from "./save-manifest.ts";
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const bytesOf = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) & 255);
@@ -161,7 +161,7 @@ async function saveInBrowser(root: FileSystemDirectoryHandle, save: ReturnType<t
 
 /** Every file of the browser's saved phone, with its SHA-256. */
 async function slotHashes(root: FileSystemDirectoryHandle) {
-	const saved = (await readSaved(root))!;
+	const saved = (await savedIn(root));
 	const out: Record<string, string> = {};
 	for (const f of [saved.manifest.head, ...saved.manifest.pieces, saved.manifest.data])
 		out[f.file] = sha256(new Uint8Array(await (await savedFile(saved.slot, f.file, root)).arrayBuffer()));
@@ -199,8 +199,8 @@ test("a loaded file becomes the browser's saved phone, after the replace questio
 	const got = await loadFile(fa, { served: SERVED, replace: async () => assert.fail("asked"), stage: (w) => void stages.push(w) }, { root });
 	assert.notEqual(got, "cancelled");
 	assert.deepEqual(got !== "cancelled" && got.manifest, a.m, "the stored manifest has no offsets");
-	assert.deepEqual((await readSaved(root))?.manifest, a.m);
-	for (const [name, bytes] of a.parts) assert.deepEqual(new Uint8Array(await (await savedFile((await readSaved(root))!.slot, name, root)).arrayBuffer()), bytes, name);
+	assert.deepEqual((await savedIn(root)).manifest, a.m);
+	for (const [name, bytes] of a.parts) assert.deepEqual(new Uint8Array(await (await savedFile((await savedIn(root)).slot, name, root)).arrayBuffer()), bytes, name);
 	assert.ok(stages.some((s) => /^checking the file: part 4 of 4$/.test(s)), stages.join("\n"));
 	// The same save again: no question.
 	await loadFile(fa, { served: SERVED, replace: async () => assert.fail("asked") }, { root });
@@ -208,15 +208,16 @@ test("a loaded file becomes the browser's saved phone, after the replace questio
 	const b = fakeSave({ phoneId: "B" });
 	const fb = await fileOfSave(b.m, b.part);
 	const asked: string[] = [];
-	assert.equal(await loadFile(fb, { served: SERVED, replace: async (saved) => (asked.push(saved.phoneId), false) }, { root }), "cancelled");
-	assert.equal((await readSaved(root))?.manifest.phoneId, "A");
+	const ask = async (made: string | null) => (asked.push(String(made)), false);
+	assert.equal(await loadFile(fb, { served: SERVED, replace: ask }, { root }), "cancelled");
+	assert.equal((await savedIn(root)).manifest.phoneId, "A");
 	const later = fakeSave({ phoneId: "A", made: "2026-12-10T08:00:00Z" });
-	assert.equal(await loadFile(await fileOfSave(later.m, later.part), { served: SERVED, replace: async (saved) => (asked.push(`${saved.phoneId} ${saved.made}`), false) }, { root }), "cancelled");
-	assert.deepEqual(asked, ["A", "A 2026-12-09T10:00:00Z"]);
+	assert.equal(await loadFile(await fileOfSave(later.m, later.part), { served: SERVED, replace: ask }, { root }), "cancelled");
+	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z"], "the question names when the browser's save was made");
 	// Replace: B is the browser's saved phone.
 	const loaded = await loadFile(fb, { served: SERVED, replace: async () => true }, { root });
 	assert.deepEqual(loaded !== "cancelled" && loaded.manifest, b.m);
-	assert.equal((await readSaved(root))?.manifest.phoneId, "B");
+	assert.equal((await savedIn(root)).manifest.phoneId, "B");
 });
 
 test("a file this page cannot run (fits refuses it) is refused before the hashes, the question and any write", async () => {
@@ -272,4 +273,28 @@ test("a file of another build: that release's page when a kept release runs it, 
 	const mine = fakeSave({ phoneId: "D", release: "v6" });
 	const ok = await loadFile(await fileOfSave(mine.m, mine.part), ctx(async () => assert.fail("the list was read")), { root });
 	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "D");
+});
+
+test("a saved phone this page cannot read is replaced by a loaded file only after the question", async () => {
+	const { root, tree } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	// A newer release's save: another format, which this page's rules refuse; its time and release can still be read.
+	const slot = (await savedIn(root)).slot, dir = (tree as Map<string, any>).get("wasmdroid-saved").get(slot);
+	const newer = { ...JSON.parse(new TextDecoder().decode(dir.get("manifest.json"))), format: "unkernel-android-snapshot 3", release: "v8" };
+	dir.set("manifest.json", new TextEncoder().encode(JSON.stringify(newer)));
+	const was = await readSaved(root);
+	assert.deepEqual(was && "unreadable" in was && { release: was.release, made: was.made }, { release: "v8", made: "2026-12-09T10:00:00Z" });
+	const b = fakeSave({ phoneId: "B" });
+	const fb = await fileOfSave(b.m, b.part);
+	const asked: Array<string | null> = [];
+	const no = async (made: string | null) => (asked.push(made), false);
+	assert.equal(await loadFile(fb, { served: SERVED, replace: no }, { root }), "cancelled");
+	assert.deepEqual(asked, ["2026-12-09T10:00:00Z"]);
+	assert.deepEqual(await readSaved(root), was, "kept as it was");
+	// Its manifest unreadable even as JSON: the question without a time.
+	dir.set("manifest.json", new TextEncoder().encode("{ not json"));
+	assert.equal(await loadFile(fb, { served: SERVED, replace: no }, { root }), "cancelled");
+	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", null]);
+	const loaded = await loadFile(fb, { served: SERVED, replace: async () => true }, { root });
+	assert.equal(loaded !== "cancelled" && loaded.manifest.phoneId, "B");
 });

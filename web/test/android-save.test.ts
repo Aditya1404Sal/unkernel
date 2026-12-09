@@ -12,7 +12,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { kwsparseHeader } from "../../js/core/kwsparse.ts";
 import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "../../js/core/snapshot.ts";
 import { decodeHead, decodePieceInto } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
@@ -20,16 +21,18 @@ import { saveBlocker } from "../src/android-cpus.ts";
 import { NoRoom, continuePhone, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
-import { readSaved, replaceNeeded } from "../src/saved-phone.ts";
+import { replaceNeeded } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
-import { phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
+import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
 import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, coresNote, roomLine } from "../src/wasmdroid-text.ts";
 import { blobSave, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
-import { saveManifest } from "./save-manifest.ts";
+import { saveManifest, savedIn } from "./save-manifest.ts";
 
 const CHUNK = 65536, PAGE = 4096;
+/** The fake machine's data disk image (kwsparse: its header, 3 block indices, 3 blocks). */
+const DISK_IMAGE = 24 + 3 * (8 + 4096);
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 test("save refusals", () => {
@@ -140,7 +143,7 @@ function machine(o: { snap?: KernelSnapshot; exportFails?: boolean; events?: str
 		async exportDisk(index: number) {
 			assert.equal(index, 0);
 			if (o.exportFails) throw new Error("the data disk did not export");
-			return { size: 1 << 20, blocks: 3, parts: [new Uint8Array(3 * 4096 + 64).fill(7)] };
+			return { size: 1 << 20, blocks: 3, parts: [kwsparseHeader(1 << 20, 4096, [0, 5, 9]) as Uint8Array<ArrayBuffer>, new Uint8Array(3 * 4096).fill(7)] };
 		},
 		async snapshot(opts: SnapshotOptions) {
 			ran.opts = opts;
@@ -232,10 +235,10 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 	assert.deepEqual({ ...m.data, size: 0, sha256: "" }, { file: "data.kwsparse.gz", size: 0, sha256: "", name: "android", version: "gpu1", uid: "00c0ffee", gen: 7, diskSize: 1048576, blocks: 3 });
 	assert.equal(m.gpu.renderer, GPU.renderer);
 	assert.equal(m.bytes, m.head.size + m.pieces.reduce((n, p) => n + p.size, 0) + m.data.size);
-	const saved = await readSaved(root);
-	assert.deepEqual(saved?.manifest, m);
+	const saved = await savedIn(root);
+	assert.deepEqual(saved.manifest, m);
 	// The files are what the manifest says, and they give the machine back: the head, then each piece on its own.
-	const slot = saved!.slot;
+	const slot = saved.slot;
 	for (const f of [m.head, ...m.pieces, m.data]) {
 		assert.equal(fileOf(tree, slot, f.file).length, f.size, f.file);
 		assert.equal(sha256(fileOf(tree, slot, f.file)), f.sha256, f.file);
@@ -252,7 +255,7 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 		decodePieceInto(back, raw, { first: p.first, end: p.end });
 	}
 	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back, its free pages zero");
-	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, 3 * 4096 + 64);
+	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, DISK_IMAGE);
 	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
 });
 
@@ -284,16 +287,16 @@ test("a failed save leaves the previous save whole, and the phone goes on", asyn
 	await assert.rejects(savePhone(vm, GPU, context({ events }), {}, failing), /no workers here/);
 	assert.equal(ran.decision, "continue");
 	assert.deepEqual(events, ["hold: continue", "goes on"]);
-	const saved = await readSaved(root);
-	assert.deepEqual(saved?.manifest, first);
-	const other = saved!.slot === "a" ? "b" : "a";
+	const saved = await savedIn(root);
+	assert.deepEqual(saved.manifest, first);
+	const other = saved.slot === "a" ? "b" : "a";
 	assert.deepEqual([...(tree as Map<string, any>).get("wasmdroid-saved").get(other).keys()], [], "the other slot is empty");
 	// A data disk that does not export: the snapshot gives up before the hold, nothing is written, the phone goes on.
 	const e2: string[] = [];
 	const m2 = machine({ exportFails: true, events: e2 });
 	await assert.rejects(savePhone(m2.vm, GPU, context({ events: e2 }), {}, seams(root)), /the data disk did not export/);
 	assert.deepEqual(e2, ["commit failed", "goes on"]);
-	assert.deepEqual((await readSaved(root))?.manifest, first);
+	assert.deepEqual((await savedIn(root)).manifest, first);
 });
 
 test("savePhone refuses a look not in place before the pause", async () => {
@@ -328,7 +331,7 @@ test("continuePhone gives the saved machine back from the browser's pieces", asy
 	const { root } = fakeOpfs();
 	const { snap, want } = parked();
 	const m = await savePhone(machine({ snap }).vm, GPU, context(), {}, seams(root));
-	const saved = (await readSaved(root))!;
+	const saved = (await savedIn(root));
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
 	assert.equal(await continuePhone(saved, ctx, { root, spawn, cores: 4 }), "vm");
 	const back = got.snap!;
@@ -340,14 +343,15 @@ test("continuePhone gives the saved machine back from the browser's pieces", asy
 	assert.deepEqual([...back.gpu!], [9, 8, 7, 6]);
 	assert.equal(back.freePages, undefined);
 	assert.deepEqual(got.seeded!.data, m.data, "the data disk seeded with the save's uid, generation and size");
-	assert.equal(sha256(got.seeded!.bytes), m.data.sha256);
+	assert.equal(got.seeded!.bytes.length, DISK_IMAGE, "the data disk's image, gunzipped");
+	assert.deepEqual([...got.seeded!.bytes.subarray(0, 8)], [...new TextEncoder().encode("KWSPARS1")]);
 	assert.ok(got.stages.some((x) => /^unpacking its memory: piece 4 of 4 on 3 workers/.test(x)), got.stages.join("\n"));
 });
 
 test("continuePhone refuses before anything runs: a GPU that cannot run the save, another network, a damaged piece; the save stays", async () => {
 	const { root, tree } = fakeOpfs();
 	await savePhone(machine().vm, GPU, context(), {}, seams(root));
-	const saved = (await readSaved(root))!;
+	const saved = (await savedIn(root));
 	let allocated = 0;
 	const memory = (n: number) => (allocated++, newSnapshotMemory(n, true));
 	const gpu = continuing({ renderer: "SwiftShader", build: "b", covers: { 1: false, 2: true }, diffs: ["capset 1: max_texture_size 8192 < 16384"] });
@@ -366,15 +370,15 @@ test("continuePhone refuses before anything runs: a GPU that cannot run the save
 	const bad = continuing();
 	await assert.rejects(continuePhone(saved, bad.ctx, { root, spawn, cores: 4 }), /piece 1 \(chunks 8-16\) has sha256/);
 	assert.equal(bad.got.snap, undefined);
-	assert.deepEqual((await readSaved(root))?.manifest, saved.manifest, "the save stays");
+	assert.deepEqual((await savedIn(root)).manifest, saved.manifest, "the save stays");
 });
 
 test("continue keeps the save when memory fails", async () => {
-	// Review Focus 5: a computer that cannot allocate the phone's memory gets today's allocation message.
+	// A computer that cannot allocate the phone's memory gets today's allocation message.
 	assert.equal(notRestored(new RangeError("Array buffer allocation failed")).kind, "allocation");
 	const { root, tree } = fakeOpfs();
 	await savePhone(machine().vm, GPU, context(), {}, seams(root));
-	const saved = (await readSaved(root))!;
+	const saved = (await savedIn(root));
 	const hashes = () => new Map([...slotFiles(tree, saved.slot)].map(([k, v]) => [k, sha256(v)]));
 	const files = hashes();
 	// The continue as the page runs it (tried twice, as a set's restore), on the injected browser storage.
@@ -388,7 +392,7 @@ test("continue keeps the save when memory fails", async () => {
 	assert.equal(r.why.message, "this browser could not allocate the machine's memory (Array buffer allocation failed)");
 	assert.equal(got.snap, undefined, "nothing started");
 	// The save is kept: the same manifest, every file as it was (no removal, no write).
-	assert.deepEqual((await readSaved(root))?.manifest, saved.manifest);
+	assert.deepEqual((await savedIn(root)).manifest, saved.manifest);
 	assert.deepEqual(hashes(), files);
 });
 
@@ -431,5 +435,127 @@ test("a downloaded copy loads into another browser and continues there", async (
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
 	assert.equal(await continuePhone(saved, ctx, { root: other.root, spawn, cores: 4 }), "vm");
 	assert.ok(Buffer.from(got.snap!.memory).equals(Buffer.from(want)), "the memory as saved");
-	assert.equal(sha256(got.seeded!.bytes), m.data.sha256);
+	assert.equal(got.seeded!.bytes.length, DISK_IMAGE, "the data disk's image, gunzipped");
+	assert.deepEqual([...got.seeded!.bytes.subarray(0, 8)], [...new TextEncoder().encode("KWSPARS1")]);
+});
+
+test("a damaged piece or data disk refuses the continue as the manifest's, not tried again; a data disk is never unpacked past its blocks", async () => {
+	const { root, tree } = fakeOpfs();
+	await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const saved = await savedIn(root);
+	const piece = fileOf(tree, saved.slot, saved.manifest.pieces[2]!.file);
+	piece[piece.length - 1]! ^= 1;
+	let tries = 0;
+	const r = await restoreTwice(() => (tries++, continuePhone(saved, continuing().ctx, { root, spawn, cores: 4 })), { started: () => 0, pauseMs: 0, again: (why) => why.message, wait: async () => {} });
+	assert.equal(tries, 1, "the same bytes would fail again");
+	assert.ok("why" in r && r.why.kind === "manifest" && /^the saved phone's piece 2 \(chunks 16-24\) has sha256 /.test(r.why.message), JSON.stringify(r));
+	piece[piece.length - 1]! ^= 1;
+	// A data disk file of the right SHA-256 that unpacks to more than its blocks make (a gzip bomb): refused there.
+	const bomb = gzipSync(new Uint8Array(64 << 20));
+	slotFiles(tree, saved.slot).set("bomb.gz", bomb);
+	const m = { ...saved.manifest, data: { ...saved.manifest.data, file: "bomb.gz", size: bomb.length, sha256: sha256(bomb) } };
+	const got = continuing();
+	const e = await continuePhone({ manifest: m, slot: saved.slot }, got.ctx, { root, spawn, cores: 4 }).then(() => assert.fail("continued"), (x: unknown) => x);
+	assert.ok(e instanceof NotRestored && e.kind === "manifest", String(e));
+	assert.equal(e.message, `the saved phone's data disk unpacks to more than ${DISK_IMAGE} bytes`);
+	assert.equal(got.got.seeded, undefined);
+	assert.equal(got.got.snap, undefined);
+});
+
+test("savePhone refuses a GPU state or a data disk over a saved phone's limits in plain words, before anything is written", async () => {
+	const { root, tree } = fakeOpfs();
+	const big = { ...parked().snap, gpu: new Uint8Array(600e6) };
+	const events: string[] = [];
+	await assert.rejects(savePhone(machine({ snap: big, events }).vm, GPU, context({ events }), {}, seams(root)),
+		{ message: "Android's GPU state is too large to save (600 MB, at most 537 MB): close some apps, then try again" });
+	assert.deepEqual(events, ["hold: continue", "goes on"]);
+	assert.equal(tree.has("wasmdroid-saved"), false);
+	const many = machine();
+	(many.vm as unknown as { exportDisk: () => Promise<unknown> }).exportDisk = async () => ({ size: 1 << 40, blocks: 300000, parts: [] });
+	await assert.rejects(savePhone(many.vm, GPU, context(), {}, seams(root)),
+		{ message: "the phone's data is too large to save (1.2 GB, at most 1.1 GB): remove some apps or files, then try again" });
+	assert.equal(tree.has("wasmdroid-saved"), false);
+});
+
+/** `root` whose files named by `full` fail to write as a full disk does (QuotaExceededError). */
+function fullFor(root: FileSystemDirectoryHandle, full: (name: string) => boolean): FileSystemDirectoryHandle {
+	const wrap = (dir: FileSystemDirectoryHandle): FileSystemDirectoryHandle => ({
+		...dir,
+		keys: (dir as unknown as { keys(): AsyncIterable<string> }).keys.bind(dir),
+		removeEntry: dir.removeEntry.bind(dir),
+		getDirectoryHandle: async (n: string, o?: FileSystemGetDirectoryOptions) => wrap(await dir.getDirectoryHandle(n, o)),
+		getFileHandle: async (n: string, o?: FileSystemGetFileOptions) => {
+			const f = await dir.getFileHandle(n, o);
+			if (!full(n)) return f;
+			return { ...f, getFile: f.getFile.bind(f), createWritable: async () => ({ write: async () => { throw new DOMException("the quota has been exceeded", "QuotaExceededError"); }, close: async () => {}, abort: async () => {} }) } as unknown as FileSystemFileHandle;
+		},
+	} as unknown as FileSystemDirectoryHandle);
+	return wrap(root);
+}
+
+test("storage that fills up during a save, or is not there, is the room line; the previous save stays", async (t) => {
+	const { root, tree } = fakeOpfs();
+	const first = await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const events: string[] = [];
+	const err = await savePhone(machine({ snap: parked(9).snap, events }).vm, GPU, context({ events, previousBytes: 500 }), {},
+		{ ...seams(fullFor(root, (n) => n === "piece-002.gz"), async () => ({ quota: 1e6, usage: 4e5 })) })
+		.then(() => assert.fail("saved"), (e: unknown) => e);
+	assert.ok(err instanceof NoRoom, String(err));
+	assert.deepEqual([err.free, err.need], [6e5, 550]);
+	assert.deepEqual(events, ["hold: continue", "goes on"]);
+	const saved = await savedIn(root);
+	assert.deepEqual(saved.manifest, first);
+	assert.deepEqual([...slotFiles(tree, saved.slot === "a" ? "b" : "a").keys()], [], "the new save's files are gone");
+	// No files at all for the page (no root given, and the browser refuses its directory).
+	const was = Object.getOwnPropertyDescriptor(globalThis.navigator, "storage");
+	Object.defineProperty(globalThis.navigator, "storage", { value: { getDirectory: async () => { throw new DOMException("denied", "SecurityError"); } }, configurable: true });
+	t.after(() => { if (was) Object.defineProperty(globalThis.navigator, "storage", was); else delete (globalThis.navigator as any).storage; });
+	const none = await savePhone(machine().vm, GPU, context(), {}, { ...seams(root), root: undefined } as never).then(() => assert.fail("saved"), (e: unknown) => e);
+	assert.ok(none instanceof NoRoom, String(none));
+});
+
+test("a machine that ends during the pause stops the pool; the save is given up only once the hold has, and the previous save stays", async () => {
+	const { root, tree } = fakeOpfs();
+	const first = await savePhone(machine().vm, GPU, context(), {}, seams(root));
+	const { snap } = parked(11);
+	const ended = new AbortController(), events: string[] = [];
+	let puts = 0; // pieces handed out to the pool's workers
+	// The owner of a kernel worker that ended settles the held snapshot at once and aborts the hold's signal (worker-host.ts).
+	const vm = {
+		...machine({ snap }).vm,
+		async snapshot(opts: SnapshotOptions) {
+			await opts.commit!(snap, new AbortController().signal);
+			void Promise.resolve(opts.hold!(snap, ended.signal)).then((d) => events.push(`hold: ${d}`));
+			await new Promise((r) => setTimeout(r, 5));
+			ended.abort(new Error("the kernel worker has ended (stopped from the page)"));
+			events.push("ended");
+			return snap;
+		},
+	} as unknown as WorkerKernel;
+	const slow = { ...seams(root), spawn: () => {
+		const w = new FakeWorker();
+		const post = w.postMessage.bind(w);
+		w.postMessage = (m: PieceJob) => void (puts++, setTimeout(() => post(m), 3));
+		return w as unknown as Worker;
+	} };
+	await assert.rejects(savePhone(vm, GPU, { ...context(), goesOn: () => void events.push("goes on") }, {}, slow), /the kernel worker has ended/);
+	assert.deepEqual(events, ["ended", "hold: continue", "goes on"], "nothing goes on before the hold has ended");
+	const handedOut = puts;
+	await new Promise((r) => setTimeout(r, 30));
+	assert.equal(puts, handedOut, "no piece is made after the end");
+	assert.ok(handedOut < 4, `the pool stopped (${handedOut} of 4 pieces handed out)`);
+	const saved = await savedIn(root);
+	assert.deepEqual(saved.manifest, first);
+	assert.deepEqual([...slotFiles(tree, saved.slot === "a" ? "b" : "a").keys()], [], "the new save's files are gone");
+});
+
+test("keptRead: an answer is read once and kept; none (null) or a failure is read again at the next call", async () => {
+	const answers: Array<() => Promise<string | null>> = [async () => null, async () => { throw new Error("offline"); }, async () => "gpu", async () => "other"];
+	let reads = 0;
+	const read = keptRead(() => answers[reads++]!());
+	assert.equal(await read(), null);
+	await assert.rejects(read(), /offline/);
+	assert.equal(await read(), "gpu");
+	assert.equal(await read(), "gpu");
+	assert.equal(reads, 3, "kept after the first answer");
 });

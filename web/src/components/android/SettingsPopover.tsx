@@ -9,7 +9,8 @@
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
 //   android.ts's), which saves the phone into this browser while it runs on, and Download (#row-download, beside it:
 //   the same save, then its download as one file);
-// - Restart Android (#restart, a tile on a wide page), with what it does; it asks first (RestartQuestion.tsx);
+// - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
+//   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
 // - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
 //   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Look, Auto, Dark or
@@ -31,8 +32,8 @@ import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui
 import { useOutsidePress } from "../../hooks.ts";
 import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon } from "../icons.tsx";
 import {
-	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, RESTART_NOTE, SAVE_PHONE_LABEL, canDelete, deleteAsk,
-	deleteDownloadNote,
+	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
+	restartNote,
 } from "../../wasmdroid-text.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
@@ -96,6 +97,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const canSave = useAndroidUi((s) => s.canSave);
 	const saving = useAndroidUi((s) => s.saving);
 	const ended = useAndroidUi((s) => s.ended);
+	const note = useAndroidUi((s) => restartNote(!!s.savedPhone || !!s.unreadableSave));
 	return (
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover">
@@ -107,8 +109,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">
-				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={RESTART_NOTE} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={16} />{RESTART_LABEL}</button>
-				<p className="android-pop-note">{RESTART_NOTE}</p>
+				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={note} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={16} />{RESTART_LABEL}</button>
+				<p className="android-pop-note">{note}</p>
 			</div>
 			<p className="android-pop-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
 			<hr className="cc-rule cc-rule-2" />
