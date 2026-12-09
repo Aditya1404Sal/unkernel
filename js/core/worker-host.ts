@@ -1095,7 +1095,8 @@ export class WorkerKernel implements KernelHandle {
 
 	/**
 	 * Save the machine, as KernelInstance.snapshot(): the worker takes the
-	 * snapshot and transfers it here (its memory is not copied again).
+	 * snapshot and transfers it here (its memory is not copied again; with
+	 * `inPlace` it is the kernel's own, shared).
 	 * Resume it with createKernel({ restore }), in worker mode or inline.
 	 * Host file systems are kept only with `commit`, while the kernel waits
 	 * at its consistent point (#commitHeld()); otherwise it rejects while
@@ -1108,11 +1109,12 @@ export class WorkerKernel implements KernelHandle {
 		if (why) return Promise.reject(new Error(`snapshot: ${why}`));
 		if (commit !== undefined && typeof commit !== "function") return Promise.reject(new TypeError("snapshot: commit must be a function"));
 		if (hold !== undefined && (typeof hold !== "function" || !commit)) return Promise.reject(new TypeError("snapshot: hold must be a function, and needs commit"));
+		if (opts.inPlace && !(commit && hold)) return Promise.reject(new TypeError("snapshot: inPlace needs commit and hold"));
 		const id = this.#nextSync++;
 		return new Promise((resolve, reject) => {
 			this.#snapshots.set(id, { resolve, reject, commit, hold });
 			const drop = opts.dropCaches === undefined ? {} : { dropCaches: opts.dropCaches };
-			this.#endpoint.post(commit ? { t: "snapshot", id, commit: true, commitTimeoutMs: opts.commitTimeoutMs, ...(hold ? { hold: true } : {}), ...drop } : { t: "snapshot", id, stop: opts.stop, ...drop });
+			this.#endpoint.post(commit ? { t: "snapshot", id, commit: true, commitTimeoutMs: opts.commitTimeoutMs, ...(hold ? { hold: true } : {}), ...(opts.inPlace ? { inPlace: true } : {}), ...drop } : { t: "snapshot", id, stop: opts.stop, ...drop });
 		});
 	}
 

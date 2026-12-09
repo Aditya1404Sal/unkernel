@@ -45,7 +45,7 @@ import { ShmDevice } from "./shm.ts";
 import { IRQ_SERIAL, SerialDevice, type SerialDown } from "./serial.ts";
 import { BluetoothDevice, IRQ_BT, type BtDown } from "./bluetooth.ts";
 import { IRQ_USB, UsbDevice } from "./usb.ts";
-import { GpuRestoreError, HOLD_CLOCK_LAG_MS, SNAPSHOT_COMMIT_TIMEOUT_MS, SnapshotCommitError, awakeTimeout, copySnapshotMemory, restoreSnapshotMemory, snapshotCpuMismatch, snapshotDeviceMismatch, snapshotDiskMismatch, snapshotHoldsGpu, type DeviceSnapshots, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
+import { GpuRestoreError, HOLD_CLOCK_LAG_MS, SNAPSHOT_COMMIT_TIMEOUT_MS, SnapshotCommitError, awakeTimeout, copySnapshotMemory, freePageMap, restoreSnapshotMemory, snapshotCpuMismatch, snapshotDeviceMismatch, snapshotDiskMismatch, snapshotHoldsGpu, type DeviceSnapshots, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
 import { SMP_PATCH_SECTION } from "./kpatch.ts";
 import { VirtioHost } from "./virtio.ts";
 import { GPU_COMMANDS, GPU_SAVE_WAIT_MS, NO_SESSION_RENDERER, VirtioGpu, type GpuBackend } from "./virtio-gpu.ts";
@@ -98,6 +98,8 @@ interface SnapshotWaiter {
 	commit?: SnapshotOptions["commit"];
 	commitTimeoutMs: number;
 	hold?: SnapshotOptions["hold"];
+	/** SnapshotOptions.inPlace: the snapshot's memory is the kernel's own, not a copy. */
+	inPlace?: boolean;
 }
 
 /**
@@ -1004,11 +1006,12 @@ export class Kernel {
 	 * (#gpuPoint()); a renderer that cannot save rejects it and the guest
 	 * goes on.
 	 */
-	snapshot({ stop = false, commit, commitTimeoutMs = SNAPSHOT_COMMIT_TIMEOUT_MS, hold, dropCaches = stop || !!commit }: SnapshotOptions = {}): Promise<KernelSnapshot> {
+	snapshot({ stop = false, commit, commitTimeoutMs = SNAPSHOT_COMMIT_TIMEOUT_MS, hold, dropCaches = stop || !!commit, inPlace = false }: SnapshotOptions = {}): Promise<KernelSnapshot> {
 		if (this.irqAddr === undefined || this.result) return Promise.reject(new Error("snapshot: the kernel is not running"));
 		if (this.snapshotWaiter || this.snapshotHeld || this.#gpuSaving) return Promise.reject(new Error("snapshot: one is in progress"));
 		if (commit !== undefined && typeof commit !== "function") return Promise.reject(new TypeError("snapshot: commit must be a function"));
 		if (hold !== undefined && (typeof hold !== "function" || !commit)) return Promise.reject(new TypeError("snapshot: hold must be a function, and needs commit"));
+		if (inPlace && !(commit && hold)) return Promise.reject(new TypeError("snapshot: inPlace needs commit and hold"));
 		if (!this.exports?.kw_resume) return Promise.reject(new Error("snapshot: this kernel cannot resume one (no kw_resume)"));
 		// State only a device's host holds (virtio-gpu resources and 3D contexts) while a guest program
 		// runs: refused at once, as the snapshot point would, instead of after parking the guest (whose
@@ -1022,7 +1025,7 @@ export class Kernel {
 			if (why) return Promise.reject(new Error(`snapshot: disk wd${String.fromCharCode(97 + i)}: ${why}`));
 		}
 		const p = new Promise<KernelSnapshot>((resolve, reject) => (this.snapshotWaiter = {
-			resolve, reject, stop: stop || !!commit, commit, commitTimeoutMs: Math.max(0, Number(commitTimeoutMs) || 0), hold,
+			resolve, reject, stop: stop || !!commit, commit, commitTimeoutMs: Math.max(0, Number(commitTimeoutMs) || 0), hold, inPlace: !!inPlace,
 		}));
 		// Both bits at once: the kernel takes them together (one it does not know is ignored).
 		this.setIrqBits(1 << IRQ_SNAPSHOT | (dropCaches ? 1 << IRQ_DROP_CACHES : 0));
@@ -1207,12 +1210,17 @@ export class Kernel {
 		return this.#take(w, gpu, freeMap, freeBits);
 	}
 
-	/** The snapshot itself, at the consistent point once nothing is in flight: copy the memory, seal the disks, keep the devices' state. */
+	/**
+	 * The snapshot itself, at the consistent point once nothing is in flight: copy the memory (in place: a view of it
+	 * and the free pages' bitmap), seal the disks, keep the devices' state.
+	 */
 	#take(w: SnapshotWaiter, gpu: { state: VirglDeviceState; blob: Uint8Array } | null, freeMap?: bigint, freeBits?: bigint): number | Promise<number> {
 		// The memory first: a copy that cannot be allocated refuses the snapshot before any disk is sealed.
-		let copy: { memory: Uint8Array; freeBytes: number };
+		const mem = this.u8();
+		const free = freeBits ? mem.subarray(Number(freeMap), Number(freeMap) + Math.ceil(Number(freeBits) / 8)) : null;
+		let copy: { memory: Uint8Array; freeBytes: number; freePages?: Uint8Array };
 		try {
-			copy = copySnapshotMemory(this.u8(), freeBits ? this.u8().subarray(Number(freeMap), Number(freeMap) + Math.ceil(Number(freeBits) / 8)) : null, Number(freeBits ?? 0));
+			copy = w.inPlace ? { memory: mem, ...freePageMap(mem, free, Number(freeBits ?? 0)) } : copySnapshotMemory(mem, free, Number(freeBits ?? 0));
 		} catch (e) {
 			w.reject(new Error(`snapshot: the memory could not be copied (${(e as Error)?.message ?? e})`));
 			return -EBUSY;

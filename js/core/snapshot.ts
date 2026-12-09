@@ -105,11 +105,21 @@ export interface KernelSnapshot {
 	memory64: boolean;
 	/**
 	 * All of the kernel's memory; the pages it reported free are zero. One of
-	 * 2 GiB or more is on a SharedArrayBuffer where there is one.
+	 * 2 GiB or more is on a SharedArrayBuffer where there is one. With
+	 * SnapshotOptions.inPlace, the kernel's own memory instead (see there),
+	 * its free pages as they are (`freePages`).
 	 */
 	memory: Uint8Array;
 	/** Bytes of free pages left out of `memory` (0 if the kernel reported none). */
 	freeBytes?: number;
+	/**
+	 * With SnapshotOptions.inPlace only: the pages the kernel reported free,
+	 * one bit per 4 KiB page of `memory`, least significant bit first (a
+	 * page past its end is not free). Their bytes in `memory` are not zero:
+	 * whatever saves the memory leaves them out (a restore gives them zero).
+	 * `freeBytes` is its set bits times 4096.
+	 */
+	freePages?: Uint8Array;
 	/** The guest's monotonic clock at the snapshot, in ms; a restore continues from it. */
 	monotonicMs: number;
 	/** rows << 16 | cols, 0 = unknown. */
@@ -151,7 +161,7 @@ export interface KernelSnapshot {
  * when the snapshot is given up (the timeout, or the kernel ended); a commit
  * that stored something should then remove it, since the machine runs on
  * past it. Implies `stop`. In worker mode `commit` and `hold` run on the
- * owner's thread with the memory transferred there.
+ * owner's thread with the memory transferred there (with `inPlace`, shared).
  *
  * `hold` (with `commit`) decides after a successful commit instead of the
  * stop: the kernel stays at its consistent point, the snapshot stored,
@@ -192,6 +202,20 @@ export interface SnapshotOptions {
 	 * at), false for one it runs on from. A kernel that cannot ignores it.
 	 */
 	dropCaches?: boolean;
+	/**
+	 * With `commit` and `hold` only (else a TypeError): the snapshot's
+	 * `memory` is not a copy but a view of the kernel's own memory, parked
+	 * at the consistent point, and `freePages` marks the pages it reported
+	 * free (their bytes are not zero). It is valid only while the kernel
+	 * waits there: from `commit` until the hold settles (a "continue" lets
+	 * the guest write it again; a failed commit too). The disks, the devices'
+	 * state and the GPU blob are taken as without it. Inline the view is the
+	 * kernel's memory whether shared or not (the same thread); in worker
+	 * mode it crosses to the owner by reference, so the kernel's memory must
+	 * be a SharedArrayBuffer (an SMP kernel's), else the snapshot rejects
+	 * with "snapshot: in-place needs shared memory" before the guest parks.
+	 */
+	inPlace?: boolean;
 }
 
 /** How a snapshot({ commit, hold }) hold ends: the kernel goes on, or stops at the snapshot. */
@@ -412,6 +436,21 @@ export function copySnapshotMemory(mem: Uint8Array, free: Uint8Array | null, bit
 	}
 	usedChunks.set(out, used);
 	return { memory: out, freeBytes: skipped * PAGE };
+}
+
+/**
+ * The free pages of an in-place snapshot (SnapshotOptions.inPlace): a copy
+ * of the kernel's bitmap `free` (one bit per 4 KiB page, least significant
+ * bit first, for its first `bits` pages), cut to the pages of `mem` and to
+ * `bits`, and the bytes they hold. Empty if the kernel reported none.
+ */
+export function freePageMap(mem: Uint8Array, free: Uint8Array | null, bits: number): { freePages: Uint8Array; freeBytes: number } {
+	const pages = free && bits > 0 ? Math.min(bits, Math.floor(mem.byteLength / PAGE), free.length * 8) : 0;
+	const freePages = free ? free.slice(0, Math.ceil(pages / 8)) : new Uint8Array(0);
+	if (pages & 7) freePages[freePages.length - 1]! &= (1 << (pages & 7)) - 1;
+	let n = 0;
+	for (const b of freePages) for (let x = b; x; x &= x - 1) n++;
+	return { freePages, freeBytes: n * PAGE };
 }
 
 const MAGIC = "KWSNAP1\n";

@@ -230,8 +230,8 @@ function soundSink(spec: { rate?: number; chunks: boolean; ring?: SharedArrayBuf
 /**
  * A snapshot as it goes to the owner, and what to transfer (nothing is
  * copied again): its gpu bytes, and its memory unless that is shared
- * (newSnapshotMemory: 2 GiB or more), which crosses by reference.
- * Exported for the tests.
+ * (newSnapshotMemory: 2 GiB or more; an in-place snapshot's, the kernel's
+ * own), which crosses by reference. Exported for the tests.
  */
 export function toOwner(snap: KernelSnapshot): [KernelSnapshot, ArrayBuffer[]] {
 	const [gpu, gpuTransfer] = snap.gpu ? ownedBytes(snap.gpu) : [undefined, []];
@@ -729,6 +729,11 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 				break;
 			}
 			if (snapshots.has(id)) break;
+			// In place, the kernel's own memory goes to the owner: by reference only if it is shared.
+			if (msg.inPlace && !(typeof SharedArrayBuffer === "function" && instance.kernel.memory.buffer instanceof SharedArrayBuffer)) {
+				post({ t: "snapshot-result", id, ok: false, error: "snapshot: in-place needs shared memory" });
+				break;
+			}
 			// With commit: the snapshot goes to the owner (toOwner(): memory transferred or shared) while the
 			// kernel waits at its consistent point, and the owner's verdict ends the wait.
 			const commit = msg.commit ? (snap: KernelSnapshot, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
@@ -756,7 +761,7 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 				holds.set(id, { decide: resolve });
 				signal.addEventListener("abort", () => holds.delete(id), { once: true });
 			}) : undefined;
-			const opts: SnapshotOptions = commit ? { commit, commitTimeoutMs: msg.commitTimeoutMs, ...(hold ? { hold } : {}) } : { stop: msg.stop };
+			const opts: SnapshotOptions = commit ? { commit, commitTimeoutMs: msg.commitTimeoutMs, ...(hold ? { hold } : {}), ...(msg.inPlace ? { inPlace: true } : {}) } : { stop: msg.stop };
 			if (msg.dropCaches !== undefined) opts.dropCaches = msg.dropCaches;
 			snapshots.set(id, instance.snapshot(opts).then(
 				(snap) => {
