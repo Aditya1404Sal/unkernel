@@ -56,7 +56,8 @@ test("the constant copy is the design's, with Android 17", () => {
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
 	]);
 	assert.deepEqual(APK_DOES_NOT, [
-		"Apps that need Google Play services (there are no Google apps on this phone).",
+		"Apps that need a Google account (microG stands in for Google Play services, with no Google sign-in).",
+		"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Download the app's .apk file and drop it onto the phone, or use Install APK.",
 		"Split bundles (.apks, .xapk, .aab).",
 		"Games that need Vulkan or OpenGL ES newer than 3.0.",
 		"Camera, GPS, calls and SMS.",
@@ -65,7 +66,7 @@ test("the constant copy is the design's, with Android 17", () => {
 });
 
 test("the internet line says where the phone's internet goes", () => {
-	assert.equal(INTERNET_TEXT, "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 1 MB/s.");
+	assert.equal(INTERNET_TEXT, "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 3 MB/s.");
 });
 
 test("the report words", () => {

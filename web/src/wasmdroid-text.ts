@@ -25,14 +25,16 @@ export const INAPP_TEXT = "This app's built-in browser cannot run wasmdroid. Ope
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";
 
 /** What About says about the phone's internet (its Wisp server). */
-export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 1 MB/s.";
+export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 3 MB/s.";
 
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
 	"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
 ] as const;
 export const APK_DOES_NOT = [
-	"Apps that need Google Play services (there are no Google apps on this phone).",
+	"Apps that need a Google account (microG stands in for Google Play services, with no Google sign-in).",
+	// Aurora's token dispenser answers 403 to the Wisp server's address (measured 2026-12-09).
+	"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Download the app's .apk file and drop it onto the phone, or use Install APK.",
 	"Split bundles (.apks, .xapk, .aab).",
 	"Games that need Vulkan or OpenGL ES newer than 3.0.",
 	"Camera, GPS, calls and SMS.",
