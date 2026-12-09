@@ -356,7 +356,8 @@ export const CHUNK_RECORD = 4 + CHUNK;
 
 /**
  * For a snapshot memory this module filled (copySnapshotMemory,
- * decodeSnapshot, a copy for a worker): one byte per 64 KiB chunk, 0 where
+ * decodeSnapshot, a copy for a worker), or whose filler gave it
+ * (setUsedChunks): one byte per 64 KiB chunk, 0 where
  * the chunk is known to be zero. Encoding and restoring then look at the
  * used chunks only instead of scanning the machine's whole size (about
  * 250 ms per scan of 2 GiB, Node 24, 2026-11-22). Snapshot memories are
@@ -367,6 +368,17 @@ const usedChunks = new WeakMap<Uint8Array, Uint8Array>();
 function usedOf(mem: Uint8Array): Uint8Array | undefined {
 	const used = usedChunks.get(mem);
 	return used && used.length === Math.ceil(mem.byteLength / CHUNK) ? used : undefined;
+}
+
+/**
+ * Give snapshot memory `mem`, filled outside this module (pieces decoded
+ * into a fresh memory: snapshot-pieces.ts decodePieceInto), its used
+ * chunks: `used`, one byte per 64 KiB chunk, 0 only where the chunk is zero.
+ */
+export function setUsedChunks(mem: Uint8Array, used: Uint8Array): void {
+	const chunks = Math.ceil(mem.byteLength / CHUNK);
+	if (used.length !== chunks) throw new Error(`snapshot: a used-chunk map of ${used.length} bytes for ${chunks} chunks`);
+	usedChunks.set(mem, used);
 }
 
 /** Snapshot memories this large or larger are shared (newSnapshotMemory). */

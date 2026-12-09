@@ -81,7 +81,7 @@ function zeroBut(mem: Uint8Array, c: number, freeMask: number): boolean {
 }
 
 /** Throw unless `r` is a range of whole chunks of `memory`. */
-function checkRange(memory: Uint8Array, r: PieceRange): void {
+export function checkRange(memory: Uint8Array, r: PieceRange): void {
 	if (!Number.isSafeInteger(r.first) || !Number.isSafeInteger(r.end) || r.first < 0 || r.first > r.end || r.end * CHUNK > memory.byteLength)
 		throw new Error(`snapshot: piece ${r.first}-${r.end} is outside the memory's ${Math.floor(memory.byteLength / CHUNK)} chunks`);
 }
@@ -108,12 +108,16 @@ export function encodePiece(memory: Uint8Array, freePages: Uint8Array | null, r:
 
 /**
  * Write the chunk records of a piece of range `r` (encodePiece) to their
- * places in `memory` (whose other chunks it leaves as they are); returns
- * how many there were. Throws on a chunk outside `r`, or bytes that are not
- * whole records (one cut short, or bytes past the last).
+ * places in `memory` (whose other chunks it leaves as they are), marking
+ * each chunk written in `used` (a used-chunk map of `memory`, one byte per
+ * chunk) when given; returns how many there were. Throws on a chunk outside
+ * `r`, or bytes that are not whole records (one cut short, or bytes past
+ * the last).
  */
-export function decodePieceInto(memory: Uint8Array, raw: Uint8Array, r: PieceRange): number {
+export function decodePieceInto(memory: Uint8Array, raw: Uint8Array, r: PieceRange, used?: Uint8Array): number {
 	checkRange(memory, r);
+	if (used && used.length !== Math.ceil(memory.byteLength / CHUNK))
+		throw new Error(`snapshot: a used-chunk map of ${used.length} bytes for a memory of ${Math.ceil(memory.byteLength / CHUNK)} chunks`);
 	if (raw.length % CHUNK_RECORD)
 		throw new Error(`snapshot: piece ${r.first}-${r.end} of ${raw.length} bytes is not whole chunk records (one cut short, or bytes past the last)`);
 	let n = 0;
@@ -121,6 +125,7 @@ export function decodePieceInto(memory: Uint8Array, raw: Uint8Array, r: PieceRan
 		const { index, data } = readChunkRecord(raw, at);
 		if (index < r.first || index >= r.end) throw new Error(`snapshot: chunk ${index} is outside its piece ${r.first}-${r.end}`);
 		memory.set(data, index * CHUNK);
+		if (used) used[index] = 1;
 	}
 	return n;
 }

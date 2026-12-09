@@ -10,7 +10,7 @@
 //   node --test test/snapshot-pieces.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copySnapshotMemory, decodeSnapshot, encodeSnapshot, newSnapshotMemory, type KernelSnapshot } from "../js/core/snapshot.ts";
+import { copySnapshotMemory, decodeSnapshot, encodeSnapshot, newSnapshotMemory, restoreSnapshotMemory, setUsedChunks, type KernelSnapshot } from "../js/core/snapshot.ts";
 import { PIECE_CHUNKS, decodeHead, decodePieceInto, encodeHead, encodePiece, pieceRanges, snapshotOf, type PieceRange } from "../js/core/snapshot-pieces.ts";
 
 const CHUNK = 65536, PAGE = 4096, RECORD = 4 + CHUNK;
@@ -161,4 +161,21 @@ test("a head refuses bytes it does not account for", () => {
 test("format 1 refuses an in-place snapshot", () => {
 	const s = snap();
 	assert.throws(() => encodeSnapshot({ ...s, freePages: new Uint8Array(s.memory.length / PAGE / 8) }), /in-place/);
+});
+
+test("pieces mark the chunks they write, which a restore then trusts", () => {
+	const s = snap(), memory = newSnapshotMemory(s.memory.length, true), used = new Uint8Array(s.memory.length / CHUNK);
+	for (const r of pieceRanges(s.memory.length, 7)) decodePieceInto(memory, encodePiece(s.memory, null, r), r, used);
+	assert.deepEqual([...used], Array.from({ length: used.length }, (_, c) => (c % 3 || c === used.length - 1 ? 1 : 0)));
+	assert.throws(() => decodePieceInto(memory, new Uint8Array(0), { first: 0, end: 1 }, used.subarray(1)), /used-chunk map/);
+	setUsedChunks(memory, used);
+	const dst = new Uint8Array(memory.length);
+	restoreSnapshotMemory(dst, memory, 0);
+	sameBytes(dst, s.memory);
+	// The restore copies the marked chunks only: a map that marks none restores nothing.
+	setUsedChunks(memory, new Uint8Array(used.length));
+	const none = new Uint8Array(memory.length);
+	restoreSnapshotMemory(none, memory, 0);
+	assert.ok(none.every((b) => b === 0));
+	assert.throws(() => setUsedChunks(memory, used.subarray(1)), /used-chunk map/);
 });
