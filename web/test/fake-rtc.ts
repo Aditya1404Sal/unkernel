@@ -47,7 +47,7 @@ export interface FakeRtcOptions {
 
 /** The candidate the room passes before approval (earlyCand). */
 export const EARLY_CAND = { candidate: "candidate:9 1 udp 2113937151 203.0.113.66 9999 typ host generation 0", sdpMid: "0", sdpMLineIndex: 0 };
-const ICE: RTCIceServer[] = [{ urls: ["stun:turn.wasmdroid.dev:3478"] }];
+const ICE: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
 const PONG = '{"t":"pong"}';
 // What a gone side's queue keeps (the room's CONTROL).
 const CONTROL = new Set(["commit", "hello", "approved", "refuse", "cancel"]);
@@ -111,7 +111,7 @@ type Phase = "new" | "open" | "joined" | "approved" | "ended";
 interface SideState { token: string | null; sock: FakeSocket | null; queue: RoomMsg[] }
 const OTHER: Record<Side, Side> = { send: "get", get: "send" };
 
-/** The room: one share's room in memory, as the Worker's Room runs it (no TURN renewals; the join and stall timers). */
+/** The room: one share's room in memory, as the Worker's Room runs it (the join and stall timers). */
 export class FakeRoom {
 	/** Each client message but pings (the Worker's auto-response answers those): its side, its `t`, the message, Date.now(). */
 	readonly log: Array<[Side, string, unknown, number]> = [];

@@ -18,8 +18,9 @@ const T2 = "ZYXWVUTSRQPONMLKJIHGFE"; // a get token
 const fpOf = (k: number, n = 32) => Array.from({ length: n }, (_, i) => ((i * 37 + k) & 255).toString(16).padStart(2, "0").toUpperCase()).join(":");
 const FP = fpOf(1), FP2 = fpOf(2);
 const ICE = [
-	{ urls: ["stun:turn.wasmdroid.dev:3478"] },
-	{ urls: ["turn:turn.wasmdroid.dev:3478?transport=udp", "turns:turn.wasmdroid.dev:5349?transport=tcp"], username: "1800000900:r-get", credential: "c3VyZQ==" },
+	{ urls: ["stun:stun.cloudflare.com:3478"] },
+	// Any list parses, one with a username and credential too: the parser does not know the room gives only STUN.
+	{ urls: ["turn:192.0.2.1:3478?transport=udp"], username: "1800000900:r-get", credential: "c3VyZQ==" },
 ];
 const PING = '{"t":"ping"}', PONG = '{"t":"pong"}';
 const SITE = new URL("https://wasmdroid.dev/v7/"), LOCAL = new URL("http://127.0.0.1:8497/v7/");
@@ -150,7 +151,6 @@ test("parseRoomMsg", () => {
 		{ t: "rejoined", ice: ICE },
 		{ t: "back" },
 		{ t: "gone" },
-		{ t: "turn", ice: ICE },
 		{ t: "commit", c: "c".repeat(43) },
 		{ t: "hello", fp: FP, mac: "m".repeat(43) },
 		{ t: "sdp", kind: "offer", sdp: sdpWithoutAddresses(sdpLines(OFFER)), mac: "m".repeat(43) },
@@ -184,7 +184,7 @@ test("parseRoomMsg", () => {
 		{ t: "joined", ice: ICE, token: "short" },
 		{ t: "joined" },
 		{ t: "joined", ice: [{ username: "u" }] },
-		{ t: "turn", ice: "stun:a" },
+		{ t: "turn", ice: ICE },
 		{ t: "rejoined", ice: [null] },
 		{ t: "commit", c: "c".repeat(129) },
 		{ t: "commit", c: 1 },

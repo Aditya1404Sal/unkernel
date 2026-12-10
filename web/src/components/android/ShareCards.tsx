@@ -11,15 +11,12 @@
 // ids and no handlers: android.ts wires them (Esc on the running-phone question is its Dialog's Cancel).
 import { useEffect, useState } from "react";
 import { answerReceiveRunning, answerShare, useAndroidUi } from "../../android-ui.ts";
-import type { Via } from "../../share.ts";
 import {
 	CANCEL_LABEL, CLOSE_LABEL, COPY_LINK_LABEL, DOWNLOAD_COPY, DOWNLOAD_FIRST, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE,
-	SEND_LABEL, SHARE_ASK, SHARE_COMPARE, SHARE_JOINED, SHARE_LINK_NOTE, SHARE_OK, SHARE_SAVING, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_VIA_RELAY, SHARE_WARNING, checkWordsText,
+	SEND_LABEL, SHARE_ASK, SHARE_COMPARE, SHARE_JOINED, SHARE_LINK_NOTE, SHARE_OK, SHARE_SAVING, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, checkWordsText,
 	receiveProgress, shareLeft, shareProgress, shareSentText,
 } from "../../wasmdroid-text.ts";
 import { Alert, AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-
-const viaLine = (via: Via) => (via === "direct" ? SHARE_VIA_DIRECT : SHARE_VIA_RELAY);
 
 /** The time left of the link, redrawn each second. */
 function Left({ until }: { until: number }) {
@@ -68,7 +65,7 @@ export function ShareCard() {
 			{share.stage === "sending" && (
 				<>
 					<p className="cc-facts">{shareProgress(share.n, share.total)}</p>
-					<p className="android-pop-note">{viaLine(share.via)}</p>
+					<p className="android-pop-note">{SHARE_VIA_DIRECT}</p>
 					<span className="cc-savecard-actions"><button id="share-cancel" type="button" className="btn btn-sm">{CANCEL_LABEL}</button></span>
 				</>
 			)}
@@ -112,7 +109,7 @@ export function ReceiveCard() {
 			{receive.stage === "receiving" && (
 				<>
 					<p className="cc-facts">{receiveProgress(receive.n, receive.total)}</p>
-					<p className="android-pop-note">{viaLine(receive.via)}</p>
+					<p className="android-pop-note">{SHARE_VIA_DIRECT}</p>
 				</>
 			)}
 			{receive.stage === "ended" && <p>{receive.text}</p>}

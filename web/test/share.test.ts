@@ -65,7 +65,7 @@ function share(o: ShareOpts = {}) {
 	const puts: string[] = [];
 	const count = { begun: 0, checks: 0, asked: 0 };
 	const send = shareSend({
-		env: f.env, page: PAGE, base: "/v7/", relay: false, manifest: m, part,
+		env: f.env, page: PAGE, base: "/v7/", manifest: m, part,
 		ui: (s) => {
 			sendUi.push(s);
 			o.onSendUi?.(s, r);
@@ -99,7 +99,6 @@ function share(o: ShareOpts = {}) {
 			get = shareReceive({
 				env: f.env,
 				page: PAGE,
-				relay: false,
 				secret,
 				check: async (x) => {
 					count.checks++;

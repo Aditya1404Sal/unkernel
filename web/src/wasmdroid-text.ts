@@ -219,7 +219,7 @@ export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it 
 export const SHARE_LABEL = "Share";
 export const SHARE_TIP = "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.";
 export const SHARE_ASK = "Share your phone?";
-export const SHARE_WARNING = "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. On a direct connection, each of you sees the other's internet address. Share only with someone you trust.";
+export const SHARE_WARNING = "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. Each of you sees the other's internet address. Share only with someone you trust.";
 export const SHARE_OK = "Save and make a link";
 export const SHARE_TITLE = "Share your phone";
 export const SHARE_SAVING = "Saving your phone for the share…";
@@ -239,7 +239,6 @@ export const checkWordsText = (w: readonly [string, string]) => `${w[0]} · ${w[
 export const shareProgress = (n: number, total: number) => `Sending your phone: ${MB(n)} of ${MB(total)} MB`;
 export const receiveProgress = (n: number, total: number) => `Receiving the phone: ${MB(n)} of ${MB(total)} MB`;
 export const SHARE_VIA_DIRECT = "Straight to their browser.";
-export const SHARE_VIA_RELAY = "Through wasmdroid's relay in Finland.";
 /** A duration: seconds under a minute, else minutes and seconds. */
 export const durText = (ms: number) => {
 	const s = Math.round(ms / 1000);
@@ -260,8 +259,8 @@ export const RECEIVE_WAITS = "A phone is loading into this browser. Open the lin
 export const SHARE_HOLDS = "A share runs. Restart and a reload wait until it is done or cancelled.";
 /** The share card's end when the saved phone is no longer the one the share's save made. */
 export const SHARE_SAVED_CHANGED = "The share stopped: the saved phone changed before it was sent. Press Share to try again.";
-export const SHARE_ABOUT = "Share sends your phone straight from your browser to theirs, encrypted. When the two browsers cannot connect directly, it goes through wasmdroid's relay in Finland, still encrypted. wasmdroid keeps nothing of it.";
-const NO_PATH = "Your browsers could not connect. Some networks, at work or in hotels, allow only web traffic.";
+export const SHARE_ABOUT = "Share sends your phone straight from your browser to theirs, encrypted. wasmdroid keeps nothing of it.";
+const NO_PATH = "Your browsers could not connect directly. Some networks block it, such as phone networks, offices and hotels.";
 const NEW_LINK = "Make a new link to try again.";
 /**
  * A share's end, for `side` ("send" or "get"); `note`: the refusing side's reason, its final full stop dropped (on the

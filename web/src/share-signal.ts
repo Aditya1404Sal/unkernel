@@ -31,7 +31,6 @@ export type RoomMsg =
 	| { t: "rejoined"; ice?: RTCIceServer[] }
 	| { t: "back" }
 	| { t: "gone" }
-	| { t: "turn"; ice: RTCIceServer[] }
 	| { t: "commit"; c: string }
 	| { t: "hello"; fp: string; mac: string }
 	| { t: "sdp"; kind: SdpKind; sdp: string; mac: string }
@@ -161,10 +160,6 @@ export function parseRoomMsg(text: string): RoomMsg | null {
 			if (m.ice === undefined) return { t: "rejoined" };
 			const ice = iceOf(m.ice);
 			return ice ? { t: "rejoined", ice } : null;
-		}
-		case "turn": {
-			const ice = iceOf(m.ice);
-			return ice ? { t: "turn", ice } : null;
 		}
 		case "commit":
 			return isText(m.c, 128) ? { t: "commit", c: m.c } : null;

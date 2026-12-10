@@ -210,8 +210,6 @@ export function shareSend(o: {
 	env: PeerEnv;
 	page: URL;
 	base: string;
-	/** Relay only (iceTransportPolicy "relay"). */
-	relay: boolean;
 	manifest: SaveManifest;
 	part(name: string): Promise<Blob>;
 	ui(s: SendState): void;
@@ -237,7 +235,7 @@ export function shareSend(o: {
 	let approved = false, opened = false, present = false;
 	// The room link lost for good while parts moved: a later resume ends with it.
 	let lostWhy: EndWhy | null = null;
-	let via: Via = o.relay ? "relay" : "direct";
+	let via: Via = "direct";
 	let started: number | null = null, moved = 0, readyGen = -1;
 	// Every byte sent over every connection, and when the room last heard it; `tail`: the receiver has every byte;
 	// `tailWait`: a channel lost in the tail, the tail timer running until one opens.
@@ -306,7 +304,7 @@ export function shareSend(o: {
 
 	const newPeer = async () => {
 		const g = ++gen;
-		const p = env.peer({ certificates: [cert], iceServers: ice, iceTransportPolicy: o.relay ? "relay" : "all" });
+		const p = env.peer({ certificates: [cert], iceServers: ice });
 		const c = p.createDataChannel("phone", { ordered: true });
 		c.binaryType = "arraybuffer";
 		pc = p;
@@ -364,7 +362,7 @@ export function shareSend(o: {
 		tailWait = false;
 		timers.stop("no-path");
 		timers.stop("tail");
-		via = (await pathOf(p)) ?? (o.relay ? "relay" : "direct");
+		via = (await pathOf(p)) ?? "direct";
 		if (g !== gen || over) return;
 		const max = maxMessage(p);
 		const text = JSON.stringify({ t: "manifest", m });
@@ -477,10 +475,6 @@ export function shareSend(o: {
 			case "rejoined":
 				if (msg.ice) ice = msg.ice;
 				return again();
-			case "turn":
-				// For the next peer only.
-				ice = msg.ice;
-				return;
 			case "approved":
 				return broken();
 		}
@@ -559,7 +553,6 @@ export function shareSend(o: {
 export function shareReceive(o: {
 	env: PeerEnv;
 	page: URL;
-	relay: boolean;
 	secret: string;
 	check(m: SaveManifest): Promise<void>;
 	replace(m: SaveManifest): Promise<boolean>;
@@ -591,7 +584,7 @@ export function shareReceive(o: {
 	// place in the save (`pos`), and `tail`: every byte is in.
 	let got = 0, nextStep = PROGRESS_STEP, toldAt = 0, lastAt = 0, pos = 0, tail = false;
 	let started: number | null = null, moved = 0;
-	let via: Via = o.relay ? "relay" : "direct";
+	let via: Via = "direct";
 	let lostWhy: EndWhy | null = null;
 	const resumes: number[] = [];
 	let steps: Promise<void> = Promise.resolve();
@@ -704,7 +697,7 @@ export function shareReceive(o: {
 		// Another offer: the sender has a new peer, so this side's is over.
 		if (pc) closePeer();
 		const g = ++gen;
-		const p = env.peer({ certificates: [cert], iceServers: ice, iceTransportPolicy: o.relay ? "relay" : "all" });
+		const p = env.peer({ certificates: [cert], iceServers: ice });
 		pc = p;
 		lastOffer = msg.sdp;
 		lastAnswer = null;
@@ -814,7 +807,7 @@ export function shareReceive(o: {
 		}
 		// That channel is gone meanwhile: the next one's manifest goes on.
 		if (g !== gen) return;
-		via = (await pathOf(p)) ?? (o.relay ? "relay" : "direct");
+		via = (await pathOf(p)) ?? "direct";
 		if (g !== gen || over) return;
 		readyGen = g;
 		pos = bytesBefore(m, rx.next);
@@ -877,9 +870,6 @@ export function shareReceive(o: {
 				if (msg.ice) ice = msg.ice;
 				// What the room missed while this socket was quiet, so it does not count the share stalled.
 				if (started !== null) progress(tail);
-				return;
-			case "turn":
-				ice = msg.ice;
 				return;
 			case "open":
 				return broken();

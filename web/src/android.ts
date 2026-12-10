@@ -67,8 +67,8 @@
 // phone does so under the one-tab lock (withSavedLock): another tab's says so and changes nothing. Advanced's Save
 // snapshot saves the machine and ends the session: the page downloads home.kwsnap.gz, data.kwsparse.gz and
 // manifest.json (android-gpu.ts), which names that look.
-// Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; ?relay=1:
-// relay only) while the phone runs on, the tab keeping the saved phone's lock until the share ends. A link opened here
+// Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; browser
+// to browser, no relay) while the phone runs on, the tab keeping the saved phone's lock until the share ends. A link opened here
 // (#get=) receives the shared phone beside the visit, as a loaded file loads, and continues it (once per browser: a used
 // link is refused); a tab whose phone runs asks first, then reloads with the link's secret kept for that reload only.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
@@ -170,8 +170,6 @@ const soundParam = q.get("sound") !== "0";
 const soundTapParam = q.get("soundtap") === "1";
 const darkParam = q.get("dark");
 const wispParam = q.get("wisp");
-// ?relay=1, on every build: a share's connection only through the relay, so the other side never sees this address.
-const relayParam = q.get("relay") === "1";
 // A ?wisp= server is honoured only from the page's own host or a loopback host (any, on a test or dev build).
 const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
@@ -2103,7 +2101,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 	// Someone opened the link: an expiry after that is Send not pressed.
 	let joined = false;
 	const s = shareSend({
-		env: browserEnv, page: PAGE, base: PAGE_BASE, relay: relayParam, manifest: saved.manifest, part: (n) => savedFile(saved.slot, n),
+		env: browserEnv, page: PAGE, base: PAGE_BASE, manifest: saved.manifest, part: (n) => savedFile(saved.slot, n),
 		ui: (st) => {
 			if (st.stage !== "waiting") joined = true;
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
@@ -2160,7 +2158,7 @@ function startReceive(): boolean {
 	let gpu: Promise<GpuCheck | null> | undefined;
 	const got = withSavedLock(async () => {
 		const r = shareReceive({
-			env: browserEnv, page: PAGE, relay: relayParam, secret,
+			env: browserEnv, page: PAGE, secret,
 			check: async (m) => {
 				const e = saveBuildMismatch(m, served!);
 				if (e) throw e;

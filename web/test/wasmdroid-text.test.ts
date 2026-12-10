@@ -8,7 +8,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
-import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_VIA_RELAY, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
+import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
@@ -314,11 +314,11 @@ test("saveRoomLost: both sizes, and how to save again", () => {
 });
 
 test("Share's texts: each constant is its copy, the functions format as the brief says", () => {
-	assert.deepEqual([SHARE_LABEL, SHARE_ASK, SHARE_OK, SHARE_TITLE, SHARE_SAVING, SHARE_LINK_NOTE, COPY_LINK_LABEL, LINK_COPIED, SHARE_JOINED, SEND_LABEL, CLOSE_LABEL, SHARE_VIA_DIRECT, SHARE_VIA_RELAY],
+	assert.deepEqual([SHARE_LABEL, SHARE_ASK, SHARE_OK, SHARE_TITLE, SHARE_SAVING, SHARE_LINK_NOTE, COPY_LINK_LABEL, LINK_COPIED, SHARE_JOINED, SEND_LABEL, CLOSE_LABEL, SHARE_VIA_DIRECT],
 		["Share", "Share your phone?", "Save and make a link", "Share your phone", "Saving your phone for the share\u2026", "Send this link to the person on your call. It works once, for 10 minutes.", "Copy link", "Link copied.",
-			"Someone opened your link.", "Send", "Close", "Straight to their browser.", "Through wasmdroid's relay in Finland."]);
+			"Someone opened your link.", "Send", "Close", "Straight to their browser."]);
 	assert.equal(SHARE_TIP, "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.");
-	assert.equal(SHARE_WARNING, "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. On a direct connection, each of you sees the other's internet address. Share only with someone you trust.");
+	assert.equal(SHARE_WARNING, "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. Each of you sees the other's internet address. Share only with someone you trust.");
 	assert.equal(SHARE_COMPARE, "Read these words to them. Press Send only if their screen shows the same words.");
 	assert.deepEqual([RECEIVE_TITLE, RECEIVE_JOINING, RECEIVE_COMPARE, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB],
 		["Someone is sharing a phone with you", "Connecting to the sender\u2026", "Read these words to the sender. They press Send when their screen shows the same words.", "This ends your running phone. Save it first?",
@@ -326,7 +326,7 @@ test("Share's texts: each constant is its copy, the functions format as the brie
 			"Your phone is running in another tab. Save it there if you want to keep it, close that tab, then press Retry."]);
 	assert.deepEqual([SHARE_RUNS, SHARE_HOLDS, SHARE_SAVED_CHANGED],
 		["a share is sending your phone; try again when it is done", "A share runs. Restart and a reload wait until it is done or cancelled.", "The share stopped: the saved phone changed before it was sent. Press Share to try again."]);
-	assert.equal(SHARE_ABOUT, "Share sends your phone straight from your browser to theirs, encrypted. When the two browsers cannot connect directly, it goes through wasmdroid's relay in Finland, still encrypted. wasmdroid keeps nothing of it.");
+	assert.equal(SHARE_ABOUT, "Share sends your phone straight from your browser to theirs, encrypted. wasmdroid keeps nothing of it.");
 	assert.equal(shareLeft(581000), "Waiting for them to open it \u00b7 9:41 left");
 	assert.equal(shareLeft(9000), "Waiting for them to open it \u00b7 0:09 left");
 	assert.equal(shareLeft(-5), "Waiting for them to open it \u00b7 0:00 left");
@@ -340,7 +340,7 @@ test("Share's texts: each constant is its copy, the functions format as the brie
 });
 
 test("shareEndText: every reason, on each side where it differs", () => {
-	const noPath = "Your browsers could not connect. Some networks, at work or in hotels, allow only web traffic.";
+	const noPath = "Your browsers could not connect directly. Some networks block it, such as phone networks, offices and hotels.";
 	const gone = "The share stopped: the link no longer works. Make a new link to try again.";
 	const rows: Array<[Side, EndWhy, string | undefined, string]> = [
 		["send", "expired", undefined, "No one opened your link within 10 minutes. Make a new link to try again."],
@@ -386,6 +386,8 @@ test("Share's cards and the page that mounts them: ids, copy constants and place
 	for (const id of ["share-card", "share-ask", "share-link", "share-copy", "share-send", "share-cancel", "share-close", "share-download", "receive-card", "receive-running", "receive-cancel", "receive-download", "receive-nosave", "receive-cancel-ask", "cc-words"])
 		assert.ok(cards.includes(id), id);
 	assert.ok(cards.includes("DOWNLOAD_FIRST"));
+	// No relay: the sending and received cards say the phone goes straight to their browser.
+	assert.ok(!cards.includes("RELAY") && cards.split("SHARE_VIA_DIRECT").length === 4, "SHARE_VIA_DIRECT imported and on both cards");
 	// Cancel on the joined card; the running-phone question's buttons are android.ts's alone (Esc stays the Dialog's).
 	const joined = cards.slice(cards.indexOf('share.stage === "joined"'), cards.indexOf('share.stage === "words"'));
 	assert.ok(joined.includes('id="share-cancel"') && joined.includes("CANCEL_LABEL"), "Cancel on the joined card");
@@ -407,6 +409,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	for (const want of ['"hashchange"', "shareSend(", "shareReceive(", '"row-share"', "await askShare()", "answerReceiveRunning(", "RECEIVE_OTHER_TAB", "fitsHere(", "offerLoaded("])
 		assert.ok(src.includes(want), want);
+	assert.ok(!/relay/i.test(src.slice(src.indexOf("const q = "), src.indexOf("async function main("))) && !src.includes("relay:"), "no ?relay=1, no relay option");
 	const take = src.indexOf("takeShareSecret(globalThis)");
 	assert.ok(take >= 0 && take < src.indexOf("async function main("), "the secret is taken at the module's evaluation, before main()");
 	assert.ok(!src.includes("__wasmdroidTakeShare") && !src.includes("SHARE_GET_KEY"), "share-key.ts and android.html's first script name them; android.ts does not");

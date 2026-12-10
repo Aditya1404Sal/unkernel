@@ -3627,7 +3627,7 @@ tile `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) is the third in
 sender's card `#share-card` (store `share`: saving; waiting with the link
 in `#share-link`, `#share-copy` and the time left, redrawn each second;
 joined, with Cancel; the two words in `.cc-words` with `#share-send`,
-disabled until `ready`; sending with its progress and path; sent; ended, with
+disabled until `ready`; sending with its progress (`SHARE_VIA_DIRECT`); sent; ended, with
 `#share-download` when `copy` is set); the save card shows nothing while
 it is there. `ShareQuestion` (`#share-ask`, danger) asks before the save
 and the link; `askShare`/`answerShare`. At the top of the landing's
@@ -3665,8 +3665,12 @@ link: `LINK_COPIED`, or the link selected in its field; Download a copy
 after no-path; Close). While a share sends, Save and Share are refused,
 Delete save and Load from file refuse at once (`SHARE_RUNS`), a change of
 CPUs is refused (`cpusBusy`: `SHARE_RUNS`), Restart and a reload wait
-(`reloadWith`: `SHARE_HOLDS`), and the browser asks before the tab goes. `?relay=1`, on every build, makes a share's connection
-relay-only (the other side never sees the visitor's address).
+(`reloadWith`: `SHARE_HOLDS`), and the browser asks before the tab goes.
+There is no relay: a share goes browser to browser only. The room's
+`joined` and `rejoined` give both sides one ICE list, Cloudflare's STUN
+(`stun:stun.cloudflare.com:3478`, no username or credential; serve-local
+gives none, so local pages stay offline), and a pair without a direct
+path ends no-path (`NO_PATH`), the sender's card offering Download a copy.
 
 A link opened in a new tab is received after the session (a dev server:
 at once), beside the visit, as one saved-phone task, the way a file loads:
