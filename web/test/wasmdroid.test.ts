@@ -130,7 +130,7 @@ test("localBuildFor: KW_WASMDROID_LOCAL=1 needs a relay on this computer, and is
 	assert.equal(localBuildFor({}), false);
 	assert.equal(localBuildFor({ KW_WASMDROID_LOCAL: "0", KW_WISP: "wss://wasmdroid.dev/wisp/" }), false);
 	for (const w of ["ws://127.0.0.1:8497/wisp/", "ws://localhost:8497/wisp/", "/wisp/"]) assert.equal(localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: w }), true, w);
-	for (const w of [undefined, "", "wss://wasmdroid.dev/wisp/", "ws://192.168.1.5:8497/wisp/", "ws://127.0.0.1:8497/wisp/,wss://wasmdroid.dev/wisp/", "//wasmdroid.dev/wisp/", "/\\evil.example/wisp/", "/\t/evil.example/wisp/"])
+	for (const w of [undefined, "", "wss://wasmdroid.dev/wisp/", "ws://192.168.1.5:8497/wisp/", "ws://127.0.0.1:8497/wisp/,wss://wasmdroid.dev/wisp/", "//wasmdroid.dev/wisp/", "//[", "/\\evil.example/wisp/", "/\t/evil.example/wisp/"])
 		assert.throws(() => localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: w }), /KW_WISP/, String(w));
 	assert.throws(() => localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: "/wisp/", KW_WASMDROID_TEST: "1" }), /KW_WASMDROID_TEST/);
 	for (const v of ["true", "yes", "1 ", ""]) assert.throws(() => localBuildFor({ KW_WASMDROID_LOCAL: v, KW_WISP: "/wisp/" }), /KW_WASMDROID_LOCAL/, JSON.stringify(v));

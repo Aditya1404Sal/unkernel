@@ -7,8 +7,8 @@ import { isLoopbackHost } from "../src/wasmdroid-wisp.ts";
 
 /** Whether `url` is on this computer or the page's own origin: a path on any base ("//host/", "/\\host/" and tabs resolve to another host), or ws:// on a loopback host. */
 function onThisComputer(url: string): boolean {
-	if (url.startsWith("/")) return new URL(url, "http://relative.invalid/").host === "relative.invalid";
 	try {
+		if (url.startsWith("/")) return new URL(url, "http://relative.invalid/").host === "relative.invalid";
 		const u = new URL(url);
 		return u.protocol === "ws:" && isLoopbackHost(u.hostname);
 	} catch {
