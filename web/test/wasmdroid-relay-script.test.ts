@@ -8,6 +8,7 @@
 //   node --test web/test/wasmdroid-relay-script.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { OURS, relayFor } from "../src/wasmdroid-relay.ts";
 import { RELAY_HOWTO, RELAY_LOCAL, RELAY_SCRIPT_SAYS } from "../src/wasmdroid-text.ts";
@@ -59,6 +60,69 @@ function ps1Script(text: string) {
 const shLauncher = (text: string) => one(text, /^LAUNCH='([^']*)'$/, "LAUNCH");
 /** relay.ps1's ($Launch = @'...'@, a here-string taken as written). */
 const ps1Launcher = (text: string) => one(text.replace(/\r\n/g, "\n"), /^\t\$Launch = @'\n([^]*?)\n'@$/, "$Launch");
+
+/**
+ * Runs the launcher's text under `python3 -I` with stand-ins for the server's modules (wisp.server's cli, http and net,
+ * net.parse_ip as the server has it) and for psutil (`ifaces`, then `later` after the first round), and returns what it
+ * set: the origins given to http.serve, and each address of `cases` (then `laterCases`) refused or allowed by
+ * net.validate_ip. Null where no Python 3.9 or newer runs here.
+ */
+const HARNESS = String.raw`
+import ipaddress, json, socket, sys, types
+spec = json.loads(sys.argv[1])
+src = sys.stdin.read()
+ifaces = {}
+FAMILY = {"4": socket.AF_INET, "6": socket.AF_INET6, "link": -1}
+class Addr:
+    def __init__(self, family, address, netmask):
+        self.family, self.address, self.netmask = FAMILY[family], address, netmask
+def load(d):
+    ifaces.clear()
+    ifaces.update({name: [Addr(*a) for a in addrs] for name, addrs in d.items()})
+def parse_ip(addr_str):
+    ip_addr = ipaddress.ip_address(addr_str)
+    if ip_addr.version == 6 and ip_addr.ipv4_mapped:
+        ip_addr = ip_addr.ipv4_mapped
+    return ip_addr
+psutil = types.ModuleType("psutil")
+psutil.net_if_addrs = lambda: ifaces
+net = types.ModuleType("wisp.server.net")
+net.parse_ip = parse_ip
+net.reuse_port_supported = lambda: True
+http = types.ModuleType("wisp.server.http")
+http.serve = lambda *a, **k: None
+cli = types.ModuleType("wisp.server.cli")
+cli.main = lambda: None
+server = types.ModuleType("wisp.server")
+server.cli, server.http, server.net = cli, http, net
+wisp = types.ModuleType("wisp")
+wisp.server = server
+sys.modules.update({"psutil": psutil, "wisp": wisp, "wisp.server": server, "wisp.server.cli": cli, "wisp.server.http": http, "wisp.server.net": net})
+load(spec["ifaces"])
+exec(compile(src, "launch.py", "exec"), {"__name__": "__main__"})
+def verdict(a):
+    try:
+        net.validate_ip(a)
+        return "allowed"
+    except TypeError:
+        return "refused"
+out = {"origins": http.serve.keywords.get("origins"), "reusePort": net.reuse_port_supported()}
+out["cases"] = {a: verdict(a) for a in spec["cases"]}
+load(spec["later"])
+out["laterCases"] = {a: verdict(a) for a in spec["laterCases"]}
+print(json.dumps(out))
+`;
+const PYTHON = spawnSync("python3", ["-I", "-c", "import sys; sys.exit(sys.version_info < (3, 9))"]).status === 0;
+type Iface = Array<[family: "4" | "6" | "link", address: string, netmask: string | null]>;
+function runLauncher(o: { origin?: string; ifaces?: Record<string, Iface>; cases?: string[]; later?: Record<string, Iface>; laterCases?: string[] }) {
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	delete env.WASMDROID_RELAY_ORIGIN;
+	if (o.origin !== undefined) env.WASMDROID_RELAY_ORIGIN = o.origin;
+	const spec = { ifaces: o.ifaces ?? {}, cases: o.cases ?? [], later: o.later ?? {}, laterCases: o.laterCases ?? [] };
+	const r = spawnSync("python3", ["-I", "-c", HARNESS, JSON.stringify(spec)], { input: shLauncher(readFileSync(SH, "utf8")), env, encoding: "utf8" });
+	assert.equal(r.status, 0, r.stderr);
+	return JSON.parse(r.stdout) as { origins: string[]; reusePort: boolean; cases: Record<string, string>; laterCases: Record<string, string> };
+}
 
 /** The pinned requirement lines: name==version and each --hash. */
 const pinned = (text: string) => text.split(/\r?\n/).filter((l) => /^[a-z][a-z0-9-]*==\S+ --hash=sha256:[0-9a-f]{64}/.test(l));
@@ -137,7 +201,7 @@ test("both scripts write the same launcher into the relay's folder and run it fr
 
 test("the launcher serves only wasmdroid's page and refuses this computer, its networks and the listed ranges, by an explicit list", () => {
 	const l = shLauncher(readFileSync(SH, "utf8"));
-	assert.match(l, /^ORIGIN = os\.environ\.get\("WASMDROID_RELAY_ORIGIN"\) or "https:\/\/wasmdroid\.dev"$/m);
+	assert.match(l, /^ORIGIN = \(os\.environ\.get\("WASMDROID_RELAY_ORIGIN"\) or ""\)\.strip\(\)\.rstrip\("\/"\)\.lower\(\) or "https:\/\/wasmdroid\.dev"$/m);
 	assert.match(l, /^http\.serve = functools\.partial\(http\.serve, origins=\[ORIGIN\]\)$/m);
 	const ranges = [
 		"0.0.0.0/8", "255.255.255.255/32", "::/128", "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -159,4 +223,13 @@ test("relay.sh stops the relay on Ctrl+C, Ctrl+\\, hang-up and TERM", () => {
 	for (const [sig, code] of [["INT", 130], ["QUIT", 131], ["TERM", 143], ["HUP", 129]] as const)
 		assert.match(sh, new RegExp(`^\\ttrap 'stop ${code}' ${sig}$`, "m"), sig);
 	assert.match(sh, /^\ttrap - INT QUIT TERM HUP$/m);
+});
+
+test("the launcher's origin: wasmdroid.dev by default; WASMDROID_RELAY_ORIGIN as a browser sends it (lower case, no trailing /)", { skip: !PYTHON && "no Python 3.9 or newer" }, () => {
+	assert.deepEqual(runLauncher({}).origins, ["https://wasmdroid.dev"]);
+	assert.equal(runLauncher({}).reusePort, false, "one process");
+	assert.deepEqual(runLauncher({ origin: "https://test.wasmdroid.dev" }).origins, ["https://test.wasmdroid.dev"]);
+	assert.deepEqual(runLauncher({ origin: " HTTPS://Test.Wasmdroid.dev/ " }).origins, ["https://test.wasmdroid.dev"]);
+	// An empty origin would let websockets take a request with no Origin at all.
+	for (const origin of ["", " ", "/"]) assert.deepEqual(runLauncher({ origin }).origins, ["https://wasmdroid.dev"], `${JSON.stringify(origin)} is the default`);
 });

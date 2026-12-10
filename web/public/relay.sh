@@ -45,7 +45,8 @@ import socket
 import psutil
 from wisp.server import cli, http, net
 
-ORIGIN = os.environ.get("WASMDROID_RELAY_ORIGIN") or "https://wasmdroid.dev"
+# The page origin it serves, written as a browser sends it (lower case, no trailing /).
+ORIGIN = (os.environ.get("WASMDROID_RELAY_ORIGIN") or "").strip().rstrip("/").lower() or "https://wasmdroid.dev"
 # Written out: the table of private addresses in the standard library differs between Python versions.
 REFUSED = [ipaddress.ip_network(n) for n in (
     "0.0.0.0/8", "255.255.255.255/32", "::/128",  # unspecified, broadcast
