@@ -463,3 +463,60 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	// The expired text knows whether someone opened the link.
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });
+
+import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_LEAD, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText } from "../src/wasmdroid-text.ts";
+
+test("files: the design's copy, word for word", () => {
+	assert.deepEqual(hudText({ kind: "in", names: ["trip-notes.pdf"] }), { title: "◇ TRANSFER COMPLETE ◇", line: "trip-notes.pdf → DOWNLOADS", tap: true, tone: "ok" });
+	assert.equal(hudText({ kind: "in", names: ["a", "b", "c"] }).line, "3 FILES → DOWNLOADS");
+	assert.deepEqual(hudText({ kind: "out", name: "photo.jpg" }), { title: "◇ TRANSFER COMPLETE ◇", line: "photo.jpg → YOUR COMPUTER", tap: false, tone: "ok" });
+	assert.deepEqual(hudText({ kind: "cancelled", k: 1, n: 3 }), { title: "◇ TRANSFER CANCELLED ◇", line: "1 OF 3 FILES IN DOWNLOADS", tap: false, tone: "ok" });
+	assert.deepEqual(hudText({ kind: "failed", short: FILES_SHORT.room }), { title: "◇ TRANSFER FAILED ◇", line: "NOT ENOUGH ROOM IN THE PHONE", tap: false, tone: "warn" });
+	assert.deepEqual(portalSending(2, 3, "holiday.mp4", 61, 100), ["SENDING 2 OF 3", "holiday.mp4 · 61%"]);
+	assert.equal(sendingTile(61, 100), "Sending 61%");
+	assert.equal(sendingTile(999, 1000), "Sending 99%", "100 only once every byte is in");
+	assert.equal(filesNoRoom(2.1e9, 3.4e9), "The phone has room for 2.1 GB. These files need 3.4 GB.");
+	assert.equal(FOLDER_REFUSED, "Folders cannot go in yet. Send the files inside it.");
+	assert.equal(tooBigText(1.5e9), "Too big to save from the page: 1.5 GB. One save can be up to 1 GB.");
+	assert.equal(FILES_LEAD, "The phone's shared folders. Save puts a file in your computer's downloads.");
+	assert.equal(FILES_KEEP, "Files you add stay only if you save your phone.");
+	assert.equal(roomFree(2.1e9), "Room in the phone: 2.1 GB free");
+	assert.equal(olderNotListed(1), "1 older file is not listed.");
+	assert.equal(olderNotListed(140), "140 older files are not listed.");
+});
+test("files: failures and the refusals' words", () => {
+	assert.equal(filesFailed("no progress from the phone", 2, 5), "2 of 5 files went into Download, then the transfer stopped: no progress from the phone");
+	assert.equal(filesFailed("x", 0, 5), "The files did not go in: x");
+	assert.equal(saveFailed("a.pdf", "gone"), "Could not save a.pdf: gone");
+	assert.equal(FILES_RUN, "a file transfer runs; try again when it is done");
+	assert.match(FILES_NOT_READY, /^Android is not ready yet/);
+	assert.match(FILES_ENDED, /reload the page to send files$/);
+	assert.equal(FILES_ABOUT.length, 3);
+	assert.equal(FILES_ABOUT[2], FILES_KEEP);
+});
+test("fileSizeText: B, KB, MB with one decimal, GB with one decimal", () => {
+	for (const [n, t] of [[0, "0 B"], [512, "512 B"], [1500, "2 KB"], [2_100_000, "2.1 MB"], [6_000_000, "6.0 MB"], [999_960_000, "1.0 GB"], [2_100_000_000, "2.1 GB"]] as const) assert.equal(fileSizeText(n), t);
+});
+test("fileAge: just now, minutes, today's time, then savedWhen's words", () => {
+	const at = new Date(2026, 11, 10, 14, 2, 0);
+	const ago = (s: number) => fileAge(new Date(at.getTime() - s * 1000), at);
+	assert.equal(ago(20), "just now");
+	assert.equal(ago(61), "1 min ago");
+	assert.equal(ago(59 * 60), "59 min ago");
+	assert.equal(ago(3 * 3600), "today 11:02");
+	assert.equal(ago(24 * 3600), "yesterday 14:02");
+	assert.equal(ago(5 * 86400), "on 5 Dec 14:02");
+});
+test("fileBadge: the extension up to 4 letters, and its kind", () => {
+	assert.deepEqual(fileBadge("trip-notes.pdf"), { text: "PDF", tone: "doc" });
+	assert.deepEqual(fileBadge("photo.JPEG"), { text: "JPEG", tone: "image" });
+	assert.deepEqual(fileBadge("song.mp3"), { text: "MP3", tone: "audio" });
+	assert.deepEqual(fileBadge("holiday.mp4"), { text: "MP4", tone: "video" });
+	assert.deepEqual(fileBadge("org.fdroid.fdroid.apk"), { text: "APK", tone: "app" });
+	assert.deepEqual(fileBadge("README"), { text: "FILE", tone: "other" });
+	assert.deepEqual(fileBadge("notes.markdown"), { text: "FILE", tone: "other" });
+});
+test("saveRoomLost: the files' words, and no Remove sentence", () => {
+	assert.equal(saveRoomLost(1.3e9, 1.2e9, false, "these files"), "After these files, this phone can no longer be saved: its new data would be about 1.3 GB, and a save holds at most 1.2 GB.");
+	assert.match(saveRoomLost(1.3e9, 1.2e9), /^After this install, .* Remove the app to save again\.$/, "the install's text as before");
+});

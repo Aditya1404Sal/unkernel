@@ -374,6 +374,96 @@ export const NEWS_NEW_LABEL = "What's new, with news you have not read";
 export const NEWS_TITLE = "What's new";
 export const NEWS_LEAD = "What changed on wasmdroid.dev, newest first.";
 
-/** The status line `apk room`: an install leaves the data disk's save image (`bytes`) over what a save holds (`most`); `removable` false: it was over already, so removing this app would not help. */
-export const saveRoomLost = (bytes: number, most: number, removable = true) =>
-	`After this install, this phone can no longer be saved: its new data would be about ${sizeText(bytes)}, and a save holds at most ${sizeText(most)}.${removable ? " Remove the app to save again." : ""}`;
+/** The status line `apk room`: a change leaves the data disk's save image (`bytes`) over what a save holds (`most`); `removable` false: it was over already, so removing the app would not help. `after` names the change ("this install", "these files"). */
+export const saveRoomLost = (bytes: number, most: number, removable = true, after = "this install") =>
+	`After ${after}, this phone can no longer be saved: its new data would be about ${sizeText(bytes)}, and a save holds at most ${sizeText(most)}.${removable ? " Remove the app to save again." : ""}`;
+
+// The files portal: files in and out of the phone (Download, Camera, Pictures, Documents, Music, Movies).
+export const ADD_FILES_LABEL = "Add files";
+export const GET_FILES_LABEL = "Get files";
+export const FILES_LABEL = "Files";
+export const ADD_FILES_TIP = "Puts files from your computer in the phone's Download folder, where its apps find them. Drop them on the portal, or click it to choose.";
+export const GET_FILES_TIP = "Lists the files in the phone's shared folders, and saves one, or a folder's files as one .zip, to your computer.";
+export const FILES_TABS = ["Download", "Camera", "Pictures", "Documents", "Music", "Movies"] as const;
+export type FilesTab = (typeof FILES_TABS)[number];
+export const PORTAL_IDLE = "DROP FILES HERE";
+/** The portal's second line: the second part is underlined. */
+export const PORTAL_CHOOSE = ["or ", "click to choose"] as const;
+
+export const portalSending = (i: number, n: number, name: string, got: number, size: number): [string, string] => [`SENDING ${i} OF ${n}`, `${name} · ${pct(got, size)}%`];
+export const sendingTile = (got: number, total: number) => `Sending ${pct(got, total)}%`;
+
+export type HudFor =
+	| { kind: "in"; names: readonly string[] }
+	| { kind: "out"; name: string }
+	| { kind: "cancelled"; k: number; n: number }
+	| { kind: "failed"; short: string };
+export const HUD_TAP = "TAP TO OPEN";
+/** The HUD after a transfer: its title, its line, whether it offers HUD_TAP, and its tone. */
+export function hudText(h: HudFor): { title: string; line: string; tap: boolean; tone: "ok" | "warn" } {
+	switch (h.kind) {
+		case "in": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.names.length === 1 ? h.names[0] : `${h.names.length} FILES`} → DOWNLOADS`, tap: true, tone: "ok" };
+		case "out": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.name} → YOUR COMPUTER`, tap: false, tone: "ok" };
+		case "cancelled": return { title: "◇ TRANSFER CANCELLED ◇", line: `${h.k} OF ${h.n} FILES IN DOWNLOADS`, tap: false, tone: "ok" };
+		case "failed": return { title: "◇ TRANSFER FAILED ◇", line: h.short, tap: false, tone: "warn" };
+	}
+}
+/** The HUD's one-line reasons for a failed transfer. */
+export const FILES_SHORT = { room: "NOT ENOUGH ROOM IN THE PHONE", read: "A FILE COULD NOT BE READ", idle: "THE PHONE STOPPED ANSWERING", phone: "THE PHONE REFUSED THE FILE", out: "COULD NOT READ IT FROM THE PHONE" } as const;
+
+/** A file's size: B, whole KB, then MB and GB with one decimal. */
+export const fileSizeText = (bytes: number) =>
+	bytes < 1e3 ? `${bytes} B` : bytes < 999.5e3 ? `${Math.round(bytes / 1e3)} KB` : bytes < 999.95e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
+export const filesNoRoom = (free: number, need: number) => `The phone has room for ${fileSizeText(free)}. These files need ${fileSizeText(need)}.`;
+export const FOLDER_REFUSED = "Folders cannot go in yet. Send the files inside it.";
+export const tooBigText = (bytes: number) => `Too big to save from the page: ${fileSizeText(bytes)}. One save can be up to 1 GB.`;
+export const FILES_LEAD = "The phone's shared folders. Save puts a file in your computer's downloads.";
+export const FILES_KEEP = "Files you add stay only if you save your phone.";
+export const roomFree = (free: number) => `Room in the phone: ${fileSizeText(free)} free`;
+export const olderNotListed = (k: number) => (k === 1 ? "1 older file is not listed." : `${k} older files are not listed.`);
+export const FILES_READING = "Reading the phone's files…";
+export const FILES_EMPTY = "No files here yet.";
+export const filesListFailed = (why: string) => `Could not read the phone's files: ${why}`;
+export const SAVE_LABEL = "Save";
+export const SAVING_LABEL = "Saving…";
+export const SAVE_ALL_LABEL = "Save all (.zip)";
+export const ADD_BOX_NOTE = "Choose files to send into the phone";
+export const GET_FILES_HEAD = "GET FILES";
+export const FILES_RUN = "a file transfer runs; try again when it is done";
+export const FILES_NOT_READY = "Android is not ready yet (the restore or boot still runs): try again once the home screen shows";
+export const FILES_ENDED = "this session has ended; reload the page to send files";
+export const filesFailed = (why: string, k: number, n: number) => (k > 0 ? `${k} of ${n} files went into Download, then the transfer stopped: ${why}` : `The files did not go in: ${why}`);
+export const saveFailed = (name: string, why: string) => `Could not save ${name}: ${why}`;
+
+/** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
+export function fileAge(made: Date, now: Date, tz?: string): string {
+	const s = (now.getTime() - made.getTime()) / 1000;
+	if (s < 60) return "just now";
+	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	return savedWhen(made, now, tz);
+}
+
+export type FileTone = "doc" | "image" | "audio" | "video" | "app" | "other";
+const FILE_KINDS: Record<Exclude<FileTone, "other">, readonly string[]> = {
+	doc: ["pdf", "doc", "docx", "odt", "txt", "md", "rtf", "csv", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub"],
+	image: ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg"],
+	audio: ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"],
+	video: ["mp4", "mkv", "webm", "mov", "3gp", "avi"],
+	app: ["apk", "apks", "xapk", "apkm"],
+};
+/** A file's badge: its extension (up to 4 letters or digits) and its kind; FILE for none or a longer one. */
+export function fileBadge(name: string): { text: string; tone: FileTone } {
+	const dot = name.lastIndexOf(".");
+	const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+	if (!/^[a-z0-9]{1,4}$/.test(ext)) return { text: "FILE", tone: "other" };
+	for (const [tone, exts] of Object.entries(FILE_KINDS)) if (exts.includes(ext)) return { text: ext.toUpperCase(), tone: tone as FileTone };
+	return { text: ext.toUpperCase(), tone: "other" };
+}
+
+/** About's "Your files". */
+export const FILES_ABOUT: readonly string[] = [
+	"Add files sends files from your computer into the phone's Download folder, where its apps find them: drop them on the portal beside the phone, or click it to choose. On a narrow window or a phone, Files has Add files.",
+	"Get files lists the files in the phone's shared folders and saves one, or a folder's files as one .zip, to your computer.",
+	FILES_KEEP,
+];
