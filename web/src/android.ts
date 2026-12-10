@@ -619,6 +619,8 @@ function milestone(l: string) {
 	const seen = lookLine(l);
 	if (seen) {
 		night.seen(seen);
+		// A switch begun (Android's own, or the page's just sent: started once): its look's image ranges come in too.
+		void lookPrefetch?.p.begun(seen)?.then((o) => record("lookPrefetch", o));
 		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
 		if (set) {
 			mark("look_set");

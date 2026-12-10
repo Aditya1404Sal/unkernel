@@ -4,12 +4,13 @@
 // (NightMode.ask "sent") fetches that look's ranges (src/android-look-ranges.ts, the image's data file) in the list's
 // order, eight at a time; an ask that switches nothing fetches none; ranges the disk holds count as here; a look is
 // fetched once per machine; a stop (the machine ended) starts no more; an image with no data file fetches nothing; a
-// partial list says so; and the data files' shape.
+// partial list says so; a switch Android begins itself (the look service's begin line) fetches too, once with the
+// page's; and the data files' shape.
 //
 //   node --test web/test/android-look-prefetch.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NightMode, type Night } from "../src/android-manifest.ts";
+import { NightMode, lookLine, type Night } from "../src/android-manifest.ts";
 import { LOOK_RANGES, lookRangesFor, type LookRanges } from "../src/android-look-ranges.ts";
 import { AT_ONCE, LookPrefetch, type LookPrefetchOutcome } from "../src/android-look-prefetch.ts";
 
@@ -157,6 +158,50 @@ test("a range that fails starts no more: Android reads the rest on demand", asyn
 	assert.equal(disk.calls.length, 8);
 	assert.equal(o?.done, 7);
 	assert.match(lines.at(-1)!, /^dark: stopped after 7 of \d+ ranges \(range: HTTP 429\); Android reads the rest on demand$/);
+});
+
+test("a switch Android begins itself (the look service's begin line) fetches that look's list, eight at a time", async () => {
+	const { disk, p } = setup();
+	const run = p.begun(lookLine("[  403.86] kwlook: dark")!);
+	assert.ok(run);
+	await tick();
+	assert.deepEqual(disk.calls, ends(DARK_LIST).slice(0, 8));
+	await disk.releaseAll();
+	assert.equal((await run)?.done, DARK_LIST.length);
+	assert.deepEqual(disk.calls, ends(DARK_LIST));
+	assert.equal(disk.most(), 8);
+});
+
+test("a look-service line of a look in place starts nothing", async () => {
+	const { disk, lines, p } = setup();
+	assert.equal(p.begun(lookLine("kwlook: dark set in 9 s")!), null);
+	assert.equal(p.begun(lookLine("unkwatch: look light")!), null);
+	await tick();
+	assert.deepEqual(disk.calls, []);
+	assert.deepEqual(lines, []);
+});
+
+test("the page's send and Android's begin line of one look start it once, either first", async () => {
+	const a = setup();
+	assert.ok(a.p.asked(a.night.ask(DARK)));
+	assert.equal(a.p.begun(lookLine("kwlook: dark")!), null);
+	await tick();
+	await a.disk.releaseAll();
+	assert.equal(a.disk.calls.length, DARK_LIST.length);
+	const b = setup();
+	assert.ok(b.p.begun(lookLine("kwlook: dark")!));
+	assert.equal(b.p.asked(b.night.ask(DARK)), null);
+	await tick();
+	await b.disk.releaseAll();
+	assert.equal(b.disk.calls.length, DARK_LIST.length);
+});
+
+test("a begin line after the machine ended starts nothing", async () => {
+	const { disk, stop, p } = setup();
+	stop.abort();
+	assert.equal(p.begun(lookLine("kwlook: light")!), null);
+	await tick();
+	assert.deepEqual(disk.calls, []);
 });
 
 test("an image with no data file fetches nothing, and says so", async () => {

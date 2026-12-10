@@ -3198,7 +3198,10 @@ panel's rows, tiles and settings with their components.
   (measured 2026-12-11 with a local server adding 400 ms a request: the
   switch's look set in 62 s, `wall()` 52 s). When `applyNight()`'s ask
   sends a night mode (a Theme press, a wake whose visitor's look is not
-  the set's, a change held by a Save), `LookPrefetch` fetches that look's
+  the set's, a change held by a Save), or the look service reports a
+  switch begun (`LookPrefetch.begun()` on a `lookLine()` not in place: a
+  theme set inside Android; the page's own send started it already),
+  `LookPrefetch` fetches that look's
   ranges into the image disk's chunk cache (`WorkerKernel.fetchRange()`,
   `HttpBase.fetchRange()`: where the guest's reads look before they make
   a request), 8 requests at a time in the order the guest first read

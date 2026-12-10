@@ -3,11 +3,12 @@
 // A look switch's image ranges, fetched before Android reads them. A phone's first switch to a look reads about 90 MiB
 // of the image its snapshot never touched (the look service's wallpaper step), one or two ranges at a time over the
 // network: about a minute on the live site. When the page sends Android a night mode that switches its look
-// (NightMode.ask "sent"), that look's ranges (android-look-ranges.ts, the served image's) go into the image disk's
-// chunk cache (WorkerKernel.fetchRange), AT_ONCE requests at a time, once per look and machine. Nothing is fetched
-// without a switch.
+// (NightMode.ask "sent"), or Android begins one itself (the look service's begin line: a theme set in quick settings),
+// that look's ranges (android-look-ranges.ts, the served image's) go into the image disk's chunk cache
+// (WorkerKernel.fetchRange), AT_ONCE requests at a time, once per look and machine. Nothing is fetched without a
+// switch.
 
-import { firstLine, type NightAsk, type Scheme } from "./android-manifest.ts";
+import { firstLine, type LookSeen, type NightAsk, type Scheme } from "./android-manifest.ts";
 import type { LookRangeList, LookRanges } from "./android-look-ranges.ts";
 
 /** Ranges in flight at once. */
@@ -80,7 +81,7 @@ export interface LookPrefetchDeps {
 
 const mib = (n: number) => (n / 1048576).toFixed(1);
 
-/** One machine's look prefetch: each look's ranges at the first switch to it the page sends. */
+/** One machine's look prefetch: each look's ranges at the first switch to it, the page's or Android's own. */
 export class LookPrefetch {
 	#deps: LookPrefetchDeps;
 	#looks = new Set<Scheme>();
@@ -94,8 +95,19 @@ export class LookPrefetch {
 	 * nothing starts (no switch, the look's ranges asked before, the machine ended, or no ranges for this image).
 	 */
 	asked(a: NightAsk): Promise<LookPrefetchOutcome> | null {
-		if (a.kind !== "sent") return null;
-		const d = this.#deps, look: Scheme = a.night.mode === "yes" ? "dark" : "light";
+		return a.kind === "sent" ? this.#start(a.night.mode === "yes" ? "dark" : "light") : null;
+	}
+
+	/**
+	 * A look-service line (lookLine's): a switch begun (not in place yet; a theme set inside Android, or the page's own
+	 * a moment after its send) fetches its look's ranges as asked() does, once per look; a look in place starts nothing.
+	 */
+	begun(l: LookSeen): Promise<LookPrefetchOutcome> | null {
+		return l.applied ? null : this.#start(l.look);
+	}
+
+	#start(look: Scheme): Promise<LookPrefetchOutcome> | null {
+		const d = this.#deps;
 		if (d.signal.aborted || this.#looks.has(look)) return null;
 		this.#looks.add(look);
 		if (!d.lists) {
