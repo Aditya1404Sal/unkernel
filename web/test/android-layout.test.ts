@@ -229,7 +229,8 @@ test("the Internet row keeps the settings rows' 12 px between its label and sele
 });
 
 test("the Terminal tile is its own row under the tiles, and the column holds the overlay", () => {
-	assert.match(css, /"apk full" "look restart" "term term" "nostore nostore"/);
+	// Under the last tile row (the files tiles sit between Install APK and Full screen).
+	assert.match(css, /"look restart" "term term" "nostore nostore"/);
 	assert.match(css, /#android\[data-layout="wide"\] #row-term \{[^}]*grid-area: term/);
 	assert.match(css, /#android\[data-layout="wide"\] #android-column \{[^}]*position: relative/);
 	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-term/);
