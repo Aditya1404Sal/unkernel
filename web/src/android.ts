@@ -131,8 +131,8 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
-import { startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
-import { idlePhone } from "./android-idle.ts";
+import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
+import { closeWakeApps, setScales, wakeTweaks } from "./android-idle.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
@@ -494,11 +494,7 @@ let nightVm: KernelHandle | null = null;
  * Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. Each mode set
  * wakes the look service's 20 s loop (lookWake), so the look follows at once.
  */
-const night = new NightMode(async (mode) => {
-	const why = await setNight(nightVm!, mode);
-	if (!why) await lookWake(nightVm!);
-	return why;
-});
+const night = new NightMode(nightThenWake((mode) => setNight(nightVm!, mode), () => lookWake(nightVm!)));
 /**
  * The image's look service on its 20 s check (android-look-loop.ts startLookLoop), once per machine before its first
  * night mode: its outcome in the host log and facts.lookLoop; a failure leaves the service as it was (its 2 s check).
@@ -509,16 +505,21 @@ async function lookLoop(vm: KernelHandle) {
 	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
 	log(`[host] android: the look service: ${r.line}`);
 }
-/** How long after the look service's start the idle tweaks run (ms). */
-const IDLE_AFTER_MS = 3000;
-/** The idle phone's tweaks (android-idle.ts idlePhone): their outcomes in the host log; the background kill waits for an install. */
-async function idle(vm: KernelHandle) {
-	for (const l of await idlePhone(vm, () => apk.installing())) log(`[host] android: the idle phone: ${l}`);
-}
-/** Once per wake: the look service on its 20 s check, then Android's night mode; and the idle tweaks 3 s after the check started. */
-function lookAndIdle(vm: KernelHandle) {
-	void lookLoop(vm).then(() => applyNight(vm));
-	setTimeout(() => void idle(vm), IDLE_AFTER_MS);
+/** The machine's wake tweaks (tweak), until they have all ended: a Save, a Download and a Share wait for them first. */
+let tweaks: Promise<void> = Promise.resolve();
+/**
+ * Once per wake (android-idle.ts wakeTweaks): the look service on its 20 s check, then Android's night mode; the
+ * animation scales at once; the six apps the wake started closed once `screen` (the restored screen's check) has ended,
+ * after Android's broadcasts, and left open for this wake while a page install runs. Outcomes in the host log.
+ */
+function tweak(vm: KernelHandle, screen: Promise<unknown>) {
+	const say = (lines: string[]) => { for (const l of lines) log(`[host] android: the idle phone: ${l}`); };
+	tweaks = wakeTweaks({
+		look: () => lookLoop(vm),
+		night: () => applyNight(vm),
+		scales: () => setScales(vm).then(say),
+		close: () => closeWakeApps(vm, () => apk.installing()).then(say),
+	}, screen);
 }
 /** The look service's 20 s loop woken after a night mode the page set (wakeLookLoop): its outcome in the host log. */
 async function lookWake(vm: KernelHandle) {
@@ -1697,7 +1698,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => lookAndIdle(vm));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => tweak(vm, Promise.resolve()));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
@@ -1720,7 +1721,11 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	else onHome.push(() => void readGles(vm, gpu));
 	if (from) {
 		const start = screenSample(vm);
-		void wakeRestored(vm, from).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
+		// The wake's tweaks close the wake's apps once the screen check has ended.
+		let screened!: () => void;
+		const screen = new Promise<void>((r) => (screened = r));
+		void wakeRestored(vm, from, screen).then(() => checkScreen(vm, start)).finally(screened).then(() => fetchPieces(vm))
+			.catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	}
 	// A snapshot session saves from its home screen on: a restored phone is there already, and the look its manifest
 	// names counts as in place (a restored guest prints no look-service line).
@@ -1765,14 +1770,15 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 
 /**
  * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
- * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the look service on its
- * 20 s check (lookLoop) and, after it, Android's night mode for the visitor (applyNight: none when the snapshot's
- * manifest names their look); and, with a network, the network's renewal (wakeAfterRestore: NETWORK_RENEW,
+ * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the wake's tweaks
+ * (tweak: the look service on its 20 s check and, after it, Android's night mode for the visitor, applyNight: none when
+ * the snapshot's manifest names their look; the scales; the wake's apps closed once `screen`, the screen check, has
+ * ended); and, with a network, the network's renewal (wakeAfterRestore: NETWORK_RENEW,
  * marks.network_renewed), whether the wake ran or not. The wake is tried three times; a renewal that fails or does not
  * answer is not tried again (facts.networkError): the status line `network` says whether Android validates. A restore
  * on its second try (`tries` 2) says so, and facts.restore records `tries`.
  */
-async function wakeRestored(vm: WorkerKernel, from: Restored) {
+async function wakeRestored(vm: WorkerKernel, from: Restored, screen: Promise<void>) {
 	const { tries } = from;
 	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${from.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
 	facts.restore = { outcome: "restored", ...(tries > 1 ? { tries } : {}) };
@@ -1787,7 +1793,7 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 			woke = `${restored}, woken at ${secs()} s`;
 		}
 		status("snapshot", net ? `${woke}; renewing the network` : woke);
-		lookAndIdle(vm);
+		tweak(vm, screen);
 	});
 	if (!net) return;
 	if (r.network) {
@@ -1834,6 +1840,7 @@ const saveContext = (s: Served): GpuSaveContext => ({
 	kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
 	distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
 	gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
+	wakeLook: () => (nightVm ? lookWake(nightVm) : Promise.resolve()),
 	stage: (w) => status("save", `${w} (${secs()} s)`),
 });
 
@@ -1878,8 +1885,9 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
 		mark("save_click");
 		try {
-			// The save reads the look from the guest for its manifest: a scheme change waits for its end, and every night
-			// mode command asked for ends first.
+			// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the guest
+			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
+			await tweaks;
 			await night.hold();
 			const r = await saveGpuSnapshot(vm, gpu, saveContext(s), f);
 			mark("saved");
@@ -2024,6 +2032,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The browser keeps too little: the save goes into Blobs and only the download gets it.
 				const copy = blobSave();
 				const gpuSaved = await savedGpu();
+				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
+				await tweaks;
 				await night.hold();
 				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn }, f);
 				mark(`phone_saved_${n}`);
@@ -2050,7 +2060,9 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 						void askPersist().then((on) => (facts.persist = on));
 					}
 					const gpuSaved = await savedGpu();
-					// The save reads the look from the guest for its manifest: a scheme change waits for its end.
+					// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the
+					// guest for its manifest: a scheme change waits for its end.
+					await tweaks;
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
 						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn,
