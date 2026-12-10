@@ -239,8 +239,9 @@ export function shareSend(o: {
 	let lostWhy: EndWhy | null = null;
 	let via: Via = o.relay ? "relay" : "direct";
 	let started: number | null = null, moved = 0, readyGen = -1;
-	// Every byte sent over every connection, and when the room last heard it; `tail`: the receiver has every byte.
-	let sentAll = 0, nextStep = PROGRESS_STEP, toldAt = 0, tail = false;
+	// Every byte sent over every connection, and when the room last heard it; `tail`: the receiver has every byte;
+	// `tailWait`: a channel lost in the tail, the tail timer running until one opens.
+	let sentAll = 0, nextStep = PROGRESS_STEP, toldAt = 0, tail = false, tailWait = false;
 	let sending: AbortController | null = null;
 	const resumes: number[] = [];
 	let steps: Promise<void> = Promise.resolve();
@@ -341,8 +342,11 @@ export function shareSend(o: {
 		sending?.abort();
 		sending = null;
 		closePeer();
-		// Every byte was in, so no stall clock runs: a channel must open again within PAGE_STALL_MS.
-		if (tail) timers.arm("tail", PAGE_STALL_MS, () => open || quit("stalled"));
+		// Every byte was in, so no stall clock runs: a channel must open within PAGE_STALL_MS of the first loss.
+		if (tail && !tailWait) {
+			tailWait = true;
+			timers.arm("tail", PAGE_STALL_MS, () => quit("stalled"));
+		}
 		newPeer().catch(fault);
 	};
 	const watch = (g: number, p: RTCPeerConnection) => {
@@ -357,7 +361,9 @@ export function shareSend(o: {
 		// Nothing leaves before Send, whatever opened this channel.
 		if (!approved) return quit("unverified");
 		open = opened = true;
+		tailWait = false;
 		timers.stop("no-path");
+		timers.stop("tail");
 		via = (await pathOf(p)) ?? (o.relay ? "relay" : "direct");
 		if (g !== gen || over) return;
 		const max = maxMessage(p);

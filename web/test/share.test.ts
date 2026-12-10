@@ -665,28 +665,39 @@ test("the last part's write and the commit take longer than the stall: no clock 
 	assert.deepEqual(r.f.room.log.filter(([, t, msg]) => t === "progress" && (msg as { all?: true }).all).map(([side]) => side).sort(), ["get", "send"]);
 });
 
-/** Every byte in while part 1's write is held, then both pages drop the path (`noPath`: it never comes back). */
-async function tailLost(t: TestContext, noPath: boolean) {
+/**
+ * Every byte in while part 1's write is held, then both pages drop the path (`noPath`: it does not come back;
+ * `part`: the sender's source).
+ */
+async function tailLost(t: TestContext, o: { noPath: boolean; part?: ShareOpts["part"] }) {
 	t.mock.timers.enable(MOCK);
 	const rtc: FakeRtcOptions = {};
 	let release!: () => void;
 	const held = new Promise<void>((res) => (release = res));
-	const r = await toWords({ rtc, afterPut: (name, s) => (name === files(s.m)[1] ? held : undefined) });
+	const r = await toWords({ rtc, afterPut: (name, s) => (name === files(s.m)[1] ? held : undefined), ...(o.part ? { part: o.part } : {}) });
 	const ends: Array<SendOutcome | GetOutcome> = [];
 	void r.send.done.then((x) => ends.push(x));
 	void r.get.done.then((x) => ends.push(x));
 	r.send.approve();
 	await until(() => r.sendUi.some((s) => s.stage === "sending" && s.n === r.m.bytes), "the last byte in");
 	assert.equal(r.puts.length, 2, "part 1's write still runs");
-	rtc.noPath = noPath;
+	rtc.noPath = o.noPath;
 	r.get.drop();
 	r.send.drop();
 	for (let i = 0; i < 5; i++) await settle();
-	return { r, ends, release };
+	return { r, rtc, ends, release };
 }
+/** `ms` of the fake clock in steps of 1 s at most, each followed by event-loop turns. */
+async function pass(t: TestContext, ms: number) {
+	for (let at = 0; at < ms; at += 1000) {
+		t.mock.timers.tick(Math.min(1000, ms - at));
+		for (let i = 0; i < 3; i++) await settle();
+	}
+}
+const whys = (ends: Array<SendOutcome | GetOutcome>) => ends.map((e) => (e.kind === "ended" ? e.why : e.kind));
 
 test("the path lost for good after the last byte is in: the sender ends stalled PAGE_STALL_MS after the loss", async (t: TestContext) => {
-	const { r, ends, release } = await tailLost(t, true);
+	const { r, ends, release } = await tailLost(t, { noPath: true });
 	release();
 	for (let i = 0; i < 5; i++) await settle();
 	t.mock.timers.tick(PAGE_STALL_MS - 1);
@@ -701,7 +712,7 @@ test("the path lost for good after the last byte is in: the sender ends stalled 
 });
 
 test("the path back at once after the last byte is in, while the receiver's write runs past PAGE_STALL_MS: no stalled, received", async (t: TestContext) => {
-	const { r, ends, release } = await tailLost(t, false);
+	const { r, ends, release } = await tailLost(t, { noPath: false });
 	const manifests = () => r.f.peers.flatMap((p) => p.channels.flatMap((c) => c.sentText.filter((x) => JSON.parse(x).t === "manifest"))).length;
 	await until(() => manifests() === 2, "the new channel open (its manifest sent)");
 	for (let ms = 0; ms < 3 * PAGE_STALL_MS; ms += PING_MS) {
@@ -714,6 +725,44 @@ test("the path back at once after the last byte is in, while the receiver's writ
 	assert.deepEqual([sent.kind, got.kind], ["sent", "received"]);
 	if (sent.kind === "sent") assert.equal(sent.resumes.length, 1, "one resume");
 	assert.deepEqual((await savedIn(r.root)).manifest, r.m);
+});
+
+test("the path gone for good in the tail, the receiver still answering and a new peer failing every 20 s: both end stalled PAGE_STALL_MS after the first loss", async (t: TestContext) => {
+	const { r, ends } = await tailLost(t, { noPath: true });
+	const t0 = Date.now();
+	// Each failed new peer is a lost(), as watch() calls it on `failed`; the receiver's write still runs.
+	for (const at of [20000, 40000]) {
+		await pass(t, t0 + at - Date.now());
+		r.send.drop();
+	}
+	await pass(t, t0 + PAGE_STALL_MS - 1 - Date.now());
+	assert.deepEqual([ends, r.f.room.ended], [[], null], "nothing ends before PAGE_STALL_MS");
+	await pass(t, 1);
+	await until(() => ends.length === 2, "both ends");
+	assert.deepEqual(whys(ends), ["stalled", "stalled"]);
+	assert.equal(r.f.room.ended, "stalled");
+});
+
+test("a tail loss whose channel came back, a resume that moved bytes, then a second loss: the stall rule ends the share, not the first loss's clock", async (t: TestContext) => {
+	const last = files(fakeSave().m)[3];
+	let asked = 0;
+	// The sender's store gives the last part once: after the resume no byte comes after part 2.
+	const { r, rtc, ends, release } = await tailLost(t, { noPath: false, part: (part) => (name) => (name === last && ++asked > 1 ? new Promise<Blob>(() => {}) : part(name)) });
+	const t0 = Date.now();
+	await pass(t, 30000);
+	release();
+	const upTo2 = partsOf(r.m).slice(0, 3).reduce((n, p) => n + p.f.size, 0);
+	await until(() => r.getUi.some((s) => s.stage === "receiving" && s.n === upTo2), "part 2 taken after the resume");
+	const lastByte = Date.now();
+	await pass(t, t0 + 55000 - Date.now());
+	rtc.noPath = true;
+	r.get.drop();
+	r.send.drop();
+	await pass(t, lastByte + PAGE_STALL_MS - 1000 - Date.now());
+	assert.deepEqual([ends, r.f.room.ended], [[], null], "no end at the first loss + PAGE_STALL_MS, nor before the stall rule's");
+	await pass(t, 2000);
+	await until(() => ends.length === 2, "both ends");
+	assert.deepEqual(whys(ends), ["stalled", "stalled"]);
 });
 
 test("a slow link (20 s between chunks): each side tells the room its progress within every 20 s, and the share ends received", async (t: TestContext) => {
