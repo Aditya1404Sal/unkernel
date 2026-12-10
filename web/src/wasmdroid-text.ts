@@ -255,20 +255,27 @@ export const RECEIVE_NO_SAVE = "Don't save";
 /** The design's S6 question, asked where the phone runs. */
 export const RECEIVE_OTHER_TAB = "Your phone is running in another tab. Save it there if you want to keep it, close that tab, then press Retry.";
 export const SHARE_RUNS = "a share is sending your phone; try again when it is done";
+/** A share link opened in the tab while a phone loads into the browser (a file, or a shared one): the link is dropped. */
+export const RECEIVE_WAITS = "A phone is loading into this browser. Open the link again when it is done.";
 export const SHARE_HOLDS = "A share runs. Restart and a reload wait until it is done or cancelled.";
 /** The share card's end when the saved phone is no longer the one the share's save made. */
 export const SHARE_SAVED_CHANGED = "The share stopped: the saved phone changed before it was sent. Press Share to try again.";
 export const SHARE_ABOUT = "Share sends your phone straight from your browser to theirs, encrypted. When the two browsers cannot connect directly, it goes through wasmdroid's relay in Finland, still encrypted. wasmdroid keeps nothing of it.";
 const NO_PATH = "Your browsers could not connect. Some networks, at work or in hotels, allow only web traffic.";
 const NEW_LINK = "Make a new link to try again.";
-/** A share's end, for `side` ("send" or "get"); `note`: the refusing side's reason, its final full stop dropped. */
-export function shareEndText(side: Side, why: EndWhy, note?: string): string {
+/**
+ * A share's end, for `side` ("send" or "get"); `note`: the refusing side's reason, its final full stop dropped (on the
+ * sender's side its "this browser" is theirs); `joined`: someone opened the sender's link before it expired.
+ */
+export function shareEndText(side: Side, why: EndWhy, note?: string, joined = false): string {
 	const n = (note ?? "").replace(/\.$/, "");
 	const send = side === "send";
 	switch (why) {
-		case "expired": return send ? `No one opened your link within 10 minutes. ${NEW_LINK}` : "The link expired before the sender pressed Send. Ask them for a new link.";
+		case "expired":
+			if (send && joined) return "The link expired: Send was not pressed within 10 minutes.";
+			return send ? `No one opened your link within 10 minutes. ${NEW_LINK}` : "The link expired before the sender pressed Send. Ask them for a new link.";
 		case "cancelled": return send ? "They cancelled the share." : "The sender cancelled the share.";
-		case "refused": return send ? `They cannot run this phone: ${n}.` : `This browser cannot run the shared phone: ${n}. Nothing was received.`;
+		case "refused": return send ? `They cannot run this phone: ${n.replace(/^this browser /, "their browser ")}.` : `This browser cannot run the shared phone: ${n}. Nothing was received.`;
 		case "stalled": return `The share stopped: nothing came through for too long. ${NEW_LINK}`;
 		case "too-long": return "The share took over three hours and was stopped.";
 		case "unverified": return `The share stopped: the connection could not be verified. ${NEW_LINK}`;

@@ -3609,13 +3609,14 @@ opens a new room, and a deploy or a restart loses the live rooms (both
 pages then end gone).
 
 Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
-wires their buttons by id, the components give ids and no handlers). The
+wires their buttons by id, the components give ids and no handlers; Esc
+on the running-phone question is its Dialog's Cancel). The
 tile `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) is the third in
 `.cc-save` (three columns on a wide page). Before the save card, the
 sender's card `#share-card` (store `share`: saving; waiting with the link
 in `#share-link`, `#share-copy` and the time left, redrawn each second;
-joined; the two words in `.cc-words` with `#share-send`, disabled until
-`ready`; sending with its progress and path; sent; ended, with
+joined, with Cancel; the two words in `.cc-words` with `#share-send`,
+disabled until `ready`; sending with its progress and path; sent; ended, with
 `#share-download` when `copy` is set); the save card shows nothing while
 it is there. `ShareQuestion` (`#share-ask`, danger) asks before the save
 and the link; `askShare`/`answerShare`. At the top of the landing's
@@ -3629,7 +3630,10 @@ true while a share saves, waits, shows words or sends; a share never holds
 Off. About has `SHARE_ABOUT` after the internet paragraph. What's new: a
 release's share lines go on top of its entry (the same day: first in that
 entry), and `RELEASE_CHANGES` gets one line for it. The texts, with
-`shareEndText(side, why, note)` for every end, are in `wasmdroid-text.ts`.
+`shareEndText(side, why, note, joined)` for every end, are in
+`wasmdroid-text.ts`: an expiry after someone opened the link says Send was
+not pressed, and on the sender's side a receiver's "this browser" is
+"their browser".
 
 The page's wiring of a share (`src/android.ts`). Share asks first
 (`askShare`: No saves nothing), then saves the phone as Save my phone does
@@ -3648,9 +3652,9 @@ opening the link gives the toast `SHARE_JOINED` and opens the popover on
 a stacked page; the card's buttons are matched by id (Send, Cancel, Copy
 link: `LINK_COPIED`, or the link selected in its field; Download a copy
 after no-path; Close). While a share sends, Save and Share are refused,
-Delete save and Load from file refuse at once (`SHARE_RUNS`), Restart and
-a reload wait (`reloadWith`: `SHARE_HOLDS`), and the browser asks before
-the tab goes. `?relay=1`, on every build, makes a share's connection
+Delete save and Load from file refuse at once (`SHARE_RUNS`), a change of
+CPUs is refused (`cpusBusy`: `SHARE_RUNS`), Restart and a reload wait
+(`reloadWith`: `SHARE_HOLDS`), and the browser asks before the tab goes. `?relay=1`, on every build, makes a share's connection
 relay-only (the other side never sees the visitor's address).
 
 A link opened in a new tab is received after the session (a dev server:
@@ -3664,14 +3668,18 @@ presses Start by itself, and the set's GPU check does not stop the visit
 answered, or with gone or taken. Received, the phone is offered and
 continued as a loaded file is (`offerLoaded`); this side's Cancel or No
 brings the cards back with nothing changed; any other end shows its
-`shareEndText("get", …)`. When another tab holds the one-tab lock, the
+`shareEndText("get", …)`, and a replace question still open closes with
+it. When another tab holds the one-tab lock, the
 circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
 the reload (`keepForReload`, right before `location.reload()`). A link
 opened in a tab that has the page already comes as a `hashchange`: the
-hash is cleared at once; on the landing the receive starts (after the
-session); where a phone runs, `askReceiveRunning` asks first: Download a
-copy first saves and downloads it, then reloads with the secret kept;
-Don't save reloads; Cancel drops the link. A link opened by navigation
+hash is cleared at once; while a file loads or a receive runs it is
+refused (the toast `RECEIVE_WAITS`, the new secret dropped); on the
+landing the receive starts (after the session); after the phone ended
+the page reloads with it; where a phone runs, `askReceiveRunning` asks
+first: Download a copy first saves and downloads it, then reloads with
+the secret kept (a refused save shows its reason and the question comes
+again); Don't save reloads; Cancel drops the link. A link opened by navigation
 (another path, so no `hashchange`) is a new load: the browser asks only
 while a save or a receive writes the saved phone or a share sends it, and
 a phone that only runs ends without a question, as on any navigation.

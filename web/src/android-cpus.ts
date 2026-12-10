@@ -7,10 +7,10 @@
 // later, as a dialog does), then stores the count (localStorage kw.android-cpus; a write the browser refuses, as in a
 // private window, changes nothing else) and loads the page's own URL with ?cpus=N (cpusLink: ?restore= and the other
 // parameters kept), which restores that count's snapshot of the set, or boots fresh at it; a no, or a question that
-// fails, puts the selector back to the count the session runs. While the page is busy (a Save runs, or an APK install
-// runs: cpusBusy, as for a dropped APK) a change is refused, before the question and again after a yes: the status
-// line `cpus refused` says why, and the selector goes back. After a Save ended the session, a change is taken: the
-// machine has stopped, and the change reloads at the new count. percpuStatus is the status line `kernel` when the
+// fails, puts the selector back to the count the session runs. While the page is busy (a Save runs, a share sends the
+// phone, or an APK install runs: cpusBusy, as for a dropped APK) a change is refused, before the question and again
+// after a yes: the status line `cpus refused` says why, and the selector goes back. After a Save ended the session, a
+// change is taken: the machine has stopped, and the change reloads at the new count. percpuStatus is the status line `kernel` when the
 // kernel's per-CPU allocator fails, which a fresh boot on 8 CPUs can hit. saveBlocker says why a save (or a share's) is
 // refused.
 
@@ -39,11 +39,13 @@ export const SAVE_RUNS = "a Save runs, and no new input reaches Android while it
 export type SaveState = "running" | "saved" | "none";
 
 /**
- * Why the page takes no change of CPUs now, undefined when it does: a Save runs (`save`: SAVE_RUNS), or an APK install
- * runs (`installing`: its file, apkInstall's installing()). A Save that ended the session holds nothing back.
+ * Why the page takes no change of CPUs now, undefined when it does: a Save runs (`save`: SAVE_RUNS), a share sends the
+ * phone (`sharing`: SHARE_RUNS; its reload would end the share), or an APK install runs (`installing`: its file,
+ * apkInstall's installing()). A Save that ended the session holds nothing back.
  */
-export function cpusBusy(save: SaveState, installing: string | undefined): string | undefined {
+export function cpusBusy(save: SaveState, installing: string | undefined, sharing = false): string | undefined {
 	if (save === "running") return SAVE_RUNS;
+	if (sharing) return SHARE_RUNS;
 	return installing === undefined ? undefined : `an APK install runs (${installing}); try again when it is done`;
 }
 

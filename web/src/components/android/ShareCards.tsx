@@ -3,12 +3,12 @@
 // What Share (#row-share, android.ts) shows. In the panel before the save card (SettingsPopover.tsx): the sender's card
 // (#share-card): the save for the share, then the link (#share-link, a read-only input; #share-copy, and the time left,
 // counted each second), the two check words with Send (#share-send, once the receiver's words are in) and Cancel
-// (#share-cancel), the parts' progress, and the end: Close (#share-close), and Download a copy (#share-download) when its
-// save was made. Over the page, the question before a share (#share-ask). Before Start, at the top of the column
-// (Column.tsx), the receiver's card (#receive-card): joining, the words, the progress and the end, with Cancel
-// (#receive-cancel); over the page, what becomes of a running phone when a shared one arrives (#receive-running: Download a
-// copy first, #receive-download; Don't save, #receive-nosave; Cancel, #receive-cancel-ask). The buttons have ids and no
-// handlers: android.ts wires them.
+// (#share-cancel, also on the joined card), the parts' progress, and the end: Close (#share-close), and Download a copy
+// (#share-download) when its save was made. Over the page, the question before a share (#share-ask). Before Start, at the
+// top of the column (Column.tsx), the receiver's card (#receive-card): joining, the words, the progress and the end, with
+// Cancel (#receive-cancel); over the page, what becomes of a running phone when a shared one arrives (#receive-running:
+// Download a copy first, #receive-download; Don't save, #receive-nosave; Cancel, #receive-cancel-ask). The buttons have
+// ids and no handlers: android.ts wires them (Esc on the running-phone question is its Dialog's Cancel).
 import { useEffect, useState } from "react";
 import { answerReceiveRunning, answerShare, useAndroidUi } from "../../android-ui.ts";
 import type { Via } from "../../share.ts";
@@ -49,7 +49,12 @@ export function ShareCard() {
 					</span>
 				</>
 			)}
-			{share.stage === "joined" && <p>{SHARE_JOINED}</p>}
+			{share.stage === "joined" && (
+				<>
+					<p>{SHARE_JOINED}</p>
+					<span className="cc-savecard-actions"><button id="share-cancel" type="button" className="btn btn-sm">{CANCEL_LABEL}</button></span>
+				</>
+			)}
 			{share.stage === "words" && (
 				<>
 					<p className="cc-words">{checkWordsText(share.words)}</p>
@@ -123,9 +128,9 @@ export function ReceiveRunningQuestion() {
 			{ask && (
 				<AlertContent id="receive-running" icon="caution" title={RECEIVE_RUNNING_ASK} msg={RECEIVE_RUNNING_NOTE}
 					actions={<>
-						<AlertButton id="receive-cancel-ask" title="Cancel (Esc)" onClick={() => answerReceiveRunning(null)}>{CANCEL_LABEL}</AlertButton>
-						<AlertButton id="receive-nosave" onClick={() => answerReceiveRunning("nosave")}>{RECEIVE_NO_SAVE}</AlertButton>
-						<AlertButton id="receive-download" kind="primary" autoFocus onClick={() => answerReceiveRunning("download")}>{DOWNLOAD_FIRST}</AlertButton>
+						<AlertButton id="receive-cancel-ask" title="Cancel (Esc)">{CANCEL_LABEL}</AlertButton>
+						<AlertButton id="receive-nosave">{RECEIVE_NO_SAVE}</AlertButton>
+						<AlertButton id="receive-download" kind="primary" autoFocus>{DOWNLOAD_FIRST}</AlertButton>
 					</>} />
 			)}
 		</Dialog>

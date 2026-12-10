@@ -18,7 +18,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
-import { saveRoomLost } from "../src/wasmdroid-text.ts";
+import { RECEIVE_WAITS, saveRoomLost } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
@@ -366,8 +366,18 @@ test("shareEndText: every reason, on each side where it differs", () => {
 		["get", "taken", undefined, "Someone else opened this link first. Tell the sender, and ask for a new link."],
 		["send", "unreachable", undefined, "Could not reach wasmdroid's share service. Check your connection, then make a new link."],
 		["get", "unreachable", undefined, "Could not reach wasmdroid's share service. Check your connection, then open the link again."],
+		["send", "used", undefined, gone],
+		["get", "used", undefined, "This link was used already. Ask for a new one."],
+		// The receiver's own words about its browser, on the sender's side.
+		["send", "refused", receiveNoRoom(100e6, 330e6), "They cannot run this phone: their browser keeps too little for it (100 MB free, 330 MB needed)."],
+		["get", "refused", receiveNoRoom(100e6, 330e6), "This browser cannot run the shared phone: this browser keeps too little for it (100 MB free, 330 MB needed). Nothing was received."],
 	];
 	for (const [side, why, note, want] of rows) assert.equal(shareEndText(side, why, note), want, `${side} ${why}`);
+	// The link expired after someone opened it: Send was the step not taken.
+	assert.equal(shareEndText("send", "expired", undefined, true), "The link expired: Send was not pressed within 10 minutes.");
+	assert.equal(shareEndText("send", "expired", undefined, false), rows[0]![3]);
+	assert.equal(shareEndText("get", "expired", undefined, true), rows[1]![3]);
+	assert.equal(RECEIVE_WAITS, "A phone is loading into this browser. Open the link again when it is done.");
 });
 
 test("Share's cards and the page that mounts them: ids, copy constants and places", () => {
@@ -376,6 +386,11 @@ test("Share's cards and the page that mounts them: ids, copy constants and place
 	for (const id of ["share-card", "share-ask", "share-link", "share-copy", "share-send", "share-cancel", "share-close", "share-download", "receive-card", "receive-running", "receive-cancel", "receive-download", "receive-nosave", "receive-cancel-ask", "cc-words"])
 		assert.ok(cards.includes(id), id);
 	assert.ok(cards.includes("DOWNLOAD_FIRST"));
+	// Cancel on the joined card; the running-phone question's buttons are android.ts's alone (Esc stays the Dialog's).
+	const joined = cards.slice(cards.indexOf('share.stage === "joined"'), cards.indexOf('share.stage === "words"'));
+	assert.ok(joined.includes('id="share-cancel"') && joined.includes("CANCEL_LABEL"), "Cancel on the joined card");
+	assert.ok(!/onClick=\{\(\) => answerReceiveRunning/.test(cards), "no onClick of the running-phone question");
+	assert.ok(cards.includes("onCancel={() => answerReceiveRunning(null)}"));
 	const pop = src("SettingsPopover.tsx");
 	for (const want of ['id="row-share"', "SHARE_TIP", "SHARE_LABEL"]) assert.ok(pop.includes(want), want);
 	assert.ok(pop.indexOf("<ShareCard />") >= 0 && pop.indexOf("<ShareCard />") < pop.indexOf("<SaveCard />"));
@@ -412,4 +427,20 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	// Off and Stop wait only for writes to the saved phone, never for a share; closing the tab asks for both.
 	assert.ok(src.includes("if (!writesSaved()) return void vm.stop("));
 	assert.ok(src.includes("if (!writesSaved() && !shareRuns()) return;"));
+	// A CPU change waits for a share as for a save.
+	assert.ok(src.includes("cpusBusy(phoneSaving ? \"running\" : saveState(), apk.installing(), shareRuns())"));
+	// A link opened in the tab: refused while a phone loads or is received (its secret dropped); after the phone
+	// ended, a reload with it; where a phone runs, the question, again after a refused save.
+	const hash = src.slice(src.indexOf('addEventListener("hashchange"'));
+	const busy = hash.indexOf("RECEIVE_WAITS"), kept = hash.indexOf("shareSecret = secret");
+	assert.ok(busy > 0 && kept > busy && hash.slice(0, busy).includes("receiveRuns") && hash.slice(0, busy).includes(".loading"), "refused before the secret is kept");
+	const ended = hash.indexOf(".ended) return reloadKeepingShare()");
+	assert.ok(ended > kept && ended < hash.indexOf("receiveWhileRunning(secret)"), "an ended phone reloads with the link, no question");
+	const ask = src.slice(src.indexOf("async function receiveWhileRunning("), src.indexOf('addEventListener("hashchange"'));
+	assert.ok(ask.includes("for (;;)") && ask.includes("SAVE_NOT_HOME") && !/!== "saved"\) return/.test(ask), "a refused save asks again, the link kept");
+	// The replace question closes with the receive.
+	const recv = src.slice(src.indexOf("function startReceive("), src.indexOf("function reloadKeepingShare("));
+	assert.ok(recv.indexOf("answerReplace(false)") > recv.indexOf("await r.done"), "the replace question closed after the receive's end");
+	// The expired text knows whether someone opened the link.
+	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });

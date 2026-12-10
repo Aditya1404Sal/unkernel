@@ -69,8 +69,8 @@
 // manifest.json (android-gpu.ts), which names that look.
 // Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; ?relay=1:
 // relay only) while the phone runs on, the tab keeping the saved phone's lock until the share ends. A link opened here
-// (#get=) receives the shared phone beside the visit, as a loaded file loads, and continues it; a tab whose phone runs
-// asks first, then reloads with the link's secret kept for that reload only.
+// (#get=) receives the shared phone beside the visit, as a loaded file loads, and continues it (once per browser: a used
+// link is refused); a tab whose phone runs asks first, then reloads with the link's secret kept for that reload only.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -119,7 +119,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveSt
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
-	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
+	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive,
 	uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
@@ -137,7 +137,7 @@ import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import {
-	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SHARE_HOLDS,
+	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SHARE_HOLDS,
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
@@ -276,11 +276,11 @@ loadInput.addEventListener("change", () => {
 });
 // The CPUs selector, wired before the machine runs and filled (cpusShown) as soon as the visit's counts are known: a
 // fresh boot's before it boots, a restore's once its manifest is read (before the download), a fresh boot's again if
-// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save or an APK install runs. The
-// question is the page's dialog (askCpus), for the count the selector shows while it is open.
+// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save, a share or an APK install runs.
+// The question is the page's dialog (askCpus), for the count the selector shows while it is open.
 const cpusEl = $<HTMLSelectElement>("cpus");
 const cpusFill = cpusSelect({
-	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing()),
+	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing(), shareRuns()),
 	saved: () => saveState() === "saved",
 	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => {
@@ -2100,9 +2100,12 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 		sharedEnd(f, { kind: "ended", why: "saved-changed" });
 		return uiShare({ stage: "ended", text: SHARE_SAVED_CHANGED });
 	}
+	// Someone opened the link: an expiry after that is Send not pressed.
+	let joined = false;
 	const s = shareSend({
 		env: browserEnv, page: PAGE, base: PAGE_BASE, relay: relayParam, manifest: saved.manifest, part: (n) => savedFile(saved.slot, n),
 		ui: (st) => {
+			if (st.stage !== "waiting") joined = true;
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
 			if (st.stage === "joined" && androidUi.get().share?.stage !== "joined") {
 				uiToast({ msg: SHARE_JOINED, stay: true });
@@ -2118,7 +2121,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 	if (r.kind === "sent") uiShare({ stage: "sent", bytes: r.bytes, ms: r.ms });
 	// This side's own Cancel: the card goes.
 	else if (r.mine) uiShare(null);
-	else uiShare({ stage: "ended", text: shareEndText("send", r.why, r.note), ...(r.why === "no-path" ? { copy: made } : {}) });
+	else uiShare({ stage: "ended", text: shareEndText("send", r.why, r.note, joined), ...(r.why === "no-path" ? { copy: made } : {}) });
 }
 
 /** Copy link (#share-copy): the waiting card's link to the clipboard, else selected in its field to copy by hand. */
@@ -2176,6 +2179,8 @@ function startReceive(): boolean {
 		});
 		receiving = r;
 		const out = await r.done.finally(() => { receiving = null; });
+		// A replace question still open was this receive's: it goes with it.
+		answerReplace(false);
 		return { out, saved: out.kind === "received" ? await readSaved() : null };
 	}, holds);
 	void got.then((g) => {
@@ -2218,27 +2223,37 @@ function reloadKeepingShare() {
 	location.reload();
 }
 
-/** A link opened where a phone runs: the question first; a copy saved and downloaded (or not), then the reload; Cancel drops it. */
+/**
+ * A link opened where a phone runs: the question first; a copy saved and downloaded (or not), then the reload; Cancel
+ * drops it. A refused save says why (its status line's toast) and the question comes again, the link kept.
+ */
 async function receiveWhileRunning(secret: string) {
-	const a = await askReceiveRunning();
-	if (a === null) {
-		if (shareSecret === secret) shareSecret = null;
-		return;
+	for (;;) {
+		const a = await askReceiveRunning();
+		// Another link came meanwhile: the question is its own now.
+		if (shareSecret !== secret) return;
+		if (a === null) return void (shareSecret = null);
+		if (a === "nosave") return reloadKeepingShare();
+		// No phone can save yet (it still starts): Android is not at its home screen.
+		if (!phoneSave) status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
+		else if ((await phoneSave("download")) === "saved") return reloadKeepingShare();
 	}
-	if (a === "download" && (await phoneSave?.("download")) !== "saved") return;
-	reloadKeepingShare();
 }
 
 // A share link opened in this tab after its load (the hash changed: no load, so no first script): its secret out of
-// the address bar at once; received on the landing, or asked about where a phone runs.
+// the address bar at once; refused while a phone loads into the browser, received on the landing, a reload with it
+// after the phone ended, or asked about where a phone runs.
 addEventListener("hashchange", () => {
 	const secret = secretOf(location.hash);
 	if (!secret) return;
 	try {
 		history.replaceState(history.state, "", location.pathname + location.search);
 	} catch { /* a browser that refuses a burst of history calls: the address keeps it for now, the page still takes it */ }
+	const ui = androidUi.get();
+	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
 	shareSecret = secret;
-	if (androidUi.get().phase === "landing") return void sessionReady.then(() => startReceive());
+	if (ui.phase === "landing") return void sessionReady.then(() => startReceive());
+	if (ui.ended) return reloadKeepingShare();
 	void receiveWhileRunning(secret);
 });
 
