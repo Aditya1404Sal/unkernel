@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The message after a transfer (android-ui.ts HudUi: files-flow.ts shows it and steps it, open, show, end, gone),
-// drawn as the approved mockup's Sci-fi HUD (android.css .files-hud): on the phone's screen after files went in
+// drawn as a sci-fi HUD (android.css .files-hud): on the phone's screen after files went in
 // (#files-hud, in .android-screen) and over the stage after a Save (#files-hud-stage). One that offers TAP TO OPEN is a
-// button: its click opens the phone's Download folder (filesApi().openDownloads(), which waits for the files' index
-// first) and goes no further, so Android gets no tap, and the focus stays where it was (a focused screen keeps its
+// button: its click opens the phone's Download folder (filesApi().openDownloads(), which waits up to 3 s for the
+// files' index first) and goes no further, so Android gets no tap, and the focus stays where it was (a focused screen keeps its
 // keys). Any other lets taps through to the phone. #files-live (FilesLive), always mounted and visually hidden,
 // announces each new HUD's words.
 import { useRef, type MouseEvent, type PointerEvent } from "react";

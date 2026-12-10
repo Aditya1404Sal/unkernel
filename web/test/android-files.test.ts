@@ -5,7 +5,7 @@
 // where there is one, the passwd step's script with its paths moved into a temp folder, and sendFile, listShared,
 // readShared and openDownloads against a fake machine that records each exec and spawn with its user.
 // What only the phone's mksh, toybox and FUSE can prove (the `true` claim under mksh, toybox's unpadded wc, the bind,
-// INDEX's zygote64 environment, find's -printf) is Task 11's run on a phone.
+// INDEX's zygote64 environment, find's -printf) needs a run on a phone.
 //
 //   node --test web/test/android-files.test.ts
 import test from "node:test";
@@ -26,7 +26,7 @@ const enc = (s: string) => new TextEncoder().encode(s);
 const DOWNLOAD = `${SHARED_ROOT}/Download`;
 const TEMP = ".wasmdroid-in.t1";
 
-test("constants: variant F's user (never root), the shared root, each tab's folder, the margin and the list's length", () => {
+test("constants: the files user (shell, never root), the shared root, each tab's folder, the margin and the list's length", () => {
 	assert.equal(FILES_USER, 2000);
 	assert.notEqual(FILES_USER, 0);
 	assert.equal(SHARED_ROOT, "/storage/emulated/0");
@@ -36,7 +36,7 @@ test("constants: variant F's user (never root), the shared root, each tab's fold
 	assert.equal(LIST_MAX, 500);
 });
 
-test("downloadName: guestName's rules, then FAT's bad characters as _ (Review Focus 2)", () => {
+test("downloadName: guestName's rules, then FAT's bad characters as _", () => {
 	assert.equal(downloadName("a:b?.pdf"), "a_b_.pdf");
 	assert.equal(downloadName('x"*<>|\\.txt'), "x______.txt");
 	assert.equal(downloadName("photo 🌅.jpg"), "photo 🌅.jpg");
@@ -68,7 +68,7 @@ function inShell(sh: string, failing: Record<string, string> = {}) {
 const temps = (dir: string) => readdirSync(dir).filter((n) => n.startsWith(".wasmdroid-in."));
 
 for (const sh of SHELLS) {
-	test(`IN_SH under ${sh}: the name, then ' (1)', ' (2)', a folder's and a link's name skipped, no temp left (Review Focus 2)`, () => {
+	test(`IN_SH under ${sh}: the name, then ' (1)', ' (2)', a folder's and a link's name skipped, no temp left`, () => {
 		const t = inShell(sh);
 		try {
 			const name = (n: string) => {
@@ -270,7 +270,7 @@ interface Fake {
 	cat?: { bytes?: Uint8Array; hold?: boolean; total?: number };
 }
 
-/** A machine whose exec and spawn record each call with its user and answer as the phone did in Task 1. */
+/** A machine whose exec and spawn record each call with its user and answer as a running phone did. */
 function machine(o: Fake = {}) {
 	const execs: Call[] = [];
 	const spawns: Spawned[] = [];
@@ -507,7 +507,7 @@ test("openDownloads waits at most OPEN_WAIT_MS (3 s) for the INDEX queue, then o
 	assert.equal(indexing(m.vm), true, "the INDEX still runs");
 });
 
-test("INDEX runs one at a time: two sends never run INDEX together; the second starts when the first ends; indexed() waits for the queue's end (FS5)", async () => {
+test("INDEX runs one at a time: two sends never run INDEX together; the second starts when the first ends; indexed() waits for the queue's end", async () => {
 	const held: Array<() => void> = [];
 	let running = 0, most = 0;
 	const m = machine({
@@ -625,7 +625,7 @@ test("sendFile: the script's codes are worded by the page: 'short N' and 'taken'
 	await assert.rejects(send(mixed.vm, bytesFile(10, "a.txt")), { message: `mv: Operation not permitted; ${filesTaken("a.txt")}` });
 });
 
-test("sendFile: the guest's own words are the error, 'No space left on device' kept (Review Focus 3)", async () => {
+test("sendFile: the guest's own words are the error, 'No space left on device' kept", async () => {
 	const m = machine({ inSh: { answer: () => ({ err: "cat: xwrite: No space left on device\n", code: 1 }) } });
 	await assert.rejects(send(m.vm, bytesFile(4096, "big.bin")), { message: "cat: xwrite: No space left on device" });
 	assert.ok(!m.execs.some((c) => c.cmd === "rm"), "the script removes its own temp");
@@ -634,7 +634,7 @@ test("sendFile: the guest's own words are the error, 'No space left on device' k
 	await assert.rejects(send(q.vm, bytesFile(8, "a.txt")), { message: "exit 1" });
 });
 
-test("sendFile: a file the browser cannot read stops the writer and says so (F3); one that grew since it was chosen too", async () => {
+test("sendFile: a file the browser cannot read stops the writer and says so; one that grew since it was chosen too", async () => {
 	const broken = {
 		name: "broken.bin",
 		size: 10,
@@ -656,7 +656,7 @@ test("sendFile: a temp name that is not .wasmdroid-in.* is refused before any gu
 	assert.deepEqual(m.execs, []);
 });
 
-// ---- the passwd step (FS1) ----
+// ---- the passwd step ----
 
 test("ensureFilesUser: the bind runs once per machine, as root; a failed one says why and runs again next time", async () => {
 	const m = machine();
@@ -754,7 +754,7 @@ test("readShared: a read past `max` is killed at once and rejects with TooBigToR
 	assert.equal((await readShared(ok.vm, shared("a.bin"), { max })).size, max, "exactly max is read");
 });
 
-test("readShared: no bytes for limitMs kills the read; the error says 'no progress from the phone' (FS4)", async () => {
+test("readShared: no bytes for limitMs kills the read; the error says 'no progress from the phone'", async () => {
 	const m = machine({ cat: { hold: true } });
 	await assert.rejects(readShared(m.vm, shared("big.mp4"), { limitMs: 30 }), { message: "no progress from the phone for 0.03 s" });
 	assert.deepEqual(m.spawns[0]!.kills, ["KILL"]);
@@ -763,7 +763,7 @@ test("readShared: no bytes for limitMs kills the read; the error says 'no progre
 
 // ---- openDownloads ----
 
-test("openDownloads: Task 1's argv, as root; a non-zero exit or an Error line rejects with Android's text", async () => {
+test("openDownloads: am start VIEW_DOWNLOADS, as root; a non-zero exit or an Error line rejects with Android's text", async () => {
 	const m = machine();
 	await openDownloads(m.vm);
 	assert.deepEqual(m.execs, [{ cmd: "am", args: ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], user: 0 }]);

@@ -237,7 +237,7 @@ test("in: the portal closes closeMs after its close starts, and only then may th
 	assert.equal(androidUi.get().portal.kind, "in");
 });
 
-test("in: the HUD opens at most 1500 ms after the last byte, also when the last byte comes before the suck ends; it opens as the portal's close starts (F4)", async (t) => {
+test("in: the HUD opens at most 1500 ms after the last byte, also when the last byte comes before the suck ends; it opens as the portal's close starts", async (t) => {
 	const h = harness(t);
 	// The last byte at 100 ms, inside the suck: no send step, the beam at suckMs, the HUD at suckMs + beamMs.
 	h.f.take([file("tiny.txt", 100)], 0, "drop");
@@ -305,7 +305,7 @@ test("in: too little room refuses every file before any byte: no sendFile, the H
 	h.tick(MOVE.closeMs);
 	assert.deepEqual(androidUi.get().portal, CLOSED);
 	assert.equal(androidUi.get().filesTile, null);
-	// F10: free under the margin is no room at all, never a negative size.
+	// Free under the margin is no room at all, never a negative size.
 	h.g.free = FILES_MARGIN - 5 * MiB;
 	h.f.take([file("c.bin", 10)], 0, "pick");
 	await flush();
@@ -435,7 +435,7 @@ test("android.ts holds Save my phone, Share and Save snapshot while a transfer r
 	for (const b of blockers) assert.ok(b.includes("transfer: files.transferring() ?? files.indexing()"), b);
 });
 
-test("in: the phone fills up on file 2: no beam, the HUD FAILED 'NOT ENOUGH ROOM IN THE PHONE', failed: '1 of 3 files went into Download, then …No space left on device' (Review Focus 3)", async (t) => {
+test("in: the phone fills up on file 2: no beam, the HUD FAILED 'NOT ENOUGH ROOM IN THE PHONE', failed: '1 of 3 files went into Download, then …No space left on device'", async (t) => {
 	const h = harness(t);
 	h.f.take([file("a.pdf", MiB), file("b.pdf", MiB), file("c.pdf", MiB)], 0, "drop");
 	await flush();
@@ -484,7 +484,7 @@ test("in: a second take while one runs, a take while busy() or before ready: ref
 	assert.deepEqual(h.f.runs.map((r) => r.result), ["refused", "running", "refused"]);
 });
 
-test("transferring() covers both directions: a Save while files go in, and files while a Save reads, are refused (F11)", async (t) => {
+test("transferring() covers both directions: a Save while files go in, and files while a Save reads, are refused", async (t) => {
 	const h = harness(t);
 	const f: SharedFile = { path: "/storage/emulated/0/Download/x.pdf", rel: "x.pdf", size: 3, mtime: 1 };
 	h.g.blobs.set(f.path, new Blob(["abc"]));
@@ -673,7 +673,7 @@ test("out: a file over 1 GiB is not read: not saved: tooBigText; a Save reads, d
 	assert.equal(h.f.runs[0]!.result, "refused");
 });
 
-test("out: a file gone since the list: not saved: saveFailed(name, …No such file…), the stage HUD FAILED, no COMPLETE (Review Focus 4)", async (t) => {
+test("out: a file gone since the list: not saved: saveFailed(name, …No such file…), the stage HUD FAILED, no COMPLETE", async (t) => {
 	const h = harness(t);
 	const gone: SharedFile = { path: "/storage/emulated/0/Download/gone.jpg", rel: "gone.jpg", size: 10, mtime: 1 };
 	h.f.save(gone);
@@ -687,7 +687,7 @@ test("out: a file gone since the list: not saved: saveFailed(name, …No such fi
 	assert.equal(h.f.runs[0]!.result, "failed");
 });
 
-test("out: Save all zips the tab's files as phone-Pictures.zip with their sub-paths; over 1 GiB in all is refused before a read (F7: a file listed as 12 bytes and read as 10 is a 10-byte entry)", async (t) => {
+test("out: Save all zips the tab's files as phone-Pictures.zip with their sub-paths; over 1 GiB in all is refused before a read (a file listed as 12 bytes and read as 10 is a 10-byte entry)", async (t) => {
 	const h = harness(t);
 	const made = new Date(2026, 11, 10, 14, 2, 4);
 	const P = "/storage/emulated/0/Pictures";
@@ -718,7 +718,7 @@ test("out: Save all zips the tab's files as phone-Pictures.zip with their sub-pa
 	assert.deepEqual([run.via, run.files, run.landed], ["zip", ["a.png", "Screenshots/b.png"], ["phone-Pictures.zip"]]);
 	h.tick(MOVE.closeMs);
 
-	// Over 1 GiB in all, by the listed sizes: refused with the owner's words, nothing read.
+	// Over 1 GiB in all, by the listed sizes: refused with tooBigText, nothing read.
 	const many: SharedFile[] = [
 		{ path: `${P}/x.mp4`, rel: "x.mp4", size: 700e6, mtime: 1 },
 		{ path: `${P}/y.mp4`, rel: "y.mp4", size: 500e6, mtime: 1 },
@@ -840,7 +840,7 @@ test("android.ts keeps a files download's URL for the flow to revoke", () => {
 	assert.match(opts, /download: \(blob, name\) => \{\n\s*const url = downloadBlob\(blob, name, true, false\);\n\s*return \(\) => URL\.revokeObjectURL\(url\);/);
 });
 
-test("list: a tab switched while its list loads: the late answer is dropped; the newest request wins (Review Focus 5)", async (t) => {
+test("list: a tab switched while its list loads: the late answer is dropped; the newest request wins", async (t) => {
 	const h = harness(t);
 	const one = (rel: string): SharedList => ({ files: [{ path: `/x/${rel}`, rel, size: 1, mtime: 1 }], more: 2, guestNow: 100 });
 	h.f.list("Download");
@@ -892,7 +892,7 @@ test("list: find's words about subfolders it could not read are logged; the list
 	assert.deepEqual(h.logs, ["[files] list Music: find: /storage/emulated/0/Music/x: Permission denied"]);
 });
 
-test("openDownloads: a tap on the HUD opens Download (Task 4's, after the pending INDEX), then the HUD goes", async (t) => {
+test("openDownloads: a tap on the HUD opens Download (after the pending INDEX), then the HUD goes", async (t) => {
 	const h = harness(t);
 	h.f.take([file("a.txt", 10)], 0, "drop");
 	await flush();

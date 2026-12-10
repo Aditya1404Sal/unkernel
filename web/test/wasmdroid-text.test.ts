@@ -471,7 +471,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 
 import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_LEAD, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText } from "../src/wasmdroid-text.ts";
 
-test("files: the design's copy, word for word", () => {
+test("files: the files portal's copy, word for word", () => {
 	assert.deepEqual(hudText({ kind: "in", names: ["trip-notes.pdf"] }), { title: "◇ TRANSFER COMPLETE ◇", line: "trip-notes.pdf → DOWNLOADS", tap: true, tone: "ok" });
 	assert.equal(hudText({ kind: "in", names: ["a", "b", "c"] }).line, "3 FILES → DOWNLOADS");
 	assert.deepEqual(hudText({ kind: "out", name: "photo.jpg" }), { title: "◇ TRANSFER COMPLETE ◇", line: "photo.jpg → YOUR COMPUTER", tap: false, tone: "ok" });

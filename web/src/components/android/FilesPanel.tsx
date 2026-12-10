@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Get files list and its two shells (the approved mockup's scenes 4 and 5). FilesList is the phone's shared folders:
+// The Get files list and its two shells. FilesList is the phone's shared folders:
 // the tabs, one row per file (badge, name, its sub-path, size and age, Save), the room left and Save all (.zip).
 // - FilesPanel (#files-panel), on a wide page: a non-modal panel over the column (absolute, opaque, its own scroll) with
 //   GET_FILES_LABEL and Close; the panel behind it is inert while it shows. Esc inside it closes it (preventDefault, so

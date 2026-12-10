@@ -66,7 +66,7 @@
 /* The focus ring inside the screen, which clips what is outside. */
 #fb:focus-visible { outline-offset: -2px; }
 
-/* The files portal (FilesPortal.tsx), the approved mockup's look on the stage: #files-portal, a button 104 x 150 px at
+/* The files portal (FilesPortal.tsx) on the stage: #files-portal, a button 104 x 150 px at
    --portal-size 104 (a number; its art scales with it), its middle at the left and top FilesPortal.tsx gives it
    (portalPlace, android-layout.ts: right of the phone, or at the screen's right edge), clipped by the stage. The ring turns (purple, cyan and pink, a sheen going round,
    particles drawn in); its label under it. data-kind: open (idle; data-over: a drag on it), in or out; data-step:
@@ -190,7 +190,7 @@
 	100% { left: calc(var(--fx1) + 108px); top: calc(var(--fy) + 245px); opacity: 0; }
 }
 
-/* The message after a transfer (FilesHud.tsx), the mockup's Sci-fi HUD: cyan on near black, scan lines, corner
+/* The message after a transfer (FilesHud.tsx), a sci-fi HUD: cyan on near black, scan lines, corner
    brackets. On the phone (#files-hud, in .android-screen, sized to the screen) or over the stage at its top right
    (#files-hud-stage). It opens from a thin line (data-step open), shows, then flickers once and closes to a line (end);
    tone warn is amber. A button when a tap opens Download (TAP TO OPEN blinking), else taps go through it. */
@@ -455,7 +455,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-key:disabled { opacity: .38; cursor: default; }
 .android-cc[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #row-addfiles, #row-getfiles, #row-files, #sync, #stop) { opacity: .38; }
 #android[data-layout="stack"] :is(#row-addfiles, #row-getfiles) { display: none; }
-/* Add files while the portal shows (the mockup's .tile.on). */
+/* Add files while the portal shows: lit. */
 #row-addfiles[data-on] { background: #164e63; color: #cffafe; border-color: #0e7490; box-shadow: 0 0 12px rgb(34 211 238 / 45%); }
 /* Stacked: one line of buttons under the stage, which wraps; the popovers over it. */
 #android[data-layout="stack"] .android-cc { display: flex; justify-content: center; padding-top: 12px; }
@@ -470,7 +470,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* The light theme's popover tint over the black phone: style.css's own, opaque (as style.css has it where there is no
    backdrop blur), since its glass (86 %) let the phone through as grey; so no blur either. */
 :root[data-theme="light"] :is(#android-settings, #files-sheet) { --popover-bg: rgb(252 252 252); --popover-blur: none; }
-/* Files: the list in the Get files panel (wide) and the Files sheet (stacked), after the mockup's scenes 4 and 5. */
+/* Files: the list in the Get files panel (wide) and the Files sheet (stacked). */
 #android-column:has(#files-panel) { position: relative; overflow: hidden; }
 #files-panel {
 	position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain;

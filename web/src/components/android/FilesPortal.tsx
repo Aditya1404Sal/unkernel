@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The files portal on the stage (#left, Phone.tsx): #files-portal, a button drawn as the approved mockup's portal
+// The files portal on the stage (#left, Phone.tsx): #files-portal, a button drawn as a portal
 // (android.css .files-*), and the move around it, from the store's `portal` (android-ui.ts PortalUi: files-flow.ts
 // steps a transfer through it on MOVE's times; the page opens and closes the idle one, openPortal and closePortal). It
 // shows unless the portal is closed (on a stacked page only a transfer's, `in` and `out`); an idle portal that closes

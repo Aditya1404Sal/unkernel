@@ -4,7 +4,7 @@
 // the shared folders (listShared), one of them read out (readShared), and Download opened on the phone
 // (openDownloads), through the guest's tty server (vm.spawn, vm.exec). Every call that opens a shared file runs as
 // FILES_USER (shell) through Android's FUSE view (SHARED_ROOT); root runs only the passwd step, INDEX and am, which
-// open no path an app can change. What the spike in a running phone found (variant F):
+// open no path an app can change. What a running phone showed:
 //   - A write as shell through /storage/emulated/0 lands as Android's own download does: owner 10082 (MediaProvider),
 //     group 1023 (media_rw), the label media_rw_data_file with MediaProvider's categories; the mode is 0660 (FUSE
 //     makes every create so). It is as fast as root's write to /data/media: about 61 MB/s, bound by the page's pipe.
