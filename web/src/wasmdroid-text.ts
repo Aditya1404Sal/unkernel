@@ -225,6 +225,8 @@ export const fileGone = (old: string) => `its phone is on ${old}, which this sit
 /** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
 export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
 export const SAVE_RUNNING = "a save runs; try again when it is done";
+/** A Save's stage while it waits for the wake's tweaks to end (android.ts waitForTweaks; the toast "Saving: …"). */
+export const SAVE_WAITS_WAKE = "waiting for the phone to finish starting";
 /** Why Off, Stop, Restart, a screen change or Delete download waits: a save runs (or a file loads into the browser). */
 export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it is done.";
 /** Share: the tile, its question and warning, the sender's card and the receiver's, and why a share ends. */

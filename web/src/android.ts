@@ -132,7 +132,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveSt
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
-import { closeWakeApps, setScales, wakeTweaks } from "./android-idle.ts";
+import { WakeWait, closeWakeApps, setScales, wakeTweaks } from "./android-idle.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
@@ -156,7 +156,7 @@ import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
-	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SHARE_HOLDS,
+	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
@@ -505,8 +505,18 @@ async function lookLoop(vm: KernelHandle) {
 	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
 	log(`[host] android: the look service: ${r.line}`);
 }
-/** The machine's wake tweaks (tweak), until they have all ended: a Save, a Download and a Share wait for them first. */
-let tweaks: Promise<void> = Promise.resolve();
+/**
+ * The machine's wake tweaks (tweak), until they have all ended: a Save, a Download and a Share wait for them first
+ * (waitForTweaks). A restore's wait begins before its wake (running), so a Save pressed before the wake's callback
+ * waits too; WAKE_WAIT_CAP_MS bounds a wake that never calls back.
+ */
+const tweaks = new WakeWait();
+const WAKE_WAIT_CAP_MS = 60000;
+/** A save's wait for the wake's tweaks, its status line `save` saying so while it waits. */
+async function waitForTweaks() {
+	if (tweaks.waiting) status("save", `${SAVE_WAITS_WAKE} (${secs()} s)`);
+	await tweaks.done;
+}
 /**
  * Once per wake (android-idle.ts wakeTweaks): the look service on its 20 s check, then Android's night mode; the
  * animation scales at once; the six apps the wake started closed once `screen` (the restored screen's check) has ended,
@@ -514,12 +524,12 @@ let tweaks: Promise<void> = Promise.resolve();
  */
 function tweak(vm: KernelHandle, screen: Promise<unknown>) {
 	const say = (lines: string[]) => { for (const l of lines) log(`[host] android: the idle phone: ${l}`); };
-	tweaks = wakeTweaks({
+	tweaks.run(wakeTweaks({
 		look: () => lookLoop(vm),
 		night: () => applyNight(vm),
 		scales: () => setScales(vm).then(say),
 		close: () => closeWakeApps(vm, () => apk.installing()).then(say),
-	}, screen);
+	}, screen));
 }
 /** The look service's 20 s loop woken after a night mode the page set (wakeLookLoop): its outcome in the host log. */
 async function lookWake(vm: KernelHandle) {
@@ -1721,10 +1731,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	else onHome.push(() => void readGles(vm, gpu));
 	if (from) {
 		const start = screenSample(vm);
-		// The wake's tweaks close the wake's apps once the screen check has ended.
+		// A Save waits from now on, until the wake's tweaks have ended (or the wake ends without them); the tweaks close
+		// the wake's apps once the screen check has ended.
+		tweaks.begin(WAKE_WAIT_CAP_MS);
 		let screened!: () => void;
 		const screen = new Promise<void>((r) => (screened = r));
-		void wakeRestored(vm, from, screen).then(() => checkScreen(vm, start)).finally(screened).then(() => fetchPieces(vm))
+		void wakeRestored(vm, from, screen).finally(() => tweaks.end()).then(() => checkScreen(vm, start)).finally(screened).then(() => fetchPieces(vm))
 			.catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	}
 	// A snapshot session saves from its home screen on: a restored phone is there already, and the look its manifest
@@ -1887,7 +1899,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		try {
 			// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the guest
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
-			await tweaks;
+			await waitForTweaks();
 			await night.hold();
 			const r = await saveGpuSnapshot(vm, gpu, saveContext(s), f);
 			mark("saved");
@@ -2033,7 +2045,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				const copy = blobSave();
 				const gpuSaved = await savedGpu();
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
-				await tweaks;
+				await waitForTweaks();
 				await night.hold();
 				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn }, f);
 				mark(`phone_saved_${n}`);
@@ -2062,7 +2074,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					const gpuSaved = await savedGpu();
 					// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the
 					// guest for its manifest: a scheme change waits for its end.
-					await tweaks;
+					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
 						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn,

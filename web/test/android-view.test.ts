@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
-import { COPY_PRIVATE, FOLDER_REFUSED, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
+import { COPY_PRIVATE, FOLDER_REFUSED, SAVE_WAITS_WAKE, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
 
@@ -75,6 +75,8 @@ test("toastFor save: each stage of a Save (android-gpu.ts saveGpuSnapshot's, wit
 		["compressing the snapshot: 512.0 of 2048.0 MiB (75.5 s)", "Saving: compressing the snapshot: 512.0 of 2048.0 MiB"],
 		["compressing the data disk (82.0 s)", "Saving: compressing the data disk"],
 		["hashing 267.0 MiB (86.1 s)", "Saving: hashing 267.0 MiB"],
+		// Save my phone's wait for the wake's tweaks (android.ts waitForTweaks).
+		[`${SAVE_WAITS_WAKE} (12.4 s)`, "Saving: waiting for the phone to finish starting"],
 	];
 	for (const [line, msg] of stages) assert.deepEqual(toastFor("save", line), { msg, progress: true }, line);
 });
