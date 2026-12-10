@@ -52,6 +52,7 @@ their top):
   update check), `profile.ts` (`/profile.html`), `android-main.tsx`,
   `android-ui.ts`, `android.css`, `android.ts`,
   `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
+  `android-term.ts` and `android-wterm.ts` (the root terminal),
   `android-apk.ts`, `zip-read.ts` (the zip reader for app bundles: directory
   and one entry at a time through Blob.slice), `android-bundle.ts` (the bundle
   reader: the format by content, the parts for 64-bit ARM, the refusals), `share-key.ts` (a share link's secret and
@@ -2770,7 +2771,13 @@ rules without a DOM
 wake), which `web/test/android-manifest.test.ts` runs in Node;
 `src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
 options, the scanout's painter, Save); `src/android-input.ts` the touch
-input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
+input's rules (`web/test/android-input.test.ts`); `src/android-term.ts`
+the root terminal without a DOM (its guest scripts, the line console's
+parser, the key bar's bytes and the session, `termSession`;
+`web/test/android-term.test.ts`); `src/android-wterm.ts` the panel's
+terminal, the only module that imports wterm (`@wterm/dom`), loaded with
+`import()` (its import guard in `web/test/android-term.test.ts`);
+`src/android-apk.ts`
 the APK install (`web/test/android-apk.test.ts`); `src/android-files.ts`
 the guest side of the files portal (send, list, read, index; `web/test/android-files.test.ts`),
 `src/android-drop.ts` the drop's routing (`web/test/android-drop.test.ts`),
@@ -2891,7 +2898,9 @@ panel's rows, tiles and settings with their components.
   screen `#row-full`, Theme `#row-look` (dark or light) and Restart
   Android `#restart` (it asks first, as a change of the CPUs does: the
   dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
-  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc); the rows Back `#row-back` (its key, Esc, at the
+  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc), and
+  under them Terminal `#row-term`, a full-width tile of its own (Terminal,
+  below); the rows Back `#row-back` (its key, Esc, at the
   row's end, `aria-keyshortcuts`: Android takes Esc on the focused
   screen as Back), Home `#row-home` and Apps `#row-apps` (a click on
   the three takes no focus, so a focused screen keeps Esc and typing);
@@ -2925,8 +2934,8 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Theme, Full
-  screen, Off and More `#settings`), and the rest of the
+  APK, "?" for Will my app work? (stacked only: one tap), Terminal, Theme,
+  Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens
   over the row, a sheet along the bottom edge below 640 px; Will my app
@@ -2947,6 +2956,88 @@ panel's rows, tiles and settings with their components.
   to More) or a press outside closes it (a press on the phone that
   closes it does not reach Android); it stays mounted while closed, so
   its controls exist from the first paint.
+- **Terminal** (`src/android-term.ts`, `src/android-wterm.ts`,
+  `PhoneRow.tsx` `#row-term`, `TermPanel.tsx`, `TermKeys.tsx`,
+  `TermSheet.tsx`; the store's `term`): a root shell in the phone through
+  kwtty (`vm.spawn` and `vm.exec` with `user: 0`), one session per page,
+  in the shape of the layout. Wide: a pty in the column's panel
+  (`#term-panel`), drawn by wterm in `#term-host` (12 px on 14 px rows,
+  the grid fit to the panel, `xterm-256color`, the colours of
+  `style.css`'s two terminal palettes by the page's theme), with the key
+  bar under it while the shell runs (Esc, Tab, Ctrl latched for one key,
+  ^C, the arrows, `|`, `/`, `-`, `~`); Esc goes to the shell, Close is a
+  button.
+  Stacked (every stacked page, 640 px and wider too): the line console's
+  sheet (`#term-sheet`, along the bottom edge below 640 px, a centred
+  560 px card from 640 px, on the on-screen keyboard: `useKeyboardInset`
+  sets `--kb-inset` and `--vvh`), its output as lines, a prompt and one
+  input line (`#term-input`, 16 px on touch so nothing zooms), Stop while
+  a command runs, New shell once the shell ended. A layout change hides
+  the terminal and ends a session of the other shape (its note says so);
+  one of the new layout's shape stays. Both show the guard note
+  (`TERM_NOTE`) at the top; no command is filtered. The tile is off
+  until the exec path serves (where Install APK's turns on), after the
+  machine ended and while a save runs (`termOff`); it opens a fresh
+  shell when none of the layout's shape runs, and Close (or the tile)
+  only hides it: the shell runs on and its output is still read. The
+  column's one-overlay rule (wide): the panel is an overlay of the
+  column (absolute, inset 0, opaque), the column scrolled to its top
+  when it opens and not scrolling while it shows, the Control Center
+  under it inert; at most one overlay shows, and a hidden panel stays
+  laid out (`visibility: hidden`), so wterm keeps its grid. The
+  one-sheet rule (stacked): More's popover and the terminal's sheet show
+  one at a time, opening one closes the other (the sheet only hides).
+  The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
+  `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`
+  and `TERM`, then root's (`HOME=/`, `USER=root`, `HISTFILE` empty: no
+  history file); the pty's prompt `root@wasmdroid:/ #` (`PS1`, with
+  `ENV=/dev/null`: no mkshrc), the console's `TERM=dumb`; the shell
+  starts in `/`. Without zygote64's environment, or with one over 48 KiB
+  (`ENV_MAX`: kwtty's OPEN holds 64 KiB), kwtty's own plus ours, and one
+  gray line says so. The line protocol: the console runs one
+  `sh -c LINE_SH` on pipes; each line goes as `<id> <line>` (one line;
+  the id is a random nonce and a count), is checked in a child shell
+  (`-n`: a typo cannot end the loop), runs with stdin from `/dev/null`
+  and stderr into stdout, and a marker line `\036<id> <status> <folder>\036`
+  ends it (the prompt's folder); one command at a time. Its output
+  (`ConsoleFeed`) is plain text: escape sequences dropped, a lone CR
+  ends a line, at most 1000 lines of at most 2000 characters, into the
+  store at most once a frame. Stop sends SIGINT to the shell's process
+  group (`STOP_SH`; the shell traps it and lives on); a second Stop 2 s
+  or more after it (`STOP_KILL_MS`) sends SIGKILL to the group's other
+  processes. The end before a snapshot: every save (Save my phone,
+  Download, the room line's copy, Share, Advanced's Save snapshot)
+  awaits `GpuSaveContext.beforeSnapshot` after its look check and
+  before the quiet (the save's facts: `shellMs`); the page's `term.end()` closes
+  the connection (kwtty hangs the session up), then runs `END_SH` as
+  root: it waits up to 1 s for the shell, then kills every process left
+  in its session (`pkill -9 -s`), within `END_MS` (3 s) whatever the
+  guest does (`term`'s `endMs` says how long). A save refused before it
+  (a blocker, the replace question's No, the look) leaves the shell
+  running. A shell that exits on its own gets `END_SH` too before its end
+  shows (a `cmd &`, then `exit`, leaves no job into a later save), and a
+  save meanwhile waits for it. Off and Stop end the session with the
+  machine (`machineEnded`: no `END_SH`, no wait), as the machine's own
+  end does; no spawn is detachable and nothing attaches, so a restore
+  (Continue, Load, a received phone), Restart or a reload starts with
+  none. The lazy chunk: `@wterm/dom` and its CSS are imported by
+  `src/android-wterm.ts` alone, which `src/android.ts` loads with
+  `import()` on the first wide open (the session's sink), so the landing
+  and a stacked page load no wterm byte; the page never imports
+  `wterms.ts`, `termtabs.ts`, `keys.ts`, `ui.ts` or `kw.ts` (they pull in
+  the desktop). Never recorded: what is typed and printed stays in the
+  terminal (wterm's screen, the console's lines in the store): it is in
+  no status line (`term`: `opening`, `open: pid N`, `ended: <why>`,
+  `failed: <why>`, `unavailable: <why>`), log line, toast, report,
+  `facts` or `window.android` entry (`term` holds the sessions' shape,
+  times, end, whether Android's environment came and `endMs`). The
+  promise is narrow: the shell, its processes, its history and its
+  screen are not saved; a save or share keeps the phone's memory as it
+  is, like everything typed into any app (bytes the kernel already
+  freed, its tty and vsock buffers or zram, can hold some). It covers
+  what is typed and printed, not a command's effects: the files a
+  command writes, Android's logcat lines and the kernel's messages it
+  causes are the phone's, saved and shared as any app's.
 - **Toasts and sheets**: events show as a toast (`#toast`, `toastFor()`,
   in the status lines' words without their times: for example "Installed
   and opened: <package>", each stage of a Save, "Saving: compressing the
@@ -2955,7 +3046,7 @@ panel's rows, tiles and settings with their components.
   of an APK install or of a Save, a Save's refusal and the per-CPU
   memory failure stay 15 s, or until a press on the phone; others go
   after 6 s. Once the session ends (a Save, Off, Stop or a failure),
-  Back, Home, Apps and Install APK dim, and Sync disk and Stop in
+  Back, Home, Apps, Install APK and Terminal dim, and Sync disk and Stop in
   Advanced. About (`#about`) is a sheet for visitors (how to use the
   phone, the six apps and microG with their licences and F-Droid pages, APKs,
   what it needs), with no URL options or numbers; Details (`#details`)
@@ -3006,7 +3097,8 @@ panel's rows, tiles and settings with their components.
   radio group stays as the settings row LOOK, under Screen, so no choice
   is lost; Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
-  `marks`, `facts`, `taps`, `apk`, `files`, `error`) and `globalThis.vm`; `#fb`, a
+  `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no
+  typed or printed text, `error`) and `globalThis.vm`; `#fb`, a
   2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
   border or padding of its own; `#left`; `#log`, one element whose text
   holds the console's last lines, there before `DOMContentLoaded`;

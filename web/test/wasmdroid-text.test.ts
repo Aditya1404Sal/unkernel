@@ -495,7 +495,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	const fin = src.indexOf("} finally {", run);
 	assert.ok(run >= 0 && fin > run && src.indexOf("await share?.()", run) > fin, "the share is awaited after the save's finally");
 	// Off and Stop wait only for writes to the saved phone, never for a share; closing the tab asks for both.
-	assert.ok(src.includes("if (!writesSaved()) return void vm.stop("));
+	assert.match(src, /if \(!writesSaved\(\)\) \{\s*void vm\.stop\(/);
 	assert.ok(src.includes("if (!writesSaved() && !shareRuns()) return;"));
 	// A CPU change waits for a share as for a save.
 	assert.ok(src.includes("cpusBusy(phoneSaving ? \"running\" : saveState(), apk.installing(), shareRuns(), files.transferring())"));

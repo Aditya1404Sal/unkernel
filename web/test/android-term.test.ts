@@ -23,7 +23,7 @@ import {
 	ConsoleFeed, END_SH, ENV_MAX, ENV_SH, LINE_SH, STOP_SH, ctrlOf, keyboardInset, lineCommand, parseEnviron, shellEnv, termKeySeq, termSession,
 	type TermSink,
 } from "../src/android-term.ts";
-import { TERM_NONE, type TermUi } from "../src/android-ui.ts";
+import { TERM_NONE, androidUi, uiTerm, type TermUi } from "../src/android-ui.ts";
 import { TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_STOPPED, termEndText, termFailed } from "../src/wasmdroid-text.ts";
 
 test("parseEnviron: NUL-separated pairs, the first = splits, junk skipped", () => {
@@ -193,18 +193,19 @@ type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<s
 
 /**
  * A session on fake machines (vmA, then vmB): exec records `[file, ...args]` and the user, answers ENV_SH with ENVIRON
- * (or exit `envExit`, after `envMs` on the clock), END_SH (never, with `endNever`) and STOP_SH with exit 0; spawn
- * records its arguments and gives a fake Pty or Subprocess (pid 321), or rejects with `spawnFail`. The sink records
- * writes and disposals; `frame` runs at once, `now` is `clock`, the nonce is abcdef012345.
+ * (or exit `envExit`, after `envMs` on the clock), END_SH (never, with `endNever`; once `endGate` settles, when set) and
+ * STOP_SH with exit 0; spawn records its arguments and gives a fake Pty or Subprocess (pid 321), or rejects with
+ * `spawnFail`. The sink records writes and disposals; `frame` runs at once, `now` is `clock`, the nonce is
+ * abcdef012345. `o.ui` and `o.status` get the session's calls too (the page's store and status lines).
  */
-function harness(o: { endMs?: number } = {}) {
+function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
 	const execs: Exec[] = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
 	const ptys: ReturnType<typeof fakePty>[] = [], procs: ReturnType<typeof fakeProc>[] = [];
 	let term: TermUi = { ...TERM_NONE };
 	const h = {
 		execs, spawns, statusLines, ptys, procs,
 		clock: 1000, envExit: 0, envMs: 0, endNever: false, sinkAppCursor: false,
-		spawnFail: null as Error | null, sinkFail: null as Error | null,
+		spawnFail: null as Error | null, sinkFail: null as Error | null, endGate: null as Promise<void> | null,
 		ui: () => term,
 		get pty() { return ptys.at(-1)!; },
 		get proc() { return procs.at(-1)!; },
@@ -230,6 +231,7 @@ function harness(o: { endMs?: number } = {}) {
 					return h.envExit ? { stdout: "", stderr: "no zygote64 under init\n", exitCode: h.envExit, signal: null } : { stdout: ENVIRON, stderr: "", exitCode: 0, signal: null };
 				}
 				if (args[1] === END_SH && h.endNever) return new Promise(() => {});
+				if (args[1] === END_SH && h.endGate) await h.endGate;
 				return { stdout: "", stderr: "", exitCode: 0, signal: null };
 			},
 			async spawn(file: string, args: readonly string[], opts: Record<string, unknown>) {
@@ -254,8 +256,14 @@ function harness(o: { endMs?: number } = {}) {
 	h.vmA = vm("A");
 	h.vmB = vm("B");
 	h.api = termSession({
-		ui: (t) => void (term = { ...term, ...t }),
-		status: (l) => void statusLines.push(l),
+		ui: (t) => {
+			term = { ...term, ...t };
+			o.ui?.(t);
+		},
+		status: (l) => {
+			statusLines.push(l);
+			o.status?.(l);
+		},
 		sink: async () => {
 			if (h.sinkFail) throw h.sinkFail;
 			return h.sink;
@@ -476,6 +484,39 @@ test("the shell's own end: exit and signal in their words", async () => {
 	assert.equal(h.ui().note, termEndText({ kind: "signal", signal: 9 }));
 });
 
+test("the shell's own exit: END_SH for its session first (a job left by `cmd &`, then `exit`), and a save meanwhile waits for it (Review Focus 1)", async () => {
+	const h = harness();
+	const endShs = () => h.execs.filter((e) => e.argv[2] === END_SH).length;
+	await h.api.open("line");
+	let release!: () => void;
+	h.endGate = new Promise<void>((r) => (release = r));
+	h.proc.end({ type: "exit", code: 0 }); await tick();
+	assert.deepEqual(h.execs.at(-1), { argv: ["/system/bin/sh", "-c", END_SH, "sh", "321"], user: 0 }, "END_SH for the shell's session, as root");
+	assert.equal(h.ui().state, "open", "not ended until END_SH has run");
+	assert.equal(h.api.run("ls"), false, "no command into a shell that exited");
+	let saved = false;
+	const save = h.api.end("save").then(() => void (saved = true));
+	await tick();
+	assert.equal(saved, false, "a save waits for it");
+	release();
+	await save;
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end, h.statusLines.at(-1)], ["ended", termEndText({ kind: "exit", code: 0 }), "exit", "ended: exit"]);
+	assert.equal(endShs(), 1, "one END_SH");
+	assert.equal(h.proc.closed, 0, "the connection ends with the shell: its last output is still read");
+	// A lost connection is not the shell's exit: it shows at once, with no END_SH.
+	await h.api.open("pty");
+	h.pty.end({ type: "lost" }); await tick();
+	assert.deepEqual([h.ui().state, endShs()], ["ended", 1]);
+	// The machine's end while END_SH runs: off at once, and the shell's end does not replace it.
+	await h.api.open("pty");
+	h.endGate = new Promise<void>((r) => (release = r));
+	h.pty.end({ type: "signal", signal: 9, coreDumped: false }); await tick();
+	h.api.machineEnded();
+	assert.equal(h.ui().note, termEndText({ kind: "off" }));
+	release(); await tick();
+	assert.deepEqual([h.ui().note, h.api.runs[2]!.end], [termEndText({ kind: "off" }), "off"]);
+});
+
 test("without Android's env the shell still starts, and says so once", async () => {
 	const h = harness();
 	h.envExit = 1;
@@ -508,6 +549,29 @@ test("no typed line and no output in runs or status lines (Review Focus 2)", asy
 	await h.api.end("save");
 	const seen = JSON.stringify({ runs: h.api.runs, status: h.statusLines });
 	for (const m of ["wasmdroid-typed", "wasmdroid-out"]) assert.ok(!seen.includes(m), m);
+});
+
+test("as the page wires it, typed lines and output stay in the store: never in window.android, facts, reports or status lines (Review Focus 2)", async (t) => {
+	t.after(() => androidUi.set({ term: TERM_NONE }));
+	// android.ts's session: the store's term (uiTerm), and the status line `term` among the page's (window.android.state).
+	const state: Record<string, string> = {};
+	const h = harness({ ui: uiTerm, status: (v) => void (v === null ? delete state.term : (state.term = v)) });
+	await h.api.open("line");
+	h.api.run("echo wasmdroid-typed-1f2e");
+	h.proc.push("wasmdroid-out-9a8b\n\x1eabcdef012345.1 0 /\x1e\n"); await tick();
+	const lines = JSON.stringify(androidUi.get().term.lines);
+	assert.ok(lines.includes("wasmdroid-typed-1f2e") && lines.includes("wasmdroid-out-9a8b"), "the console's lines are in the store");
+	await h.api.end("save");
+	const seen = JSON.stringify({ state, term: h.api.runs });
+	for (const m of ["wasmdroid-typed", "wasmdroid-out"]) assert.ok(!seen.includes(m), m);
+	// android.ts gives window.android the runs only and the status lines `term` only, and reads nothing else of the
+	// session or the store's term: its facts, reports, toasts and log are made of its own values.
+	const src = code(join(SRC, "android.ts"));
+	assert.match(src, /\bpage\.term = term\.runs;/);
+	assert.match(src, /\bstatus: \(v\) => status\("term", v\)/);
+	assert.deepEqual([...new Set([...src.matchAll(/(?<![\w$.-])term\.(\w+)/g)].map((m) => m[1]))].sort(), ["end", "machineEnded", "never", "ready", "runs"]);
+	assert.deepEqual(src.match(/\.term\b/g), [".term"], "page.term only: the store's term is not read");
+	assert.ok(!/\.lines\b/.test(src), "no console line is read");
 });
 
 test("keys: Ctrl latches for one key or one typed character", async () => {

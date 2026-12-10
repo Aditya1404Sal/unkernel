@@ -84,6 +84,14 @@
 // restore's wake: android-look-loop.ts startLookLoop), and woken after each night mode the page sets (wakeLookLoop).
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
+// The root terminal (Terminal, beside the phone): a root shell in the phone through kwtty (android-term.ts termSession,
+// one session per page), a pty in the column's panel on a wide page (wterm, android-wterm.ts, loaded with import() on
+// the first wide open) and the line console's sheet on a stacked one. Its shell can start once the exec path serves
+// (term.ready, where Install APK's does), not after the machine ended. Every snapshot ends it first, after the save's
+// look check (GpuSaveContext.beforeSnapshot: Save my phone, Download, the room line's copy, Share, Save snapshot), so
+// the shell and the processes of its session are in no save; Off and Stop end it with the machine (machineEnded, no
+// wait), and so does the machine's own end; a restore or a reload starts with none. What is typed and printed goes to
+// the terminal only: window.android.term holds its runs, the status line `term` its states.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
 // and a release of the mouse, a finger or a pen are one finger (android-input.ts), a right click is Back, the wheel
 // scrolls (a short swipe at the pointer; Ctrl and the wheel zoom the page); no pointer lock. Keys go to Android while
@@ -104,7 +112,8 @@
 // and #delete-gone, and the downloads' #saved-download, #room-download and
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
 // .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
-// with their cards, so a click on the page is matched to them.
+// with their cards, so a click on the page is matched to them. The terminal's panel mounts its terminal in #term-host
+// (TermPanel.tsx renders it on a wide page) when its first shell opens.
 // Files (files-flow.ts, the portal beside the phone): Add files (a drop on the portal, a click to choose, a file of a
 // drop on the phone that is not an app) sends files into the phone's Download folder, and Files' Get files saves one
 // file, or a tab's as a .zip, to the computer. One transfer runs at a time, in either direction; it holds a Save and a
@@ -135,10 +144,11 @@ import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
+import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -329,6 +339,13 @@ const files = filesFlow({
 });
 setFilesApi(files);
 page.files = files.runs;
+// The root terminal (android-term.ts termSession): one session per page, the panel's pty on a wide page (its terminal,
+// android-wterm.ts, loaded on the first wide open) or the line console on a stacked one. Its shell starts once the exec
+// path serves (term.ready, where Install APK's does). What is typed and printed stays in the terminal: window.android
+// gets its runs, the status line `term` its states.
+const term = termSession({ ui: uiTerm, status: (v) => status("term", v), sink: async () => (await import("./android-wterm.ts")).mountTerm(document.getElementById("term-host")!) });
+setTermApi(term);
+page.term = term.runs;
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -953,6 +970,7 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	status("stage", `not started: ${why} (the card on the page says more)`);
 	apk.never(why);
 	files.never(why);
+	term.never(why);
 	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card on the page says why)");
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
@@ -1734,18 +1752,21 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	prefetchFor(vm, s);
 	facts.display = "scanout";
-	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
-	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => tweak(vm));
+	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
+	// once Android's boot completed (at once after a restore).
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => tweak(vm));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
+		term.ready(vm);
 	}
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);
-		// The panel's state line says Ended; Back, Home, Apps and Install APK dim, as after a Save.
+		// The panel's state line says Ended; Back, Home, Apps, Install APK and Terminal dim, as after a Save; the
+		// terminal's session ended with the machine.
 		setRunningSince(null);
 		uiEnded();
+		term.machineEnded();
 	});
 	paint(vm);
 	inputs(vm);
@@ -1925,7 +1946,8 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
 			await waitForTweaks();
 			await night.hold();
-			const r = await saveGpuSnapshot(vm, gpu, saveContext(s), f);
+			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's).
+			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot: () => term.end("off") }, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
@@ -2060,6 +2082,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			uiShare({ stage: "saving" });
 		}
 		const goesOn = () => { touch.saving = false; };
+		// The terminal's shell ends before the snapshot (after the look check): a share's note says so, else a save's.
+		const beforeSnapshot = () => term.end(kind === "share" ? "share" : "save");
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;
@@ -2071,7 +2095,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn }, f);
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn, beforeSnapshot }, f);
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -2101,7 +2125,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
-						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn,
+						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
 					}, f);
 					mark(`phone_saved_${n}`);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
@@ -2625,9 +2649,14 @@ function inputs(vm: KernelHandle) {
 	$("row-back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
 	$("row-home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
 	$("row-apps").onclick = () => { if (!touch.saving) void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}); };
-	// Off and Stop wait for a save that runs: the machine's end would cut the save short.
+	// Off and Stop wait for a save that runs: the machine's end would cut the save short. The terminal's session ends
+	// with the machine at once (machineEnded: no END_SH to wait for), so Off is never held by it.
 	const stop = () => {
-		if (!writesSaved()) return void vm.stop({ reason: "stopped from the page" });
+		if (!writesSaved()) {
+			void vm.stop({ reason: "stopped from the page" });
+			term.machineEnded();
+			return;
+		}
 		log(`[host] android: Off or Stop refused: ${SAVE_HOLDS}`);
 		uiToast({ msg: SAVE_HOLDS, stay: true });
 	};
@@ -2657,6 +2686,7 @@ main().catch((e: unknown) => {
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");
 	files.never("Android did not start");
+	term.never("Android did not start");
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

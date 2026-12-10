@@ -8,8 +8,9 @@
 // bar's bytes (ctrlOf, termKeySeq), the on-screen keyboard's height (keyboardInset), and the session (termSession):
 // one shell at a time for the page's life, never detachable, so no shell outlives its machine or comes back with a
 // restore. The page ends it before every snapshot (end): its connection closed, then what is left of its session
-// killed (END_SH), within END_MS whatever the guest does. What is typed and printed goes only to the terminal: never into
-// runs or a status line.
+// killed (END_SH), within END_MS whatever the guest does; a shell that exits on its own gets END_SH too (a job it left
+// runs in its session), before its end shows. What is typed and printed goes only to the terminal: never into runs or a
+// status line.
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { PtyError, type Pty, type PtyEnd, type Subprocess } from "../../js/core/tty.ts";
 import { ZYGOTE_SH } from "./android-manifest.ts";
@@ -329,8 +330,8 @@ export interface TermSink {
 
 /**
  * A session as the page records it (window.android): its shape, when it started (`at`), opened and ended, how it ended,
- * whether it had Android's environment, and how long end() took (`endMs`; END_MS: the guest did not answer in time).
- * Never a typed line or output.
+ * whether it had Android's environment, and how long its END_SH took (`endMs`: end()'s, or after the shell's own exit;
+ * END_MS: the guest did not answer in time). Never a typed line or output.
  */
 export interface TermRun { shape: TermShape; at: number; opened?: number; ended?: number; end?: TermEnd["kind"] | "failed"; android?: boolean; endMs?: number }
 
@@ -412,7 +413,7 @@ interface Session {
 	opened: Promise<void>;
 	/** The page ended it (end(), the machine's end): the shell's own end is not reported then. */
 	closing: boolean;
-	/** end()'s promise, and whether it settled. */
+	/** The END_SH that ends it (end(), or after the shell's own exit), and whether it settled. */
 	ending?: Promise<void>;
 	endSettled: boolean;
 	pty?: Pty;
@@ -635,11 +636,18 @@ export function termSession(o: TermOptions): TermApi {
 		});
 	}
 
-	/** The shell's own end: its exit, a signal, or its connection lost; nothing once the page ended it. */
+	/**
+	 * The shell's own end: its exit, a signal, or its connection lost; nothing once the page ended it. After an exit or a
+	 * signal a job the shell left (`cmd &`, then `exit`) may run on in its session: END_SH ends it before the end shows,
+	 * and a save meanwhile waits for it (end gives `ending`). The connection is not closed: its last output is still read.
+	 */
 	function watch(s: Session, ended: Promise<PtyEnd>) {
 		const own = (e: TermEnd) => {
-			if (s.closing || s.state === "ended") return;
-			setEnded(s, e.kind, termEndText(e));
+			if (s.closing || s.state === "ended" || s.ending) return;
+			if (e.kind === "lost") return setEnded(s, e.kind, termEndText(e));
+			s.ending = endWithin(s, () => endSh(s)).then(() => {
+				if (s.state !== "ended") setEnded(s, e.kind, termEndText(e));
+			});
 		};
 		ended.then(
 			(e) => own(e.type === "exit" ? { kind: "exit", code: e.code } : e.type === "signal" ? { kind: "signal", signal: e.signal } : { kind: "lost" }),
@@ -654,16 +662,31 @@ export function termSession(o: TermOptions): TermApi {
 		if (s.state === "ended") return DONE;
 		s.closing = true;
 		setEnded(s, why, termEndText({ kind: why }));
-		const t0 = now();
-		const work = (async () => {
+		s.ending = endWithin(s, async () => {
 			s.abort.abort();
 			await s.opened;
 			await (s.pty ?? s.proc)?.close().catch(() => {});
-			if (s.pid) await s.vm.exec(SH, ["-c", END_SH, "sh", String(s.pid)], { user: 0, signal: AbortSignal.timeout(endMs) }).catch(() => {});
-		})();
-		s.ending = new Promise<void>((resolve) => {
+			if (s.pid) await endSh(s);
+		});
+		return s.ending;
+	}
+
+	/** END_SH as root for the session the shell leads: it ends what is left of it; never rejects. */
+	async function endSh(s: Session): Promise<void> {
+		try {
+			await s.vm.exec(SH, ["-c", END_SH, "sh", String(s.pid)], { user: 0, signal: AbortSignal.timeout(endMs) });
+		} catch {
+			// The machine is gone or did not answer within endMs: nothing more to end.
+		}
+	}
+
+	/** `work` for `s`'s end, given up after endMs whatever the guest does; the run records how long it took. */
+	function endWithin(s: Session, work: () => Promise<void>): Promise<void> {
+		const t0 = now();
+		const done = work();
+		return new Promise<void>((resolve) => {
 			const timer = setTimeout(resolve, endMs);
-			void work.finally(() => {
+			void done.finally(() => {
 				clearTimeout(timer);
 				resolve();
 			});
@@ -671,7 +694,6 @@ export function termSession(o: TermOptions): TermApi {
 			s.run.endMs = Math.round(now() - t0);
 			s.endSettled = true;
 		});
-		return s.ending;
 	}
 
 	/** The machine went (or another took its place): the session ends with it, its connection closed, no END_SH. */
@@ -716,7 +738,7 @@ export function termSession(o: TermOptions): TermApi {
 		},
 		run(line) {
 			const s = cur;
-			if (!s || s.shape !== "line" || s.state !== "open" || s.cmd || !s.stdin || !s.feed) return false;
+			if (!s || s.shape !== "line" || s.state !== "open" || s.ending || s.cmd || !s.stdin || !s.feed) return false;
 			const id = `${s.nonce}.${++s.n}`;
 			s.cmd = { id };
 			s.feed.cmd(`${termPrompt(s.cwd)} ${line}`);

@@ -18,7 +18,7 @@ import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "..
 import { decodeHead, decodePieceInto } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { saveBlocker } from "../src/android-cpus.ts";
-import { NoRoom, continuePhone, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
+import { NoRoom, continuePhone, saveGpuSnapshot, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { replaceNeeded } from "../src/saved-phone.ts";
@@ -316,6 +316,41 @@ test("savePhone refuses a look not in place before the pause, having woken the l
 	// A wake that fails changes nothing of the refusal.
 	const failing = { ...ctx, wakeLook: () => Promise.reject(new Error("no answer")) };
 	await assert.rejects(savePhone(machine().vm, GPU, failing, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
+});
+
+test("savePhone ends the terminal's shell after the look check and before the snapshot (Review Focus 1, 2)", async () => {
+	const events: string[] = [], { root } = fakeOpfs(), { vm, ran } = machine({ events });
+	const ctx = {
+		...context(), beforeSnapshot: async () => {
+			events.push("shell ended");
+			assert.equal(ran.opts, undefined, "before the snapshot");
+			assert.deepEqual(ran.execs, ["cmd uimode night"], "after the look was read, before the quiet's wake");
+		},
+	};
+	await savePhone(vm, GPU, ctx, {}, seams(root));
+	assert.equal(events[0], "shell ended");
+	assert.equal(events.filter((e) => e === "shell ended").length, 1);
+});
+
+test("a save refused by its look check leaves the shell alone", async () => {
+	const { root } = fakeOpfs();
+	const events: string[] = [], { vm, ran } = machine({ events });
+	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen, beforeSnapshot: async () => void events.push("shell ended") };
+	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /the light look in place/);
+	await assert.rejects(saveGpuSnapshot(vm, GPU, ctx), /the light look in place/);
+	assert.deepEqual(events, [], "the shell runs on");
+	assert.equal(ran.opts, undefined, "no snapshot");
+});
+
+test("saveGpuSnapshot ends the shell before its snapshot", async () => {
+	const events: string[] = [], { vm } = machine({ events });
+	(vm as unknown as { snapshot: () => Promise<never> }).snapshot = async () => {
+		events.push("snapshot");
+		throw new Error("stop here");
+	};
+	const ctx = { ...context(), beforeSnapshot: async () => void events.push("shell ended") };
+	await assert.rejects(saveGpuSnapshot(vm, GPU, ctx), /stop here/);
+	assert.deepEqual(events, ["shell ended", "snapshot"]);
 });
 
 test("cores note", () => {
