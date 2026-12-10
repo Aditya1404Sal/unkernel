@@ -351,17 +351,19 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	--off-w: 76px;
 	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px;
 	grid-template-areas:
-		"brand brand" "state state" "savecard savecard" "save save" "apk full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
+		"brand brand" "state state" "savecard savecard" "save save" "apk addfiles" "getfiles full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
 		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "rule3 rule3"
 		"links links" "report report" "adv adv";
 }
 #android[data-layout="wide"] :is(#android-settings, #android-row) { display: contents; }
-#android[data-layout="wide"] :is(#settings, .cc-apk-q, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
+#android[data-layout="wide"] :is(#settings, #row-files, .cc-apk-q, .android-pop-close, .cc-restart > .android-pop-note) { display: none; }
 #android[data-layout="wide"] .cc-brand { grid-area: brand; margin-bottom: 18px; }
 #android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
 #android[data-layout="wide"] .cc-savecard { grid-area: savecard; margin-bottom: 12px; }
 #android[data-layout="wide"] .cc-save { grid-area: save; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }
+#android[data-layout="wide"] #row-addfiles { grid-area: addfiles; margin-bottom: 8px; }
+#android[data-layout="wide"] #row-getfiles { grid-area: getfiles; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-full { grid-area: full; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-look { grid-area: look; }
 #android[data-layout="wide"] .cc-restart { grid-area: restart; display: grid; }
@@ -451,11 +453,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
    ended, dim (Sync disk and Stop in Advanced too: they stay enabled). */
 .android-key { gap: 6px; }
 .android-key:disabled { opacity: .38; cursor: default; }
-.android-cc[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #sync, #stop) { opacity: .38; }
+.android-cc[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #row-addfiles, #row-getfiles, #row-files, #sync, #stop) { opacity: .38; }
+#android[data-layout="stack"] :is(#row-addfiles, #row-getfiles) { display: none; }
+/* Add files while the portal shows (the mockup's .tile.on). */
+#row-addfiles[data-on] { background: #164e63; color: #cffafe; border-color: #0e7490; box-shadow: 0 0 12px rgb(34 211 238 / 45%); }
 /* Stacked: one line of buttons under the stage, which wraps; the popovers over it. */
 #android[data-layout="stack"] .android-cc { display: flex; justify-content: center; padding-top: 12px; }
 .android-cc-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-#android[data-layout="stack"] #android-settings {
+#android[data-layout="stack"] :is(#android-settings, #files-sheet) {
 	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0;
 	display: flex; flex-direction: column; gap: 10px; width: min(340px, calc(100vw - 16px)); padding: 12px 16px;
 	max-height: calc(100dvh - var(--st) - var(--tb-h) - 96px); overflow-y: auto; overscroll-behavior: contain;
@@ -464,7 +469,34 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="stack"] .cc-restart { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 /* The light theme's popover tint over the black phone: style.css's own, opaque (as style.css has it where there is no
    backdrop blur), since its glass (86 %) let the phone through as grey; so no blur either. */
-:root[data-theme="light"] #android-settings { --popover-bg: rgb(252 252 252); --popover-blur: none; }
+:root[data-theme="light"] :is(#android-settings, #files-sheet) { --popover-bg: rgb(252 252 252); --popover-blur: none; }
+/* Files: the list in the Get files panel (wide) and the Files sheet (stacked), after the mockup's scenes 4 and 5. */
+#android-column:has(#files-panel) { position: relative; overflow: hidden; }
+#files-panel {
+	position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain;
+	background: var(--color-bg); color: var(--color-fg);
+}
+#files-panel:focus { outline: none; }
+.files-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.files-title, .files-subhead { font: 600 11px/1.3 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--color-muted); }
+.files-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.files-lead, .files-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
+.files-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.files-tab { height: 26px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: 7px; font: 12px var(--font-sans); color: var(--color-muted); }
+.files-tab[aria-selected="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); border-color: var(--color-line-strong); }
+.files-rows { display: flex; flex-direction: column; }
+.files-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--color-line); }
+.files-badge { flex: none; width: 38px; padding: 3px 0; border-radius: 5px; text-align: center; font: 600 10px/1 var(--font-mono); color: #18181b; }
+.files-info { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 12.5px; }
+.files-name { overflow-wrap: anywhere; }
+.files-sub, .files-meta { font-size: 11px; color: var(--color-faint); overflow-wrap: anywhere; }
+.files-save { flex: none; }
+.files-foot { display: flex; justify-content: flex-end; padding-top: 4px; }
+.files-addbox {
+	display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border: 1px dashed var(--color-line-strong); border-radius: 10px;
+	font: 13px var(--font-sans); color: var(--color-fg);
+}
+.files-addnote { font-size: 11.5px; color: var(--color-faint); }
 /* Close, below 640 px only (the end of this block), at the links' end. */
 .android-pop-close { display: none; margin-left: auto; }
 /* "Will my app work?": over the slim row; on a wide page in the panel, under the tiles. */
@@ -496,7 +528,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* iOS zooms into a field under 16 px when it takes the focus. */
 @supports (-webkit-touch-callout: none) { #cpus { font-size: 16px; } }
 @media (max-width: 639.98px) {
-	#android[data-layout="stack"] #android-settings {
+	#android[data-layout="stack"] :is(#android-settings, #files-sheet) {
 		position: fixed; left: 0; right: 0; bottom: 0; translate: none; width: auto; max-height: 80dvh;
 		padding-bottom: calc(12px + var(--sb)); border-radius: 16px 16px 0 0;
 	}

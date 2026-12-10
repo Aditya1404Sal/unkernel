@@ -176,3 +176,16 @@ test("android.css times the move with MOVE's numbers", () => {
 		}
 	}
 });
+
+test("android.css: the files tiles sit after Install APK in the wide grid; each layout hides the other's buttons", () => {
+	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"apk addfiles" "getfiles full" "look restart"/);
+	assert.equal(decls('#android[data-layout="wide"] #row-addfiles')["grid-area"], "addfiles");
+	assert.equal(decls('#android[data-layout="wide"] #row-getfiles')["grid-area"], "getfiles");
+	assert.match(css, /#android\[data-layout="stack"\] :is\(#row-addfiles, #row-getfiles\) \{ display: none; \}/);
+	assert.match(css, /#android\[data-layout="wide"\] :is\([^)]*#row-files[^)]*\)/);
+	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-addfiles, #row-getfiles, #row-files/);
+	// The Get files panel covers the column, opaque, with its own scroll.
+	const panel = decls("#files-panel");
+	assert.equal(panel.position, "absolute");
+	assert.equal(panel["overflow-y"], "auto");
+});

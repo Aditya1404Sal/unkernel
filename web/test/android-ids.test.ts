@@ -44,8 +44,8 @@ test("every id the scripts and tests take is rendered", () => {
 	assert.deepEqual(missing, [], `taken: ${[...taken].sort().join(" ")}\nrendered: ${[...rendered].sort().join(" ")} ${prefixes.join("* ")}*`);
 });
 
-test("the prefixed ids are res- and look-", () => {
-	assert.deepEqual([...new Set(prefixes)].sort(), ["look-", "res-"]);
+test("the prefixed ids are files-tab-, res- and look-", () => {
+	assert.deepEqual([...new Set(prefixes)].sort(), ["files-tab-", "look-", "res-"]);
 });
 
 test("the wired ids are each rendered exactly once", () => {
@@ -172,4 +172,14 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
 	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
+});
+
+test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
+	for (const id of ["row-addfiles", "row-getfiles", "row-files", "filesinput", "files-panel", "files-sheet", "files-add", "files-save-all"])
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	const row = component("PhoneRow.tsx");
+	assert.match(row, /id="row-addfiles"[^>]*data-help=\{ADD_FILES_TIP\}/);
+	assert.match(row, /id="row-getfiles"[^>]*data-help=\{GET_FILES_TIP\}/);
+	assert.match(row, /id="filesinput"[^>]*type="file"[^>]*multiple/);
+	assert.ok(!/id="filesinput"[^>]*accept=/.test(row));
 });

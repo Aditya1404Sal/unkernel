@@ -8,7 +8,8 @@
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Theme,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
 // - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Theme, Full screen, Off, More);
-//   More opens the rest (SettingsPopover.tsx, Save my phone and Download among it) as a popover over the row, a bottom sheet below 640 px.
+//   More opens the rest (SettingsPopover.tsx, Save my phone and Download among it) as a popover over the row, a bottom sheet below 640 px;
+//   Files (#row-files) opens the Files sheet (FilesPanel.tsx) the same way.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
 // goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.
@@ -18,6 +19,7 @@ import { useAndroidUi } from "../../android-ui.ts";
 import { stateLine } from "../../android-view.ts";
 import { ApkPanel } from "./ApkPanel.tsx";
 import { BrandRow } from "./BrandRow.tsx";
+import { FilesSheet } from "./FilesPanel.tsx";
 import { PhoneRow } from "./PhoneRow.tsx";
 import { SettingsPopover } from "./SettingsPopover.tsx";
 
@@ -34,6 +36,7 @@ export function ControlPanel() {
 				<StateLine />
 			</SettingsPopover>
 			<ApkPanel />
+			<FilesSheet />
 		</div>
 	);
 }

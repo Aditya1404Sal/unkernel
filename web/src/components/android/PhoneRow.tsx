@@ -2,22 +2,45 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
 // Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
-// wide panel has the link), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
+// wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
 // and #row-off and alone sets their .disabled; Theme and Full screen are the page's own. android.css lays these same
 // buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Back, Home and Apps as
 // rows, Off at its foot, More not shown), on a stacked one as the slim row under the phone. A click on Back, Home or
 // Apps leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
-import type { MouseEvent } from "react";
-import { androidUi, pageTheme, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
-import { INSTALL_APK_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
-import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PowerIcon, SettingsIcon, SunIcon } from "../icons.tsx";
+import type { ChangeEvent, MouseEvent } from "react";
+import { flushSync } from "react-dom";
+import { androidUi, closePortal, filesApi, openPortal, pageTheme, uiApkPanel, uiFiles, useAndroidUi } from "../../android-ui.ts";
+import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
+import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
 
 /** Theme: the other of dark and light (the panel's Theme row has Auto too). */
 const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "dark");
 const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("left")?.requestFullscreen())?.catch(() => {});
 
 const B = "btn btn-sm android-key";
+/** Opens or closes Files; opening reads the open tab. */
+const toggleFiles = () => {
+	const s = androidUi.get();
+	uiFiles({ filesOpen: !s.filesOpen });
+	if (!s.filesOpen) filesApi()?.list(s.filesTab);
+};
+/** Add files: opens the portal and focuses it, or closes the one this tile opened; a transfer's portal is left alone. */
+const toggleAdd = () => {
+	const p = androidUi.get().portal;
+	if (p.kind === "closed" || (p.kind === "open" && p.by === "drag")) {
+		flushSync(() => openPortal("tile"));
+		document.getElementById("files-portal")?.focus();
+	} else if (p.kind === "open") closePortal();
+};
+/** Files chosen with the portal's picker go in; the input is emptied so the same file can be chosen again. */
+const picked = (e: ChangeEvent<HTMLInputElement>) => {
+	const input = e.currentTarget, files = [...(input.files ?? [])];
+	input.value = "";
+	uiFiles({ filesOpen: false });
+	if (files.length) filesApi()?.take(files, 0, "pick");
+};
+
 /** Android's keys take no focus from a click (keys still reach them). */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -26,6 +49,11 @@ export function PhoneRow() {
 	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const theme = useAndroidUi((s) => s.theme);
+	const filesOpen = useAndroidUi((s) => s.filesOpen);
+	const portal = useAndroidUi((s) => s.portal.kind);
+	const tile = useAndroidUi((s) => s.filesTile);
+	const off = useAndroidUi((s) => s.runningSince === null || s.ended || s.saving);
+	const sending = portal === "in" || portal === "out";
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">
 			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (Esc on the focused screen, or a right click on it, is Back too)" aria-keyshortcuts="Escape"
@@ -35,12 +63,19 @@ export function PhoneRow() {
 			<button id="row-apk" type="button" className={`${B} cc-tile`} data-help={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
 			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 				onClick={() => uiApkPanel(!apkPanel)}>?</button>
+			<button id="row-addfiles" type="button" className={`${B} cc-tile`} data-help={ADD_FILES_TIP} disabled={off} aria-busy={sending || undefined} data-on={portal !== "closed" || undefined}
+				onClick={toggleAdd}><PortalIcon size={16} />{tile ?? ADD_FILES_LABEL}</button>
+			<button id="row-getfiles" type="button" className={`${B} cc-tile`} data-help={GET_FILES_TIP} disabled={off} aria-expanded={filesOpen}
+				onClick={toggleFiles}><UploadIcon size={16} />{GET_FILES_LABEL}</button>
+			<button id="row-files" type="button" className={`${B} cc-files`} disabled={off} aria-expanded={filesOpen} aria-controls="files-sheet"
+				onClick={toggleFiles}><PortalIcon size={16} />{FILES_LABEL}</button>
+			<input id="filesinput" type="file" multiple hidden onChange={picked} />
 			<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
 			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}>{theme === "dark" ? <MoonIcon size={16} /> : <SunIcon size={16} />}{THEME_LABEL}</button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>
 			<button id="row-off" type="button" className={`${B} cc-off`}><PowerIcon size={16} />Off</button>
 			<button id="settings" type="button" className={B} aria-label="More" title="More: the state, Save my phone, Download, Restart, CPUs, screen, theme, Details, Advanced" aria-haspopup="dialog"
-				aria-expanded={open} aria-controls="android-settings" onClick={() => androidUi.set((s) => ({ popover: !s.popover }))}><SettingsIcon size={16} /></button>
+				aria-expanded={open} aria-controls="android-settings" onClick={() => androidUi.set((s) => ({ popover: !s.popover, ...(s.popover ? {} : { filesOpen: false }) }))}><SettingsIcon size={16} /></button>
 		</nav>
 	);
 }
