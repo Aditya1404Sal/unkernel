@@ -421,14 +421,20 @@ test("the data files: one per served image, found by its SHA-256; whole 256 KiB 
 		// The served file's name carries the first 16 hex digits of its SHA-256.
 		assert.equal(l.image, `android-${l.sha256.slice(0, 16)}.erofs`);
 		assert.equal(lookRangesFor(l.sha256), l);
+		// The lists hold reads past the image front; a look's front list, reads inside it (a received phone's).
+		assert.ok(Number.isInteger(l.frontBytes) && l.frontBytes! % CS === 0, `${l.image}: frontBytes ${l.frontBytes}`);
 		for (const look of ["dark", "light"] as const) {
 			const seen = new Set<number>();
 			assert.ok(l[look].ranges.length > 0, `${l.image} ${look}: no ranges`);
-			for (const [o, n] of l[look].ranges) {
-				assert.ok(o % CS === 0 && n % CS === 0 && n > 0 && n <= 16 * CS, `${l.image} ${look} [${o}, ${n}]`);
-				for (let c = o / CS; c < (o + n) / CS; c++) {
-					assert.ok(!seen.has(c), `${l.image} ${look}: chunk ${c} twice`);
-					seen.add(c);
+			assert.ok((l[look].front ?? []).length > 0, `${l.image} ${look}: no front ranges`);
+			for (const [part, list] of [["ranges", l[look].ranges], ["front", l[look].front ?? []]] as const) {
+				for (const [o, n] of list) {
+					assert.ok(o % CS === 0 && n % CS === 0 && n > 0 && n <= 16 * CS, `${l.image} ${look} ${part} [${o}, ${n}]`);
+					assert.ok(part === "ranges" ? o >= l.frontBytes! : o + n <= l.frontBytes!, `${l.image} ${look} ${part} [${o}, ${n}]: on the wrong side of the front`);
+					for (let c = o / CS; c < (o + n) / CS; c++) {
+						assert.ok(!seen.has(c), `${l.image} ${look}: chunk ${c} twice`);
+						seen.add(c);
+					}
 				}
 			}
 		}

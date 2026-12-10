@@ -3369,8 +3369,10 @@ panel's rows, tiles and settings with their components.
   switch, every chunk of the three light-set switches (351-354 each) and
   80 more, mostly at 123-172 MiB, which those had stored. Its light list
   is complete too: a received dark phone's switch to light read 350
-  chunks past the front, 300 of them dark-list chunks. Status line
-  `look prefetch` (both looks' states), `facts.lookPrefetch`.
+  chunks past the front, 300 of them dark-list chunks. Its front lists
+  come from received phones' switches: dark 58 ranges (42.0 MiB), light
+  50 ranges (32.0 MiB). Status line `look prefetch` (both looks'
+  states), `facts.lookPrefetch`.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
   phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
