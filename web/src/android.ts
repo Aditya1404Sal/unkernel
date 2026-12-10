@@ -133,7 +133,7 @@ import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineage
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch } from "./android-look-prefetch.ts";
-import { LOOK_RANGES } from "./android-look-ranges.ts";
+import { lookRangesFor } from "./android-look-ranges.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
@@ -545,7 +545,7 @@ function prefetchFor(vm: WorkerKernel, s: Served) {
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
 	const p = new LookPrefetch({
-		image: s.distro.sha256, lists: LOOK_RANGES, fetch: (start, end) => vm.fetchRange(start, end), signal: stop.signal,
+		lists: lookRangesFor(s.distro.sha256), fetch: (start, end) => vm.fetchRange(start, end), signal: stop.signal,
 		status: (line) => status("look prefetch", line),
 	});
 	lookPrefetch = { vm, p, stop };

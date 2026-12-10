@@ -3191,32 +3191,40 @@ panel's rows, tiles and settings with their components.
   /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
   has the same cmdline and the loop's pid as its PPid).
 - **The look prefetch** (`src/android-look-prefetch.ts`): a phone's first
-  switch to a look reads about 90 MiB of the image its snapshot never
-  touched (240 ranges at 200-850 MiB of the served file, nearly all in
-  look.sh's `wall()`), one or two at a time on demand; at the live site's
-  ~0.4 s per request that held Save refused for about a minute
+  switch to a look reads about 90-110 MiB of the image its snapshot never
+  touched (240-300 ranges past the front of the served file, nearly all
+  in look.sh's `wall()`), one or two at a time on demand; at the live
+  site's ~0.4 s per request that held Save refused for about a minute
   (measured 2026-12-11 with a local server adding 400 ms a request: the
   switch's look set in 62 s, `wall()` 52 s). When `applyNight()`'s ask
   sends a night mode (a Theme press, a wake whose visitor's look is not
   the set's, a change held by a Save), `LookPrefetch` fetches that look's
-  ranges (`src/android-look-ranges.ts`, `LOOK_RANGES`) into the image disk's
-  chunk cache (`WorkerKernel.fetchRange()`, `HttpBase.fetchRange()`: where
-  the guest's reads look before they make a request), 8 requests at a
-  time in the order the guest first read them, once per look and
-  machine. Chunks in the front (the stored pieces), cached or on their
-  way are skipped (a range all here is "already in the browser"); no
-  ask that sends, no fetch; the machine's end (or a new machine) starts
-  no more, and the first failure stops the rest (Android reads it on
-  demand). The lists are of one served file: they apply only when
-  `Served.distro.sha256` is theirs (else the status line says so), so an
-  image rebuild needs them made again: `ranges.mjs` (kept with the
-  dark-look runs) cuts the on-demand reads of the read logs of switches
-  into 256 KiB chunks and merges them into runs of 4 MiB at most. The
-  dark list is the union of three light-set first switches (they read
-  the same 351-354 chunks); the light list is a continued dark phone's
-  switch and later switches, with the dark list's chunks (88 of its 96
-  are dark-list chunks: the switch reads mostly the same files either
-  way). Status line `look prefetch`, `facts.lookPrefetch`.
+  ranges into the image disk's chunk cache (`WorkerKernel.fetchRange()`,
+  `HttpBase.fetchRange()`: where the guest's reads look before they make
+  a request), 8 requests at a time in the order the guest first read
+  them, once per look and machine. Chunks in the front (the stored
+  pieces), cached or on their way are skipped (a range all here is
+  "already in the browser"), so a list may hold more than a given phone
+  needs at no cost but bytes; no ask that sends, no fetch; the machine's
+  end (or a new machine) starts no more, and the first failure stops the
+  rest (Android reads it on demand). The ranges are data, one file per
+  served image (`src/look-ranges/android-<sha prefix>.ts`, listed in
+  `src/android-look-ranges.ts`, found by `Served.distro.sha256`; an image
+  without one has no prefetch, and the status line says so). They are
+  made by `ranges.mjs` (kept with the dark-look runs) from request logs
+  of guest runs (serve-local's `READ_LOG`, or peer-net's `net.jsonl`) and
+  each switch's window (press to its `set in` line): the on-demand reads
+  past the front, in 256 KiB chunks, merged into runs of 4 MiB at most.
+  A list is `partial` until a switch to its look was recorded with its
+  reads cold (nothing stored past the front: a fresh browser profile);
+  the status line and `facts.lookPrefetch` say so. The first image's dark
+  list is complete: a received phone with no front read 440 chunks in its
+  switch, every chunk of the three light-set switches (351-354 each) and
+  80 more, mostly at 123-172 MiB, which those had stored. Its light list
+  is partial: a continued dark phone's switch (pieces stored to 659 MiB)
+  and two second switches, with the dark list's chunks (88 of the 96 seen
+  light chunks are dark-list chunks: the switch reads mostly the same
+  files either way). Status line `look prefetch`, `facts.lookPrefetch`.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
   phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
