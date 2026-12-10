@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The local relay scripts (public/relay.sh for macOS and Linux, public/relay.ps1 for Windows; the site serves them at
-// /relay.sh and /relay.ps1): what they print is the page's copy, both pin the same server files, both keep the relay's
-// rules, and the link they print is one the page's ?wisp= rule takes.
+// /relay.sh and /relay.ps1): what they print is the page's copy, both pin the same server files, both run the same
+// launcher (the relay's rules: one page's origin, the refused addresses), and the link they print is one the page's
+// ?wisp= rule takes.
 //
 //   node --test web/test/wasmdroid-relay-script.test.ts
 import test from "node:test";
@@ -53,6 +54,11 @@ function ps1Script(text: string) {
 		says: [single("SayRuns"), fill(one(text, /^\t\$SayLink = "([^"`]*)"$/, "SayLink")), single("SayAllow")],
 	};
 }
+
+/** relay.sh's launcher (LAUNCH='...'), the Python it writes into the relay's folder and runs. */
+const shLauncher = (text: string) => one(text, /^LAUNCH='([^']*)'$/, "LAUNCH");
+/** relay.ps1's ($Launch = @'...'@, a here-string taken as written). */
+const ps1Launcher = (text: string) => one(text.replace(/\r\n/g, "\n"), /^\t\$Launch = @'\n([^]*?)\n'@$/, "$Launch");
 
 /** The pinned requirement lines: name==version and each --hash. */
 const pinned = (text: string) => text.split(/\r?\n/).filter((l) => /^[a-z][a-z0-9-]*==\S+ --hash=sha256:[0-9a-f]{64}/.test(l));
@@ -116,6 +122,36 @@ test("the how-to's commands are the ones each script names", () => {
 	assert.ok(RELAY_HOWTO[1]!.includes(`\`${RUN_SH}\``));
 	assert.ok(RELAY_HOWTO[1]!.includes(`\`${RUN_PS1}\``));
 	assert.ok(RELAY_HOWTO[1]!.includes("wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1"));
+});
+
+test("both scripts write the same launcher into the relay's folder and run it from there, no code on the command line", () => {
+	const sh = readFileSync(SH, "utf8"), ps1 = readFileSync(PS1, "utf8");
+	assert.equal(ps1Launcher(ps1), shLauncher(sh));
+	assert.match(sh, /^\tprintf '%s\\n' "\$LAUNCH" >"\$venv\/launch\.py" \|\|/m);
+	assert.match(sh, /^\t"\$relay" -I "\$venv\/launch\.py" --host 127\.0\.0\.1 --port "\$PORT" --log-level critical <\/dev\/null &$/m);
+	assert.match(ps1, /^\t\$LaunchFile = Join-Path \$Venv 'launch\.py'$/m);
+	assert.match(ps1, /^\t\[IO\.File\]::WriteAllText\(\$LaunchFile, \$Launch\)$/m);
+	assert.match(ps1, /-ArgumentList "-I `"\$LaunchFile`" --host 127\.0\.0\.1 --port \$Port --log-level critical"/);
+	for (const t of [sh, ps1]) assert.doesNotMatch(t, / -c ["`]*\$(LAUNCH|Launch)\b/, "the launcher is a file, not a quoted -c");
+});
+
+test("the launcher serves only wasmdroid's page and refuses this computer, its networks and the listed ranges, by an explicit list", () => {
+	const l = shLauncher(readFileSync(SH, "utf8"));
+	assert.match(l, /^ORIGIN = os\.environ\.get\("WASMDROID_RELAY_ORIGIN"\) or "https:\/\/wasmdroid\.dev"$/m);
+	assert.match(l, /^http\.serve = functools\.partial\(http\.serve, origins=\[ORIGIN\]\)$/m);
+	const ranges = [
+		"0.0.0.0/8", "255.255.255.255/32", "::/128", "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+		"169.254.0.0/16", "fe80::/10", "fc00::/7", "100.64.0.0/10", "224.0.0.0/4", "ff00::/8",
+	];
+	assert.deepEqual([...l.matchAll(/"([0-9a-f.:]+\/\d+)"/g)].map((m) => m[1]), ranges);
+	assert.match(l, /psutil\.net_if_addrs\(\)/, "this computer's interface addresses and their networks");
+	assert.match(l, /^net\.validate_ip = validate_ip$/m, "checked after the name lookup, for TCP and UDP (the server's one check)");
+	assert.match(l, /^net\.reuse_port_supported = lambda: False$/m);
+	assert.doesNotMatch(l, /is_private|is_loopback|is_global|is_reserved/, "Python's own table differs between versions");
+	assert.match(l, /\ncli\.main\(\)$/);
+	// relay.sh holds it in single quotes; relay.ps1's here-string ends at a line that starts with '@.
+	assert.doesNotMatch(l, /'/);
+	assert.doesNotMatch(l, /^'@/m);
 });
 
 test("relay.sh stops the relay on Ctrl+C, Ctrl+\\, hang-up and TERM", () => {

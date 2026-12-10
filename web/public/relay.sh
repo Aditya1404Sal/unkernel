@@ -3,14 +3,16 @@
 # Copyright (C) 2026 Aditya Salunkhe
 # wasmdroid's local relay, for macOS and Linux. It installs wisp-server-python, an open-source Wisp server
 # (AGPL-3.0), in a folder of its own and runs it on this computer only (127.0.0.1), so the phone on wasmdroid.dev
-# reaches the internet through your own connection. The relay refuses connections to this computer and to your local
-# network, carries UDP (the phone's DNS and QUIC), writes no log, and stops on Ctrl+C.
+# reaches the internet through your own connection. The relay serves wasmdroid's page only, refuses connections to this
+# computer, to your local network and to shared (100.64.0.0/10) and multicast addresses, carries UDP (the phone's DNS and
+# QUIC), writes no log, and stops on Ctrl+C.
 #
 #   curl -fsSL https://wasmdroid.dev/relay.sh | sh
 #
 # Needs Python 3.9 or newer; no sudo, nothing installed outside its folder (delete the folder to remove it). Its only
 # network use is the first run's install: pip fetches the files listed below from pypi.org and checks each one's
 # SHA-256. WASMDROID_RELAY_DIR: its folder (default ~/.wasmdroid-relay). WASMDROID_RELAY_PORT: its port (default 6001).
+# WASMDROID_RELAY_ORIGIN: the one page origin it serves (default https://wasmdroid.dev).
 
 SERVER=wisp-server-python
 VERSION=0.11.0
@@ -31,9 +33,59 @@ async-timeout==5.0.1 --hash=sha256:39e3809566ff85354557ec2398b55e096c8364bacac94
 psutil==7.2.2 --hash=sha256:ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486 --hash=sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979 --hash=sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9 --hash=sha256:b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e --hash=sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8 --hash=sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc --hash=sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988 --hash=sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee
 '
 
-# The server's own command line in one process (its several-process mode fails on Python 3.14 and newer). Its
-# defaults are the relay's rules: it refuses loopback and private addresses (also after a name lookup) and carries UDP.
-LAUNCH='from wisp.server import cli, net; net.reuse_port_supported = lambda: False; cli.main()'
+# The launcher, written into the relay's folder at each start (relay.ps1 writes the same file): the server's own command
+# line with the relay's rules (the page it serves, the addresses it refuses).
+LAUNCH='# The local relay for wasmdroid: the Wisp server in one process (its several-process mode fails on Python 3.14 and
+# newer), for one page only, refusing REFUSED and the networks of this computer after any name lookup, TCP and UDP.
+import functools
+import ipaddress
+import os
+import socket
+
+import psutil
+from wisp.server import cli, http, net
+
+ORIGIN = os.environ.get("WASMDROID_RELAY_ORIGIN") or "https://wasmdroid.dev"
+# Written out: the table of private addresses in the standard library differs between Python versions.
+REFUSED = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "255.255.255.255/32", "::/128",  # unspecified, broadcast
+    "127.0.0.0/8", "::1/128",  # loopback
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",  # private
+    "169.254.0.0/16", "fe80::/10",  # link-local
+    "fc00::/7",  # unique local
+    "100.64.0.0/10",  # shared: carrier NAT, Tailscale
+    "224.0.0.0/4", "ff00::/8",  # multicast
+)]
+
+
+def own_networks():
+    # Each address of this computer with its network (one without a netmask: the address, or its /64 for IPv6).
+    found = []
+    for addrs in psutil.net_if_addrs().values():
+        for a in addrs:
+            if a.family in (socket.AF_INET, socket.AF_INET6):
+                ip = ipaddress.ip_address(a.address.split("%")[0])
+                try:
+                    bits = bin(int(ipaddress.ip_address(a.netmask))).count("1")
+                except ValueError:
+                    bits = 32 if ip.version == 4 else 64
+                found.append(ipaddress.ip_network(f"{ip}/{bits or ip.max_prefixlen}", strict=False))
+    return found
+
+
+BLOCKED = REFUSED + own_networks()
+
+
+def validate_ip(addr):
+    ip = net.parse_ip(addr)
+    if any(ip in n for n in BLOCKED):
+        raise TypeError("Connection to a refused ip address blocked.")
+
+
+net.validate_ip = validate_ip
+net.reuse_port_supported = lambda: False
+http.serve = functools.partial(http.serve, origins=[ORIGIN])
+cli.main()'
 
 # Whether 127.0.0.1:port can be taken, as the server takes it (SO_REUSEADDR).
 FREE='import socket, sys
@@ -120,11 +172,12 @@ main() {
 	*) fail "The relay's Python in $venv does not run. Delete that folder, then run this script again." ;;
 	esac
 
+	printf '%s\n' "$LAUNCH" >"$venv/launch.py" || fail "Could not write the relay's launcher into $venv."
 	trap 'stop 130' INT
 	trap 'stop 131' QUIT
 	trap 'stop 143' TERM
 	trap 'stop 129' HUP
-	"$relay" -I -c "$LAUNCH" --host 127.0.0.1 --port "$PORT" --log-level critical </dev/null &
+	"$relay" -I "$venv/launch.py" --host 127.0.0.1 --port "$PORT" --log-level critical </dev/null &
 	pid=$!
 	if ! "$relay" -I -c "$ANSWERS" "$PORT" "$pid" "$SERVER v$VERSION"; then
 		kill "$pid" 2>/dev/null
