@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
 // running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
-// the files portal's place, and android.css timing its move with files-flow.ts's MOVE.
+// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; and the Internet row's select
+// clear of its label.
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -215,4 +216,14 @@ test("android.css: on a stacked page a Save's move plays over the Files sheet, a
 		assert.equal(stage[p], undefined, `#left ${p}`);
 		assert.equal(decls(".files-move")[p], undefined, `.files-move ${p}`);
 	}
+});
+
+test("the Internet row keeps the settings rows' 12 px between its label and select", () => {
+	// The rows share .cc-set's gap; the select's longest option is wider than a 340 px sheet's column, so unheld at
+	// the column's end it runs over the label ("INTERNETMy own relay").
+	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /<div className="cc-set cc-relay">/);
+	assert.equal(decls(".cc-set").gap, "4px 12px");
+	assert.equal(decls(".cc-set :is(select, .android-seg)")["justify-self"], "end");
+	assert.equal(decls(".cc-relay select")["max-width"], "100%");
 });
