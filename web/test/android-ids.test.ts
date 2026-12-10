@@ -194,6 +194,9 @@ test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alo
 	const esc = portal.slice(at, portal.indexOf("\n}\n", at));
 	assert.match(esc, /el\.closest\("#files-panel, #term-panel"\)/);
 	assert.match(component("TermPanel.tsx"), /<section id="term-panel"/);
+	// A click on the panel's head or note (no control there) focuses the panel, not the page's body, so closest() finds it.
+	assert.match(component("TermPanel.tsx"), /<section id="term-panel"[^>]*\btabIndex=\{-1\}/);
+	assert.match(readFileSync(`${web}src/android.css`, "utf8"), /#term-panel:focus \{ outline: none; \}/);
 });
 
 test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
