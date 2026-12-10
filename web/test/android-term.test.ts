@@ -241,13 +241,13 @@ type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<s
  * once, `now` is `clock`, the nonce is abcdef012345. `o.ui` and `o.status` get the session's calls too (the page's store
  * and status lines).
  */
-function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
+function harness(o: { endMs?: number; envExecMs?: number; openMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
 	const execs: Exec[] = [], execSignals: Array<AbortSignal | undefined> = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
 	const ptys: ReturnType<typeof fakePty>[] = [], procs: ReturnType<typeof fakeProc>[] = [];
 	let term: TermUi = { ...TERM_NONE };
 	const h = {
 		execs, execSignals, spawns, statusLines, ptys, procs,
-		clock: 1000, envExit: 0, envMs: 0, envNever: false, endNever: false, sinkAppCursor: false, pid: 321,
+		clock: 1000, envExit: 0, envMs: 0, envNever: false, endNever: false, spawnHang: false, sinkAppCursor: false, pid: 321,
 		spawnFail: null as Error | null, sinkFail: null as Error | null, sinkWriteFail: null as Error | null, endGate: null as Promise<void> | null,
 		ui: () => term,
 		get pty() { return ptys.at(-1)!; },
@@ -285,6 +285,10 @@ function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermU
 			async spawn(file: string, args: readonly string[], opts: Record<string, unknown>) {
 				spawns.push({ vm: name, file, args, opts });
 				if (h.spawnFail) throw h.spawnFail;
+				// No terminal server: the SDK retries the connect until its signal aborts.
+				if (h.spawnHang) {
+					return new Promise((_, reject) => (opts.signal as AbortSignal).addEventListener("abort", () => reject(new PtyError("ABORTED", "kwtty: aborted while opening the session"))));
+				}
 				if (opts.pty === false) {
 					const p = fakeProc(h.pid);
 					procs.push(p);
@@ -321,6 +325,7 @@ function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermU
 		nonce: () => "abcdef012345",
 		endMs: o.endMs,
 		...(o.envExecMs !== undefined ? { envExecMs: o.envExecMs } : {}),
+		...(o.openMs !== undefined ? { openMs: o.openMs } : {}),
 	});
 	h.api.ready(h.vmA);
 	return h;
@@ -357,13 +362,31 @@ test("open('pty'): the sink's size, xterm-256color, no detachable; output reache
 	assert.deepEqual(h.pty.resizes, [[80, 24, 640, 480]]);
 });
 
-test("open: one 30 s budget, the env's time taken from the spawn's", async () => {
-	for (const [envMs, timeout] of [[12000, 18000], [40000, 1000]] as const) {
+test("open: one 30 s budget from the open, the env's time taken from the spawn's, in whole ms; none left: no spawn, the no-server line", async () => {
+	for (const [envMs, timeout] of [[12000, 18000], [12000.6, 17999]] as const) {
 		const h = harness();
 		h.envMs = envMs;
 		await h.api.open("line");
 		assert.equal(h.spawns[0]!.opts.timeout, timeout, String(envMs));
 	}
+	const h = harness();
+	h.envMs = 30000;
+	await h.api.open("line");
+	assert.deepEqual([h.spawns.length, h.ui().note, h.statusLines.at(-1)], [0, TERM_NO_SERVER, "failed: no terminal server within 30000 ms"]);
+});
+
+test("open: the page ends an open at its budget, whatever the connect does: the no-server line in time, its status line in whole ms", { timeout: 5000 }, async () => {
+	const h = harness({ openMs: 80 });
+	h.clock = 1000.25;
+	h.spawnHang = true;
+	const t = performance.now();
+	await h.api.open("pty");
+	const took = performance.now() - t;
+	assert.ok(took >= 70 && took < 580, `the no-server line after ${took} ms`);
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end], ["ended", TERM_NO_SERVER, "failed"]);
+	assert.equal(h.statusLines.at(-1), "failed: no terminal server within 80 ms");
+	assert.equal(h.spawns[0]!.opts.timeout, 80, "the spawn's own timeout: what is left, whole ms");
+	assert.equal((h.spawns[0]!.opts.signal as AbortSignal).aborted, true, "the spawn is aborted at the budget");
 });
 
 test("run: the command line, its output, the marker's folder, one command at a time", async () => {

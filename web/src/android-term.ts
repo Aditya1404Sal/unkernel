@@ -353,7 +353,7 @@ export interface TermRun { shape: TermShape; at: number; opened?: number; ended?
 /**
  * What termSession takes: the store's terminal state (`ui`: uiTerm), the status line `term` (`status`), the panel's
  * terminal for a pty session (`sink`: loaded on the first wide open), and for tests the frame, the clock, the commands'
- * nonce, END_MS and the wait for Android's environment (ENV_EXEC_MS).
+ * nonce, END_MS, the wait for Android's environment (ENV_EXEC_MS) and the open's budget (OPEN_MS).
  */
 export interface TermOptions {
 	ui(t: Partial<TermUi>): void;
@@ -364,6 +364,7 @@ export interface TermOptions {
 	nonce?(): string;
 	endMs?: number;
 	envExecMs?: number;
+	openMs?: number;
 }
 
 /** The terminal's session, as the page and its components call it. */
@@ -398,7 +399,7 @@ export interface TermApi {
 	readonly runs: readonly TermRun[];
 }
 
-/** How long an open waits for the guest, Android's environment included (one budget), and for that environment alone. */
+/** An open's one budget from its start (the page's own timer ends it), Android's environment included; and that environment's alone. */
 const OPEN_MS = 30_000, ENV_EXEC_MS = 10_000;
 /** How long Stop's script may take. */
 const STOP_EXEC_MS = 10_000;
@@ -494,6 +495,7 @@ export function termSession(o: TermOptions): TermApi {
 	const nonce = o.nonce ?? randomNonce;
 	const endMs = o.endMs ?? END_MS;
 	const envExecMs = o.envExecMs ?? ENV_EXEC_MS;
+	const openMs = o.openMs ?? OPEN_MS;
 	const runs: TermRun[] = [];
 	let vm: KernelHandle | null = null;
 	/** zygote64's environment, read once on `vm` (a failure is not kept). */
@@ -532,6 +534,8 @@ export function termSession(o: TermOptions): TermApi {
 
 	async function open(shape: TermShape): Promise<void> {
 		asked = true;
+		// The open's one budget starts here: a wait for an earlier end, Android's env, the sink, the connect and OPENED.
+		const t0 = now();
 		if (unavailable !== null && !vm) return void o.status(`unavailable: ${unavailable}`);
 		for (;;) {
 			const c = cur;
@@ -560,7 +564,7 @@ export function termSession(o: TermOptions): TermApi {
 		ctrl = false;
 		o.ui({ state: "opening", shape, note: null, running: false, cwd: "/", lines: [], ctrl: false });
 		o.status(`opening (${where(shape)})`);
-		s.opened = start(s);
+		s.opened = start(s, t0);
 		return s.opened;
 	}
 
@@ -578,9 +582,19 @@ export function termSession(o: TermOptions): TermApi {
 		return zygote;
 	}
 
-	async function start(s: Session): Promise<void> {
+	async function start(s: Session, t0: number): Promise<void> {
+		const left = () => openMs - (now() - t0);
+		// The page's own end of the budget: the spawn is aborted then, whatever the guest or the SDK's timer does.
+		const late = new AbortController();
+		const timer = setTimeout(() => late.abort(), Math.max(0, left()));
+		const signal = AbortSignal.any([s.abort.signal, late.signal]);
+		/** What is left for the spawn, in whole ms (its timeout names it); none left ends the open as no server. */
+		const spawnMs = () => {
+			const ms = Math.floor(left());
+			if (ms <= 0) late.abort();
+			return Math.max(1, ms);
+		};
 		try {
-			const t0 = now();
 			const zygote = await androidEnv(s);
 			if (over(s)) return;
 			const { env: e, android } = shellEnv(zygote, s.shape);
@@ -588,16 +602,18 @@ export function termSession(o: TermOptions): TermApi {
 			if (s.shape === "pty") {
 				const sink = (s.sink = await o.sink());
 				if (over(s)) return;
-				const timeout = Math.max(1000, OPEN_MS - (now() - t0));
+				const timeout = spawnMs();
+				if (late.signal.aborted) throw late.signal.reason;
 				// The spawn takes the sink's size now: only a resize during the spawn is still to send.
 				s.size = undefined;
-				const pty = await s.vm.spawn(SH, [], { user: 0, cwd: "/", env: e, term: "xterm-256color", ...sink.size(), timeout, signal: s.abort.signal });
+				const pty = await s.vm.spawn(SH, [], { user: 0, cwd: "/", env: e, term: "xterm-256color", ...sink.size(), timeout, signal });
 				s.pty = pty;
 				s.pid = pty.pid;
 				if (!over(s)) openPty(s, pty, sink, android);
 			} else {
-				const timeout = Math.max(1000, OPEN_MS - (now() - t0));
-				const proc = await s.vm.spawn(SH, ["-c", LINE_SH, SH], { pty: false, user: 0, cwd: "/", env: e, timeout, signal: s.abort.signal });
+				const timeout = spawnMs();
+				if (late.signal.aborted) throw late.signal.reason;
+				const proc = await s.vm.spawn(SH, ["-c", LINE_SH, SH], { pty: false, user: 0, cwd: "/", env: e, timeout, signal });
 				s.proc = proc;
 				s.pid = proc.pid;
 				if (!over(s)) openLine(s, proc, android);
@@ -610,8 +626,11 @@ export function termSession(o: TermOptions): TermApi {
 				void (s.pty ?? s.proc)!.close().catch(() => {});
 				leftUnswept(s);
 			}
-			const why = String((err as Error)?.message ?? err).replace(/^kwtty: /, "");
-			setEnded(s, "failed", err instanceof PtyError && err.code === "ETIMEDOUT" ? TERM_NO_SERVER : termFailed(why), `failed: ${why}`);
+			const noServer = late.signal.aborted || (err instanceof PtyError && err.code === "ETIMEDOUT");
+			const why = late.signal.aborted ? `no terminal server within ${openMs} ms` : String((err as Error)?.message ?? err).replace(/^kwtty: /, "");
+			setEnded(s, "failed", noServer ? TERM_NO_SERVER : termFailed(why), `failed: ${why}`);
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
