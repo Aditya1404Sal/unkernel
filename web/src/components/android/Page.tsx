@@ -8,7 +8,8 @@
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a save that replaces
 // another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details
-// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
+// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on),
+// and the line console of a stacked page (TermSheet.tsx).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { androidUi, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
@@ -28,6 +29,7 @@ import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion, ReplaceQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
+import { TermSheet } from "./TermSheet.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
@@ -66,6 +68,7 @@ export function Page() {
 			<AboutSheet />
 			<WhatsNewSheet />
 			<DetailsSheet />
+			<TermSheet />
 		</div>
 	);
 }

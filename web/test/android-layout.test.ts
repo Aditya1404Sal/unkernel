@@ -227,3 +227,13 @@ test("the Internet row keeps the settings rows' 12 px between its label and sele
 	assert.equal(decls(".cc-set :is(select, .android-seg)")["justify-self"], "end");
 	assert.equal(decls(".cc-relay select")["max-width"], "100%");
 });
+
+test("the console sheet sits on the keyboard and never zooms the page (Review Focus 4)", () => {
+	assert.match(css, /#term-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--kb-inset, 0px\)/s);
+	assert.match(css, /max-height: min\(70dvh, calc\(var\(--vvh, 100dvh\) - 16px\)\)/);
+	assert.match(css, /@media \(pointer: coarse\) \{[^}]*#term-input \{[^}]*font-size: 16px/s);
+	// Mobile-first: the centred variant is under 640 px and up, and the last 639.98 px block is untouched by the sheet.
+	assert.match(css, /@media \(min-width: 640px\) \{[^}]*#term-sheet \{[^}]*left: 50%;[^}]*translate: -50% 0;[^}]*width: min\(560px, 100vw\)/s);
+	// The bottom padding clears the home bar only while no keyboard covers it.
+	assert.match(css, /#term-sheet \{[^}]*padding-bottom: max\(12px, calc\(12px \+ var\(--sb\) - var\(--kb-inset, 0px\)\)\)/s);
+});
