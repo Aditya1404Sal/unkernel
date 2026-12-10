@@ -44,7 +44,7 @@
 // MB): it is told where a deployment serves them (KW_ANDROID_KERNEL_URL,
 // KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
 // A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
-// test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts).
+// test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts). A local run (KW_WASMDROID_LOCAL=1) needs no key.
 // KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
 // each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
 // beside it: its release (RELEASE, RELEASE_CHANGES), that path and the build a save of it records (servedBuild), from
@@ -232,9 +232,9 @@ export default defineConfig({
 			async config(_, { command }) {
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
-				const turnstile = turnstileKeyFor(process.env, command === "serve", android);
-				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
 				const wasmdroidLocal = localBuildFor(process.env);
+				const turnstile = turnstileKeyFor(process.env, command === "serve", android, wasmdroidLocal);
+				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
 				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
