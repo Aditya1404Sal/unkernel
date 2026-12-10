@@ -3,7 +3,9 @@
 // Unit tests for the root terminal (src/android-term.ts) without a DOM or a kernel: zygote64's environment as the
 // shell gets it (parseEnviron, shellEnv), the line console's loop (LINE_SH, run under this machine's sh, and
 // lineCommand), its output parser (ConsoleFeed: lines, the marker that ends a command, escapes, the caps), the key
-// bar's bytes (ctrlOf, termKeySeq) and the on-screen keyboard's height (keyboardInset).
+// bar's bytes (ctrlOf, termKeySeq), the on-screen keyboard's height (keyboardInset), and the session (termSession)
+// against a fake machine: how a shell opens in each shape, its commands and Stop, its ends (the page's, the shell's
+// own, the machine's), its failures, and what it records (runs, status lines: never a typed line or output).
 //
 //   node --test web/test/android-term.test.ts
 import test from "node:test";
@@ -12,10 +14,15 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import { PtyError, type PtyEnd } from "../../js/core/tty.ts";
 import { ZYGOTE_SH } from "../src/android-manifest.ts";
 import {
-	ConsoleFeed, END_SH, ENV_MAX, ENV_SH, LINE_SH, STOP_SH, ctrlOf, keyboardInset, lineCommand, parseEnviron, shellEnv, termKeySeq,
+	ConsoleFeed, END_SH, ENV_MAX, ENV_SH, LINE_SH, STOP_SH, ctrlOf, keyboardInset, lineCommand, parseEnviron, shellEnv, termKeySeq, termSession,
+	type TermSink,
 } from "../src/android-term.ts";
+import { TERM_NONE, type TermUi } from "../src/android-ui.ts";
+import { TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_STOPPED, termEndText, termFailed } from "../src/wasmdroid-text.ts";
 
 test("parseEnviron: NUL-separated pairs, the first = splits, junk skipped", () => {
 	assert.deepEqual(parseEnviron("PATH=/system/bin\0A=x=y\0noeq\0=v\0\0"), { PATH: "/system/bin", A: "x=y" });
@@ -127,4 +134,387 @@ test("keyboardInset: the keyboard's height under the visual viewport; none for a
 	assert.equal(keyboardInset(844, { height: 504, offsetTop: 20, scale: 1 }), 320);
 	assert.equal(keyboardInset(844, { height: 400, offsetTop: 0, scale: 1.5 }), 0);
 	assert.equal(keyboardInset(844, { height: 900, offsetTop: 0, scale: 1 }), 0);
+});
+
+const enc = (t: string) => new TextEncoder().encode(t);
+/** After every microtask and the stream reads they start. */
+const tick = () => new Promise<void>((r) => setImmediate(r));
+/** zygote64's environ as the fake machine prints it. */
+const ENVIRON = "PATH=/product/bin:/system/bin\0ANDROID_ROOT=/system\0ANDROID_SOCKET_zygote=9\0BOOTCLASSPATH=/apex/a.jar\0";
+
+/** A byte stream the test pushes text into. */
+function pushable() {
+	let ctl!: ReadableStreamDefaultController<Uint8Array>, done = false;
+	const stream = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) });
+	return { stream, push: (t: string) => ctl.enqueue(enc(t)), end: () => void (done || ((done = true), ctl.close())) };
+}
+
+/** A fake Pty: its output pushed by the test, its writes, resizes and closes recorded, its end settled by the test or close(). */
+function fakePty(pid: number) {
+	const out = pushable();
+	let settle!: (e: PtyEnd) => void;
+	const p = {
+		pid, pts: 3, cols: 52, rows: 30, exitCode: null, version: 1, features: 0, sessionId: undefined, output: out.stream,
+		ended: new Promise<PtyEnd>((r) => (settle = r)),
+		writes: [] as Array<string | Uint8Array>, resizes: [] as number[][], closed: 0,
+		async write(d: string | Uint8Array) { p.writes.push(d); },
+		resize(...a: number[]) { p.resizes.push(a); },
+		kill() {},
+		async close() { p.closed++; out.end(); settle({ type: "closed" }); },
+		push: out.push,
+		end(e: PtyEnd) { out.end(); settle(e); },
+		async [Symbol.asyncDispose]() {},
+	};
+	return p;
+}
+
+/** A fake Subprocess: stdout pushed by the test, stdin's writes recorded. */
+function fakeProc(pid: number) {
+	const stdout = pushable(), stderr = pushable();
+	let settle!: (e: PtyEnd) => void;
+	const writes: unknown[] = [];
+	const p = {
+		pid, exitCode: null, version: 1, features: 0, stdout: stdout.stream, stderr: stderr.stream,
+		stdin: new WritableStream<Uint8Array | string>({ write: (c) => void writes.push(c) }),
+		ended: new Promise<PtyEnd>((r) => (settle = r)), writes, closed: 0,
+		kill() {},
+		async close() { p.closed++; stdout.end(); stderr.end(); settle({ type: "closed" }); },
+		push: stdout.push, pushErr: stderr.push,
+		end(e: PtyEnd) { stdout.end(); stderr.end(); settle(e); },
+		async [Symbol.asyncDispose]() {},
+	};
+	return p;
+}
+
+type Exec = { argv: string[]; user: unknown };
+type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<string, unknown> };
+
+/**
+ * A session on fake machines (vmA, then vmB): exec records `[file, ...args]` and the user, answers ENV_SH with ENVIRON
+ * (or exit `envExit`, after `envMs` on the clock), END_SH (never, with `endNever`) and STOP_SH with exit 0; spawn
+ * records its arguments and gives a fake Pty or Subprocess (pid 321), or rejects with `spawnFail`. The sink records
+ * writes and disposals; `frame` runs at once, `now` is `clock`, the nonce is abcdef012345.
+ */
+function harness(o: { endMs?: number } = {}) {
+	const execs: Exec[] = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
+	const ptys: ReturnType<typeof fakePty>[] = [], procs: ReturnType<typeof fakeProc>[] = [];
+	let term: TermUi = { ...TERM_NONE };
+	const h = {
+		execs, spawns, statusLines, ptys, procs,
+		clock: 1000, envExit: 0, envMs: 0, endNever: false, sinkAppCursor: false,
+		spawnFail: null as Error | null, sinkFail: null as Error | null,
+		ui: () => term,
+		get pty() { return ptys.at(-1)!; },
+		get proc() { return procs.at(-1)!; },
+		sink: {
+			writes: [] as Array<string | Uint8Array>, disposed: 0,
+			write(d: string | Uint8Array) { h.sink.writes.push(d); },
+			size: () => ({ cols: 52, rows: 30, xpixel: 0, ypixel: 0 }),
+			appCursor: (): boolean => h.sinkAppCursor,
+			focus() {},
+			dispose() { h.sink.disposed++; },
+		} satisfies TermSink & Record<string, unknown>,
+		vmA: null as unknown as KernelHandle & { attachCalls: number },
+		vmB: null as unknown as KernelHandle & { attachCalls: number },
+		api: null as unknown as ReturnType<typeof termSession>,
+	};
+	const vm = (name: string) => {
+		const v = {
+			attachCalls: 0,
+			async exec(file: string, args: string[] = [], opts: { user?: unknown } = {}) {
+				execs.push({ argv: [file, ...args], user: opts.user });
+				if (args[1] === ENV_SH) {
+					h.clock += h.envMs;
+					return h.envExit ? { stdout: "", stderr: "no zygote64 under init\n", exitCode: h.envExit, signal: null } : { stdout: ENVIRON, stderr: "", exitCode: 0, signal: null };
+				}
+				if (args[1] === END_SH && h.endNever) return new Promise(() => {});
+				return { stdout: "", stderr: "", exitCode: 0, signal: null };
+			},
+			async spawn(file: string, args: readonly string[], opts: Record<string, unknown>) {
+				spawns.push({ vm: name, file, args, opts });
+				if (h.spawnFail) throw h.spawnFail;
+				if (opts.pty === false) {
+					const p = fakeProc(321);
+					procs.push(p);
+					return p;
+				}
+				const p = fakePty(321);
+				ptys.push(p);
+				return p;
+			},
+			async attach() {
+				v.attachCalls++;
+				throw new Error("no attach");
+			},
+		};
+		return v as unknown as KernelHandle & { attachCalls: number };
+	};
+	h.vmA = vm("A");
+	h.vmB = vm("B");
+	h.api = termSession({
+		ui: (t) => void (term = { ...term, ...t }),
+		status: (l) => void statusLines.push(l),
+		sink: async () => {
+			if (h.sinkFail) throw h.sinkFail;
+			return h.sink;
+		},
+		frame: (f) => f(),
+		now: () => h.clock,
+		nonce: () => "abcdef012345",
+		endMs: o.endMs,
+	});
+	h.api.ready(h.vmA);
+	return h;
+}
+
+test("open('line'): Android's env as root, then sh -c LINE_SH on pipes as root in /, never detachable", async () => {
+	const { api, execs, spawns, ui } = harness();
+	await api.open("line");
+	assert.deepEqual(execs[0], { argv: ["/system/bin/sh", "-c", ENV_SH], user: 0 });
+	assert.deepEqual(spawns[0]!.args, ["-c", LINE_SH, "/system/bin/sh"]);
+	assert.deepEqual(spawns[0]!.opts, { pty: false, user: 0, cwd: "/", env: shellEnv(parseEnviron(ENVIRON), "line").env, timeout: 30000, signal: spawns[0]!.opts.signal });
+	assert.deepEqual([ui().state, ui().shape, ui().cwd], ["open", "line", "/"]);
+});
+
+test("open('pty'): the sink's size, xterm-256color, no detachable; output reaches the sink; typing while it opens follows", async () => {
+	const h = harness();
+	const opening = h.api.open("pty");
+	h.api.input("ls\r", true);
+	h.api.input("x".repeat(70 * 1024), true);
+	h.api.resize(60, 20, 0, 0);
+	const again = h.api.open("pty");
+	await opening;
+	await again;
+	const { spawns } = h;
+	assert.equal(spawns.length, 1, "an opening session of the same shape: nothing");
+	assert.equal(spawns[0]!.args.length, 0);
+	assert.ok(!("detachable" in spawns[0]!.opts));
+	assert.deepEqual([spawns[0]!.opts.cols, spawns[0]!.opts.rows, spawns[0]!.opts.term, spawns[0]!.opts.user, spawns[0]!.opts.cwd], [52, 30, "xterm-256color", 0, "/"]);
+	assert.deepEqual(h.pty.writes, ["ls\r"], "typing past 64 KiB while it opens is dropped");
+	h.pty.push("hello"); await tick();
+	assert.deepEqual(h.sink.writes, [enc("hello")]);
+	assert.deepEqual(h.pty.resizes, [], "a resize before the spawn: the spawn took the sink's size");
+	h.api.resize(80, 24, 640, 480);
+	assert.deepEqual(h.pty.resizes, [[80, 24, 640, 480]]);
+});
+
+test("open: one 30 s budget, the env's time taken from the spawn's", async () => {
+	for (const [envMs, timeout] of [[12000, 18000], [40000, 1000]] as const) {
+		const h = harness();
+		h.envMs = envMs;
+		await h.api.open("line");
+		assert.equal(h.spawns[0]!.opts.timeout, timeout, String(envMs));
+	}
+});
+
+test("run: the command line, its output, the marker's folder, one command at a time", async () => {
+	const h = harness();
+	await h.api.open("line");
+	assert.equal(h.api.run("cd /data"), true);
+	assert.deepEqual(h.proc.writes, [lineCommand("abcdef012345.1", "cd /data")]);
+	assert.equal(h.ui().running, true);
+	assert.equal(h.api.run("ls"), false, "one at a time");
+	h.proc.push("\x1eabcdef012345.1 0 /data\x1e\n"); await tick();
+	assert.deepEqual([h.ui().running, h.ui().cwd], [false, "/data"]);
+	assert.deepEqual(h.ui().lines.map((l) => [l.kind, l.text]), [["cmd", "root@wasmdroid:/ # cd /data"]]);
+	assert.equal(h.api.run("ls"), true);
+	h.proc.push("a\nb\n"); h.proc.pushErr("oops\n"); await tick();
+	assert.deepEqual(h.ui().lines.map((l) => [l.kind, l.text]), [["cmd", "root@wasmdroid:/ # cd /data"], ["cmd", "root@wasmdroid:/data # ls"], ["out", "a"], ["out", "b"], ["out", "oops"]]);
+	assert.deepEqual(h.proc.writes.at(-1), lineCommand("abcdef012345.2", "ls"));
+});
+
+test("stop: SIGINT to the shell's group, SIGKILL to the rest from 2 s on, Stopped. after the marker", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.stop();
+	assert.equal(h.execs.filter((e) => e.argv[2] === STOP_SH).length, 0, "no command runs: nothing");
+	assert.equal(h.api.run("sleep 100"), true);
+	h.api.stop();
+	h.clock += 1000;
+	h.api.stop();
+	h.clock += 1000;
+	h.api.stop();
+	assert.deepEqual(h.execs.filter((e) => e.argv[2] === STOP_SH).map((e) => [e.argv.slice(4), e.user]), [[["321", "INT"], 0], [["321", "KILL"], 0]]);
+	h.proc.push("\x1eabcdef012345.1 130 /\x1e\n"); await tick();
+	assert.deepEqual([h.ui().lines.at(-1)!.kind, h.ui().lines.at(-1)!.text, h.ui().running], ["note", TERM_STOPPED, false]);
+	assert.equal(h.api.run("true"), true);
+	h.proc.push("\x1eabcdef012345.2 0 /\x1e\n"); await tick();
+	assert.notEqual(h.ui().lines.at(-1)!.text, TERM_STOPPED, "only after a Stop");
+});
+
+test("end before a save: the connection closed, then END_SH as root with the shell's pid, the note (Review Focus 1)", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	await h.api.end("save");
+	assert.equal(h.pty.closed, 1);
+	assert.deepEqual(h.execs.at(-1), { argv: ["/system/bin/sh", "-c", END_SH, "sh", "321"], user: 0 });
+	assert.deepEqual([h.ui().state, h.ui().note], ["ended", termEndText({ kind: "save" })]);
+	assert.deepEqual(h.statusLines, ["opening (panel)", "open: pid 321 (panel)", "ended: save"]);
+	assert.equal(h.api.runs[0]!.end, "save");
+	await h.api.end("share");
+	assert.equal(h.ui().note, termEndText({ kind: "save" }), "an ended session keeps its note");
+	assert.equal(h.execs.filter((e) => e.argv[2] === END_SH).length, 1);
+	// A line session: the same.
+	await h.api.open("line");
+	assert.equal(h.sink.disposed, 1, "the earlier session's sink is disposed");
+	const end = h.api.end("share");
+	assert.deepEqual([h.ui().state, h.ui().note], ["ended", termEndText({ kind: "share" })], "the note at once");
+	await end;
+	assert.equal(h.proc.closed, 1);
+	assert.deepEqual(h.execs.at(-1), { argv: ["/system/bin/sh", "-c", END_SH, "sh", "321"], user: 0 });
+});
+
+test("end resolves within END_MS when the guest never answers, and twice is once (Review Focus 1, 5)", async () => {
+	const h = harness({ endMs: 50 });
+	await h.api.open("line");
+	h.endNever = true;
+	const t0 = performance.now();
+	const a = h.api.end("save"), b = h.api.end("off");
+	assert.equal(a, b, "the same promise");
+	await a;
+	const ms = performance.now() - t0;
+	assert.ok(ms >= 40 && ms < 1000, `${ms} ms`);
+	assert.equal(h.execs.filter((e) => e.argv[2] === END_SH).length, 1);
+	assert.equal(h.ui().note, termEndText({ kind: "save" }));
+});
+
+test("end while a shell opens: the open stops, the end's text stands", async () => {
+	const h = harness();
+	const opening = h.api.open("line");
+	await h.api.end("share");
+	await opening;
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end], ["ended", termEndText({ kind: "share" }), "share"]);
+	assert.equal(h.spawns.length, 0, "aborted before the spawn");
+});
+
+test("no session: end() and machineEnded() change nothing but ready", async () => {
+	const h = harness();
+	await h.api.end("save");
+	h.api.layoutChanged("wide");
+	h.api.machineEnded();
+	assert.deepEqual([h.execs, h.statusLines, h.ui().state, h.ui().ready], [[], [], "none", false]);
+});
+
+test("Off and the machine's end: the off note, also over a lost end, and kept after one", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	h.pty.end({ type: "lost" }); await tick();
+	assert.deepEqual([h.ui().state, h.ui().note], ["ended", termEndText({ kind: "lost" })]);
+	h.api.machineEnded();
+	assert.deepEqual([h.ui().note, h.ui().ready, h.api.runs[0]!.end, h.statusLines.at(-1)], [termEndText({ kind: "off" }), false, "off", "ended: off"]);
+	const g = harness();
+	await g.api.open("line");
+	g.api.machineEnded();
+	g.proc.end({ type: "lost" }); await tick();
+	assert.deepEqual([g.ui().state, g.ui().note, g.ui().ready], ["ended", termEndText({ kind: "off" }), false]);
+	assert.equal(g.proc.closed, 1);
+	assert.equal(g.execs.filter((e) => e.argv[2] === END_SH).length, 0, "the machine is gone: no END_SH");
+	await g.api.open("line");
+	assert.equal(g.spawns.length, 1, "no machine: no new shell");
+});
+
+test("one session per page: open('line') ends a pty session first; layoutChanged ends the other layout's shape only", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	await h.api.open("line");
+	assert.equal(h.ptys[0]!.closed, 1);
+	assert.equal(h.api.runs[0]!.end, "layout");
+	assert.deepEqual([h.ui().state, h.ui().shape], ["open", "line"]);
+	h.api.layoutChanged("stack");
+	assert.equal(h.ui().state, "open", "a line session stays on a stacked page");
+	h.api.layoutChanged("wide");
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[1]!.end], ["ended", termEndText({ kind: "layout" }), "layout"]);
+	await h.api.open("pty");
+	h.api.layoutChanged("wide");
+	assert.equal(h.ui().state, "open", "a pty session stays on a wide page");
+	h.api.layoutChanged("stack");
+	assert.equal(h.api.runs[2]!.end, "layout");
+});
+
+test("a new machine ends the old one's session; no spawn is detachable and no attach is made (Review Focus 3)", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	h.api.ready(h.vmB);
+	await tick();
+	assert.equal(h.ptys[0]!.closed, 1);
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().ready], ["ended", termEndText({ kind: "off" }), true]);
+	await h.api.open("line");
+	assert.deepEqual(h.spawns.map((s) => s.vm), ["A", "B"]);
+	assert.equal(h.execs.filter((e) => e.argv[2] === ENV_SH).length, 2, "Android's env read again on the new machine");
+	assert.equal(h.vmA.attachCalls + h.vmB.attachCalls, 0);
+	assert.ok(h.spawns.every((s) => !("detachable" in s.opts)));
+});
+
+test("kwtty gone: no server in 30 s, refused, a lost session (Review Focus 5)", async () => {
+	const h = harness();
+	h.spawnFail = new PtyError("ETIMEDOUT", "kwtty: no answer");
+	await h.api.open("pty");
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end], ["ended", TERM_NO_SERVER, "failed"]);
+	h.spawnFail = new PtyError("EREMOTE", "kwtty: no user 0");
+	await h.api.open("line");
+	assert.deepEqual([h.ui().note, h.statusLines.at(-1)], [termFailed("no user 0"), "failed: no user 0"]);
+	h.spawnFail = null;
+	await h.api.open("pty");
+	h.pty.end({ type: "lost" }); await tick();
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[2]!.end], ["ended", termEndText({ kind: "lost" }), "lost"]);
+	await h.api.end("save");
+	assert.equal(h.ui().note, termEndText({ kind: "lost" }), "a save after it finishes, the note kept");
+	h.sinkFail = new Error("the terminal did not load");
+	await h.api.open("pty");
+	assert.equal(h.ui().note, termFailed("the terminal did not load"));
+});
+
+test("the shell's own end: exit and signal in their words", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	h.pty.end({ type: "exit", code: 3 }); await tick();
+	assert.deepEqual([h.ui().state, h.ui().note, h.statusLines.at(-1)], ["ended", termEndText({ kind: "exit", code: 3 }), "ended: exit"]);
+	await h.api.open("line");
+	h.proc.end({ type: "signal", signal: 9, coreDumped: false }); await tick();
+	assert.equal(h.ui().note, termEndText({ kind: "signal", signal: 9 }));
+});
+
+test("without Android's env the shell still starts, and says so once", async () => {
+	const h = harness();
+	h.envExit = 1;
+	await h.api.open("line");
+	assert.deepEqual(h.spawns[0]!.opts.env, shellEnv(null, "line").env);
+	assert.deepEqual(h.ui().lines.map((l) => [l.kind, l.text]), [["note", TERM_NO_ANDROID_ENV]]);
+	assert.equal(h.api.runs[0]!.android, false);
+	await h.api.end("layout");
+	await h.api.open("pty");
+	assert.deepEqual(h.sink.writes, [`\x1b[90m${TERM_NO_ANDROID_ENV}\x1b[0m\r\n`]);
+	assert.equal(h.execs.filter((e) => e.argv[2] === ENV_SH).length, 2, "a failure is not kept");
+	h.envExit = 0;
+	await h.api.end("layout");
+	await h.api.open("line");
+	await h.api.end("layout");
+	await h.api.open("line");
+	assert.equal(h.execs.filter((e) => e.argv[2] === ENV_SH).length, 3, "once read, kept for the machine");
+	assert.equal(h.api.runs[3]!.android, true);
+});
+
+test("no typed line and no output in runs or status lines (Review Focus 2)", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.run("echo wasmdroid-typed-1f2e");
+	h.proc.push("wasmdroid-out-9a8b\n\x1eabcdef012345.1 0 /\x1e\n"); await tick();
+	await h.api.end("layout");
+	await h.api.open("pty");
+	h.api.input("true wasmdroid-typed-77\r", true);
+	h.pty.push("wasmdroid-out-66"); await tick();
+	await h.api.end("save");
+	const seen = JSON.stringify({ runs: h.api.runs, status: h.statusLines });
+	for (const m of ["wasmdroid-typed", "wasmdroid-out"]) assert.ok(!seen.includes(m), m);
+});
+
+test("keys: Ctrl latches for one key or one typed character", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	h.api.key("ctrl"); assert.equal(h.ui().ctrl, true);
+	h.api.input("c", true); assert.deepEqual(h.pty.writes.at(-1), "\x03"); assert.equal(h.ui().ctrl, false);
+	h.sinkAppCursor = true; h.api.key("up"); assert.equal(h.pty.writes.at(-1), "\x1bOA");
+	h.api.key("ctrl"); h.api.key("right"); assert.equal(h.pty.writes.at(-1), "\x1b[1;5C"); assert.equal(h.ui().ctrl, false);
+	h.api.key("ctrl"); h.api.input("ab", true); assert.equal(h.pty.writes.at(-1), "ab", "not one character: as typed"); assert.equal(h.ui().ctrl, true);
+	h.api.input("x"); assert.equal(h.pty.writes.at(-1), "x", "not typed (a paste): as it is");
 });

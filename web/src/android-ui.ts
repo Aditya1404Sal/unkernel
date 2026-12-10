@@ -14,9 +14,12 @@
 // #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
 // The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer; the portal's idle open and
 // close are the page's (openPortal, closePortal), and its controls call files-flow.ts through filesApi().
+// The root terminal's state (term) is its session's (android-term.ts termSession, through uiTerm); the components reach
+// the session through termApi, and setLayout tells it of a change of layout.
 import { useSyncExternalStore } from "react";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
+import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
@@ -48,6 +51,27 @@ export type ReportLinks = { mailto: string; gmail: string };
 export type TermShape = "pty" | "line";
 /** A line of the line console: a command as typed (after its prompt), the shell's output, or the page's own note. */
 export type ConsoleLine = { readonly id: number; readonly kind: "cmd" | "out" | "note"; readonly text: string };
+/** The root terminal as the page shows it: its session's state (termSession keeps it) and whether it shows. */
+export interface TermUi {
+	/** A machine runs that a shell can start in (termSession's ready). */
+	ready: boolean;
+	/** The panel or the sheet shows (showTerm, hideTerm). */
+	shown: boolean;
+	/** The shape of the session, once one started. */
+	shape: TermShape | null;
+	state: "none" | "opening" | "open" | "ended";
+	/** Why the session ended or did not start (termEndText, termFailed), else null. */
+	note: string | null;
+	/** The console: a command runs (Stop shows), and the shell's folder (its prompt's). */
+	running: boolean;
+	cwd: string;
+	/** The console's lines (ConsoleFeed), at most once a frame. */
+	lines: readonly ConsoleLine[];
+	/** Ctrl is latched for the next key or typed character. */
+	ctrl: boolean;
+}
+/** No terminal yet. */
+export const TERM_NONE: TermUi = { ready: false, shown: false, shape: null, state: "none", note: null, running: false, cwd: "/", lines: [], ctrl: false };
 
 /** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
 export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
@@ -216,6 +240,8 @@ export interface AndroidUi {
 	filesTile: string | null;
 	/** The path a Save reads now (Save all: each in turn), else null. */
 	filesSaving: string | null;
+	/** The root terminal (TermUi). */
+	term: TermUi;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -225,7 +251,7 @@ export const androidUi = createStore<AndroidUi>({
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
-	share: null, receive: null, shareAsk: null, receiveAsk: null,
+	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 });
 
@@ -279,14 +305,20 @@ export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /**
  * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. A
  * wide page has no popover (its panel shows all), so one left open closes; a page that turns stacked closes an idle
- * portal (a transfer's stays).
+ * portal (a transfer's stays). A change of layout hides the terminal (each layout has its own) in the same change,
+ * then tells its session (layoutChanged).
  */
 export function setLayout(win: Size, screen: Size) {
 	const { layout, column } = chooseLayout(win, screen);
 	const now = androidUi.get();
 	if (now.layout === layout && now.column === column) return;
+	const crossed = now.layout !== layout;
 	const idle = layout === "stack" && now.layout === "wide" && now.portal.kind === "open";
-	androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}) });
+	androidUi.set({
+		layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}),
+		...(crossed && now.term.shown ? { term: { ...now.term, shown: false } } : {}),
+	});
+	if (crossed) termApi()?.layoutChanged(layout);
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
 /** The visit's relay, the choice read at load and what relayFor took besides it (android.ts, once). */
@@ -402,6 +434,23 @@ export function filesPicked(chosen: readonly File[]) {
 	if (androidUi.get().layout === "stack") uiFiles({ filesOpen: false });
 	if (chosen.length) files?.take(chosen, 0, "pick");
 }
+
+/** Changes the terminal's state (termSession's `ui`). */
+export const uiTerm = (t: Partial<TermUi>) => androidUi.set((s) => ({ term: { ...s.term, ...t } }));
+/** The terminal's shape on a layout: the panel's pty on a wide page, the line console on a stacked one. */
+export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout === "wide" ? "pty" : "line");
+/** Opening the terminal starts a shell: none ran, the last one ended, or it has the other layout's shape. */
+export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || t.state === "ended" || t.shape !== termShapeFor(layout);
+/** Shows the terminal; More's popover closes. */
+export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false }));
+/** Hides the terminal; its session goes on. */
+export const hideTerm = () => uiTerm({ shown: false });
+/** No shell can start now: no exec path, no running phone, the phone's session ended, or a save runs. */
+export const termOff = (s: AndroidUi) => !s.term.ready || s.runningSince === null || s.ended || s.saving;
+let termApiNow: TermApi | null = null;
+/** The terminal's session (android.ts makes it), which the components and setLayout call; null: none. */
+export const setTermApi = (api: TermApi | null) => void (termApiNow = api);
+export const termApi = () => termApiNow;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

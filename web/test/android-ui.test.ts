@@ -21,6 +21,8 @@ import {
 } from "../src/android-ui.ts";
 import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
+import type { TermApi } from "../src/android-term.ts";
+import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -558,4 +560,52 @@ test("openAboutAt opens About at an element and closes the popover", () => {
 	openAboutAt("about-relay");
 	assert.deepEqual([androidUi.get().sheet, androidUi.get().aboutAt, androidUi.get().popover], ["about", "about-relay", false]);
 	androidUi.set({ sheet: null, aboutAt: null });
+});
+
+test("showTerm closes More's popover; hideTerm keeps the session's state", () => {
+	androidUi.set({ popover: true }); showTerm();
+	assert.deepEqual([androidUi.get().popover, androidUi.get().term.shown], [false, true]);
+	uiTerm({ state: "open", shape: "line" }); hideTerm();
+	assert.deepEqual([androidUi.get().term.shown, androidUi.get().term.state], [false, "open"]);
+	androidUi.set({ term: TERM_NONE });
+});
+
+test("setLayout across the line hides the terminal and tells the controller", (t) => {
+	const S = { w: 1080, h: 1920 };
+	const calls: string[] = [];
+	setTermApi({ layoutChanged: (l: string) => void calls.push(l) } as unknown as TermApi);
+	t.after(() => {
+		setTermApi(null);
+		androidUi.set({ term: TERM_NONE, popover: false });
+	});
+	assert.ok(termApi());
+	setLayout({ w: 1440, h: 900 }, S);
+	calls.length = 0;
+	showTerm();
+	let sets = 0;
+	const off = androidUi.subscribe(() => sets++);
+	setLayout({ w: 901, h: 800 }, S);
+	off();
+	assert.deepEqual([androidUi.get().layout, androidUi.get().term.shown, calls, sets], ["stack", false, ["stack"], 1]);
+	setLayout({ w: 901, h: 800 }, S);
+	assert.deepEqual(calls, ["stack"], "the same layout again: no call");
+	showTerm();
+	setLayout({ w: 1440, h: 900 }, S);
+	setLayout({ w: 1600, h: 900 }, S);
+	assert.deepEqual([androidUi.get().term.shown, calls], [false, ["stack", "wide"]], "only a change of layout, not of the column");
+});
+
+test("termOff: no exec path, no phone, an ended session, a running save", () => {
+	const on = { ...androidUi.get(), term: { ...TERM_NONE, ready: true }, runningSince: 5, ended: false, saving: false };
+	assert.equal(termOff(on), false);
+	for (const off of [{ term: TERM_NONE }, { runningSince: null }, { ended: true }, { saving: true }]) assert.equal(termOff({ ...on, ...off }), true, JSON.stringify(off));
+});
+
+test("termStartNeeded: none, ended, or the other layout's shape", () => {
+	assert.equal(termStartNeeded({ ...TERM_NONE }, "wide"), true);
+	assert.equal(termStartNeeded({ ...TERM_NONE, state: "open", shape: "pty" }, "wide"), false);
+	assert.equal(termStartNeeded({ ...TERM_NONE, state: "open", shape: "pty" }, "stack"), true);
+	assert.equal(termStartNeeded({ ...TERM_NONE, state: "opening", shape: "line" }, "stack"), false);
+	assert.equal(termStartNeeded({ ...TERM_NONE, state: "ended", shape: "line" }, "stack"), true);
+	assert.deepEqual(androidUi.get().term, TERM_NONE, "the store starts with no terminal");
 });

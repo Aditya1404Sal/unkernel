@@ -5,10 +5,18 @@
 // line console: one shell on pipes (LINE_SH) that reads a line at a time and ends each command with a marker, which
 // ConsoleFeed turns into lines for the page. The shell gets Android's environment, read from zygote64 (ENV_SH,
 // shellEnv), and starts in /. Here the guest scripts (ENV_SH, LINE_SH, END_SH, STOP_SH), the console's parser, the key
-// bar's bytes (ctrlOf, termKeySeq) and the on-screen keyboard's height (keyboardInset), with no DOM.
+// bar's bytes (ctrlOf, termKeySeq), the on-screen keyboard's height (keyboardInset), and the session (termSession):
+// one shell at a time for the page's life, never detachable, so no shell outlives its machine or comes back with a
+// restore. The page ends it before every snapshot (end): its connection closed, then what is left of its session
+// killed (END_SH), within END_MS whatever the guest does. What is typed and printed goes only to the terminal: never into
+// runs or a status line.
+import type { KernelHandle } from "../../js/core/instance.ts";
+import { PtyError, type Pty, type PtyEnd, type Subprocess } from "../../js/core/tty.ts";
 import { ZYGOTE_SH } from "./android-manifest.ts";
-import type { ConsoleLine, TermShape } from "./android-ui.ts";
-import { TERM_PS1, type TermKey } from "./wasmdroid-text.ts";
+import { termShapeFor, type ConsoleLine, type TermShape, type TermUi } from "./android-ui.ts";
+import {
+	TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_PS1, TERM_STOPPED, termEndText, termFailed, termPrompt, type TermEnd, type TermEndWhy, type TermKey,
+} from "./wasmdroid-text.ts";
 
 /** The guest's shell (mksh). */
 export const SH = "/system/bin/sh";
@@ -307,4 +315,453 @@ export function termKeySeq(k: Exclude<TermKey, "ctrl">, o: { ctrl: boolean; appC
 export function keyboardInset(layoutHeight: number, vv: { height: number; offsetTop: number; scale: number } | null): number {
 	if (!vv || Math.abs(vv.scale - 1) > 0.01) return 0;
 	return Math.max(0, Math.round(layoutHeight - vv.height - vv.offsetTop));
+}
+
+/** What the panel's terminal (android-wterm.ts) gives a pty session: it shows the output, has a size and a cursor mode. */
+export interface TermSink {
+	write(d: Uint8Array | string): void;
+	size(): { cols: number; rows: number; xpixel: number; ypixel: number };
+	/** The terminal's application cursor mode (the arrows' bytes). */
+	appCursor(): boolean;
+	focus(): void;
+	dispose(): void;
+}
+
+/**
+ * A session as the page records it (window.android): its shape, when it started (`at`), opened and ended, how it ended,
+ * whether it had Android's environment, and how long end() took (`endMs`; END_MS: the guest did not answer in time).
+ * Never a typed line or output.
+ */
+export interface TermRun { shape: TermShape; at: number; opened?: number; ended?: number; end?: TermEnd["kind"] | "failed"; android?: boolean; endMs?: number }
+
+/**
+ * What termSession takes: the store's terminal state (`ui`: uiTerm), the status line `term` (`status`), the panel's
+ * terminal for a pty session (`sink`: loaded on the first wide open), and for tests the frame, the clock, the commands'
+ * nonce and END_MS.
+ */
+export interface TermOptions {
+	ui(t: Partial<TermUi>): void;
+	status(line: string | null): void;
+	sink(): Promise<TermSink>;
+	frame?(f: () => void): void;
+	now?(): number;
+	nonce?(): string;
+	endMs?: number;
+}
+
+/** The terminal's session, as the page and its components call it. */
+export interface TermApi {
+	/** A machine runs `vm`: shells may start in it. A session of another machine ends first (off). */
+	ready(vm: KernelHandle): void;
+	/** No shell can start on this visit (`why`, for the status line). */
+	never(why: string): void;
+	/** Starts a shell of `shape`, unless one of that shape opens or runs; one of the other shape ends first (layout). */
+	open(shape: TermShape): Promise<void>;
+	/** Typed or pasted into the pty (`typed`: from the keyboard, which a latched Ctrl takes). */
+	input(d: string | Uint8Array, typed?: boolean): void;
+	/** A key of the key bar. */
+	key(k: TermKey): void;
+	resize(cols: number, rows: number, xpixel: number, ypixel: number): void;
+	/** Runs a line in the console: false unless a console is open with no command running. */
+	run(line: string): boolean;
+	/** Stop in the console: SIGINT to the running command, SIGKILL from STOP_KILL_MS after. */
+	stop(): void;
+	/** Ends the session for `why` (a save, a share, Off, the layout); resolves within END_MS. */
+	end(why: TermEndWhy): Promise<void>;
+	/** The page's layout changed: a session of the other layout's shape ends. */
+	layoutChanged(layout: "wide" | "stack"): void;
+	/** The machine ended: so did its session (off). */
+	machineEnded(): void;
+	readonly runs: readonly TermRun[];
+}
+
+/** How long an open waits for the guest, Android's environment included (one budget), and for that environment alone. */
+const OPEN_MS = 30_000, ENV_EXEC_MS = 10_000;
+/** How long Stop's script may take. */
+const STOP_EXEC_MS = 10_000;
+/** The most bytes typed while a pty opens that are kept to send once it runs. */
+const TYPED_MAX = 65536;
+/** wterms.ts pump's rule (the android page does not import wterms.ts): a task boundary every 16 ms or 256 KiB of output. */
+const SLICE_MS = 16, SLICE_BYTES = 262144;
+
+/** A task boundary that background tabs do not throttle (unlike setTimeout), as wterms.ts yieldTask. */
+function yieldTask(): Promise<void> {
+	return new Promise((resolve) => {
+		const ch = new MessageChannel();
+		ch.port1.onmessage = () => {
+			ch.port1.close();
+			resolve();
+		};
+		ch.port2.postMessage(0);
+	});
+}
+
+const nextFrame = (f: () => void) => void (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : setTimeout(f, 16));
+const randomNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+const DONE = Promise.resolve();
+
+/** One shell, from its open to its end. */
+interface Session {
+	readonly shape: TermShape;
+	readonly vm: KernelHandle;
+	readonly run: TermRun;
+	/** Aborts the open (the env's exec and the spawn) when the session ends while it opens. */
+	readonly abort: AbortController;
+	state: "opening" | "open" | "ended";
+	/** The open: settles once the shell runs, failed or was cut short; never rejects. */
+	opened: Promise<void>;
+	/** The page ended it (end(), the machine's end): the shell's own end is not reported then. */
+	closing: boolean;
+	/** end()'s promise, and whether it settled. */
+	ending?: Promise<void>;
+	endSettled: boolean;
+	pty?: Pty;
+	proc?: Subprocess;
+	pid?: number;
+	sink?: TermSink;
+	/** Typed while the pty opens, and a resize then. */
+	typed: Array<string | Uint8Array>;
+	typedBytes: number;
+	size?: [number, number, number, number];
+	/** The console's lines, stdin, its commands' ids (`nonce`.`n`), folder and running command (the INT's time once Stop sent it). */
+	feed?: ConsoleFeed;
+	stdin?: WritableStreamDefaultWriter<Uint8Array | string>;
+	readonly nonce: string;
+	n: number;
+	cwd: string;
+	cmd: { id: string; intAt?: number } | null;
+	linesQueued: boolean;
+}
+
+/**
+ * The root terminal's session for the page's life: one shell at a time, of either shape. A shell opens as root in /,
+ * with Android's environment (read once per machine; without it the shell still starts, and says so). A pty's output
+ * goes to the sink, the console's to a ConsoleFeed whose lines reach the store at most once a frame. The page ends a
+ * shell with end() (before a save or a share, at Off, for the layout), the machine's end with machineEnded(), and the
+ * shell may end on its own (exit, a signal, its connection lost); the store gets the end's words (termEndText).
+ */
+export function termSession(o: TermOptions): TermApi {
+	const now = o.now ?? (() => performance.now());
+	const frame = o.frame ?? nextFrame;
+	const nonce = o.nonce ?? randomNonce;
+	const endMs = o.endMs ?? END_MS;
+	const runs: TermRun[] = [];
+	let vm: KernelHandle | null = null;
+	/** zygote64's environment, read once on `vm` (a failure is not kept). */
+	let env: { vm: KernelHandle; zygote: Record<string, string> } | null = null;
+	let cur: Session | null = null;
+	let ctrl = false;
+
+	const where = (shape: TermShape) => (shape === "pty" ? "panel" : "console");
+	/** The session ended while an open awaited (a call, so no narrowing from before the await holds). */
+	const over = (s: Session) => s.state === "ended";
+
+	function setCtrl(on: boolean) {
+		if (ctrl === on) return;
+		ctrl = on;
+		o.ui({ ctrl });
+	}
+
+	/** The session ended (`kind`), with `note` under it and `line` as the status line. */
+	function setEnded(s: Session, kind: NonNullable<TermRun["end"]>, note: string, line = `ended: ${kind}`) {
+		s.state = "ended";
+		s.cmd = null;
+		s.typed = [];
+		s.run.ended = now();
+		s.run.end = kind;
+		if (cur === s) o.ui({ state: "ended", note, running: false, ...(s.feed ? { lines: s.feed.lines } : {}) });
+		o.status(line);
+	}
+
+	async function open(shape: TermShape): Promise<void> {
+		for (;;) {
+			const c = cur;
+			if (c && c.state !== "ended") {
+				if (c.shape === shape) return c.opened;
+				await end("layout");
+				continue;
+			}
+			if (c?.ending && !c.endSettled) {
+				await c.ending;
+				continue;
+			}
+			break;
+		}
+		if (!vm) return;
+		if (cur?.sink) {
+			cur.sink.dispose();
+			cur.sink = undefined;
+		}
+		const s: Session = {
+			shape, vm, run: { shape, at: now() }, abort: new AbortController(), state: "opening", opened: DONE, closing: false, endSettled: false,
+			typed: [], typedBytes: 0, nonce: nonce(), n: 0, cwd: "/", cmd: null, linesQueued: false,
+		};
+		cur = s;
+		runs.push(s.run);
+		ctrl = false;
+		o.ui({ state: "opening", shape, note: null, running: false, cwd: "/", lines: [], ctrl: false });
+		o.status(`opening (${where(shape)})`);
+		s.opened = start(s);
+		return s.opened;
+	}
+
+	/** zygote64's environment on the session's machine, or null when it could not be read. */
+	async function androidEnv(s: Session): Promise<Record<string, string> | null> {
+		if (env?.vm === s.vm) return env.zygote;
+		try {
+			const r = await s.vm.exec(SH, ["-c", ENV_SH], { user: 0, signal: AbortSignal.any([s.abort.signal, AbortSignal.timeout(ENV_EXEC_MS)]) });
+			if (r.exitCode !== 0 || !r.stdout) return null;
+			const zygote = parseEnviron(r.stdout);
+			if (vm === s.vm) env = { vm: s.vm, zygote };
+			return zygote;
+		} catch {
+			return null;
+		}
+	}
+
+	async function start(s: Session): Promise<void> {
+		try {
+			const t0 = now();
+			const zygote = await androidEnv(s);
+			if (over(s)) return;
+			const { env: e, android } = shellEnv(zygote, s.shape);
+			s.run.android = android;
+			if (s.shape === "pty") {
+				const sink = (s.sink = await o.sink());
+				if (over(s)) return;
+				const timeout = Math.max(1000, OPEN_MS - (now() - t0));
+				// The spawn takes the sink's size now: only a resize during the spawn is still to send.
+				s.size = undefined;
+				const pty = await s.vm.spawn(SH, [], { user: 0, cwd: "/", env: e, term: "xterm-256color", ...sink.size(), timeout, signal: s.abort.signal });
+				s.pty = pty;
+				s.pid = pty.pid;
+				if (!over(s)) openPty(s, pty, sink, android);
+			} else {
+				const timeout = Math.max(1000, OPEN_MS - (now() - t0));
+				const proc = await s.vm.spawn(SH, ["-c", LINE_SH, SH], { pty: false, user: 0, cwd: "/", env: e, timeout, signal: s.abort.signal });
+				s.proc = proc;
+				s.pid = proc.pid;
+				if (!over(s)) openLine(s, proc, android);
+			}
+		} catch (err) {
+			// Ended while it opened (ABORTED): the end's words stand.
+			if (over(s)) return;
+			const why = String((err as Error)?.message ?? err).replace(/^kwtty: /, "");
+			setEnded(s, "failed", err instanceof PtyError && err.code === "ETIMEDOUT" ? TERM_NO_SERVER : termFailed(why), `failed: ${why}`);
+		}
+	}
+
+	function openPty(s: Session, pty: Pty, sink: TermSink, android: boolean) {
+		s.state = "open";
+		s.run.opened = now();
+		o.ui({ state: "open" });
+		o.status(`open: pid ${pty.pid} (panel)`);
+		if (!android) sink.write(`\x1b[90m${TERM_NO_ANDROID_ENV}\x1b[0m\r\n`);
+		if (s.size) pty.resize(...s.size);
+		for (const d of s.typed) void pty.write(d).catch(() => {});
+		s.typed = [];
+		void pump(s, pty.output, sink);
+		watch(s, pty.ended);
+	}
+
+	function openLine(s: Session, proc: Subprocess, android: boolean) {
+		s.state = "open";
+		s.run.opened = now();
+		const feed = (s.feed = new ConsoleFeed());
+		if (!android) feed.note(TERM_NO_ANDROID_ENV);
+		s.stdin = proc.stdin.getWriter();
+		o.ui({ state: "open", lines: feed.lines });
+		o.status(`open: pid ${proc.pid} (console)`);
+		void read(s, proc.stdout);
+		void read(s, proc.stderr);
+		watch(s, proc.ended);
+	}
+
+	/** The pty's output into the sink for as long as it lasts, a task boundary every SLICE_MS or SLICE_BYTES. */
+	async function pump(s: Session, out: ReadableStream<Uint8Array>, sink: TermSink) {
+		const reader = out.getReader();
+		let since = performance.now(), bytes = 0;
+		try {
+			for (;;) {
+				const r = await reader.read();
+				if (r.done) return;
+				// Ended by the page: discard the rest, so `ended` settles.
+				if (s.closing) return void reader.cancel().catch(() => {});
+				sink.write(r.value);
+				bytes += r.value.length;
+				if (bytes >= SLICE_BYTES || performance.now() - since >= SLICE_MS) {
+					await yieldTask();
+					since = performance.now();
+					bytes = 0;
+				}
+			}
+		} catch {
+			// The session failed: `ended` says how.
+		}
+	}
+
+	/** One of the console's streams into its feed, decoded on its own. */
+	async function read(s: Session, stream: ReadableStream<Uint8Array>) {
+		const reader = stream.getReader();
+		const dec = new TextDecoder();
+		try {
+			for (;;) {
+				const r = await reader.read();
+				if (r.done) break;
+				if (s.closing) return void reader.cancel().catch(() => {});
+				feedOut(s, dec.decode(r.value, { stream: true }));
+			}
+			feedOut(s, dec.decode());
+		} catch {
+			// The session failed: `ended` says how.
+		}
+	}
+
+	function feedOut(s: Session, text: string) {
+		if (!text || !s.feed) return;
+		const done = s.feed.out(text, s.cmd?.id ?? null);
+		if (done && s.cmd) {
+			if (s.cmd.intAt !== undefined) s.feed.note(TERM_STOPPED);
+			s.cmd = null;
+			s.cwd = done.cwd;
+			if (cur === s) o.ui({ running: false, cwd: done.cwd, lines: s.feed.lines });
+			return;
+		}
+		if (s.linesQueued) return;
+		s.linesQueued = true;
+		frame(() => {
+			s.linesQueued = false;
+			if (cur === s && s.feed) o.ui({ lines: s.feed.lines });
+		});
+	}
+
+	/** The shell's own end: its exit, a signal, or its connection lost; nothing once the page ended it. */
+	function watch(s: Session, ended: Promise<PtyEnd>) {
+		const own = (e: TermEnd) => {
+			if (s.closing || s.state === "ended") return;
+			setEnded(s, e.kind, termEndText(e));
+		};
+		ended.then(
+			(e) => own(e.type === "exit" ? { kind: "exit", code: e.code } : e.type === "signal" ? { kind: "signal", signal: e.signal } : { kind: "lost" }),
+			() => own({ kind: "lost" }),
+		);
+	}
+
+	function end(why: TermEndWhy): Promise<void> {
+		const s = cur;
+		if (!s) return DONE;
+		if (s.ending) return s.ending;
+		if (s.state === "ended") return DONE;
+		s.closing = true;
+		setEnded(s, why, termEndText({ kind: why }));
+		const t0 = now();
+		const work = (async () => {
+			s.abort.abort();
+			await s.opened;
+			await (s.pty ?? s.proc)?.close().catch(() => {});
+			if (s.pid) await s.vm.exec(SH, ["-c", END_SH, "sh", String(s.pid)], { user: 0, signal: AbortSignal.timeout(endMs) }).catch(() => {});
+		})();
+		s.ending = new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, endMs);
+			void work.finally(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+		}).then(() => {
+			s.run.endMs = Math.round(now() - t0);
+			s.endSettled = true;
+		});
+		return s.ending;
+	}
+
+	/** The machine went (or another took its place): the session ends with it, its connection closed, no END_SH. */
+	function endOff(s: Session) {
+		s.closing = true;
+		setEnded(s, "off", termEndText({ kind: "off" }));
+		s.abort.abort();
+		void s.opened.then(() => (s.pty ?? s.proc)?.close()).catch(() => {});
+	}
+
+	return {
+		ready(v) {
+			if (cur && cur.state !== "ended" && cur.vm !== v) endOff(cur);
+			if (env && env.vm !== v) env = null;
+			vm = v;
+			o.ui({ ready: true });
+		},
+		never(why) {
+			vm = env = null;
+			o.ui({ ready: false });
+			o.status(`unavailable: ${why}`);
+		},
+		open,
+		input(d, typed = false) {
+			if (typed && ctrl && typeof d === "string" && d.length === 1) {
+				d = ctrlOf(d);
+				setCtrl(false);
+			}
+			send(d);
+		},
+		key(k) {
+			if (k === "ctrl") return setCtrl(!ctrl);
+			const seq = termKeySeq(k, { ctrl, appCursor: cur?.sink?.appCursor() ?? false });
+			setCtrl(false);
+			send(seq);
+		},
+		resize(cols, rows, xpixel, ypixel) {
+			const s = cur;
+			if (!s || s.state === "ended" || s.shape !== "pty") return;
+			if (s.state === "open" && s.pty) s.pty.resize(cols, rows, xpixel, ypixel);
+			else s.size = [cols, rows, xpixel, ypixel];
+		},
+		run(line) {
+			const s = cur;
+			if (!s || s.shape !== "line" || s.state !== "open" || s.cmd || !s.stdin || !s.feed) return false;
+			const id = `${s.nonce}.${++s.n}`;
+			s.cmd = { id };
+			s.feed.cmd(`${termPrompt(s.cwd)} ${line}`);
+			o.ui({ running: true, lines: s.feed.lines });
+			void s.stdin.write(lineCommand(id, line)).catch(() => {});
+			return true;
+		},
+		stop() {
+			const s = cur, c = s?.cmd;
+			if (!s || !c || s.state !== "open" || !s.pid) return;
+			const t = now();
+			let sig: "INT" | "KILL";
+			if (c.intAt === undefined) {
+				c.intAt = t;
+				sig = "INT";
+			} else if (t - c.intAt >= STOP_KILL_MS) sig = "KILL";
+			else return;
+			void s.vm.exec(SH, ["-c", STOP_SH, "sh", String(s.pid), sig], { user: 0, signal: AbortSignal.timeout(STOP_EXEC_MS) }).catch(() => {});
+		},
+		end,
+		layoutChanged(layout) {
+			if (cur && cur.state !== "ended" && cur.shape !== termShapeFor(layout)) void end("layout");
+		},
+		machineEnded() {
+			vm = env = null;
+			o.ui({ ready: false });
+			const s = cur;
+			if (!s) return;
+			if (s.state !== "ended") endOff(s);
+			else if (s.run.end === "lost") setEnded(s, "off", termEndText({ kind: "off" }));
+		},
+		get runs() {
+			return runs;
+		},
+	};
+
+	/** Typed bytes into the pty: kept up to TYPED_MAX while it opens, sent once it runs. */
+	function send(d: string | Uint8Array) {
+		const s = cur;
+		if (!s || s.shape !== "pty") return;
+		if (s.state === "opening") {
+			const n = typeof d === "string" ? utf8.encode(d).length : d.length;
+			if (s.typedBytes + n > TYPED_MAX) return;
+			s.typed.push(d);
+			s.typedBytes += n;
+		} else if (s.state === "open" && s.pty) void s.pty.write(d).catch(() => {});
+	}
 }
