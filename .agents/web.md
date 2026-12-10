@@ -3161,26 +3161,45 @@ panel's rows, tiles and settings with their components.
   runs the 20 s loop. A kwlook not running yet (a fresh boot: provision.sh
   starts it later) is left to start on the copy; a look.sh without
   exactly one `while :; do` and one tab-indented `sleep 2` (the image
-  changed) gets no copy. After each night mode the page sets,
-  `wakeLookLoop()` sends USR1 to a kwlook that traps it (the 2 s loop
-  would end on it). The page's switch applies as fast as before; one
-  from Android's quick settings within about 20 s. The bind lives in the
-  running machine: a save keeps it, a reboot drops it. Outcomes go to
+  changed) gets no copy, nor does a sed that fails or a copy without as
+  many lines as look.sh. After each night mode the page sets
+  (`nightThenWake()`, in the night chain), `wakeLookLoop()` sends USR1 to
+  a kwlook that traps it (the 2 s loop would end on it), and again
+  0.3 s later, for a wake that lands between the loop's `$woke` test and
+  its `wait`. The page's switch applies as fast as before; one from
+  Android's quick settings within about 20 s. A Save whose night mode is
+  not the look the service reported wakes it before the refusal
+  (`GpuSaveContext.wakeLook`), so the wait is the switch itself. The
+  bind lives in the running machine: a save keeps it, a reboot drops it.
+  A saved phone keeps its copy for good: a later release whose wait line
+  differs finds look.sh bound to this copy, which has no `sleep 2` line
+  to change (exit 3), and leaves that phone on this loop. Outcomes go to
   the host log and `facts.lookLoop`; a failure leaves the 2 s check.
-- **The idle phone** (`src/android-idle.ts`): 3 s after the look
-  service's start (`lookAndIdle()`, once per wake: boot completion,
-  restore wake, Load), `idlePhone()` runs `am kill-all` (cached and
-  background processes only: not the app in front, the launcher or
-  SystemUI; left out while `apk.installing()` names a page install) and,
-  for `window_animation_scale`, `transition_animation_scale` and
-  `animator_duration_scale`, `settings get global` then `settings put
-  global <name> 0.5` only when the answer is `null`, `1.0` or `1`. Each
-  command is an `execWithin()` of 10 s; a failure is a host-log line
-  (`the idle phone: ...`), never thrown, never retried.
   Counting the loops in a guest (`ps` is not used there): each pid of
   `pidof sh` whose `/proc/PID/cmdline` is `/system/bin/sh
   /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
   has the same cmdline and the loop's pid as its PPid).
+- **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
+  completion; a restore's wake: a set's, a Continue, a Load, a received
+  phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
+  the night mode; `setScales()` at once, which for
+  `window_animation_scale`, `transition_animation_scale` and
+  `animator_duration_scale` runs `settings get global`, then `settings
+  put global <name> 0.5` only when the answer is `null`, `1.0` or `1`;
+  and, once the restored screen's check has ended (passed or not; at
+  once after a boot), `closeWakeApps()`: `am wait-for-broadcast-idle`
+  within 10 s (missing or past the limit, the line says which and the
+  kills run anyway), then `am kill <package>` for each of the six apps
+  the wake's clock step starts (`WAKE_APPS`: Settings, Etar, microG's
+  `gms:persistent`, DeskClock, LineageParts, CalendarProvider). `am
+  kill` kills only a package's background processes, so the app in
+  front and every other app the visitor left open stay, and no
+  low-memory report follows (`am kill-all` would). The six stay open for
+  that wake while `apk.installing()` names a page install. Save snapshot
+  and Save my phone (a Download's and a Share's too) wait for the
+  tweaks to end (`tweaks`) before the night chain. Each command is an
+  `execWithin()` of 10 s; a failure is a host-log line (`the idle phone:
+  ...`), never thrown, never retried.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
@@ -3968,6 +3987,7 @@ script.
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
+`android-look-loop.test.ts`, `android-idle.test.ts`,
 `android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts`,
 `share-signal.test.ts`, `share-wire.test.ts`, `sha256-stream.test.ts` and `share.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
@@ -3975,6 +3995,11 @@ page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
 `src/android-apk.ts`, `src/android-files.ts`, `src/android-drop.ts`, `src/files-flow.ts`, `src/zip-write.ts`,
 `src/android-cpus.ts`, `src/android-theme.ts`,
+the look service's start and wake, `src/android-look-loop.ts`, run in a
+real shell on a folder of their own with stand-ins for getprop, setprop,
+mount and sleep, and the copy's two changed lines run as a loop of
+their own, the idle phone's tweaks, `src/android-idle.ts`, with source
+checks of `src/android.ts`'s wake wiring,
 `src/android-view.ts` and the store, `src/android-ui.ts`, the zip
 reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
 share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
@@ -3993,6 +4018,7 @@ web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
 web/test/android-theme.test.ts web/test/android-view.test.ts
+web/test/android-look-loop.test.ts web/test/android-idle.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
 web/test/android-bundle.test.ts web/test/share-key.test.ts
 web/test/share-signal.test.ts web/test/share-wire.test.ts
