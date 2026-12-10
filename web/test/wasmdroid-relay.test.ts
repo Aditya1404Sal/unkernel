@@ -168,10 +168,10 @@ test("relayRow: on the script's link the row shows My own relay with the link's 
 	assert.deepEqual(relayRow(LINK6001, { kind: "own", url: "wss://my.server/" }, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
 });
 
-test("relayRow: a choice made on a link visit takes ?wisp= off the address, is pending, and is what Restart runs", () => {
-	// Use on the link's address keeps it.
+test("relayRow: a choice made on a link visit takes ?wisp= off the address and is what Restart runs, pending unless it already runs", () => {
+	// Use on the link's address keeps it: the same relay runs now, so nothing waits for a restart.
 	const kept: RelayChoice = { kind: "own", url: RELAY_LOCAL_URL };
-	assert.deepEqual(relayRow(LINK6001, kept, AT), { value: "own", text: RELAY_LOCAL_URL, pending: true });
+	assert.deepEqual(relayRow(LINK6001, kept, AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
 	assert.deepEqual(relayFor({ ...AT, choice: kept }).use, { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: true });
 	// A server relay typed on the link visit.
 	const server: RelayChoice = { kind: "own", url: "wss://my.server/" };

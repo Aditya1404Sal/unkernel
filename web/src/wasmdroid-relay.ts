@@ -123,8 +123,9 @@ export function relayFor(o: RelayAt & { choice: RelayChoice }): {
 /** The Internet row: the select's value, the address field's text, and whether that applies only when Android restarts. */
 export type RelayRow = { value: "ours" | "own"; text: string; pending: boolean };
 
+/** The same relay runs: one address is one relay, typed or a link's (a restart would change only how logs name it). */
 function sameUse(a: RelayUse, b: RelayUse): boolean {
-	if (a.kind === "own" && b.kind === "own") return a.url === b.url && a.typed === b.typed;
+	if (a.kind === "own" && b.kind === "own") return a.url === b.url;
 	if (a.kind === "local" && b.kind === "local") return a.host === b.host;
 	return a.kind === b.kind && (a.kind === "ours" || a.kind === "none");
 }
