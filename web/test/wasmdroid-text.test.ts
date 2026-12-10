@@ -593,7 +593,7 @@ test("the relay how-to: its lines, exactly", () => {
 		"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and does not let the phone reach your local network.",
 		"The script prints a link: open it, and the phone's internet goes through your relay for that visit. To keep your relay for later visits, in the settings beside the phone, under Internet, choose My own relay, enter `ws://127.0.0.1:6001/` and press Use. Then press Restart Android.",
 		"Chrome may ask to let this page reach devices on your local network. Allow it: that is how the page reaches the relay on your computer.",
-		"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`.",
+		"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`. On a phone, use a relay on a server: the script runs on computers only.",
 		"Your relay sees what ours sees: which sites the phone connects to, not what it sends. If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
 		"While it runs, any site you allow to reach your local network can use it. Stop it when you are done.",
 	]);
