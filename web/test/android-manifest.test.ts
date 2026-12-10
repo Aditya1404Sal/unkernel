@@ -1076,7 +1076,7 @@ test("NightMode: a dark theme switched inside Android: once the look service has
 	night.seen({ look: "light", applied: true });
 	assert.equal(night.saveWaits(), "");
 	// Quick settings' dark theme: the look service's next check begins the dark look, then has it in place.
-	night.seen({ look: "dark", applied: false });
+	night.seen({ look: "dark", applied: false, begin: true });
 	assert.equal(night.saveWaits(), "the image's look service is applying the dark look", "never a half-applied look");
 	night.seen({ look: "dark", applied: true });
 	assert.equal(night.saveWaits(), "", "the dark look is Android's own mode now");
@@ -1096,7 +1096,7 @@ test("NightMode: a look switch that began before the page's last ask, or while i
 	await tick();
 	cmds[0]!.end("");
 	await tick();
-	night.seen({ look: "dark", applied: false });
+	night.seen({ look: "dark", applied: false, begin: true });
 	night.ask(LIGHT);
 	await tick();
 	cmds[1]!.end("");
@@ -1104,13 +1104,13 @@ test("NightMode: a look switch that began before the page's last ask, or while i
 	night.seen({ look: "dark", applied: true });
 	assert.equal(night.android, "no", "the dark switch was the page's older ask");
 	assert.equal(night.saveWaits(), "Android's night mode is no, and the image's look service has not applied the light look yet");
-	night.seen({ look: "light", applied: false });
+	night.seen({ look: "light", applied: false, begin: true });
 	night.seen({ look: "light", applied: true });
 	assert.equal(night.saveWaits(), "");
 	// A switch that begins while the page's command runs: it may have read the mode before the command.
 	night.ask(DARK);
 	await tick();
-	night.seen({ look: "light", applied: false });
+	night.seen({ look: "light", applied: false, begin: true });
 	cmds[2]!.end("");
 	await tick();
 	night.seen({ look: "light", applied: true });
@@ -1129,7 +1129,7 @@ test("NightMode: after a switch taken from a late line (a quick dark, light), th
 	cmds[1]!.end("");
 	await tick();
 	// The look service read "yes" between the two commands; its begin line reaches the page only after the second ended.
-	night.seen({ look: "dark", applied: false });
+	night.seen({ look: "dark", applied: false, begin: true });
 	night.seen({ look: "dark", applied: true });
 	assert.equal(night.android, "yes", "taken as Android's own, though Android is light again");
 	const third = night.ask(DARK);
@@ -1144,13 +1144,34 @@ test("NightMode: an ask while Android switches itself is sent, and the page's wi
 	const night = new NightMode(send, "no");
 	night.seen({ look: "light", applied: true });
 	// Quick settings' dark theme begins; the page's Theme goes from Auto to Light, the look shown now.
-	night.seen({ look: "dark", applied: false });
+	night.seen({ look: "dark", applied: false, begin: true });
 	assert.equal(night.ask(LIGHT).kind, "sent", "not compared with the mode Android is leaving");
 	night.seen({ look: "dark", applied: true });
 	assert.equal(night.android, "no", "the page's newer wish, not Android's switch");
 	await tick();
 	assert.deepEqual(cmds.map((c) => c.mode), ["no"]);
 	assert.equal(night.saveWaits(), "Android's night mode is no, and the image's look service has not applied the light look yet");
+});
+
+test("NightMode: a fresh boot's first-look lines are not a switch of Android's own: the page's ask stands", async () => {
+	const { send, cmds } = nightSends();
+	// A fresh boot: the mode not known; the first look (light) begins; the page's Theme is Dark at boot completed.
+	const night = new NightMode(send, null);
+	night.seen(lookLine("[   17.6] kwlook: light, the first look")!);
+	assert.equal(night.ask(DARK).kind, "sent");
+	await tick();
+	cmds[0]!.end("");
+	await tick();
+	// The first look's settings and set-in lines come after the command ended.
+	night.seen(lookLine("[   56.19] kwlook: light: its settings at 2.1 s, its icons at 4.0 s")!);
+	night.seen(lookLine("[   56.23] kwlook: light set in 38 s")!);
+	assert.equal(night.android, "yes", "the page's ask, not the first look");
+	assert.equal(night.saveWaits(), "Android's night mode is yes, and the image's look service has not applied the dark look yet");
+	// kwlook's loop then begins the dark look: the page's own switch, in place at its set-in line.
+	night.seen(lookLine("[   58.0] kwlook: dark")!);
+	night.seen(lookLine("[   69.0] kwlook: dark set in 11 s")!);
+	assert.equal(night.android, "yes");
+	assert.equal(night.saveWaits(), "");
 });
 
 test("the android page hands every look-service line to NightMode.seen", () => {

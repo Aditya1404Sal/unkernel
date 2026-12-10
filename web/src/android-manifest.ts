@@ -1033,12 +1033,14 @@ export class NightMode {
 	}
 
 	/**
-	 * A look-service line (lookLine's) in `look`. A switch begun with no command of the page running or asked since is
-	 * Android's own (a theme set inside Android): once that look is in place, it is `android`.
+	 * A look-service line (lookLine's) in `look`. A switch begun (its begin line) with no command of the page running or
+	 * asked since is Android's own (a theme set inside Android): once that look is in place, it is `android`. A first
+	 * look's lines and a failed switch's are no begin.
 	 */
 	seen(l: LookSeen): void {
-		if (!l.applied) this.#begun = this.#ended === this.#seq ? l.look : null;
-		else {
+		if (!l.applied) {
+			if (l.begin) this.#begun = this.#ended === this.#seq ? l.look : null;
+		} else {
 			if (l.look === this.#begun) {
 				this.android = l.look === "dark" ? "yes" : "no";
 				this.#adopted = true;

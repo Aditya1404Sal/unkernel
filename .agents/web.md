@@ -3146,9 +3146,11 @@ panel's rows, tiles and settings with their components.
   service's console lines (`lookLine()`: `unkwatch: look <look>`, the
   look in place at its start; `kwlook: <look>`, a switch begun; `kwlook:
   <look> set in N s`, done) give the status line `look applied`, and go
-  through `NightMode.seen()`: a switch the service began with no command
-  of the page running or asked since is Android's own (a theme set
-  inside Android, `cmd uimode night`), so once its look is in place the
+  through `NightMode.seen()`: a switch the service began (its bare
+  `kwlook: <look>` line; a first look's lines and a failed switch's are
+  no begin) with no command of the page running or asked since is
+  Android's own (a theme set inside Android, `cmd uimode night`), so
+  once its look is in place the
   page takes it as Android's mode (a Save no longer waits for the look
   of the page's older one). The page sends nothing then; its theme goes
   at its next ask (a theme change or a wake). An ask while such a switch
