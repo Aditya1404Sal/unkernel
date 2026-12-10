@@ -172,7 +172,7 @@ test("android.ts wires the wake's tweaks: once per wake, the wake after each nig
 		assert.ok(tweak.includes(want), want);
 	// A boot: at its completion. A restore (a set's, a Continue, a Load, a received phone): in its wake's callback; the
 	// wake's own end releases a Save that waits for it.
-	assert.ok(src.includes("onBoot.push(() => apk.ready(vm), () => tweak(vm))"));
+	assert.match(src, /onBoot\.push\(\(\) => apk\.ready\(vm\), (?:\(\) => \w+\.ready\(vm\), )*\(\) => tweak\(vm\)\)/, "after the exec path's other ready hooks");
 	assert.ok(src.includes("void wakeRestored(vm, from).finally(() => tweaks.end()).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm))"));
 	// A Save waits from before the restore's wake: tweaks pending, with a cap, until the callback's tweaks or the wake's end.
 	const restore = body("function running(");
