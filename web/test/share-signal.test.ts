@@ -164,6 +164,7 @@ test("parseRoomMsg", () => {
 		{ t: "cancel", why: "no-path" },
 		{ t: "cancel", why: "unverified" },
 		{ t: "cancel", why: "stalled" },
+		{ t: "cancel", why: "broken" },
 		{ t: "pong" },
 		...ends.map((why): RoomMsg => ({ t: "end", why })),
 	];

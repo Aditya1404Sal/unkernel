@@ -47,7 +47,9 @@ const ICE: RTCIceServer[] = [{ urls: ["stun:turn.wasmdroid.dev:3478"] }];
 const PONG = '{"t":"pong"}';
 // What a gone side's queue keeps (the room's CONTROL).
 const CONTROL = new Set(["commit", "hello", "approved", "refuse", "cancel"]);
-const CANCEL_WHYS = new Set(["no-path", "unverified", "stalled"]);
+const CANCEL_WHYS = new Set(["no-path", "unverified", "stalled", "broken"]);
+/** The room's STALL_MS: no rise of either side's progress this long ends it stalled. */
+const STALL_MS = 60000;
 
 const hexBytes = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
 const token = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
@@ -105,10 +107,10 @@ type Phase = "new" | "open" | "joined" | "approved" | "ended";
 interface SideState { token: string | null; sock: FakeSocket | null; queue: RoomMsg[] }
 const OTHER: Record<Side, Side> = { send: "get", get: "send" };
 
-/** The room: one share's room in memory, as the Worker's Room runs it (no TURN renewals, only the join timer). */
+/** The room: one share's room in memory, as the Worker's Room runs it (no TURN renewals; the join and stall timers). */
 export class FakeRoom {
-	/** Each client message but pings (the Worker's auto-response answers those): its side, its `t`, the message. */
-	readonly log: Array<[Side, string, unknown]> = [];
+	/** Each client message but pings (the Worker's auto-response answers those): its side, its `t`, the message, Date.now(). */
+	readonly log: Array<[Side, string, unknown, number]> = [];
 	/** Each back=1: its side, and whether its token was that side's. */
 	readonly backs: Array<[Side, boolean]> = [];
 	/** Every token the room sent. */
@@ -126,6 +128,9 @@ export class FakeRoom {
 	#offers = 0;
 	#answers = 0;
 	#join: ReturnType<typeof setTimeout> | null = null;
+	#stall: ReturnType<typeof setTimeout> | null = null;
+	readonly #tops: Record<Side, number | null> = { send: null, get: null };
+	#tail = false;
 
 	constructor(o: FakeRtcOptions) {
 		this.#o = o;
@@ -211,7 +216,7 @@ export class FakeRoom {
 			return this.#end("broken");
 		}
 		if (msg.t === "ping") return sock.deliver(PONG);
-		this.log.push([side, String(msg.t), msg]);
+		this.log.push([side, String(msg.t), msg, Date.now()]);
 		if (!this.#handle(side, msg)) this.#end("broken");
 	}
 
@@ -263,8 +268,20 @@ export class FakeRoom {
 				if (phase !== "approved" || !("c" in msg)) return false;
 				this.#deliver(other, { t: "cand", c: msg.c });
 				return true;
-			case "progress":
-				return side === "get" && phase === "approved" && Number.isFinite(msg.n);
+			case "progress": {
+				if (phase !== "approved" || !Number.isFinite(msg.n) || (msg.all !== undefined && msg.all !== true)) return false;
+				// `all`: every byte is in, no clock after it; else a rise of either side's own top starts the wait again.
+				if (msg.all === true) this.#tail = true;
+				const top = this.#tops[side];
+				if (this.#tail) this.#clearStall();
+				else if (top === null || (msg.n as number) > top) {
+					this.#tops[side] = msg.n as number;
+					this.#clearStall();
+					this.#stall = setTimeout(() => this.#end("stalled"), STALL_MS);
+					(this.#stall as { unref?(): void }).unref?.();
+				}
+				return true;
+			}
 			case "done":
 				if (side !== "get" || phase !== "approved") return false;
 				this.#deliver(other, { t: "done" });
@@ -276,7 +293,7 @@ export class FakeRoom {
 				this.#end("refused");
 				return true;
 			case "cancel": {
-				const why = typeof msg.why === "string" && CANCEL_WHYS.has(msg.why) ? (msg.why as "no-path" | "unverified" | "stalled") : null;
+				const why = typeof msg.why === "string" && CANCEL_WHYS.has(msg.why) ? (msg.why as "no-path" | "unverified" | "stalled" | "broken") : null;
 				this.#deliver(other, why ? { t: "cancel", why } : { t: "cancel" });
 				this.#end(why ?? "cancelled");
 				return true;
@@ -293,12 +310,18 @@ export class FakeRoom {
 		if (s.token !== null && CONTROL.has(msg.t)) s.queue.push(msg);
 	}
 
+	#clearStall(): void {
+		if (this.#stall) clearTimeout(this.#stall);
+		this.#stall = null;
+	}
+
 	#end(why: string): void {
 		if (this.#phase === "ended") return;
 		this.#phase = "ended";
 		this.ended = why;
 		if (this.#join) clearTimeout(this.#join);
 		this.#join = null;
+		this.#clearStall();
 		for (const s of Object.values(this.#sides)) {
 			s.queue.length = 0;
 			if (!s.sock) continue;

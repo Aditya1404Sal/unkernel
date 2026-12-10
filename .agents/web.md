@@ -3560,15 +3560,25 @@ the connection's max message size, else broken), the receiver's checks
 `receiveNoRoom`; a refusal goes to the sender as `refuse {why}` before any
 part), its replace question (No: `cancel`, ended `mine`, nothing written),
 `ready {from}`, the parts written as they come, `at {n}` (and the card) at
-most every 250 ms and after each part, `progress {n}` to the room at each
-`ready`, after each part and every `PROGRESS_STEP` (16 MiB; every byte
-received over every connection, so never down), and after the commit
-`done` on the channel and to the room. Progress comes only from the data
-path, so a hidden tab whose timers the browser throttles goes on. The
-limits: no channel within `NO_PATH_MS` (30 s) of Send ends no-path; from
-the first `ready` on, no byte for `PAGE_STALL_MS` (60 s, checked against
-the clock when its timer fires) ends stalled; the room ends a share not
-approved within 10 minutes, and any share after 3 hours. Reconnects: the
+most every 250 ms and after each part, and after the commit `done` on the
+channel and to the room. Both sides tell the room `progress {n}` (each its
+bytes moved over every connection, so never down) every `PROGRESS_STEP`
+(16 MiB) or, once `PROGRESS_MS` (10 s) passed, at the next chunk; the
+receiver also at each `ready`, after each part and at once after its room
+link is back. The room keeps a top per side and waits 60 s again when
+either rises, so a receiver whose room socket went quiet cannot stall a
+moving share. Progress comes only from the data path, so a hidden tab
+whose timers the browser throttles goes on. The limits: no channel within
+`NO_PATH_MS` (30 s) of Send ends no-path; from the first `ready` on, no
+byte for `PAGE_STALL_MS` (60 s, checked against the clock when its timer
+fires) ends stalled; the room ends a share not approved within 10
+minutes, and any share after 3 hours. Once the last byte is in, the
+receiver sends `at {n: total}` and `progress {n, all: true}` and the
+sender `progress {all}` when it reads that `at`: the last part's write and
+the commit then run with no clock on either page or in the room (the room
+still ends it 60 s after the receiver's socket goes), and a resume starts
+the clocks again. A side that ends broken sends `cancel {why: "broken"}`,
+so the other side's card says the pages did not agree. Reconnects: the
 room link comes back by itself (above); the sender counts the receiver
 there from its `joined`, `back` or commit (a `joined` sent while the
 sender's socket was down is lost), and after its own `rejoined` or the

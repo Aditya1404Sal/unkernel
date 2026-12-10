@@ -4,7 +4,8 @@
 // the two MAC'd hellos, the check words, an offer and an answer without addresses (MAC'd, one fingerprint: the hello's).
 // Then the sender's Send (the answer applied only then), the ICE candidates, the manifest (the receiver's checks, its
 // replace question) and the parts, each checked and written; a channel or a message before Send ends the share
-// unverified. A connection lost after Send resumes on a new peer at the first part not yet whole.
+// unverified. Both sides tell the room their progress from the data path; once the last byte is in, no clock runs. A
+// connection lost after Send resumes on a new peer at the first part not yet whole.
 
 import { NotRestored, checkSaveManifest, firstLine, type SaveManifest } from "./android-manifest.ts";
 import { roomFor, type SaveWriter } from "./saved-phone.ts";
@@ -20,8 +21,11 @@ import { receiveNoRoom } from "./wasmdroid-text.ts";
 
 /** The link works this long (the room's JOIN_MS); no channel this long after Send is no path; no byte this long after the first `ready` is a stall. */
 export const SHARE_JOIN_MS = 600000, NO_PATH_MS = 30000, PAGE_STALL_MS = 60000;
-/** The receiver tells the room its progress after each part and every PROGRESS_STEP bytes. */
-export const PROGRESS_STEP = 16 << 20;
+/**
+ * Each side tells the room its bytes moved every PROGRESS_STEP or, read on the data path (no timer), PROGRESS_MS after
+ * the last time; the receiver also at each `ready`, after each part and at once after its room link is back.
+ */
+export const PROGRESS_STEP = 16 << 20, PROGRESS_MS = 10000;
 /** After the share's end a link waits for the room's own end this long at most. */
 const LINGER_MS = 120000;
 /** A connection "disconnected" this long is lost. */
@@ -231,6 +235,8 @@ export function shareSend(o: {
 	let lostWhy: EndWhy | null = null;
 	let via: Via = o.relay ? "relay" : "direct";
 	let started: number | null = null, moved = 0, readyGen = -1;
+	// Every byte sent over every connection, and when the room last heard it; `tail`: the receiver has every byte.
+	let sentAll = 0, nextStep = PROGRESS_STEP, toldAt = 0, tail = false;
 	let sending: AbortController | null = null;
 	const resumes: number[] = [];
 	let steps: Promise<void> = Promise.resolve();
@@ -261,7 +267,7 @@ export function shareSend(o: {
 	};
 	const broken = (note?: string) => {
 		if (over) return;
-		room?.say({ t: "cancel" });
+		room?.say({ t: "cancel", why: "broken" });
 		end("broken", note === undefined ? {} : { note });
 	};
 	const fault = (e: unknown) => broken(firstLine(e));
@@ -274,6 +280,12 @@ export function shareSend(o: {
 			if (idle >= PAGE_STALL_MS) quit("stalled");
 			else stall(PAGE_STALL_MS - idle);
 		});
+	// The room hears this side's bytes too, so a receiver whose room socket went quiet cannot stall a moving share.
+	const progress = (all = false) => {
+		toldAt = env.now();
+		nextStep = (Math.floor(sentAll / PROGRESS_STEP) + 1) * PROGRESS_STEP;
+		room!.say(all ? { t: "progress", n: sentAll, all } : { t: "progress", n: sentAll });
+	};
 
 	// The current peer's candidates not yet sent: only after Send, and after its offer.
 	const tell = () => {
@@ -355,6 +367,12 @@ export function shareSend(o: {
 		if (w?.t === "ready") return parts(g, c, w.from);
 		if (w?.t === "at" && readyGen === g) {
 			moved = env.now();
+			// Every byte is in: its write and commit run without a clock here or in the room.
+			if (w.n >= m.bytes && !tail) {
+				tail = true;
+				timers.stop("stall");
+				progress(true);
+			}
 			return o.ui({ stage: "sending", n: Math.min(w.n, m.bytes), total: m.bytes, via });
 		}
 		if (w?.t === "done" && readyGen === g) return sent();
@@ -365,16 +383,23 @@ export function shareSend(o: {
 		if (!approved) return quit("unverified");
 		if (readyGen === g) return broken();
 		readyGen = g;
-		moved = env.now();
-		if (started === null) {
-			started = moved;
-			stall(PAGE_STALL_MS);
-		} else resumes.push(from);
+		moved = toldAt = env.now();
+		if (started === null) started = moved;
+		else resumes.push(from);
+		tail = false;
+		stall(PAGE_STALL_MS);
 		o.ui({ stage: "sending", n: Math.min(bytesBefore(m, from), m.bytes), total: m.bytes, via });
 		const ac = new AbortController();
 		sending = ac;
 		const chunk = Math.min(CHUNK_MAX, maxMessage(pc));
-		sendParts(c, m, o.part, from, { chunk, signal: ac.signal, sent: () => void (moved = env.now()) }).catch((e) => {
+		let was = bytesBefore(m, from);
+		const sent = (n: number) => {
+			sentAll += n - was;
+			was = n;
+			moved = env.now();
+			if (sentAll >= nextStep || moved - toldAt >= PROGRESS_MS) progress();
+		};
+		sendParts(c, m, o.part, from, { chunk, signal: ac.signal, sent }).catch((e) => {
 			// A closed channel is lost() (its own `close`); anything else breaks the share.
 			if (g === gen && !over && !ac.signal.aborted && c.readyState === "open") fault(e);
 		});
@@ -539,8 +564,9 @@ export function shareReceive(o: {
 	let lastOffer: string | null = null, lastAnswer: ClientMsg | null = null, cands: ClientMsg[] = [], told = 0;
 	let m: SaveManifest | null = null, rx: PartReceiver | null = null, writer: SaveWriter | null = null;
 	let readyGen = -1;
-	// Every byte received over every connection; the next PROGRESS_STEP to tell the room.
-	let got = 0, nextStep = PROGRESS_STEP, lastAt = 0;
+	// Every byte received over every connection, the next PROGRESS_STEP and when the room last heard; this connection's
+	// place in the save (`pos`), and `tail`: every byte is in.
+	let got = 0, nextStep = PROGRESS_STEP, toldAt = 0, lastAt = 0, pos = 0, tail = false;
 	let started: number | null = null, moved = 0;
 	let via: Via = o.relay ? "relay" : "direct";
 	let lostWhy: EndWhy | null = null;
@@ -579,7 +605,7 @@ export function shareReceive(o: {
 	};
 	const broken = (note?: string) => {
 		if (over) return;
-		room?.say({ t: "cancel" });
+		room?.say({ t: "cancel", why: "broken" });
 		end("broken", note === undefined ? {} : { note });
 	};
 	const fault = (e: unknown) => broken(firstLine(e));
@@ -595,6 +621,11 @@ export function shareReceive(o: {
 			if (idle >= PAGE_STALL_MS) quit("stalled");
 			else stall(PAGE_STALL_MS - idle);
 		});
+	const progress = (all = false) => {
+		toldAt = env.now();
+		nextStep = (Math.floor(got / PROGRESS_STEP) + 1) * PROGRESS_STEP;
+		room!.say(all ? { t: "progress", n: got, all } : { t: "progress", n: got });
+	};
 
 	// This peer's candidates not yet sent: only after `approved`, and after its answer.
 	const tell = () => {
@@ -668,15 +699,19 @@ export function shareReceive(o: {
 		c.addEventListener("message", (ev) => g === gen && !over && data(g, p, c, ev.data));
 	};
 
-	// Each message in its turn; bytes counted (and the room told at each PROGRESS_STEP) as they come.
+	// Each message in its turn; bytes counted (and the room told by step or time) as they come.
 	const data = (g: number, p: RTCPeerConnection, c: RTCDataChannel, d: unknown) => {
 		if (typeof d !== "string") {
-			got += d instanceof ArrayBuffer || ArrayBuffer.isView(d) ? d.byteLength : 0;
+			const n = d instanceof ArrayBuffer || ArrayBuffer.isView(d) ? d.byteLength : 0;
+			got += n;
 			moved = env.now();
-			if (got >= nextStep) {
-				nextStep = (Math.floor(got / PROGRESS_STEP) + 1) * PROGRESS_STEP;
-				room!.say({ t: "progress", n: got });
-			}
+			if (m && readyGen === g && !tail && (pos += n) >= m.bytes) {
+				// The last byte is in: the last part's write and the commit run without a clock on either page or the room.
+				tail = true;
+				timers.stop("stall");
+				put(c, { t: "at", n: m.bytes });
+				progress(true);
+			} else if (got >= nextStep || moved - toldAt >= PROGRESS_MS) progress();
 		}
 		work = work.then(() => (g === gen && !over ? take(g, p, c, d) : undefined)).catch(failed);
 	};
@@ -692,7 +727,7 @@ export function shareReceive(o: {
 		const r = await rx.take(d);
 		if (over) return;
 		const whole = rx.next !== before;
-		if (whole) room!.say({ t: "progress", n: got });
+		if (whole) progress();
 		const now = env.now();
 		if (whole || now - lastAt >= AT_MS) {
 			lastAt = now;
@@ -741,8 +776,10 @@ export function shareReceive(o: {
 		via = (await pathOf(p)) ?? (o.relay ? "relay" : "direct");
 		if (g !== gen || over) return;
 		readyGen = g;
+		pos = bytesBefore(m, rx.next);
+		tail = false;
 		put(c, { t: "ready", from: rx.next });
-		room!.say({ t: "progress", n: got });
+		progress();
 		moved = lastAt = env.now();
 		started ??= moved;
 		stall(PAGE_STALL_MS);
@@ -794,6 +831,8 @@ export function shareReceive(o: {
 				return;
 			case "rejoined":
 				if (msg.ice) ice = msg.ice;
+				// What the room missed while this socket was quiet, so it does not count the share stalled.
+				if (started !== null) progress(tail);
 				return;
 			case "turn":
 				ice = msg.ice;

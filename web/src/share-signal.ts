@@ -21,7 +21,7 @@ export type EndWhy =
 	| "gone"
 	| "taken"
 	| "unreachable";
-type CancelWhy = "no-path" | "unverified" | "stalled";
+type CancelWhy = "no-path" | "unverified" | "stalled" | "broken";
 
 /** Room → page, as the room sends them (`open` to send, `joined`'s token to get only). */
 export type RoomMsg =
@@ -50,7 +50,7 @@ export type ClientMsg =
 	| { t: "sdp"; kind: SdpKind; sdp: string; mac: string }
 	| { t: "approve" }
 	| { t: "cand"; c: unknown }
-	| { t: "progress"; n: number }
+	| { t: "progress"; n: number; all?: true }
 	| { t: "done" }
 	| { t: "refuse"; why: string }
 	| { t: "cancel"; why?: CancelWhy };
@@ -95,7 +95,7 @@ const PING = '{"t":"ping"}';
 const END_WHYS = new Set<string>([
 	"expired", "cancelled", "refused", "stalled", "too-long", "broken", "unverified", "no-path", "gone", "taken", "unreachable", "done",
 ]);
-const CANCEL_WHYS = new Set<string>(["no-path", "unverified", "stalled"]);
+const CANCEL_WHYS = new Set<string>(["no-path", "unverified", "stalled", "broken"]);
 /** The messages with no field but `t`. */
 type Bare = "back" | "gone" | "approved" | "done" | "pong";
 const BARE = new Set<string>(["back", "gone", "approved", "done", "pong"] satisfies Bare[]);
