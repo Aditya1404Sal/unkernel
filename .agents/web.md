@@ -3561,8 +3561,8 @@ no remote description, so no DTLS with anyone) and applies it at Send. A
 data channel that opens or a channel message before Send (on the
 receiver: a channel before `approved`) ends the share unverified, nothing
 sent. After it the candidates go (`cand`, after the offer
-or the answer they belong to), the connection opens (relay only when the
-page asks for it), and the transfer runs: the manifest (its JSON within
+or the answer they belong to), the connection opens (browser to browser,
+no relay), and the transfer runs: the manifest (its JSON within
 the connection's max message size, else broken), the receiver's checks
 (checkSaveManifest, whether this page runs it, `roomFor` with 10 % more:
 `receiveNoRoom`; a refusal goes to the sender as `refuse {why}` before any
