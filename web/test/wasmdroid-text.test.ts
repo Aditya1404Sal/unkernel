@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -96,6 +96,15 @@ test("the constant copy is the design's, with Android 17", () => {
 		"Saving a phone with more than 1.1 GB of new apps and data, such as one with a big game. Remove the game to save again.",
 	]);
 	assert.equal(sizeText(DATA_RAW_MAX), "1.1 GB");
+});
+
+test("a local build leaves out the sentence that Aurora's server refuses wasmdroid's network", () => {
+	assert.equal(apkDoesNot(false), APK_DOES_NOT);
+	const local = apkDoesNot(true);
+	assert.equal(local.length, APK_DOES_NOT.length);
+	assert.equal(local[0], "Aurora Store's anonymous login. Sign in with your Google account instead.");
+	assert.deepEqual(local.slice(1), APK_DOES_NOT.slice(1));
+	assert.ok(!local.some((t) => t.includes("refuses")));
 });
 
 test("the internet line says where the phone's internet goes", () => {
