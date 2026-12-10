@@ -2227,6 +2227,16 @@ parts that are easy to get wrong.
   that made Debian's warm set with apt's `srcpkgcache.bin` (4 to 27 MiB)
   23 MiB of a first visit's 31.5 MiB, for files most visitors never
   read; `srcpkgcache.bin` is now out of the warm set (Debian's build.sh).
+- `HttpBase.fetchRange(start, end)` (the worker's `fetch-range`,
+  `WorkerKernel.fetchRange()`; offsets in the served file): `[start, end)`
+  into the chunk cache before the guest reads it, in one streamed request
+  from the first chunk that is neither in the local front (`front`,
+  `extendFront()`), cached nor on its way to the last such one (`#stream`,
+  as the background tier). A read of one of its chunks waits only for its
+  bytes and makes no request of its own; a failure rejects and leaves
+  its chunks to lazy reads. Resolves to the bytes it brought (0: no
+  request). The android page fetches a look switch's ranges with it
+  (web.md, look prefetch). `test/block.test.ts`.
 - `RemapBase` (`js/core/remap.ts`; the `http` spec's `remap`): the served
   file is the image with its chunks in another order (the chunks a boot
   reads first, first), and a `ChunkMap` (`served[g]`: the served chunk of
@@ -2243,7 +2253,7 @@ parts that are easy to get wrong.
   and a distro spec's `sha256` (the snapshot's stamp) must be the image's
   too, not the served file's, for a snapshot of the image to restore.
   `httpBaseOf()` finds the HttpBase under one (worker-serve's
-  `extend-front`). `test/remap.test.ts`.
+  `extend-front`, `fetch-range`). `test/remap.test.ts`.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the
   CLI's `--distro`): an erofs or ext4 file system labelled kwroot that the
   base initramfs of the bundle (`unkernel.wasm`) mounts under the root

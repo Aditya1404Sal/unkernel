@@ -642,12 +642,18 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 		return undefined;
 	};
 
-	/** "extend-front": the distro disk's HttpBase takes the file as the part of the image after its front. */
-	const extendFront = async (msg: Extract<ToWorker, { t: "extend-front" }>): Promise<boolean> => {
+	/** The distro disk's HttpBase; throws when the kernel has none. */
+	const distroHttp = () => {
 		const disk = instance?.distro ? instance.kernel.block.disks[0] : undefined;
 		const inner = disk instanceof DistroDisk ? disk.inner : undefined;
 		const base = inner instanceof BaseDisk ? httpBaseOf(inner.base) : undefined;
 		if (!base) throw new Error("the kernel has no HTTP distro image");
+		return base;
+	};
+
+	/** "extend-front": the distro disk's HttpBase takes the file as the part of the image after its front. */
+	const extendFront = async (msg: Extract<ToWorker, { t: "extend-front" }>): Promise<boolean> => {
+		const base = distroHttp();
 		const reader = await options.openFront?.(msg.opfs, msg.bytes);
 		if (!reader) {
 			base.log(`[host] extend front: ${msg.opfs}: none`);
@@ -715,6 +721,14 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 		case "renew-session-result":
 			refusals.answer(msg.id, msg.ok);
 			break;
+		case "fetch-range": {
+			const { id } = msg;
+			// async: a kernel with no HTTP image answers with the reason, as extend-front does.
+			(async () => distroHttp().fetchRange(msg.start, msg.end))().then(
+				(value) => post({ t: "disk-result", id, ok: true, value }),
+				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
+			break;
+		}
 		case "extend-front": {
 			const { id } = msg;
 			extendFront(msg).then(
