@@ -3103,7 +3103,8 @@ panel's rows, tiles and settings with their components.
   relay script's printed link), which is the relay for that visit and
   is not saved; else `?wisp=URL[,URL...]` from the page's own host or a
   loopback host (any host on a test or dev build: `wispServersFor()`),
-  else the build's `KW_WISP` servers. No fallback: a typed relay that
+  else the build's `KW_WISP` servers (a link that names the page's own
+  host is wasmdroid's relay, whatever else it names). No fallback: a typed relay that
   does not answer leaves the phone without internet until the person
   chooses again and Android restarts. A typed relay's address shows
   only in the page's UI: `log()` and `status()` pass every line through

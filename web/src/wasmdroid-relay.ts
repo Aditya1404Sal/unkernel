@@ -92,12 +92,11 @@ const onThisComputer = (server: string): boolean => {
 	return !!u && (u.protocol === "ws:" || u.protocol === "wss:") && isLoopbackHost(u.hostname);
 };
 
-/** An accepted link's relay: ours where every server is on the page's host, else the first other server, as own. */
+/** An accepted link's relay: ours where any server is on the page's host (the SDK may run on it), else its first, as own. */
 function linkUse(servers: readonly string[], pageHost: string): RelayUse {
-	const others = servers.filter((s) => parse(s)?.host !== pageHost);
-	const first = others[0];
-	if (first === undefined) return { kind: "ours" };
-	return { kind: "own", url: first, host: parse(first)?.host ?? first, loopback: others.every(onThisComputer), typed: false };
+	const first = servers[0];
+	if (first === undefined || servers.some((s) => parse(s)?.host === pageHost)) return { kind: "ours" };
+	return { kind: "own", url: first, host: parse(first)?.host ?? first, loopback: servers.every(onThisComputer), typed: false };
 }
 
 /**

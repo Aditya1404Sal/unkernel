@@ -142,6 +142,18 @@ test("a ?wisp= link off this computer and off the page's host is refused on the 
 		assert.deepEqual(use({ param }), { servers: BUILT, use: { kind: "ours" }, linkIgnored: false }, param);
 });
 
+test("a link that names the page's own relay is wasmdroid's, whatever else it names", () => {
+	for (const param of ["wss://wasmdroid.dev/wisp/,ws://127.0.0.1:6001/", "ws://127.0.0.1:6001/,wss://wasmdroid.dev/wisp/"]) {
+		const r = use({ param });
+		assert.deepEqual(r.use, { kind: "ours" }, param);
+		assert.equal(r.servers.length, 2, `${param}: the SDK still gets both servers`);
+	}
+	assert.deepEqual(use({ param: "wss://wasmdroid.dev/wisp/,wss://test-relay.example/", open: true }).use, { kind: "ours" });
+	// Servers all on this computer are the person's own; all off the page's host on a test build, a link's own.
+	assert.deepEqual(use({ param: "ws://127.0.0.1:6001/,ws://[::1]:6001/" }).use, { kind: "own", url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true, typed: false });
+	assert.deepEqual(use({ param: "wss://test-relay.example/", open: true }).use, { kind: "own", url: "wss://test-relay.example/", host: "test-relay.example", loopback: false, typed: false });
+});
+
 test("a saved own relay and a loopback ?wisp= link: the link wins for this visit, the saved choice is unchanged", () => {
 	const { store, during } = watchedStorage({ [RELAY_KEY]: "wss://relay.example.com/" });
 	const r = during(() => use({ choice: readRelay(store.getItem(RELAY_KEY)), param: "ws://127.0.0.1:8479/" }));
