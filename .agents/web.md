@@ -3449,11 +3449,12 @@ the first failure or refusal stops the rest (`facts.visit.pieces`: total,
 stored, fetched, stopped; marks `pieces_start`, `pieces_stored`). The build takes the human
 check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
-`KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
+`KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`); a local run
+(`KW_WASMDROID_LOCAL=1`) needs no key. The snapshot sets the
 page restores (`web/public/lineage/v6/<size>/set.json` and the folders beside
 it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
-A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
+A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab

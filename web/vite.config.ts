@@ -20,8 +20,10 @@
 // KW_WISP=<url>[,<url>...]: the page's default Wisp servers (__KW_WISP__,
 // src/net.ts) instead of the project's, which refuses other origins; a
 // relative URL (/wisp/) is on the page's own origin.
-// KW_WASMDROID_LOCAL=1: wasmdroid's local run (__KW_WASMDROID_LOCAL__, scripts/local-build.ts); the build
-// fails unless KW_WISP names only relays on this computer, and it is not the test site.
+// KW_WASMDROID_LOCAL: unset or 0 = the live page, 1 = wasmdroid's local run (__KW_WASMDROID_LOCAL__,
+// scripts/local-build.ts), any other value stops the build. A local run fails unless KW_WISP names only relays
+// on this computer, is not the test site, needs no Turnstile key, and its Will my app work? list leaves out
+// Aurora's anonymous login.
 //
 // The guest GL renderer (virgl.mjs and virgl.wasm, only with the page's GL
 // option) and the Vulkan translator (kwvk-naga.wasm, only with the Vulkan
