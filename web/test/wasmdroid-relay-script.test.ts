@@ -194,7 +194,9 @@ test("both scripts write the same launcher into the relay's folder and run it fr
 	assert.match(sh, /^\tprintf '%s\\n' "\$LAUNCH" >"\$venv\/launch\.py" \|\|/m);
 	assert.match(sh, /^\t"\$relay" -I "\$venv\/launch\.py" --host 127\.0\.0\.1 --port "\$PORT" --log-level critical <\/dev\/null &$/m);
 	assert.match(ps1, /^\t\$LaunchFile = Join-Path \$Venv 'launch\.py'$/m);
-	assert.match(ps1, /^\t\[IO\.File\]::WriteAllText\(\$LaunchFile, \$Launch\)$/m);
+	// A launcher that cannot be written stops both scripts, with the same words (an older launch.py must not run).
+	assert.match(sh, /"\$venv\/launch\.py" \|\| fail "Could not write the relay's launcher into \$venv\."$/m);
+	assert.match(ps1, /^\ttry \{\n\t\t\[IO\.File\]::WriteAllText\(\$LaunchFile, \$Launch\)\n\t\} catch \{\n\t\tWrite-Host "Could not write the relay's launcher into \$Venv\."\n\t\treturn\n\t\}$/m);
 	assert.match(ps1, /-ArgumentList "-I `"\$LaunchFile`" --host 127\.0\.0\.1 --port \$Port --log-level critical"/);
 	for (const t of [sh, ps1]) assert.doesNotMatch(t, / -c ["`]*\$(LAUNCH|Launch)\b/, "the launcher is a file, not a quoted -c");
 });

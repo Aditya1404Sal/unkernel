@@ -155,7 +155,12 @@ cli.main()
 	}
 
 	$LaunchFile = Join-Path $Venv 'launch.py'
-	[IO.File]::WriteAllText($LaunchFile, $Launch)
+	try {
+		[IO.File]::WriteAllText($LaunchFile, $Launch)
+	} catch {
+		Write-Host "Could not write the relay's launcher into $Venv."
+		return
+	}
 	$proc = Start-Process -FilePath $Relay -ArgumentList "-I `"$LaunchFile`" --host 127.0.0.1 --port $Port --log-level critical" -NoNewWindow -PassThru
 	$up = $false
 	try {
