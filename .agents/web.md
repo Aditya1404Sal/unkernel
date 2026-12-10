@@ -3579,7 +3579,9 @@ receiver sends `at {n: total}` and `progress {n, all: true}` and the
 sender `progress {all}` when it reads that `at`: the last part's write and
 the commit then run with no clock on either page or in the room (the room
 still ends it 60 s after the receiver's socket goes), and a resume starts
-the clocks again. A side that ends broken sends `cancel {why: "broken"}`,
+the clocks again. A sender whose channel is lost in that tail ends stalled
+unless a channel opens again within `PAGE_STALL_MS` (a receiver still
+writing opens one; its write is not timed). A side that ends broken sends `cancel {why: "broken"}`,
 so the other side's card says the pages did not agree. Reconnects: the
 room link comes back by itself (above); the sender counts the receiver
 there from its `joined`, `back` or commit (a `joined` sent while the

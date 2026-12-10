@@ -4,8 +4,8 @@
 // the two MAC'd hellos, the check words, an offer and an answer without addresses (MAC'd, one fingerprint: the hello's).
 // Then the sender's Send (the answer applied only then), the ICE candidates, the manifest (the receiver's checks, its
 // replace question) and the parts, each checked and written; a channel or a message before Send ends the share
-// unverified. Both sides tell the room their progress from the data path; once the last byte is in, no clock runs. A
-// connection lost after Send resumes on a new peer at the first part not yet whole.
+// unverified. Both sides tell the room their progress from the data path; once the last byte is in, no clock runs
+// unless the sender's channel goes. A connection lost after Send resumes on a new peer at the first part not yet whole.
 
 import { NotRestored, checkSaveManifest, firstLine, type SaveManifest } from "./android-manifest.ts";
 import { roomFor, type SaveWriter } from "./saved-phone.ts";
@@ -341,6 +341,8 @@ export function shareSend(o: {
 		sending?.abort();
 		sending = null;
 		closePeer();
+		// Every byte was in, so no stall clock runs: a channel must open again within PAGE_STALL_MS.
+		if (tail) timers.arm("tail", PAGE_STALL_MS, () => open || quit("stalled"));
 		newPeer().catch(fault);
 	};
 	const watch = (g: number, p: RTCPeerConnection) => {

@@ -665,6 +665,57 @@ test("the last part's write and the commit take longer than the stall: no clock 
 	assert.deepEqual(r.f.room.log.filter(([, t, msg]) => t === "progress" && (msg as { all?: true }).all).map(([side]) => side).sort(), ["get", "send"]);
 });
 
+/** Every byte in while part 1's write is held, then both pages drop the path (`noPath`: it never comes back). */
+async function tailLost(t: TestContext, noPath: boolean) {
+	t.mock.timers.enable(MOCK);
+	const rtc: FakeRtcOptions = {};
+	let release!: () => void;
+	const held = new Promise<void>((res) => (release = res));
+	const r = await toWords({ rtc, afterPut: (name, s) => (name === files(s.m)[1] ? held : undefined) });
+	const ends: Array<SendOutcome | GetOutcome> = [];
+	void r.send.done.then((x) => ends.push(x));
+	void r.get.done.then((x) => ends.push(x));
+	r.send.approve();
+	await until(() => r.sendUi.some((s) => s.stage === "sending" && s.n === r.m.bytes), "the last byte in");
+	assert.equal(r.puts.length, 2, "part 1's write still runs");
+	rtc.noPath = noPath;
+	r.get.drop();
+	r.send.drop();
+	for (let i = 0; i < 5; i++) await settle();
+	return { r, ends, release };
+}
+
+test("the path lost for good after the last byte is in: the sender ends stalled PAGE_STALL_MS after the loss", async (t: TestContext) => {
+	const { r, ends, release } = await tailLost(t, true);
+	release();
+	for (let i = 0; i < 5; i++) await settle();
+	t.mock.timers.tick(PAGE_STALL_MS - 1);
+	for (let i = 0; i < 5; i++) await settle();
+	assert.deepEqual([ends, r.f.room.ended], [[], null], "nothing ends before PAGE_STALL_MS");
+	t.mock.timers.tick(1);
+	await until(() => ends.length === 2, "both ends");
+	assert.deepEqual(await r.send.done, { kind: "ended", why: "stalled" });
+	assert.deepEqual(await r.get.done, { kind: "ended", why: "stalled" });
+	assert.equal(r.f.room.ended, "stalled");
+	assert.equal(await readSaved(r.root), null);
+});
+
+test("the path back at once after the last byte is in, while the receiver's write runs past PAGE_STALL_MS: no stalled, received", async (t: TestContext) => {
+	const { r, ends, release } = await tailLost(t, false);
+	const manifests = () => r.f.peers.flatMap((p) => p.channels.flatMap((c) => c.sentText.filter((x) => JSON.parse(x).t === "manifest"))).length;
+	await until(() => manifests() === 2, "the new channel open (its manifest sent)");
+	for (let ms = 0; ms < 3 * PAGE_STALL_MS; ms += PING_MS) {
+		t.mock.timers.tick(PING_MS);
+		await settle();
+	}
+	assert.deepEqual([ends, r.f.room.ended], [[], null], "no clock ends a share whose channel came back");
+	release();
+	const [sent, got] = await r.both();
+	assert.deepEqual([sent.kind, got.kind], ["sent", "received"]);
+	if (sent.kind === "sent") assert.equal(sent.resumes.length, 1, "one resume");
+	assert.deepEqual((await savedIn(r.root)).manifest, r.m);
+});
+
 test("a slow link (20 s between chunks): each side tells the room its progress within every 20 s, and the share ends received", async (t: TestContext) => {
 	t.mock.timers.enable(MOCK);
 	const r = await toWords({ save: longPiece(8), part: slowParts(() => t.mock.timers.tick(20000)) });
