@@ -3083,8 +3083,33 @@ panel's rows, tiles and settings with their components.
   press, right click, wheel step, key or Back and Home button reaches
   Android.
 - **Network**: Wisp, the SDK's NetStack in the worker, without the
-  main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
-  `KW_WISP` servers, `?wisp=0` none.
+  main page's `fetch()` routes. The relay is decided once at load
+  (`wasmdroid-relay.ts` `relayFor()`): `?wisp=0` none; a local build
+  its own relay (`KW_WISP`, `?wisp=` by today's rule) and never a typed
+  one; else the person's own relay, typed under Internet in the
+  settings (localStorage `wasmdroid.relay`, read with `readRelay()`;
+  wasmdroid's where storage throws), as the only server: a `?wisp=`
+  that names any server is not used then (the status line `relay`
+  says so), except a link whose servers are all on this computer (the
+  relay script's printed link), which is the relay for that visit and
+  is not saved; else `?wisp=URL[,URL...]` from the page's own host or a
+  loopback host (any host on a test or dev build: `wispServersFor()`),
+  else the build's `KW_WISP` servers. No fallback: a typed relay that
+  does not answer leaves the phone without internet until the person
+  chooses again and Android restarts. A typed relay's address shows
+  only in the page's UI: `log()` and `status()` pass every line through
+  `hideRelay()` (the SDK's `[net] wisp connected: <url>` and a
+  WebSocket error's message too), the status line `network` names it
+  by `relayLabel()` ("your own relay on this computer", "... on a
+  server"), `facts.relay` (every relay) and a typed relay's
+  `facts.wisp` hold `relayFact()` (kind, loopback, typed; `facts.wisp`
+  with the handshake time), `window.android.error` is hidden too, and
+  a report's `what` is hidden and its `relay` line is `relayReport()`
+  ("own (a server)", ...). A link's relay and ours keep their address in those
+  lines and `facts.wisp.url`. The store holds the relay in use, the
+  choice read at load and the one stored since (`uiRelay()`,
+  `uiRelayStored()`; `relayPending()`: a new choice applies when
+  Android restarts; `relayUseOf()`).
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
   `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
   (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Theme, Auto

@@ -447,7 +447,8 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	for (const want of ['"hashchange"', "shareSend(", "shareReceive(", '"row-share"', "await askShare()", "answerReceiveRunning(", "RECEIVE_OTHER_TAB", "fitsHere(", "offerLoaded("])
 		assert.ok(src.includes(want), want);
-	assert.ok(!/relay/i.test(src.slice(src.indexOf("const q = "), src.indexOf("async function main("))) && !src.includes("relay:"), "no ?relay=1, no relay option");
+	// No TURN relay for Share: no ?relay= parameter, no relay=1, no ICE transport policy (the Wisp relay is another thing).
+	assert.ok(!/q\.get\(["'`]relay["'`]\)|relay=1|iceTransportPolicy/.test(src), "no ?relay=1, no TURN relay option for Share");
 	const take = src.indexOf("takeShareSecret(globalThis)");
 	assert.ok(take >= 0 && take < src.indexOf("async function main("), "the secret is taken at the module's evaluation, before main()");
 	assert.ok(!src.includes("__wasmdroidTakeShare") && !src.includes("SHARE_GET_KEY"), "share-key.ts and android.html's first script name them; android.ts does not");

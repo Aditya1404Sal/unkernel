@@ -5,19 +5,21 @@
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), the files
-// portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked) and
-// the Files fields (uiFiles: opening Files closes More's popover), with Node's mock timers for the clock (and the
-// frame: a timer where there are no frames).
+// portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
+// Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, relayPending,
+// relayUseOf) and About at an element (openAboutAt), with Node's mock timers for the clock (and the frame: a timer
+// where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal,
-	setFilesApi, shareRuns,
-	uiFiles, uiPortal, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openAboutAt, openPortal,
+	relayPending, relayUseOf, setFilesApi, shareRuns,
+	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
+import { OURS, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
@@ -441,4 +443,48 @@ test("uiFiles: opening Files closes More's popover; its other fields leave the p
 	assert.equal(androidUi.get().filesSaving, "/storage/emulated/0/Download/a.pdf");
 	uiFiles({ filesList: null, filesSaving: null });
 	androidUi.set({ popover: false });
+});
+
+test("uiRelay and uiRelayStored: a stored choice other than the one read at load is pending", () => {
+	uiRelay({ kind: "ours" }, OURS);
+	assert.equal(relayPending(androidUi.get()), false);
+	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	assert.equal(relayPending(androidUi.get()), true);
+	uiRelayStored(OURS);
+	assert.equal(relayPending(androidUi.get()), false);
+});
+
+test("relayPending: an own relay is the same choice only at the same address", () => {
+	const typed: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
+	uiRelay(typed, { kind: "own", url: "wss://relay.example.com/" });
+	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	assert.equal(relayPending(androidUi.get()), false);
+	uiRelayStored({ kind: "own", url: "ws://127.0.0.1:6001/" });
+	assert.equal(relayPending(androidUi.get()), true);
+	uiRelayStored(OURS);
+	assert.equal(relayPending(androidUi.get()), true);
+	assert.deepEqual(androidUi.get().relay?.loaded, { kind: "own", url: "wss://relay.example.com/" }, "the choice read at load stays");
+});
+
+test("relayUseOf: the relay android.ts set, whatever is stored after; before that, ours on a build that is no local run", () => {
+	assert.deepEqual(relayUseOf({ ...androidUi.get(), relay: null }), { kind: "ours" });
+	const link: RelayUse = { kind: "own", url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true, typed: false };
+	uiRelay(link, OURS);
+	assert.deepEqual(relayUseOf(androidUi.get()), link);
+	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	assert.deepEqual(relayUseOf(androidUi.get()), link, "a new choice applies at the next start");
+});
+
+test("uiRelayStored before android.ts set the relay changes nothing, and nothing is pending", () => {
+	androidUi.set({ relay: null });
+	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	assert.equal(androidUi.get().relay, null);
+	assert.equal(relayPending(androidUi.get()), false);
+});
+
+test("openAboutAt opens About at an element and closes the popover", () => {
+	androidUi.set({ popover: true });
+	openAboutAt("about-relay");
+	assert.deepEqual([androidUi.get().sheet, androidUi.get().aboutAt, androidUi.get().popover], ["about", "about-relay", false]);
+	androidUi.set({ sheet: null, aboutAt: null });
 });

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Which Wisp relay the phone's internet goes through, and how a typed one is checked, kept and hidden
-// (src/wasmdroid-relay.ts).
+// (src/wasmdroid-relay.ts), and android.ts's use of it (read as text).
 //
 //   node --test web/test/wasmdroid-relay.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
 	OURS, RELAY_KEY, checkOwnRelay, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
 	relayReport, sameChoice, type RelayChoice, type RelayUse,
 } from "../src/wasmdroid-relay.ts";
+import { netOfLog } from "../src/android-view.ts";
 import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "../src/wasmdroid-text.ts";
 
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
@@ -199,4 +201,45 @@ test("relayDown: the person's own relay (typed, or a loopback link's for this vi
 		[true, false, false, false, true, false]);
 	assert.equal(relayDown({ kind: "local", host: "127.0.0.1:8497" }, "off"), false);
 	assert.equal(relayDown({ kind: "none" }, "off"), false);
+});
+
+test("android.ts takes its servers from relayFor and hides a typed relay in its log and report", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /const wispServers = relay\.servers;/);
+	assert.match(src, /const log = \(raw: string\) => \{\s*const m = hideRelay\(raw, relay\.use\);/);
+	assert.match(src, /what: hideRelay\(what, relay\.use\)/);
+	assert.match(src, /relay: relayReport\(relay\.use\)/);
+});
+
+test("android.ts at load: the stored choice (ours on a local build or where storage throws), relayFor, its fact and the ignored link's line", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const load = src.slice(src.indexOf("const wispParam = "), src.indexOf("const wispServers = "));
+	assert.match(load, /if \(LOCAL_RUN\) return OURS;/);
+	assert.match(load, /return readRelay\(localStorage\.getItem\(RELAY_KEY\)\);\s*\} catch \{\s*return OURS;/);
+	assert.match(load, /relayFor\(\{ param: wispParam, choice: relayChoice, builtIn: __KW_WISP__, pageHost: location\.host, open: TEST_SITE \|\| import\.meta\.env\.DEV, local: LOCAL_RUN \}\)/);
+	assert.ok(!src.includes("wispServersFor("), "the servers come from relayFor alone");
+	assert.match(src, /uiRelay\(relay\.use, relayChoice\);/);
+	assert.match(src, /facts\.relay = relayFact\(relay\.use\);/);
+	assert.match(src, /if \(relay\.linkIgnored\) status\("relay", "the link's \?wisp= is not used: your own relay is chosen in the settings"\);/);
+});
+
+test("android.ts: every status line hides a typed relay, the network line names it by its label, and its fact holds no address", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /function status\(k: string, v: string \| null\) \{\s*const line = v === null \? null : hideRelay\(v, relay\.use\);/);
+	assert.match(src, /if \(net\) probeWisp\(wispServers\[0\]!, relayLabel\(relay\.use, wispServers\[0\]!\)\);/);
+	const probe = src.slice(src.indexOf("function probeWisp("), src.indexOf("async function androidNet("));
+	assert.ok(probe.length > 0 && !probe.includes("${url}"), "the probe's lines name the relay by its label");
+	assert.match(probe, /facts\.wisp = relay\.use\.kind === "own" && relay\.use\.typed \? \{ \.\.\.relayFact\(relay\.use\), handshakeMs \} : \{ url, handshakeMs \};/);
+	assert.match(src, /page\.error = hideRelay\(String\(\(e as Error\)\?\.stack \?\? e\), relay\.use\);/);
+});
+
+test("the SDK's wisp lines, hidden as log() hides them, still tell the phone's internet (netOfLog)", () => {
+	const typed = use({ choice: own }).use;
+	const hidden = [
+		"[net] wisp connected: wss://relay.example.com/ (handshake 12 ms, buffer 128 packets)",
+		"[net] wisp server wss://relay.example.com/ unavailable; guest network offline",
+		"[net] wisp connection closed",
+	].map((l) => hideRelay(l, typed));
+	assert.ok(hidden.every((l) => !l.includes("relay.example.com")), hidden.join("\n"));
+	assert.deepEqual(hidden.map(netOfLog), ["on", "off", null]);
 });

@@ -55,8 +55,10 @@
 // read).
 // ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
-// ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
-// guest's cached DNS answers name the same hosts.
+// ?wisp=0: none). The relay the person typed under Internet in the settings (wasmdroid-relay.ts relayFor) is the only
+// server and wins over ?wisp=, except a link whose servers are all on this computer (for that visit); its address is
+// kept out of the log, the status lines, the facts and the report (hideRelay). The snapshot keeps the Wisp server's
+// fake addresses (NetBackend.saveState()), so the restored guest's cached DNS answers name the same hosts.
 // Save my phone (a snapshot session's, a fresh boot's, a restore's or a continued phone's, from the home screen on, once
 // the image's look service has the look of Android's night mode in place: NightMode.saveWaits) saves the phone into
 // this browser (savePhone: saved-phone.ts) and the phone runs on; a new phone gets a new id (phoneId), a continued one
@@ -129,7 +131,7 @@ import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineage
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive,
+	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -143,7 +145,7 @@ import {
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
-import { wispServersFor } from "./wasmdroid-wisp.ts";
+import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -183,8 +185,20 @@ const soundParam = q.get("sound") !== "0";
 const soundTapParam = q.get("soundtap") === "1";
 const darkParam = q.get("dark");
 const wispParam = q.get("wisp");
-// A ?wisp= server is honoured only from the page's own host or a loopback host (any, on a test or dev build).
-const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
+/** The relay choice stored in this browser; ours on a local build (it never reads one) or where storage throws. */
+const relayChoice = ((): RelayChoice => {
+	if (LOCAL_RUN) return OURS;
+	try {
+		return readRelay(localStorage.getItem(RELAY_KEY));
+	} catch {
+		return OURS;
+	}
+})();
+// A typed relay is the only server, with no fallback; a ?wisp= server is honoured only from the page's own host or a
+// loopback host (any, on a test or dev build).
+const relay = relayFor({ param: wispParam, choice: relayChoice, builtIn: __KW_WISP__, pageHost: location.host, open: TEST_SITE || import.meta.env.DEV, local: LOCAL_RUN });
+const wispServers = relay.servers;
+uiRelay(relay.use, relayChoice);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
 // The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp),
@@ -221,16 +235,19 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 (globalThis as { android?: unknown }).android = page;
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
+facts.relay = relayFact(relay.use);
+if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your own relay is chosen in the settings");
 /**
- * A status line set (null: removed): `state`, for the page (the top bar, Details: uiStatus, at the next frame), and
- * the toast it gives (toastFor). android-view.ts reads the texts of these lines (the stage, snapshot, save, sync,
- * kernel, apk and refusal lines): a line written in other words changes what the page shows.
+ * A status line set (null: removed), a typed relay's address hidden: `state`, for the page (the top bar, Details:
+ * uiStatus, at the next frame), and the toast it gives (toastFor). android-view.ts reads the texts of these lines (the
+ * stage, snapshot, save, sync, kernel, apk and refusal lines): a line written in other words changes what the page shows.
  */
 function status(k: string, v: string | null) {
-	if (v === null) delete state[k];
-	else state[k] = v;
+	const line = v === null ? null : hideRelay(v, relay.use);
+	if (line === null) delete state[k];
+	else state[k] = line;
 	uiStatus(state);
-	const t = toastFor(k, v);
+	const t = toastFor(k, line);
 	if (t) uiToast(t);
 }
 function mark(name: string) {
@@ -354,7 +371,9 @@ function onOutput(bytes: Uint8Array) {
 	if (lines.length > 400) lines.splice(0, lines.length - 400);
 	scheduleLog();
 }
-const log = (m: string) => {
+// A typed relay's address never reaches the log (the SDK's "[net] wisp connected: <url>" included).
+const log = (raw: string) => {
+	const m = hideRelay(raw, relay.use);
 	const on = netOfLog(m);
 	if (on !== undefined) {
 		if (on === "on") mark("wisp_connected");
@@ -552,31 +571,32 @@ function milestone(l: string) {
 	}
 }
 
-// The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet),
-// the guest's DNS answers and TCP connections (stats, from the worker's NetStack), and once whether
-// Android validated the network (dumpsys connectivity through vm.exec).
+// The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet; named by
+// `label`, relayLabel's), the guest's DNS answers and TCP connections (stats, from the worker's NetStack), and once
+// whether Android validated the network (dumpsys connectivity through vm.exec).
 const netState = { server: "", android: "", traffic: "" };
 function netStatus() {
 	if (!net) return status("network", "none (no ?wisp=URL, or ?wisp=0)");
 	status("network", [netState.server, netState.android, netState.traffic].filter(Boolean).join("; "));
 }
-function probeWisp(url: string) {
+function probeWisp(url: string, label: string) {
 	const t = performance.now();
-	netState.server = `Wisp ${url}: connecting`;
+	netState.server = `Wisp ${label}: connecting`;
 	netStatus();
 	let ws: WebSocket;
 	try {
 		ws = new WebSocket(url);
 	} catch (e) {
-		netState.server = `Wisp ${url}: DOWN (${(e as Error).message})`;
+		netState.server = `Wisp ${label}: DOWN (${(e as Error).message})`;
 		setNet("off");
 		return netStatus();
 	}
 	ws.binaryType = "arraybuffer";
 	const timer = setTimeout(() => ws.close(), 10000);
 	ws.onmessage = () => {
-		netState.server = `Wisp ${url}: up (${Math.round(performance.now() - t)} ms)`;
-		facts.wisp = { url, handshakeMs: Math.round(performance.now() - t) };
+		const handshakeMs = Math.round(performance.now() - t);
+		netState.server = `Wisp ${label}: up (${handshakeMs} ms)`;
+		facts.wisp = relay.use.kind === "own" && relay.use.typed ? { ...relayFact(relay.use), handshakeMs } : { url, handshakeMs };
 		setNet("on");
 		clearTimeout(timer);
 		ws.close();
@@ -584,7 +604,7 @@ function probeWisp(url: string) {
 	};
 	ws.onclose = () => {
 		if (netState.server.endsWith("connecting")) {
-			netState.server = `Wisp ${url}: DOWN (no answer)`;
+			netState.server = `Wisp ${label}: DOWN (no answer)`;
 			setNet("off");
 			netStatus();
 		}
@@ -930,12 +950,13 @@ const getItem = (item: StoreItem, signal: AbortSignal, cache?: RequestCache) =>
 
 /** The set this visit restores (for the report), once main() knows it. */
 let reportSet: string | undefined;
-/** What a report says about this visit: the page, the build, the GPU check, the browser and the machine. */
+/** What a report says about this visit: the page, the build, the relay (whose, never its address), the GPU check, the browser and the machine. */
 function reportFacts(what: string): ReportFacts {
 	const gpu = facts.gpuCheck as GpuCheck | null | undefined;
 	const mem = (navigator as { deviceMemory?: number }).deviceMemory;
 	return {
-		what, page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet, gpu,
+		what: hideRelay(what, relay.use), page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
+		relay: relayReport(relay.use), gpu,
 		ua: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: mem,
 		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
 	};
@@ -1458,7 +1479,7 @@ function enterPhone(res: Res, dpi?: number) {
 	if (dpi) DPI = dpi;
 	if (netProbed) return;
 	netProbed = true;
-	if (net) probeWisp(wispServers[0]!);
+	if (net) probeWisp(wispServers[0]!, relayLabel(relay.use, wispServers[0]!));
 	else netStatus();
 }
 
@@ -2541,7 +2562,7 @@ addEventListener("beforeunload", (e) => {
 uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
-	page.error = String((e as Error)?.stack ?? e);
+	page.error = hideRelay(String((e as Error)?.stack ?? e), relay.use);
 	startMark(false);
 	// The panel's state line says Ended, not Starting, beside the card.
 	setRunningSince(null);

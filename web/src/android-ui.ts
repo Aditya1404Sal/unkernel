@@ -23,8 +23,10 @@ import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
+import { sameChoice, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
+import { LOCAL_RUN, localRelayHost } from "./wasmdroid.ts";
 
 /**
  * The browser's saved phone, once read (readSaved): when it was made (ISO), its size in bytes, its CPUs and screen;
@@ -92,6 +94,8 @@ export interface AndroidUi {
 	toast: Toast | null;
 	/** The sheet open over the page, if any. */
 	sheet: "about" | "details" | "whatsnew" | null;
+	/** The element About opens at (openAboutAt), else null: About opens at its top. */
+	aboutAt: string | null;
 	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** The settings popover is open, and its Advanced part. */
@@ -148,6 +152,11 @@ export interface AndroidUi {
 	copyText: string | null;
 	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while none answers; null: unknown (also once its connection closed). */
 	net: "on" | "off" | null;
+	/**
+	 * The relay (uiRelay, at load): the one in use (wasmdroid-relay.ts relayFor), the choice read at load and the one
+	 * stored since (uiRelayStored); null until android.ts has read it.
+	 */
+	relay: { use: RelayUse; loaded: RelayChoice; stored: RelayChoice } | null;
 	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
 	runningSince: number | null;
 	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
@@ -204,10 +213,10 @@ export interface AndroidUi {
 }
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
-	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
+	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null,
@@ -274,6 +283,17 @@ export function setLayout(win: Size, screen: Size) {
 	androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}) });
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
+/** The visit's relay and the choice read at load (android.ts, once). */
+export const uiRelay = (use: RelayUse, choice: RelayChoice) => androidUi.set({ relay: { use, loaded: choice, stored: choice } });
+/** A choice stored since the load (the Internet row, or another tab); nothing before android.ts read the relay. */
+export const uiRelayStored = (stored: RelayChoice) => androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored } } : {}));
+/** A stored choice that is not the one read at load: it applies when Android restarts. */
+export const relayPending = (s: AndroidUi): boolean => !!s.relay && !sameChoice(s.relay.loaded, s.relay.stored);
+/** The relay in use; before android.ts set it, a local build's own relay, else wasmdroid's. */
+export const relayUseOf = (s: AndroidUi): RelayUse =>
+	s.relay?.use ?? (LOCAL_RUN ? { kind: "local", host: localRelayHost(__KW_WISP__, location.host) } : { kind: "ours" });
+/** Opens About at the element `id`, closing the popover. */
+export const openAboutAt = (id: string) => androidUi.set({ popover: false, sheet: "about", aboutAt: id });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /**
