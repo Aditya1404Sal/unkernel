@@ -689,9 +689,20 @@ test("listShared: Camera is DCIM/Camera; a missing folder (No such file, or FUSE
 	}
 });
 
-test("listShared: another find error is the guest's words; no clock line is an error", async () => {
-	const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(`1796923100\n${record(1, 1796923000, "a.mp3")}`, 1, `find: ${SHARED_ROOT}/Music/x: Permission denied\n`) : undefined) });
-	await assert.rejects(listShared(m.vm, "Music"), { message: `find: ${SHARED_ROOT}/Music/x: Permission denied` });
+test("listShared: errors about subfolders keep the files find printed and are given as `skipped`; one about the folder itself, or none naming a path, is the guest's words; no clock line is an error", async () => {
+	const M = `${SHARED_ROOT}/Music`;
+	const sub = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(`1796923100\n${record(1, 1796923000, "a.mp3")}`, 1, `find: ${M}/x: Permission denied\nfind: '${M}/y/z': No such file or directory\n`) : undefined) });
+	const l = await listShared(sub.vm, "Music");
+	assert.deepEqual(l.files.map((f) => f.rel), ["a.mp3"]);
+	assert.equal(l.skipped, `find: ${M}/x: Permission denied; find: '${M}/y/z': No such file or directory`);
+	const none = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("1796923100\n", 1, `find: ${M}/x: Permission denied\n`) : undefined) });
+	assert.deepEqual(await listShared(none.vm, "Music"), { files: [], more: 0, guestNow: 1796923100, skipped: `find: ${M}/x: Permission denied` });
+	const ok = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(`1796923100\n${record(1, 1796923000, "a.mp3")}`) : undefined) });
+	assert.equal((await listShared(ok.vm, "Music")).skipped, undefined);
+	for (const err of [`find: ${M}: Permission denied`, "find: unknown option -printf", `find: ${M}x/y: Permission denied`]) {
+		const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(`1796923100\n${record(1, 1796923000, "a.mp3")}`, 1, `${err}\n`) : undefined) });
+		await assert.rejects(listShared(m.vm, "Music"), { message: err });
+	}
 	const n = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("", 1, "sh: date: not found\n") : undefined) });
 	await assert.rejects(listShared(n.vm, "Music"), { message: "sh: date: not found" });
 });

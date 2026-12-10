@@ -883,6 +883,15 @@ test("list: a tab switched while its list loads: the late answer is dropped; the
 	assert.deepEqual(androidUi.get().filesList, { tab: "Download", state: "error", why: FILES_NOT_READY });
 });
 
+test("list: find's words about subfolders it could not read are logged; the list shows what it printed", async (t) => {
+	const h = harness(t);
+	h.f.list("Music");
+	h.g.lists[0]!.answer({ files: [], more: 0, guestNow: 1, skipped: "find: /storage/emulated/0/Music/x: Permission denied" });
+	await flush();
+	assert.equal(androidUi.get().filesList?.state, "ok");
+	assert.deepEqual(h.logs, ["[files] list Music: find: /storage/emulated/0/Music/x: Permission denied"]);
+});
+
 test("openDownloads: a tap on the HUD opens Download (Task 4's, after the pending INDEX), then the HUD goes", async (t) => {
 	const h = harness(t);
 	h.f.take([file("a.txt", 10)], 0, "drop");

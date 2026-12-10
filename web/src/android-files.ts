@@ -157,6 +157,8 @@ export interface SharedList {
 	readonly more: number;
 	/** The guest's clock when it listed (seconds). */
 	readonly guestNow: number;
+	/** find's words about subfolders it could not read (their files are left out), if any. */
+	readonly skipped?: string;
 }
 
 const users = new WeakMap<KernelHandle, Promise<void>>();
@@ -325,7 +327,10 @@ export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Pro
 	}
 }
 
-/** The files of `tab`'s folder (LIST_SH as FILES_USER), newest first. A missing folder is an empty list. */
+/**
+ * The files of `tab`'s folder (LIST_SH as FILES_USER), newest first. A missing folder is an empty list; subfolders find
+ * could not read are left out and named in `skipped`.
+ */
 export async function listShared(v: KernelHandle, tab: FilesTab): Promise<SharedList> {
 	const dir = `${SHARED_ROOT}/${TAB_DIR[tab]}`;
 	await ensureFilesUser(v);
@@ -344,9 +349,13 @@ export async function listShared(v: KernelHandle, tab: FilesTab): Promise<Shared
 	if (!Number.isFinite(guestNow)) throw failed();
 	// The folder went between the test and find: through FUSE that is "Invalid argument".
 	const gone = (l: string) => [`find: ${dir}: `, `find: '${dir}': `].some((h) => l.startsWith(h)) && /(No such file or directory|Invalid argument)$/.test(l);
+	// A subfolder that went while find ran, or one it cannot read: the rest of the list stands.
+	const under = (l: string) => [`find: ${dir}/`, `find: '${dir}/`].some((h) => l.startsWith(h));
+	let skipped: string | undefined;
 	if (x.exitCode !== 0) {
 		if (said.length && said.every(gone)) return { files: [], more: 0, guestNow };
-		throw failed();
+		if (!said.length || !said.every(under)) throw failed();
+		skipped = said.join("; ");
 	}
 	const all: SharedFile[] = [];
 	for (const rec of x.stdout.slice(nl + 1).split("\0")) {
@@ -357,7 +366,7 @@ export async function listShared(v: KernelHandle, tab: FilesTab): Promise<Shared
 		all.push({ path: `${dir}/${rel}`, rel, size: Number(m[1]), mtime: Number(m[2]) });
 	}
 	all.sort((a, b) => b.mtime - a.mtime);
-	return { files: all.slice(0, LIST_MAX), more: Math.max(0, all.length - LIST_MAX), guestNow };
+	return { files: all.slice(0, LIST_MAX), more: Math.max(0, all.length - LIST_MAX), guestNow, ...(skipped ? { skipped } : {}) };
 }
 
 /**

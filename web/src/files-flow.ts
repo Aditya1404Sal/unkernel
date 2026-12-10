@@ -472,6 +472,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		const [l, free] = await Promise.allSettled([g.listShared(v, tab), g.freeBytes(v)]);
 		if (!keep()) return;
 		if (l.status === "rejected") return uiFiles({ filesList: { tab, state: "error", why: said(l.reason) } });
+		if (l.value.skipped) o.log(`[files] list ${tab}: ${l.value.skipped}`);
 		const room = free.status === "fulfilled" ? Math.max(0, free.value - FILES_MARGIN) : null;
 		uiFiles({ filesList: { tab, state: "ok", files: l.value.files, more: l.value.more, room, guestNow: l.value.guestNow, at: Date.now() } });
 	}
