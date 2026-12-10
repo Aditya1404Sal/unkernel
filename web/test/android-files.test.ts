@@ -213,10 +213,10 @@ const done = (stdout: string, exitCode = 0, stderr = ""): Promise<ExecResult> =>
 const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
 
 interface Call { cmd: string; args: string[]; user: string | number | undefined }
-interface Spawned extends Call { got: Uint8Array[]; kills: string[]; closed: boolean }
+interface Spawned extends Call { got: Uint8Array[]; kills: string[]; closed: boolean; stdinDone: boolean }
 interface Fake {
 	/** IN_SH's answer once its stdin ended (default: as the script, the name or 'got N of SIZE bytes'); `hold`: its stdin never takes a chunk. */
-	inSh?: { hold?: boolean; answer?: (got: number, args: string[]) => { out?: string; err?: string; code?: number } };
+	inSh?: { hold?: boolean; answer?: (got: number, args: string[]) => { out?: string; err?: string; code?: number }; tail?: Promise<void> };
 	/** An exec's answer, else the default. */
 	exec?: (c: Call) => Promise<ExecResult> | undefined;
 	/** cat's bytes (readPaths' single file); `hold`: it never ends. */
@@ -248,7 +248,7 @@ function machine(o: Fake = {}) {
 			return done("", 1, `no ${cmd} ${args.join(" ")}`);
 		},
 		spawn: (cmd: string, args: string[], opts: { user?: string | number }) => {
-			const s: Spawned = { cmd, args, user: opts.user, got: [], kills: [], closed: false };
+			const s: Spawned = { cmd, args, user: opts.user, got: [], kills: [], closed: false, stdinDone: false };
 			spawns.push(s);
 			let finish!: (r: { out: string | Uint8Array; err: string; end: PtyEnd }) => void;
 			const finished = new Promise<{ out: string | Uint8Array; err: string; end: PtyEnd }>((r) => { finish = r; });
@@ -271,10 +271,14 @@ function machine(o: Fake = {}) {
 				stdin: new WritableStream<Uint8Array>(),
 			};
 			if (cmd === "/system/bin/sh" && args[1] === IN_SH) {
+				// `tail`: the script's wc, claim, mv and exit, and its answer's way back, after stdin ended.
 				const script = () => {
+					s.stdinDone = true;
 					const got = s.got.reduce((n, c) => n + c.length, 0);
 					const a = o.inSh?.answer?.(got, args) ?? (String(got) === args[4] ? { out: args[3] } : { err: `got ${got} of ${args[4]} bytes\n`, code: 1 });
-					end({ out: a.out ?? "", err: a.err ?? "", end: { type: "exit", code: a.code ?? 0 } });
+					const answer = () => end({ out: a.out ?? "", err: a.err ?? "", end: { type: "exit", code: a.code ?? 0 } });
+					if (o.inSh?.tail) void o.inSh.tail.then(answer);
+					else answer();
 				};
 				sub.stdin = new WritableStream<Uint8Array>({
 					write: (c) => {
@@ -431,6 +435,32 @@ test("sendFile: an abort before the start makes no guest call", async () => {
 	assert.deepEqual(m.spawns, []);
 });
 
+test("sendFile: a cancel after the last byte, while the script ends, lands the file: the name, its INDEX, no kill and no clean-up", async () => {
+	let tailEnds = () => {};
+	const m = machine({ inSh: { tail: new Promise<void>((r) => { tailEnds = r; }) } });
+	const ac = new AbortController();
+	const run = send(m.vm, bytesFile(4096, "photo.jpg"), { signal: ac.signal });
+	await waitFor(() => m.spawns[0]?.stdinDone === true, "the last byte");
+	ac.abort();
+	await new Promise((r) => setTimeout(r, 10));
+	tailEnds();
+	assert.equal(await run, "photo.jpg");
+	assert.deepEqual(m.spawns[0]!.kills, []);
+	assert.ok(!m.execs.some((c) => c.cmd === "rm"), "nothing removed");
+	await indexed(m.vm);
+	assert.deepEqual(m.execs.filter((c) => c.args[1] === INDEX_SH), [indexCall("photo.jpg")]);
+	// The next send of the same cancelled transfer stops at its top.
+	await assert.rejects(send(m.vm, bytesFile(8, "next.txt"), { signal: ac.signal }), (e: unknown) => e instanceof Cancelled);
+});
+
+test("sendFile: after the last byte only the idle limit guards the script's end: no answer for limitMs kills it", async () => {
+	const m = machine({ inSh: { tail: new Promise<void>(() => {}) } });
+	await assert.rejects(send(m.vm, bytesFile(64, "a.txt"), { limitMs: 30 }), { message: "no progress from the phone for 0.03 s" });
+	assert.equal(m.spawns[0]!.stdinDone, true);
+	assert.deepEqual(m.spawns[0]!.kills, ["KILL"]);
+	assert.deepEqual(m.execs.at(-1), rmCall());
+});
+
 test("sendFile: no progress for limitMs kills the writer, removes the temp; the error says 'no progress from the phone for {limitMs / 1000} s'", async () => {
 	const m = machine({ inSh: { hold: true } });
 	await assert.rejects(send(m.vm, bytesFile(4096, "big.bin"), { limitMs: 30 }), { message: "no progress from the phone for 0.03 s" });
@@ -553,7 +583,7 @@ test("readShared: readPaths of the one path as FILES_USER; never root", async ()
 test("readShared: a path that is no plain file now (readPaths would tar it) rejects 'not a plain file' (F2); a gone file is the guest's words", async () => {
 	const folder = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
 	(folder.vm as unknown as { spawn: unknown }).spawn = (cmd: string, args: string[], opts: { user?: number }) => {
-		folder.spawns.push({ cmd, args, user: opts.user, got: [], kills: [], closed: false });
+		folder.spawns.push({ cmd, args, user: opts.user, got: [], kills: [], closed: false, stdinDone: true });
 		const t = (s: string) => new ReadableStream<Uint8Array>({ start(c) { if (s) c.enqueue(enc(s)); c.close(); } });
 		return Promise.resolve({ stdin: new WritableStream(), stdout: t("a tar"), stderr: t(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {}, close: async () => {} });
 	};

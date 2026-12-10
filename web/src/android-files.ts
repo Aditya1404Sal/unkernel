@@ -193,8 +193,9 @@ export interface SendOptions {
 /**
  * Sends `file` into Download (IN_SH as FILES_USER, the file's stream piped and counted); resolves with the name it
  * landed under, and queues its INDEX without waiting for it. An abort, the idle limit or a file the browser cannot read
- * kills the writer (TERM; KILL at the idle limit) and removes the temp as FILES_USER. The guest's own words are the
- * error when the script fails; it removes its temp itself.
+ * kills the writer (TERM; KILL at the idle limit) and removes the temp as FILES_USER. An abort after the last byte
+ * lets the file land (the script may have moved it already); the next send rejects at its top. The guest's own words
+ * are the error when the script fails; it removes its temp itself.
  */
 export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Promise<string> {
 	if (!TEMP_NAME.test(o.temp)) throw new Error(`not a temporary name: ${JSON.stringify(o.temp)}`);
@@ -238,8 +239,9 @@ export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Pro
 		}).catch((e: unknown) => {
 			throw new Unread(filesUnread(file.name, e instanceof TooLong ? FILE_CHANGED : (e as Error).message));
 		}));
-		const [stdout, stderr] = await guard(Promise.all([out, err]));
-		const end = await guard(q.ended);
+		// Past the last byte the script may have moved the file already: a cancel lets it land; only the idle limit ends it.
+		const [stdout, stderr] = await w.guard(Promise.all([out, err]));
+		const end = await w.guard(q.ended);
 		over = true;
 		w.stop();
 		if (end.type === "exit" && end.code === 0 && stdout && !stdout.includes("/")) {

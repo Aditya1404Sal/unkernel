@@ -57,13 +57,17 @@ function fakeGuest() {
 		readsWaiting: [] as Array<() => void>,
 		lists: [] as Array<{ tab: FilesTab; answer(l: SharedList | Error): void }>,
 		openWaits: null as Promise<void> | null,
+		/** An abort leaves a send running, as sendFile does once the last byte went: it lands or fails as the test says. */
+		lateAbort: false,
 		guest: {} as FilesGuest,
 	};
 	g.guest = {
 		sendFile: (_v: KernelHandle, f: File, o: SendOptions) => new Promise<string>((resolve, reject) => {
 			if (o.signal.aborted) return reject(new Cancelled("cancelled"));
 			g.sent.push(f.name);
-			o.signal.addEventListener("abort", () => reject(new Cancelled("cancelled")), { once: true });
+			o.signal.addEventListener("abort", () => {
+				if (!g.lateAbort) reject(new Cancelled("cancelled"));
+			}, { once: true });
 			sends.push({ file: f, o, land: (name = f.name) => resolve(name), fail: reject });
 		}),
 		freeBytes: async () => {
@@ -347,6 +351,30 @@ test("in: cancel mid-file: that file aborted, the ones before it stay, no beam, 
 	assert.deepEqual(androidUi.get().portal, CLOSED);
 	h.f.cancel();
 	assert.equal(h.f.transferring(), undefined, "a cancel with nothing running does nothing");
+});
+
+test("in: a cancel after a file's last byte lets that file land: counted in CANCELLED, or COMPLETE when it was the last", async (t) => {
+	const h = harness(t);
+	h.g.lateAbort = true;
+	h.f.take([file("a.pdf", MiB), file("b.pdf", MiB)], 0, "drop");
+	await flush();
+	h.g.sends[0]!.o.onBytes(MiB);
+	h.f.cancel();
+	h.g.sends[0]!.land();
+	await flush();
+	assert.equal(h.g.sends.length, 1, "the next file never started");
+	assert.deepEqual([h.f.runs[0]!.result, h.f.runs[0]!.landed], ["cancelled", ["a.pdf"]]);
+	assert.equal(pick(androidUi.get().hud)?.line, "1 OF 2 FILES IN DOWNLOADS");
+	h.tick(MOVE.closeMs + MOVE.hudOpenMs + MOVE.hudMs + MOVE.hudEndMs);
+	h.f.take([file("c.pdf", MiB)], 0, "drop");
+	await flush();
+	h.g.sends[1]!.o.onBytes(MiB);
+	h.f.cancel();
+	h.g.sends[1]!.land();
+	await flush();
+	h.tick(MOVE.suckMs + MOVE.beamMs);
+	assert.deepEqual([h.f.runs[1]!.result, h.f.runs[1]!.landed], ["done", ["c.pdf"]]);
+	assert.equal(pick(androidUi.get().hud)?.title, "◇ TRANSFER COMPLETE ◇");
 });
 
 test("in: the phone fills up on file 2: no beam, the HUD FAILED 'NOT ENOUGH ROOM IN THE PHONE', failed: '1 of 3 files went into Download, then …No space left on device' (Review Focus 3)", async (t) => {
