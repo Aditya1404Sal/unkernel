@@ -3173,33 +3173,48 @@ panel's rows, tiles and settings with their components.
   APK install and the others to the flow (`splitDrop`, `android-drop.ts`;
   a folder is refused, `FOLDER_REFUSED`); a drop on the portal sends all
   of them, and so does the picker (`#filesinput`). A file drag opens the
-  portal while the phone runs on a wide page (`dragWatch`: dragenter and
-  dragleave depth, a 1000 ms dragover timer as a fallback; not while a
-  save runs). A file goes in
-  as `File.stream()`, piped and counted, never whole in page memory,
-  through a temp name and a rename to a free `NAME (1).EXT` in Download,
-  as the user `shell` (uid 2000), never root; the same rule binds the
-  other direction: only regular files, read as that user or as root only
-  through the `/proc` fd check, so no root call opens or changes a path
-  an app can change. Each landed file is indexed at once (MediaStore),
-  so the Files app and Gallery show it. Get files lists a tab (Download,
-  Camera, Pictures, Documents, Music, Movies; up to 3 subfolders deep, no
-  dot files, the newest 500) and Save saves one file, Save all a stored
-  zip (no zip64; at most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries).
-  The phone's room is checked first (`freeBytes` less `FILES_MARGIN`,
-  256 MiB), and the data disk's Save limit (`saveRoomAfter` over
-  `DATA_RAW_MAX`) sets the status line `files room` and lets the files go
-  (its toast stays). The move (`MOVE`: suck, ring, beam, close) and the
-  HUD (over the phone for files in, over the stage for files out; its tap
-  opens Download) run on the store (`portal`, `hud`, `files*`); with
-  `prefers-reduced-motion` they only fade. A click on the sending portal
-  cancels (`FILES_CANCEL_HINT`). One transfer runs at a time, in either
-  direction (`transferring()`): it holds back a Save, Save all, Save my
-  phone, a share and a change of CPUs, and is refused while a Save runs
-  and after the session ended. The status line `files` carries its
-  progress and end (toasts only for a failure, a Save's failure and a
-  refusal); `window.android.files` lists the runs. Files that went in stay
-  only if the phone is saved (`FILES_KEEP`, toasted once).
+  portal while the phone runs on a wide page and no save runs
+  (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
+  as a fallback). A file goes in as `File.stream()`, piped and counted,
+  never whole in page memory, through a temp name and a rename to a free
+  `NAME (1).EXT` in Download, as the user `shell` (uid 2000), never root
+  (kwtty finds it in a copy of `/etc/passwd` with its entry added, staged
+  in root's `/data/local/kw` and bound over it once per machine); the same
+  rule binds the other direction: only regular files, read as that user,
+  so no root call opens or changes a path an app can change. Each landed
+  file is queued for Android's index (MediaStore `scan_file` as root, with
+  the environment of the zygote64 under init): one scan at a time, files
+  that waited together in one scan of Download, a failed scan tried once
+  more, and a file it still did not take named in the status line
+  `files index` (its toast stays). Until the queue is empty a save of the
+  phone (Save my phone, a share's, Save snapshot) is refused
+  (`indexing()`, `FILES_INDEXING`), so a saved phone never keeps a file
+  the Files app and Gallery do not show; the HUD's tap waits at most
+  3 s for it (`OPEN_WAIT_MS`). Get files lists a tab (Download, Camera,
+  Pictures, Documents, Music, Movies; up to 3 subfolders deep, no dot
+  files, the newest 500; a subfolder find cannot read is left out and
+  logged) and Save saves one file, Save all a stored zip (no zip64; at
+  most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries): the listed
+  sizes are checked first and the read stops once it passes the cap (a
+  file that grew since the list), and a path that is no plain file now is
+  refused before any read. A Save's Blob URL lives until the next Save
+  starts. The phone's room is checked first (`freeBytes` less
+  `FILES_MARGIN`, 256 MiB), and the data disk's Save limit
+  (`saveRoomAfter` over `DATA_RAW_MAX`) sets the status line `files room`
+  and lets the files go (its toast stays). The move (`MOVE`: suck, ring,
+  beam, close) and the HUD (over the phone for files in, over the stage
+  for files out; its tap opens Download) run on the store (`portal`,
+  `hud`, `files*`); with `prefers-reduced-motion` they only fade. A click
+  on the sending portal cancels (`FILES_CANCEL_HINT`); a file whose last
+  byte went before the cancel still lands and is counted. One transfer
+  runs at a time, in either direction (`transferring()`): it holds back a
+  Save, Save all, Save my phone, a share and a change of CPUs, and is
+  refused while a Save runs and after the session ended; Files' tabs and
+  Save buttons are off then too (`filesOff`). The status line `files`
+  carries its progress and end (toasts only for a failure, a Save's
+  failure and a refusal); `window.android.files` lists the runs. Files
+  that went in stay only if the phone is saved (`FILES_KEEP`, toasted
+  once, not over the `files room` toast).
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
