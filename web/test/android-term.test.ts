@@ -391,6 +391,25 @@ test("end resolves within END_MS when the guest never answers, and twice is once
 	assert.equal(h.ui().note, termEndText({ kind: "save" }));
 });
 
+test("an open that waited for an earlier end and starts a shell meanwhile: a save's end ends that one too", async () => {
+	const h = harness();
+	await h.api.open("line");
+	let release!: () => void;
+	h.endGate = new Promise<void>((r) => (release = r));
+	h.api.layoutChanged("wide");
+	const opening = h.api.open("pty");
+	let saved = false;
+	const save = h.api.end("save").then(() => void (saved = true));
+	await tick();
+	assert.equal(saved, false);
+	release();
+	await save;
+	await opening;
+	await tick();
+	assert.deepEqual(h.spawns.map((x) => x.args.length ? "line" : "pty"), ["line"], "no shell spawned for the save");
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[1]!.end], ["ended", termEndText({ kind: "save" }), "save"]);
+});
+
 test("end while a shell opens: the open stops, the end's text stands", async () => {
 	const h = harness();
 	const opening = h.api.open("line");

@@ -691,23 +691,29 @@ export function termSession(o: TermOptions): TermApi {
 
 	/**
 	 * Ends the current session for `why` (its connection closed, then END_SH) and, beside it, sweeps the machine's
-	 * sessions that ended with no END_SH that answered; each within endMs.
+	 * sessions that ended with no END_SH that answered; each within endMs. An open that waited for the same END_SH may
+	 * start a shell before this end resumes: that one ends too.
 	 */
 	async function end(why: TermEndWhy): Promise<void> {
 		const swept = sweep();
-		const s = cur;
-		if (s && !s.ending && s.state !== "ended") {
-			s.closing = true;
-			setEnded(s, why, termEndText({ kind: why }));
-			s.ending = endWithin(s, async () => {
-				s.abort.abort();
-				await s.opened;
-				await (s.pty ?? s.proc)?.close().catch(() => {});
-				if (s.pid) await endSh(s);
-			});
+		for (let s = cur; s; s = cur) {
+			if (!s.ending && s.state !== "ended") endSession(s, why);
+			if (!s.ending) break;
+			await s.ending;
+			if (cur === s) break;
 		}
-		await s?.ending;
 		await swept;
+	}
+
+	function endSession(s: Session, why: TermEndWhy) {
+		s.closing = true;
+		setEnded(s, why, termEndText({ kind: why }));
+		s.ending = endWithin(s, async () => {
+			s.abort.abort();
+			await s.opened;
+			await (s.pty ?? s.proc)?.close().catch(() => {});
+			if (s.pid) await endSh(s);
+		});
 	}
 
 	/** `s` ended with a shell and no END_SH that answered: kept for the next end's sweep. */
