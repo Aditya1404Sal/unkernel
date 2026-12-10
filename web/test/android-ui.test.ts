@@ -4,13 +4,19 @@
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
-// (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), with Node's
-// mock timers for the clock (and the frame: a timer where there are no frames).
+// (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), the files
+// portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked) and
+// the Files fields (uiFiles: opening Files closes More's popover), with Node's mock timers for the clock (and the
+// frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, shareRuns, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad, uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved } from "../src/android-ui.ts";
+import {
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, openPortal, setFilesApi, shareRuns,
+	uiFiles, uiPortal, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
+	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
+} from "../src/android-ui.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
@@ -312,4 +318,93 @@ test("shareRuns: true while a share saves, waits, shows words or sends; false on
 		assert.equal(shareRuns(), want, String(s?.stage));
 	}
 	uiShare(null);
+});
+
+test("the files fields: the portal closed, no HUD, Files shut on Download with no list, no tile label, no Save running, no files API", () => {
+	const s = androidUi.get();
+	assert.deepEqual(
+		[s.portal, s.hud, s.filesOpen, s.filesTab, s.filesList, s.filesTile, s.filesSaving, filesApi()],
+		[{ kind: "closed" }, null, false, "Download", null, null, null, null],
+	);
+	const api: FilesApi = { take() {}, cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} };
+	setFilesApi(api);
+	assert.equal(filesApi(), api);
+});
+
+test("openPortal and closePortal: the tile and a drag open it; a drag's leave closes only a drag's portal; Esc's close never ends a transfer", () => {
+	const portal = () => androidUi.get().portal;
+	uiPortal({ kind: "closed" });
+	openPortal("drag");
+	assert.deepEqual(portal(), { kind: "open", by: "drag", over: false });
+	openPortal("drag", true);
+	assert.deepEqual(portal(), { kind: "open", by: "drag", over: true }, "the drag is over the portal");
+	closePortal("drag");
+	assert.deepEqual(portal(), { kind: "closed" }, "the drag left the page");
+	openPortal("tile");
+	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false });
+	openPortal("drag", true);
+	assert.deepEqual(portal(), { kind: "open", by: "tile", over: true }, "a drag over a portal the tile opened keeps it the tile's");
+	closePortal("drag");
+	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false }, "the drag's leave does not close the tile's portal");
+	closePortal();
+	assert.deepEqual(portal(), { kind: "closed" }, "Esc closes an idle portal");
+	openPortal("drag");
+	openPortal("tile");
+	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false }, "opened by a drag, then the tile: the tile's");
+	closePortal("tile");
+	assert.deepEqual(portal(), { kind: "closed" });
+	let calls = 0;
+	const off = androidUi.subscribe(() => calls++);
+	closePortal();
+	closePortal("drag");
+	assert.equal(calls, 0, "closing a closed portal notifies no one");
+	off();
+	const transfers: PortalUi[] = [
+		{ kind: "in", step: "send", name: "a.pdf", size: 10, i: 1, n: 2, got: 4, ring: true },
+		{ kind: "out", step: "read", name: "photo.jpg" },
+	];
+	for (const t of transfers) {
+		uiPortal(t);
+		openPortal("tile");
+		openPortal("drag", true);
+		closePortal();
+		closePortal("drag");
+		closePortal("tile");
+		assert.equal(portal(), t, `a transfer's portal (${t.kind}) is never opened or closed by these`);
+	}
+	uiPortal({ kind: "closed" });
+});
+
+test("setLayout: a page that turns stacked closes an idle portal and keeps a transfer's", () => {
+	const S = { w: 1080, h: 1920 };
+	setLayout({ w: 1440, h: 900 }, S);
+	openPortal("tile");
+	setLayout({ w: 1600, h: 900 }, S);
+	assert.equal(androidUi.get().portal.kind, "open", "still wide: no change");
+	setLayout({ w: 901, h: 800 }, S);
+	assert.deepEqual(androidUi.get().portal, { kind: "closed" }, "turned stacked: the idle portal closes");
+	openPortal("drag");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.equal(androidUi.get().portal.kind, "open", "turning wide keeps it");
+	const t: PortalUi = { kind: "in", step: "beam", name: "a.pdf", size: 10, i: 1, n: 1, got: 10, ring: false };
+	uiPortal(t);
+	setLayout({ w: 901, h: 800 }, S);
+	assert.equal(androidUi.get().portal, t, "a transfer's portal stays");
+	uiPortal({ kind: "closed" });
+});
+
+test("uiFiles: opening Files closes More's popover; its other fields leave the popover as it is", () => {
+	androidUi.set({ popover: true, filesOpen: false });
+	uiFiles({ filesTab: "Music", filesTile: "Sending 4%" });
+	assert.deepEqual([androidUi.get().popover, androidUi.get().filesTab, androidUi.get().filesTile], [true, "Music", "Sending 4%"]);
+	uiFiles({ filesOpen: true });
+	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen], [false, true]);
+	androidUi.set({ popover: true });
+	uiFiles({ filesOpen: false });
+	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen], [true, false], "closing Files leaves the popover");
+	uiFiles({ filesTab: "Download", filesTile: null, filesList: { tab: "Download", state: "reading" }, filesSaving: "/storage/emulated/0/Download/a.pdf" });
+	assert.deepEqual(androidUi.get().filesList, { tab: "Download", state: "reading" });
+	assert.equal(androidUi.get().filesSaving, "/storage/emulated/0/Download/a.pdf");
+	uiFiles({ filesList: null, filesSaving: null });
+	androidUi.set({ popover: false });
 });

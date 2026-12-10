@@ -12,7 +12,10 @@
 // android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
 // #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
+// The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer; the portal's idle open and
+// close are the page's (openPortal, closePortal), and its controls call files-flow.ts through filesApi().
 import { useSyncExternalStore } from "react";
+import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
@@ -20,7 +23,7 @@ import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
-import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type Kept } from "./wasmdroid-text.ts";
+import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 
 /**
@@ -43,6 +46,44 @@ export type ReportLinks = { mailto: string; gmail: string };
 export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
 /** The receiver's card: the share's own states, or its end. */
 export type ReceiveUi = GetState | { stage: "ended"; text: string };
+
+/**
+ * The files portal: closed; open and idle (by the Add files tile, or by a file drag over the page; `over`: the drag is
+ * on the portal); files going in (the move's step, and the card of the i-th file of n: its name, size and the bytes
+ * sent of it; `ring`: the progress ring shows) or a Save going out (its step and the name it is saved under). A
+ * transfer runs exactly while the portal is `in` or `out` (files-flow.ts transferring()).
+ */
+export type PortalUi =
+	| { kind: "closed" }
+	| { kind: "open"; by: "tile" | "drag"; over: boolean }
+	| { kind: "in"; step: "suck" | "send" | "beam" | "close"; name: string; size: number; i: number; n: number; got: number; ring: boolean }
+	| { kind: "out"; step: "read" | "fly" | "close"; name: string };
+/** The message after a transfer: hudText's words, on the phone's screen or over the stage, its step, and an id for each new one. */
+export type HudUi = { title: string; line: string; tap: boolean; tone: "ok" | "warn"; where: "phone" | "stage"; step: "open" | "show" | "end"; id: number };
+/**
+ * One tab's files: being read, the answer (newest first; `more`: older files left out; `room`: the bytes files can
+ * still take, the phone's free room less FILES_MARGIN, null when unknown; `guestNow`: the guest's clock in seconds;
+ * `at`: Date.now() of the answer), or why it could not be read.
+ */
+export type FilesListUi =
+	| { tab: FilesTab; state: "reading" }
+	| { tab: FilesTab; state: "ok"; files: readonly SharedFile[]; more: number; room: number | null; guestNow: number; at: number }
+	| { tab: FilesTab; state: "error"; why: string };
+/** What the files portal's controls call (files-flow.ts filesFlow; android.ts sets it with setFilesApi). */
+export interface FilesApi {
+	/** Files into the phone's Download folder (`folders`: folders dropped with them, refused). */
+	take(files: readonly File[], folders: number, via: "drop" | "portal" | "pick"): void;
+	/** Ends the files going in; the ones landed stay. */
+	cancel(): void;
+	/** Reads a tab's files into filesList. */
+	list(tab: FilesTab): void;
+	/** Saves one listed file to the computer. */
+	save(f: SharedFile): void;
+	/** Saves the open tab's listed files as one .zip. */
+	saveAll(): void;
+	/** The HUD's tap: Download opens on the phone, then the HUD goes. */
+	openDownloads(): void;
+}
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -149,6 +190,17 @@ export interface AndroidUi {
 	/** The question before a share (askShare), and the receiver's question about the running phone (askReceiveRunning), while open. */
 	shareAsk: { resolve(ok: boolean): void } | null;
 	receiveAsk: { resolve(a: "download" | "nosave" | null): void } | null;
+	/** The files portal (PortalUi) and the message after a transfer (HudUi), else null. */
+	portal: PortalUi;
+	hud: HudUi | null;
+	/** The Files panel or sheet is open, on this tab, with this list (null: not read yet). */
+	filesOpen: boolean;
+	filesTab: FilesTab;
+	filesList: FilesListUi | null;
+	/** Add files' label while files go in ("Sending 42%"), else null. */
+	filesTile: string | null;
+	/** The path a Save reads now (Save all: each in turn), else null. */
+	filesSaving: string | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -159,6 +211,7 @@ export const androidUi = createStore<AndroidUi>({
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null,
+	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -210,12 +263,15 @@ export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /**
  * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. A
- * wide page has no popover (its panel shows all), so one left open closes.
+ * wide page has no popover (its panel shows all), so one left open closes; a page that turns stacked closes an idle
+ * portal (a transfer's stays).
  */
 export function setLayout(win: Size, screen: Size) {
 	const { layout, column } = chooseLayout(win, screen);
 	const now = androidUi.get();
-	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}) });
+	if (now.layout === layout && now.column === column) return;
+	const idle = layout === "stack" && now.layout === "wide" && now.portal.kind === "open";
+	androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}) });
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
@@ -269,6 +325,37 @@ export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive 
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
+
+const CLOSED: PortalUi = { kind: "closed" };
+export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
+export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
+/** The Files fields; opening Files closes More's popover. */
+export const uiFiles = (f: Partial<Pick<AndroidUi, "filesOpen" | "filesTab" | "filesList" | "filesTile" | "filesSaving">>) =>
+	androidUi.set(f.filesOpen ? { ...f, popover: false } : f);
+/**
+ * Opens the idle portal: by the tile, or by a file drag (`over`: the drag is on the portal). One a drag opened becomes
+ * the tile's when the tile opens it too. A transfer's portal is left as it is.
+ */
+export function openPortal(by: "tile" | "drag", over = false) {
+	const p = androidUi.get().portal;
+	if (p.kind === "closed") return uiPortal({ kind: "open", by, over });
+	if (p.kind !== "open") return;
+	const next = by === "tile" ? "tile" : p.by;
+	if (next !== p.by || over !== p.over) uiPortal({ kind: "open", by: next, over });
+}
+/** Closes the idle portal; with "drag" (the drag left the page) only one a drag opened, else it is no longer under the drag. Never a transfer's. */
+export function closePortal(by?: "tile" | "drag") {
+	const p = androidUi.get().portal;
+	if (p.kind !== "open") return;
+	if (by !== "drag" || p.by === "drag") return uiPortal(CLOSED);
+	if (p.over) uiPortal({ ...p, over: false });
+}
+let files: FilesApi | null = null;
+export const setFilesApi = (api: FilesApi) => {
+	files = api;
+};
+/** The files portal's controller, once android.ts made it. */
+export const filesApi = () => files;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;
