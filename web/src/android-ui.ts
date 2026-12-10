@@ -439,8 +439,11 @@ export function filesPicked(chosen: readonly File[]) {
 export const uiTerm = (t: Partial<TermUi>) => androidUi.set((s) => ({ term: { ...s.term, ...t } }));
 /** The terminal's shape on a layout: the panel's pty on a wide page, the line console on a stacked one. */
 export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout === "wide" ? "pty" : "line");
-/** Opening the terminal starts a shell: none ran, the last one ended, or it has the other layout's shape. */
-export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || t.state === "ended" || t.shape !== termShapeFor(layout);
+/**
+ * Opening the terminal starts a shell: none ran yet, or one of the other layout's shape opens or runs. After an end it
+ * starts none: the panel or the sheet shows why it ended, and New shell starts the next.
+ */
+export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || (t.state !== "ended" && t.shape !== termShapeFor(layout));
 /** Shows the terminal; More's popover closes. */
 export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false }));
 /** Hides the terminal; its session goes on. */

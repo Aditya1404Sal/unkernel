@@ -25,8 +25,9 @@ const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "d
 const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("left")?.requestFullscreen())?.catch(() => {});
 /**
  * Terminal: hides it when it shows. Else, on a wide page, the column scrolls to its top first (the panel covers the
- * column's box, which does not scroll while it shows); then it shows, and a shell of the layout's shape starts unless
- * one opens or runs. Both in one flushSync, so the sheet's input takes the focus in the tap (a phone raises its keyboard).
+ * column's box, which does not scroll while it shows); then it shows, and a shell of the layout's shape starts when none
+ * ran yet (termStartNeeded); after an end it shows that end's line and New shell. Both in one flushSync, so the sheet's
+ * input takes the focus in the tap (a phone raises its keyboard).
  */
 function toggleTerm() {
 	const { term, layout } = androidUi.get();

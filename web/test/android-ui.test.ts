@@ -601,11 +601,16 @@ test("termOff: no exec path, no phone, an ended session, a running save", () => 
 	for (const off of [{ term: TERM_NONE }, { runningSince: null }, { ended: true }, { saving: true }]) assert.equal(termOff({ ...on, ...off }), true, JSON.stringify(off));
 });
 
-test("termStartNeeded: none, ended, or the other layout's shape", () => {
+test("termStartNeeded: none yet, or the other layout's shape still opens or runs; after any end the tile shows that end and New shell", () => {
 	assert.equal(termStartNeeded({ ...TERM_NONE }, "wide"), true);
 	assert.equal(termStartNeeded({ ...TERM_NONE, state: "open", shape: "pty" }, "wide"), false);
 	assert.equal(termStartNeeded({ ...TERM_NONE, state: "open", shape: "pty" }, "stack"), true);
 	assert.equal(termStartNeeded({ ...TERM_NONE, state: "opening", shape: "line" }, "stack"), false);
-	assert.equal(termStartNeeded({ ...TERM_NONE, state: "ended", shape: "line" }, "stack"), true);
+	// A save, a share or a layout change ends the shell while the terminal is hidden: the next press shows why.
+	for (const shape of ["line", "pty"] as const) {
+		for (const layout of ["stack", "wide"] as const) {
+			assert.equal(termStartNeeded({ ...TERM_NONE, state: "ended", shape, note: "The shell ended before the save." }, layout), false, `${shape} on ${layout}`);
+		}
+	}
 	assert.deepEqual(androidUi.get().term, TERM_NONE, "the store starts with no terminal");
 });
