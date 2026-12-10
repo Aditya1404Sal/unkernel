@@ -16,17 +16,16 @@ import { WakeWait, isDefaultScale, setScales, wakeTweaks } from "../src/android-
 import { SAVE_WAITS_WAKE } from "../src/wasmdroid-text.ts";
 
 /**
- * A fake machine: each exec() answered by `answer` (its command line): an answer, an Error (rejected), or undefined (no
- * answer until the call's signal aborts). Its calls recorded as command lines.
+ * A fake machine: each exec() answered by `answer` (its command line): an answer, or an Error (rejected). Its calls
+ * recorded as command lines.
  */
-function fakeVm(answer: (cmd: string) => Partial<ExecResult> | Error | undefined) {
+function fakeVm(answer: (cmd: string) => Partial<ExecResult> | Error) {
 	const calls: string[] = [];
 	const vm = {
-		exec(file: string, args: string[], opts?: { signal?: AbortSignal }) {
+		exec(file: string, args: string[]) {
 			const cmd = [file, ...args].join(" ");
 			calls.push(cmd);
 			const a = answer(cmd);
-			if (a === undefined) return new Promise<never>((_, reject) => opts?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
 			return a instanceof Error ? Promise.reject(a) : Promise.resolve({ stdout: "", stderr: "", exitCode: 0, signal: null, ...a });
 		},
 	};

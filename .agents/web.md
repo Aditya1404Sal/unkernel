@@ -3150,12 +3150,13 @@ panel's rows, tiles and settings with their components.
   of the page running or asked since is Android's own (a theme set
   inside Android, `cmd uimode night`), so once its look is in place the
   page takes it as Android's mode (a Save no longer waits for the look
-  of the page's older one), and a page theme that differs from it is
-  sent. An ask while such a switch runs, or the first ask after one was
-  taken, sends the page's theme even if Android seems to have it: the
-  switch's line may show a mode read before the page's last command,
-  and a pending switch is leaving the mode the page knew. A command for
-  the mode Android has costs one exec, not a look switch.
+  of the page's older one). The page sends nothing then; its theme goes
+  at its next ask (a theme change or a wake). An ask while such a switch
+  runs, or the first ask after one was taken, sends the page's theme
+  even if Android seems to have it: the switch's line may show a mode
+  read before the page's last command, and a pending switch is leaving
+  the mode the page knew. A command for the mode Android has costs one
+  exec, not a look switch.
 - **The look service's check** (`src/android-look-loop.ts`): the
   image's kwlook checks the night mode every 2 s. Before the first night
   mode of a machine (after a boot completes, after a restore's wake: a
