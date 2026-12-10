@@ -57,6 +57,8 @@ their top):
   reader: the format by content, the parts for 64-bit ARM, the refusals), `share-key.ts` (a share link's secret and
   what it derives by HKDF: the room id, the MACs, the check words), `share-words.ts` (the 256 check words),
   `share-signal.ts` (a share's room client: its messages, the socket's ping and way back, the SDP rules),
+  `share-wire.ts` (a share's transfer over the data channel: its messages, the parts with back-pressure, each
+  part's checks), `sha256-stream.ts` (SHA-256 fed piece by piece),
   `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
@@ -3462,7 +3464,9 @@ It is named `wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid`. Load from file
 and manifest into memory, refuses one of another build (a kept release's
 page is linked), one whose machine or GPU this device cannot run, and one
 whose parts do not match their SHA-256s, asks before it replaces the
-browser's saved phone, and writes it into the other slot.
+browser's saved phone (`askToReplace`, also a share's rule: no question for
+no save or the same save, its phoneId and made), and writes it into the
+other slot.
 
 Continue (`continuePhone`, the welcome card's Continue my phone, the
 Start ring's Continue): the manifest checks, the GPU check against the
@@ -3500,6 +3504,27 @@ unreachable. The SDP rules, for an SDP sent and one applied alike:
 lines and makes every `c=` line `c=IN IP4 0.0.0.0` and every `m=` port 9
 (0 stays 0); `sdpFingerprint` is the SDP's one sha-256 fingerprint, or
 null for none, for two values or for any other hash on any line.
+
+A share's transfer (`src/share-wire.ts`) runs over one data channel. Its
+text messages (`parseWire`: at most `MANIFEST_MAX` + 1024 characters, each
+rebuilt from its own fields) are the sender's `manifest {m}` and `part {i,
+size}` and the receiver's `ready {from}`, `at {n}` and `done {}`; a part's
+bytes follow its `part` as binary messages of `CHUNK_MAX` (64 KiB, or the
+channel's smaller max message size). The sender (`sendParts`) reads each
+part through `Blob.stream()`, and while more than `HIGH_WATER` (4 MiB) is
+queued it waits for `bufferedamountlow` at `LOW_WATER` (1 MiB); it stops
+on its signal or the channel's close. The receiver (`PartReceiver`) takes
+one message after another: a part must be the one due and of its
+manifest's size, and its bytes no more than that; they go into a streaming
+SHA-256 (`src/sha256-stream.ts`: WebCrypto hashes only whole buffers, and
+a data disk part may be near 1 GiB) and into a list folded into one Blob
+every `FOLD` (16 MiB) bytes, so a part is never held whole in the JS heap.
+At its size its SHA-256 is checked (loadFile's words) and only then is it
+put. Its refusals are the manifest's (a message that is neither a part
+nor its bytes is a plain failure), and the receiver stays refused. A
+resume sends `ready {from}` with the first part not yet whole, and a part
+begun again starts over. Progress comes from the data path (`sendParts`'
+`sent`, the receiver's `bytes`), never from a timer.
 
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
@@ -3598,8 +3623,8 @@ script.
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
-`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts` and
-`share-signal.test.ts` are no browser tests:
+`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts`,
+`share-signal.test.ts`, `share-wire.test.ts` and `sha256-stream.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
@@ -3609,14 +3634,17 @@ reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
 share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
 with `android.html`'s first script run in a `node:vm` context, and its room
 client and SDP rules, `src/share-signal.ts`, on a fake WebSocket with
-node:test's mock timers): `node --test
+node:test's mock timers, and its transfer, `src/share-wire.ts` and
+`src/sha256-stream.ts`, on a fake data channel pair,
+`test/fake-channel.ts`): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
 web/test/android-theme.test.ts web/test/android-view.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
 web/test/android-bundle.test.ts web/test/share-key.test.ts
-web/test/share-signal.test.ts`.
+web/test/share-signal.test.ts web/test/share-wire.test.ts
+web/test/sha256-stream.test.ts`.
 
 ## Engines
 

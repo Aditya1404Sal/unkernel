@@ -5,7 +5,8 @@
 // (loadFile). Its layout: FILE_MAGIC, the manifest's length (a u32, little-endian, at most 1 MiB), the manifest (a
 // SaveManifest as JSON whose head, pieces and data each carry `offset`: bytes from the file's start), then the files:
 // the head, the pieces in order, the data disk. A file is made of the parts as given and read as slices of itself:
-// only its header and manifest are read into memory, then one part at a time for its SHA-256.
+// only its header and manifest are read into memory, then one part at a time for its SHA-256. A loaded file, or a
+// share's save, replaces the browser's saved phone only by askToReplace's rule.
 
 import { NotRestored, checkSaveManifest, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
 import { saveChoice, type Release } from "./releases.ts";
@@ -16,7 +17,8 @@ export const FILE_MAGIC = "WASMDROID SAVE 1\n";
 export const FILE_EXT = ".wasmdroid";
 const MAGIC = new TextEncoder().encode(FILE_MAGIC);
 const HEADER = MAGIC.length + 4;
-const MANIFEST_MAX = 1048576;
+/** A save's manifest at most, as JSON (a file's, a share's). */
+export const MANIFEST_MAX = 1048576;
 
 /** A file's manifest: a SaveManifest whose files carry their offsets in the file (checkSaveManifest ignores them). */
 type Placed<F> = F & { offset: number };
@@ -24,8 +26,8 @@ export type FileManifest = Omit<SaveManifest, "head" | "pieces" | "data"> & {
 	head: Placed<SaveManifest["head"]>; pieces: Array<Placed<SaveManifest["pieces"][number]>>; data: Placed<SaveManifest["data"]>;
 };
 
-/** A save's files in the file's order, each with what a refusal calls it. */
-const partsOf = (m: SaveManifest) => [{ what: "head", f: m.head as ManifestFile }, ...m.pieces.map((f, i) => ({ what: `piece ${i}`, f })), { what: "data disk", f: m.data }];
+/** A save's files in the file's order (a share's too), each with what a refusal calls it. */
+export const partsOf = (m: SaveManifest) => [{ what: "head", f: m.head as ManifestFile }, ...m.pieces.map((f, i) => ({ what: `piece ${i}`, f })), { what: "data disk", f: m.data }];
 
 /** A file name a saved phone's file has: any case of FILE_EXT at its end. */
 export const isSaveFile = (name: string) => name.toLowerCase().endsWith(FILE_EXT);
@@ -175,11 +177,22 @@ export class OnRelease extends Error {
 }
 
 /**
+ * Whether save `m` may become the browser's saved phone: true when the browser holds no save or this same save (its
+ * phoneId and made), else the replace question's answer (`replace`, with when the browser's save was made; null for
+ * one this page cannot read and whose time it cannot read either). Writes nothing.
+ */
+export async function askToReplace(m: SaveManifest, replace: LoadContext["replace"], root?: FileSystemDirectoryHandle): Promise<boolean> {
+	const saved = await readSaved(root);
+	if (!saved || (isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made)) return true;
+	return replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null);
+}
+
+/**
  * Load from file: the .wasmdroid file `f` made the browser's saved phone. Its header and manifest (readFile), its build
  * (this page's: saveBuildMismatch; another kept release's is OnRelease, one that no kept release runs says so, and
  * without the releases list the build's own refusal stands), whether the page can run it (ctx.fits) and every part's
- * SHA-256 (one part read at a time) are checked first; then, when the browser holds a save that is not this one
- * (another phone, another save of it, or one this page cannot read), the replace question; then the parts are written
+ * SHA-256 (one part read at a time) are checked first; then the replace question when askToReplace asks it (the
+ * browser holds another phone's save, another save of it, or one this page cannot read); then the parts are written
  * beside the saved phone and committed (beginSave). Any refusal or failure leaves the saved phone as it was. Resolves to
  * the new saved phone (readSaved's), or "cancelled" at the question. The caller holds the lock.
  */
@@ -200,9 +213,7 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		const got = await sha256Hex(part(p.file));
 		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
 	}
-	const saved = await readSaved(seams.root);
-	const same = isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made;
-	if (saved && !same && !(await ctx.replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null))) return "cancelled";
+	if (!(await askToReplace(m, ctx.replace, seams.root))) return "cancelled";
 	stage("writing it into this browser");
 	const save = await beginSave(seams.root);
 	try {

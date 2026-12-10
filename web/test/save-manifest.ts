@@ -1,12 +1,38 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A valid saved-phone manifest (format 2) for the tests: 64 MiB of memory in two pieces; and the browser's saved phone,
-// read back as one this page reads (savedIn).
+// A valid saved-phone manifest (format 2) for the tests: 64 MiB of memory in two pieces; a save of it whose files hold
+// bytes (fakeSave); and the browser's saved phone, read back as one this page reads (savedIn).
 
+import { createHash } from "node:crypto";
 import type { SaveManifest } from "../src/android-manifest.ts";
 import { isSaved, readSaved, type Saved } from "../src/saved-phone.ts";
 
 const sha = (c: string) => c.repeat(64);
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** `n` bytes of a pattern that `seed` shifts. */
+function bytesOf(n: number, seed: number): Uint8Array<ArrayBuffer> {
+	const b = new Uint8Array(n);
+	for (let i = 0; i < n; i++) b[i] = (i * 31 + seed) & 255;
+	return b;
+}
+
+/**
+ * A small save: saveManifest's files (10, 20, 30 and 40 bytes, or the sizes `over` gives) filled with bytes, their
+ * SHA-256s the bytes', `bytes` their sum unless `over` gives it.
+ */
+export function fakeSave(over: Partial<SaveManifest> = {}) {
+	const base = saveManifest(over);
+	const parts = new Map<string, Uint8Array<ArrayBuffer>>();
+	const fill = <F extends { file: string; size: number; sha256: string }>(f: F, seed: number): F => {
+		const b = bytesOf(f.size, seed);
+		parts.set(f.file, b);
+		return { ...f, sha256: sha256(b) };
+	};
+	const m: SaveManifest = { ...base, head: fill(base.head, 1), pieces: base.pieces.map((p, i) => fill(p, 2 + i)), data: fill(base.data, 9) };
+	if (over.bytes === undefined) m.bytes = [m.head, ...m.pieces, m.data].reduce((n, f) => n + f.size, 0);
+	return { m, parts, part: async (name: string) => new Blob([parts.get(name)!]) };
+}
 
 export function saveManifest(over: Partial<SaveManifest> = {}): SaveManifest {
 	return {
