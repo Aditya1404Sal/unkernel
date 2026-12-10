@@ -135,6 +135,7 @@ import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type Sav
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
+import { startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SHARE_HOLDS,
@@ -1024,8 +1025,6 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
-/** What a press of Start does: continue the browser's saved phone, or start a new phone. */
-type StartChoice = "continue" | "new";
 let choose: (c: StartChoice) => void = () => {};
 let startChoice: Promise<StartChoice> = Promise.resolve("new");
 /** A new press to wait for: at the load, and after a Continue that failed. The first press after it counts. */
@@ -1348,26 +1347,21 @@ async function main() {
 			return stopsLanding({ kind: "gpu", ...(isBrave(navigator as { brave?: unknown }, gpu?.renderer) ? { brave: true } : {}) });
 		}
 	}
-	// Start: a new phone restores from the stored files; Continue continues the saved phone, and when that fails the
-	// landing comes back with the welcome card saying why.
-	for (let once = auto; ; once = null) {
-		let picked: { visit: Visit; choice: StartChoice };
-		try {
-			picked = await settle(s, once);
-		} catch (e) {
-			if (e instanceof Refused) {
-				closeLoad();
-				return refuse(e);
-			}
-			throw e;
+	// Start (startPhone); a refused download of the visit stops the landing.
+	try {
+		await startPhone({
+			receipt: () => shareEnd,
+			settle: (a) => settle(s, a),
+			continues: async () => (offered ? continueTo(s, offered, releaseLock) : false),
+			rearm: armStart,
+			fresh: (v) => newPhone(s, v, releaseLock),
+		}, auto);
+	} catch (e) {
+		if (e instanceof Refused) {
+			closeLoad();
+			return refuse(e);
 		}
-		if (picked.choice === "continue") {
-			if (offered && await continueTo(s, offered, releaseLock)) return;
-			// A Continue that failed, or one chosen before its save was deleted: the landing waits for a press again.
-			armStart();
-			continue;
-		}
-		return newPhone(s, picked.visit, releaseLock);
+		throw e;
 	}
 }
 
@@ -2139,6 +2133,8 @@ let sessionOk: () => void = () => {};
 const sessionReady = new Promise<void>((resolve) => { sessionOk = resolve; });
 /** A receive runs (startReceive, until its end). */
 let receiveRuns = false;
+/** The running receive's end (true: it wrote and offered a phone); null when none runs. */
+let shareEnd: Promise<boolean> | null = null;
 /** The landing's saved-phone cards as the visit set them, hidden while a receive runs and back after one that brought no phone. */
 let heldCards: Pick<AndroidUi, "welcome" | "oldSave" | "unreadableSave"> | null = null;
 
