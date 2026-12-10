@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // A share's two sessions over its room (share-signal.ts) and one data channel (share-wire.ts). Both: get's commitment,
 // the two MAC'd hellos, the check words, an offer and an answer without addresses (MAC'd, one fingerprint: the hello's).
-// Then the sender's Send, the ICE candidates, the manifest (the receiver's checks, its replace question) and the parts,
-// each checked and written. A connection lost after Send resumes on a new peer at the first part not yet whole.
+// Then the sender's Send (the answer applied only then), the ICE candidates, the manifest (the receiver's checks, its
+// replace question) and the parts, each checked and written; a channel or a message before Send ends the share
+// unverified. A connection lost after Send resumes on a new peer at the first part not yet whole.
 
 import { NotRestored, checkSaveManifest, firstLine, type SaveManifest } from "./android-manifest.ts";
 import { roomFor, type SaveWriter } from "./saved-phone.ts";
@@ -195,8 +196,8 @@ const isLinkWhy = (why: EndWhy) => why === "gone" || why === "taken" || why === 
 /**
  * The sender's session: makes the link (`page.origin` + `base`, the secret in its fragment) and shows it, waits in the
  * room for the receiver, checks its hello against its commitment, shows the words, makes the offer and checks the
- * answer (Send ready). approve() is Send: the candidates follow, then the manifest and, at each `ready {from}`, the
- * parts from there (`part`: a part's Blob by name). cancel() ends it cancelled (mine); drop() loses the connection
+ * answer, which waits (Send ready). approve() is Send: the answer goes in, the candidates follow, then the manifest and,
+ * at each `ready {from}`, the parts from there (`part`: a part's Blob by name). cancel() ends it cancelled (mine); drop() loses the connection
  * (the resume's test hook).
  */
 export function shareSend(o: {
@@ -223,6 +224,8 @@ export function shareSend(o: {
 	let gen = 0, pc: RTCPeerConnection | null = null;
 	let offer: ClientMsg | null = null, cands: ClientMsg[] = [], told = 0;
 	let answered = false, open = false;
+	// The checked answer, held until Send: before it the peer has no remote description, so no DTLS with anyone.
+	let held: { p: RTCPeerConnection; sdp: string } | null = null;
 	let approved = false, opened = false, present = false;
 	// The room link lost for good while parts moved: a later resume ends with it.
 	let lostWhy: EndWhy | null = null;
@@ -332,6 +335,8 @@ export function shareSend(o: {
 
 	const channelOpen = async (g: number, p: RTCPeerConnection, c: RTCDataChannel) => {
 		if (g !== gen || over) return;
+		// Nothing leaves before Send, whatever opened this channel.
+		if (!approved) return quit("unverified");
 		open = opened = true;
 		timers.stop("no-path");
 		via = (await pathOf(p)) ?? (o.relay ? "relay" : "direct");
@@ -345,6 +350,7 @@ export function shareSend(o: {
 	};
 
 	const wire = (g: number, c: RTCDataChannel, d: unknown) => {
+		if (!approved) return quit("unverified");
 		const w = parseWire(d);
 		if (w?.t === "ready") return parts(g, c, w.from);
 		if (w?.t === "at" && readyGen === g) {
@@ -356,6 +362,7 @@ export function shareSend(o: {
 	};
 
 	const parts = (g: number, c: RTCDataChannel, from: number) => {
+		if (!approved) return quit("unverified");
 		if (readyGen === g) return broken();
 		readyGen = g;
 		moved = env.now();
@@ -388,11 +395,11 @@ export function shareSend(o: {
 		if (!(await sdpMacOk(k, "answer", msg.sdp, msg.mac)) || sdpFingerprint(msg.sdp) !== getFp) return quit("unverified");
 		const p = pc;
 		// A repeat, or one for an offer already answered.
-		if (!p || p.signalingState !== "have-local-offer") return;
-		await p.setRemoteDescription({ type: "answer", sdp: sdpWithoutAddresses(msg.sdp) });
-		if (p !== pc || over || answered) return;
+		if (!p || p.signalingState !== "have-local-offer" || answered) return;
 		answered = true;
-		if (!approved) o.ui({ stage: "words", words, ready: true });
+		if (approved) return p.setRemoteDescription({ type: "answer", sdp: sdpWithoutAddresses(msg.sdp) });
+		held = { p, sdp: msg.sdp };
+		o.ui({ stage: "words", words, ready: true });
 	};
 
 	const step = async (msg: LinkMsg): Promise<void> => {
@@ -477,9 +484,13 @@ export function shareSend(o: {
 
 	return {
 		approve() {
-			if (over || approved || !answered) return;
+			if (over || approved || !held) return;
 			approved = true;
+			const h = held;
+			held = null;
 			room!.say({ t: "approve" });
+			// The held answer goes in on `steps`, so before any candidate the room passes after Send.
+			steps = steps.then(() => (over || h.p !== pc ? undefined : h.p.setRemoteDescription({ type: "answer", sdp: sdpWithoutAddresses(h.sdp) }))).catch(fault);
 			tell();
 			timers.arm("no-path", NO_PATH_MS, () => opened || quit("no-path"));
 		},
@@ -647,6 +658,11 @@ export function shareReceive(o: {
 
 	const channel = (g: number, p: RTCPeerConnection, c: RTCDataChannel) => {
 		if (g !== gen || over || c.label !== "phone") return c.close();
+		// A channel before Send came from no path this side gave.
+		if (!approved) {
+			c.close();
+			return quit("unverified");
+		}
 		c.binaryType = "arraybuffer";
 		c.addEventListener("close", () => lost(g));
 		c.addEventListener("message", (ev) => g === gen && !over && data(g, p, c, ev.data));

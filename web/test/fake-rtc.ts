@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // A fake WebRTC and a fake share room for the share sessions' tests (src/share.ts). The peers' SDPs carry their
-// certificate's sha-256 fingerprint and a host candidate; two peers connect once each added a remote candidate, over
-// fake-channel.ts's pair. The room speaks the Worker's share room protocol to roomLink's sockets and
-// plays the attacker or the network as asked. Every delivery runs on a microtask, never a timer.
+// certificate's sha-256 fingerprint and a host candidate; two peers connect once each added a remote candidate (or,
+// connectEarly, with none, before Send), over fake-channel.ts's pair. The room speaks the Worker's share room protocol
+// to roomLink's sockets and plays the attacker or the network as asked. Every delivery runs on a microtask, never a timer.
 
 import { roomLink, sdpFingerprint, type RoomMsg, type RoomSocket, type Side } from "../src/share-signal.ts";
 import { SHARE_JOIN_MS, type PeerEnv } from "../src/share.ts";
@@ -26,6 +26,12 @@ export interface FakeRtcOptions {
 	tamperResumeAnswer?: boolean;
 	/** The peers never connect. */
 	noPath?: boolean;
+	/**
+	 * The peers connect without any candidate (a path the ICE agents found by themselves) once the receiver's peer has
+	 * both descriptions, whatever the sender's holds; only this side's page hears of the channel (the other end is played
+	 * by the test through the channel's `end`).
+	 */
+	connectEarly?: Side;
 	/** The connection's max message size (sctp.maxMessageSize; default 262144). */
 	maxMessage?: number;
 	/**
@@ -502,6 +508,7 @@ export class FakePeer {
 				this.#emit("icecandidate", { candidate: null });
 			});
 		}
+		if (d.type === "answer" && this.#world.o.connectEarly) this.#connectEarly(this.#world.o.connectEarly);
 		this.#tryConnect();
 	}
 
@@ -557,8 +564,22 @@ export class FakePeer {
 			r.#state("failed");
 			return;
 		}
+		this.#join(r);
+	}
+
+	/** connectEarly: this answerer, with both its descriptions, and its offerer connect; only this end's DTLS check holds. */
+	#connectEarly(only: Side): void {
+		const r = this.remote;
+		if (this.#world.o.noPath || this.connected || !r || r.connected || this.closed || r.closed || r.localDescription?.type !== "offer") return;
+		if (sdpFingerprint(this.remoteDescription?.sdp ?? "") !== r.fp) return;
+		r.remote = this;
+		this.#join(r, only);
+	}
+
+	/** Connected: the offerer's channels paired with new ones on the answerer; `only`: the one side whose page hears of them. */
+	#join(r: FakePeer, only?: Side): void {
 		this.connected = r.connected = true;
-		const [offerer, answerer] = this.localDescription.type === "offer" ? [this, r] : [r, this];
+		const [offerer, answerer] = this.localDescription!.type === "offer" ? [this, r] : [r, this];
 		const made: RtcChannel[] = [];
 		for (const c of offerer.channels) {
 			const [a, b] = pair();
@@ -571,11 +592,13 @@ export class FakePeer {
 		r.#state("connected");
 		queueMicrotask(() => {
 			// The answerer hears datachannel before anything can arrive on it.
-			for (const c of made) {
-				answerer.#emit("datachannel", { channel: c });
-				c.opened();
+			if (only !== "send") {
+				for (const c of made) {
+					answerer.#emit("datachannel", { channel: c });
+					c.opened();
+				}
 			}
-			for (const c of offerer.channels) if (c.end && c.readyState !== "closed") c.opened();
+			if (only !== "get") for (const c of offerer.channels) if (c.end && c.readyState !== "closed") c.opened();
 		});
 	}
 

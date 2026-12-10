@@ -206,8 +206,39 @@ test("Send waits for approve()", async () => {
 	assert.equal(index(r, "send", "approve"), -1);
 	assert.ok(!r.f.room.log.some(([, t]) => t === "cand"), "no candidate before approve");
 	assert.ok(r.f.peers.every((p) => !p.connected));
+	// The checked answer waits for Send: the sender's peer has no remote description, so no DTLS with anyone.
+	assert.deepEqual([r.f.peers[0]!.remoteDescription, r.f.peers[0]!.signalingState], [null, "have-local-offer"]);
 	r.send.cancel();
 	assert.deepEqual(await r.both(), [{ kind: "ended", why: "cancelled", mine: true }, { kind: "ended", why: "cancelled" }]);
+});
+
+test("a data channel that opens before Send: unverified on both, no manifest and no part on any channel, nothing written", async () => {
+	// The channel reaches one side's page only; the other end is someone else's, played here.
+	for (const only of ["send", "get"] as const) {
+		const r = share({ rtc: { connectEarly: only } });
+		await r.waiting();
+		r.join();
+		if (only === "get") {
+			await until(() => r.f.peers.some((p) => p.connected), "the early connection");
+			await settle();
+			try {
+				r.f.peers[0]!.channels[0]!.end!.send(JSON.stringify({ t: "manifest", m: r.m }));
+			} catch {}
+		}
+		const ends: unknown[] = [];
+		void r.both().then((x) => ends.push(...x));
+		await until(() => ends.length === 2, `both ends (${only})`);
+		assert.deepEqual(ends, [{ kind: "ended", why: "unverified" }, { kind: "ended", why: "unverified" }], only);
+		assert.ok(r.f.peers.some((p) => p.connected), `the peers connected (${only})`);
+		const texts = r.f.peers.flatMap((p) => p.channels.flatMap((c) => c.sentText.map((t) => (JSON.parse(t) as { t: string }).t)));
+		assert.deepEqual(texts.filter((t) => t === "manifest" || t === "part"), [], only);
+		assert.equal(r.f.peers.reduce((n, p) => n + p.channels.reduce((s, c) => s + c.sentBytes, 0), 0), 0, only);
+		assert.equal(index(r, "send", "approve"), -1);
+		assert.equal(r.f.peers[0]!.remoteDescription, null, "the sender applies no answer before Send");
+		assert.equal(r.count.checks + r.count.begun, 0, only);
+		assert.equal(await readSaved(r.root), null);
+		assert.equal(r.f.room.ended, "unverified");
+	}
 });
 
 test("a swapped hello fingerprint, a changed SDP byte, or a second fingerprint line: unverified on both, nothing approved, nothing written", async () => {

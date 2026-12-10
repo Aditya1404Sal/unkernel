@@ -3548,7 +3548,11 @@ one fingerprint, sha-256, is the other's hello's. A failed check sends
 `cancel {why: "unverified"}`, and both end unverified with nothing
 approved. Send (`approve()`) is the only `approve`: until it, and on the
 receiver until `approved`, each side holds its ICE candidates and drops
-any the room passes. After it the candidates go (`cand`, after the offer
+any the room passes, and the sender holds the checked answer (its peer has
+no remote description, so no DTLS with anyone) and applies it at Send. A
+data channel that opens or a channel message before Send (on the
+receiver: a channel before `approved`) ends the share unverified, nothing
+sent. After it the candidates go (`cand`, after the offer
 or the answer they belong to), the connection opens (relay only when the
 page asks for it), and the transfer runs: the manifest (its JSON within
 the connection's max message size, else broken), the receiver's checks
@@ -3766,7 +3770,8 @@ node:test's mock timers, its transfer, `src/share-wire.ts` and
 `src/sha256-stream.ts`, on a fake data channel pair,
 `test/fake-channel.ts`, and its two sessions, `src/share.ts`, on a fake
 WebRTC and room, `test/fake-rtc.ts`, which can play the attacker, drop or
-black-hole a socket, or never connect; the share texts in
+black-hole a socket, never connect, or connect before Send without any
+candidate; the share texts in
 `test/wasmdroid-text.test.ts` with source checks of `src/android.ts`'s share wiring, and the share
 question, a receive's hold on the saved phone and a share's hold on a reload in
 `test/android-ui.test.ts`): `node --test
