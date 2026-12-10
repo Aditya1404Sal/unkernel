@@ -32,6 +32,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
+import { hasNews } from "../src/wasmdroid-news.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -277,9 +278,7 @@ test("the theme switch is called Theme", () => {
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-11", lines: [
-			"The phone's screen shows a shared phone while it arrives.",
-			"A shared phone now opens without downloading a phone first.",
+		{ date: "2026-12-12", lines: [
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
 			"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
 			"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
@@ -287,6 +286,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 			"The first switch between light and dark is faster.",
 			"A root terminal into your phone (Terminal, beside the phone).",
 		] },
+		{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives.", "A shared phone now opens without downloading a phone first."] },
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 			"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
@@ -314,6 +314,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 			"New buttons: Report a problem, Delete download and Restart Android.",
 		] },
 	]);
+	assert.equal(hasNews(() => "2026-12-11", WHATS_NEW[0]!.date), true, "the dot lights for a visitor who read the live page's 2026-12-11 entry");
 	const dates = WHATS_NEW.map((e) => e.date);
 	assert.deepEqual(dates, [...dates].sort().reverse());
 	assert.equal(new Set(dates).size, dates.length);

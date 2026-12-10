@@ -402,9 +402,7 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
-	{ date: "2026-12-11", lines: [
-		"The phone's screen shows a shared phone while it arrives.",
-		"A shared phone now opens without downloading a phone first.",
+	{ date: "2026-12-12", lines: [
 		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
 		"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
 		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
@@ -412,6 +410,7 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 		"The first switch between light and dark is faster.",
 		TERM_NEWS,
 	] },
+	{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives.", "A shared phone now opens without downloading a phone first."] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
