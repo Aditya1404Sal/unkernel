@@ -667,9 +667,9 @@ test("the last part's write and the commit take longer than the stall: no clock 
 
 /**
  * Every byte in while part 1's write is held, then both pages drop the path (`noPath`: it does not come back;
- * `part`: the sender's source).
+ * `senderGone`: the sender's room socket black-holed and refused on its way back first; `part`: the sender's source).
  */
-async function tailLost(t: TestContext, o: { noPath: boolean; part?: ShareOpts["part"] }) {
+async function tailLost(t: TestContext, o: { noPath: boolean; senderGone?: true; part?: ShareOpts["part"] }) {
 	t.mock.timers.enable(MOCK);
 	const rtc: FakeRtcOptions = {};
 	let release!: () => void;
@@ -681,6 +681,10 @@ async function tailLost(t: TestContext, o: { noPath: boolean; part?: ShareOpts["
 	r.send.approve();
 	await until(() => r.sendUi.some((s) => s.stage === "sending" && s.n === r.m.bytes), "the last byte in");
 	assert.equal(r.puts.length, 2, "part 1's write still runs");
+	if (o.senderGone) {
+		r.f.room.refuseBack = 4404;
+		r.f.room.silentDrop("send");
+	}
 	rtc.noPath = o.noPath;
 	r.get.drop();
 	r.send.drop();
@@ -763,6 +767,22 @@ test("a tail loss whose channel came back, a resume that moved bytes, then a sec
 	await pass(t, 2000);
 	await until(() => ends.length === 2, "both ends");
 	assert.deepEqual(whys(ends), ["stalled", "stalled"]);
+});
+
+test("the sender gone for good in the tail while the receiver holds chunks it has not taken: the receiver ends stalled by the stall rule", async (t: TestContext) => {
+	const { r, release } = await tailLost(t, { noPath: true, senderGone: true });
+	let got: GetOutcome | null = null;
+	void r.get.done.then((x) => (got = x));
+	release();
+	for (let i = 0; i < 5; i++) await settle();
+	await pass(t, PAGE_STALL_MS - 1000);
+	assert.equal(got, null, "nothing before PAGE_STALL_MS after its write ended");
+	await pass(t, 2000);
+	await until(() => got !== null, "the receiver's end");
+	assert.deepEqual(got, { kind: "ended", why: "stalled" });
+	const took = r.getUi.flatMap((s) => (s.stage === "receiving" ? [s.n] : [])).at(-1)!;
+	assert.ok(took < r.m.bytes, `${took} of ${r.m.bytes} taken`);
+	assert.equal(await readSaved(r.root), null);
 });
 
 test("a slow link (20 s between chunks): each side tells the room its progress within every 20 s, and the share ends received", async (t: TestContext) => {

@@ -3589,7 +3589,8 @@ the clocks again. A sender whose channel is lost in that tail ends stalled
 unless a channel opens within `PAGE_STALL_MS` of the first loss (a later
 loss or a failed new peer does not restart that wait; an open channel
 stops it; a receiver still writing opens one, and its write is not
-timed). A side that ends broken sends `cancel {why: "broken"}`,
+timed). A receiver whose channel is lost in the tail before it took
+every byte gets the stall clock back once its running write ends. A side that ends broken sends `cancel {why: "broken"}`,
 so the other side's card says the pages did not agree. Reconnects: the
 room link comes back by itself (above); the sender counts the receiver
 there from its `joined`, `back` or commit (a `joined` sent while the

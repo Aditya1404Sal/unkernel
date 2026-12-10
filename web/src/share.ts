@@ -5,7 +5,7 @@
 // Then the sender's Send (the answer applied only then), the ICE candidates, the manifest (the receiver's checks, its
 // replace question) and the parts, each checked and written; a channel or a message before Send ends the share
 // unverified. Both sides tell the room their progress from the data path; once the last byte is in, no clock runs
-// unless the sender's channel goes. A connection lost after Send resumes on a new peer at the first part not yet whole.
+// unless the channel goes. A connection lost after Send resumes on a new peer at the first part not yet whole.
 
 import { NotRestored, checkSaveManifest, firstLine, type SaveManifest } from "./android-manifest.ts";
 import { roomFor, type SaveWriter } from "./saved-phone.ts";
@@ -675,6 +675,13 @@ export function shareReceive(o: {
 		if (over || !approved) return;
 		if (lostWhy) return end(lostWhy);
 		closePeer();
+		// Every byte had come, but chunks not yet taken went with the channel: after the running write, the stall rule.
+		if (tail) work = work.then(() => {
+			if (over || !tail || !rx || !m || rx.bytes >= m.bytes) return;
+			tail = false;
+			moved = env.now();
+			stall(PAGE_STALL_MS);
+		});
 	};
 	const watch = (g: number, p: RTCPeerConnection) => {
 		if (g !== gen || over) return;
