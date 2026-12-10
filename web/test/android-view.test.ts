@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
-import { COPY_PRIVATE, FOLDER_REFUSED, saveRoomLost } from "../src/wasmdroid-text.ts";
+import { COPY_PRIVATE, FOLDER_REFUSED, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
 
@@ -157,4 +157,5 @@ test("toastFor: files' failure and Save's refusal stay, a refusal shows, progres
 	assert.equal(toastFor("files", "sent 3 files, 12.0 MiB in 4.1 s: a.pdf, a (1).pdf, song.mp3"), null);
 	assert.equal(toastFor("files", null), null);
 	assert.deepEqual(toastFor("files room", saveRoomLost(1.3e9, 1.2e9, false, "these files")), { msg: saveRoomLost(1.3e9, 1.2e9, false, "these files"), stay: true });
+	assert.deepEqual(toastFor("files index", filesNotListed(["a.pdf"])), { msg: filesNotListed(["a.pdf"]), stay: true });
 });

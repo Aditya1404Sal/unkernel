@@ -435,6 +435,13 @@ export const SAVE_ALL_LABEL = "Save all (.zip)";
 export const ADD_BOX_NOTE = "Choose files to send into the phone";
 export const GET_FILES_HEAD = "GET FILES";
 export const FILES_RUN = "a file transfer runs; try again when it is done";
+/** Why a save of the phone waits after files went in: Android's index has not taken them yet (they would stay hidden in the saved phone). */
+export const FILES_INDEXING = "Android is still listing the files you added; try again in a few seconds";
+/** The status line `files index`: landed files Android's index did not take, so its Files app may not show them. */
+export const filesNotListed = (names: readonly string[]) =>
+	names.length === 1
+		? `Android has not listed ${names[0]} yet: it is in the phone's Download folder, but its Files app may not show it.`
+		: `Android has not listed ${names.length} of the files you added yet: they are in the phone's Download folder, but its Files app may not show them.`;
 export const FILES_NOT_READY = "Android is not ready yet (the restore or boot still runs): try again once the home screen shows";
 /** The sending portal's hint (its title and its description for assistive tech): a click cancels the transfer. */
 export const FILES_CANCEL_HINT = "Click to cancel";

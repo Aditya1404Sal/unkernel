@@ -5,7 +5,8 @@
 // and the HUD's tap (openDownloads). The guest side is android-files.ts; this module checks before any byte
 // (a machine, busy(), a transfer that runs, the phone's room less FILES_MARGIN, the save limit), drives the portal's
 // move and the HUD in the page store (android-ui.ts: portal, hud, files*) on MOVE's times, and writes the status lines
-// `files` and `files room` (android-view.ts toastFor turns them into toasts).
+// `files`, `files room` and `files index` (landed files Android did not list; android-view.ts toastFor turns them into
+// toasts).
 //   - In: the portal sucks the first file's card in at once; `send` once suckMs has passed while bytes still go;
 //     the ring after ringAfterMs; after the last byte the beam (at the later of the last byte and the suck's end, for
 //     beamMs), then the close (closeMs) with the phone's HUD as it starts, once the last file has landed: so the HUD
@@ -13,16 +14,17 @@
 //     COMPLETE before it has. Cancel and failure close at once with no beam. Reduced motion: no suck and no beam; the
 //     portal fades (fadeMs) once the files landed and the HUD follows fadeMs later.
 //   - Out: the portal reads, flies out (flyMs) once the download started, and closes with the HUD over the stage.
-//   - A transfer runs from its start until its portal has closed (transferring(), and the portal `in` or `out`).
+//   - A transfer runs from its start until its portal has closed (transferring(), and the portal `in` or `out`); a save
+//     of the phone also waits while Android lists the files that went in (indexing()).
 // Every transfer is recorded in `runs` (times on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { freeBytes, saveRoomAfter } from "./android-apk.ts";
-import { Cancelled, FILES_MARGIN, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
+import { Cancelled, FILES_MARGIN, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
 import { DATA_RAW_MAX } from "./android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
-	FILES_IDLE, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, hudText, saveFailed, saveRoomLost,
-	sendingTile, tooBigText, type FilesTab, type HudFor,
+	FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
+	saveFailed, saveRoomLost, sendingTile, tooBigText, type FilesTab, type HudFor,
 } from "./wasmdroid-text.ts";
 import { storedZip, type ZipInput } from "./zip-write.ts";
 
@@ -57,6 +59,7 @@ export type FilesGuest = {
 	readShared: typeof readShared;
 	openDownloads: typeof openDownloads;
 	freeBytes: typeof freeBytes;
+	indexing: typeof indexing;
 };
 
 export interface FilesOptions {
@@ -100,8 +103,14 @@ class TooBig extends Error {
 	}
 }
 
-export function filesFlow(o: FilesOptions): FilesApi & { ready(v: KernelHandle): void; never(why: string): void; transferring(): string | undefined; runs: FilesRun[] } {
-	const g: FilesGuest = { sendFile, listShared, readShared, openDownloads, freeBytes, ...o.guest };
+export function filesFlow(o: FilesOptions): FilesApi & {
+	ready(v: KernelHandle): void;
+	never(why: string): void;
+	transferring(): string | undefined;
+	indexing(): string | undefined;
+	runs: FilesRun[];
+} {
+	const g: FilesGuest = { sendFile, listShared, readShared, openDownloads, freeBytes, indexing, ...o.guest };
 	const now = o.now ?? (() => performance.now());
 	const runs: FilesRun[] = [];
 	let vm: KernelHandle | undefined;
@@ -115,6 +124,8 @@ export function filesFlow(o: FilesOptions): FilesApi & { ready(v: KernelHandle):
 	let listSeq = 0;
 	let hudId = 0;
 	let hudTimers: Array<ReturnType<typeof setTimeout>> = [];
+	/** Landed files Android did not list, said together: one scan of Download tells several at once. */
+	let unlisted: Array<{ name: string; why: string }> = [];
 
 	const secs = (r: FilesRun) => ((now() - r.at) / 1000).toFixed(1);
 	const record = (r: FilesRun) => o.log(`[files] ${r.dir} (${r.via}): ${r.result}: ${r.message ?? ""}`);
@@ -189,6 +200,17 @@ export function filesFlow(o: FilesOptions): FilesApi & { ready(v: KernelHandle):
 			},
 		};
 	}
+
+	/** A landed file's INDEX failed twice: logged, and named in the status line `files index` (its toast stays). */
+	const notListed = (why: string, path: string) => {
+		if (!unlisted.length) queueMicrotask(() => {
+			const told = unlisted;
+			unlisted = [];
+			for (const w of new Set(told.map((x) => x.why))) o.log(`[files] ${w}`);
+			o.status("files index", filesNotListed(told.map((x) => x.name)));
+		});
+		unlisted.push({ name: path.slice(path.lastIndexOf("/") + 1), why });
+	};
 
 	/** Reads the open tab again after files landed, keeping its shown list until the answer. */
 	const reread = () => {
@@ -276,8 +298,8 @@ export function filesFlow(o: FilesOptions): FilesApi & { ready(v: KernelHandle):
 						say(got);
 						if (i === n && got >= file.size) gotLast();
 					},
-					onIndexed: (why) => {
-						if (why) o.log(`[files] ${why}`);
+					onIndexed: (why, path) => {
+						if (why) notListed(why, path);
 					},
 				});
 				done += file.size;
@@ -465,5 +487,7 @@ export function filesFlow(o: FilesOptions): FilesApi & { ready(v: KernelHandle):
 		},
 		/** FILES_RUN while a transfer runs (either direction, until its portal has closed), else undefined. */
 		transferring: () => (current ? FILES_RUN : undefined),
+		/** FILES_INDEXING while Android lists landed files (its INDEX queue is not empty), else undefined: a save waits. */
+		indexing: () => (vm && g.indexing(vm) ? FILES_INDEXING : undefined),
 	};
 }

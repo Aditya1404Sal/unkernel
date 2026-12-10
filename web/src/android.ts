@@ -105,7 +105,9 @@
 // drop on the phone that is not an app) sends files into the phone's Download folder, and Files' Get files saves one
 // file, or a tab's as a .zip, to the computer. One transfer runs at a time, in either direction; it holds a Save and a
 // change of CPUs back (files.transferring()), and a running Save or an ended session refuses it (filesFlow's busy).
-// A file drag opens the portal on a wide page while the phone runs. The status lines `files` and `files room` are its.
+// A Save also waits while Android lists the files that went in (files.indexing()): a saved phone would keep them hidden.
+// A file drag opens the portal on a wide page while the phone runs. The status lines `files`, `files room` and
+// `files index` are its.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
@@ -1800,7 +1802,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
 		// Android as a tap: no save then, and no new press while one runs (Save my phone's too). A wheel step's swipe ends here.
 		touch.end();
-		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving, transfer: files.transferring() });
+		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving, transfer: files.transferring() ?? files.indexing() });
 		if (why) {
 			facts.save = { outcome: "refused", error: why };
 			status("save", `refused: ${why}; the session goes on (${secs()} s)`);
@@ -1927,7 +1929,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	const run = async (kind: SaveKind): Promise<string> => {
 		// A wheel step's swipe ends here; a finger still down refuses the save.
 		touch.end();
-		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits(), transfer: files.transferring() });
+		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits(), transfer: files.transferring() ?? files.indexing() });
 		if (blocked) {
 			record("phoneSaves", { kind, outcome: "refused", error: blocked });
 			status("save", `refused: ${blocked} (${secs()} s)`);

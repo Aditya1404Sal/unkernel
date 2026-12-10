@@ -97,6 +97,7 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 		case "cpus refused":
 			return { msg: plain(value) };
 		case "files room":
+		case "files index":
 			return { msg: plain(value), stay: true };
 		case "files":
 			// Progress and the end of a send give none: the portal and the HUD say them. Failures stay; a refusal shows.

@@ -9,6 +9,7 @@
 //   node --test web/test/files-flow.test.ts
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
 import { Cancelled, FILES_MARGIN, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
@@ -16,8 +17,8 @@ import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
 import {
-	FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesUnread, saveFailed, saveRoomLost, tooBigText,
-	type FilesTab,
+	FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread, saveFailed,
+	saveRoomLost, tooBigText, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { zipDirectory, zipEntryStream } from "../src/zip-read.ts";
 
@@ -59,6 +60,8 @@ function fakeGuest() {
 		openWaits: null as Promise<void> | null,
 		/** An abort leaves a send running, as sendFile does once the last byte went: it lands or fails as the test says. */
 		lateAbort: false,
+		/** The machine's INDEX queue is not empty. */
+		indexingNow: false,
 		guest: {} as FilesGuest,
 	};
 	g.guest = {
@@ -89,6 +92,7 @@ function fakeGuest() {
 			if (g.openWaits) await g.openWaits;
 			g.opened++;
 		},
+		indexing: () => g.indexingNow,
 	};
 	return g;
 }
@@ -375,6 +379,52 @@ test("in: a cancel after a file's last byte lets that file land: counted in CANC
 	h.tick(MOVE.suckMs + MOVE.beamMs);
 	assert.deepEqual([h.f.runs[1]!.result, h.f.runs[1]!.landed], ["done", ["c.pdf"]]);
 	assert.equal(pick(androidUi.get().hud)?.title, "◇ TRANSFER COMPLETE ◇");
+});
+
+test("in: a save of the phone is held while Android lists the landed files (indexing()), after the transfer itself ended", async (t) => {
+	const h = harness(t);
+	assert.equal(h.f.indexing(), undefined);
+	h.f.take([file("a.pdf", MiB)], 0, "drop");
+	await flush();
+	h.g.indexingNow = true;
+	await sendAll(h.g.sends[0]!);
+	h.tick(MOVE.suckMs + MOVE.beamMs + MOVE.closeMs);
+	assert.equal(h.f.transferring(), undefined, "the portal has closed");
+	assert.equal(h.f.indexing(), FILES_INDEXING);
+	h.g.indexingNow = false;
+	assert.equal(h.f.indexing(), undefined);
+	t.mock.timers.reset();
+	const early = harness(t, { ready: false });
+	early.g.indexingNow = true;
+	assert.equal(early.f.indexing(), undefined, "no machine, nothing to list");
+});
+
+test("in: files Android did not list after its second try get the status line 'files index', one line for the files one scan told", async (t) => {
+	const h = harness(t);
+	h.f.take([file("a.pdf", 10), file("b.pdf", 10)], 0, "drop");
+	await flush();
+	await sendAll(h.g.sends[0]!);
+	await sendAll(h.g.sends[1]!, "b (1).pdf");
+	const D = "/storage/emulated/0/Download";
+	h.g.sends[0]!.o.onIndexed?.(null, `${D}/a.pdf`);
+	await flush();
+	assert.equal(h.status["files index"], undefined);
+	const why = `MediaStore did not index ${D}: no zygote64 under init`;
+	h.g.sends[0]!.o.onIndexed?.(why, `${D}/a.pdf`);
+	h.g.sends[1]!.o.onIndexed?.(why, `${D}/b (1).pdf`);
+	await flush();
+	assert.equal(h.status["files index"], filesNotListed(["a.pdf", "b (1).pdf"]));
+	assert.equal(h.lines.filter(([k]) => k === "files index").length, 1);
+	assert.deepEqual(h.logs.filter((l) => l.includes("did not index")), [`[files] ${why}`]);
+	assert.equal(filesNotListed(["a.pdf"]), "Android has not listed a.pdf yet: it is in the phone's Download folder, but its Files app may not show it.");
+	assert.equal(filesNotListed(["a.pdf", "b.pdf"]), "Android has not listed 2 of the files you added yet: they are in the phone's Download folder, but its Files app may not show them.");
+});
+
+test("android.ts holds Save my phone, Share and Save snapshot while a transfer runs or Android lists new files", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const blockers = src.split("saveBlocker({").slice(1).map((x) => x.slice(0, x.indexOf("})")));
+	assert.equal(blockers.length, 2);
+	for (const b of blockers) assert.ok(b.includes("transfer: files.transferring() ?? files.indexing()"), b);
 });
 
 test("in: the phone fills up on file 2: no beam, the HUD FAILED 'NOT ENOUGH ROOM IN THE PHONE', failed: '1 of 3 files went into Download, then …No space left on device' (Review Focus 3)", async (t) => {
