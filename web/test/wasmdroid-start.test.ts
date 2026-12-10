@@ -233,6 +233,11 @@ test("android.ts: a receive's end is the visit's receipt", () => {
 	assert.ok(brought >= 0 && brought < offer);
 });
 
+test("android.ts: a throw in the receive's last step still ends its receipt, with what it brought", () => {
+	const last = recv.indexOf("return brought;");
+	assert.ok(last >= 0 && recv.indexOf("}).catch(() => brought);", last) > last);
+});
+
 test("android.ts: a share load that gets its phone asks to keep the browser's storage, as a visit does", () => {
 	const at = recv.indexOf('if (out.kind === "received" && isSaved(saved))');
 	assert.ok(at >= 0);

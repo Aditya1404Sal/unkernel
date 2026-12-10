@@ -2196,6 +2196,7 @@ function startReceive(): boolean {
 		return { out, saved: out.kind === "received" ? await readSaved() : null };
 	}, holds);
 	// The receive's end, which startPhone awaits before any visit: true once its phone is offered (and Continue pressed).
+	// It always settles: a throw in its last step (store writes) still gives what it brought.
 	let brought = false;
 	shareEnd = got.then((g) => {
 		// Cleared before the offer presses Continue: a Continue that then fails visits, with no second Continue of it.
@@ -2234,7 +2235,7 @@ function startReceive(): boolean {
 			heldCards = null;
 		}
 		return brought;
-	});
+	}).catch(() => brought);
 	return true;
 }
 
