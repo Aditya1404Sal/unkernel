@@ -268,6 +268,119 @@ test("a .wasmdroid file dropped on the phone, or picked, goes to the load path a
 	}
 });
 
+/** apkInstall with the files portal's options, a recording document, and `drop(items, onPortal)` for a drop. */
+function portalPage() {
+	const listeners: Record<string, (e: unknown) => void> = {};
+	const g = globalThis as { document?: unknown; Node?: unknown };
+	const was = { document: g.document, Node: g.Node };
+	g.document = { addEventListener: (t: string, f: (e: unknown) => void) => { listeners[t] = f; } };
+	class FakeNode {}
+	g.Node ??= FakeNode;
+	const portalEl = {}, otherEl = {};
+	const sent: Array<{ files: string[]; folders: number; onPortal: boolean }> = [];
+	const drags: Array<string | null> = [];
+	const statuses: Array<[string, string]> = [];
+	let change: (() => void) | undefined;
+	const input = { files: null as unknown, value: "", addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
+	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
+	const a = android();
+	const apk = apkInstall({
+		zone: zone as unknown as HTMLElement, setBusy: () => {}, input: input as unknown as HTMLInputElement, status: (k, v) => void (v !== null && statuses.push([k, v])), log: () => {},
+		drag: (o) => void drags.push(o), onPortal: (t) => t === portalEl,
+		files: (files, folders, onPortal) => void sent.push({ files: files.map((f) => f.name), folders, onPortal }),
+	});
+	apk.ready(a.vm);
+	const entry = (dir: boolean) => ({ isDirectory: dir });
+	const drop = (specs: Array<string | { dir: string }>, onPortal = false) => listeners.drop!({
+		dataTransfer: {
+			types: ["Files"], files: [],
+			items: specs.map((s) => typeof s === "string"
+				? { kind: "file", getAsFile: () => apkFile(s), webkitGetAsEntry: () => entry(false) }
+				: { kind: "file", getAsFile: () => apkFile(s.dir), webkitGetAsEntry: () => entry(true) }),
+		},
+		target: onPortal ? portalEl : otherEl, preventDefault: () => {},
+	});
+	const pick = (f: File) => {
+		input.files = [f];
+		change!();
+	};
+	return { apk, a, portalEl, sent, drags, statuses, drop, pick, listeners, restore: () => { g.document = was.document; g.Node = was.Node; } };
+}
+
+test("apkInstall with files: a photo on the phone goes in, with no install run and no REFUSE_UNKNOWN", async () => {
+	const p = portalPage();
+	try {
+		p.drop(["photo.jpg"]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+		assert.equal(p.apk.runs.length, 0);
+		assert.deepEqual(p.a.calls, []);
+		assert.deepEqual(p.statuses, []);
+	} finally { p.restore(); }
+});
+
+test("apkInstall with files: an APK and a photo: the APK installs and the photo goes in", async () => {
+	const p = portalPage();
+	try {
+		p.drop(["Etar.apk", "photo.jpg"]);
+		await waitFor(() => p.apk.runs.length === 1, "the install run");
+		assert.equal(p.apk.runs[0]!.file, "Etar.apk");
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+	} finally { p.restore(); }
+});
+
+test("apkInstall with files: two APKs and a photo: today's 'one APK at a time' refusal, and the photo goes in", async () => {
+	const p = portalPage();
+	try {
+		p.drop(["a.apk", "b.apk", "photo.jpg"]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.match(p.statuses.find(([k]) => k === "apk refused")![1], /^2 files: drop or pick one APK at a time/);
+		assert.equal(p.apk.runs.length, 0);
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+	} finally { p.restore(); }
+});
+
+test("apkInstall with files: an APK dropped on the portal goes in, not to an install; a folder with a photo: the photo goes in, folders 1", async () => {
+	const p = portalPage();
+	try {
+		p.drop(["Etar.apk"], true);
+		p.drop([{ dir: "Holiday" }, "photo.jpg"]);
+		p.drop([{ dir: "Holiday" }]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.equal(p.apk.runs.length, 0, "no install ran");
+		assert.deepEqual(p.sent, [
+			{ files: ["Etar.apk"], folders: 0, onPortal: true },
+			{ files: ["photo.jpg"], folders: 1, onPortal: false },
+			{ files: [], folders: 1, onPortal: false },
+		]);
+	} finally { p.restore(); }
+});
+
+test("apkInstall with files: the drag callbacks follow enter, over and drop; a drop closes at once", () => {
+	const p = portalPage();
+	try {
+		const ev = (target: unknown) => ({ dataTransfer: { types: ["Files"], dropEffect: "" }, target, relatedTarget: null, preventDefault: () => {} });
+		p.listeners.dragenter!(ev({}));
+		p.listeners.dragover!(ev(p.portalEl));
+		p.listeners.dragleave!(ev({}));
+		assert.deepEqual(p.drags, ["page", "portal", null]);
+		p.listeners.dragenter!(ev({}));
+		p.drop(["photo.jpg"]);
+		assert.deepEqual(p.drags, ["page", "portal", null, "page", null]);
+	} finally { p.restore(); }
+});
+
+test("apkInstall: a photo picked with Install APK is still refused with REFUSE_UNKNOWN, with files set", async () => {
+	const p = portalPage();
+	try {
+		p.pick(new File([new Uint8Array(4096)], "photo.jpg"));
+		await waitFor(() => p.apk.runs.length === 1 && p.apk.runs[0]!.result !== "running", "the refusal");
+		assert.equal(p.apk.runs[0]!.result, "refused");
+		assert.equal(p.apk.runs[0]!.message, `photo.jpg: refused, ${REFUSE_UNKNOWN} See "Will my app work?"`);
+		assert.deepEqual(p.sent, []);
+	} finally { p.restore(); }
+});
+
 // ---- bundles: one install session ----
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * seed + (i >> 8)) % 251);
