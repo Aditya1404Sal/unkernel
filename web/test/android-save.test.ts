@@ -304,12 +304,18 @@ test("a failed save leaves the previous save whole, and the phone goes on", asyn
 	assert.deepEqual((await savedIn(root)).manifest, first);
 });
 
-test("savePhone refuses a look not in place before the pause", async () => {
+test("savePhone refuses a look not in place before the pause, having woken the look service when the read disagrees", async () => {
 	const { root } = fakeOpfs();
 	const { vm, ran } = machine();
-	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen };
-	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
+	const order: string[] = [];
+	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen, wakeLook: async () => void order.push("wake") };
+	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)).catch((e: unknown) => { order.push("refused"); throw e; }),
+		/^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
 	assert.equal(ran.opts, undefined, "no snapshot");
+	assert.deepEqual(order, ["wake", "refused"], "the wake before the refusal");
+	// A wake that fails changes nothing of the refusal.
+	const failing = { ...ctx, wakeLook: () => Promise.reject(new Error("no answer")) };
+	await assert.rejects(savePhone(machine().vm, GPU, failing, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
 });
 
 test("cores note", () => {

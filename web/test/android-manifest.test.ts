@@ -1107,9 +1107,12 @@ test("saveGpuSnapshot: a Save before the look service has put the night mode's l
 		vm.snapshot = () => { snapshots++; return Promise.reject(new Error("snapshot: no snapshot in this test")); };
 		return { vm, calls: f.calls, snapshots: () => snapshots };
 	};
+	/** The save's context; `woke` counts its look service wakes (wakeLook). */
+	let woke = 0;
 	const ctx = (look: ReturnType<typeof lookLine>) => {
 		const s = served();
-		return { kernel: { file: "unkernel.wasm", ...s.kernel }, distro: { file: "android.erofs", ...s.distro }, gl: s.gl, screen: { width: 720, height: 1280, dpi: 320 }, homeMs: 52000, look: () => look, stage: () => {} };
+		return { kernel: { file: "unkernel.wasm", ...s.kernel }, distro: { file: "android.erofs", ...s.distro }, gl: s.gl, screen: { width: 720, height: 1280, dpi: 320 }, homeMs: 52000, look: () => look, stage: () => {},
+			wakeLook: async () => void woke++ };
 	};
 	const gpu = { renderer: "", guestGles: "", profile: 1 as const };
 	// The light visitor's fresh boot between the night mode no and the look service's light look: the dark look in place.
@@ -1118,12 +1121,15 @@ test("saveGpuSnapshot: a Save before the look service has put the night mode's l
 		/^Error: Android's night mode is no, but the image's look service reported the dark look in place: save once it reports the light look in place/);
 	assert.deepEqual(early.calls.map((c) => c.cmd), ["cmd uimode night"], "no quiet, no wake: the guest goes on");
 	assert.equal(early.snapshots(), 0);
+	assert.equal(woke, 1, "the read disagrees with the look reported: the look service is woken before the refusal");
 	const applying = session();
 	await assert.rejects(saveGpuSnapshot(applying.vm, gpu, ctx({ look: "light", applied: false })), /is applying the light look/);
 	assert.equal(applying.snapshots(), 0);
+	assert.equal(woke, 1, "the look service applies the look read already: no wake");
 	// Once `kwlook: light set in N s` has come.
 	const late = session();
 	await assert.rejects(saveGpuSnapshot(late.vm, gpu, ctx({ look: "light", applied: true })), /^Error: no snapshot in this test$/);
+	assert.equal(woke, 1, "no refusal, no wake");
 	assert.equal(late.snapshots(), 1, "past the look's check and the quiet");
 	assert.deepEqual(late.calls.map((c) => c.cmd), ["cmd uimode night", SCANOUT_WAKE], "the refused snapshot's undo: the scanout wake");
 });

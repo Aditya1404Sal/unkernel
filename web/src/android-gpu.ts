@@ -107,6 +107,11 @@ export interface GpuSaveContext {
 	homeMs: number;
 	/** What the image's look service reported last (lookLine), when the save reads the night mode. */
 	look: () => LookSeen | null;
+	/**
+	 * The look service woken (android-look-loop.ts wakeLookLoop), when the night mode the save reads is not the look it
+	 * reported or applies: its next check is the switch itself, not up to 20 s away. Before the refusal; its failure is ignored.
+	 */
+	wakeLook?: () => Promise<unknown>;
 	/** Each stage of the save, for the status line. */
 	stage: (what: string) => void;
 }
@@ -122,6 +127,12 @@ export interface GpuSaveFacts {
 	quietMs?: number; pointMs?: number; exportMs?: number; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
 	piecesMs?: number; continueMs?: number; pausedMs?: number; dataMs?: number; commitMs?: number; pieces?: number; wake?: string;
 	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
+}
+
+/** A save's refusal for a look not in place (schemeRefusal's `why`): the look service woken first when the night mode read is not its look. */
+async function refuseLook(ctx: GpuSaveContext, scheme: Scheme | null, why: string): Promise<never> {
+	if (scheme && ctx.look()?.look !== scheme) await ctx.wakeLook?.().catch(() => {});
+	throw new Error(why);
 }
 
 /** gzip (CompressionStream) of large ArrayBuffer-backed arrays, one after another, read in 4 MiB views: no second copy of them. */
@@ -175,7 +186,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	facts.scheme = scheme ?? unread;
 	facts.schemeMs = Math.round(since());
 	const early = schemeRefusal({ scheme }, ctx.look());
-	if (early) throw new Error(early);
+	if (early) await refuseLook(ctx, scheme, early);
 	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
 	const undo = await quietForSnapshot(vm);
 	facts.quietMs = Math.round(since() - facts.schemeMs);
@@ -309,7 +320,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	facts.scheme = scheme ?? unread;
 	const schemeMs = (facts.schemeMs = since());
 	const early = schemeRefusal({ scheme }, ctx.look());
-	if (early) throw new Error(early);
+	if (early) await refuseLook(ctx, scheme, early);
 	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
 	const undo = await quietForSnapshot(vm, seams.quiet);
 	const quietMs = (facts.quietMs = since() - schemeMs);
