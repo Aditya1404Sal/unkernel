@@ -95,7 +95,8 @@ export function ShareQuestion() {
 
 export function ReceiveCard() {
 	const receive = useAndroidUi((s) => (s.phase === "landing" ? s.receive : null));
-	if (!receive) return null;
+	// A received phone shows in the circle until it starts, not here.
+	if (!receive || receive.stage === "received") return null;
 	return (
 		<section id="receive-card" role="status" aria-labelledby="receive-title" className="android-note cc-savecard android-welcome">
 			<h2 id="receive-title" className="android-note-title">{RECEIVE_TITLE}</h2>

@@ -3646,6 +3646,15 @@ entry), and `RELEASE_CHANGES` gets one line for it. The texts, with
 not pressed, and on the sender's side a receiver's "this browser" is
 "their browser".
 
+While a share is received, the phone's screen shows the shared phone, not
+the circle's own state (`src/shared-circle.ts` `sharedCircle`, words
+`sharedCircleWords`): joining and the words turn the ring with `Shared
+phone` in it, receiving fills it with the share's bytes, and once the
+phone is in (store `receive`: received, no card) it reads `Starting…`
+while the circle is ready or starting, until `continueTo` starts that
+phone or fails. Start, Delete, Download again and Boot fresh are not drawn
+meanwhile; a share that ends without a phone brings the circle back.
+
 The page's wiring of a share (`src/android.ts`). Share asks first
 (`askShare`: No saves nothing), then saves the phone as Save my phone does
 (`run("share")`: the same refusals and replace question, and `SHARE_RUNS`

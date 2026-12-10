@@ -18,7 +18,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
-import { RECEIVE_WAITS, saveRoomLost } from "../src/wasmdroid-text.ts";
+import { RECEIVE_WAITS, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
@@ -41,6 +41,17 @@ test("circleWords: checking, downloading, ready, starting", () => {
 	assert.equal(circleWords({ kind: "ready" }, now, undefined, { bytes: 569.6e6 }).sub, "Kept in your browser for your next visit (570 MB)", "rounded to MB");
 	assert.deepEqual(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6, memory: true }), { title: "Start", sub: "Downloads again on your next visit" });
 	assert.equal(circleWords({ kind: "starting" }, now).title, "Starting…");
+});
+
+test("sharedCircleWords: each stage's title and line, exactly", () => {
+	assert.deepEqual(sharedCircleWords({ kind: "joining" }), { title: "Shared phone", sub: "Connecting to the sender\u2026" });
+	assert.deepEqual(sharedCircleWords({ kind: "words" }), { title: "Shared phone", sub: "Check the two words below with the sender." });
+	assert.deepEqual(sharedCircleWords({ kind: "receiving", n: 10e6, total: 40e6 }), { title: "25%", sub: "Shared phone \u00b7 receiving 10 of 40 MB" });
+	assert.deepEqual(sharedCircleWords({ kind: "received" }), { title: "Starting\u2026", sub: "Shared phone" });
+	// The downloading rule: rounded, 100% only once everything is in.
+	assert.equal(sharedCircleWords({ kind: "receiving", n: 40e6 - 1, total: 40e6 }).title, "99%");
+	assert.equal(sharedCircleWords({ kind: "receiving", n: 40e6, total: 40e6 }).title, "100%");
+	assert.equal(sharedCircleWords({ kind: "receiving", n: 0, total: 0 }).title, "0%");
 });
 
 test("circleWords: phone, unsupported, captcha-failed, failed", () => {
@@ -253,6 +264,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 			"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
+			"The phone's screen shows a shared phone while it arrives.",
 			"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
 			"Games in .xapk files get their game data.",
 		] },

@@ -144,8 +144,10 @@
 .android-ring[data-tone="ok"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .android-ring[data-tone="off"] { background: #3a424c; color: #9aa4b2; }
 .android-ring[data-spin] { background: conic-gradient(var(--color-ok) 0 25%, #1f2933 0); animation: android-turn 1.1s linear infinite; }
+/* A turning ring's words (the shared phone's) turn back, so they stay upright. */
+.android-ring[data-spin] > span { animation: android-turn 1.1s linear infinite reverse; }
 @keyframes android-turn { to { rotate: 1turn; } }
-@media (prefers-reduced-motion: reduce) { .android-ring[data-spin] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .android-ring[data-spin], .android-ring[data-spin] > span { animation: none; } }
 .android-circle-sub { font-size: clamp(10px, 4.4cqw, 12px); line-height: 1.4; color: #9aa4b2; }
 .android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
 .android-fresh:hover { filter: brightness(1.1); }

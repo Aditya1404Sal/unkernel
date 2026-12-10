@@ -3,6 +3,7 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's and
 // What's new's copy, without a DOM.
 
+import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { Circle } from "./wasmdroid-visit.ts";
 
@@ -293,6 +294,19 @@ export const saveDataTooBig = (bytes: number, most: number) => `the phone's data
 export const FINGER_DOWN = "a finger is down on the screen: lift it, then save";
 export const saveLookWaits = (waits: string) => `Android's look is not in place yet (${waits}); try again when it is`;
 
+/** A download's percent: rounded, but 100 only once everything is there. */
+const pct = (got: number, total: number) => (total > 0 ? (got >= total ? 100 : Math.min(99, Math.round((got / total) * 100))) : 0);
+
+/** The circle's words while a shared phone arrives (shared-circle.ts): `title` in the ring, `sub` under it. */
+export function sharedCircleWords(s: SharedCircle): { title: string; sub: string } {
+	switch (s.kind) {
+		case "joining": return { title: "Shared phone", sub: RECEIVE_JOINING };
+		case "words": return { title: "Shared phone", sub: "Check the two words below with the sender." };
+		case "receiving": return { title: `${pct(s.n, s.total)}%`, sub: `Shared phone · receiving ${MB(s.n)} of ${MB(s.total)} MB` };
+		case "received": return { title: "Starting…", sub: "Shared phone" };
+	}
+}
+
 /**
  * The circle's words: `title` (in the circle, or the sentence for a state that has no circle) and `sub` (under it).
  * `kept` says what the ready state's files are kept as; `continues`: the Start ring continues the saved phone. A
@@ -304,11 +318,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "inapp": return { title: INAPP_TEXT, sub: "" };
 		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.`, sub: "" };
 		case "checking": return { title: "Checking you're human…", sub: "" };
-		case "downloading": {
-			// Rounded, but 100% only once everything is there.
-			const pct = c.total > 0 ? (c.got >= c.total ? 100 : Math.min(99, Math.round((c.got / c.total) * 100))) : 0;
-			return { title: `${pct}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
-		}
+		case "downloading": return { title: `${pct(c.got, c.total)}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
 		case "ready":
 			return { title: continues ? CONTINUE_RING : "Start", sub: kept?.memory ? "Downloads again on your next visit" : `Kept in your browser for your next visit${kept ? ` (${MB(kept.bytes)} MB)` : ""}` };
 		case "starting": return { title: "Starting…", sub: "" };
@@ -331,6 +341,7 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
+		"The phone's screen shows a shared phone while it arrives.",
 		"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
 		"Games in .xapk files get their game data.",
 	] },
