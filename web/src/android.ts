@@ -147,7 +147,7 @@ import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, typ
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, answerKind, kernelItem, pieceItems, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
-import { keepForReload, secretOf, takeShareSecret } from "./share-key.ts";
+import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
 
 // A share link's secret, which android.html's first script took out of the address bar: taken here first, before
@@ -2165,6 +2165,8 @@ function startReceive(): boolean {
 			},
 			replace: (m) => askToReplace(m, (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null)),
 			writer: () => beginSave(),
+			// A link works once in this browser: the room ids of links it opened, a day each.
+			used: usedRooms({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }),
 			ui: (st) => {
 				// The room answered: the link is used, so the secret goes.
 				if (st.stage !== "joining") shareSecret = null;
@@ -2189,7 +2191,7 @@ function startReceive(): boolean {
 			offerLoaded(saved, gpu);
 			return null;
 		}
-		if (out.kind === "ended" && (out.why === "gone" || out.why === "taken")) shareSecret = null;
+		if (out.kind === "ended" && (out.why === "gone" || out.why === "taken" || out.why === "used")) shareSecret = null;
 		// This side's Cancel or its No to the replace question: the card goes, the old save stays.
 		if (out.kind === "ended" && out.mine) return null;
 		return { stage: "ended", text: out.kind === "ended" ? shareEndText("get", out.why, out.note) : shareEndText("get", "broken") } as const;

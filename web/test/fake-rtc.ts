@@ -32,6 +32,10 @@ export interface FakeRtcOptions {
 	 * by the test through the channel's `end`).
 	 */
 	connectEarly?: Side;
+	/** Channel messages arrive an event-loop turn later (setImmediate): a closed peer drops what is still queued. */
+	lateDelivery?: boolean;
+	/** The room passes send the first answer again right after a later, different offer (an answer crossing a resume). */
+	staleAnswer?: boolean;
 	/** The connection's max message size (sctp.maxMessageSize; default 262144). */
 	maxMessage?: number;
 	/**
@@ -131,6 +135,9 @@ export class FakeRoom {
 	#stall: ReturnType<typeof setTimeout> | null = null;
 	readonly #tops: Record<Side, number | null> = { send: null, get: null };
 	#tail = false;
+	#first: { offer: string; answer: RoomMsg | null; again: boolean } | null = null;
+	/** After the end: the refuse or cancel each gone side still gets on its back=1, until a Date.now() time. */
+	#late: { sides: Partial<Record<Side, { token: string; msgs: RoomMsg[] }>>; why: string; until: number } | null = null;
 
 	constructor(o: FakeRtcOptions) {
 		this.#o = o;
@@ -162,7 +169,16 @@ export class FakeRoom {
 
 	#connect(id: string, side: string | null, sock: FakeSocket, back: boolean, given: string): void {
 		this.#id ??= id;
-		if (id !== this.#id || this.#phase === "ended") return sock.drop(4404);
+		if (id !== this.#id) return sock.drop(4404);
+		if (this.#phase === "ended") {
+			if (back && (side === "send" || side === "get")) this.backs.push([side, given === this.#sides[side].token]);
+			const late = this.#late, mine = back && (side === "send" || side === "get") ? late?.sides[side] : undefined;
+			if (!mine || Date.now() >= late!.until || given !== mine.token) return sock.drop(4404);
+			delete late!.sides[side as Side];
+			for (const m of mine.msgs) sock.deliver(json(m));
+			sock.deliver(json({ t: "end", why: late!.why }));
+			return sock.drop(1000);
+		}
 		if (side !== "send" && side !== "get") return sock.drop(4400);
 		const s = this.#sides[side];
 		if (back) {
@@ -254,6 +270,13 @@ export class FakeRoom {
 				if (kind === "offer" && this.#offers++ === 0 && this.#o.tamperSdp) sdp = changeByte(sdp);
 				if (kind === "answer" && this.#answers++ > 0 && this.#o.tamperResumeAnswer) sdp = changeByte(sdp);
 				this.#deliver(other, { t: "sdp", kind, sdp, mac: msg.mac });
+				// staleAnswer: the first answer, once, after the first offer that differs from the first.
+				if (kind === "offer") this.#first ??= { offer: sdp, answer: null, again: false };
+				else if (this.#first && !this.#first.answer) this.#first.answer = { t: "sdp", kind, sdp, mac: msg.mac as string };
+				if (kind === "offer" && this.#o.staleAnswer && this.#first?.answer && !this.#first.again && sdp !== this.#first.offer) {
+					this.#first.again = true;
+					this.#deliver("send", this.#first.answer);
+				}
 				if (phase === "joined" && this.#o.earlyCand && (kind === "offer" ? this.#offers : this.#answers) === 1) this.#deliver(other, { t: "cand", c: EARLY_CAND });
 				return true;
 			}
@@ -322,6 +345,13 @@ export class FakeRoom {
 		if (this.#join) clearTimeout(this.#join);
 		this.#join = null;
 		this.#clearStall();
+		const sides: Partial<Record<Side, { token: string; msgs: RoomMsg[] }>> = {};
+		for (const side of ["send", "get"] as const) {
+			const s = this.#sides[side];
+			const msgs = s.sock || s.token === null ? [] : s.queue.filter((m) => m.t === "refuse" || m.t === "cancel");
+			if (msgs.length) sides[side] = { token: s.token!, msgs };
+		}
+		if (Object.keys(sides).length) this.#late = { sides, why, until: Date.now() + STALL_MS };
 		for (const s of Object.values(this.#sides)) {
 			s.queue.length = 0;
 			if (!s.sock) continue;
@@ -605,7 +635,7 @@ export class FakePeer {
 		const [offerer, answerer] = this.localDescription!.type === "offer" ? [this, r] : [r, this];
 		const made: RtcChannel[] = [];
 		for (const c of offerer.channels) {
-			const [a, b] = pair();
+			const [a, b] = pair(Infinity, this.#world.o.lateDelivery ? setImmediate : undefined);
 			c.attach(a);
 			const theirs = new RtcChannel(c.label, b);
 			answerer.channels.push(theirs);

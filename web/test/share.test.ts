@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for a share's two sessions (src/share.ts) on a fake WebRTC and room (fake-rtc.ts), into an OPFS save
-// (fake-opfs.ts): the check words and Send, the room as the attacker, the receiver's refusals and its replace
-// question, a drop and its resume, room sockets dropped or black-holed, no path, and a tab whose timers never fire.
+// (fake-opfs.ts): the check words and Send (a channel before it), the room as the attacker, the receiver's refusals and
+// its replace question, a drop and its resume, room sockets dropped or black-holed, no path, a tab whose timers never
+// fire, slow links and the progress both sides tell the room, the clocks once every byte is in, and a used link.
 //
 //   node --test web/test/share.test.ts
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { NotRestored, type SaveManifest } from "../src/android-manifest.ts";
 import { beginSave, readSaved } from "../src/saved-phone.ts";
-import { secretOf } from "../src/share-key.ts";
+import { secretOf, shareKeys, usedRooms } from "../src/share-key.ts";
 import { BACK_WAITS, PING_MS } from "../src/share-signal.ts";
 import { CHUNK_MAX } from "../src/share-wire.ts";
 import { NO_PATH_MS, PAGE_STALL_MS, PROGRESS_STEP, SHARE_JOIN_MS, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState } from "../src/share.ts";
@@ -47,6 +48,8 @@ interface ShareOpts {
 	onSendUi?: (s: SendState, r: Share) => void;
 	/** The sender's part source, given fakeSave's. */
 	part?: (part: (name: string) => Promise<Blob>) => (name: string) => Promise<Blob>;
+	/** The receiver's store of links it opened. */
+	used?: { has(room: string): boolean; add(room: string): void };
 }
 
 type Share = ReturnType<typeof share>;
@@ -121,6 +124,7 @@ function share(o: ShareOpts = {}) {
 				},
 				estimate: o.estimate ?? ROOMY,
 				ui: (s) => void getUi.push(s),
+				...(o.used ? { used: o.used } : {}),
 			});
 		},
 		/** Both sides show their words, and the sender's Send is ready. */
@@ -718,4 +722,90 @@ test("the receiver's room link back after a drop while no byte moves: it tells t
 	open();
 	const [sent, got] = await r.both();
 	assert.deepEqual([sent.kind, got.kind], ["sent", "received"]);
+});
+
+test("a link works once in a browser: the first receive marks it when the room answers, and it is refused as used after", async () => {
+	const kept = new Map<string, string>();
+	const used = usedRooms({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) });
+	const r = await toWords({ used });
+	const w = r.sendUi.find((st) => st.stage === "waiting") as Extract<SendState, { stage: "waiting" }>;
+	const room = (await shareKeys(secretOf(new URL(w.link).hash)!)).room;
+	assert.equal(used.has(room), true, "marked once the room answered");
+	assert.ok(![...kept.values()].join().includes(secretOf(new URL(w.link).hash)!), "the room id is kept, never the secret");
+	r.send.approve();
+	assert.deepEqual((await r.both()).map((x) => x.kind), ["sent", "received"]);
+
+	const s = share({ used });
+	await s.waiting();
+	used.add((await shareKeys(secretOf(new URL((await s.waiting()).link).hash)!)).room);
+	s.join();
+	assert.deepEqual(await s.get.done, { kind: "ended", why: "used" });
+	assert.equal(s.f.room.tokens.length, 1, "the receiver never reached the room");
+	assert.equal(shareEndText("get", "used"), "This link was used already. Ask for a new one.");
+	s.send.cancel();
+});
+
+test("a received share whose room links are gone: the receiver's peer closes only after its done went, so the sender ends sent", async (t: TestContext) => {
+	t.mock.timers.enable(MOCK);
+	let held = false;
+	let release!: () => void;
+	const r = await toWords({
+		rtc: { lateDelivery: true },
+		afterPut: async (name, s) => {
+			if (name !== files(s.m)[1]) return;
+			s.f.room.refuseBack = 4404;
+			s.f.room.closeSocket("get");
+			s.f.room.closeSocket("send");
+			held = true;
+			await new Promise<void>((res) => (release = res));
+		},
+	});
+	r.send.approve();
+	await until(() => held, "part 1");
+	await settle();
+	t.mock.timers.tick(BACK_WAITS[0]!);
+	await until(() => r.f.room.backs.length === 2, "both refused back=1");
+	release();
+	const ends: Array<SendOutcome | GetOutcome> = [];
+	void r.both().then((x) => ends.push(...x));
+	await until(() => ends.length === 2, "both ends");
+	assert.deepEqual(ends.map((x) => x.kind), ["sent", "received"]);
+});
+
+test("an answer to an earlier offer crossing a resume's offer is dropped, and the share goes on", async () => {
+	let dropped = false;
+	const r = await toWords({
+		rtc: { staleAnswer: true },
+		afterPut: (name, s) => {
+			if (name !== files(s.m)[1] || dropped) return;
+			dropped = true;
+			s.get.drop();
+		},
+	});
+	r.send.approve();
+	const ends: Array<SendOutcome | GetOutcome> = [];
+	void r.both().then((x) => ends.push(...x));
+	await until(() => ends.length === 2, "both ends");
+	assert.deepEqual(ends.map((x) => x.kind), ["sent", "received"]);
+	assert.equal(r.f.peers.filter((p) => p.localDescription?.type === "offer").length, 2);
+	assert.ok(r.f.peers.filter((p) => p.localDescription?.type === "offer")[1]!.connected, "the resume's peer connected");
+});
+
+test("a refuse for a sender whose room socket is down reaches it on its way back", async (t: TestContext) => {
+	t.mock.timers.enable(MOCK);
+	const why = "its phone runs on 6.0.0; open 6.0.0 and load it there";
+	let room!: Share["f"]["room"];
+	const r = await toWords({
+		check: async () => {
+			room.closeSocket("send");
+			throw new NotRestored("mismatch", why);
+		},
+	});
+	room = r.f.room;
+	r.send.approve();
+	assert.deepEqual(await r.get.done, { kind: "ended", why: "refused", note: why });
+	await settle();
+	t.mock.timers.tick(BACK_WAITS[0]!);
+	assert.deepEqual(await r.send.done, { kind: "ended", why: "refused", note: why });
+	assert.deepEqual(r.f.room.backs, [["send", true]]);
 });

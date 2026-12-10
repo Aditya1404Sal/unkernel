@@ -30,6 +30,8 @@ export const PROGRESS_STEP = 16 << 20, PROGRESS_MS = 10000;
 const LINGER_MS = 120000;
 /** A connection "disconnected" this long is lost. */
 const DISCONNECTED_MS = 5000;
+/** A received share's channel gets this long at most to send its `done` before its peer closes. */
+const DRAIN_MS = 2000;
 /** The receiver's `at` (and its card) at most this often within a part. */
 const AT_MS = 250;
 /** A data channel's max message size where the connection does not say. */
@@ -227,6 +229,8 @@ export function shareSend(o: {
 	// The current peer (gen counts every peer, a closed one too), its channel, its offer and its candidates.
 	let gen = 0, pc: RTCPeerConnection | null = null;
 	let offer: ClientMsg | null = null, cands: ClientMsg[] = [], told = 0;
+	// Every offer's text this share made: an answer to an earlier one is stale, not forged.
+	const offers: string[] = [];
 	let answered = false, open = false;
 	// The checked answer, held until Send: before it the peer has no remote description, so no DTLS with anyone.
 	let held: { p: RTCPeerConnection; sdp: string } | null = null;
@@ -324,6 +328,7 @@ export function shareSend(o: {
 		const o2 = sdpWithoutAddresses(d.sdp ?? "");
 		const msg: ClientMsg = { t: "sdp", kind: "offer", sdp: o2, mac: await sdpMac(k, "offer", o2) };
 		if (g !== gen || over) return;
+		offers.push(o2);
 		offer = msg;
 		if (present) room!.say(msg);
 		tell();
@@ -417,10 +422,15 @@ export function shareSend(o: {
 
 	const answer = async (msg: { kind: string; sdp: string; mac: string }) => {
 		if (msg.kind !== "answer" || getFp === null) return broken();
-		if (!(await sdpMacOk(k, "answer", msg.sdp, msg.mac)) || sdpFingerprint(msg.sdp) !== getFp) return quit("unverified");
-		const p = pc;
-		// A repeat, or one for an offer already answered.
-		if (!p || p.signalingState !== "have-local-offer" || answered) return;
+		// The answer's MAC names the offer it answers: the current peer's, else an earlier one (stale: dropped).
+		const p = pc, mine = offer?.t === "sdp" ? offer.sdp : null;
+		if (mine === null || !(await sdpMacOk(k, "answer", msg.sdp, msg.mac, mine))) {
+			for (const old of offers) if (old !== mine && (await sdpMacOk(k, "answer", msg.sdp, msg.mac, old))) return;
+			return quit("unverified");
+		}
+		if (sdpFingerprint(msg.sdp) !== getFp) return quit("unverified");
+		// A repeat, or one for a peer replaced meanwhile.
+		if (!p || p !== pc || p.signalingState !== "have-local-offer" || answered) return;
 		answered = true;
 		if (approved) return p.setRemoteDescription({ type: "answer", sdp: sdpWithoutAddresses(msg.sdp) });
 		held = { p, sdp: msg.sdp };
@@ -535,7 +545,8 @@ export function shareSend(o: {
  * The receiver's session for a link's `secret`: joins its room, commits to its fingerprint, checks the sender's
  * hello, shows the words, answers the offer, and after Send takes the manifest: checkSaveManifest, `check` (this page
  * runs it), room in the browser (roomFor with `estimate`), the replace question (`replace`), then `writer` and each
- * part checked and put, and the commit. cancel() ends it cancelled (mine); drop() loses the connection.
+ * part checked and put, and the commit. A link this browser opened before (`used`) ends `used` before the room hears
+ * of it. cancel() ends it cancelled (mine); drop() loses the connection.
  */
 export function shareReceive(o: {
 	env: PeerEnv;
@@ -547,6 +558,8 @@ export function shareReceive(o: {
 	writer(): Promise<SaveWriter>;
 	/** roomFor's estimate (absent: its own, navigator.storage's). */
 	estimate?: () => Promise<StorageEstimate>;
+	/** The room ids of links this browser opened (share-key.ts usedRooms): a link in it ends `used` at once. */
+	used?: { has(room: string): boolean; add(room: string): void };
 	ui(s: GetState): void;
 }): { cancel(): void; drop(): void; done: Promise<GetOutcome> } {
 	const { env } = o;
@@ -563,6 +576,8 @@ export function shareReceive(o: {
 	let gen = 0, pc: RTCPeerConnection | null = null;
 	let lastOffer: string | null = null, lastAnswer: ClientMsg | null = null, cands: ClientMsg[] = [], told = 0;
 	let m: SaveManifest | null = null, rx: PartReceiver | null = null, writer: SaveWriter | null = null;
+	// The channel the received share's `done` went on.
+	let doneOn: RTCDataChannel | null = null;
 	let readyGen = -1;
 	// Every byte received over every connection, the next PROGRESS_STEP and when the room last heard; this connection's
 	// place in the save (`pos`), and `tail`: every byte is in.
@@ -586,8 +601,8 @@ export function shareReceive(o: {
 		if (over || (committing && r.kind !== "received")) return;
 		over = true;
 		timers.stopAll();
-		// A received share's peer stays until the sender closes it or the room ends, so its `done` gets there.
-		if (r.kind === "received") void room?.closed.then(closePeer);
+		// A received share's peer stays until the sender closes it, or the room ended and the channel sent its `done`.
+		if (r.kind === "received") void room?.closed.then(() => drained(doneOn)).then(closePeer);
 		else closePeer();
 		room?.release();
 		const w = writer;
@@ -598,6 +613,17 @@ export function shareReceive(o: {
 		})();
 	};
 	const end = (why: EndWhy, more: { note?: string; mine?: true } = {}) => finish({ kind: "ended", why, ...more });
+	/** Settles once `c` holds nothing more to send, DRAIN_MS at most. */
+	const drained = (c: RTCDataChannel | null) =>
+		new Promise<void>((res) => {
+			if (!c || c.readyState !== "open" || c.bufferedAmount === 0) return res();
+			const t = env.setTimer(res, DRAIN_MS);
+			c.bufferedAmountLowThreshold = 0;
+			c.addEventListener("bufferedamountlow", () => {
+				env.clearTimer(t);
+				res();
+			});
+		});
 	const quit = (why: "unverified" | "stalled") => {
 		if (over) return;
 		room?.say({ t: "cancel", why });
@@ -680,7 +706,7 @@ export function shareReceive(o: {
 		const a = await p.createAnswer();
 		await p.setLocalDescription(a);
 		const a2 = sdpWithoutAddresses(a.sdp ?? "");
-		const answer: ClientMsg = { t: "sdp", kind: "answer", sdp: a2, mac: await sdpMac(k, "answer", a2) };
+		const answer: ClientMsg = { t: "sdp", kind: "answer", sdp: a2, mac: await sdpMac(k, "answer", a2, msg.sdp) };
 		if (g !== gen || over) return;
 		lastAnswer = answer;
 		room!.say(answer);
@@ -798,6 +824,7 @@ export function shareReceive(o: {
 		}
 		writer = null;
 		received = true;
+		doneOn = c;
 		put(c, { t: "done" });
 		room!.say({ t: "done" });
 		committing = false;
@@ -810,6 +837,8 @@ export function shareReceive(o: {
 				if (committed) return broken();
 				ice = msg.ice;
 				committed = true;
+				// The room answered: this browser counts the link used.
+				o.used?.add(k.room);
 				return room!.say({ t: "commit", c: await commitOf(k, fp) });
 			case "hello": {
 				if (!committed || sendFp !== null) return broken();
@@ -871,6 +900,7 @@ export function shareReceive(o: {
 	const start = async () => {
 		o.ui({ stage: "joining" });
 		k = await shareKeys(o.secret);
+		if (o.used?.has(k.room)) return end("used");
 		({ cert, fp } = await env.cert());
 		fp = normFp(fp);
 		if (over) return;

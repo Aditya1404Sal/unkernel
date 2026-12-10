@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // A share link's secret and what both phones derive from it: 16 random bytes in the link's fragment (`#get=`, which no
-// request carries), then by HKDF-SHA-256 the room id, the MAC key (the hellos' fingerprints, the commitment, each SDP)
-// and the check words' key. android.html's first script takes the secret out of the address bar and hands it over once
-// (takeShareSecret); it is never a global value, and in sessionStorage only across the page's own reload.
+// request carries), then by HKDF-SHA-256 the room id, the MAC key (the hellos' fingerprints, the commitment, each SDP,
+// an answer bound to its offer) and the check words' key. android.html's first script takes the secret out of the
+// address bar and hands it over once (takeShareSecret); it is never a global value, and in sessionStorage only across
+// the page's own reload. A receiving browser keeps the room ids (never the secrets) of links it opened for a day.
 
 import { CHECK_WORDS } from "./share-words.ts";
 
@@ -118,14 +119,53 @@ export function commitOf(k: ShareKeys, fp: string): Promise<string> {
 	return sign(k.mac, `commit\n${fp}`);
 }
 
-/** An SDP's MAC: `sdp\n${kind}\n${sdp}`, the whole text as sent, base64url. */
-export function sdpMac(k: ShareKeys, kind: SdpKind, sdp: string): Promise<string> {
-	return sign(k.mac, `sdp\n${kind}\n${sdp}`);
+/** What an SDP's MAC covers: `sdp\n${kind}\n${sdp}`; an answer's also names the offer it answers by its SHA-256 (base64url). */
+async function sdpText(kind: SdpKind, sdp: string, offer?: string): Promise<string> {
+	if (kind === "offer") return `sdp\noffer\n${sdp}`;
+	if (offer === undefined) throw new TypeError("an answer's MAC names the offer it answers");
+	return `sdp\nanswer\n${b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(offer))))}\n${sdp}`;
 }
 
-/** Whether `mac` is sdpMac's for this kind and text (crypto.subtle.verify; false for a mac that is not base64url). */
-export function sdpMacOk(k: ShareKeys, kind: SdpKind, sdp: string, mac: string): Promise<boolean> {
-	return verify(k.mac, `sdp\n${kind}\n${sdp}`, mac);
+/** An SDP's MAC (sdpText's, the whole text as sent; an answer's `offer`: the offer's text), base64url. */
+export async function sdpMac(k: ShareKeys, kind: SdpKind, sdp: string, offer?: string): Promise<string> {
+	return sign(k.mac, await sdpText(kind, sdp, offer));
+}
+
+/** Whether `mac` is sdpMac's for this kind, text and (an answer's) offer (crypto.subtle.verify; false for a mac that is not base64url). */
+export async function sdpMacOk(k: ShareKeys, kind: SdpKind, sdp: string, mac: string, offer?: string): Promise<boolean> {
+	return verify(k.mac, await sdpText(kind, sdp, offer), mac);
+}
+
+/** The localStorage key of the room ids of links this browser's receives opened, with when (usedRooms). */
+export const SHARE_USED_KEY = "wasmdroid.share-used";
+/** A link stays used this long in the browser that opened it. */
+export const USED_MS = 86400000;
+const ROOM_RE = /^[0-9a-f]{32}$/;
+
+/**
+ * A link works once: the room ids (never the secrets) of links this browser's receives opened, each kept USED_MS in
+ * `store` (localStorage). A store that refuses a read or a write keeps none.
+ */
+export function usedRooms(store: Pick<Storage, "getItem" | "setItem">, now: () => number = Date.now) {
+	const read = (): Record<string, number> => {
+		const out: Record<string, number> = {};
+		try {
+			const v: unknown = JSON.parse(store.getItem(SHARE_USED_KEY) ?? "{}");
+			if (v === null || typeof v !== "object" || Array.isArray(v)) return out;
+			for (const [room, at] of Object.entries(v)) if (ROOM_RE.test(room) && typeof at === "number" && now() - at < USED_MS) out[room] = at;
+		} catch {}
+		return out;
+	};
+	return {
+		has: (room: string) => Object.hasOwn(read(), room),
+		add(room: string) {
+			const all = read();
+			all[room] = now();
+			try {
+				store.setItem(SHARE_USED_KEY, JSON.stringify(all));
+			} catch {}
+		},
+	};
 }
 
 /** The two check words both phones show: CHECK_WORDS at bytes 0 and 1 of the words key's HMAC of `${sendFp}\n${getFp}`. */

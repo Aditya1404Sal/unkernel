@@ -7,13 +7,13 @@
 //   node --test web/test/share-key.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
 import { CHECK_WORDS } from "../src/share-words.ts";
 import {
-	FP_RE, SECRET_RE, SHARE_GET_KEY, SHARE_TAKE, checkWords, commitOf, fpMac, fpMacOk, keepForReload, newSecret, normFp,
-	sdpMac, sdpMacOk, secretOf, shareKeys, shareLink, takeShareSecret,
+	FP_RE, SECRET_RE, SHARE_GET_KEY, SHARE_TAKE, SHARE_USED_KEY, USED_MS, checkWords, commitOf, fpMac, fpMacOk, keepForReload, newSecret, normFp,
+	sdpMac, sdpMacOk, secretOf, shareKeys, shareLink, takeShareSecret, usedRooms,
 } from "../src/share-key.ts";
 
 /** A secret whose bytes are 0..15. */
@@ -57,7 +57,15 @@ test("shareKeys and the MACs", async () => {
 	assert.equal(sm, hmac(MAC_KEY, `sdp\noffer\n${sdp}`).toString("base64url"));
 	assert.equal(await sdpMacOk(k, "offer", sdp, sm), true);
 	assert.equal(await sdpMacOk(k, "offer", sdp.replace("IP4", "IP6"), sm), false);
-	assert.equal(await sdpMacOk(k, "answer", sdp, sm), false);
+	await assert.rejects(sdpMacOk(k, "answer", sdp, sm), TypeError);
+	// An answer's MAC also names the offer it answers, by its SHA-256.
+	const answer = sdp.replace("IP4", "IP6");
+	const am = await sdpMac(k, "answer", answer, sdp);
+	assert.equal(am, hmac(MAC_KEY, `sdp\nanswer\n${createHash("sha256").update(sdp).digest("base64url")}\n${answer}`).toString("base64url"));
+	assert.equal(await sdpMacOk(k, "answer", answer, am, sdp), true);
+	assert.equal(await sdpMacOk(k, "answer", answer, am, sdp + "a=x\r\n"), false, "another offer");
+	assert.equal(await sdpMacOk(k, "offer", answer, am), false);
+	await assert.rejects(sdpMac(k, "answer", answer), TypeError);
 	assert.match(FP, FP_RE);
 	assert.equal(normFp(` ${FP.toLowerCase()}\n`), FP);
 	await assert.rejects(shareKeys(S.slice(1)), TypeError);
@@ -163,4 +171,29 @@ test("android.html's first script", () => {
 		assert.equal(d.storage.some((c) => c[0] === "setItem"), false);
 		assert.equal(firstScript("", S, o).take, undefined, JSON.stringify(o));
 	}
+});
+
+test("usedRooms: the room ids of links this browser opened, a day each; a store that refuses keeps none", () => {
+	const kept = new Map<string, string>();
+	const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+	let now = 1_800_000_000_000;
+	const used = usedRooms(store, () => now);
+	const a = "ab".repeat(16), b = "cd".repeat(16);
+	assert.equal(used.has(a), false);
+	used.add(a);
+	now += USED_MS - 1;
+	used.add(b);
+	assert.deepEqual([used.has(a), used.has(b)], [true, true]);
+	now += 1;
+	assert.deepEqual([used.has(a), used.has(b)], [false, true], "a day later");
+	used.add(b);
+	assert.deepEqual(Object.keys(JSON.parse(kept.get(SHARE_USED_KEY)!)), [b], "old ones dropped at the next write");
+	assert.ok(!kept.get(SHARE_USED_KEY)!.includes(S));
+	for (const bad of ["[1]", "{nope", JSON.stringify({ [a]: "x", nothex: now, ["AB".repeat(16)]: now })]) {
+		kept.set(SHARE_USED_KEY, bad);
+		assert.equal(used.has(a) || used.has("AB".repeat(16)), false, bad);
+	}
+	const refusing = usedRooms({ getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
+	refusing.add(a);
+	assert.equal(refusing.has(a), false);
 });

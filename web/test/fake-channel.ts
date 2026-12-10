@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Two fake data channel ends for the tests (share-wire.ts's Channel): what one end sends arrives at the other as a
-// `message` event on a microtask, never a timer, so mocked or never-firing timers do not stop it.
+// `message` event on a microtask (or as `later` runs it), never a timer, so mocked or never-firing timers do not stop it.
 
 import type { Channel } from "../src/share-wire.ts";
 
@@ -15,10 +15,12 @@ export class FakeChannel implements Channel {
 	closed = false;
 	other: FakeChannel | null = null;
 	readonly #max: number;
+	readonly #later: (f: () => void) => void;
 	readonly #on = new Map<string, Set<Listener>>();
 
-	constructor(max: number) {
+	constructor(max: number, later: (f: () => void) => void = queueMicrotask) {
 		this.#max = max;
+		this.#later = later;
 	}
 
 	addEventListener(type: "message" | "bufferedamountlow" | "close", f: Listener): void {
@@ -43,7 +45,7 @@ export class FakeChannel implements Channel {
 		if (this.bufferedAmount + n > this.#max) throw Object.assign(new Error("the channel's send queue is full"), { name: "OperationError" });
 		this.bufferedAmount += n;
 		this.peak = Math.max(this.peak, this.bufferedAmount);
-		queueMicrotask(() => {
+		this.#later(() => {
 			if (this.closed) return;
 			const was = this.bufferedAmount;
 			this.bufferedAmount -= n;
@@ -63,9 +65,12 @@ export class FakeChannel implements Channel {
 	}
 }
 
-/** Two connected ends; a send that would queue more than `maxBuffered` bytes throws, as a full channel's does. */
-export function pair(maxBuffered = Infinity): [FakeChannel, FakeChannel] {
-	const a = new FakeChannel(maxBuffered), b = new FakeChannel(maxBuffered);
+/**
+ * Two connected ends; a send that would queue more than `maxBuffered` bytes throws, as a full channel's does. `later`
+ * runs each delivery (default: a microtask; setImmediate keeps a message queued across event-loop turns).
+ */
+export function pair(maxBuffered = Infinity, later?: (f: () => void) => void): [FakeChannel, FakeChannel] {
+	const a = new FakeChannel(maxBuffered, later), b = new FakeChannel(maxBuffered, later);
 	a.other = b;
 	b.other = a;
 	return [a, b];

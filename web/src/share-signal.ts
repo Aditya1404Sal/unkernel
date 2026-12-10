@@ -8,7 +8,7 @@ import { FP_RE, normFp, type SdpKind, type ShareSide } from "./share-key.ts";
 
 /** A share's two ends (share-key.ts' ShareSide): "send" | "get". */
 export type Side = ShareSide;
-/** Why a share ended: the room's ends, and the page's own for a room it cannot reach again. */
+/** Why a share ended: the room's ends, the page's own for a room it cannot reach again, and a link this browser used. */
 export type EndWhy =
 	| "expired"
 	| "cancelled"
@@ -20,7 +20,8 @@ export type EndWhy =
 	| "no-path"
 	| "gone"
 	| "taken"
-	| "unreachable";
+	| "unreachable"
+	| "used";
 type CancelWhy = "no-path" | "unverified" | "stalled" | "broken";
 
 /** Room → page, as the room sends them (`open` to send, `joined`'s token to get only). */

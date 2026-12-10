@@ -277,6 +277,7 @@ export function shareEndText(side: Side, why: EndWhy, note?: string): string {
 		case "gone": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "This link has expired or was used already. Ask the sender for a new link.";
 		case "taken": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "Someone else opened this link first. Tell the sender, and ask for a new link.";
 		case "unreachable": return send ? "Could not reach wasmdroid's share service. Check your connection, then make a new link." : "Could not reach wasmdroid's share service. Check your connection, then open the link again.";
+		case "used": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "This link was used already. Ask for a new one.";
 	}
 }
 

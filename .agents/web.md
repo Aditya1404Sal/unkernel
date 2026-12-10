@@ -3543,8 +3543,10 @@ fingerprint must be the committed one; both show the two check words of
 the two fingerprints. Then the sender's peer (its data channel `phone`,
 ordered) and its offer, and the receiver's answer: each without any
 network address (`sdpWithoutAddresses`, also when applied) and with the
-MAC of its whole text; the side that takes one checks the MAC and that its
-one fingerprint, sha-256, is the other's hello's. A failed check sends
+MAC of its whole text (an answer's also names the offer it answers, by its
+SHA-256, so an answer to an earlier offer that crosses a resume's new one
+is dropped, not applied); the side that takes one checks the MAC and that
+its one fingerprint, sha-256, is the other's hello's. A failed check sends
 `cancel {why: "unverified"}`, and both end unverified with nothing
 approved. Send (`approve()`) is the only `approve`: until it, and on the
 receiver until `approved`, each side holds its ICE candidates and drops
@@ -3594,7 +3596,17 @@ good (gone, taken, unreachable) ends the share with that why unless parts
 are moving: they finish, and a later resume ends with it. After its end a
 session keeps its room link up for the room's own end, 2 minutes at most,
 so a `cancel` or `done` sent while it was down still goes after
-`rejoined` (the receiver sends `done` again after one).
+`rejoined` (the receiver sends `done` again after one), and a received
+share's peer closes only once the channel holds nothing more (its `done`;
+2 s at most). The room sends a `refuse` or `cancel` queued for a side
+whose socket was down to that side's next `back=1` within 60 s of its
+end, then the end. A link works once by the receiving page's rule: it
+keeps the room ids (never the secrets) of links it opened in localStorage
+`wasmdroid.share-used` for 24 hours (`usedRooms`) and refuses a used one
+(`used`: "This link was used already. Ask for a new one.") before the room
+hears of it. The room itself keeps nothing: an id no longer in memory
+opens a new room, and a deploy or a restart loses the live rooms (both
+pages then end gone).
 
 Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
 wires their buttons by id, the components give ids and no handlers). The
