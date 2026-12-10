@@ -5,15 +5,17 @@
 // lineCommand), its output parser (ConsoleFeed: lines, the marker that ends a command, escapes, the caps), the key
 // bar's bytes (ctrlOf, termKeySeq), the on-screen keyboard's height (keyboardInset), and the session (termSession)
 // against a fake machine: how a shell opens in each shape, its commands and Stop, its ends (the page's, the shell's
-// own, the machine's), its failures, and what it records (runs, status lines: never a typed line or output).
+// own, the machine's), its failures, and what it records (runs, status lines: never a typed line or output). Also, from
+// the sources as text: only android-wterm.ts imports wterm, and the page reaches it only through import().
 //
 //   node --test web/test/android-term.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { PtyError, type PtyEnd } from "../../js/core/tty.ts";
 import { ZYGOTE_SH } from "../src/android-manifest.ts";
@@ -517,4 +519,32 @@ test("keys: Ctrl latches for one key or one typed character", async () => {
 	h.api.key("ctrl"); h.api.key("right"); assert.equal(h.pty.writes.at(-1), "\x1b[1;5C"); assert.equal(h.ui().ctrl, false);
 	h.api.key("ctrl"); h.api.input("ab", true); assert.equal(h.pty.writes.at(-1), "ab", "not one character: as typed"); assert.equal(h.ui().ctrl, true);
 	h.api.input("x"); assert.equal(h.pty.writes.at(-1), "x", "not typed (a paste): as it is");
+});
+
+// The page's sources as text, comments dropped (a header may name a module), for the import guard below.
+const SRC = fileURLToPath(new URL("../src/", import.meta.url));
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+	e.isDirectory() ? sources(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []);
+const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+test("only android-wterm.ts imports @wterm/dom, and the page reaches it only through import()", () => {
+	const wterm = readFileSync(join(SRC, "android-wterm.ts"), "utf8");
+	assert.match(wterm, /^import "@wterm\/dom\/src\/terminal\.css";$/m);
+	assert.match(wterm, /^import \{[^}]*\bWTerm\b[^}]*\} from "@wterm\/dom";$/m);
+	const files = sources(SRC);
+	for (const f of files) {
+		if (["wterms.ts", "boot.ts", "android-wterm.ts"].includes(f.slice(SRC.length))) continue;
+		const c = code(f);
+		assert.ok(!/from "@wterm\/dom|import "@wterm\/dom|import\("@wterm\/dom/.test(c), `${f.slice(SRC.length)} imports @wterm/dom`);
+	}
+	for (const f of files) {
+		const c = code(f);
+		// A static import of it takes its types only; any other mention is the dynamic import (a chunk of its own).
+		const typeOnly = [...c.matchAll(/\bimport\s+type\s[^;]*?\bfrom\s+"[./]*\/?android-wterm\.ts"/g)].map((m) => [m.index, m.index + m[0].length]);
+		for (const m of c.matchAll(/android-wterm\.ts/g)) {
+			const dynamic = c.slice(m.index - 'import("./'.length, m.index + 'android-wterm.ts")'.length) === 'import("./android-wterm.ts")';
+			const typed = typeOnly.some(([a, b]) => a! <= m.index && m.index < b!);
+			assert.ok(dynamic || typed, `${f.slice(SRC.length)}: ${c.slice(m.index - 40, m.index + 20).trim()}`);
+		}
+	}
 });

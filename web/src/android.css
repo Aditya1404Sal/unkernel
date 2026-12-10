@@ -630,6 +630,68 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* iOS zooms into a field under 16 px when it takes the focus. */
 @supports (-webkit-touch-callout: none) { #term-input { font-size: 16px; } }
 
+/* The terminal panel on a wide page (TermPanel.tsx): an opaque overlay of the column, lifted by --kb-inset above a wide
+   touch device's keyboard (useKeyboardInset). Hidden with visibility (and inert), so it keeps its size and the terminal
+   its grid while the shell runs on. The terminal (android-wterm.ts: wterm in #term-host, 12 px on 14 px rows) fills its
+   box: wterm's own padding, radius and shadow reset as style.css resets its terminals', and wterm owns the overflow
+   (it scrolls its history), so no overflow is set on it (#term-host clips it to its corners). Its colours are style.css's
+   two terminal palettes, by the page's theme (data-theme), so they change with it while the shell runs. The starting
+   line sits over #term-host while a shell opens. */
+#term-panel {
+	position: absolute; inset: 0; bottom: var(--kb-inset, 0px); z-index: 2; box-sizing: border-box;
+	display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+	background: var(--color-bg); color: var(--color-fg);
+}
+#term-panel[data-hidden] { visibility: hidden; }
+#term-panel .term-screen { position: relative; flex: 1; min-height: 0; display: flex; }
+#term-host { flex: 1; min-width: 0; min-height: 0; border: 1px solid var(--color-line); border-radius: 8px; overflow: hidden; }
+#term-panel .term-starting { position: absolute; inset: 1px; padding: 6px 8px; font: 12px/14px var(--font-mono); color: var(--color-faint); }
+#term-panel .wterm {
+	width: 100%; height: 100%; padding: 0; border-radius: 0; box-shadow: none;
+	scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #333 transparent;
+	overscroll-behavior: contain;
+	--term-font-family: var(--font-mono);
+	--term-fg: #ededed; --term-bg: #000; --term-cursor: #ededed;
+	--term-selection-bg: rgb(255 255 255 / 22%);
+	--term-color-0: #333333; --term-color-1: #ff6166; --term-color-2: #45d483; --term-color-3: #f5a524;
+	--term-color-4: #52a8ff; --term-color-5: #c472fb; --term-color-6: #0ac7b4; --term-color-7: #d4d4d4;
+	--term-color-8: #737373; --term-color-9: #ff8589; --term-color-10: #7ee2a8; --term-color-11: #ffc96b;
+	--term-color-12: #8ec5ff; --term-color-13: #d9a6fd; --term-color-14: #5fe0d0; --term-color-15: #ffffff;
+}
+:root[data-theme="light"] #term-panel .wterm {
+	color-scheme: light; scrollbar-color: #afb8c1 transparent;
+	--term-fg: #24292f; --term-bg: #ffffff; --term-cursor: #24292f;
+	--term-selection-bg: rgb(9 105 218 / 20%);
+	--term-color-0: #000000; --term-color-1: #de333f; --term-color-2: #1f883d; --term-color-3: #a06c00;
+	--term-color-4: #0a72ec; --term-color-5: #8a5be1; --term-color-6: #1a8189; --term-color-7: #6e7781;
+	--term-color-8: #57606a; --term-color-9: #a40e26; --term-color-10: #1a7f37; --term-color-11: #633c01;
+	--term-color-12: #218bff; --term-color-13: #a475f9; --term-color-14: #3192aa; --term-color-15: #8c959f;
+}
+/* Under the terminal: the key bar while the shell runs (TermKeys.tsx; it scrolls sideways), and once it ended the end's
+   words and New shell. Ctrl latched shows pressed. */
+.term-keys {
+	flex: none; display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x;
+	user-select: none; -webkit-user-select: none; scrollbar-width: none;
+}
+.term-keys::-webkit-scrollbar { display: none; }
+.term-key {
+	flex: 1 0 auto; height: 32px; min-width: 32px; padding: 0 8px; border: 1px solid var(--color-line); border-radius: 6px;
+	background: var(--color-surface); color: var(--color-fg); font: 15px/1 var(--font-mono); touch-action: manipulation; cursor: pointer;
+}
+.term-key[data-word] { font: 500 12px/1 var(--font-sans); }
+.term-key:hover { background: var(--color-hover); }
+.term-key[aria-pressed="true"] { border-color: var(--color-fg); background: var(--color-fg); color: var(--color-bg); }
+.term-key:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.term-keys-gap { flex: none; width: 1px; margin: 6px 2px; background: var(--color-line); }
+#term-panel .term-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+#term-panel .term-end p { flex: 1 1 14em; }
+@media (pointer: coarse) {
+	.term-key { height: 40px; min-width: 40px; }
+	#term-panel .btn { height: var(--hit); padding-inline: var(--hit-pad); }
+}
+/* iOS zooms into a field under 16 px when it takes the focus: wterm's hidden input takes the terminal's font. */
+@supports (-webkit-touch-callout: none) { #term-panel textarea { font-size: 16px !important; } }
+
 /* The tiles' hover box (HelpTip.tsx; style B): a portal into body, fixed, over the popover and the sheets. */
 .android-help-tip {
 	position: fixed; z-index: calc(var(--z-menu) + 50); left: 0; top: 0; box-sizing: border-box; max-width: 290px; padding: 10px 13px; border-radius: 10px;

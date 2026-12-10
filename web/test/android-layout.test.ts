@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
 // running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
-// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; and the Internet row's select
-// clear of its label.
+// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the Internet row's select
+// clear of its label; and the root terminal's sheet and panel (the keyboard, the theme's palettes).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -236,4 +236,26 @@ test("the console sheet sits on the keyboard and never zooms the page (Review Fo
 	assert.match(css, /@media \(min-width: 640px\) \{[^}]*#term-sheet \{[^}]*left: 50%;[^}]*translate: -50% 0;[^}]*width: min\(560px, 100vw\)/s);
 	// The bottom padding clears the home bar only while no keyboard covers it.
 	assert.match(css, /#term-sheet \{[^}]*padding-bottom: max\(12px, calc\(12px \+ var\(--sb\) - var\(--kb-inset, 0px\)\)\)/s);
+});
+
+test("the terminal follows the page's theme: the dark palette by default, the light one under data-theme light (Review Focus 6)", () => {
+	assert.match(css, /#term-panel \.wterm \{[^}]*--term-bg: #000;[^}]*--term-color-1: #ff6166;/s);
+	assert.match(css, /:root\[data-theme="light"\] #term-panel \.wterm \{[^}]*--term-bg: #ffffff;[^}]*--term-color-1: #de333f;/s);
+	assert.match(css, /#term-panel\[data-hidden\] \{[^}]*visibility: hidden/);
+	// wterm's own box (a padding, a radius, a shadow, no height) reset as style.css does for its terminals, so fit()
+	// measures the panel's box; the palettes are style.css's two, value for value.
+	assert.match(css, /#term-panel \.wterm \{[^}]*width: 100%; height: 100%; padding: 0; border-radius: 0; box-shadow: none;/s);
+	const style = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	const vars = (src: string, sel: string) => {
+		const at = src.indexOf(`\n${sel} {`);
+		assert.ok(at >= 0, sel);
+		return src.slice(src.indexOf("{", at) + 1, src.indexOf("}", at)).match(/--term-[\w-]+: [^;]+;/g);
+	};
+	assert.deepEqual(vars(css, "#term-panel .wterm")?.filter((d) => d !== "--term-font-family: var(--font-mono);"), vars(style, "#workspace .wterm")?.filter((d) => !d.startsWith("--term-font-family")));
+	assert.deepEqual(vars(css, ':root[data-theme="light"] #term-panel .wterm'), vars(style, ':root[data-term-theme="light"] #workspace .wterm'));
+	// The panel sits on a wide touch device's keyboard; its keys are touch-sized there; iOS never zooms into wterm's input.
+	assert.match(css, /#term-panel \{[^}]*position: absolute;[^}]*bottom: var\(--kb-inset, 0px\)/s);
+	assert.match(css, /\n\.term-key \{[^}]*height: 32px;/);
+	assert.match(css, /@media \(pointer: coarse\) \{\s*\.term-key \{ height: 40px;/);
+	assert.match(css, /@supports \(-webkit-touch-callout: none\) \{ #term-panel textarea \{ font-size: 16px !important; \} \}/);
 });
