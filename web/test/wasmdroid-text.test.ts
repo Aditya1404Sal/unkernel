@@ -31,6 +31,7 @@ import {
 	RELAY_USE, USE_OURS_LABEL, internetLines, ownRelayNote, relayDownText, relayNote,
 } from "../src/wasmdroid-text.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
+import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -284,6 +285,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 			"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 			"Lighter when idle: less CPU, and animations twice as fast.",
 			"The first switch between light and dark is faster.",
+			"A root terminal into your phone (Terminal, beside the phone).",
 		] },
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
@@ -323,6 +325,30 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 	}
 	assert.deepEqual([NEWS_LABEL, NEWS_NEW_LABEL, NEWS_TITLE, NEWS_LEAD],
 		["What's new", "What's new, with news you have not read", "What's new", "What changed on wasmdroid.dev, newest first."]);
+});
+
+test("terminal: the design's copy, word for word", () => {
+	assert.equal(TERM_NOTE, "Root shell in your phone. Commands can break it; Restart Android brings back your last save, or a fresh phone.");
+	assert.equal(TERM_NEWS, "A root terminal into your phone (Terminal, beside the phone).");
+	assert.equal(termPrompt("/"), "root@wasmdroid:/ #");
+	assert.equal(TERM_PS1, "root@wasmdroid:${PWD:-?} # ");
+	assert.equal(termFailed("no user 0"), "Could not start a root shell: no user 0");
+});
+
+test("termEndText: each end in its words", () => {
+	assert.equal(termEndText({ kind: "save" }), "The shell ended before the save, so nothing typed here is in it.");
+	assert.equal(termEndText({ kind: "share" }), "The shell ended before the share, so nothing typed here goes with the phone.");
+	assert.equal(termEndText({ kind: "off" }), "The phone is off, and the shell with it.");
+	assert.equal(termEndText({ kind: "layout" }), "The shell ended when the window changed its layout.");
+	assert.equal(termEndText({ kind: "exit", code: 0 }), "The shell exited.");
+	assert.equal(termEndText({ kind: "exit", code: 3 }), "The shell exited with status 3.");
+	assert.equal(termEndText({ kind: "signal", signal: 9 }), "The shell was killed by signal 9.");
+	assert.equal(termEndText({ kind: "lost" }), "The phone's terminal server closed the shell. If New shell does not start, Restart Android.");
+});
+
+test("the key bar's labels and names", () => {
+	assert.deepEqual(TERM_KEY_LABELS, { esc: "Esc", tab: "Tab", ctrl: "Ctrl", "^c": "^C", left: "←", up: "↑", down: "↓", right: "→", "|": "|", "/": "/", "-": "-", "~": "~" });
+	assert.deepEqual(TERM_KEY_NAMES, { "^c": "Ctrl-C", left: "Left", up: "Up", down: "Down", right: "Right" });
 });
 
 test("About's text matches the image's apps and what a reload keeps", () => {

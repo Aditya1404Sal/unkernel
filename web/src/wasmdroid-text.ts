@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
-// relay's and What's new's copy, without a DOM.
+// relay's, the root terminal's and What's new's copy, without a DOM.
 
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
@@ -349,6 +349,51 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 	}
 }
 
+/** The root terminal (android-term.ts): a panel beside the phone on wide pages, a line console in a sheet on stacked ones. */
+export const TERM_LABEL = "Terminal";
+export const TERM_TIP = "A root shell in your phone: look around inside Android and run commands.";
+/** The note at the top of the panel and the sheet. */
+export const TERM_NOTE = "Root shell in your phone. Commands can break it; Restart Android brings back your last save, or a fresh phone.";
+/** The panel shell's PS1, which the guest's sh expands (its folder, or ? when PWD is unset); the console's own prompt at `cwd`. */
+export const TERM_PS1 = "root@wasmdroid:${PWD:-?} # ";
+export const termPrompt = (cwd: string) => `root@wasmdroid:${cwd} #`;
+export const TERM_STARTING = "Starting a root shell in the phone…";
+export const TERM_NEW_LABEL = "New shell";
+export const TERM_STOP_LABEL = "Stop";
+/** The console's line after a command that Stop ended. */
+export const TERM_STOPPED = "Stopped.";
+/** The console's input: its name and its placeholder. */
+export const TERM_INPUT_LABEL = "Command";
+export const TERM_INPUT_HINT = "Type a command, then Enter";
+/** Said once when zygote64's environment could not be read: the shell starts with kwtty's own. */
+export const TERM_NO_ANDROID_ENV = "Android's environment was not found, so some commands may print nothing.";
+export const TERM_NO_SERVER = "The phone's terminal server did not answer within 30 s. Restart Android starts it again.";
+/** A shell that could not start (`why`: the reason, kwtty's prefix dropped). */
+export const termFailed = (why: string) => `Could not start a root shell: ${why}`;
+/** Why the page ended a shell: a save or a share comes (the shell ends first), the phone goes off, the layout changed. */
+export type TermEndWhy = "save" | "share" | "off" | "layout";
+/** How a shell ended: the page's reasons (TermEndWhy), the shell's own exit or signal, or its connection lost. */
+export type TermEnd = { kind: TermEndWhy } | { kind: "exit"; code: number } | { kind: "signal"; signal: number } | { kind: "lost" };
+/** The line the panel or the console shows when the shell ended. */
+export function termEndText(e: TermEnd): string {
+	switch (e.kind) {
+		case "save": return "The shell ended before the save, so nothing typed here is in it.";
+		case "share": return "The shell ended before the share, so nothing typed here goes with the phone.";
+		case "off": return "The phone is off, and the shell with it.";
+		case "layout": return "The shell ended when the window changed its layout.";
+		case "exit": return e.code === 0 ? "The shell exited." : `The shell exited with status ${e.code}.`;
+		case "signal": return `The shell was killed by signal ${e.signal}.`;
+		case "lost": return "The phone's terminal server closed the shell. If New shell does not start, Restart Android.";
+	}
+}
+/** The panel's key bar: each key's face, and the spoken name of a key whose face is a symbol. */
+export type TermKey = "esc" | "tab" | "ctrl" | "^c" | "left" | "up" | "down" | "right" | "|" | "/" | "-" | "~";
+export const TERM_KEY_LABELS: Record<TermKey, string> = { esc: "Esc", tab: "Tab", ctrl: "Ctrl", "^c": "^C", left: "←", up: "↑", down: "↓", right: "→", "|": "|", "/": "/", "-": "-", "~": "~" };
+export const TERM_KEY_NAMES: Partial<Record<TermKey, string>> = { "^c": "Ctrl-C", left: "Left", up: "Up", down: "Down", right: "Right" };
+export const TERM_KEYS_LABEL = "Extra keys";
+/** What's new's line for the terminal. */
+export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the phone).";
+
 /** One day's changes to wasmdroid.dev (What's new): `date` is ISO (YYYY-MM-DD). */
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
@@ -361,6 +406,7 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 		"Lighter when idle: less CPU, and animations twice as fast.",
 		"The first switch between light and dark is faster.",
+		TERM_NEWS,
 	] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
