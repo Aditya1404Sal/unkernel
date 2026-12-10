@@ -9,8 +9,9 @@
 // one shell at a time for the page's life, never detachable, so no shell outlives its machine or comes back with a
 // restore. The page ends it before every snapshot (end): its connection closed, then what is left of its session
 // killed (END_SH), within END_MS whatever the guest does; a shell that exits on its own gets END_SH too (a job it left
-// runs in its session), before its end shows. What is typed and printed goes only to the terminal: never into runs or a
-// status line.
+// runs in its session), before its end shows; one that ended with no END_SH that answered (lost, failed after its
+// spawn, END_SH past END_MS) is swept by the next end. What is typed and printed goes only to the terminal: never into
+// runs or a status line.
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { PtyError, type Pty, type PtyEnd, type Subprocess } from "../../js/core/tty.ts";
 import { ZYGOTE_SH } from "./android-manifest.ts";
@@ -88,6 +89,8 @@ pkill -9 -s "$1" 2>/dev/null
 exit 0`;
 /** How long the page waits for END_SH, whatever the guest does. */
 export const END_MS = 3000;
+/** The most sessions kept for the next end's sweep (the oldest go). */
+const UNSWEPT_MAX = 8;
 /**
  * Stop in the line console, as root: `SH -c STOP_SH sh PGID INT|KILL`. INT goes to the shell's whole group (the shell
  * ignores it); KILL to every process of the group but the shell.
@@ -397,6 +400,17 @@ function yieldTask(): Promise<void> {
 	});
 }
 
+/** Resolves once `p` settled or `ms` passed, whatever `p` does then; never rejects. */
+function within(p: Promise<unknown>, ms: number): Promise<void> {
+	return new Promise<void>((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		void p.catch(() => {}).finally(() => {
+			clearTimeout(timer);
+			resolve();
+		});
+	});
+}
+
 const nextFrame = (f: () => void) => void (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : setTimeout(f, 16));
 const randomNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 const DONE = Promise.resolve();
@@ -416,6 +430,8 @@ interface Session {
 	/** The END_SH that ends it (end(), or after the shell's own exit), and whether it settled. */
 	ending?: Promise<void>;
 	endSettled: boolean;
+	/** An END_SH for its session answered: nothing of it is left to sweep. */
+	swept: boolean;
 	pty?: Pty;
 	proc?: Subprocess;
 	pid?: number;
@@ -454,6 +470,11 @@ export function termSession(o: TermOptions): TermApi {
 	let ctrl = false;
 	/** The terminal was opened on this page; and why no shell can start on this visit (never), else null. */
 	let asked = false, unavailable: string | null = null;
+	/**
+	 * Sessions that ended with a shell (a pid) and no END_SH that answered: lost, failed after the spawn, or an END_SH
+	 * past endMs. A job of theirs may run on in their session: the next end() sweeps those of the machine.
+	 */
+	let unswept: Session[] = [];
 
 	const where = (shape: TermShape) => (shape === "pty" ? "panel" : "console");
 	/** The session ended while an open awaited (a call, so no narrowing from before the await holds). */
@@ -499,7 +520,7 @@ export function termSession(o: TermOptions): TermApi {
 		}
 		const s: Session = {
 			shape, vm, run: { shape, at: now() }, abort: new AbortController(), state: "opening", opened: DONE, closing: false, endSettled: false,
-			typed: [], typedBytes: 0, nonce: nonce(), n: 0, cwd: "/", cmd: null, linesQueued: false,
+			swept: false, typed: [], typedBytes: 0, nonce: nonce(), n: 0, cwd: "/", cmd: null, linesQueued: false,
 		};
 		cur = s;
 		runs.push(s.run);
@@ -551,6 +572,11 @@ export function termSession(o: TermOptions): TermApi {
 		} catch (err) {
 			// Ended while it opened (ABORTED): the end's words stand.
 			if (over(s)) return;
+			// A failure after the spawn: the shell's connection closes, and the next end sweeps its session.
+			if (s.pty || s.proc) {
+				void (s.pty ?? s.proc)!.close().catch(() => {});
+				leftUnswept(s);
+			}
 			const why = String((err as Error)?.message ?? err).replace(/^kwtty: /, "");
 			setEnded(s, "failed", err instanceof PtyError && err.code === "ETIMEDOUT" ? TERM_NO_SERVER : termFailed(why), `failed: ${why}`);
 		}
@@ -648,7 +674,11 @@ export function termSession(o: TermOptions): TermApi {
 	function watch(s: Session, ended: Promise<PtyEnd>) {
 		const own = (e: TermEnd) => {
 			if (s.closing || s.state === "ended" || s.ending) return;
-			if (e.kind === "lost") return setEnded(s, e.kind, termEndText(e));
+			if (e.kind === "lost") {
+				// No END_SH through a lost connection: the next end sweeps its session.
+				leftUnswept(s);
+				return setEnded(s, e.kind, termEndText(e));
+			}
 			s.ending = endWithin(s, () => endSh(s)).then(() => {
 				if (s.state !== "ended") setEnded(s, e.kind, termEndText(e));
 			});
@@ -659,44 +689,59 @@ export function termSession(o: TermOptions): TermApi {
 		);
 	}
 
-	function end(why: TermEndWhy): Promise<void> {
+	/**
+	 * Ends the current session for `why` (its connection closed, then END_SH) and, beside it, sweeps the machine's
+	 * sessions that ended with no END_SH that answered; each within endMs.
+	 */
+	async function end(why: TermEndWhy): Promise<void> {
+		const swept = sweep();
 		const s = cur;
-		if (!s) return DONE;
-		if (s.ending) return s.ending;
-		if (s.state === "ended") return DONE;
-		s.closing = true;
-		setEnded(s, why, termEndText({ kind: why }));
-		s.ending = endWithin(s, async () => {
-			s.abort.abort();
-			await s.opened;
-			await (s.pty ?? s.proc)?.close().catch(() => {});
-			if (s.pid) await endSh(s);
-		});
-		return s.ending;
+		if (s && !s.ending && s.state !== "ended") {
+			s.closing = true;
+			setEnded(s, why, termEndText({ kind: why }));
+			s.ending = endWithin(s, async () => {
+				s.abort.abort();
+				await s.opened;
+				await (s.pty ?? s.proc)?.close().catch(() => {});
+				if (s.pid) await endSh(s);
+			});
+		}
+		await s?.ending;
+		await swept;
+	}
+
+	/** `s` ended with a shell and no END_SH that answered: kept for the next end's sweep. */
+	function leftUnswept(s: Session) {
+		if (!s.pid || s.swept || unswept.includes(s)) return;
+		unswept.push(s);
+		if (unswept.length > UNSWEPT_MAX) unswept.shift();
+	}
+
+	/** END_SH for the machine's unswept sessions (not one whose END_SH runs now), side by side, within endMs. */
+	function sweep(): Promise<void> {
+		const left = unswept.filter((u) => u.vm === vm && (!u.ending || u.endSettled));
+		return left.length ? within(Promise.all(left.map(endSh)), endMs) : DONE;
 	}
 
 	/** END_SH as root for the session the shell leads: it ends what is left of it; never rejects. */
 	async function endSh(s: Session): Promise<void> {
 		try {
 			await s.vm.exec(SH, ["-c", END_SH, "sh", String(s.pid)], { user: 0, signal: AbortSignal.timeout(endMs) });
+			s.swept = true;
+			unswept = unswept.filter((u) => u !== s);
 		} catch {
-			// The machine is gone or did not answer within endMs: nothing more to end.
+			// The machine is gone (nothing to sweep then), or it did not answer within endMs: the next end tries again.
+			leftUnswept(s);
 		}
 	}
 
 	/** `work` for `s`'s end, given up after endMs whatever the guest does; the run records how long it took. */
 	function endWithin(s: Session, work: () => Promise<void>): Promise<void> {
 		const t0 = now();
-		const done = work();
-		return new Promise<void>((resolve) => {
-			const timer = setTimeout(resolve, endMs);
-			void done.finally(() => {
-				clearTimeout(timer);
-				resolve();
-			});
-		}).then(() => {
+		return within(work(), endMs).then(() => {
 			s.run.endMs = Math.round(now() - t0);
 			s.endSettled = true;
+			if (!s.swept) leftUnswept(s);
 		});
 	}
 
@@ -712,6 +757,8 @@ export function termSession(o: TermOptions): TermApi {
 		ready(v) {
 			if (cur && cur.state !== "ended" && cur.vm !== v) endOff(cur);
 			if (env && env.vm !== v) env = null;
+			// Another machine's sessions went with it.
+			unswept = unswept.filter((u) => u.vm === v);
 			vm = v;
 			unavailable = null;
 			o.ui({ ready: true });

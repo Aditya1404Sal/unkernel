@@ -194,9 +194,10 @@ type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<s
 /**
  * A session on fake machines (vmA, then vmB): exec records `[file, ...args]` and the user, answers ENV_SH with ENVIRON
  * (or exit `envExit`, after `envMs` on the clock), END_SH (never, with `endNever`; once `endGate` settles, when set) and
- * STOP_SH with exit 0; spawn records its arguments and gives a fake Pty or Subprocess (pid 321), or rejects with
- * `spawnFail`. The sink records writes and disposals; `frame` runs at once, `now` is `clock`, the nonce is
- * abcdef012345. `o.ui` and `o.status` get the session's calls too (the page's store and status lines).
+ * STOP_SH with exit 0; spawn records its arguments and gives a fake Pty or Subprocess (pid `pid`, 321 unless set), or
+ * rejects with `spawnFail`. The sink records writes and disposals, and throws `sinkWriteFail` when set; `frame` runs at
+ * once, `now` is `clock`, the nonce is abcdef012345. `o.ui` and `o.status` get the session's calls too (the page's store
+ * and status lines).
  */
 function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
 	const execs: Exec[] = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
@@ -204,14 +205,17 @@ function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?
 	let term: TermUi = { ...TERM_NONE };
 	const h = {
 		execs, spawns, statusLines, ptys, procs,
-		clock: 1000, envExit: 0, envMs: 0, endNever: false, sinkAppCursor: false,
-		spawnFail: null as Error | null, sinkFail: null as Error | null, endGate: null as Promise<void> | null,
+		clock: 1000, envExit: 0, envMs: 0, endNever: false, sinkAppCursor: false, pid: 321,
+		spawnFail: null as Error | null, sinkFail: null as Error | null, sinkWriteFail: null as Error | null, endGate: null as Promise<void> | null,
 		ui: () => term,
 		get pty() { return ptys.at(-1)!; },
 		get proc() { return procs.at(-1)!; },
 		sink: {
 			writes: [] as Array<string | Uint8Array>, disposed: 0,
-			write(d: string | Uint8Array) { h.sink.writes.push(d); },
+			write(d: string | Uint8Array) {
+				if (h.sinkWriteFail) throw h.sinkWriteFail;
+				h.sink.writes.push(d);
+			},
 			size: () => ({ cols: 52, rows: 30, xpixel: 0, ypixel: 0 }),
 			appCursor: (): boolean => h.sinkAppCursor,
 			focus() {},
@@ -238,11 +242,11 @@ function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?
 				spawns.push({ vm: name, file, args, opts });
 				if (h.spawnFail) throw h.spawnFail;
 				if (opts.pty === false) {
-					const p = fakeProc(321);
+					const p = fakeProc(h.pid);
 					procs.push(p);
 					return p;
 				}
-				const p = fakePty(321);
+				const p = fakePty(h.pid);
 				ptys.push(p);
 				return p;
 			},
@@ -380,8 +384,7 @@ test("end resolves within END_MS when the guest never answers, and twice is once
 	h.endNever = true;
 	const t0 = performance.now();
 	const a = h.api.end("save"), b = h.api.end("off");
-	assert.equal(a, b, "the same promise");
-	await a;
+	await Promise.all([a, b]);
 	const ms = performance.now() - t0;
 	assert.ok(ms >= 40 && ms < 1000, `${ms} ms`);
 	assert.equal(h.execs.filter((e) => e.argv[2] === END_SH).length, 1);
@@ -542,6 +545,68 @@ test("the shell's own exit: END_SH for its session first (a job left by `cmd &`,
 	assert.equal(h.ui().note, termEndText({ kind: "off" }));
 	release(); await tick();
 	assert.deepEqual([h.ui().note, h.api.runs[2]!.end], [termEndText({ kind: "off" }), "off"]);
+});
+
+test("a session that ended without its END_SH (lost) is swept by the next end, once (Review Focus 1)", async () => {
+	const h = harness();
+	const endShs = () => h.execs.filter((e) => e.argv[2] === END_SH).map((e) => e.argv[4]);
+	await h.api.open("pty");
+	h.pty.end({ type: "lost" }); await tick();
+	assert.deepEqual(endShs(), [], "a lost end shows at once, with no END_SH");
+	// New shell takes its place: the lost one's session is still swept by the next save, beside the new one's END_SH.
+	h.pid = 400;
+	await h.api.open("pty");
+	await h.api.end("save");
+	assert.deepEqual(endShs().sort(), ["321", "400"]);
+	await h.api.end("share");
+	assert.deepEqual(endShs().sort(), ["321", "400"], "swept once: a second end runs none");
+	// With no session open, a save still sweeps one that was lost.
+	h.pid = 500;
+	await h.api.open("line");
+	h.proc.end({ type: "lost" }); await tick();
+	await h.api.end("save");
+	assert.deepEqual(endShs().slice(2), ["500"]);
+});
+
+test("the sweep: kwtty still gone resolves within END_MS and is tried again at the next end; a new machine drops the old one's", async () => {
+	const h = harness({ endMs: 50 });
+	const endShs = () => h.execs.filter((e) => e.argv[2] === END_SH).length;
+	await h.api.open("line");
+	h.proc.end({ type: "lost" }); await tick();
+	h.endNever = true;
+	const t0 = performance.now();
+	await h.api.end("save");
+	const ms = performance.now() - t0;
+	assert.ok(ms >= 40 && ms < 1000, `${ms} ms`);
+	assert.equal(endShs(), 1);
+	h.endNever = false;
+	await h.api.end("save");
+	assert.equal(endShs(), 2, "not answered: tried again");
+	await h.api.end("save");
+	assert.equal(endShs(), 2, "answered: done");
+	// An END_SH of the page's end past END_MS leaves the session to the next end too.
+	await h.api.open("pty");
+	h.endNever = true;
+	await h.api.end("layout");
+	h.endNever = false;
+	await h.api.end("save");
+	assert.equal(endShs(), 4);
+	// Lost on machine A, then machine B: A's session is not swept on B.
+	await h.api.open("pty");
+	h.pty.end({ type: "lost" }); await tick();
+	h.api.ready(h.vmB);
+	await h.api.end("save");
+	assert.equal(endShs(), 4);
+});
+
+test("a failure after the spawn closes the shell's connection and leaves its session to the next end's sweep", async () => {
+	const h = harness();
+	h.envExit = 1;
+	h.sinkWriteFail = new Error("the terminal broke");
+	await h.api.open("pty");
+	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end, h.pty.closed], ["ended", termFailed("the terminal broke"), "failed", 1]);
+	await h.api.end("save");
+	assert.deepEqual(h.execs.filter((e) => e.argv[2] === END_SH).map((e) => e.argv[4]), ["321"]);
 });
 
 test("without Android's env the shell still starts, and says so once", async () => {

@@ -3021,7 +3021,11 @@ panel's rows, tiles and settings with their components.
   terminal's machine away (`machineEnded`), so neither the tile nor New
   shell starts one in its quiet; a refused one gives it back (`ready`). A shell that exits on its own gets `END_SH` too before its end
   shows (a `cmd &`, then `exit`, leaves no job into a later save), and a
-  save meanwhile waits for it. Off and Stop end the session with the
+  save meanwhile waits for it. A session that ended with no `END_SH`
+  that answered (its connection lost, a failure after its spawn, an
+  `END_SH` past `END_MS`) is kept, and the next `term.end()` sweeps it:
+  `END_SH` for its pid beside that end's own, within `END_MS`, once
+  one answers (a new machine drops the old one's). Off and Stop end the session with the
   machine (`machineEnded`: no `END_SH`, no wait), as the machine's own
   end does; no spawn is detachable and nothing attaches, so a restore
   (Continue, Load, a received phone), Restart or a reload starts with
