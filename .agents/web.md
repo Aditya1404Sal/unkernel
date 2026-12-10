@@ -2978,9 +2978,11 @@ panel's rows, tiles and settings with their components.
   (`TERM_NOTE`) at the top; no command is filtered. The tile is off
   until the exec path serves (where Install APK's turns on), after the
   machine ended and while a save runs (`termOff`); it starts a shell
-  when none ran yet; after an end (a save, a share, the layout, the
-  shell's own) it shows the end's line and New shell, and only New
-  shell starts the next. Close (or the tile) only hides it: the shell
+  when none ran yet; after an end (a save, a share, the layout, Stop,
+  Off, the shell's own) it shows the end's line and New shell, and only
+  New shell starts the next. A phone replaced by another machine (a
+  restore: `term.ready()` with a new machine) leaves no end line: the
+  tile starts a fresh shell at `/`, as after a reload. Close (or the tile) only hides it: the shell
   runs on and its output is still read. The
   column's one-overlay rule (wide): the panel is an overlay of the
   column (absolute, inset 0, opaque), the column scrolled to its top

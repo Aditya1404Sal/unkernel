@@ -366,7 +366,10 @@ export interface TermOptions {
 
 /** The terminal's session, as the page and its components call it. */
 export interface TermApi {
-	/** A machine runs `vm`: shells may start in it. A session of another machine ends first (off). */
+	/**
+	 * A machine runs `vm`: shells may start in it. A session of another machine (the phone was replaced: a restore) ends
+	 * with its machine (off) and leaves no end line: the next open starts a fresh shell at /.
+	 */
 	ready(vm: KernelHandle): void;
 	/** No shell can start on this visit: `why` goes on the status line once the terminal was opened (never before). */
 	never(why: string): void;
@@ -792,7 +795,16 @@ export function termSession(o: TermOptions): TermApi {
 
 	return {
 		ready(v) {
-			if (cur && cur.state !== "ended" && cur.vm !== v) endOff(cur);
+			const old = cur;
+			if (old && old.vm !== v) {
+				if (old.state !== "ended") endOff(old);
+				// Replaced, not ended by the person: its screen and its end line go, as after a reload.
+				old.sink?.dispose();
+				old.sink = undefined;
+				cur = null;
+				ctrl = false;
+				o.ui({ state: "none", shape: null, note: null, running: false, cwd: "/", lines: [], ctrl: false });
+			}
 			if (env && env.vm !== v) env = null;
 			// Another machine's sessions went with it.
 			unswept = unswept.filter((u) => u.vm === v);

@@ -23,7 +23,7 @@ import {
 	ConsoleFeed, END_SH, ENV_MAX, ENV_SH, LINE_SH, STOP_SH, ctrlOf, keyboardInset, lineCommand, parseEnviron, shellEnv, termKeySeq, termSession,
 	type TermSink,
 } from "../src/android-term.ts";
-import { TERM_NONE, androidUi, uiTerm, type TermUi } from "../src/android-ui.ts";
+import { TERM_NONE, androidUi, termStartNeeded, uiTerm, type TermUi } from "../src/android-ui.ts";
 import { TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_STOPPED, termEndText, termFailed } from "../src/wasmdroid-text.ts";
 
 test("parseEnviron: NUL-separated pairs, the first = splits, junk skipped", () => {
@@ -529,6 +529,22 @@ test("Save snapshot's hook: end('off'), then machineEnded(): no shell starts; re
 	assert.deepEqual([h.spawns.length, h.ui().state], [2, "open"]);
 });
 
+test("a replaced phone after an end the person caused, or after the machine stopped: a fresh start, its old lines gone; Off's line stays while no machine comes", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.run("echo hi");
+	h.proc.push("hi\n\x1eabcdef012345.1 0 /data\x1e\n"); await tick();
+	await h.api.end("save");
+	h.api.ready(h.vmB);
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().lines, h.ui().cwd, h.ui().running], ["none", null, [], "/", false]);
+	const g = harness();
+	await g.api.open("pty");
+	g.api.machineEnded();
+	assert.deepEqual([g.ui().note, termStartNeeded(g.ui(), "wide")], [termEndText({ kind: "off" }), false], "Off: its line, and New shell");
+	g.api.ready(g.vmB);
+	assert.deepEqual([g.ui().state, g.ui().note, termStartNeeded(g.ui(), "wide")], ["none", null, true]);
+});
+
 test("Off and the machine's end: the off note, also over a lost end, and kept after one", async () => {
 	const h = harness();
 	await h.api.open("pty");
@@ -571,8 +587,12 @@ test("a new machine ends the old one's session; no spawn is detachable and no at
 	h.api.ready(h.vmB);
 	await tick();
 	assert.equal(h.ptys[0]!.closed, 1);
-	assert.deepEqual([h.ui().state, h.ui().note, h.ui().ready], ["ended", termEndText({ kind: "off" }), true]);
+	assert.equal(h.api.runs[0]!.end, "off");
+	// The phone was replaced (a restore), not ended by the person: no end line, and the tile starts a fresh shell.
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().shape, h.ui().ready], ["none", null, null, true]);
+	assert.equal(termStartNeeded(h.ui(), "wide"), true);
 	await h.api.open("line");
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().cwd], ["open", null, "/"]);
 	assert.deepEqual(h.spawns.map((s) => s.vm), ["A", "B"]);
 	assert.equal(h.execs.filter((e) => e.argv[2] === ENV_SH).length, 2, "Android's env read again on the new machine");
 	assert.equal(h.vmA.attachCalls + h.vmB.attachCalls, 0);
