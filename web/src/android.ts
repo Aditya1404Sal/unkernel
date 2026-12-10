@@ -148,7 +148,6 @@ import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { createAudioOut, type AudioOut, type AudioOutState } from "../../js/web/audio.ts";
 import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
-import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -2120,9 +2119,9 @@ async function main() {
 		status("stage", `delete failed: ${out.why}`);
 		return setCircle({ kind: "failed", text: deleteFailed(out.why) });
 	}
-	// A phone or tablet that is not Android is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
-	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
-		status("stage", "not started: a phone or tablet that is not Android");
+	// A real iPhone or iPad is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
+	if (phoneRefused(navigator.userAgent, navigator.maxTouchPoints, phoneDoor(TEST_SITE, q))) {
+		status("stage", "not started: an iPhone or iPad");
 		return setCircle({ kind: "phone" });
 	}
 	// An app's built-in browser is not cross-origin isolated: say to open the link in Chrome (not a site fault, so no report).
