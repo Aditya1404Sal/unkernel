@@ -341,7 +341,7 @@ export interface TermRun { shape: TermShape; at: number; opened?: number; ended?
 /**
  * What termSession takes: the store's terminal state (`ui`: uiTerm), the status line `term` (`status`), the panel's
  * terminal for a pty session (`sink`: loaded on the first wide open), and for tests the frame, the clock, the commands'
- * nonce and END_MS.
+ * nonce, END_MS and the wait for Android's environment (ENV_EXEC_MS).
  */
 export interface TermOptions {
 	ui(t: Partial<TermUi>): void;
@@ -351,6 +351,7 @@ export interface TermOptions {
 	now?(): number;
 	nonce?(): string;
 	endMs?: number;
+	envExecMs?: number;
 }
 
 /** The terminal's session, as the page and its components call it. */
@@ -400,14 +401,22 @@ function yieldTask(): Promise<void> {
 	});
 }
 
-/** Resolves once `p` settled or `ms` passed, whatever `p` does then; never rejects. */
-function within(p: Promise<unknown>, ms: number): Promise<void> {
-	return new Promise<void>((resolve) => {
-		const timer = setTimeout(resolve, ms);
-		void p.catch(() => {}).finally(() => {
+/**
+ * `p`'s value; null once it rejected, `ms` passed or `signal` aborted, whatever `p` does then (kwtty's exec waits for
+ * its program's EXIT even after an abort). Never rejects.
+ */
+function within<T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | null> {
+	return new Promise<T | null>((resolve) => {
+		const done = (v: T | null) => {
 			clearTimeout(timer);
-			resolve();
-		});
+			signal?.removeEventListener("abort", none);
+			resolve(v);
+		};
+		const none = () => done(null);
+		const timer = setTimeout(none, ms);
+		signal?.addEventListener("abort", none);
+		if (signal?.aborted) none();
+		p.then(done, none);
 	});
 }
 
@@ -462,6 +471,7 @@ export function termSession(o: TermOptions): TermApi {
 	const frame = o.frame ?? nextFrame;
 	const nonce = o.nonce ?? randomNonce;
 	const endMs = o.endMs ?? END_MS;
+	const envExecMs = o.envExecMs ?? ENV_EXEC_MS;
 	const runs: TermRun[] = [];
 	let vm: KernelHandle | null = null;
 	/** zygote64's environment, read once on `vm` (a failure is not kept). */
@@ -531,18 +541,18 @@ export function termSession(o: TermOptions): TermApi {
 		return s.opened;
 	}
 
-	/** zygote64's environment on the session's machine, or null when it could not be read. */
+	/**
+	 * zygote64's environment on the session's machine, or null when it could not be read within envExecMs (the page's
+	 * own wait: a guest that went quiet may never send the exec's EXIT) or the session ended meanwhile.
+	 */
 	async function androidEnv(s: Session): Promise<Record<string, string> | null> {
 		if (env?.vm === s.vm) return env.zygote;
-		try {
-			const r = await s.vm.exec(SH, ["-c", ENV_SH], { user: 0, signal: AbortSignal.any([s.abort.signal, AbortSignal.timeout(ENV_EXEC_MS)]) });
-			if (r.exitCode !== 0 || !r.stdout) return null;
-			const zygote = parseEnviron(r.stdout);
-			if (vm === s.vm) env = { vm: s.vm, zygote };
-			return zygote;
-		} catch {
-			return null;
-		}
+		const signal = AbortSignal.any([s.abort.signal, AbortSignal.timeout(envExecMs)]);
+		const r = await within(s.vm.exec(SH, ["-c", ENV_SH], { user: 0, signal }), envExecMs, s.abort.signal);
+		if (!r || r.exitCode !== 0 || !r.stdout) return null;
+		const zygote = parseEnviron(r.stdout);
+		if (vm === s.vm) env = { vm: s.vm, zygote };
+		return zygote;
 	}
 
 	async function start(s: Session): Promise<void> {
@@ -726,7 +736,7 @@ export function termSession(o: TermOptions): TermApi {
 	/** END_SH for the machine's unswept sessions (not one whose END_SH runs now), side by side, within endMs. */
 	function sweep(): Promise<void> {
 		const left = unswept.filter((u) => u.vm === vm && (!u.ending || u.endSettled));
-		return left.length ? within(Promise.all(left.map(endSh)), endMs) : DONE;
+		return left.length ? within(Promise.all(left.map(endSh)), endMs).then(() => {}) : DONE;
 	}
 
 	/** END_SH as root for the session the shell leads: it ends what is left of it; never rejects. */

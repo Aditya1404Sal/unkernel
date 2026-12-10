@@ -193,19 +193,19 @@ type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<s
 
 /**
  * A session on fake machines (vmA, then vmB): exec records `[file, ...args]` and the user, answers ENV_SH with ENVIRON
- * (or exit `envExit`, after `envMs` on the clock), END_SH (never, with `endNever`; once `endGate` settles, when set) and
+ * (or exit `envExit`, after `envMs` on the clock; never, with `envNever`), END_SH (never, with `endNever`; once `endGate` settles, when set) and
  * STOP_SH with exit 0; spawn records its arguments and gives a fake Pty or Subprocess (pid `pid`, 321 unless set), or
  * rejects with `spawnFail`. The sink records writes and disposals, and throws `sinkWriteFail` when set; `frame` runs at
  * once, `now` is `clock`, the nonce is abcdef012345. `o.ui` and `o.status` get the session's calls too (the page's store
  * and status lines).
  */
-function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
+function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
 	const execs: Exec[] = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
 	const ptys: ReturnType<typeof fakePty>[] = [], procs: ReturnType<typeof fakeProc>[] = [];
 	let term: TermUi = { ...TERM_NONE };
 	const h = {
 		execs, spawns, statusLines, ptys, procs,
-		clock: 1000, envExit: 0, envMs: 0, endNever: false, sinkAppCursor: false, pid: 321,
+		clock: 1000, envExit: 0, envMs: 0, envNever: false, endNever: false, sinkAppCursor: false, pid: 321,
 		spawnFail: null as Error | null, sinkFail: null as Error | null, sinkWriteFail: null as Error | null, endGate: null as Promise<void> | null,
 		ui: () => term,
 		get pty() { return ptys.at(-1)!; },
@@ -231,6 +231,7 @@ function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?
 			async exec(file: string, args: string[] = [], opts: { user?: unknown } = {}) {
 				execs.push({ argv: [file, ...args], user: opts.user });
 				if (args[1] === ENV_SH) {
+					if (h.envNever) return new Promise(() => {});
 					h.clock += h.envMs;
 					return h.envExit ? { stdout: "", stderr: "no zygote64 under init\n", exitCode: h.envExit, signal: null } : { stdout: ENVIRON, stderr: "", exitCode: 0, signal: null };
 				}
@@ -276,6 +277,7 @@ function harness(o: { endMs?: number; ui?: (t: Partial<TermUi>) => void; status?
 		now: () => h.clock,
 		nonce: () => "abcdef012345",
 		endMs: o.endMs,
+		...(o.envExecMs !== undefined ? { envExecMs: o.envExecMs } : {}),
 	});
 	h.api.ready(h.vmA);
 	return h;
@@ -626,6 +628,24 @@ test("a failure after the spawn closes the shell's connection and leaves its ses
 	assert.deepEqual([h.ui().state, h.ui().note, h.api.runs[0]!.end, h.pty.closed], ["ended", termFailed("the terminal broke"), "failed", 1]);
 	await h.api.end("save");
 	assert.deepEqual(h.execs.filter((e) => e.argv[2] === END_SH).map((e) => e.argv[4]), ["321"]);
+});
+
+test("a guest that takes the env's exec and goes quiet: the open goes on without Android's env after its wait, or stops at an end", async () => {
+	const h = harness({ envExecMs: 50 });
+	h.envNever = true;
+	const t0 = performance.now();
+	await h.api.open("line");
+	const ms = performance.now() - t0;
+	assert.ok(ms >= 40 && ms < 1000, `${ms} ms`);
+	assert.deepEqual([h.ui().state, h.api.runs[0]!.android, h.ui().lines.map((l) => l.text)], ["open", false, [TERM_NO_ANDROID_ENV]]);
+	// An end while it waits: the open stops at once, not after the wait.
+	const g = harness({ endMs: 50, envExecMs: 60_000 });
+	g.envNever = true;
+	const opening = g.api.open("line");
+	await tick();
+	await g.api.end("save");
+	await opening;
+	assert.deepEqual([g.ui().state, g.ui().note, g.spawns.length], ["ended", termEndText({ kind: "save" }), 0]);
 });
 
 test("without Android's env the shell still starts, and says so once", async () => {
