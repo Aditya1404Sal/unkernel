@@ -12,8 +12,8 @@
 //     the shell entry over it, once per machine, before the first send, list or read. A save keeps the bind and a
 //     reboot drops it; the default user stays root.
 //   - A FUSE write gets a pending MediaStore row, which the Files app does not show until a scan: INDEX (content call
-//     scan_file, as root with zygote64's environment; without it `content` prints nothing and exits 0) starts after
-//     each landed file and takes 1.6-1.7 s. The send does not wait for it; openDownloads does (indexed).
+//     scan_file, as root with zygote64's environment; without it `content` prints nothing and exits 0) is queued after
+//     each landed file, one at a time, and takes 1.6-1.7 s. The send does not wait for it; openDownloads does (indexed).
 //   - mksh: `: > taken` under `set -C` ends the whole script, so IN_SH claims with `true` in a command substitution.
 //     An EXIT trap's status replaces that of an `exit` from a TERM trap, so the page never reads the status after a
 //     kill. FUSE refuses links and the characters : ? * " < > | \ in names (downloadName maps them to _), and says
@@ -148,27 +148,33 @@ export function ensureFilesUser(v: KernelHandle): Promise<void> {
 	return run;
 }
 
-const indexes = new WeakMap<KernelHandle, Set<Promise<void>>>();
+/** Each machine's INDEX queue: the last one queued, which never rejects. */
+const indexes = new WeakMap<KernelHandle, Promise<void>>();
 
-/** Starts INDEX on `path` and keeps it until it ends; `told` gets null once MediaStore has the file, else why not. */
+/**
+ * Queues INDEX on `path` behind the machine's others: one runs at a time (each is a `content` app_process of about
+ * 1.7 s; a drop of many files would start that many at once). `told` gets null once MediaStore has the file, else why not.
+ */
 function startIndex(v: KernelHandle, path: string, told?: (why: string | null) => void) {
-	let set = indexes.get(v);
-	if (!set) indexes.set(v, set = new Set());
-	const runs = set;
-	const run: Promise<void> = v.exec(SH, ["-c", INDEX_SH, "sh", path], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) }).then((x) => {
+	const run = (indexes.get(v) ?? Promise.resolve()).then(() => v.exec(SH, ["-c", INDEX_SH, "sh", path], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) })).then((x) => {
 		if (x.exitCode === 0 && /^Result: /m.test(x.stdout)) return null;
 		return `MediaStore did not index ${path}: ${`${x.stdout}${x.stderr}`.trim() || (x.exitCode === 0 ? "no answer" : `exit ${x.exitCode}`)}`;
 	}, (e: unknown) => `MediaStore did not index ${path}: ${(e as Error)?.message ?? e}`).then((why) => {
 		try {
 			told?.(why);
 		} catch { /* a listener's error is not INDEX's */ }
-	}).finally(() => runs.delete(run));
-	runs.add(run);
+	});
+	indexes.set(v, run);
 }
 
-/** Resolves once every INDEX started on this machine so far has ended; never rejects. */
+/** Resolves once the machine's INDEX queue is empty, those queued while it waits included; never rejects. */
 export async function indexed(v: KernelHandle): Promise<void> {
-	await Promise.all([...(indexes.get(v) ?? [])]);
+	for (let last = indexes.get(v); last; ) {
+		await last;
+		const now = indexes.get(v);
+		if (now === last) return;
+		last = now;
+	}
 }
 
 export interface SendOptions {
@@ -186,7 +192,7 @@ export interface SendOptions {
 
 /**
  * Sends `file` into Download (IN_SH as FILES_USER, the file's stream piped and counted); resolves with the name it
- * landed under, and starts its INDEX without waiting for it. An abort, the idle limit or a file the browser cannot read
+ * landed under, and queues its INDEX without waiting for it. An abort, the idle limit or a file the browser cannot read
  * kills the writer (TERM; KILL at the idle limit) and removes the temp as FILES_USER. The guest's own words are the
  * error when the script fails; it removes its temp itself.
  */

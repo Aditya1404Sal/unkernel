@@ -373,6 +373,42 @@ test("sendFile: an INDEX that MediaStore does not answer is told to onIndexed, a
 	assert.match(r2[0]!, /gone/);
 });
 
+test("INDEX runs one at a time: two sends never run INDEX together; the second starts when the first ends; indexed() waits for the queue's end (FS5)", async () => {
+	const held: Array<() => void> = [];
+	let running = 0, most = 0;
+	const m = machine({
+		exec: (c) => {
+			if (c.args[1] !== INDEX_SH) return undefined;
+			most = Math.max(most, ++running);
+			return new Promise<ExecResult>((r) => held.push(() => {
+				running--;
+				r({ stdout: "Result: Bundle[{}]\n", stderr: "", exitCode: 0, signal: null });
+			}));
+		},
+	});
+	const said: Array<string | null> = [];
+	await send(m.vm, bytesFile(8, "a.txt"), { onIndexed: (why) => said.push(why) });
+	await send(m.vm, bytesFile(8, "b.txt"), { onIndexed: (why) => said.push(why) });
+	await new Promise((r) => setTimeout(r, 20));
+	assert.deepEqual(m.execs.filter((c) => c.args[1] === INDEX_SH), [indexCall("a.txt")], "b's INDEX waits for a's");
+	let waited = false;
+	const idx = indexed(m.vm).then(() => { waited = true; });
+	held[0]!();
+	await waitFor(() => held.length === 2, "b's INDEX");
+	assert.deepEqual(m.execs.filter((c) => c.args[1] === INDEX_SH), [indexCall("a.txt"), indexCall("b.txt")]);
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(waited, false, "indexed() waits for the queue's end, not only the INDEX that ran when it was called");
+	// A third send while b's INDEX runs queues behind it, and indexed() waits for it too.
+	await send(m.vm, bytesFile(8, "c.txt"), { onIndexed: (why) => said.push(why) });
+	held[1]!();
+	await waitFor(() => held.length === 3, "c's INDEX");
+	assert.equal(waited, false);
+	held[2]!();
+	await idx;
+	assert.equal(most, 1, "never two at once");
+	assert.deepEqual(said, [null, null, null]);
+});
+
 test("sendFile: an abort ends the write, removes the temp as FILES_USER, rejects with Cancelled", async () => {
 	const m = machine({ inSh: { hold: true } });
 	const ac = new AbortController();
