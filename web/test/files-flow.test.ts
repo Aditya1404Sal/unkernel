@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
-import { Cancelled, FILES_MARGIN, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
+import { Cancelled, FILES_MARGIN, TooBigToRead, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
@@ -50,6 +50,8 @@ function fakeGuest() {
 		sent: [] as string[],
 		frees: 0,
 		reads: [] as string[],
+		/** Each read's `max`. */
+		maxes: [] as Array<number | undefined>,
 		opened: 0,
 		/** A read's answer: the Blob, or an error. */
 		blobs: new Map<string, Blob | Error>(),
@@ -77,8 +79,9 @@ function fakeGuest() {
 			g.frees++;
 			return g.free;
 		},
-		readShared: async (_v: KernelHandle, f: SharedFile) => {
+		readShared: async (_v: KernelHandle, f: SharedFile, o?: { max?: number }) => {
 			g.reads.push(f.path);
+			g.maxes.push(o?.max);
 			if (g.heldReads) await new Promise<void>((r) => g.readsWaiting.push(r));
 			const b = g.blobs.get(f.path);
 			if (b === undefined) throw new Error(`cat: ${f.path}: No such file or directory`);
@@ -728,6 +731,55 @@ test("out: Save all stops at a file it cannot read and says which; files that gr
 	await flush();
 	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 1)}`);
 	assert.deepEqual(h.downloads, []);
+});
+
+test("out: a read is capped while it runs: Save reads at most SAVE_MAX, Save all the rest of SAVE_MAX; a read stopped past it says tooBigText", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const grew: SharedFile = { path: `${D}/movie.mkv`, rel: "movie.mkv", size: 40e6, mtime: 1 };
+	h.g.blobs.set(grew.path, new TooBigToRead(SAVE_MAX + 65536));
+	h.f.save(grew);
+	await flush();
+	assert.deepEqual(h.g.maxes, [SAVE_MAX]);
+	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 65536)}`);
+	assert.deepEqual(h.downloads, []);
+	h.tick(MOVE.closeMs);
+	const files: SharedFile[] = [
+		{ path: `${D}/a.txt`, rel: "a.txt", size: 10, mtime: 1 },
+		{ path: `${D}/b.mkv`, rel: "b.mkv", size: 10, mtime: 1 },
+	];
+	h.g.blobs.set(files[0]!.path, new Blob([new Uint8Array(10)]));
+	h.g.blobs.set(files[1]!.path, new TooBigToRead(SAVE_MAX - 10 + 1));
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, room: null, guestNow: 0, at: 0 } });
+	h.f.saveAll();
+	await flush();
+	assert.deepEqual(h.g.maxes.slice(1), [SAVE_MAX, SAVE_MAX - 10]);
+	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 1)}`);
+	assert.deepEqual(h.downloads, []);
+});
+
+test("out: a failed Save or Save all reads the open tab again, so the next press sees the files as they are", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const gone: SharedFile = { path: `${D}/gone.jpg`, rel: "gone.jpg", size: 10, mtime: 1 };
+	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [gone], more: 0, room: null, guestNow: 0, at: 0 } });
+	h.f.save(gone);
+	await flush();
+	assert.match(h.status.files!, /^not saved: /);
+	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Download"]);
+	assert.equal(androidUi.get().filesList?.state, "ok", "the shown list stays until the answer");
+	h.tick(MOVE.closeMs);
+	h.f.saveAll();
+	await flush();
+	assert.match(h.status.files!, /^not saved: /);
+	assert.equal(h.g.lists.length, 2);
+	// A Save that worked reads nothing again.
+	h.tick(MOVE.closeMs);
+	h.g.blobs.set(gone.path, new Blob(["x"]));
+	h.f.save(gone);
+	await flush();
+	assert.match(h.status.files!, /^saved /);
+	assert.equal(h.g.lists.length, 2);
 });
 
 test("list: a tab switched while its list loads: the late answer is dropped; the newest request wins (Review Focus 5)", async (t) => {

@@ -17,10 +17,10 @@ import { join } from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import {
-	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, downloadName, ensureFilesUser, indexed,
-	indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
+	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, TooBigToRead, downloadName,
+	ensureFilesUser, indexed, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
 } from "../src/android-files.ts";
-import { FILES_TABS } from "../src/wasmdroid-text.ts";
+import { FILE_GONE, FILES_TABS } from "../src/wasmdroid-text.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const DOWNLOAD = `${SHARED_ROOT}/Download`;
@@ -255,14 +255,14 @@ const done = (stdout: string, exitCode = 0, stderr = ""): Promise<ExecResult> =>
 const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
 
 interface Call { cmd: string; args: string[]; user: string | number | undefined }
-interface Spawned extends Call { got: Uint8Array[]; kills: string[]; closed: boolean; stdinDone: boolean }
+interface Spawned extends Call { got: Uint8Array[]; kills: string[]; closed: boolean; stdinDone: boolean; made: number }
 interface Fake {
 	/** IN_SH's answer once its stdin ended (default: as the script, the name or 'got N of SIZE bytes'); `hold`: its stdin never takes a chunk. */
 	inSh?: { hold?: boolean; answer?: (got: number, args: string[]) => { out?: string; err?: string; code?: number }; tail?: Promise<void> };
 	/** An exec's answer, else the default. */
 	exec?: (c: Call) => Promise<ExecResult> | undefined;
-	/** cat's bytes (readPaths' single file); `hold`: it never ends. */
-	cat?: { bytes?: Uint8Array; hold?: boolean };
+	/** cat's bytes (readPaths' single file); `hold`: it never ends; `total`: that many bytes in 64 KiB chunks, made as read, until killed. */
+	cat?: { bytes?: Uint8Array; hold?: boolean; total?: number };
 }
 
 /** A machine whose exec and spawn record each call with its user and answer as the phone did in Task 1. */
@@ -290,7 +290,7 @@ function machine(o: Fake = {}) {
 			return done("", 1, `no ${cmd} ${args.join(" ")}`);
 		},
 		spawn: (cmd: string, args: string[], opts: { user?: string | number }) => {
-			const s: Spawned = { cmd, args, user: opts.user, got: [], kills: [], closed: false, stdinDone: false };
+			const s: Spawned = { cmd, args, user: opts.user, got: [], kills: [], closed: false, stdinDone: false, made: 0 };
 			spawns.push(s);
 			let finish!: (r: { out: string | Uint8Array; err: string; end: PtyEnd }) => void;
 			const finished = new Promise<{ out: string | Uint8Array; err: string; end: PtyEnd }>((r) => { finish = r; });
@@ -332,8 +332,22 @@ function machine(o: Fake = {}) {
 					abort: script,
 				});
 			} else if (cmd === "cat") {
+				const total = o.cat?.total;
 				if (o.cat?.hold) {
 					sub.stdout = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(enc("partial")); void finished.then(() => c.close()); } });
+				} else if (total !== undefined) {
+					sub.stdout = new ReadableStream<Uint8Array>({
+						pull(c) {
+							if (s.closed || s.made >= total) {
+								c.close();
+								end({ out: "", err: "", end: { type: "exit", code: 0 } });
+								return;
+							}
+							const n = Math.min(65536, total - s.made);
+							s.made += n;
+							c.enqueue(new Uint8Array(n));
+						},
+					}, { highWaterMark: 0 });
 				} else end({ out: o.cat?.bytes ?? enc("the file's bytes"), err: "", end: { type: "exit", code: 0 } });
 			} else if (cmd === "tar") {
 				end({ out: "", err: "tar: ./gone.jpg: No such file or directory\n", end: { type: "exit", code: 1 } });
@@ -691,18 +705,24 @@ test("readShared: readPaths of the one path as FILES_USER; never root", async ()
 	assert.deepEqual(m.execs.filter((c) => c.user !== FILES_USER), [passwdCall], "root only for the passwd step");
 });
 
-test("readShared: a path that is no plain file now (readPaths would tar it) rejects 'not a plain file' (F2); a gone file is the guest's words", async () => {
-	const folder = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
-	(folder.vm as unknown as { spawn: unknown }).spawn = (cmd: string, args: string[], opts: { user?: number }) => {
-		folder.spawns.push({ cmd, args, user: opts.user, got: [], kills: [], closed: false, stdinDone: true });
-		const t = (s: string) => new ReadableStream<Uint8Array>({ start(c) { if (s) c.enqueue(enc(s)); c.close(); } });
-		return Promise.resolve({ stdin: new WritableStream(), stdout: t("a tar"), stderr: t(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {}, close: async () => {} });
-	};
-	await assert.rejects(readShared(folder.vm, shared("Album")), { message: "not a plain file" });
-	assert.equal(folder.spawns[0]!.cmd, "tar");
-	assert.equal(folder.spawns[0]!.user, FILES_USER);
-	const gone = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
-	await assert.rejects(readShared(gone.vm, shared("gone.jpg")), { message: "tar: ./gone.jpg: No such file or directory" });
+test("readShared: a path that is no plain file now (a folder, or gone) is refused before any read: no tar, the plain words", async () => {
+	for (const rel of ["Album", "gone.jpg"]) {
+		const m = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
+		await assert.rejects(readShared(m.vm, shared(rel)), { message: FILE_GONE });
+		assert.deepEqual(m.spawns, [], `${rel}: nothing read`);
+		assert.deepEqual(m.execs.filter((c) => c.cmd === "test"), [{ cmd: "test", args: ["-f", `${DOWNLOAD}/${rel}`], user: FILES_USER }]);
+	}
+});
+
+test("readShared: a read past `max` is killed at once and rejects with TooBigToRead (a file that grew since the list is not read whole)", async () => {
+	const m = machine({ cat: { total: 48 * 1048576 } });
+	const max = 1048576;
+	await assert.rejects(readShared(m.vm, { ...shared("movie.mkv"), size: 16 }, { max }), (e: unknown) => e instanceof TooBigToRead && e.bytes > max);
+	assert.deepEqual(m.spawns[0]!.kills, ["KILL"]);
+	assert.equal(m.spawns[0]!.closed, true);
+	assert.ok(m.spawns[0]!.made <= max + 4 * 65536, `read ${m.spawns[0]!.made} bytes`);
+	const ok = machine({ cat: { total: max } });
+	assert.equal((await readShared(ok.vm, shared("a.bin"), { max })).size, max, "exactly max is read");
 });
 
 test("readShared: no bytes for limitMs kills the read; the error says 'no progress from the phone' (FS4)", async () => {

@@ -19,7 +19,7 @@
 // Every transfer is recorded in `runs` (times on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { freeBytes, saveRoomAfter } from "./android-apk.ts";
-import { Cancelled, FILES_MARGIN, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
+import { Cancelled, FILES_MARGIN, TooBigToRead, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
 import { DATA_RAW_MAX } from "./android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
@@ -96,7 +96,7 @@ const tempName = () => `.wasmdroid-in.${Array.from(crypto.getRandomValues(new Ui
 const CLOSED: PortalUi = { kind: "closed" };
 type InCard = Extract<PortalUi, { kind: "in" }>;
 type OutCard = Extract<PortalUi, { kind: "out" }>;
-/** Files that passed SAVE_MAX once read (they grew since the list). */
+/** Files that passed SAVE_MAX as they were read (they grew since the list). */
 class TooBig extends Error {
 	constructor(bytes: number) {
 		super(tooBigText(bytes));
@@ -390,6 +390,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			o.status("files", r.message);
 			uiFiles({ filesSaving: null });
 			m.close({ kind: "failed", short: FILES_SHORT.out }, "stage");
+			// The list may name a file that went or changed: the next press sees it as it is.
+			reread();
 		} finally {
 			record(r);
 		}
@@ -411,7 +413,9 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		if (why) return notSaved(r, why);
 		const v = vm!;
 		uiFiles({ filesSaving: f.path });
-		void sendOut(r, name, () => g.readShared(v, f));
+		void sendOut(r, name, () => g.readShared(v, f, { max: SAVE_MAX }).catch((e: unknown) => {
+			throw e instanceof TooBigToRead ? new TooBig(e.bytes) : e;
+		}));
 	}
 
 	function saveAll() {
@@ -431,9 +435,9 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				uiFiles({ filesSaving: f.path });
 				let blob: Blob;
 				try {
-					blob = await g.readShared(v, f);
+					blob = await g.readShared(v, f, { max: SAVE_MAX - got });
 				} catch (e) {
-					throw new Error(`${f.rel}: ${said(e)}`);
+					throw e instanceof TooBigToRead ? new TooBig(got + e.bytes) : new Error(`${f.rel}: ${said(e)}`);
 				}
 				// The sizes are the ones read: a file may have changed since the list.
 				got += blob.size;

@@ -26,8 +26,8 @@
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { cleanup, IDLE_MS, Idle, idleWatch, pipeCounted, readText, TooLong } from "./android-apk.ts";
-import { guestName, readPaths } from "./upload.ts";
-import { FILE_CHANGED, filesIdle, filesUnread, filesUserFailed, NOT_PLAIN_FILE, type FilesTab } from "./wasmdroid-text.ts";
+import { guestName, NotAFile, readPaths } from "./upload.ts";
+import { FILE_CHANGED, FILE_GONE, filesIdle, filesUnread, filesUserFailed, type FilesTab } from "./wasmdroid-text.ts";
 
 /** The user every shared-file call runs as: shell. Never root. */
 export const FILES_USER = 2000;
@@ -56,6 +56,14 @@ const TEMP_NAME = /^\.wasmdroid-in\.[\w-]+$/;
 
 /** A send ended by its signal. */
 export class Cancelled extends Error {}
+/** A read passed its `max`: `bytes` read when it was stopped. */
+export class TooBigToRead extends Error {
+	readonly bytes: number;
+	constructor(bytes: number) {
+		super(`read ${bytes} bytes, past the most a save takes`);
+		this.bytes = bytes;
+	}
+}
 /** The browser could not read the file being sent. */
 class Unread extends Error {}
 
@@ -348,19 +356,32 @@ export async function listShared(v: KernelHandle, tab: FilesTab): Promise<Shared
 	return { files: all.slice(0, LIST_MAX), more: Math.max(0, all.length - LIST_MAX), guestNow };
 }
 
-/** One listed file's bytes (readPaths as FILES_USER), under an idle limit (default READ_IDLE_MS); a path that is no plain file now is refused. */
-export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: number } = {}): Promise<Blob> {
-	const limitMs = o.limitMs ?? READ_IDLE_MS;
-	const w = idleWatch(limitMs, () => {});
+/**
+ * One listed file's bytes (readPaths as FILES_USER), under an idle limit (default READ_IDLE_MS). A path that is no
+ * plain file now (gone, or a folder) is refused before any read (FILE_GONE); a read past `max` bytes is stopped at
+ * once and rejects with TooBigToRead, so a file that grew since the list never fills the page's memory.
+ */
+export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: number; max?: number } = {}): Promise<Blob> {
+	const limitMs = o.limitMs ?? READ_IDLE_MS, max = o.max ?? Infinity;
+	// The read ends at the idle limit or past `max`, whichever comes first.
+	const stop = new AbortController();
+	const w = idleWatch(limitMs, () => stop.abort(new Idle()));
 	try {
 		w.arm();
 		await w.guard(ensureFilesUser(v));
-		const r = await w.guard(readPaths(v, [f.path], { user: FILES_USER, signal: w.signal, onBytes: () => w.arm() }));
-		// readPaths tars what is no plain file and names it NAME.tar.gz.
-		if (r.name !== f.path.slice(f.path.lastIndexOf("/") + 1)) throw new Error(NOT_PLAIN_FILE);
+		const r = await w.guard(readPaths(v, [f.path], {
+			user: FILES_USER,
+			signal: stop.signal,
+			fileOnly: true,
+			onBytes: (got) => {
+				w.arm();
+				if (got > max && !stop.signal.aborted) stop.abort(new TooBigToRead(got));
+			},
+		}));
 		return r.blob;
 	} catch (e) {
 		if (e instanceof Idle) throw new Error(filesIdle(limitMs));
+		if (e instanceof NotAFile) throw new Error(FILE_GONE);
 		throw e;
 	} finally {
 		w.stop();

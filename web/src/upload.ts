@@ -126,17 +126,22 @@ export function uriPaths(list: string): string[] {
 	return out;
 }
 
+/** readPaths with `fileOnly`: the path is no plain file (gone, a folder, or more than one path). */
+export class NotAFile extends Error {}
+
 /**
  * The guest's `paths` as one file for the host: a single file as it is, under its name; a folder or several as a
- * .tar.gz. `user` runs the test and the read as that user; `signal` ends the read (its program killed) and rejects;
- * `onBytes` gets the bytes read so far.
+ * .tar.gz. `user` runs the test and the read as that user; `signal` ends the read (its program killed) and rejects
+ * with its reason; `onBytes` gets the bytes read so far; `fileOnly` rejects with NotAFile, before any read, unless
+ * `paths` is one plain file.
  */
-export async function readPaths(vm: KernelHandle, paths: readonly string[], opts: { user?: string | number; signal?: AbortSignal; onBytes?: (got: number) => void } = {}): Promise<{ name: string; blob: Blob }> {
+export async function readPaths(vm: KernelHandle, paths: readonly string[], opts: { user?: string | number; signal?: AbortSignal; onBytes?: (got: number) => void; fileOnly?: boolean } = {}): Promise<{ name: string; blob: Blob }> {
 	const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || "root";
 	const dir = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
 	const as = { user: opts.user, signal: opts.signal };
 	const first = paths[0]!;
 	const single = paths.length === 1 && (await vm.exec("test", ["-f", first], as)).exitCode === 0;
+	if (opts.fileOnly && !single) throw new NotAFile(`not a plain file: ${paths.join(" ")}`);
 	const same = paths.every((p) => dir(p) === dir(first));
 	const p = single
 		? await vm.spawn("cat", ["--", first], { pty: false, ...as })

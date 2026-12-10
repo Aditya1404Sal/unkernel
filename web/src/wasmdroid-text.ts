@@ -456,7 +456,8 @@ export const filesUnread = (name: string, why: string) => `${FILES_UNREAD} ${nam
 export const FILE_CHANGED = "(it changed since it was chosen)";
 export const FILES_IDLE = "no progress from the phone";
 export const filesIdle = (ms: number) => `${FILES_IDLE} for ${ms / 1000} s`;
-export const NOT_PLAIN_FILE = "not a plain file";
+/** Why a listed file cannot be saved now: it went, or a folder took its name. */
+export const FILE_GONE = "it is no longer in the phone, or it is a folder now";
 export const filesUserFailed = (why: string) => `the phone could not be set up for files: ${why}`;
 
 /** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
