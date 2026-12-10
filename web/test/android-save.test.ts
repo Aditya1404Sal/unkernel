@@ -357,6 +357,21 @@ test("saveGpuSnapshot ends the shell before its snapshot", async () => {
 /** android.ts as text, comments dropped (a comment may name a call). */
 const androidTs = () => readFileSync(new URL("../src/android.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 
+test("every save in android.ts ends the terminal's shell first: each savePhone( and saveGpuSnapshot( call passes beforeSnapshot", () => {
+	const src = androidTs();
+	const calls = [...src.matchAll(/\b(savePhone|saveGpuSnapshot)\(/g)].map((m) => {
+		// The call's arguments, to its closing parenthesis.
+		let depth = 0, i = m.index + m[0].length - 1;
+		for (; i < src.length; i++) {
+			if (src[i] === "(") depth++;
+			else if (src[i] === ")" && --depth === 0) break;
+		}
+		return [m[1], src.slice(m.index, i + 1)] as const;
+	});
+	assert.deepEqual(calls.map(([name]) => name), ["saveGpuSnapshot", "savePhone", "savePhone"], "Save snapshot; the copy; Save my phone, Download and Share");
+	for (const [name, args] of calls) assert.match(args, /\bbeforeSnapshot\b/, `${name}: ${args.slice(0, 120)}`);
+});
+
 test("Advanced's Save snapshot leaves no machine to the terminal from its hook on, and gives it back after a refusal", () => {
 	const src = androidTs();
 	const button = src.slice(src.indexOf("function saveButton("), src.indexOf("let phoneSaveCount"));
