@@ -1486,7 +1486,6 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 		if (memory) throw memory;
 	} catch (e) {
 		notContinued(notRestored(e), 1);
-		receivedGoes();
 		return false;
 	}
 	enterPhone(res, m.display.dpi);
@@ -1505,7 +1504,6 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	if ("why" in r) {
 		notContinued(r.why, r.tries);
 		startMark(false);
-		receivedGoes();
 		setPhase("landing");
 		setRan(null);
 		useScreen(androidUi.get().res);
@@ -1514,14 +1512,8 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	mark("continued");
 	facts.continue = { outcome: "continued", ...(r.tries > 1 ? { tries: r.tries } : {}) };
 	sessionGpu = m.gpuSaved;
-	receivedGoes();
 	phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries }, m.phoneId, releaseLock);
 	return true;
-}
-
-/** A received phone's circle ("Shared phone") goes: that phone starts, or its Continue failed. */
-function receivedGoes() {
-	if (androidUi.get().receive?.stage === "received") uiReceive(null);
 }
 
 /** A Continue that failed (`why`, after `tries`): the status line `snapshot` and the welcome card say why; the saved phone stays. */
@@ -2199,9 +2191,8 @@ function startReceive(): boolean {
 		if (out.kind === "received" && isSaved(saved)) {
 			facts.saved = { made: saved.manifest.made, bytes: saved.manifest.bytes, release: saved.manifest.release, offered: true, received: true };
 			heldCards = null;
-			// The circle shows it until its Continue starts the phone or fails (receivedGoes); set before that Continue runs.
-			uiReceive({ stage: "received" });
-			return offerLoaded(saved, gpu) ? "received" as const : null;
+			offerLoaded(saved, gpu);
+			return null;
 		}
 		if (out.kind === "ended" && (out.why === "gone" || out.why === "taken" || out.why === "used")) shareSecret = null;
 		// This side's Cancel or its No to the replace question: the card goes, the old save stays.
@@ -2212,7 +2203,7 @@ function startReceive(): boolean {
 		return { stage: "ended", text: shareEndText("get", "broken") } as const;
 	}).then((card) => {
 		receiveRuns = false;
-		if (card !== "received") uiReceive(card);
+		uiReceive(card);
 		uiLoad({ canLoad: loadOpen });
 		if (!heldCards) return;
 		uiWelcome(heldCards.welcome);

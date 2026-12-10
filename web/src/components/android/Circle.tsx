@@ -33,11 +33,11 @@ export function Circle({ hide }: { hide: boolean }) {
 	// Start waits while a shared phone arrives: it would boot over the files being written.
 	const receiving = !!receive && receive.stage !== "ended";
 	const continues = useAndroidUi((s) => !!s.welcome && !!s.savedPhone?.mine);
-	const shared = sharedCircle(c, receive);
+	const shared = sharedCircle(receive);
 	const { title, sub } = shared ? sharedCircleWords(shared) : circleWords(c, new Date(), undefined, kept ?? undefined, continues);
 	const ring = !!shared || c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
 	const pct = shared
-		? shared.kind === "receiving" && shared.total > 0 ? Math.min(100, (shared.n / shared.total) * 100) : shared.kind === "received" ? 100 : 0
+		? shared.kind === "receiving" && shared.total > 0 ? Math.min(100, (shared.n / shared.total) * 100) : 0
 		: c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
 	const spin = shared ? shared.kind === "joining" || shared.kind === "words" : c.kind === "checking" || c.kind === "starting";
 	// Under the ring: the sub line where there is one, else the words.
@@ -72,8 +72,8 @@ export function Circle({ hide }: { hide: boolean }) {
 				<input id="copy-link-text" className="android-copytext" type="text" readOnly value={copyText} aria-label="The link, to copy by hand"
 					onFocus={(e) => e.currentTarget.select()} />
 			)}
-			{(c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
-			{report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
+			{!shared && (c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
+			{!shared && report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>
 	);
 }

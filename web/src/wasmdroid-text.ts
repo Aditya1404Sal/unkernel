@@ -301,9 +301,8 @@ const pct = (got: number, total: number) => (total > 0 ? (got >= total ? 100 : M
 export function sharedCircleWords(s: SharedCircle): { title: string; sub: string } {
 	switch (s.kind) {
 		case "joining": return { title: "Shared phone", sub: RECEIVE_JOINING };
-		case "words": return { title: "Shared phone", sub: "Check the two words below with the sender." };
+		case "words": return { title: "Shared phone", sub: "Check the two words with the sender." };
 		case "receiving": return { title: `${pct(s.n, s.total)}%`, sub: `Shared phone · receiving ${MB(s.n)} of ${MB(s.total)} MB` };
-		case "received": return { title: "Starting…", sub: "Shared phone" };
 	}
 }
 

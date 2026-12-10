@@ -41,8 +41,8 @@ export type ReportLinks = { mailto: string; gmail: string };
 
 /** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
 export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
-/** The receiver's card: the share's own states, its phone in until that phone starts (no card, the circle's), or its end. */
-export type ReceiveUi = GetState | { stage: "received" } | { stage: "ended"; text: string };
+/** The receiver's card: the share's own states, or its end. */
+export type ReceiveUi = GetState | { stage: "ended"; text: string };
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -257,7 +257,7 @@ export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => and
 /** A save runs, a file loads, or a share is received: what writes the saved phone, which a reload or the machine's end would cut short. */
 export const writesSaved = () => {
 	const { saving, loading, receive } = androidUi.get();
-	return saving || loading || (!!receive && receive.stage !== "received" && receive.stage !== "ended");
+	return saving || loading || (!!receive && receive.stage !== "ended");
 };
 /** A share sends the phone (its save, waiting, the words or the parts): Restart and a reload wait; Off never does. */
 export const shareRuns = () => {

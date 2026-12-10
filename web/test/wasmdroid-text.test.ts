@@ -45,9 +45,8 @@ test("circleWords: checking, downloading, ready, starting", () => {
 
 test("sharedCircleWords: each stage's title and line, exactly", () => {
 	assert.deepEqual(sharedCircleWords({ kind: "joining" }), { title: "Shared phone", sub: "Connecting to the sender\u2026" });
-	assert.deepEqual(sharedCircleWords({ kind: "words" }), { title: "Shared phone", sub: "Check the two words below with the sender." });
+	assert.deepEqual(sharedCircleWords({ kind: "words" }), { title: "Shared phone", sub: "Check the two words with the sender." });
 	assert.deepEqual(sharedCircleWords({ kind: "receiving", n: 10e6, total: 40e6 }), { title: "25%", sub: "Shared phone \u00b7 receiving 10 of 40 MB" });
-	assert.deepEqual(sharedCircleWords({ kind: "received" }), { title: "Starting\u2026", sub: "Shared phone" });
 	// The downloading rule: rounded, 100% only once everything is in.
 	assert.equal(sharedCircleWords({ kind: "receiving", n: 40e6 - 1, total: 40e6 }).title, "99%");
 	assert.equal(sharedCircleWords({ kind: "receiving", n: 40e6, total: 40e6 }).title, "100%");

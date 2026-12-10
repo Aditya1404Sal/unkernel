@@ -3649,11 +3649,11 @@ not pressed, and on the sender's side a receiver's "this browser" is
 While a share is received, the phone's screen shows the shared phone, not
 the circle's own state (`src/shared-circle.ts` `sharedCircle`, words
 `sharedCircleWords`): joining and the words turn the ring with `Shared
-phone` in it, receiving fills it with the share's bytes, and once the
-phone is in (store `receive`: received, no card) it reads `Starting…`
-while the circle is ready or starting, until `continueTo` starts that
-phone or fails. Start, Delete, Download again and Boot fresh are not drawn
-meanwhile; a share that ends without a phone brings the circle back.
+phone` in it, and receiving fills it with the share's bytes. Start,
+Delete, Download again, Boot fresh, Retry and the report links are not
+drawn meanwhile. When the share ends, with its phone or without, the
+circle's own state is back (with the phone in: its download ring while
+the page's own download runs, then the phone starts).
 
 The page's wiring of a share (`src/android.ts`). Share asks first
 (`askShare`: No saves nothing), then saves the phone as Save my phone does
