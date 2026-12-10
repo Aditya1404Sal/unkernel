@@ -98,13 +98,12 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(sizeText(DATA_RAW_MAX), "1.1 GB");
 });
 
-test("a local build leaves out the sentence that Aurora's server refuses wasmdroid's network", () => {
+test("a local build drops Aurora's anonymous login from the list that does not work", () => {
 	assert.equal(apkDoesNot(false), APK_DOES_NOT);
 	const local = apkDoesNot(true);
-	assert.equal(local.length, APK_DOES_NOT.length);
-	assert.equal(local[0], "Aurora Store's anonymous login. Sign in with your Google account instead.");
-	assert.deepEqual(local.slice(1), APK_DOES_NOT.slice(1));
-	assert.ok(!local.some((t) => t.includes("refuses")));
+	assert.equal(local.length, APK_DOES_NOT.length - 1);
+	assert.deepEqual(local, APK_DOES_NOT.slice(1));
+	assert.ok(!local.some((t) => t.includes("Aurora")));
 });
 
 test("the internet line says where the phone's internet goes", () => {

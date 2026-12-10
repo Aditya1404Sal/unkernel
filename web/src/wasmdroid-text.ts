@@ -57,9 +57,8 @@ export const APK_DOES_NOT = [
 	"Saving a phone with more than 1.1 GB of new apps and data, such as one with a big game. Remove the game to save again.",
 ] as const;
 
-/** "Does not work" for a build: a local run's phone uses the person's own connection, which Aurora's server does not refuse. */
-export const apkDoesNot = (local: boolean): readonly string[] =>
-	local ? APK_DOES_NOT.map((t, i) => (i === 0 ? "Aurora Store's anonymous login. Sign in with your Google account instead." : t)) : APK_DOES_NOT;
+/** "Does not work" for a build: a local run's phone uses the person's own connection, where Aurora's anonymous login works, so its item is left out. */
+export const apkDoesNot = (local: boolean): readonly string[] => (local ? APK_DOES_NOT.slice(1) : APK_DOES_NOT);
 
 /** What a visit's download is kept as: `bytes` is what is stored; `memory`: the browser refused storage, so it is kept for this visit only. */
 export type Kept = { bytes: number; memory?: boolean };
