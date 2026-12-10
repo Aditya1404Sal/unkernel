@@ -374,13 +374,13 @@ export const termFailed = (why: string) => `Could not start a root shell: ${why}
 export type TermEndWhy = "save" | "share" | "off" | "layout";
 /** How a shell ended: the page's reasons (TermEndWhy), the shell's own exit or signal, or its connection lost. */
 export type TermEnd = { kind: TermEndWhy } | { kind: "exit"; code: number } | { kind: "signal"; signal: number } | { kind: "lost" };
-/** The line the panel or the console shows when the shell ended. */
+/** The line the panel or the console shows when the shell ended: what happened, never what a save holds (ruling F1). */
 export function termEndText(e: TermEnd): string {
 	switch (e.kind) {
-		case "save": return "The shell ended before the save, so nothing typed here is in it.";
-		case "share": return "The shell ended before the share, so nothing typed here goes with the phone.";
+		case "save": return "The shell ended before the save.";
+		case "share": return "The shell ended before the share.";
 		case "off": return "The phone is off, and the shell with it.";
-		case "layout": return "The shell ended when the window changed its layout.";
+		case "layout": return "The shell ended when the layout changed.";
 		case "exit": return e.code === 0 ? "The shell exited." : `The shell exited with status ${e.code}.`;
 		case "signal": return `The shell was killed by signal ${e.signal}.`;
 		case "lost": return "The phone's terminal server closed the shell. If New shell does not start, Restart Android.";

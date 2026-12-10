@@ -335,11 +335,11 @@ test("terminal: the design's copy, word for word", () => {
 	assert.equal(termFailed("no user 0"), "Could not start a root shell: no user 0");
 });
 
-test("termEndText: each end in its words", () => {
-	assert.equal(termEndText({ kind: "save" }), "The shell ended before the save, so nothing typed here is in it.");
-	assert.equal(termEndText({ kind: "share" }), "The shell ended before the share, so nothing typed here goes with the phone.");
+test("termEndText: each end in its words, saying only what happened (ruling F1: no claim about what a save holds)", () => {
+	assert.equal(termEndText({ kind: "save" }), "The shell ended before the save.");
+	assert.equal(termEndText({ kind: "share" }), "The shell ended before the share.");
 	assert.equal(termEndText({ kind: "off" }), "The phone is off, and the shell with it.");
-	assert.equal(termEndText({ kind: "layout" }), "The shell ended when the window changed its layout.");
+	assert.equal(termEndText({ kind: "layout" }), "The shell ended when the layout changed.");
 	assert.equal(termEndText({ kind: "exit", code: 0 }), "The shell exited.");
 	assert.equal(termEndText({ kind: "exit", code: 3 }), "The shell exited with status 3.");
 	assert.equal(termEndText({ kind: "signal", signal: 9 }), "The shell was killed by signal 9.");
