@@ -66,11 +66,11 @@ function useLeaving(portal: PortalUi): Shown | null {
 	return leaving;
 }
 
-/** Esc belongs to something else: the screen (Android's Back), a dialog or a field, the Get files panel, More's popover or the Files sheet. */
+/** Esc belongs to something else: the screen (Android's Back), a dialog or a field, the Get files panel, the terminal's panel (Esc is the shell's), More's popover or the Files sheet. */
 function escElsewhere(e: KeyboardEvent): boolean {
 	if (e.defaultPrevented) return true;
 	const focus = document.activeElement;
-	for (const el of [e.target, focus]) if (el instanceof Element && el.closest("#files-panel")) return true;
+	for (const el of [e.target, focus]) if (el instanceof Element && el.closest("#files-panel, #term-panel")) return true;
 	if (focus instanceof HTMLElement && (focus.id === "fb" || !!focus.closest("dialog") || focus.isContentEditable || focus.matches("input, textarea, select"))) return true;
 	const s = androidUi.get();
 	return s.layout === "stack" && (s.popover || s.filesOpen);

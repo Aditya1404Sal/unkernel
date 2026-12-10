@@ -188,6 +188,14 @@ test("Files' controls follow filesOff: the tiles, the tabs, Save and Save all; a
 	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-addfiles"\)\?\.focus\(\);/);
 });
 
+test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alone there, as in the Get files panel", () => {
+	const portal = component("FilesPortal.tsx");
+	const at = portal.indexOf("function escElsewhere(");
+	const esc = portal.slice(at, portal.indexOf("\n}\n", at));
+	assert.match(esc, /el\.closest\("#files-panel, #term-panel"\)/);
+	assert.match(component("TermPanel.tsx"), /<section id="term-panel"/);
+});
+
 test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
 	for (const id of ["row-addfiles", "row-getfiles", "row-files", "filesinput", "files-panel", "files-sheet", "files-add", "files-save-all"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
