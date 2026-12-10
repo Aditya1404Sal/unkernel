@@ -590,12 +590,12 @@ test("the relay's words are the copy's", () => {
 test("the relay how-to: its lines, exactly", () => {
 	assert.deepEqual(RELAY_HOWTO, [
 		"The phone's internet can go through a Wisp relay you run instead of ours: on your computer, or on your own server. Your own connection is then the only speed limit.",
-		"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and does not let the phone reach your local network.",
+		"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and refuses connections to this computer and to the private addresses of your network.",
 		"The script prints a link: open it, and the phone's internet goes through your relay for that visit. To keep your relay for later visits, in the settings beside the phone, under Internet, choose My own relay, enter `ws://127.0.0.1:6001/` and press Use. Then press Restart Android.",
 		"Chrome may ask to let this page reach devices on your local network. Allow it: that is how the page reaches the relay on your computer.",
 		"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`. On a phone, use a relay on a server: the script runs on computers only.",
 		"Your relay sees what ours sees: which sites the phone connects to, not what it sends. If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
-		"While it runs, any site you allow to reach your local network can use it. Stop it when you are done.",
+		"While it runs, it answers wasmdroid.dev's page only: other sites in your browser cannot use it. Stop it when you are done.",
 	]);
 	// Code spans come in pairs, so each line renders its commands and addresses as code.
 	for (const l of RELAY_HOWTO) assert.equal((l.match(/`/g)?.length ?? 0) % 2, 0, l);
