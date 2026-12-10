@@ -240,6 +240,16 @@
 /* Save my phone and Download: two tiles of the grid (wide), a row of More's sheet (stacked); the card after a save, or
    the room line. */
 #android[data-layout="stack"] .cc-save { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Share's Beta badge, for now: a quiet, opaque pill in the accent (its text darker in light, lighter in dark), on the
+   label's line; stacked, where the row has no width to spare, smaller, on the button's top right corner. */
+.cc-tile-name { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cc-beta {
+	padding: 0 5px; border: 1px solid color-mix(in srgb, var(--color-accent) 40%, var(--color-bg)); border-radius: 999px;
+	background: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg)); color: color-mix(in srgb, var(--color-accent) 80%, var(--color-ink));
+	font: 600 10px/14px var(--font-sans);
+}
+#android[data-layout="stack"] #row-share { position: relative; }
+#android[data-layout="stack"] .cc-beta { position: absolute; top: -8px; right: -6px; padding: 0 4px; font-size: 9px; line-height: 12px; }
 .cc-savecard { display: flex; flex-direction: column; gap: 4px; }
 .cc-words { font: 600 20px/1.3 var(--font-mono); letter-spacing: .02em; }
 .cc-savecard-actions { display: flex; gap: 8px; margin-top: 4px; }

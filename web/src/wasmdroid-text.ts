@@ -219,6 +219,9 @@ export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it 
 /** Share: the tile, its question and warning, the sender's card and the receiver's, and why a share ends. */
 export const SHARE_LABEL = "Share";
 export const SHARE_TIP = "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.";
+/** Share is beta for now: the tile's badge, and its hint (the tile's description, first in its hover help). */
+export const SHARE_BETA_LABEL = "Beta";
+export const SHARE_BETA_HINT = "Experimental: Share is still a work in progress, so expect some bugs.";
 export const SHARE_ASK = "Share your phone?";
 export const SHARE_WARNING = "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. Each of you sees the other's internet address. Share only with someone you trust.";
 export const SHARE_OK = "Save and make a link";

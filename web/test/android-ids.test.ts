@@ -103,6 +103,20 @@ test("the tiles carry their hover help as data-help, not a title, and the page m
 	assert.match(component("HelpTip.tsx"), /createPortal\(/);
 });
 
+test("Share's tile has the Beta badge beside its label, out of its name, and the hint first in its hover help and as its description", () => {
+	const tile = /<button id="row-share"[^>]*>[\s\S]*?<\/button>/.exec(component("SettingsPopover.tsx"))?.[0] ?? "";
+	assert.match(tile, /data-help=\{`\$\{SHARE_BETA_HINT\} \$\{SHARE_TIP\}`\}/);
+	assert.match(tile, /aria-description=\{SHARE_BETA_HINT\}/);
+	assert.ok(!/\btitle=/.test(tile), "the hover help is data-help, not a title");
+	assert.match(tile, /<span className="cc-tile-name">\{SHARE_LABEL\}<span className="cc-beta" aria-hidden="true">\{SHARE_BETA_LABEL\}<\/span><\/span>/);
+	const css = readFileSync(`${web}src/android.css`, "utf8");
+	assert.match(css, /\n\.cc-tile-name \{[^}]*white-space: nowrap/);
+	assert.match(css, /\n\.cc-beta \{[^}]*var\(--color-accent\)/);
+	// The stacked row has no width to spare (390 px fits all three tiles by 2 px): there the badge takes none.
+	assert.match(css, /\n#android\[data-layout="stack"\] #row-share \{ position: relative; \}/);
+	assert.match(css, /\n#android\[data-layout="stack"\] \.cc-beta \{[^}]*position: absolute/);
+});
+
 test("the theme switch is Theme with a sun or a moon, and no visible text says Look", () => {
 	const row = component("PhoneRow.tsx");
 	assert.match(row, /theme === "dark" \? <MoonIcon size=\{16\} \/> : <SunIcon size=\{16\} \/>/);

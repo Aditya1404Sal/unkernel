@@ -18,7 +18,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
-import { RECEIVE_WAITS, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
+import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
@@ -348,6 +348,11 @@ test("Share's texts: each constant is its copy, the functions format as the brie
 	assert.equal(shareSentText(440e6, 151000), "Sent 440 MB in 2 min 31 s. They now have their own copy of your phone.");
 	assert.equal(checkWordsText(["maple", "river"]), "maple \u00b7 river");
 	assert.equal(receiveNoRoom(100e6, 330e6), "this browser keeps too little for it (100 MB free, 330 MB needed)");
+});
+
+test("Share is beta for now: its badge says Beta, its hint says to expect bugs", () => {
+	assert.equal(SHARE_BETA_LABEL, "Beta");
+	assert.equal(SHARE_BETA_HINT, "Experimental: Share is still a work in progress, so expect some bugs.");
 });
 
 test("shareEndText: every reason, on each side where it differs", () => {
