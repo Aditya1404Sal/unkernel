@@ -62,6 +62,13 @@ test("LINE_SH under this machine's sh: output, the marker's status and folder, c
 	assert.ok(!r.stdout.includes("never"));
 });
 
+test("LINE_SH's marker survives a command that changes PATH or defines a printf function", () => {
+	const lines = [["b.1", "printf() { :; }"], ["b.2", "PATH=/nonexistent"], ["b.3", "echo still"]];
+	const r = spawnSync("/bin/sh", ["-c", LINE_SH, "/bin/sh"], { input: lines.map(([id, l]) => lineCommand(id!, l!)).join(""), cwd: "/", encoding: "utf8" });
+	assert.deepEqual([...r.stdout.matchAll(/\x1e(\S+) (\d+) /g)].map((m) => m[1]), ["b.1", "b.2", "b.3"]);
+	assert.ok(r.stdout.includes("still\n\x1eb.3 0 /"));
+});
+
 test("the guest scripts parse under this machine's sh; ENV_SH is ZYGOTE_SH, then zygote64's environ", () => {
 	assert.equal(ENV_SH, `${ZYGOTE_SH}\nexec cat /proc/$z/environ`);
 	for (const [name, sh] of Object.entries({ ENV_SH, LINE_SH, END_SH, STOP_SH })) {
@@ -118,6 +125,24 @@ test("ConsoleFeed: an escape cut across chunks is held back; notes and commands 
 	assert.equal(f.lines, before, "the same lines, the same array");
 	f.cmd("root@wasmdroid:/ # x");
 	assert.notEqual(f.lines, before, "a change, a new array");
+});
+
+test("ConsoleFeed: an unterminated OSC ends at a line's end or a marker, never swallowing the marker", () => {
+	const f = new ConsoleFeed();
+	assert.deepEqual(f.out("\x1b]0;binary junk\x1ek.1 0 /\x1e\n", "k.1"), { status: 0, cwd: "/" });
+	const g = new ConsoleFeed();
+	assert.equal(g.out("\x1b]2;no end\nnext line\n", "k.1"), null);
+	assert.deepEqual(g.out("\x1ek.1 3 /data\x1e\n", "k.1"), { status: 3, cwd: "/data" });
+	assert.deepEqual(g.lines.map((l) => l.text), ["", "next line"]);
+});
+
+test("ConsoleFeed: stderr between two halves of a marker on stdout neither breaks it nor ends a command; a folder with \\x1e in it", () => {
+	const f = new ConsoleFeed();
+	assert.equal(f.out("abc\x1ek.1 0 /da", "k.1", "out"), null);
+	assert.equal(f.out("+ printf\n", "k.1", "err"), null);
+	assert.deepEqual(f.out("ta\x1e\n", "k.1", "out"), { status: 0, cwd: "/data" });
+	assert.equal(f.out("\x1ek.2 0 /\x1e\n", "k.2", "err"), null, "a marker only from stdout");
+	assert.deepEqual(new ConsoleFeed().out("\x1ek.3 0 /data/a\x1eb\x1e\n", "k.3"), { status: 0, cwd: "/data/a\x1eb" });
 });
 
 test("ctrlOf and termKeySeq: the latched Ctrl, arrows in both cursor modes, Esc, Tab, ^C", () => {
@@ -357,6 +382,35 @@ test("stop: SIGINT to the shell's group, SIGKILL to the rest from 2 s on, Stoppe
 	assert.equal(h.api.run("true"), true);
 	h.proc.push("\x1eabcdef012345.2 0 /\x1e\n"); await tick();
 	assert.notEqual(h.ui().lines.at(-1)!.text, TERM_STOPPED, "only after a Stop");
+});
+
+test("the console's shell's own stderr between two halves of a marker: the command still ends", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.run("cd /data");
+	h.proc.push("\x1eabcdef012345.1 0 /da"); await tick();
+	h.proc.pushErr("+ printf\n"); await tick();
+	h.proc.push("ta\x1e\n"); await tick();
+	assert.deepEqual([h.ui().running, h.ui().cwd], [false, "/data"]);
+});
+
+test("Stop again 2 s or more after the KILL ends the shell (a console stuck in a command has a way out)", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.run("exec >/dev/null");
+	h.api.stop();
+	h.clock += 2000;
+	h.api.stop();
+	h.clock += 1000;
+	h.api.stop();
+	assert.equal(h.ui().state, "open", "within 2 s of the KILL: nothing");
+	h.clock += 1000;
+	h.api.stop();
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().running, h.api.runs[0]!.end], ["ended", termEndText({ kind: "stop" }), false, "stop"]);
+	await tick();
+	assert.equal(h.proc.closed, 1);
+	await h.api.end("save");
+	assert.deepEqual(h.execs.filter((e) => e.argv[2] === END_SH).map((e) => e.argv[4]), ["321"]);
 });
 
 test("a late Stop: its exec is aborted once the command ended by itself, and Stopped. only for a status above 128", async () => {

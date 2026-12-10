@@ -3001,13 +3001,20 @@ panel's rows, tiles and settings with their components.
   the id is a random nonce and a count), is checked in a child shell
   (`-n`: a typo cannot end the loop), runs with stdin from `/dev/null`
   and stderr into stdout, and a marker line `\036<id> <status> <folder>\036`
-  ends it (the prompt's folder); one command at a time. Its output
-  (`ConsoleFeed`) is plain text: escape sequences dropped, a lone CR
-  ends a line, at most 1000 lines of at most 2000 characters, into the
-  store at most once a frame. Stop sends SIGINT to the shell's process
+  ends it (the prompt's folder; printed with `command -p printf`, so a
+  command that changes `PATH` or defines a `printf` function keeps the
+  markers); one command at a time. Its output (`ConsoleFeed`) is plain
+  text: escape sequences dropped (an unterminated OSC ends at a line's
+  end or a marker), a lone CR ends a line, at most 1000 lines of at most
+  2000 characters, into the store at most once a frame; each stream
+  holds back its own unfinished escape or marker, and only stdout ends
+  a command (the shell's own stderr never does). Stop sends SIGINT to the shell's process
   group (`STOP_SH`; the shell traps it and lives on); a second Stop 2 s
   or more after it (`STOP_KILL_MS`) sends SIGKILL to the group's other
-  processes. Once the command ends, a Stop still on its way is aborted
+  processes, and a third 2 s or more after the KILL ends the shell
+  ("Stop ended the shell.", then New shell): a command whose marker
+  never comes (`exec >/dev/null`, a process in a session of its own)
+  cannot hold the console. Once the command ends, a Stop still on its way is aborted
   (it does not reach the next command), and "Stopped." shows only for a
   status above 128. The end before a snapshot: every save (Save my phone,
   Download, the room line's copy, Share, Advanced's Save snapshot)

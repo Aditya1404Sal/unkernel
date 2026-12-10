@@ -340,6 +340,7 @@ test("termEndText: each end in its words, saying only what happened (ruling F1: 
 	assert.equal(termEndText({ kind: "share" }), "The shell ended before the share.");
 	assert.equal(termEndText({ kind: "off" }), "The phone is off, and the shell with it.");
 	assert.equal(termEndText({ kind: "layout" }), "The shell ended when the layout changed.");
+	assert.equal(termEndText({ kind: "stop" }), "Stop ended the shell.");
 	assert.equal(termEndText({ kind: "exit", code: 0 }), "The shell exited.");
 	assert.equal(termEndText({ kind: "exit", code: 3 }), "The shell exited with status 3.");
 	assert.equal(termEndText({ kind: "signal", signal: 9 }), "The shell was killed by signal 9.");

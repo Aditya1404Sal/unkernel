@@ -370,8 +370,11 @@ export const TERM_NO_ANDROID_ENV = "Android's environment was not found, so some
 export const TERM_NO_SERVER = "The phone's terminal server did not answer within 30 s. Restart Android starts it again.";
 /** A shell that could not start (`why`: the reason, kwtty's prefix dropped). */
 export const termFailed = (why: string) => `Could not start a root shell: ${why}`;
-/** Why the page ended a shell: a save or a share comes (the shell ends first), the phone goes off, the layout changed. */
-export type TermEndWhy = "save" | "share" | "off" | "layout";
+/**
+ * Why the page ended a shell: a save or a share comes (the shell ends first), the phone goes off, the layout changed, or
+ * Stop was pressed again after its KILL (the console's command never ended).
+ */
+export type TermEndWhy = "save" | "share" | "off" | "layout" | "stop";
 /** How a shell ended: the page's reasons (TermEndWhy), the shell's own exit or signal, or its connection lost. */
 export type TermEnd = { kind: TermEndWhy } | { kind: "exit"; code: number } | { kind: "signal"; signal: number } | { kind: "lost" };
 /** The line the panel or the console shows when the shell ended: what happened, never what a save holds (ruling F1). */
@@ -381,6 +384,7 @@ export function termEndText(e: TermEnd): string {
 		case "share": return "The shell ended before the share.";
 		case "off": return "The phone is off, and the shell with it.";
 		case "layout": return "The shell ended when the layout changed.";
+		case "stop": return "Stop ended the shell.";
 		case "exit": return e.code === 0 ? "The shell exited." : `The shell exited with status ${e.code}.`;
 		case "signal": return `The shell was killed by signal ${e.signal}.`;
 		case "lost": return "The phone's terminal server closed the shell. If New shell does not start, Restart Android.";

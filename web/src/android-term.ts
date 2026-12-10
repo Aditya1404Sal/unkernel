@@ -64,15 +64,16 @@ export function shellEnv(zygote: Record<string, string> | null, shape: TermShape
 /**
  * The line console's shell: `SH -c LINE_SH SH`, on pipes. Each stdin line is `ID COMMAND` (lineCommand); the command
  * runs with stdin from /dev/null and stderr on stdout, after a syntax check (`$0 -n`: a typo such as an open quote would
- * otherwise end the loop), and a line `\x1e{ID} {STATUS} {PWD}\x1e` ends it. The shell ignores SIGINT (Stop's), and a
- * read cut short by it goes on; `exit` in a command ends the shell.
+ * otherwise end the loop), and a line `\x1e{ID} {STATUS} {PWD}\x1e` ends it (`command -p printf`: a command that
+ * changes PATH or defines a printf function does not stop the markers). The shell ignores SIGINT (Stop's), and a read
+ * cut short by it goes on; `exit` in a command ends the shell.
  */
 export const LINE_SH = `trap : INT
 while :; do
 	IFS= read -r l || { [ $? -gt 128 ] && continue; exit 0; }
 	n=\${l%% *} c=\${l#* }
 	if "$0" -n -c "$c" </dev/null 2>&1; then command eval "$c" </dev/null 2>&1; else ( exit 2 ); fi
-	printf '\\036%s %s %s\\036\\n' "$n" "$?" "$PWD"
+	command -p printf '\\036%s %s %s\\036\\n' "$n" "$?" "$PWD"
 done`;
 /** A command for LINE_SH: its `id`, a space, the line with each CR, LF and NUL as a space (one line, always). */
 export const lineCommand = (id: string, line: string) => `${id} ${line.replace(/[\r\n\0]/g, " ")}\n`;
@@ -93,14 +94,15 @@ export const END_MS = 3000;
 const UNSWEPT_MAX = 8;
 /**
  * Stop in the line console, as root: `SH -c STOP_SH sh PGID INT|KILL`. INT goes to the shell's whole group (the shell
- * ignores it); KILL to every process of the group but the shell.
+ * ignores it); KILL to every process of the group but the shell. A Stop STOP_KILL_MS or more after the KILL ends the
+ * shell (the page's end: a command whose marker never comes cannot hold the console).
  */
 export const STOP_SH = `case "$2" in
 INT) kill -s INT -- -"$1" ;;
 KILL) for p in $(pgrep -g "$1"); do [ "$p" = "$1" ] || kill -s KILL "$p" 2>/dev/null; done ;;
 esac
 exit 0`;
-/** A second Stop this long after the first sends KILL. */
+/** A second Stop this long after the first sends KILL; a third this long after the KILL ends the shell. */
 export const STOP_KILL_MS = 2000;
 
 /** How a command of the console ended: its status and the shell's folder after it. */
@@ -118,7 +120,8 @@ let lineIds = 0;
  * The line console's lines from the shell's decoded output (out), the commands as typed (cmd) and the page's notes
  * (note). Output is plain text: CSI and OSC sequences, other escape sequences and C0 controls but LF and TAB are dropped;
  * CRLF and a lone CR end a line. An unterminated line stays the last and grows. With a command's `id`, its marker
- * (LINE_SH) ends it: out() returns the status and folder; a marker cut across chunks is held back until it is whole.
+ * (LINE_SH, on stdout only) ends it: out() returns the status and folder; a marker or an escape cut across chunks is
+ * held back, for each stream on its own, until it is whole.
  */
 export class ConsoleFeed {
 	#lines: ConsoleLine[] = [];
@@ -127,8 +130,8 @@ export class ConsoleFeed {
 	#open = false;
 	/** A CR ended the last line: an LF right after it ends nothing more. */
 	#cr = false;
-	/** Text held back from the last out(): an escape sequence or a marker not yet whole. */
-	#held = "";
+	/** Text held back from each stream's last out(): an escape sequence or a marker not yet whole. */
+	#held = { out: "", err: "" };
 
 	/** The lines, oldest first: the same array until they change. */
 	get lines(): readonly ConsoleLine[] {
@@ -145,10 +148,14 @@ export class ConsoleFeed {
 		this.#push("note", text);
 	}
 
-	/** Output, decoded; `id`: the command whose marker ends it (null: none runs). The command's end once its marker came, else null. */
-	out(text: string, id: string | null): FeedDone | null {
-		const s = this.#held + text;
-		this.#held = "";
+	/**
+	 * Output of `stream`, decoded; `id`: the command whose marker ends it (null: none runs; stderr never ends one). The
+	 * command's end once its marker came, else null.
+	 */
+	out(text: string, id: string | null, stream: "out" | "err" = "out"): FeedDone | null {
+		const s = this.#held[stream] + text;
+		this.#held[stream] = "";
+		if (stream === "err") id = null;
 		const special = /[\x00-\x08\x0a-\x1f]/g;
 		let i = 0, done: FeedDone | null = null;
 		while (i < s.length) {
@@ -169,14 +176,14 @@ export class ConsoleFeed {
 			} else if (c === "\x1b") {
 				const n = escapeEnd(s, at);
 				if (n < 0) {
-					this.#held = s.slice(at);
+					this.#held[stream] = s.slice(at);
 					break;
 				}
 				i = n;
 			} else if (c === "\x1e" && id !== null) {
 				const r = markerAt(s, at, id);
 				if (r === "held") {
-					this.#held = s.slice(at);
+					this.#held[stream] = s.slice(at);
 					break;
 				}
 				if (r) {
@@ -237,7 +244,8 @@ function cut(t: string): string {
 
 /**
  * Where the escape sequence at `s[at]` (an ESC) ends: after a CSI's final byte, an OSC's BEL or ST, or an escape's final
- * byte after its intermediates; -1 while it is not whole (held back). One cut by a control or past ESCAPE_MAX ends there.
+ * byte after its intermediates; -1 while it is not whole (held back). One cut by a control or past ESCAPE_MAX ends there;
+ * an OSC ends at an LF or a \x1e too (unterminated, as in a binary file's bytes, it never swallows a line or a marker).
  */
 function escapeEnd(s: string, at: number): number {
 	let i = at + 1;
@@ -257,6 +265,7 @@ function escapeEnd(s: string, at: number): number {
 		for (i++; i < s.length && i - at <= ESCAPE_MAX; i++) {
 			const c = s.charCodeAt(i);
 			if (c === 0x07) return i + 1;
+			if (c === 0x0a || c === 0x1e) return i;
 			if (c === 0x1b) {
 				if (i + 1 >= s.length) return -1;
 				return s.charCodeAt(i + 1) === 0x5c ? i + 2 : i;
@@ -271,7 +280,10 @@ function escapeEnd(s: string, at: number): number {
 	return c >= 0x30 && c <= 0x7e ? i + 1 : i;
 }
 
-/** The marker of command `id` at `s[at]` (a \x1e): its end and what it says, "held" while it may still be one, else null. */
+/**
+ * The marker of command `id` at `s[at]` (a \x1e): its end and what it says, "held" while it may still be one, else null.
+ * It ends at the first `\x1e\n`, so a folder may hold a \x1e.
+ */
 function markerAt(s: string, at: number, id: string): { end: number; done: FeedDone } | "held" | null {
 	const head = `\x1e${id} `;
 	const rest = s.slice(at, at + head.length);
@@ -282,10 +294,8 @@ function markerAt(s: string, at: number, id: string): { end: number; done: FeedD
 	while (i < s.length && s.charCodeAt(i) >= 0x30 && s.charCodeAt(i) <= 0x39) i++;
 	if (i >= s.length) return i - at > MARKER_MAX ? null : "held";
 	if (i === digits || s[i] !== " ") return null;
-	const end = s.indexOf("\x1e", i + 1);
+	const end = s.indexOf("\x1e\n", i + 1);
 	if (end < 0) return s.length - at > MARKER_MAX ? null : "held";
-	if (end + 1 >= s.length) return "held";
-	if (s[end + 1] !== "\n") return null;
 	return { end: end + 2, done: { status: Number(s.slice(digits, i)), cwd: s.slice(i + 1, end) } };
 }
 
@@ -369,9 +379,12 @@ export interface TermApi {
 	resize(cols: number, rows: number, xpixel: number, ypixel: number): void;
 	/** Runs a line in the console: false unless a console is open with no command running. */
 	run(line: string): boolean;
-	/** Stop in the console: SIGINT to the running command, SIGKILL from STOP_KILL_MS after; aborted once the command ends. */
+	/**
+	 * Stop in the console: SIGINT to the running command, SIGKILL from STOP_KILL_MS after, the shell's end from
+	 * STOP_KILL_MS after that; aborted once the command ends.
+	 */
 	stop(): void;
-	/** Ends the session for `why` (a save, a share, Off, the layout); resolves within END_MS. */
+	/** Ends the session for `why` (a save, a share, Off, the layout, Stop); resolves within END_MS. */
 	end(why: TermEndWhy): Promise<void>;
 	/** The page's layout changed: a session of the other layout's shape ends. */
 	layoutChanged(layout: "wide" | "stack"): void;
@@ -458,7 +471,7 @@ interface Session {
 	readonly nonce: string;
 	n: number;
 	cwd: string;
-	cmd: { id: string; intAt?: number; stops?: AbortController } | null;
+	cmd: { id: string; intAt?: number; killAt?: number; stops?: AbortController } | null;
 	linesQueued: boolean;
 }
 
@@ -617,8 +630,8 @@ export function termSession(o: TermOptions): TermApi {
 		s.stdin = proc.stdin.getWriter();
 		o.ui({ state: "open", lines: feed.lines });
 		o.status(`open: pid ${proc.pid} (console)`);
-		void read(s, proc.stdout);
-		void read(s, proc.stderr);
+		void read(s, proc.stdout, "out");
+		void read(s, proc.stderr, "err");
 		watch(s, proc.ended);
 	}
 
@@ -646,7 +659,7 @@ export function termSession(o: TermOptions): TermApi {
 	}
 
 	/** One of the console's streams into its feed, decoded on its own. */
-	async function read(s: Session, stream: ReadableStream<Uint8Array>) {
+	async function read(s: Session, stream: ReadableStream<Uint8Array>, from: "out" | "err") {
 		const reader = stream.getReader();
 		const dec = new TextDecoder();
 		try {
@@ -654,17 +667,17 @@ export function termSession(o: TermOptions): TermApi {
 				const r = await reader.read();
 				if (r.done) break;
 				if (s.closing) return void reader.cancel().catch(() => {});
-				feedOut(s, dec.decode(r.value, { stream: true }));
+				feedOut(s, dec.decode(r.value, { stream: true }), from);
 			}
-			feedOut(s, dec.decode());
+			feedOut(s, dec.decode(), from);
 		} catch {
 			// The session failed: `ended` says how.
 		}
 	}
 
-	function feedOut(s: Session, text: string) {
+	function feedOut(s: Session, text: string, from: "out" | "err") {
 		if (!text || !s.feed) return;
-		const done = s.feed.out(text, s.cmd?.id ?? null);
+		const done = s.feed.out(text, s.cmd?.id ?? null, from);
 		if (done && s.cmd) {
 			s.cmd.stops?.abort();
 			// Stopped by a signal: a command that ended by itself meanwhile says nothing.
@@ -830,8 +843,15 @@ export function termSession(o: TermOptions): TermApi {
 			if (c.intAt === undefined) {
 				c.intAt = t;
 				sig = "INT";
-			} else if (t - c.intAt >= STOP_KILL_MS) sig = "KILL";
-			else return;
+			} else if (c.killAt === undefined) {
+				if (t - c.intAt < STOP_KILL_MS) return;
+				c.killAt = t;
+				sig = "KILL";
+			} else {
+				// Its marker never came (output sent elsewhere, a process in a session of its own): the shell ends.
+				if (t - c.killAt >= STOP_KILL_MS) void end("stop");
+				return;
+			}
 			c.stops ??= new AbortController();
 			const signal = AbortSignal.any([c.stops.signal, AbortSignal.timeout(STOP_EXEC_MS)]);
 			void s.vm.exec(SH, ["-c", STOP_SH, "sh", String(s.pid), sig], { user: 0, signal }).catch(() => {});
