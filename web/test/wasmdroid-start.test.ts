@@ -230,9 +230,12 @@ const hash = src.slice(src.indexOf('addEventListener("hashchange"'));
 test("android.ts: a load with a share link asks nothing of /lineage/ before its phone", () => {
 	const at = main.indexOf("const shareAtLoad = !!shareSecret;");
 	assert.ok(at >= 0 && at < main.indexOf("siteGpu()"), "shareAtLoad before the set's GPU check");
-	const gpuLine = main.split("\n").find((l) => l.includes("siteGpu()"));
-	assert.ok(gpuLine?.includes("!shareAtLoad"), "no GPU check of the set at a share load");
-	assert.ok(main.includes("if (!shareAtLoad) probe1440();"));
+	// Every call in main, not only the first.
+	const lines = main.split("\n");
+	const gpuLines = lines.filter((l) => l.includes("siteGpu("));
+	assert.ok(gpuLines.length > 0 && gpuLines.every((l) => l.includes("!shareAtLoad")), "no GPU check of the set at a share load");
+	const probeLines = lines.filter((l) => l.includes("probe1440("));
+	assert.ok(probeLines.length > 0 && probeLines.every((l) => l.includes("if (!shareAtLoad) probe1440();")), "no 1440p probe at a share load");
 	const probe = fn("function probe1440(");
 	assert.ok(once(src, 'fetch(RES["1440"].set)') && probe.includes('fetch(RES["1440"].set)'), "the 1440p probe only in probe1440");
 	assert.ok(visit.includes("probe1440();"), "a visit probes");
