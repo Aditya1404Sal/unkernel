@@ -117,7 +117,7 @@ export async function codePaths(vm: KernelHandle): Promise<Map<string, string>> 
 	return m;
 }
 
-async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
+export async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
 	const reader = stream.getReader();
 	const dec = new TextDecoder();
 	let t = "";
@@ -151,7 +151,7 @@ export function plainReason(reason: string): string {
 	}
 }
 
-class Idle extends Error {}
+export class Idle extends Error {}
 
 /** The free bytes of the data disk: `df -k /data`'s data line, its Available field (4th) times 1024. */
 export async function freeBytes(v: KernelHandle): Promise<number> {
@@ -172,10 +172,10 @@ export const OBB_STAGE = "/data/local/tmp/wasmdroid-obb";
 const OBB_GROUP = 1079;
 
 /** A streamed entry held more bytes than its directory says. */
-class TooLong extends Error {}
+export class TooLong extends Error {}
 
 /** The idle limit of a copy or a session: `arm()` after every chunk and answer; at `limitMs` of none, `signal` aborts, `guard` rejects with Idle and `onIdle` runs. */
-function idleWatch(limitMs: number, onIdle: () => void) {
+export function idleWatch(limitMs: number, onIdle: () => void) {
 	const ctl = new AbortController();
 	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
 	aborted.catch(() => {});
@@ -201,7 +201,7 @@ function idleWatch(limitMs: number, onIdle: () => void) {
  * reader stopped, its own answer says why) resolves too. More than `size` bytes rejects with TooLong and ends the pipe;
  * any other error rejects with the bytes sent so far in its message.
  */
-async function pipeCounted(src: ReadableStream<Uint8Array>, dst: WritableStream<Uint8Array>, size: number, tick: (sent: number) => void): Promise<number> {
+export async function pipeCounted(src: ReadableStream<Uint8Array>, dst: WritableStream<Uint8Array>, size: number, tick: (sent: number) => void): Promise<number> {
 	let sent = 0;
 	const counted = src.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
 		transform(c, ctl) {
@@ -233,7 +233,7 @@ async function openEntry(file: Blob, entry: ZipEntry, name: string): Promise<Rea
 const tooLong = (name: string, size: number) => new Error(`the file is damaged: ${name} holds more than the ${size} bytes its directory says`);
 
 /** Runs a cleanup call; what failed (it rejected or answered a nonzero exit code) is returned as `; also: could not ...`, else "". */
-async function cleanup(v: KernelHandle, what: string, cmd: string, args: string[], opt: { user?: number } = {}): Promise<string> {
+export async function cleanup(v: KernelHandle, what: string, cmd: string, args: string[], opt: { user?: number } = {}): Promise<string> {
 	try {
 		const x = await v.exec(cmd, args, { ...opt, signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
 		return x.exitCode === 0 ? "" : `; also: could not ${what}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`;

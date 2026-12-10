@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the files portal's guest side (src/android-files.ts) without a kernel: the names a file lands under
+// (downloadName), the in script (IN_SH) run in this machine's /bin/sh (bash in POSIX mode on a Mac) and /bin/dash
+// where there is one, the passwd step's script with its paths moved into a temp folder, and sendFile, listShared,
+// readShared and openDownloads against a fake machine that records each exec and spawn with its user.
+// What only the phone's mksh, toybox and FUSE can prove (the `true` claim under mksh, toybox's unpadded wc, the bind,
+// INDEX's zygote64 environment, find's -printf) is Task 11's run on a phone.
+//
+//   node --test web/test/android-files.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
+import {
+	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, SHARED_ROOT, TAB_DIR, downloadName, ensureFilesUser, indexed,
+	listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
+} from "../src/android-files.ts";
+import { FILES_TABS } from "../src/wasmdroid-text.ts";
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const DOWNLOAD = `${SHARED_ROOT}/Download`;
+const TEMP = ".wasmdroid-in.t1";
+
+test("constants: variant F's user (never root), the shared root, each tab's folder, the margin and the list's length", () => {
+	assert.equal(FILES_USER, 2000);
+	assert.notEqual(FILES_USER, 0);
+	assert.equal(SHARED_ROOT, "/storage/emulated/0");
+	assert.deepEqual(TAB_DIR, { Download: "Download", Camera: "DCIM/Camera", Pictures: "Pictures", Documents: "Documents", Music: "Music", Movies: "Movies" });
+	assert.deepEqual(Object.keys(TAB_DIR), [...FILES_TABS]);
+	assert.equal(FILES_MARGIN, 268435456);
+	assert.equal(LIST_MAX, 500);
+});
+
+test("downloadName: guestName's rules, then FAT's bad characters as _ (Review Focus 2)", () => {
+	assert.equal(downloadName("a:b?.pdf"), "a_b_.pdf");
+	assert.equal(downloadName('x"*<>|\\.txt'), "x______.txt");
+	assert.equal(downloadName("photo 🌅.jpg"), "photo 🌅.jpg");
+	assert.ok(enc(downloadName("é".repeat(125) + ".pdf")).length <= 200 && downloadName("é".repeat(125) + ".pdf").endsWith(".pdf"));
+	assert.equal(downloadName(""), "file");
+	assert.equal(downloadName("a/b\nc.txt"), "a_b_c.txt", "guestName's separators and control characters");
+});
+
+test("relParts: the base name and the sub-path above it", () => {
+	assert.deepEqual(relParts("shot.png"), { name: "shot.png", sub: "" });
+	assert.deepEqual(relParts("Screenshots/shot.png"), { name: "shot.png", sub: "Screenshots" });
+	assert.deepEqual(relParts("a/b/c/l3.txt"), { name: "l3.txt", sub: "a/b/c" });
+});
+
+// ---- IN_SH under this machine's shells ----
+
+const SHELLS = ["/bin/sh", "/bin/dash"].filter((s) => existsSync(s));
+
+/** IN_SH in a temp folder under `sh`; each command in `failing` is one on PATH that says why on stderr and exits 1. */
+function inShell(sh: string, failing: Record<string, string> = {}) {
+	const dir = mkdtempSync(join(tmpdir(), "files-in-"));
+	const bin = mkdtempSync(join(tmpdir(), "files-bin-"));
+	for (const [cmd, why] of Object.entries(failing)) writeFileSync(join(bin, cmd), `#!/bin/sh\necho '${cmd}: ${why}' >&2\nexit 1\n`, { mode: 0o755 });
+	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+	const run = (name: string, input: Uint8Array = enc(`bytes of ${name}`), size = input.length, temp = TEMP) =>
+		spawnSync(sh, ["-c", IN_SH, "sh", name, String(size), dir, temp], { input, encoding: "utf8", env });
+	return { dir, run, done: () => [dir, bin].forEach((d) => rmSync(d, { recursive: true, force: true })) };
+}
+const temps = (dir: string) => readdirSync(dir).filter((n) => n.startsWith(".wasmdroid-in."));
+
+for (const sh of SHELLS) {
+	test(`IN_SH under ${sh}: the name, then ' (1)', ' (2)', a folder's and a link's name skipped, no temp left (Review Focus 2)`, () => {
+		const t = inShell(sh);
+		try {
+			const name = (n: string) => {
+				const r = t.run(n);
+				assert.equal(r.status, 0, r.stderr);
+				return r.stdout;
+			};
+			assert.equal(name("trip-notes.pdf"), "trip-notes.pdf");
+			assert.equal(name("trip-notes.pdf"), "trip-notes (1).pdf");
+			assert.equal(name("trip-notes.pdf"), "trip-notes (2).pdf");
+			mkdirSync(join(t.dir, "song.mp3"));
+			assert.equal(name("song.mp3"), "song (1).mp3");
+			symlinkSync("nowhere", join(t.dir, "x.txt"));
+			assert.equal(name("x.txt"), "x (1).txt");
+			assert.ok(!existsSync(join(t.dir, "nowhere")), "the dangling link's target was not made");
+			name("archive.tar.gz");
+			assert.equal(name("archive.tar.gz"), "archive.tar (1).gz");
+			name(".bashrc");
+			assert.equal(name(".bashrc"), ".bashrc (1)");
+			name("README");
+			assert.equal(name("README"), "README (1)");
+			assert.equal(name("-n.txt"), "-n.txt", "a name that looks like an option");
+			assert.deepEqual(temps(t.dir), []);
+			for (const n of ["trip-notes.pdf", "trip-notes (1).pdf", "trip-notes (2).pdf", "song (1).mp3", "x (1).txt", "archive.tar (1).gz", ".bashrc (1)", "README (1)", "-n.txt"]) {
+				assert.equal(readFileSync(join(t.dir, n), "utf8"), `bytes of ${n.replace(/ \(\d+\)/, "")}`, n);
+			}
+		} finally {
+			t.done();
+		}
+	});
+
+	test(`IN_SH under ${sh}: a short stream leaves nothing: exit 1, 'got 3 of 10 bytes', no temp, no claimed name`, () => {
+		const t = inShell(sh);
+		try {
+			const r = t.run("short.bin", enc("abc"), 10);
+			assert.equal(r.status, 1);
+			assert.equal(r.stdout, "");
+			assert.equal(r.stderr.trim(), "got 3 of 10 bytes");
+			assert.deepEqual(readdirSync(t.dir), []);
+		} finally {
+			t.done();
+		}
+	});
+
+	test(`IN_SH under ${sh}: a temp name already there (a link to a file outside, or a dangling link) stops it; the outside file is unchanged and nothing is created`, () => {
+		const t = inShell(sh);
+		const outside = mkdtempSync(join(tmpdir(), "files-out-"));
+		try {
+			const target = join(outside, "secret.txt");
+			writeFileSync(target, "keep");
+			symlinkSync(target, join(t.dir, TEMP));
+			const r = t.run("a.txt", enc("new bytes"));
+			assert.equal(r.status, 1);
+			assert.equal(r.stdout, "");
+			assert.match(r.stderr, /exist/i);
+			assert.equal(readFileSync(target, "utf8"), "keep");
+			assert.deepEqual(readdirSync(t.dir), [TEMP], "only the planted link");
+			rmSync(join(t.dir, TEMP));
+			symlinkSync(join(outside, "made.txt"), join(t.dir, TEMP));
+			const d = t.run("a.txt", enc("new bytes"));
+			assert.equal(d.status, 1);
+			assert.ok(!existsSync(join(outside, "made.txt")), "the dangling link's target was not made");
+			assert.deepEqual(readdirSync(t.dir), [TEMP]);
+		} finally {
+			t.done();
+			rmSync(outside, { recursive: true, force: true });
+		}
+	});
+
+	test(`IN_SH under ${sh}: a write that fails (a full disk) or a move that fails leaves the tool's words, exit 1, no temp and no claimed name`, () => {
+		for (const [cmd, why] of [["cat", "xwrite: No space left on device"], ["mv", "Operation not permitted"]] as const) {
+			const t = inShell(sh, { [cmd]: why });
+			try {
+				const r = t.run("a.txt");
+				assert.equal(r.status, 1, cmd);
+				assert.equal(r.stdout, "");
+				assert.equal(r.stderr.trim(), `${cmd}: ${why}`);
+				assert.deepEqual(readdirSync(t.dir), [], cmd);
+			} finally {
+				t.done();
+			}
+		}
+	});
+
+	test(`IN_SH under ${sh}: the name and its 999 copies taken: exit 1, nothing claimed, no temp`, () => {
+		const t = inShell(sh);
+		try {
+			writeFileSync(join(t.dir, "a.txt"), "");
+			for (let i = 1; i <= 999; i++) writeFileSync(join(t.dir, `a (${i}).txt`), "");
+			const r = t.run("a.txt");
+			assert.equal(r.status, 1);
+			assert.equal(r.stderr.trim(), "a.txt and a (1).txt to a (999).txt are taken");
+			assert.equal(readdirSync(t.dir).length, 1000);
+			assert.deepEqual(temps(t.dir), []);
+		} finally {
+			t.done();
+		}
+	});
+
+	test(`IN_SH under ${sh}: a folder it cannot write leaves the shell's own words and exit 1`, () => {
+		const t = inShell(sh);
+		try {
+			chmodSync(t.dir, 0o555);
+			const r = t.run("a.txt");
+			assert.equal(r.status, 1);
+			assert.match(r.stderr, /denied/i);
+		} finally {
+			chmodSync(t.dir, 0o755);
+			t.done();
+		}
+	});
+}
+
+for (const sh of SHELLS) {
+	test(`FILES_PASSWD_SH under ${sh} (its paths moved into a temp folder, mount faked): writes the shell entry, binds once, then does nothing`, () => {
+		const root = mkdtempSync(join(tmpdir(), "files-passwd-"));
+		try {
+			const bin = join(root, "bin");
+			mkdirSync(bin);
+			// The fake mount records its arguments and copies the file over the target (a bind's view).
+			writeFileSync(join(bin, "mount"), `#!/bin/sh\necho "$@" >> "${root}/mounts"\ncp "$2" "$3"\n`, { mode: 0o755 });
+			writeFileSync(join(root, "passwd"), "");
+			const script = FILES_PASSWD_SH.replaceAll("/etc/passwd", `${root}/passwd`).replaceAll("/data/local/tmp/kw", `${root}/kw`);
+			const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+			for (let i = 0; i < 2; i++) assert.equal(spawnSync(sh, ["-c", script], { env, encoding: "utf8" }).status, 0);
+			assert.equal(readFileSync(join(root, "kw/passwd"), "utf8"), "shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n");
+			assert.equal(readFileSync(join(root, "passwd"), "utf8"), "shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n");
+			assert.deepEqual(readFileSync(join(root, "mounts"), "utf8").trim().split("\n"), [`--bind ${root}/kw/passwd ${root}/passwd`]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+}
+
+test("FILES_PASSWD_SH is Task 1's proposed form, word for word", () => {
+	assert.equal(FILES_PASSWD_SH, String.raw`grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/tmp/kw && printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n' > /data/local/tmp/kw/passwd && chmod 644 /data/local/tmp/kw/passwd && mount --bind /data/local/tmp/kw/passwd /etc/passwd; }`);
+});
+
+// ---- a fake machine ----
+
+const done = (stdout: string, exitCode = 0, stderr = ""): Promise<ExecResult> => Promise.resolve({ stdout, stderr, exitCode, signal: null });
+const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+
+interface Call { cmd: string; args: string[]; user: string | number | undefined }
+interface Spawned extends Call { got: Uint8Array[]; kills: string[]; closed: boolean }
+interface Fake {
+	/** IN_SH's answer once its stdin ended (default: as the script, the name or 'got N of SIZE bytes'); `hold`: its stdin never takes a chunk. */
+	inSh?: { hold?: boolean; answer?: (got: number, args: string[]) => { out?: string; err?: string; code?: number } };
+	/** An exec's answer, else the default. */
+	exec?: (c: Call) => Promise<ExecResult> | undefined;
+	/** cat's bytes (readPaths' single file); `hold`: it never ends. */
+	cat?: { bytes?: Uint8Array; hold?: boolean };
+}
+
+/** A machine whose exec and spawn record each call with its user and answer as the phone did in Task 1. */
+function machine(o: Fake = {}) {
+	const execs: Call[] = [];
+	const spawns: Spawned[] = [];
+	const stream = (text: Promise<string | Uint8Array>) => new ReadableStream<Uint8Array>({
+		async start(c) {
+			const t = await text;
+			const b = typeof t === "string" ? enc(t) : t;
+			if (b.length) c.enqueue(b);
+			c.close();
+		},
+	});
+	const vm = {
+		exec: (cmd: string, args: string[], opts: { user?: string | number } = {}) => {
+			const c: Call = { cmd, args, user: opts.user };
+			execs.push(c);
+			const over = o.exec?.(c);
+			if (over) return over;
+			if (cmd === "/system/bin/sh" && args[1] === FILES_PASSWD_SH) return done("");
+			if (cmd === "/system/bin/sh" && args[1] === INDEX_SH) return done("Result: Bundle[{android.intent.extra.STREAM=content://media/external_primary/file/42}]\n");
+			if (cmd === "rm" || cmd === "test") return done("");
+			if (cmd === "am") return done("Starting: Intent { act=android.intent.action.VIEW_DOWNLOADS }\n");
+			return done("", 1, `no ${cmd} ${args.join(" ")}`);
+		},
+		spawn: (cmd: string, args: string[], opts: { user?: string | number }) => {
+			const s: Spawned = { cmd, args, user: opts.user, got: [], kills: [], closed: false };
+			spawns.push(s);
+			let finish!: (r: { out: string | Uint8Array; err: string; end: PtyEnd }) => void;
+			const finished = new Promise<{ out: string | Uint8Array; err: string; end: PtyEnd }>((r) => { finish = r; });
+			let ended = false;
+			const end = (r: { out: string | Uint8Array; err: string; end: PtyEnd }) => {
+				if (!ended) finish(r);
+				ended = true;
+			};
+			const held: Array<(e: Error) => void> = [];
+			const sub = {
+				stdout: stream(finished.then((r) => r.out)),
+				stderr: stream(finished.then((r) => r.err)),
+				ended: finished.then((r) => r.end),
+				kill: (sig: string) => void s.kills.push(sig),
+				close: async () => {
+					s.closed = true;
+					end({ out: "", err: "", end: { type: "closed" } });
+					for (const h of held) h(epipe());
+				},
+				stdin: new WritableStream<Uint8Array>(),
+			};
+			if (cmd === "/system/bin/sh" && args[1] === IN_SH) {
+				const script = () => {
+					const got = s.got.reduce((n, c) => n + c.length, 0);
+					const a = o.inSh?.answer?.(got, args) ?? (String(got) === args[4] ? { out: args[3] } : { err: `got ${got} of ${args[4]} bytes\n`, code: 1 });
+					end({ out: a.out ?? "", err: a.err ?? "", end: { type: "exit", code: a.code ?? 0 } });
+				};
+				sub.stdin = new WritableStream<Uint8Array>({
+					write: (c) => {
+						if (ended) throw epipe();
+						if (o.inSh?.hold) return new Promise<void>((_, reject) => held.push(reject));
+						s.got.push(c);
+					},
+					close: script,
+					abort: script,
+				});
+			} else if (cmd === "cat") {
+				if (o.cat?.hold) {
+					sub.stdout = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(enc("partial")); void finished.then(() => c.close()); } });
+				} else end({ out: o.cat?.bytes ?? enc("the file's bytes"), err: "", end: { type: "exit", code: 0 } });
+			} else if (cmd === "tar") {
+				end({ out: "", err: "tar: ./gone.jpg: No such file or directory\n", end: { type: "exit", code: 1 } });
+			} else end({ out: "", err: `no ${cmd}`, end: { type: "exit", code: 127 } });
+			return Promise.resolve(sub);
+		},
+	};
+	return { vm: vm as unknown as KernelHandle, execs, spawns };
+}
+
+const bytesFile = (n: number, name: string) => new File([new Uint8Array(n).fill(7)], name);
+const send = (vm: KernelHandle, f: File, more: Partial<Parameters<typeof sendFile>[2]> = {}) =>
+	sendFile(vm, f, { temp: TEMP, onBytes: () => {}, signal: new AbortController().signal, ...more });
+async function waitFor(cond: () => boolean, what: string) {
+	for (let i = 0; i < 400; i++) {
+		if (cond()) return;
+		await new Promise((r) => setTimeout(r, 5));
+	}
+	assert.fail(`timed out after 2 s waiting for ${what}`);
+}
+const rmCall = (user = FILES_USER): Call => ({ cmd: "rm", args: ["-f", `${DOWNLOAD}/${TEMP}`], user });
+const passwdCall: Call = { cmd: "/system/bin/sh", args: ["-c", FILES_PASSWD_SH], user: 0 };
+const indexCall = (name: string): Call => ({ cmd: "/system/bin/sh", args: ["-c", INDEX_SH, "sh", `${DOWNLOAD}/${name}`], user: 0 });
+
+// ---- sendFile ----
+
+test("sendFile: the in script as FILES_USER (never root) in SHARED_ROOT/Download, with the name, the size and the temp", async () => {
+	const m = machine();
+	const seen: number[] = [];
+	const name = await send(m.vm, bytesFile(4096, "trip-notes.pdf"), { onBytes: (n) => seen.push(n) });
+	assert.equal(name, "trip-notes.pdf");
+	assert.notEqual(FILES_USER, 0);
+	assert.equal(m.spawns.length, 1);
+	const s = m.spawns[0]!;
+	assert.equal(s.cmd, "/system/bin/sh");
+	assert.deepEqual(s.args, ["-c", IN_SH, "sh", "trip-notes.pdf", "4096", `${SHARED_ROOT}/Download`, ".wasmdroid-in.t1"]);
+	assert.equal(s.user, FILES_USER);
+	assert.equal(seen.at(-1), 4096);
+	assert.equal(Buffer.concat(s.got).length, 4096);
+	assert.deepEqual(s.kills, []);
+	assert.deepEqual(m.execs[0], passwdCall, "the passwd step first, as root");
+});
+
+test("sendFile: the name goes through downloadName; the guest's printed name is the answer", async () => {
+	const m = machine({ inSh: { answer: (_got, args) => ({ out: args[3]!.replace(".pdf", " (1).pdf") }) } });
+	assert.equal(await send(m.vm, bytesFile(10, "a:b?.pdf")), "a_b_ (1).pdf");
+	assert.equal(m.spawns[0]!.args[3], "a_b_.pdf");
+});
+
+test("sendFile: INDEX starts as root on the landed path once the script ended, and is not awaited; indexed() and openDownloads wait for it", async () => {
+	let release = () => {};
+	const hold = new Promise<ExecResult>((r) => { release = () => r({ stdout: "Result: Bundle[{}]\n", stderr: "", exitCode: 0, signal: null }); });
+	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? hold : undefined) });
+	const said: Array<string | null> = [];
+	assert.equal(await send(m.vm, bytesFile(64, "song.mp3"), { onIndexed: (why) => said.push(why) }), "song.mp3");
+	assert.deepEqual(m.execs.at(-1), indexCall("song.mp3"));
+	assert.deepEqual(said, [], "the send did not wait for INDEX");
+	let opened = false;
+	const open = openDownloads(m.vm).then(() => { opened = true; });
+	let waited = false;
+	const idx = indexed(m.vm).then(() => { waited = true; });
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(opened, false);
+	assert.equal(waited, false);
+	assert.ok(!m.execs.some((c) => c.cmd === "am"), "no am start before INDEX ended");
+	release();
+	await Promise.all([open, idx]);
+	assert.deepEqual(said, [null]);
+	assert.deepEqual(m.execs.at(-1), { cmd: "am", args: ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], user: 0 });
+});
+
+test("sendFile: an INDEX that MediaStore does not answer is told to onIndexed, and the send still resolves", async () => {
+	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? done("") : undefined) });
+	const said: Array<string | null> = [];
+	assert.equal(await send(m.vm, bytesFile(8, "a.txt"), { onIndexed: (why) => said.push(why) }), "a.txt");
+	await indexed(m.vm);
+	assert.equal(said.length, 1);
+	assert.match(said[0]!, /a\.txt/);
+	const r = machine({ exec: (c) => (c.args[1] === INDEX_SH ? Promise.reject(new Error("gone")) : undefined) });
+	const r2: Array<string | null> = [];
+	await send(r.vm, bytesFile(8, "b.txt"), { onIndexed: (why) => r2.push(why) });
+	await indexed(r.vm);
+	assert.match(r2[0]!, /gone/);
+});
+
+test("sendFile: an abort ends the write, removes the temp as FILES_USER, rejects with Cancelled", async () => {
+	const m = machine({ inSh: { hold: true } });
+	const ac = new AbortController();
+	const run = send(m.vm, bytesFile(4096, "big.bin"), { signal: ac.signal });
+	await waitFor(() => m.spawns.length === 1, "the in script");
+	ac.abort();
+	await assert.rejects(run, (e: unknown) => e instanceof Cancelled);
+	assert.deepEqual(m.spawns[0]!.kills, ["TERM"]);
+	assert.equal(m.spawns[0]!.closed, true);
+	assert.deepEqual(m.execs.at(-1), rmCall());
+	assert.ok(!m.execs.some((c) => c.args[1] === INDEX_SH), "no INDEX");
+});
+
+test("sendFile: an abort before the start makes no guest call", async () => {
+	const m = machine();
+	const ac = new AbortController();
+	ac.abort();
+	await assert.rejects(send(m.vm, bytesFile(4, "a.txt"), { signal: ac.signal }), (e: unknown) => e instanceof Cancelled);
+	assert.deepEqual(m.execs, []);
+	assert.deepEqual(m.spawns, []);
+});
+
+test("sendFile: no progress for limitMs kills the writer, removes the temp; the error says 'no progress from the phone for {limitMs / 1000} s'", async () => {
+	const m = machine({ inSh: { hold: true } });
+	await assert.rejects(send(m.vm, bytesFile(4096, "big.bin"), { limitMs: 30 }), { message: "no progress from the phone for 0.03 s" });
+	assert.deepEqual(m.spawns[0]!.kills, ["KILL"]);
+	assert.equal(m.spawns[0]!.closed, true);
+	assert.deepEqual(m.execs.at(-1), rmCall());
+});
+
+test("sendFile: a cleanup that fails is named ('; also: could not remove …')", async () => {
+	const ro = (c: Call) => (c.cmd === "rm" ? done("", 1, "rm: Read-only file system") : undefined);
+	const m = machine({ inSh: { hold: true }, exec: ro });
+	await assert.rejects(send(m.vm, bytesFile(4096, "big.bin"), { limitMs: 30 }),
+		{ message: `no progress from the phone for 0.03 s; also: could not remove ${DOWNLOAD}/${TEMP}: rm: Read-only file system` });
+	const c = machine({ inSh: { hold: true }, exec: ro });
+	const ac = new AbortController();
+	const run = send(c.vm, bytesFile(4096, "big.bin"), { signal: ac.signal });
+	await waitFor(() => c.spawns.length === 1, "the in script");
+	ac.abort();
+	await assert.rejects(run, (e: unknown) => e instanceof Cancelled && e.message.endsWith(`; also: could not remove ${DOWNLOAD}/${TEMP}: rm: Read-only file system`));
+});
+
+test("sendFile: the guest's own words are the error, 'No space left on device' kept (Review Focus 3)", async () => {
+	const m = machine({ inSh: { answer: () => ({ err: "cat: xwrite: No space left on device\n", code: 1 }) } });
+	await assert.rejects(send(m.vm, bytesFile(4096, "big.bin")), { message: "cat: xwrite: No space left on device" });
+	assert.ok(!m.execs.some((c) => c.cmd === "rm"), "the script removes its own temp");
+	assert.ok(!m.execs.some((c) => c.args[1] === INDEX_SH), "no INDEX");
+	const q = machine({ inSh: { answer: () => ({ code: 1 }) } });
+	await assert.rejects(send(q.vm, bytesFile(8, "a.txt")), { message: "exit 1" });
+});
+
+test("sendFile: a file the browser cannot read stops the writer and says so (F3); one that grew since it was chosen too", async () => {
+	const broken = {
+		name: "broken.bin",
+		size: 10,
+		stream: () => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(3)); c.error(new DOMException("The file could not be read.", "NotReadableError")); } }),
+	} as unknown as File;
+	const m = machine();
+	await assert.rejects(send(m.vm, broken), { message: "the browser could not read broken.bin after 0.0 MiB: The file could not be read." });
+	assert.deepEqual(m.spawns[0]!.kills, ["TERM"]);
+	assert.deepEqual(m.execs.at(-1), rmCall());
+	const grew = { name: "grew.bin", size: 2, stream: () => new Blob([new Uint8Array(4)]).stream() } as unknown as File;
+	const g = machine();
+	await assert.rejects(send(g.vm, grew), { message: "the browser could not read grew.bin (it changed since it was chosen)" });
+	assert.deepEqual(g.execs.at(-1), rmCall());
+});
+
+test("sendFile: a temp name that is not .wasmdroid-in.* is refused before any guest call", async () => {
+	const m = machine();
+	await assert.rejects(send(m.vm, bytesFile(4, "a.txt"), { temp: "../x" }), /temp/);
+	assert.deepEqual(m.execs, []);
+});
+
+// ---- the passwd step (FS1) ----
+
+test("ensureFilesUser: the bind runs once per machine, as root; a failed one says why and runs again next time", async () => {
+	const m = machine();
+	await Promise.all([ensureFilesUser(m.vm), ensureFilesUser(m.vm)]);
+	await send(m.vm, bytesFile(4, "a.txt"));
+	await listShared(m.vm, "Download").catch(() => {});
+	assert.deepEqual(m.execs.filter((c) => c.args[1] === FILES_PASSWD_SH), [passwdCall]);
+	let fail = true;
+	const f = machine({ exec: (c) => (c.args[1] === FILES_PASSWD_SH && fail ? done("", 1, "mount: Permission denied") : undefined) });
+	await assert.rejects(send(f.vm, bytesFile(4, "a.txt")), { message: "the phone could not be set up for files: mount: Permission denied" });
+	assert.deepEqual(f.spawns, [], "no write without the files user");
+	fail = false;
+	assert.equal(await send(f.vm, bytesFile(4, "a.txt")), "a.txt");
+	assert.equal(f.execs.filter((c) => c.args[1] === FILES_PASSWD_SH).length, 2);
+});
+
+// ---- listShared ----
+
+const record = (size: number, mtime: number, rel: string) => `${size} ${mtime}.340755000 ${rel}\0`;
+
+test("listShared: as FILES_USER, find to 3 subfolders, dot names pruned; newest first, 500 kept, the rest counted", async () => {
+	let out = "1796923100\n";
+	for (let i = 0; i < 599; i++) out += record(i, 1796900000 + ((i * 7919) % 600), `f${i}.jpg`);
+	out += record(42, 1796923000, "Screenshots/shot.png");
+	out += record(1, 1796923050, "../escape.txt") + record(1, 1796923050, "/abs.txt") + record(1, 1796923050, "a/../b.txt") + "garbage\0";
+	const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(out) : undefined) });
+	const list = await listShared(m.vm, "Pictures");
+	assert.deepEqual(m.execs.at(-1), { cmd: "/system/bin/sh", args: ["-c", LIST_SH, "sh", `${SHARED_ROOT}/Pictures`], user: FILES_USER });
+	assert.match(LIST_SH, /find "\$1" -mindepth 1 -maxdepth 4 -name '\.\*' -prune -o -type f -printf '%s %T@ %P\\0'/);
+	assert.equal(list.guestNow, 1796923100);
+	assert.equal(list.files.length, 500);
+	assert.equal(list.more, 100);
+	assert.ok(list.files.every((f, i) => i === 0 || list.files[i - 1]!.mtime >= f.mtime));
+	assert.deepEqual(list.files.find((f) => f.rel === "Screenshots/shot.png"), { path: `${SHARED_ROOT}/Pictures/Screenshots/shot.png`, rel: "Screenshots/shot.png", size: 42, mtime: 1796923000.340755 });
+	assert.ok(!list.files.some((f) => f.rel.includes("..") || f.rel.startsWith("/")));
+});
+
+test("listShared: Camera is DCIM/Camera; a missing folder (No such file, or FUSE's Invalid argument) is an empty list, not an error", async () => {
+	for (const why of ["No such file or directory", "Invalid argument"]) {
+		const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("1796923100\n", 1, `find: ${c.args[3]}: ${why}\n`) : undefined) });
+		assert.deepEqual(await listShared(m.vm, "Camera"), { files: [], more: 0, guestNow: 1796923100 });
+		assert.equal(m.execs.at(-1)!.args[3], `${SHARED_ROOT}/DCIM/Camera`);
+	}
+});
+
+test("listShared: another find error is the guest's words; no clock line is an error", async () => {
+	const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(`1796923100\n${record(1, 1796923000, "a.mp3")}`, 1, `find: ${SHARED_ROOT}/Music/x: Permission denied\n`) : undefined) });
+	await assert.rejects(listShared(m.vm, "Music"), { message: `find: ${SHARED_ROOT}/Music/x: Permission denied` });
+	const n = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("", 1, "sh: date: not found\n") : undefined) });
+	await assert.rejects(listShared(n.vm, "Music"), { message: "sh: date: not found" });
+});
+
+// ---- readShared ----
+
+const shared = (rel: string, tab = "Download"): SharedFile => ({ path: `${SHARED_ROOT}/${tab}/${rel}`, rel, size: 16, mtime: 1796923000 });
+
+test("readShared: readPaths of the one path as FILES_USER; never root", async () => {
+	const m = machine({ cat: { bytes: enc("photo bytes") } });
+	const blob = await readShared(m.vm, shared("Screenshots/shot.png", "Pictures"));
+	assert.equal(await blob.text(), "photo bytes");
+	const path = `${SHARED_ROOT}/Pictures/Screenshots/shot.png`;
+	assert.deepEqual(m.execs.filter((c) => c.cmd === "test"), [{ cmd: "test", args: ["-f", path], user: FILES_USER }]);
+	assert.deepEqual(m.spawns.map((s) => [s.cmd, s.args, s.user]), [["cat", ["--", path], FILES_USER]]);
+	assert.deepEqual(m.execs.filter((c) => c.user !== FILES_USER), [passwdCall], "root only for the passwd step");
+});
+
+test("readShared: a path that is no plain file now (readPaths would tar it) rejects 'not a plain file' (F2); a gone file is the guest's words", async () => {
+	const folder = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
+	(folder.vm as unknown as { spawn: unknown }).spawn = (cmd: string, args: string[], opts: { user?: number }) => {
+		folder.spawns.push({ cmd, args, user: opts.user, got: [], kills: [], closed: false });
+		const t = (s: string) => new ReadableStream<Uint8Array>({ start(c) { if (s) c.enqueue(enc(s)); c.close(); } });
+		return Promise.resolve({ stdin: new WritableStream(), stdout: t("a tar"), stderr: t(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {}, close: async () => {} });
+	};
+	await assert.rejects(readShared(folder.vm, shared("Album")), { message: "not a plain file" });
+	assert.equal(folder.spawns[0]!.cmd, "tar");
+	assert.equal(folder.spawns[0]!.user, FILES_USER);
+	const gone = machine({ exec: (c) => (c.cmd === "test" ? done("", 1) : undefined) });
+	await assert.rejects(readShared(gone.vm, shared("gone.jpg")), { message: "tar: ./gone.jpg: No such file or directory" });
+});
+
+test("readShared: no bytes for limitMs kills the read; the error says 'no progress from the phone' (FS4)", async () => {
+	const m = machine({ cat: { hold: true } });
+	await assert.rejects(readShared(m.vm, shared("big.mp4"), { limitMs: 30 }), { message: "no progress from the phone for 0.03 s" });
+	assert.deepEqual(m.spawns[0]!.kills, ["KILL"]);
+	assert.equal(m.spawns[0]!.closed, true);
+});
+
+// ---- openDownloads ----
+
+test("openDownloads: Task 1's argv, as root; a non-zero exit or an Error line rejects with Android's text", async () => {
+	const m = machine();
+	await openDownloads(m.vm);
+	assert.deepEqual(m.execs, [{ cmd: "am", args: ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], user: 0 }]);
+	const said = "Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW_DOWNLOADS flg=0x10000000 }";
+	const f = machine({ exec: (c) => (c.cmd === "am" ? done("Starting: Intent { act=android.intent.action.VIEW_DOWNLOADS }\n", 1, `${said}\n`) : undefined) });
+	await assert.rejects(openDownloads(f.vm), { message: `Starting: Intent { act=android.intent.action.VIEW_DOWNLOADS }\n${said}` });
+	const z = machine({ exec: (c) => (c.cmd === "am" ? done(`${said}\n`) : undefined) });
+	await assert.rejects(openDownloads(z.vm), { message: said });
+	const q = machine({ exec: (c) => (c.cmd === "am" ? done("", 255) : undefined) });
+	await assert.rejects(openDownloads(q.vm), { message: "exit 255" });
+});
+
+test("root safety: across a send, a list and a read, root runs only the passwd step, INDEX and am; every file call is FILES_USER's", async () => {
+	const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("1796923100\n") : undefined) });
+	await send(m.vm, bytesFile(16, "a.txt"));
+	await listShared(m.vm, "Download");
+	await readShared(m.vm, shared("a.txt"));
+	await openDownloads(m.vm);
+	const root = [...m.execs, ...m.spawns].filter((c) => c.user !== FILES_USER);
+	assert.deepEqual(root.map((c) => (c.cmd === "am" ? "am" : c.args[1] === FILES_PASSWD_SH ? "passwd" : c.args[1] === INDEX_SH ? "index" : c.cmd)), ["passwd", "index", "am"]);
+	assert.ok(root.every((c) => c.user === 0));
+});

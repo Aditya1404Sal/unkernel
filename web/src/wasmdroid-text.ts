@@ -435,6 +435,16 @@ export const FILES_NOT_READY = "Android is not ready yet (the restore or boot st
 export const FILES_ENDED = "this session has ended; reload the page to send files";
 export const filesFailed = (why: string, k: number, n: number) => (k > 0 ? `${k} of ${n} files went into Download, then the transfer stopped: ${why}` : `The files did not go in: ${why}`);
 export const saveFailed = (name: string, why: string) => `Could not save ${name}: ${why}`;
+// The guest side's reasons (android-files.ts), which filesFailed and saveFailed carry; the flow's shortReason matches
+// FILES_UNREAD and FILES_IDLE.
+export const FILES_UNREAD = "the browser could not read";
+/** `why`: pipeCounted's "after N MiB: {the browser's message}", or FILE_CHANGED. */
+export const filesUnread = (name: string, why: string) => `${FILES_UNREAD} ${name} ${why}`;
+export const FILE_CHANGED = "(it changed since it was chosen)";
+export const FILES_IDLE = "no progress from the phone";
+export const filesIdle = (ms: number) => `${FILES_IDLE} for ${ms / 1000} s`;
+export const NOT_PLAIN_FILE = "not a plain file";
+export const filesUserFailed = (why: string) => `the phone could not be set up for files: ${why}`;
 
 /** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
 export function fileAge(made: Date, now: Date, tz?: string): string {
