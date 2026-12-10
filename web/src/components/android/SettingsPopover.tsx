@@ -30,8 +30,8 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
-import { THEME_LABEL } from "../../wasmdroid-text.ts";
-import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon } from "../icons.tsx";
+import { SHARE_LABEL, SHARE_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
+import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
@@ -39,6 +39,7 @@ import {
 import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { SaveCard } from "./SaveCards.tsx";
+import { ShareCard } from "./ShareCards.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
@@ -103,10 +104,12 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover">
 			{children}
+			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
 				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
+				<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={SHARE_TIP} disabled={ended}><ShareIcon size={16} />{SHARE_LABEL}</button>
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

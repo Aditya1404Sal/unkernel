@@ -28,6 +28,8 @@ export function Circle({ hide }: { hide: boolean }) {
 	const saved = useAndroidUi((s) => s.savedPhone);
 	const unreadable = useAndroidUi((s) => s.unreadableSave);
 	const loading = useAndroidUi((s) => s.loading);
+	// Start waits while a shared phone arrives: it would boot over the files being written.
+	const receiving = useAndroidUi((s) => !!s.receive && s.receive.stage !== "ended");
 	const continues = useAndroidUi((s) => !!s.welcome && !!s.savedPhone?.mine);
 	const { title, sub } = circleWords(c, new Date(), undefined, kept ?? undefined, continues);
 	const ring = c.kind === "checking" || c.kind === "downloading" || c.kind === "ready" || c.kind === "starting" || c.kind === "resting";
@@ -39,7 +41,7 @@ export function Circle({ hide }: { hide: boolean }) {
 		<div className="android-circle" data-kind={c.kind} hidden={hide || c.kind === "running"}>
 			<div id="ts" className="android-ts" />
 			{c.kind === "ready" ? (
-				<button id="start" type="button" className="android-ring" data-tone="ok" style={style} disabled={loading}><span>{title}</span></button>
+				<button id="start" type="button" className="android-ring" data-tone="ok" style={style} disabled={loading || receiving}><span>{title}</span></button>
 			) : ring && (
 				<div className="android-ring" style={style} data-tone={c.kind === "resting" ? "off" : undefined}
 					data-spin={c.kind === "checking" || c.kind === "starting" || undefined}>

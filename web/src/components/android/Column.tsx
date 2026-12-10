@@ -9,12 +9,13 @@
 // data-phase) and lays the column out per #android's data-layout; the notices sit over it (Page.tsx Notes).
 import { ControlPanel } from "./ControlPanel.tsx";
 import { Landing } from "./Landing.tsx";
+import { ReceiveCard } from "./ShareCards.tsx";
 import { UnreadableCard, UpdateCard, WelcomeCard } from "./SaveCards.tsx";
 
 export function Column() {
 	return (
 		<aside id="android-column" aria-label="wasmdroid">
-			<div className="android-col-landing"><WelcomeCard /><UpdateCard /><UnreadableCard /><Landing /></div>
+			<div className="android-col-landing"><ReceiveCard /><WelcomeCard /><UpdateCard /><UnreadableCard /><Landing /></div>
 			<div className="android-col-panel"><ControlPanel /></div>
 		</aside>
 	);

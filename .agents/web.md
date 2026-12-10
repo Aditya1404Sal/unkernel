@@ -3580,6 +3580,29 @@ session keeps its room link up for the room's own end, 2 minutes at most,
 so a `cancel` or `done` sent while it was down still goes after
 `rejoined` (the receiver sends `done` again after one).
 
+Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
+wires their buttons by id, the components give ids and no handlers). The
+tile `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) is the third in
+`.cc-save` (three columns on a wide page). Before the save card, the
+sender's card `#share-card` (store `share`: saving; waiting with the link
+in `#share-link`, `#share-copy` and the time left, redrawn each second;
+joined; the two words in `.cc-words` with `#share-send`, disabled until
+`ready`; sending with its progress and path; sent; ended, with
+`#share-download` when `copy` is set); the save card shows nothing while
+it is there. `ShareQuestion` (`#share-ask`, danger) asks before the save
+and the link; `askShare`/`answerShare`. At the top of the landing's
+column, `ReceiveCard` (`#receive-card`, store `receive`: joining, the
+words, receiving, ended; `#receive-cancel` until it ends); the circle's
+Start waits while it runs, and `writesSaved()` holds Restart and a reload
+(SAVE_HOLDS) for it too. `ReceiveRunningQuestion` (`#receive-running`:
+`#receive-download`, `#receive-nosave`, `#receive-cancel-ask`; Esc is
+cancel) is `askReceiveRunning`/`answerReceiveRunning`. `shareRuns()` is
+true while a share saves, waits, shows words or sends; a share never holds
+Off. About has `SHARE_ABOUT` after the internet paragraph. What's new: a
+release's share lines go on top of its entry (the same day: first in that
+entry), and `RELEASE_CHANGES` gets one line for it. The texts, with
+`shareEndText(side, why, note)` for every end, are in `wasmdroid-text.ts`.
+
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
@@ -3692,7 +3715,9 @@ node:test's mock timers, its transfer, `src/share-wire.ts` and
 `src/sha256-stream.ts`, on a fake data channel pair,
 `test/fake-channel.ts`, and its two sessions, `src/share.ts`, on a fake
 WebRTC and room, `test/fake-rtc.ts`, which can play the attacker, drop or
-black-hole a socket, or never connect): `node --test
+black-hole a socket, or never connect; the share texts in
+`test/wasmdroid-text.test.ts`, and the share question and a receive's hold on the saved phone in
+`test/android-ui.test.ts`): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts

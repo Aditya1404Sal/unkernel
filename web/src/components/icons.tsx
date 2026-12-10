@@ -65,6 +65,7 @@ export const DocsIcon = (p: P) => <Icon {...p}><path d="M12 6.5C10.3 5 7.9 4.5 3
 export const PreviewIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" /></Icon>;
 /** Nine squares: the launcher. */
 export const GridIcon = (p: P) => <Icon {...p}><rect x="4" y="4" width="4" height="4" rx="1" /><rect x="10" y="4" width="4" height="4" rx="1" /><rect x="16" y="4" width="4" height="4" rx="1" /><rect x="4" y="10" width="4" height="4" rx="1" /><rect x="10" y="10" width="4" height="4" rx="1" /><rect x="16" y="10" width="4" height="4" rx="1" /><rect x="4" y="16" width="4" height="4" rx="1" /><rect x="10" y="16" width="4" height="4" rx="1" /><rect x="16" y="16" width="4" height="4" rx="1" /></Icon>;
+export const ShareIcon = (p: P) => <Icon {...p}><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6" /></Icon>;
 export const PlusIcon = (p: P) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>;
 export const MinIcon = (p: P) => <Icon {...p}><path d="M6 12h12" /></Icon>;
 export const MaxIcon = (p: P) => <Icon {...p}><rect x="5.5" y="5.5" width="13" height="13" rx="1.5" /></Icon>;

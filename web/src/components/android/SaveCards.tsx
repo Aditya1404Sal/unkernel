@@ -33,6 +33,8 @@ export function SaveCard() {
 	const room = useAndroidUi((s) => s.saveRoom);
 	const copy = useAndroidUi((s) => s.copyFile);
 	const ended = useAndroidUi((s) => s.ended);
+	const share = useAndroidUi((s) => s.share);
+	if (share) return null;
 	if (copy && !room) {
 		return (
 			<section id="copy-file" role="status" className="android-note cc-savecard">

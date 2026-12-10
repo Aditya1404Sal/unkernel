@@ -182,7 +182,7 @@
 #android[data-layout="wide"] .cc-brand { grid-area: brand; margin-bottom: 18px; }
 #android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
 #android[data-layout="wide"] .cc-savecard { grid-area: savecard; margin-bottom: 12px; }
-#android[data-layout="wide"] .cc-save { grid-area: save; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; margin-bottom: 8px; }
+#android[data-layout="wide"] .cc-save { grid-area: save; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-full { grid-area: full; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-look { grid-area: look; }
@@ -239,6 +239,7 @@
    the room line. */
 #android[data-layout="stack"] .cc-save { display: flex; flex-wrap: wrap; gap: 8px; }
 .cc-savecard { display: flex; flex-direction: column; gap: 4px; }
+.cc-words { font: 600 20px/1.3 var(--font-mono); letter-spacing: .02em; }
 .cc-savecard-actions { display: flex; gap: 8px; margin-top: 4px; }
 /* The welcome card (SaveCards.tsx WelcomeCard), at the top of the landing's column: Delete save quiet at the end of its row. */
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }

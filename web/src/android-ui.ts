@@ -14,6 +14,7 @@ import { useSyncExternalStore } from "react";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
+import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
@@ -35,6 +36,11 @@ export type Toast = { msg: string; stay?: true; progress?: true };
 
 /** A report as the two links that open the visitor's mail app, or Gmail, with its text filled in. */
 export type ReportLinks = { mailto: string; gmail: string };
+
+/** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
+export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
+/** The receiver's card: the share's own states, or its end. */
+export type ReceiveUi = GetState | { stage: "ended"; text: string };
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -135,6 +141,12 @@ export interface AndroidUi {
 	loading: boolean;
 	loadNote: string | null;
 	loadRelease: Pick<Release, "id" | "path"> | null;
+	/** The sender's share card and the receiver's card (null: none). */
+	share: ShareUi | null;
+	receive: ReceiveUi | null;
+	/** The question before a share (askShare), and the receiver's question about the running phone (askReceiveRunning), while open. */
+	shareAsk: { resolve(ok: boolean): void } | null;
+	receiveAsk: { resolve(a: "download" | "nosave" | null): void } | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -144,6 +156,7 @@ export const androidUi = createStore<AndroidUi>({
 	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
+	share: null, receive: null, shareAsk: null, receiveAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -237,8 +250,18 @@ export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ s
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
-/** A save runs, or a file loads into the browser: what writes the saved phone, which a reload or the machine's end would cut short. */
-export const writesSaved = () => androidUi.get().saving || androidUi.get().loading;
+/** A save runs, a file loads, or a share is received: what writes the saved phone, which a reload or the machine's end would cut short. */
+export const writesSaved = () => {
+	const { saving, loading, receive } = androidUi.get();
+	return saving || loading || (!!receive && receive.stage !== "ended");
+};
+/** A share sends the phone (its save, waiting, the words or the parts): Restart and a reload wait; Off never does. */
+export const shareRuns = () => {
+	const { share } = androidUi.get();
+	return !!share && share.stage !== "sent" && share.stage !== "ended";
+};
+export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
+export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
@@ -301,6 +324,32 @@ export function answerDeleteSave(ok: boolean) {
 	if (!ask) return;
 	androidUi.set({ deleteSaveAsk: null });
 	ask.resolve(ok);
+}
+
+/** Asks whether the phone is shared (ShareCards.tsx ShareQuestion); a question still open is answered no. */
+export function askShare(): Promise<boolean> {
+	androidUi.get().shareAsk?.resolve(false);
+	return new Promise((resolve) => androidUi.set({ shareAsk: { resolve } }));
+}
+/** The share question's answer: it closes. */
+export function answerShare(ok: boolean) {
+	const ask = androidUi.get().shareAsk;
+	if (!ask) return;
+	androidUi.set({ shareAsk: null });
+	ask.resolve(ok);
+}
+
+/** Asks what becomes of the running phone when a shared one arrives (ShareCards.tsx ReceiveRunningQuestion); null: cancel. One still open is answered null. */
+export function askReceiveRunning(): Promise<"download" | "nosave" | null> {
+	androidUi.get().receiveAsk?.resolve(null);
+	return new Promise((resolve) => androidUi.set({ receiveAsk: { resolve } }));
+}
+/** The running-phone question's answer: it closes. */
+export function answerReceiveRunning(a: "download" | "nosave" | null) {
+	const ask = androidUi.get().receiveAsk;
+	if (!ask) return;
+	androidUi.set({ receiveAsk: null });
+	ask.resolve(a);
 }
 
 let machineRan = false;

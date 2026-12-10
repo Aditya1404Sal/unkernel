@@ -26,6 +26,7 @@ import { Phone } from "./Phone.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion, ReplaceQuestion } from "./SaveCards.tsx";
+import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
@@ -58,6 +59,8 @@ export function Page() {
 			<RestartQuestion />
 			<HelpTip />
 			<ReplaceQuestion />
+			<ShareQuestion />
+			<ReceiveRunningQuestion />
 			<DeleteSaveQuestion />
 			<AboutSheet />
 			<WhatsNewSheet />

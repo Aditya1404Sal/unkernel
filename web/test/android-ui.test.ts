@@ -9,7 +9,7 @@
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAY_MS, TOAST_MS, androidUi, answerCpus, askCpus, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad, uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved } from "../src/android-ui.ts";
+import { STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, shareRuns, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad, uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved } from "../src/android-ui.ts";
 import { SAVE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
@@ -212,4 +212,63 @@ test("reloadWith: while a save runs or a file loads, it reloads nothing and says
 	}
 	androidUi.set({ saving: false, loading: false, toast: null });
 	assert.equal(writesSaved(), false);
+});
+
+test("askShare: answerShare resolves and closes it; a second question answers the first no", async () => {
+	const first = askShare();
+	assert.ok(androidUi.get().shareAsk);
+	const second = askShare();
+	assert.equal(await first, false);
+	answerShare(true);
+	assert.equal(await second, true);
+	assert.equal(androidUi.get().shareAsk, null);
+	answerShare(false);
+	assert.equal(androidUi.get().shareAsk, null, "an answer with no question open does nothing");
+});
+
+test("askReceiveRunning: download, nosave and null; a second question answers the first null", async () => {
+	for (const a of ["download", "nosave", null] as const) {
+		const p = askReceiveRunning();
+		answerReceiveRunning(a);
+		assert.equal(await p, a);
+		assert.equal(androidUi.get().receiveAsk, null);
+	}
+	const first = askReceiveRunning();
+	const second = askReceiveRunning();
+	assert.equal(await first, null);
+	answerReceiveRunning("nosave");
+	assert.equal(await second, "nosave");
+});
+
+test("writesSaved: a receive in joining, words or receiving holds the saved phone; an ended one and a share do not", (t) => {
+	t.after(() => androidUi.set({ share: null, receive: null, saving: false, loading: false }));
+	androidUi.set({ saving: false, loading: false, share: null });
+	const live: Parameters<typeof uiReceive>[0][] = [{ stage: "joining" }, { stage: "words", words: ["a", "b"] }, { stage: "receiving", n: 1, total: 2, via: "direct" }];
+	for (const r of live) {
+		uiReceive(r);
+		assert.equal(writesSaved(), true, r?.stage);
+	}
+	uiReceive({ stage: "ended", text: "x" });
+	assert.equal(writesSaved(), false);
+	uiReceive(null);
+	uiShare({ stage: "sending", n: 1, total: 2, via: "relay" });
+	assert.equal(writesSaved(), false, "Off is never held by a share");
+});
+
+test("shareRuns: true while a share saves, waits, shows words or sends; false once sent or ended", () => {
+	const runs: Array<[Parameters<typeof uiShare>[0], boolean]> = [
+		[null, false],
+		[{ stage: "saving" }, true],
+		[{ stage: "waiting", link: "l", until: 1 }, true],
+		[{ stage: "joined" }, true],
+		[{ stage: "words", words: ["a", "b"], ready: false }, true],
+		[{ stage: "sending", n: 1, total: 2, via: "direct" }, true],
+		[{ stage: "sent", bytes: 1, ms: 1 }, false],
+		[{ stage: "ended", text: "x" }, false],
+	];
+	for (const [s, want] of runs) {
+		uiShare(s);
+		assert.equal(shareRuns(), want, String(s?.stage));
+	}
+	uiShare(null);
 });

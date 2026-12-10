@@ -7,7 +7,8 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, WHATS_NEW } from "../src/wasmdroid-text.ts";
+import type { EndWhy, Side } from "../src/share-signal.ts";
+import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_VIA_RELAY, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
 import { ANDROID_VERSION, APK_DOES_NOT, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
@@ -202,7 +203,7 @@ test("the update card and the gone card: the Copy's words", () => {
 		"lines without their own end get the Copy's full stop");
 	assert.equal(updateLine("v8", ["  ", ""], "v7"), "There is a new phone image (v8). Your saved phone is on v7.", "no change lines");
 	assert.equal(updateLine("v7", RELEASE_CHANGES, "v6"),
-		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Install app bundles (.apks, .xapk and .apkm files), not only .apk files. Your saved phone is on v6.");
+		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Install app bundles (.apks, .xapk and .apkm files), not only .apk files. Share your phone with someone on a call, browser to browser. Your saved phone is on v6.");
 	assert.equal(continueOn("v7"), "Continue on v7");
 	assert.equal(startNewOn("v8"), "Start a new phone on v8");
 	assert.equal(goneLine("v6"), "Your saved phone is on v6, which this site no longer runs.");
@@ -250,6 +251,8 @@ test("the theme switch is called Theme", () => {
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
 		{ date: "2026-12-10", lines: [
+			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
+			"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
 			"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
 			"Games in .xapk files get their game data.",
 		] },
@@ -308,4 +311,79 @@ test("the APK picker's accept list names the bundle types", () => {
 test("saveRoomLost: both sizes, and how to save again", () => {
 	assert.equal(saveRoomLost(1_190_164_128, 1024 ** 3),
 		"After this install, this phone can no longer be saved: its new data would be about 1.2 GB, and a save holds at most 1.1 GB. Remove the app to save again.");
+});
+
+test("Share's texts: each constant is its copy, the functions format as the brief says", () => {
+	assert.deepEqual([SHARE_LABEL, SHARE_ASK, SHARE_OK, SHARE_TITLE, SHARE_SAVING, SHARE_LINK_NOTE, COPY_LINK_LABEL, LINK_COPIED, SHARE_JOINED, SEND_LABEL, CLOSE_LABEL, SHARE_VIA_DIRECT, SHARE_VIA_RELAY],
+		["Share", "Share your phone?", "Save and make a link", "Share your phone", "Saving your phone for the share\u2026", "Send this link to the person on your call. It works once, for 10 minutes.", "Copy link", "Link copied.",
+			"Someone opened your link.", "Send", "Close", "Straight to their browser.", "Through wasmdroid's relay in Finland."]);
+	assert.equal(SHARE_TIP, "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.");
+	assert.equal(SHARE_WARNING, "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. On a direct connection, each of you sees the other's internet address. Share only with someone you trust.");
+	assert.equal(SHARE_COMPARE, "Read these words to them. Press Send only if their screen shows the same words.");
+	assert.deepEqual([RECEIVE_TITLE, RECEIVE_JOINING, RECEIVE_COMPARE, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB],
+		["Someone is sharing a phone with you", "Connecting to the sender\u2026", "Read these words to the sender. They press Send when their screen shows the same words.", "This ends your running phone. Save it first?",
+			"This browser keeps one saved phone, and the shared phone takes its place. To keep yours, download a copy first.", "Don't save",
+			"Your phone is running in another tab. Save it there if you want to keep it, close that tab, then press Retry."]);
+	assert.deepEqual([SHARE_RUNS, SHARE_HOLDS, SHARE_SAVED_CHANGED],
+		["a share is sending your phone; try again when it is done", "A share runs. Restart and a reload wait until it is done or cancelled.", "The share stopped: the saved phone changed before it was sent. Press Share to try again."]);
+	assert.equal(SHARE_ABOUT, "Share sends your phone straight from your browser to theirs, encrypted. When the two browsers cannot connect directly, it goes through wasmdroid's relay in Finland, still encrypted. wasmdroid keeps nothing of it.");
+	assert.equal(shareLeft(581000), "Waiting for them to open it \u00b7 9:41 left");
+	assert.equal(shareLeft(9000), "Waiting for them to open it \u00b7 0:09 left");
+	assert.equal(shareLeft(-5), "Waiting for them to open it \u00b7 0:00 left");
+	assert.equal(shareProgress(210e6, 440e6), "Sending your phone: 210 of 440 MB");
+	assert.equal(receiveProgress(210e6, 440e6), "Receiving the phone: 210 of 440 MB");
+	assert.equal(durText(48000), "48 s");
+	assert.equal(durText(151000), "2 min 31 s");
+	assert.equal(shareSentText(440e6, 151000), "Sent 440 MB in 2 min 31 s. They now have their own copy of your phone.");
+	assert.equal(checkWordsText(["maple", "river"]), "maple \u00b7 river");
+	assert.equal(receiveNoRoom(100e6, 330e6), "this browser keeps too little for it (100 MB free, 330 MB needed)");
+});
+
+test("shareEndText: every reason, on each side where it differs", () => {
+	const noPath = "Your browsers could not connect. Some networks, at work or in hotels, allow only web traffic.";
+	const gone = "The share stopped: the link no longer works. Make a new link to try again.";
+	const rows: Array<[Side, EndWhy, string | undefined, string]> = [
+		["send", "expired", undefined, "No one opened your link within 10 minutes. Make a new link to try again."],
+		["get", "expired", undefined, "The link expired before the sender pressed Send. Ask them for a new link."],
+		["send", "cancelled", undefined, "They cancelled the share."],
+		["get", "cancelled", undefined, "The sender cancelled the share."],
+		["send", "refused", "this device's GPU cannot run it.", "They cannot run this phone: this device's GPU cannot run it."],
+		["send", "refused", "no room", "They cannot run this phone: no room."],
+		["get", "refused", "this device's GPU cannot run it.", "This browser cannot run the shared phone: this device's GPU cannot run it. Nothing was received."],
+		["send", "stalled", undefined, "The share stopped: nothing came through for too long. Make a new link to try again."],
+		["get", "stalled", undefined, "The share stopped: nothing came through for too long. Make a new link to try again."],
+		["send", "too-long", undefined, "The share took over three hours and was stopped."],
+		["get", "too-long", undefined, "The share took over three hours and was stopped."],
+		["send", "unverified", undefined, "The share stopped: the connection could not be verified. Make a new link to try again."],
+		["get", "unverified", undefined, "The share stopped: the connection could not be verified. Make a new link to try again."],
+		["send", "broken", undefined, "The share stopped: the two pages did not agree. Make a new link to try again."],
+		["get", "broken", undefined, "The share stopped: the two pages did not agree. Make a new link to try again."],
+		["send", "no-path", undefined, `${noPath} Download a copy and send them the file instead.`],
+		["get", "no-path", undefined, `${noPath} Ask the sender for a downloaded copy instead.`],
+		["send", "gone", undefined, gone],
+		["get", "gone", undefined, "This link has expired or was used already. Ask the sender for a new link."],
+		["send", "taken", undefined, gone],
+		["get", "taken", undefined, "Someone else opened this link first. Tell the sender, and ask for a new link."],
+		["send", "unreachable", undefined, "Could not reach wasmdroid's share service. Check your connection, then make a new link."],
+		["get", "unreachable", undefined, "Could not reach wasmdroid's share service. Check your connection, then open the link again."],
+	];
+	for (const [side, why, note, want] of rows) assert.equal(shareEndText(side, why, note), want, `${side} ${why}`);
+});
+
+test("Share's cards and the page that mounts them: ids, copy constants and places", () => {
+	const src = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
+	const cards = src("ShareCards.tsx");
+	for (const id of ["share-card", "share-ask", "share-link", "share-copy", "share-send", "share-cancel", "share-close", "share-download", "receive-card", "receive-running", "receive-cancel", "receive-download", "receive-nosave", "receive-cancel-ask", "cc-words"])
+		assert.ok(cards.includes(id), id);
+	assert.ok(cards.includes("DOWNLOAD_FIRST"));
+	const pop = src("SettingsPopover.tsx");
+	for (const want of ['id="row-share"', "SHARE_TIP", "SHARE_LABEL"]) assert.ok(pop.includes(want), want);
+	assert.ok(pop.indexOf("<ShareCard />") >= 0 && pop.indexOf("<ShareCard />") < pop.indexOf("<SaveCard />"));
+	const col = src("Column.tsx");
+	assert.ok(col.indexOf("<ReceiveCard />") >= 0 && col.indexOf("<ReceiveCard />") < col.indexOf("<WelcomeCard />"));
+	const page = src("Page.tsx");
+	assert.ok(page.includes("<ShareQuestion />") && page.includes("<ReceiveRunningQuestion />"));
+	assert.ok(src("Circle.tsx").includes("disabled={loading || receiving}"));
+	assert.ok(src("AboutSheet.tsx").includes("SHARE_ABOUT"));
+	assert.ok(src("SaveCards.tsx").includes("if (share) return null;"));
 });

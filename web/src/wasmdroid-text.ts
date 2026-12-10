@@ -3,6 +3,7 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's and
 // What's new's copy, without a DOM.
 
+import type { EndWhy, Side } from "./share-signal.ts";
 import type { Circle } from "./wasmdroid-visit.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
@@ -214,6 +215,71 @@ export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again w
 export const SAVE_RUNNING = "a save runs; try again when it is done";
 /** Why Off, Stop, Restart, a screen change or Delete download waits: a save runs (or a file loads into the browser). */
 export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it is done.";
+/** Share: the tile, its question and warning, the sender's card and the receiver's, and why a share ends. */
+export const SHARE_LABEL = "Share";
+export const SHARE_TIP = "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.";
+export const SHARE_ASK = "Share your phone?";
+export const SHARE_WARNING = "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. On a direct connection, each of you sees the other's internet address. Share only with someone you trust.";
+export const SHARE_OK = "Save and make a link";
+export const SHARE_TITLE = "Share your phone";
+export const SHARE_SAVING = "Saving your phone for the share…";
+export const SHARE_LINK_NOTE = "Send this link to the person on your call. It works once, for 10 minutes.";
+export const COPY_LINK_LABEL = "Copy link";
+export const LINK_COPIED = "Link copied.";
+/** The sender's wait for the link to be opened: `ms` left, as m:ss. */
+export const shareLeft = (ms: number) => {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	return `Waiting for them to open it · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+};
+export const SHARE_JOINED = "Someone opened your link.";
+export const SHARE_COMPARE = "Read these words to them. Press Send only if their screen shows the same words.";
+export const SEND_LABEL = "Send";
+export const CLOSE_LABEL = "Close";
+export const checkWordsText = (w: readonly [string, string]) => `${w[0]} · ${w[1]}`;
+export const shareProgress = (n: number, total: number) => `Sending your phone: ${MB(n)} of ${MB(total)} MB`;
+export const receiveProgress = (n: number, total: number) => `Receiving the phone: ${MB(n)} of ${MB(total)} MB`;
+export const SHARE_VIA_DIRECT = "Straight to their browser.";
+export const SHARE_VIA_RELAY = "Through wasmdroid's relay in Finland.";
+/** A duration: seconds under a minute, else minutes and seconds. */
+export const durText = (ms: number) => {
+	const s = Math.round(ms / 1000);
+	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+export const shareSentText = (bytes: number, ms: number) => `Sent ${sizeText(bytes)} in ${durText(ms)}. They now have their own copy of your phone.`;
+export const RECEIVE_TITLE = "Someone is sharing a phone with you";
+export const RECEIVE_JOINING = "Connecting to the sender…";
+export const RECEIVE_COMPARE = "Read these words to the sender. They press Send when their screen shows the same words.";
+export const RECEIVE_RUNNING_ASK = "This ends your running phone. Save it first?";
+export const RECEIVE_RUNNING_NOTE = "This browser keeps one saved phone, and the shared phone takes its place. To keep yours, download a copy first.";
+export const RECEIVE_NO_SAVE = "Don't save";
+/** The design's S6 question, asked where the phone runs. */
+export const RECEIVE_OTHER_TAB = "Your phone is running in another tab. Save it there if you want to keep it, close that tab, then press Retry.";
+export const SHARE_RUNS = "a share is sending your phone; try again when it is done";
+export const SHARE_HOLDS = "A share runs. Restart and a reload wait until it is done or cancelled.";
+/** The share card's end when the saved phone is no longer the one the share's save made. */
+export const SHARE_SAVED_CHANGED = "The share stopped: the saved phone changed before it was sent. Press Share to try again.";
+export const SHARE_ABOUT = "Share sends your phone straight from your browser to theirs, encrypted. When the two browsers cannot connect directly, it goes through wasmdroid's relay in Finland, still encrypted. wasmdroid keeps nothing of it.";
+const NO_PATH = "Your browsers could not connect. Some networks, at work or in hotels, allow only web traffic.";
+const NEW_LINK = "Make a new link to try again.";
+/** A share's end, for `side` ("send" or "get"); `note`: the refusing side's reason, its final full stop dropped. */
+export function shareEndText(side: Side, why: EndWhy, note?: string): string {
+	const n = (note ?? "").replace(/\.$/, "");
+	const send = side === "send";
+	switch (why) {
+		case "expired": return send ? `No one opened your link within 10 minutes. ${NEW_LINK}` : "The link expired before the sender pressed Send. Ask them for a new link.";
+		case "cancelled": return send ? "They cancelled the share." : "The sender cancelled the share.";
+		case "refused": return send ? `They cannot run this phone: ${n}.` : `This browser cannot run the shared phone: ${n}. Nothing was received.`;
+		case "stalled": return `The share stopped: nothing came through for too long. ${NEW_LINK}`;
+		case "too-long": return "The share took over three hours and was stopped.";
+		case "unverified": return `The share stopped: the connection could not be verified. ${NEW_LINK}`;
+		case "broken": return `The share stopped: the two pages did not agree. ${NEW_LINK}`;
+		case "no-path": return send ? `${NO_PATH} Download a copy and send them the file instead.` : `${NO_PATH} Ask the sender for a downloaded copy instead.`;
+		case "gone": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "This link has expired or was used already. Ask the sender for a new link.";
+		case "taken": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "Someone else opened this link first. Tell the sender, and ask for a new link.";
+		case "unreachable": return send ? "Could not reach wasmdroid's share service. Check your connection, then make a new link." : "Could not reach wasmdroid's share service. Check your connection, then open the link again.";
+	}
+}
+
 /** A save refused for a GPU state (the head) or a data disk larger than a saved phone may hold (`bytes`, at most `most`). */
 export const saveGpuTooBig = (bytes: number, most: number) => `Android's GPU state is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): close some apps, then try again`;
 export const saveDataTooBig = (bytes: number, most: number) => `the phone's data is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): remove some apps or files, then try again`;
@@ -256,6 +322,8 @@ export type NewsEntry = { readonly date: string; readonly lines: readonly string
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2026-12-10", lines: [
+		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
+		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
 		"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
 		"Games in .xapk files get their game data.",
 	] },

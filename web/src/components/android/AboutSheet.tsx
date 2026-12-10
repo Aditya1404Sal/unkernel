@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { INTERNET_TEXT } from "../../wasmdroid-text.ts";
+import { INTERNET_TEXT, SHARE_ABOUT } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -66,6 +66,7 @@ export function AboutSheet() {
 					</ul>
 					<h3>Internet</h3>
 					<p>{INTERNET_TEXT}</p>
+					<p>{SHARE_ABOUT}</p>
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
