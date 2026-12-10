@@ -992,6 +992,8 @@ export class NightMode {
 	#ended = 0;
 	/** The look of a switch begun with no command running and none asked since. */
 	#begun: Scheme | null = null;
+	/** `android` is a switch of Android's own (seen()) taken since the last ask: its line may show an older read. */
+	#adopted = false;
 
 	constructor(send: (mode: Night["mode"]) => Promise<string>, android: Night["mode"] | null = null) {
 		this.#send = send;
@@ -1000,8 +1002,9 @@ export class NightMode {
 
 	/**
 	 * The visitor's wish (`want`, nightOf's), now. "held": a Save runs, and the change waits for its end (release());
-	 * "none": the visitor names no scheme; "kept": Android has it already (nightToSet); "sent": the command, queued
-	 * behind those before it, `done` its outcome ("" once set, else why not) and `latest` whether no newer one was asked.
+	 * "none": the visitor names no scheme; "kept": Android has it already (nightToSet; never while Android switches
+	 * itself or once such a switch was taken, as `android` may be stale then); "sent": the command, queued behind those
+	 * before it, `done` its outcome ("" once set, else why not) and `latest` whether no newer one was asked.
 	 */
 	ask(want: Night | null): NightAsk {
 		if (this.#held) {
@@ -1009,11 +1012,12 @@ export class NightMode {
 			return { kind: "held" };
 		}
 		if (!want) return { kind: "none" };
-		const night = nightToSet(want, this.android);
+		const night = nightToSet(want, this.#begun || this.#adopted ? null : this.android);
 		if (!night) return { kind: "kept", night: want };
 		const seq = ++this.#seq;
 		this.android = night.mode;
 		this.#begun = null;
+		this.#adopted = false;
 		const done = this.#chain.then(() => this.#send(night.mode)).catch((e: unknown) => `Android's night mode was not set: ${firstLine(e)}`).then((why) => {
 			this.#ended = seq;
 			// A newer command's mode stands; the last one's failure leaves the mode not known.
@@ -1031,7 +1035,10 @@ export class NightMode {
 	seen(l: LookSeen): void {
 		if (!l.applied) this.#begun = this.#ended === this.#seq ? l.look : null;
 		else {
-			if (l.look === this.#begun) this.android = l.look === "dark" ? "yes" : "no";
+			if (l.look === this.#begun) {
+				this.android = l.look === "dark" ? "yes" : "no";
+				this.#adopted = true;
+			}
 			this.#begun = null;
 		}
 		this.look = l;

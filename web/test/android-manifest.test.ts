@@ -1117,6 +1117,42 @@ test("NightMode: a look switch that began before the page's last ask, or while i
 	assert.equal(night.android, "yes", "the page's ask stands");
 });
 
+test("NightMode: after a switch taken from a late line (a quick dark, light), the page's next ask is sent even if it seems Android's", async () => {
+	const { send, cmds } = nightSends();
+	const night = new NightMode(send, "no");
+	night.seen({ look: "light", applied: true });
+	night.ask(DARK);
+	night.ask(LIGHT);
+	await tick();
+	cmds[0]!.end("");
+	await tick();
+	cmds[1]!.end("");
+	await tick();
+	// The look service read "yes" between the two commands; its begin line reaches the page only after the second ended.
+	night.seen({ look: "dark", applied: false });
+	night.seen({ look: "dark", applied: true });
+	assert.equal(night.android, "yes", "taken as Android's own, though Android is light again");
+	const third = night.ask(DARK);
+	assert.equal(third.kind, "sent", "a third press to dark is not dropped");
+	await tick();
+	assert.deepEqual(cmds.map((c) => c.mode), ["yes", "no", "yes"]);
+	assert.equal(night.ask(DARK).kind, "kept", "the page's own ask stands again");
+});
+
+test("NightMode: an ask while Android switches itself is sent, and the page's wish stands over that switch", async () => {
+	const { send, cmds } = nightSends();
+	const night = new NightMode(send, "no");
+	night.seen({ look: "light", applied: true });
+	// Quick settings' dark theme begins; the page's Theme goes from Auto to Light, the look shown now.
+	night.seen({ look: "dark", applied: false });
+	assert.equal(night.ask(LIGHT).kind, "sent", "not compared with the mode Android is leaving");
+	night.seen({ look: "dark", applied: true });
+	assert.equal(night.android, "no", "the page's newer wish, not Android's switch");
+	await tick();
+	assert.deepEqual(cmds.map((c) => c.mode), ["no"]);
+	assert.equal(night.saveWaits(), "Android's night mode is no, and the image's look service has not applied the light look yet");
+});
+
 test("the android page hands every look-service line to NightMode.seen", () => {
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(src, /const seen = lookLine\(l\);\n\tif \(seen\) \{\n\t\tnight\.seen\(seen\);/);
