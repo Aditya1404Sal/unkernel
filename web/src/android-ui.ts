@@ -44,6 +44,11 @@ export type Toast = { msg: string; stay?: true; progress?: true };
 /** A report as the two links that open the visitor's mail app, or Gmail, with its text filled in. */
 export type ReportLinks = { mailto: string; gmail: string };
 
+/** The root terminal's two shapes (android-term.ts): a pty in the panel on wide pages, the line console on stacked ones. */
+export type TermShape = "pty" | "line";
+/** A line of the line console: a command as typed (after its prompt), the shell's output, or the page's own note. */
+export type ConsoleLine = { readonly id: number; readonly kind: "cmd" | "out" | "note"; readonly text: string };
+
 /** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
 export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
 /** The receiver's card: the share's own states, or its end. */

@@ -22,6 +22,7 @@
 // wakeAfterSnapshot; after a restore wakeAfterRestore: SCANOUT_WAKE, then NETWORK_RENEW). And a visit's CPU count
 // (cpusChosen: ?cpus=, the stored choice or 4, lowered to a count cpusOffered gives: one with a snapshot, at most
 // this machine's cores), which a set's restore runs on; a plain manifest's restore runs on its own (plainCpus).
+// Also ZYGOTE_SH, which finds the zygote64 whose environment is Android's (the root terminal's shell takes it).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
@@ -1255,3 +1256,18 @@ async function renewNetwork(vm: KernelHandle, ms: number): Promise<string> {
 	}
 	return r.exitCode === 0 ? "" : `Android's network was not renewed (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})`;
 }
+
+/**
+ * A script's first lines, as root: they set `z` to the one zygote64 whose parent is init and whose owner is root (a child
+ * zygote64 has just forked keeps its name for a moment, and an app may name itself so), else say why on stderr and
+ * exit 1. What follows reads Android's environment from /proc/$z/environ.
+ */
+export const ZYGOTE_SH = `set -f
+z=
+for p in $(pidof zygote64); do
+	case "$p" in *[!0-9]*) continue ;; esac
+	[ "$(stat -c %u /proc/$p 2>/dev/null)" = 0 ] && grep -q '^PPid:[[:space:]]*1$' /proc/$p/status 2>/dev/null || continue
+	[ -z "$z" ] || { echo "more than one zygote64 under init: $z $p" >&2; exit 1; }
+	z=$p
+done
+[ -n "$z" ] || { echo "no zygote64 under init" >&2; exit 1; }`;
