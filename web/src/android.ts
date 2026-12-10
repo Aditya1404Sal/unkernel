@@ -132,6 +132,8 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveSt
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
+import { LookPrefetch } from "./android-look-prefetch.ts";
+import { LOOK_RANGES } from "./android-look-ranges.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
@@ -533,6 +535,21 @@ function tweak(vm: KernelHandle) {
 async function lookWake(vm: KernelHandle) {
 	log(`[host] android: the look service: ${(await wakeLookLoop(vm)).line}`);
 }
+/**
+ * The running machine's look prefetch (LookPrefetch): each look's switch ranges, at the first switch to it the page
+ * sends; stopped when the machine ends or another one runs. The status line `look prefetch`, facts.lookPrefetch.
+ */
+let lookPrefetch: { vm: KernelHandle; p: LookPrefetch; stop: AbortController } | null = null;
+function prefetchFor(vm: WorkerKernel, s: Served) {
+	lookPrefetch?.stop.abort();
+	const stop = new AbortController();
+	void vm.exited.then(() => stop.abort());
+	const p = new LookPrefetch({
+		image: s.distro.sha256, lists: LOOK_RANGES, fetch: (start, end) => vm.fetchRange(start, end), signal: stop.signal,
+		status: (line) => status("look prefetch", line),
+	});
+	lookPrefetch = { vm, p, stop };
+}
 /** The night mode asked for, or the look service's report, changed: the Save button's state follows (saveButton). */
 let lookChanged = () => {};
 const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
@@ -540,6 +557,8 @@ async function applyNight(vm: KernelHandle) {
 	nightVm = vm;
 	const want = visitorNight(), t = performance.now();
 	const a = night.ask(want);
+	// A switch sent: its look's image ranges come in before the look service reads them (android-look-prefetch.ts).
+	if (lookPrefetch?.vm === vm) void lookPrefetch.p.asked(a)?.then((o) => record("lookPrefetch", o));
 	lookChanged();
 	if (a.kind === "held") return status("look", "a change of the colour scheme waits for the save to end");
 	if (a.kind === "none") return status("look", "Android's own (this browser names no colour scheme)");
@@ -1703,6 +1722,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
+	prefetchFor(vm, s);
 	facts.display = "scanout";
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
