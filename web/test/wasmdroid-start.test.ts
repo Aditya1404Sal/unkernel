@@ -178,6 +178,34 @@ test("a plain visit is as before: auto new starts a new phone; Next continue tha
 	assert.equal(q.log.at(-1), "new from set");
 });
 
+test("a link that stops a visit Start would press by itself: the press is dropped, and after a receive with no phone the visit waits for Start", async () => {
+	const p = page();
+	// The first visit (auto "new") downloads until the link stops it.
+	let stopFirst: (e: unknown) => void = () => {};
+	let first = true;
+	const steps: StartSteps<string> = {
+		...p.steps,
+		settle: (auto) => {
+			if (!first) return p.steps.settle(auto);
+			first = false;
+			p.autos.push(auto);
+			p.log.push(...SET);
+			return new Promise((_, reject) => { stopFirst = reject; });
+		},
+	};
+	const done = startPhone(steps, "new");
+	await tick();
+	p.receive();
+	stopFirst(new ShareCame());
+	p.end(false);
+	await tick(20);
+	assert.deepEqual(p.log, [...SET, ...SET], "no new phone by itself");
+	assert.deepEqual(p.autos, ["new", null]);
+	p.press("new");
+	await done;
+	assert.equal(p.log.at(-1), "new from set");
+});
+
 test("a refusal of the visit's download goes to the caller", async () => {
 	const e = new Error("resting");
 	await assert.rejects(startPhone({ ...page().steps, settle: () => Promise.reject(e) }, null), (x) => x === e);

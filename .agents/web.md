@@ -3694,13 +3694,17 @@ a receive that brings no phone, or a Continue that fails, downloads the
 set as a plain visit does. A load with a link runs no GPU check of the
 set (the shared phone's own check decides), and the 1440p probe waits
 for a visit or the running phone; a link opened during the visit stops
-it (`ShareCame`); `kept` stays null, so no Delete download or Download
-row, unless the fallback visit runs. The secret goes once the room
-answered, or with gone or taken. Received, the phone is offered
-(`offerLoaded`, which also presses Continue for a link opened at Start)
-and continued once; this side's Cancel or No brings the cards back with
-nothing changed; any other end shows its `shareEndText("get", …)`, and a
-replace question still open closes with it.
+it (`ShareCame`). A load that would press Start by itself (`?start=1`,
+Restart without a save, a CPU or screen change, a dev server) drops that
+press once a link stopped its visit: after a receive that brings no
+phone, the visit waits for Start. `kept` stays null, so no Delete
+download or Download row, unless the fallback visit runs. The secret
+goes once the room answered, or with gone or taken. Received, the phone
+is offered (`offerLoaded`, which also presses Continue for a link opened
+at Start) and continued once; this side's Cancel or No brings the cards
+back with nothing changed; any other end shows its
+`shareEndText("get", …)`, and a replace question still open closes with
+it.
 When another tab holds the one-tab lock, the
 circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
 the reload (`keepForReload`, right before `location.reload()`). A link
