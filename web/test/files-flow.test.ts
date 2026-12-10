@@ -112,6 +112,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	const toasts: Toast[] = [];
 	const logs: string[] = [];
 	const downloads: Array<{ blob: Blob; name: string }> = [];
+	const released: string[] = [];
 	const portals: PortalUi[] = [];
 	const huds: Array<{ hud: HudUi | null; at: number }> = [];
 	const tiles: Array<string | null> = [];
@@ -137,7 +138,11 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 		toast: (x) => toasts.push(x),
 		busy: () => opt.busy?.(),
 		dataBlocks: () => opt.blocks,
-		download: (blob, name) => downloads.push({ blob, name }),
+		download: (blob, name) => {
+			downloads.push({ blob, name });
+			// Its release: the page revokes the download's Blob URL.
+			return () => void released.push(name);
+		},
 		reduced: () => !!opt.reduced,
 		guest: g.guest,
 		now: () => Date.now(),
@@ -153,7 +158,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	/** The HUD as it opened, without its step and id. */
 	const opened = () => huds.filter((h) => h.hud?.step === "open").map((h) => ({ ...pick(h.hud!), at: h.at }));
 	const fileLines = () => lines.filter(([k]) => k === "files").map(([, v]) => v);
-	return { f, g, status, lines, toasts, logs, downloads, portals, huds, tiles, tick, steps, opened, fileLines };
+	return { f, g, status, lines, toasts, logs, downloads, released, portals, huds, tiles, tick, steps, opened, fileLines };
 }
 
 /** The store's list, which must be an answer. */
@@ -575,6 +580,23 @@ test("in: the first transfer that landed a file toasts FILES_KEEP once; the next
 	assert.equal(h.toasts.length, 1, "once a visit");
 });
 
+test("in: a transfer that set the 'files room' line toasts no FILES_KEEP (it would replace the save-limit toast); a later one under the limit does", async (t) => {
+	const opt: { blocks?: number } = { blocks: 261_000 };
+	const h = harness(t, opt);
+	h.f.take([file("big.bin", 4 * MiB)], 0, "drop");
+	await flush();
+	assert.ok(h.status["files room"]);
+	await sendAll(h.g.sends[0]!);
+	assert.equal(h.f.runs[0]!.result, "done");
+	assert.deepEqual(h.toasts, []);
+	h.tick(MOVE.suckMs + MOVE.beamMs + MOVE.closeMs);
+	opt.blocks = undefined;
+	h.f.take([file("small.txt", 10)], 0, "drop");
+	await flush();
+	await sendAll(h.g.sends[1]!);
+	assert.deepEqual(h.toasts, [{ msg: FILES_KEEP, stay: true }]);
+});
+
 test("in: an open Files list is read again once a file landed, its shown list kept until the answer", async (t) => {
 	const h = harness(t);
 	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [], more: 0, room: 1, guestNow: 1, at: 1 } });
@@ -780,6 +802,42 @@ test("out: a failed Save or Save all reads the open tab again, so the next press
 	await flush();
 	assert.match(h.status.files!, /^saved /);
 	assert.equal(h.g.lists.length, 2);
+});
+
+test("out: a Save's download is released when the next Save or Save all starts reading, not before (the page holds one at a time)", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const a: SharedFile = { path: `${D}/a.mp4`, rel: "a.mp4", size: 3, mtime: 1 };
+	const b: SharedFile = { path: `${D}/b.mp4`, rel: "b.mp4", size: 3, mtime: 1 };
+	h.g.blobs.set(a.path, new Blob(["aaa"]));
+	h.g.blobs.set(b.path, new Blob(["bbb"]));
+	h.f.save(a);
+	await flush();
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	assert.deepEqual(h.released, [], "the first download is kept until the next starts");
+	h.g.heldReads = true;
+	h.f.save(b);
+	assert.deepEqual(h.released, ["a.mp4"], "released as the next Save starts, before its read");
+	h.g.readsWaiting.shift()!();
+	await flush();
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	h.g.heldReads = false;
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [a], more: 0, room: null, guestNow: 0, at: 0 } });
+	h.f.saveAll();
+	assert.deepEqual(h.released, ["a.mp4", "b.mp4"]);
+	await flush();
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	// A Save refused before its read releases nothing.
+	h.f.save({ ...a, size: SAVE_MAX + 1 });
+	assert.deepEqual(h.released, ["a.mp4", "b.mp4"]);
+	assert.deepEqual(h.downloads.map((d) => d.name), ["a.mp4", "b.mp4", "phone-Download.zip"]);
+});
+
+test("android.ts keeps a files download's URL for the flow to revoke", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const at = src.indexOf("const files = filesFlow({");
+	const opts = src.slice(at, src.indexOf("});", at));
+	assert.match(opts, /download: \(blob, name\) => \{\n\s*const url = downloadBlob\(blob, name, true, false\);\n\s*return \(\) => URL\.revokeObjectURL\(url\);/);
 });
 
 test("list: a tab switched while its list loads: the late answer is dropped; the newest request wins (Review Focus 5)", async (t) => {

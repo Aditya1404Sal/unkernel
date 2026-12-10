@@ -71,7 +71,8 @@ export interface FilesOptions {
 	busy(): string | undefined;
 	/** The data disk's changed blocks now, or undefined when not known. */
 	dataBlocks(v: KernelHandle): number | undefined;
-	download(blob: Blob, name: string): void;
+	/** Starts the download of `blob` as `name`; gives what releases it (the page's Blob URL), which the next Save calls. */
+	download(blob: Blob, name: string): (() => void) | void;
 	/** The visitor asked for reduced motion. */
 	reduced(): boolean;
 	guest?: Partial<FilesGuest>;
@@ -121,6 +122,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	let kept = false;
 	/** The `files room` line as this flow last left it. */
 	let roomLine: string | null = null;
+	/** Releases the last Save's download: the page holds one Save's bytes at a time. */
+	let lastDownload: (() => void) | void;
 	let listSeq = 0;
 	/** A tap's Download opens (taps meanwhile do nothing). */
 	let opening = false;
@@ -331,7 +334,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			// The line says what the files do to the save; files that wrote no byte leave it as it was.
 			if (setLine && r.firstByte === undefined) setRoom(lineBefore);
 			if (r.landed.length) {
-				if (!kept && (r.result === "done" || r.result === "cancelled")) {
+				// A save-limit line this transfer set is the news: FILES_KEEP's toast would replace its toast.
+				if (!kept && !(setLine && r.firstByte !== undefined) && (r.result === "done" || r.result === "cancelled")) {
 					kept = true;
 					o.toast({ msg: FILES_KEEP, stay: true });
 				}
@@ -369,11 +373,13 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	async function sendOut(r: FilesRun, name: string, read: () => Promise<Blob>) {
 		const reduced = o.reduced();
 		current = { run: r };
+		lastDownload?.();
+		lastDownload = undefined;
 		const m = move<OutCard>(r, { kind: "out", step: "read", name }, reduced);
 		try {
 			const blob = await read();
 			if (blob.size > SAVE_MAX) throw new TooBig(blob.size);
-			o.download(blob, name);
+			lastDownload = o.download(blob, name);
 			r.lastByte = now();
 			r.bytes = blob.size;
 			r.landed = [name];

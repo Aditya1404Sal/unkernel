@@ -289,13 +289,17 @@ const apk = apkInstall({
 page.apk = apk.runs;
 /**
  * The files portal's transfers (files-flow.ts): files into the phone's Download folder and the phone's files out. A
- * Save my phone or a snapshot save holds them back (SAVE_RUNS), and so does a session that ended (FILES_ENDED).
+ * Save my phone or a snapshot save holds them back (SAVE_RUNS), and so does a session that ended (FILES_ENDED). A
+ * Save's Blob URL is kept until the next Save starts (the flow revokes it then), not for a minute after each.
  */
 const files = filesFlow({
 	status, log: (m) => log(m), toast: uiToast,
 	busy: () => (androidUi.get().ended || saveState() === "saved" ? FILES_ENDED : phoneSaving || saveState() === "running" ? SAVE_RUNS : undefined),
 	dataBlocks: filesDataBlocks,
-	download: (blob, name) => void downloadBlob(blob, name, false, false),
+	download: (blob, name) => {
+		const url = downloadBlob(blob, name, true, false);
+		return () => URL.revokeObjectURL(url);
+	},
 	reduced: reducedMotion,
 });
 setFilesApi(files);
