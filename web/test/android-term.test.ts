@@ -169,11 +169,16 @@ const tick = () => new Promise<void>((r) => setImmediate(r));
 /** zygote64's environ as the fake machine prints it. */
 const ENVIRON = "PATH=/product/bin:/system/bin\0ANDROID_ROOT=/system\0ANDROID_SOCKET_zygote=9\0BOOTCLASSPATH=/apex/a.jar\0";
 
-/** A byte stream the test pushes text into. */
+/** A byte stream the test pushes text into; `cancelled` counts its reader's cancels. */
 function pushable() {
 	let ctl!: ReadableStreamDefaultController<Uint8Array>, done = false;
-	const stream = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) });
-	return { stream, push: (t: string) => ctl.enqueue(enc(t)), end: () => void (done || ((done = true), ctl.close())) };
+	const r = {
+		cancelled: 0,
+		stream: new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c), cancel: () => void ((done = true), r.cancelled++) }),
+		push: (t: string) => ctl.enqueue(enc(t)),
+		end: () => void (done || ((done = true), ctl.close())),
+	};
+	return r;
 }
 
 /** A fake Pty: its output pushed by the test, its writes, resizes and closes recorded, its end settled by the test or close(). */
@@ -189,6 +194,7 @@ function fakePty(pid: number) {
 		kill() {},
 		async close() { p.closed++; out.end(); settle({ type: "closed" }); },
 		push: out.push,
+		get cancelled() { return out.cancelled; },
 		end(e: PtyEnd) { out.end(); settle(e); },
 		async [Symbol.asyncDispose]() {},
 	};
@@ -770,6 +776,14 @@ test("as the page wires it, typed lines and output stay in the store: never in w
 	assert.deepEqual([...new Set([...src.matchAll(/(?<![\w$.-])term\.(\w+)/g)].map((m) => m[1]))].sort(), ["end", "machineEnded", "never", "ready", "runs"]);
 	assert.deepEqual(src.match(/\.term\b/g), [".term"], "page.term only: the store's term is not read");
 	assert.ok(!/\.lines\b/.test(src), "no console line is read");
+});
+
+test("a sink that throws: the pump cancels the pty's output, so the rest is discarded and the shell's end can still come", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	h.sinkWriteFail = new Error("the terminal broke");
+	h.pty.push("x"); await tick();
+	assert.equal(h.pty.cancelled, 1);
 });
 
 test("keys: Ctrl latches for one key or one typed character", async () => {

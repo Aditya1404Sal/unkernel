@@ -654,7 +654,8 @@ export function termSession(o: TermOptions): TermApi {
 				}
 			}
 		} catch {
-			// The session failed: `ended` says how.
+			// The session failed (`ended` says how), or the sink broke: the rest is discarded, so `ended` can still settle.
+			void reader.cancel().catch(() => {});
 		}
 	}
 
