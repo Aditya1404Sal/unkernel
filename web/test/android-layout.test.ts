@@ -189,3 +189,16 @@ test("android.css: the files tiles sit after Install APK in the wide grid; each 
 	assert.equal(panel.position, "absolute");
 	assert.equal(panel["overflow-y"], "auto");
 });
+
+test("android.css: under reduced motion the portal and the HUD fade, with no move; id rules with !important outrank style.css's global `animation: none !important`", () => {
+	const page = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	assert.match(page, /@media \(prefers-reduced-motion: reduce\) \{ \*, \*::before, \*::after, ::backdrop \{ animation: none !important;/);
+	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf("@keyframes files-fade-out"));
+	assert.ok(at > 0, "the files portal's reduced-motion block");
+	const fade = "files-fade var(--files-fade) both !important", fadeOut = "files-fade-out var(--files-fade) both !important";
+	assert.equal(decls("#files-portal", at).animation, fade);
+	assert.equal(decls('#files-portal[data-step="close"]', at).animation, fadeOut);
+	assert.equal(decls("#files-hud, #files-hud-stage", at).animation, fade);
+	assert.equal(decls('#files-hud[data-step="end"], #files-hud-stage[data-step="end"]', at).animation, fadeOut);
+	assert.equal(decls(".files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly", at).display, "none");
+});

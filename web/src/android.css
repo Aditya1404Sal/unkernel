@@ -229,13 +229,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 @keyframes files-blink { 50% { opacity: .25; } }
 @keyframes files-fade { from { opacity: 0; } }
 @keyframes files-fade-out { to { opacity: 0; } }
+/* The fades: ids and !important, to outrank style.css's reduced-motion `animation: none !important` on every element. */
 @media (prefers-reduced-motion: reduce) {
-	.files-portal, .files-portal[data-step="beam"] { animation: files-fade var(--files-fade) both; }
-	.files-portal[data-step="close"] { animation: files-fade-out var(--files-fade) both; }
+	#files-portal { animation: files-fade var(--files-fade) both !important; }
+	#files-portal[data-step="close"] { animation: files-fade-out var(--files-fade) both !important; }
 	.files-ring::before, .files-ring::after, .files-suck, .files-tap { animation: none; }
 	.files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly { display: none; }
-	.files-hud { animation: files-fade var(--files-fade) both; }
-	.files-hud[data-step="end"] { animation: files-fade-out var(--files-fade) both; }
+	#files-hud, #files-hud-stage { animation: files-fade var(--files-fade) both !important; }
+	#files-hud[data-step="end"], #files-hud-stage[data-step="end"] { animation: files-fade-out var(--files-fade) both !important; }
 }
 
 /* The column: the landing's words in the landing phase, the panel once the phone runs. Wide, each sits in its middle,
