@@ -2741,9 +2741,15 @@ which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
 on it, in unkernel.dev's look (`style.css`; the theme, below).
 Its first script, before every other and anything of another origin,
-takes a share link's secret out of the address bar (`#get=`), or across
-the page's own reload out of `sessionStorage` `wasmdroid.share-get` (the
-key is removed at once), and keeps it in its closure until
+takes a share link's secret out of the address bar (`#get=`) and hops:
+it puts the secret in `sessionStorage` `wasmdroid.share-get`, stops the
+load (`window.stop()`, so nothing else runs) and loads the same URL
+without the fragment (`location.replace`), because the browser keeps the
+opening URL where any script of the page can read it (the navigation
+timing entry's `name`, `navigation.activation.entry.url`); storage that
+refuses the write means no hop. Across the hop or the page's own reload
+it takes the secret out of that key (removed at once), and keeps it in
+its closure until
 `src/android.ts` takes it once (`share-key.ts` `takeShareSecret`), the
 first statement of its module, before `main()` loads the human check.
 `android.html` has two module scripts, which the browser downloads at

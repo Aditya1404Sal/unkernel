@@ -5,7 +5,8 @@
   /android.html: LineageOS 24 (Android 17) on the kernel's android variant, in GPU mode on this browser's WebGL2
   (src/android.ts). Its kernel and image are what the page serves (vite.config.ts, scripts/kernel.ts androidSource()).
   The page is drawn by React (src/android-main.tsx, src/components/android/) in unkernel.dev's look (src/style.css).
-  The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts).
+  The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts):
+  it keeps it in sessionStorage, stops this load and loads the same URL without it (the hop), then hands it over.
   Two module scripts, so that the browser downloads both at once: src/android-main.tsx draws the page, then
   src/android.ts, which takes the page's elements by id, runs (module scripts run in their order here).
 -->
@@ -19,7 +20,16 @@
 				const key = "wasmdroid.share-get", m = /^#get=([A-Za-z0-9_-]{22})$/.exec(location.hash);
 				let s = m ? m[1] : null;
 				if (s) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
-				// The page's own reload keeps the secret for the next load only (keepForReload): read, and removed in every case.
+				// The hop: the browser keeps this load's URL (navigation timing, navigation.activation), so the secret goes to
+				// the next load of the same URL without it, and nothing else runs on this one. Storage refused: no hop.
+				if (s) try {
+					sessionStorage.setItem(key, s);
+					s = null;
+					/^/.exec("");
+					window.stop();
+					return location.replace(location.origin + location.pathname + location.search);
+				} catch {}
+				// The hop or the page's own reload keeps the secret for the next load only (keepForReload): read, and removed in every case.
 				try { const v = s ? null : sessionStorage.getItem(key); if (v && /^[A-Za-z0-9_-]{22}$/.test(v)) s = v; } catch {}
 				try { sessionStorage.removeItem(key); } catch {}
 				/^/.exec(""); // RegExp's legacy statics ($1, lastMatch, input) keep no secret.

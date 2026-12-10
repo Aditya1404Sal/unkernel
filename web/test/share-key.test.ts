@@ -106,30 +106,32 @@ test("takeShareSecret and keepForReload", () => {
 const HTML = readFileSync(new URL("../android.html", import.meta.url), "utf8");
 
 /**
- * android.html's first script run in a vm context: `location.hash` is `hash`, `/v7/?wisp=x` the path and query, and
+ * android.html's first script run in a vm context: `location` is https://wasmdroid.dev/v7/?wisp=x with `hash`, and
  * sessionStorage holds `stored` under SHARE_GET_KEY (`throws`: each call throws; `blocked`: reading sessionStorage
- * throws). The context (`window` is the context), its replaceState calls and its storage calls.
+ * throws; `full`: only setItem throws). The context (`window` is the context), its replaceState calls, its storage
+ * calls, and its window.stop() and location.replace() calls in their order (`nav`).
  */
-function firstScript(hash: string, stored: string | null, o: { throws?: boolean; blocked?: boolean } = {}) {
+function firstScript(hash: string, stored: string | null, o: { throws?: boolean; blocked?: boolean; full?: boolean } = {}) {
 	const at = HTML.indexOf("<script>");
 	const code = HTML.slice(at + "<script>".length, HTML.indexOf("</script>", at));
-	const replaced: unknown[][] = [], storage: string[][] = [], state = { page: 1 };
+	const replaced: unknown[][] = [], storage: string[][] = [], nav: string[][] = [], state = { page: 1 };
 	const call = (c: string[]) => {
 		storage.push(c);
-		if (o.throws) throw new DOMException("denied", "SecurityError");
+		if (o.throws || (o.full && c[0] === "setItem")) throw new DOMException("denied", "SecurityError");
 	};
 	const store = {
 		getItem: (key: string) => (call(["getItem", key]), key === SHARE_GET_KEY ? stored : null),
 		removeItem: (key: string) => call(["removeItem", key]),
 		setItem: (key: string, value: string) => call(["setItem", key, value]),
 	};
-	const ctx: Record<string, unknown> = { location: { hash, pathname: "/v7/", search: "?wisp=x" }, history: { state, replaceState: (...a: unknown[]) => void replaced.push(a) } };
+	const location = { hash, origin: "https://wasmdroid.dev", pathname: "/v7/", search: "?wisp=x", replace: (u: string) => void nav.push(["replace", u]) };
+	const ctx: Record<string, unknown> = { location, history: { state, replaceState: (...a: unknown[]) => void replaced.push(a) }, stop: () => void nav.push(["stop"]) };
 	if (o.blocked) Object.defineProperty(ctx, "sessionStorage", { enumerable: true, get: () => { throw new DOMException("denied", "SecurityError"); } });
 	else ctx.sessionStorage = store;
 	ctx.window = ctx;
 	runInNewContext(code, ctx);
 	noSecretInStatics(() => runInContext("[RegExp.input, RegExp.lastMatch, RegExp.$1].join(' ')", ctx));
-	return { ctx, replaced, storage, state, take: ctx[SHARE_TAKE] as (() => string | null) | undefined };
+	return { ctx, replaced, storage, nav, state, take: ctx[SHARE_TAKE] as (() => string | null) | undefined };
 }
 
 test("android.html's first script", () => {
@@ -138,38 +140,41 @@ test("android.html's first script", () => {
 	assert.equal(HTML.slice(at, at + 8), "<script>", "a classic inline script");
 	assert.match(HTML, /<meta charset="UTF-8" \/>\s*<script>/, "the first element after <meta charset>");
 
+	// A link: the hop. The secret is kept for the next load, this load stops (nothing else of the page runs) and the
+	// same URL loads again without the fragment, so the browser's copies of the opening URL never hold it.
 	const a = firstScript(`#get=${S}`, null);
-	assert.deepEqual(a.replaced, [[a.state, "", "/v7/?wisp=x"]]);
-	assert.equal(a.replaced[0]![0], a.state);
-	assert.deepEqual(a.storage.filter((c) => c[0] === "removeItem"), [["removeItem", SHARE_GET_KEY]]);
-	assert.equal(a.storage.some((c) => c[0] === "setItem"), false);
-	assert.equal(Object.values(a.ctx).includes(S), false);
-	assert.equal(Object.keys(a.ctx).includes(SHARE_TAKE), false);
-	assert.equal(typeof a.take, "function");
-	assert.equal(a.take!(), S);
-	assert.equal(a.ctx[SHARE_TAKE], undefined);
-	assert.equal(a.take!(), null);
+	assert.deepEqual(a.replaced, [[a.state, "", "/v7/?wisp=x"]], "out of the address bar at once");
+	assert.deepEqual(a.storage, [["setItem", SHARE_GET_KEY, S]], "kept, not removed");
+	assert.deepEqual(a.nav, [["stop"], ["replace", "https://wasmdroid.dev/v7/?wisp=x"]], "stopped, then the URL without its fragment");
+	assert.equal(SHARE_TAKE in a.ctx, false, "this load hands nothing over");
 	assert.equal(Object.values(a.ctx).includes(S), false);
 
-	const b = firstScript("", S);
-	assert.deepEqual(b.replaced, []);
+	// The load after the hop takes it from sessionStorage, removes it, and hops no more.
+	const b = firstScript("", a.storage[0]![2]!);
+	assert.deepEqual([b.replaced, b.nav], [[], []]);
 	assert.equal(b.take?.(), S);
 	assert.deepEqual(b.storage, [["getItem", SHARE_GET_KEY], ["removeItem", SHARE_GET_KEY]]);
+	assert.equal(b.ctx[SHARE_TAKE], undefined);
+	assert.equal(b.take!(), null);
 	assert.equal(Object.values(b.ctx).includes(S), false);
 
 	for (const [hash, stored] of [["#other", null], ["#get=x", "x"], [`#got=${S}`, null]] as const) {
 		const c = firstScript(hash, stored);
-		assert.deepEqual(c.replaced, [], hash);
+		assert.deepEqual([c.replaced, c.nav], [[], []], hash);
 		assert.equal(SHARE_TAKE in c.ctx, false, hash);
 		assert.equal((c.ctx.location as { hash: string }).hash, hash);
 		assert.deepEqual(c.storage, [["getItem", SHARE_GET_KEY], ["removeItem", SHARE_GET_KEY]], hash);
 	}
 
-	for (const o of [{ throws: true }, { blocked: true }]) {
+	// Storage that refuses the write: no hop; the secret leaves the address bar and this load hands it over.
+	for (const o of [{ throws: true }, { blocked: true }, { full: true }]) {
 		const d = firstScript(`#get=${S}`, null, o);
+		assert.deepEqual(d.nav, [], JSON.stringify(o));
+		assert.deepEqual(d.replaced, [[d.state, "", "/v7/?wisp=x"]], JSON.stringify(o));
+		assert.equal(Object.keys(d.ctx).includes(SHARE_TAKE), false);
 		assert.equal(d.take?.(), S, JSON.stringify(o));
-		assert.equal(d.storage.some((c) => c[0] === "setItem"), false);
-		assert.equal(firstScript("", S, o).take, undefined, JSON.stringify(o));
+		assert.equal(Object.values(Object.getOwnPropertyDescriptors(d.ctx)).some((x) => x.value === S), false);
+		if (!o.full) assert.equal(firstScript("", S, o).take, undefined, JSON.stringify(o));
 	}
 });
 
