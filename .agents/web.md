@@ -3996,10 +3996,13 @@ pinned open-source Wisp server (wisp-server-python 0.11.0, its imports pinned wi
 launcher (`launch.py`, the server's command line with the relay's rules) into that folder and runs
 it on 127.0.0.1 only, port 6001 (`WASMDROID_RELAY_PORT` changes it). The launcher serves one page:
 a WebSocket whose Origin is not `https://wasmdroid.dev` (`WASMDROID_RELAY_ORIGIN` for the test
-site, taken in lower case with no trailing slash), or has none, gets 403. After the name lookup, for TCP and UDP, it refuses an explicit list
-(loopback, private, link-local, unique local, 100.64.0.0/10, multicast, unspecified, broadcast;
-not Python's `is_private`, whose table differs between versions) and this computer's interface
-addresses with their networks, read at start. The script waits until it answers, prints
+site, taken in lower case with no trailing slash), or has none, gets 403. After the name lookup,
+for TCP and UDP, it refuses an explicit list (loopback, private, link-local, unique local, the
+shared address space 100.64.0.0/10, multicast, unspecified, reserved 240.0.0.0/4, benchmarking,
+protocol assignments, documentation, 6to4; for NAT64's 64:ff9b::/96 the IPv4 address inside; not
+Python's `is_private`, whose table differs between versions) and this computer's interface
+addresses with their networks (an IPv6 one at least its /64), read again at each connect. The
+script waits until it answers, prints
 `RELAY_SCRIPT_SAYS` (the link `https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/`) and stops it on
 Ctrl+C, Ctrl+\, hang-up or TERM. `RELAY_LOCAL` is that address;
 `web/test/wasmdroid-relay-script.test.ts` pins both scripts to the copy, the pins and one launcher.

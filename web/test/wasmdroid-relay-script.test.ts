@@ -199,16 +199,22 @@ test("both scripts write the same launcher into the relay's folder and run it fr
 	for (const t of [sh, ps1]) assert.doesNotMatch(t, / -c ["`]*\$(LAUNCH|Launch)\b/, "the launcher is a file, not a quoted -c");
 });
 
-test("the launcher serves only wasmdroid's page and refuses this computer, its networks and the listed ranges, by an explicit list", () => {
+test("the launcher serves only wasmdroid's page and refuses this computer, its current networks and the listed ranges, by an explicit list", () => {
 	const l = shLauncher(readFileSync(SH, "utf8"));
 	assert.match(l, /^ORIGIN = \(os\.environ\.get\("WASMDROID_RELAY_ORIGIN"\) or ""\)\.strip\(\)\.rstrip\("\/"\)\.lower\(\) or "https:\/\/wasmdroid\.dev"$/m);
 	assert.match(l, /^http\.serve = functools\.partial\(http\.serve, origins=\[ORIGIN\]\)$/m);
 	const ranges = [
-		"0.0.0.0/8", "255.255.255.255/32", "::/128", "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-		"169.254.0.0/16", "fe80::/10", "fc00::/7", "100.64.0.0/10", "224.0.0.0/4", "ff00::/8",
+		"0.0.0.0/8", "240.0.0.0/4", "::/128", "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+		"169.254.0.0/16", "fe80::/10", "fc00::/7", "100.64.0.0/10", "224.0.0.0/4", "ff00::/8", "198.18.0.0/15", "192.0.0.0/29",
+		"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "2002::/16",
 	];
-	assert.deepEqual([...l.matchAll(/"([0-9a-f.:]+\/\d+)"/g)].map((m) => m[1]), ranges);
-	assert.match(l, /psutil\.net_if_addrs\(\)/, "this computer's interface addresses and their networks");
+	const refused = l.slice(l.indexOf("REFUSED = ["), l.indexOf(")]", l.indexOf("REFUSED = [")));
+	assert.deepEqual([...refused.matchAll(/"([0-9a-f.:]+\/\d+)"/g)].map((m) => m[1]), ranges);
+	assert.match(l, /^NAT64 = ipaddress\.ip_network\("64:ff9b::\/96"\)$/m, "NAT64: the IPv4 address inside is checked");
+	// This computer's interface addresses and their networks, read at each connect.
+	assert.match(l, /psutil\.net_if_addrs\(\)/);
+	assert.match(l, /\ndef validate_ip\(addr\):\n[^]*?REFUSED \+ own_networks\(\)[^]*?\n\n/);
+	assert.equal(l.match(/own_networks\(\)/g)?.length, 2, "defined once, called once (in validate_ip)");
 	assert.match(l, /^net\.validate_ip = validate_ip$/m, "checked after the name lookup, for TCP and UDP (the server's one check)");
 	assert.match(l, /^net\.reuse_port_supported = lambda: False$/m);
 	assert.doesNotMatch(l, /is_private|is_loopback|is_global|is_reserved/, "Python's own table differs between versions");
@@ -232,4 +238,36 @@ test("the launcher's origin: wasmdroid.dev by default; WASMDROID_RELAY_ORIGIN as
 	assert.deepEqual(runLauncher({ origin: " HTTPS://Test.Wasmdroid.dev/ " }).origins, ["https://test.wasmdroid.dev"]);
 	// An empty origin would let websockets take a request with no Origin at all.
 	for (const origin of ["", " ", "/"]) assert.deepEqual(runLauncher({ origin }).origins, ["https://wasmdroid.dev"], `${JSON.stringify(origin)} is the default`);
+});
+
+test("the launcher refuses its ranges and this computer's networks, read again at each connect", { skip: !PYTHON && "no Python 3.9 or newer" }, () => {
+	const refused = [
+		// this computer: an IPv6 address with a /128 netmask (Linux DHCPv6) covers its /64, one without a netmask too;
+		// an IPv4 one without a netmask is itself
+		"2a01:4f8:c0c:1::10", "2a01:4f8:c0c:1::99", "2a02:2e0:3fe:1001::77", "81.2.69.160", "192.168.1.4",
+		// special ranges
+		"0.0.0.0", "240.0.0.1", "255.255.255.255", "::", "127.0.0.1", "::1", "::ffff:10.0.0.1", "10.0.0.1", "172.16.0.1",
+		"192.168.1.1", "169.254.169.254", "fe80::1", "fe80::1%en0", "fd00::1", "100.64.0.1", "224.0.0.251", "ff02::fb",
+		"198.18.0.1", "198.19.255.254", "192.0.0.1", "192.0.0.7", "192.0.2.1", "198.51.100.1", "203.0.113.1", "2001:db8::1",
+		// 6to4, and NAT64 to a refused IPv4 address
+		"2002:c0a8:101::1", "2002:5db8:d822::1", "64:ff9b::a00:1", "64:ff9b::c0a8:104",
+	];
+	const allowed = ["1.1.1.1", "93.184.215.14", "81.2.69.161", "192.0.0.8", "2606:4700:4700::1111", "2a01:4f8:c0c:2::1", "64:ff9b::808:808"];
+	const r = runLauncher({
+		ifaces: {
+			en0: [["4", "192.168.1.4", "255.255.255.0"], ["6", "2a01:4f8:c0c:1::10", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"], ["6", "fe80::1c%en0", "ffff:ffff:ffff:ffff::"], ["link", "aa:bb:cc:dd:ee:ff", null]],
+			wan: [["4", "81.2.69.160", null]],
+			win: [["6", "2a02:2e0:3fe:1001::5", null]],
+		},
+		cases: [...refused, ...allowed],
+		// Another network comes up while the relay runs; the first one is gone.
+		later: { en0: [["6", "2a01:4f8:c0c:2::20", "ffff:ffff:ffff:ffff::"]] },
+		laterCases: ["2a01:4f8:c0c:2::1", "2a01:4f8:c0c:1::99", "81.2.69.160"],
+	});
+	assert.deepEqual(r.cases, Object.fromEntries([...refused.map((a) => [a, "refused"]), ...allowed.map((a) => [a, "allowed"])]));
+	assert.deepEqual(r.laterCases, { "2a01:4f8:c0c:2::1": "refused", "2a01:4f8:c0c:1::99": "allowed", "81.2.69.160": "allowed" });
+});
+
+test("no other project is named in the scripts", () => {
+	for (const t of [readFileSync(SH, "utf8"), readFileSync(PS1, "utf8")]) assert.doesNotMatch(t, /tailscale/i);
 });

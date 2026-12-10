@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Aditya Salunkhe
 # wasmdroid's local relay, for Windows. It installs wisp-server-python, an open-source Wisp server (AGPL-3.0), in a
 # folder of its own and runs it on this computer only (127.0.0.1), so the phone on wasmdroid.dev reaches the internet
-# through your own connection. The relay serves wasmdroid's page only, refuses connections to this computer, to your
-# local network and to shared (100.64.0.0/10) and multicast addresses, carries UDP (the phone's DNS and QUIC), writes no
-# log, and stops on Ctrl+C.
+# through your own connection. The relay serves wasmdroid's page only, refuses connections to this computer, to the
+# private addresses of your network and to other special ranges (the shared address space 100.64.0.0/10, multicast,
+# reserved), carries UDP (the phone's DNS and QUIC), writes no log, and stops on Ctrl+C.
 #
 #   irm https://wasmdroid.dev/relay.ps1 | iex
 #
@@ -53,18 +53,24 @@ from wisp.server import cli, http, net
 ORIGIN = (os.environ.get("WASMDROID_RELAY_ORIGIN") or "").strip().rstrip("/").lower() or "https://wasmdroid.dev"
 # Written out: the table of private addresses in the standard library differs between Python versions.
 REFUSED = [ipaddress.ip_network(n) for n in (
-    "0.0.0.0/8", "255.255.255.255/32", "::/128",  # unspecified, broadcast
+    "0.0.0.0/8", "240.0.0.0/4", "::/128",  # unspecified, reserved (broadcast too)
     "127.0.0.0/8", "::1/128",  # loopback
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",  # private
     "169.254.0.0/16", "fe80::/10",  # link-local
     "fc00::/7",  # unique local
-    "100.64.0.0/10",  # shared: carrier NAT, Tailscale
+    "100.64.0.0/10",  # shared address space
     "224.0.0.0/4", "ff00::/8",  # multicast
+    "198.18.0.0/15", "192.0.0.0/29",  # benchmarking, protocol assignments
+    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",  # documentation
+    "2002::/16",  # 6to4
 )]
+# A NAT64 gateway connects to the IPv4 address in the last 32 bits: that address is checked.
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 def own_networks():
-    # Each address of this computer with its network (one without a netmask: the address, or its /64 for IPv6).
+    # The addresses of this computer with their networks, read at each connect (a VPN or another Wi-Fi may come up).
+    # An IPv4 address without a netmask is itself; an IPv6 one covers at least its /64.
     found = []
     for addrs in psutil.net_if_addrs().values():
         for a in addrs:
@@ -73,17 +79,20 @@ def own_networks():
                 try:
                     bits = bin(int(ipaddress.ip_address(a.netmask))).count("1")
                 except ValueError:
-                    bits = 32 if ip.version == 4 else 64
-                found.append(ipaddress.ip_network(f"{ip}/{bits or ip.max_prefixlen}", strict=False))
+                    bits = 0
+                if ip.version == 4:
+                    bits = bits or 32
+                else:
+                    bits = min(bits or 64, 64)
+                found.append(ipaddress.ip_network(f"{ip}/{bits}", strict=False))
     return found
-
-
-BLOCKED = REFUSED + own_networks()
 
 
 def validate_ip(addr):
     ip = net.parse_ip(addr)
-    if any(ip in n for n in BLOCKED):
+    if ip in NAT64:
+        ip = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+    if any(ip in n for n in REFUSED + own_networks()):
         raise TypeError("Connection to a refused ip address blocked.")
 
 
