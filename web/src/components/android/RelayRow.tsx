@@ -3,12 +3,14 @@
 // The Internet row of the settings (SettingsPopover.tsx, after Theme): which Wisp relay the phone's internet goes
 // through. A native select (#relay) of wasmdroid's relay or the person's own; choosing ours stores that at once, choosing
 // own shows the address field (#relay-url) and stores nothing until Use (#relay-use) or Enter, when chooseOwnRelay
-// checks it (a refusal shows in #relay-refusal). A choice applies when Android restarts (#relay-restart asks), so the
-// row says so while it is pending. #relay-note names the relay in use now; #relay-cautious and #relay-howto open
-// About's how-to. A local build has only the note. This row is the only place that stores a typed relay.
+// checks it (a refusal shows in #relay-refusal). The row shows what a restart runs (relayRow: a link's relay as own with
+// its address, else the stored choice); a choice made here takes ?wisp= off the address (uiRelayChosen) and applies when
+// Android restarts (#relay-restart asks), so the row says so while it is pending. #relay-note names the relay in use
+// now; #relay-cautious and #relay-howto open About's how-to. A local build has only the note. This row is the only
+// place that stores a typed relay.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { androidUi, openAboutAt, relayPending, relayUseOf, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
-import { OURS, RELAY_KEY, chooseOurRelay, chooseOwnRelay, readRelay, type RelayChoice } from "../../wasmdroid-relay.ts";
+import { androidUi, openAboutAt, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
+import { OURS, RELAY_KEY, choiceRow, chooseOurRelay, chooseOwnRelay, readRelay, relayRow, type RelayChoice } from "../../wasmdroid-relay.ts";
 import {
 	RELAY_CAUTIOUS, RELAY_HOWTO_LINK, RELAY_LABEL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_URL_LABEL, RELAY_USE,
 	RESTART_LABEL, relayNote,
@@ -26,22 +28,28 @@ function storedChoice(): RelayChoice {
 
 export function RelayRow() {
 	const use = useAndroidUi(relayUseOf);
-	const pending = useAndroidUi(relayPending);
-	const [choice, setChoice] = useState<RelayChoice>(storedChoice);
+	const relay = useAndroidUi((s) => s.relay);
+	// The stored choice before android.ts read the relay.
+	const [early, setEarly] = useState<RelayChoice>(storedChoice);
+	const row = relay ? relayRow(relay.use, relay.stored, relay.at) : choiceRow(early);
 	// Own picked in the select, not stored yet.
 	const [picking, setPicking] = useState(false);
-	const [text, setText] = useState(() => (choice.kind === "own" ? choice.url : ""));
+	const [text, setText] = useState(row.text);
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const own = picking || choice.kind === "own";
+	const own = picking || row.value === "own";
+	// What the row shows changed (a choice here or in another tab, the notice's button): the field follows it.
+	useEffect(() => {
+		setText(row.text);
+		setPicking(false);
+	}, [row.value, row.text]);
 	// The choice made in another tab.
 	useEffect(() => {
 		const f = (e: StorageEvent) => {
 			if (e.key !== RELAY_KEY && e.key !== null) return;
 			const c = storedChoice();
-			setChoice(c);
+			setEarly(c);
 			setPicking(false);
 			setRefusal(null);
-			if (c.kind === "own") setText(c.url);
 			uiRelayStored(c);
 		};
 		addEventListener("storage", f);
@@ -58,8 +66,8 @@ export function RelayRow() {
 			// a browser that refuses storage access says so below
 		}
 		if (!kept) return setRefusal(RELAY_NOT_KEPT);
-		setChoice(OURS);
-		uiRelayStored(OURS);
+		setEarly(OURS);
+		uiRelayChosen(OURS);
 	};
 	const useOwn = () => {
 		let r: ReturnType<typeof chooseOwnRelay>;
@@ -71,9 +79,9 @@ export function RelayRow() {
 		if ("refused" in r) return setRefusal(r.refused);
 		setRefusal(null);
 		setPicking(false);
-		setChoice(r.choice);
+		setEarly(r.choice);
 		if (r.choice.kind === "own") setText(r.choice.url);
-		uiRelayStored(r.choice);
+		uiRelayChosen(r.choice);
 	};
 	const enter = (e: KeyboardEvent<HTMLInputElement>) => {
 		if (e.key !== "Enter") return;
@@ -104,7 +112,7 @@ export function RelayRow() {
 					<button type="button" className="cc-link" onClick={() => openAboutAt("about-relay")}>{RELAY_CAUTIOUS}</button>
 				</p>
 			)}
-			{pending && (
+			{row.pending && (
 				<div className="cc-relay-pending">
 					<p className="android-pop-note">{RELAY_PENDING}</p>
 					<button id="relay-restart" type="button" className="btn btn-sm" onClick={() => androidUi.set({ restartAsk: {} })}>{RESTART_LABEL}</button>

@@ -6,9 +6,9 @@
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), the files
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
-// Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, relayPending,
-// relayUseOf) and About at an element (openAboutAt), with Node's mock timers for the clock (and the frame: a timer
-// where there are no frames).
+// Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
+// relayPending, relayUseOf) and About at an element (openAboutAt), with Node's mock timers for the clock (and the
+// frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
@@ -16,10 +16,10 @@ import assert from "node:assert/strict";
 import {
 	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openAboutAt, openPortal,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
-	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
+	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
-import { OURS, type RelayUse } from "../src/wasmdroid-relay.ts";
+import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
@@ -445,41 +445,112 @@ test("uiFiles: opening Files closes More's popover; its other fields leave the p
 	androidUi.set({ popover: false });
 });
 
-test("uiRelay and uiRelayStored: a stored choice other than the one read at load is pending", () => {
-	uiRelay({ kind: "ours" }, OURS);
+const AT: RelayAt = { param: null, builtIn: ["wss://wasmdroid.dev/wisp/"], pageHost: "wasmdroid.dev", open: false, local: false };
+const OWN: RelayChoice = { kind: "own", url: "wss://relay.example.com/" };
+const TYPED: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
+const SCRIPT_LINK = "ws://127.0.0.1:6001/";
+const LINK_USE: RelayUse = { kind: "own", url: SCRIPT_LINK, host: "127.0.0.1:6001", loopback: true, typed: false };
+
+/** The page's address and history while `f` runs (Node has neither): replaceState changes the address. */
+function fakePage(href: string) {
+	const page = { href, replaced: 0 };
+	const during = (f: () => void) => {
+		const g = globalThis as { location?: unknown; history?: unknown };
+		const was = [g.location, g.history];
+		g.location = { get href() { return page.href; } };
+		g.history = { state: null, replaceState: (_s: unknown, _t: string, url: string) => { page.href = url; page.replaced++; } };
+		try {
+			f();
+		} finally {
+			[g.location, g.history] = was;
+		}
+	};
+	return { page, during };
+}
+
+test("uiRelay and uiRelayStored: a stored choice that is not the relay in use is pending", () => {
+	uiRelay({ kind: "ours" }, OURS, AT);
 	assert.equal(relayPending(androidUi.get()), false);
-	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	uiRelayStored(OWN);
 	assert.equal(relayPending(androidUi.get()), true);
 	uiRelayStored(OURS);
 	assert.equal(relayPending(androidUi.get()), false);
 });
 
 test("relayPending: an own relay is the same choice only at the same address", () => {
-	const typed: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
-	uiRelay(typed, { kind: "own", url: "wss://relay.example.com/" });
+	uiRelay(TYPED, OWN, AT);
 	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
 	assert.equal(relayPending(androidUi.get()), false);
-	uiRelayStored({ kind: "own", url: "ws://127.0.0.1:6001/" });
+	uiRelayStored({ kind: "own", url: SCRIPT_LINK });
 	assert.equal(relayPending(androidUi.get()), true);
 	uiRelayStored(OURS);
 	assert.equal(relayPending(androidUi.get()), true);
-	assert.deepEqual(androidUi.get().relay?.loaded, { kind: "own", url: "wss://relay.example.com/" }, "the choice read at load stays");
+	assert.deepEqual(androidUi.get().relay?.use, TYPED, "the relay in use stays");
+});
+
+test("uiRelayChosen on the script's link: ?wisp= leaves the address, the choice is pending, and the reload runs it", () => {
+	const { page, during } = fakePage(`https://wasmdroid.dev/?cpus=4&wisp=${SCRIPT_LINK}`);
+	during(() => {
+		uiRelay(LINK_USE, OURS, { ...AT, param: SCRIPT_LINK });
+		assert.equal(relayPending(androidUi.get()), false);
+		uiRelayChosen({ kind: "own", url: "wss://my.server/" });
+	});
+	assert.deepEqual([page.href, page.replaced], ["https://wasmdroid.dev/?cpus=4", 1]);
+	const r = androidUi.get().relay!;
+	assert.equal(r.at.param, null);
+	assert.equal(relayPending(androidUi.get()), true);
+	assert.deepEqual(relayRow(r.use, r.stored, r.at), { value: "own", text: "wss://my.server/", pending: true });
+	// Restart reloads this address: relayFor with its ?wisp= (none now) and the stored choice.
+	const next = relayFor({ ...r.at, param: new URL(page.href).searchParams.get("wisp"), choice: r.stored });
+	assert.deepEqual(next.servers, ["wss://my.server/"]);
+});
+
+test("uiRelayChosen: wasmdroid's relay on a link visit with a saved relay before is pending too", () => {
+	const { page, during } = fakePage(`https://wasmdroid.dev/?wisp=${SCRIPT_LINK}`);
+	during(() => {
+		uiRelay(LINK_USE, OWN, { ...AT, param: SCRIPT_LINK });
+		uiRelayChosen(OURS);
+	});
+	assert.equal(page.href, "https://wasmdroid.dev/");
+	const r = androidUi.get().relay!;
+	assert.deepEqual(relayRow(r.use, r.stored, r.at), { value: "ours", text: "", pending: true });
+});
+
+test("uiRelayChosen on a plain visit (the notice's Use wasmdroid's relay, then Cancel): the address stays, the row shows ours", () => {
+	const { page, during } = fakePage("https://wasmdroid.dev/?cpus=4");
+	during(() => {
+		uiRelay(TYPED, OWN, AT);
+		uiRelayChosen(OURS);
+	});
+	assert.deepEqual([page.href, page.replaced], ["https://wasmdroid.dev/?cpus=4", 0]);
+	const r = androidUi.get().relay!;
+	assert.deepEqual(relayRow(r.use, r.stored, r.at), { value: "ours", text: "", pending: true });
+});
+
+test("uiRelayStored (another tab) leaves this visit's link in place: the row keeps the link's relay, nothing pending", () => {
+	uiRelay(LINK_USE, OURS, { ...AT, param: SCRIPT_LINK });
+	uiRelayStored(OWN);
+	const r = androidUi.get().relay!;
+	assert.equal(r.at.param, SCRIPT_LINK);
+	assert.deepEqual(relayRow(r.use, r.stored, r.at), { value: "own", text: SCRIPT_LINK, pending: false });
 });
 
 test("relayUseOf: the relay android.ts set, whatever is stored after; before that, ours on a build that is no local run", () => {
 	assert.deepEqual(relayUseOf({ ...androidUi.get(), relay: null }), { kind: "ours" });
-	const link: RelayUse = { kind: "own", url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true, typed: false };
-	uiRelay(link, OURS);
-	assert.deepEqual(relayUseOf(androidUi.get()), link);
-	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
-	assert.deepEqual(relayUseOf(androidUi.get()), link, "a new choice applies at the next start");
+	uiRelay(LINK_USE, OURS, { ...AT, param: SCRIPT_LINK });
+	assert.deepEqual(relayUseOf(androidUi.get()), LINK_USE);
+	uiRelayStored(OWN);
+	assert.deepEqual(relayUseOf(androidUi.get()), LINK_USE, "a new choice applies at the next start");
 });
 
-test("uiRelayStored before android.ts set the relay changes nothing, and nothing is pending", () => {
+test("uiRelayStored and uiRelayChosen before android.ts set the relay change nothing in the store, and nothing is pending", () => {
 	androidUi.set({ relay: null });
-	uiRelayStored({ kind: "own", url: "wss://relay.example.com/" });
+	uiRelayStored(OWN);
+	const { page, during } = fakePage(`https://wasmdroid.dev/?wisp=${SCRIPT_LINK}`);
+	during(() => uiRelayChosen(OWN));
 	assert.equal(androidUi.get().relay, null);
 	assert.equal(relayPending(androidUi.get()), false);
+	assert.equal(page.href, "https://wasmdroid.dev/", "the link still leaves the address");
 });
 
 test("openAboutAt opens About at an element and closes the popover", () => {

@@ -11,8 +11,8 @@
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
-import { androidUi, relayUseOf, setLayout, uiRelayStored, uiToast, useAndroidUi } from "../../android-ui.ts";
-import { OURS, chooseOurRelay, relayDown, withoutWisp } from "../../wasmdroid-relay.ts";
+import { androidUi, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { LAST_STOPPED, RELAY_NOT_KEPT, USE_OURS_LABEL, relayDownText } from "../../wasmdroid-text.ts";
 import { ErrorCard } from "../Dialog.tsx";
@@ -71,8 +71,8 @@ export function Page() {
 }
 
 /**
- * Back to wasmdroid's relay from one that does not answer: forgets the saved choice, takes ?wisp= off the address (a link's
- * relay has no saved choice, and Restart would come back to it), then asks Restart's question. A browser that
+ * Back to wasmdroid's relay from one that does not answer: forgets the saved choice, takes ?wisp= off the address
+ * (uiRelayChosen: a link's relay has no saved choice, and Restart would come back to it), then asks Restart's question. A browser that
  * refuses to forget the choice says so and changes nothing.
  */
 function useOurs() {
@@ -83,8 +83,7 @@ function useOurs() {
 		// said below
 	}
 	if (!kept) return uiToast({ msg: RELAY_NOT_KEPT });
-	uiRelayStored(OURS);
-	history.replaceState(history.state, "", withoutWisp(location.href));
+	uiRelayChosen(OURS);
 	androidUi.set({ restartAsk: {} });
 }
 

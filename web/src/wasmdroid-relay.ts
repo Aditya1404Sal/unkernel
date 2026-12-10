@@ -81,11 +81,6 @@ export function withoutWisp(href: string): string {
 	return u.href;
 }
 
-export function sameChoice(a: RelayChoice, b: RelayChoice): boolean {
-	if (a.kind === "ours" || b.kind === "ours") return a.kind === b.kind;
-	return a.url === b.url;
-}
-
 /** A ws:// or wss:// server on this computer. */
 const onThisComputer = (server: string): boolean => {
 	const u = parse(server);
@@ -99,13 +94,16 @@ function linkUse(servers: readonly string[], pageHost: string): RelayUse {
 	return { kind: "own", url: first, host: parse(first)?.host ?? first, loopback: servers.every(onThisComputer), typed: false };
 }
 
+/** What relayFor takes besides the choice: the address's ?wisp= (null: none) and the build's and page's facts. */
+export type RelayAt = { param: string | null; builtIn: readonly string[]; pageHost: string; open: boolean; local: boolean };
+
 /**
  * The visit's Wisp servers and the relay they are. ?wisp=0 is none. A local build keeps today's rule over its own
  * relay and never reads a typed choice. A typed choice is the only server, whatever the link names (linkIgnored),
  * except a link whose servers are all on this computer: that one is the person's own for this visit and is not saved.
  * Else today's rule (wispServersFor), and an accepted link off the page's host is an own relay (typed: false).
  */
-export function relayFor(o: { param: string | null; choice: RelayChoice; builtIn: readonly string[]; pageHost: string; open: boolean; local: boolean }): {
+export function relayFor(o: RelayAt & { choice: RelayChoice }): {
 	servers: string[]; use: RelayUse; linkIgnored: boolean;
 } {
 	const { param, choice, builtIn, pageHost, open, local } = o;
@@ -120,6 +118,30 @@ export function relayFor(o: { param: string | null; choice: RelayChoice; builtIn
 	if (servers.length === 0) return { servers, use: NONE, linkIgnored: false };
 	const linked = given.length > 0 && given.every((x) => wispAllowed(x, pageHost, open));
 	return { servers, use: linked ? linkUse(servers, pageHost) : { kind: "ours" }, linkIgnored: false };
+}
+
+/** The Internet row: the select's value, the address field's text, and whether that applies only when Android restarts. */
+export type RelayRow = { value: "ours" | "own"; text: string; pending: boolean };
+
+function sameUse(a: RelayUse, b: RelayUse): boolean {
+	if (a.kind === "own" && b.kind === "own") return a.url === b.url && a.typed === b.typed;
+	if (a.kind === "local" && b.kind === "local") return a.host === b.host;
+	return a.kind === b.kind && (a.kind === "ours" || a.kind === "none");
+}
+
+/**
+ * The Internet row shows what a restart runs (relayFor with the stored choice and the address's ?wisp= now): a link's
+ * relay as own with its address, else the stored choice; pending while that is not the relay in use.
+ */
+export function relayRow(use: RelayUse, stored: RelayChoice, at: RelayAt): RelayRow {
+	const next = relayFor({ ...at, choice: stored }).use;
+	const pending = !sameUse(next, use);
+	return next.kind === "own" && !next.typed ? { value: "own", text: next.url, pending } : { ...choiceRow(stored), pending };
+}
+
+/** The row of a stored choice, nothing pending (before the page read the relay). */
+export function choiceRow(c: RelayChoice): RelayRow {
+	return c.kind === "own" ? { value: "own", text: c.url, pending: false } : { value: "ours", text: "", pending: false };
 }
 
 /** How status lines and logs name the relay at `url`: a typed relay by where it runs, any other by its address. */

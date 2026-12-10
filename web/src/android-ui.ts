@@ -23,7 +23,7 @@ import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
-import { sameChoice, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
+import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, localRelayHost } from "./wasmdroid.ts";
@@ -153,10 +153,11 @@ export interface AndroidUi {
 	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while none answers; null: unknown (also once its connection closed). */
 	net: "on" | "off" | null;
 	/**
-	 * The relay (uiRelay, at load): the one in use (wasmdroid-relay.ts relayFor), the choice read at load and the one
-	 * stored since (uiRelayStored); null until android.ts has read it.
+	 * The relay (uiRelay, at load): the one in use (wasmdroid-relay.ts relayFor), the choice stored now (uiRelayStored,
+	 * uiRelayChosen) and what relayFor took besides it (at.param: the address's ?wisp=, null once a choice made here
+	 * took it off); null until android.ts has read it.
 	 */
-	relay: { use: RelayUse; loaded: RelayChoice; stored: RelayChoice } | null;
+	relay: { use: RelayUse; stored: RelayChoice; at: RelayAt } | null;
 	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
 	runningSince: number | null;
 	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
@@ -283,12 +284,17 @@ export function setLayout(win: Size, screen: Size) {
 	androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}) });
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
-/** The visit's relay and the choice read at load (android.ts, once). */
-export const uiRelay = (use: RelayUse, choice: RelayChoice) => androidUi.set({ relay: { use, loaded: choice, stored: choice } });
-/** A choice stored since the load (the Internet row, or another tab); nothing before android.ts read the relay. */
+/** The visit's relay, the choice read at load and what relayFor took besides it (android.ts, once). */
+export const uiRelay = (use: RelayUse, choice: RelayChoice, at: RelayAt) => androidUi.set({ relay: { use, stored: choice, at } });
+/** A choice another tab stored; nothing before android.ts read the relay. */
 export const uiRelayStored = (stored: RelayChoice) => androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored } } : {}));
-/** A stored choice that is not the one read at load: it applies when Android restarts. */
-export const relayPending = (s: AndroidUi): boolean => !!s.relay && !sameChoice(s.relay.loaded, s.relay.stored);
+/** A choice made on this page (the Internet row, the no-answer notice): ?wisp= leaves the address, so Restart runs the choice. */
+export function uiRelayChosen(stored: RelayChoice) {
+	if (new URL(location.href).searchParams.has("wisp")) history.replaceState(history.state, "", withoutWisp(location.href));
+	androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored, at: { ...s.relay.at, param: null } } } : {}));
+}
+/** What the Internet row shows is not the relay in use: it applies when Android restarts. */
+export const relayPending = (s: AndroidUi): boolean => !!s.relay && relayRow(s.relay.use, s.relay.stored, s.relay.at).pending;
 /** The relay in use; before android.ts set it, a local build's own relay, else wasmdroid's. */
 export const relayUseOf = (s: AndroidUi): RelayUse => s.relay?.use ?? beforeRelay();
 const OURS_USE: RelayUse = { kind: "ours" };

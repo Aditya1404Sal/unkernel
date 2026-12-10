@@ -635,7 +635,13 @@ test("the Internet row, the no-answer notice and About use the relay's copy and 
 	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
 	const row = src("RelayRow.tsx");
 	for (const c of ["RELAY_LABEL", "RELAY_OURS", "RELAY_OWN", "RELAY_URL_LABEL", "RELAY_PLACEHOLDER", "RELAY_USE", "RELAY_PENDING", "RELAY_HOWTO_LINK", "RELAY_CAUTIOUS", "RESTART_LABEL"]) assert.ok(row.includes(c), c);
-	for (const c of ["chooseOwnRelay(", "chooseOurRelay(", "uiRelayStored(", "relayPending", "relayNote(", "relayUseOf", "readRelay(", "openAboutAt(\"about-relay\")", "RELAY_KEY", "LOCAL_RUN"]) assert.ok(row.includes(c), c);
+	for (const c of ["chooseOwnRelay(", "chooseOurRelay(", "uiRelayChosen(", "uiRelayStored(", "relayNote(", "relayUseOf", "readRelay(", "openAboutAt(\"about-relay\")", "RELAY_KEY", "LOCAL_RUN"]) assert.ok(row.includes(c), c);
+	// The row shows what a restart runs, from the store once android.ts read the relay, else the stored choice.
+	assert.match(row, /const relay = useAndroidUi\(\(s\) => s\.relay\);/);
+	assert.match(row, /const row = relay \? relayRow\(relay\.use, relay\.stored, relay\.at\) : choiceRow\(early\);/);
+	assert.match(row, /value=\{own \? "own" : "ours"\}/);
+	assert.match(row, /\{row\.pending && \(/);
+	assert.equal(row.match(/uiRelayChosen\(/g)?.length, 2, "Use and wasmdroid's relay are choices made here; another tab's is uiRelayStored");
 	assert.match(row, /restartAsk: \{\}/);
 	assert.match(row, /inputMode="url"/);
 	assert.match(row, /autoCapitalize="none"/);
@@ -646,8 +652,8 @@ test("the Internet row, the no-answer notice and About use the relay's copy and 
 	assert.match(pop, /<RelayRow \/>/);
 	assert.ok(pop.indexOf("<RelayRow />") > pop.indexOf('id="look-label"'), "after the Theme row");
 	const page = src("Page.tsx");
-	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayStored(", "RELAY_NOT_KEPT", "withoutWisp(", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
-	assert.ok(page.indexOf("withoutWisp(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
+	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayChosen(", "RELAY_NOT_KEPT", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
+	assert.ok(page.indexOf("uiRelayChosen(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
 	const about = src("AboutSheet.tsx");
 	for (const c of ["internetLines(", "RELAY_HOWTO", "RELAY_HOWTO_TITLE", 'id="about-relay"', "aboutAt", "RELAY_CAUTIOUS"]) assert.ok(about.includes(c), c);
 	assert.match(about, /!LOCAL_RUN && \(?[\s\S]*?id="about-relay"/);

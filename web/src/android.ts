@@ -145,7 +145,7 @@ import {
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
-import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayChoice } from "./wasmdroid-relay.ts";
+import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -196,9 +196,10 @@ const relayChoice = ((): RelayChoice => {
 })();
 // A typed relay is the only server, with no fallback; a ?wisp= server is honoured only from the page's own host or a
 // loopback host (any, on a test or dev build).
-const relay = relayFor({ param: wispParam, choice: relayChoice, builtIn: __KW_WISP__, pageHost: location.host, open: TEST_SITE || import.meta.env.DEV, local: LOCAL_RUN });
+const relayAt: RelayAt = { param: wispParam, builtIn: __KW_WISP__, pageHost: location.host, open: TEST_SITE || import.meta.env.DEV, local: LOCAL_RUN };
+const relay = relayFor({ ...relayAt, choice: relayChoice });
 const wispServers = relay.servers;
-uiRelay(relay.use, relayChoice);
+uiRelay(relay.use, relayChoice, relayAt);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
 // The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp),

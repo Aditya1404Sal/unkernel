@@ -8,8 +8,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-	OURS, RELAY_KEY, checkOwnRelay, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
-	relayReport, sameChoice, withoutWisp, type RelayChoice, type RelayUse,
+	OURS, RELAY_KEY, checkOwnRelay, choiceRow, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
+	relayReport, relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse,
 } from "../src/wasmdroid-relay.ts";
 import { netOfLog } from "../src/android-view.ts";
 import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "../src/wasmdroid-text.ts";
@@ -17,9 +17,11 @@ import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
 const HOST = "wasmdroid.dev";
 const own: RelayChoice = { kind: "own", url: "wss://relay.example.com/" };
-const use = (o: Partial<Parameters<typeof relayFor>[0]>) =>
-	relayFor({ param: null, choice: OURS, builtIn: BUILT, pageHost: HOST, open: false, local: false, ...o });
+const AT: RelayAt = { param: null, builtIn: BUILT, pageHost: HOST, open: false, local: false };
+const use = (o: Partial<Parameters<typeof relayFor>[0]>) => relayFor({ ...AT, choice: OURS, ...o });
 const LINK: RelayUse = { kind: "own", url: "ws://127.0.0.1:8479/", host: "127.0.0.1:8479", loopback: true, typed: false };
+/** The address the local relay script's link names (RELAY_LOCAL). */
+const RELAY_LOCAL_URL = "ws://127.0.0.1:6001/";
 
 /** A storage that records every write, and the global localStorage swapped for one while `f` runs. */
 function watchedStorage(start: Record<string, string> = {}) {
@@ -89,14 +91,6 @@ test("chooseOwnRelay stores only a checked address; chooseOurRelay removes it; a
 	assert.equal(chooseOurRelay(no), false);
 });
 
-test("sameChoice: ours is ours; an own relay is the same only at the same address", () => {
-	assert.equal(sameChoice(OURS, { kind: "ours" }), true);
-	assert.equal(sameChoice(own, { kind: "own", url: "wss://relay.example.com/" }), true);
-	assert.equal(sameChoice(own, { kind: "own", url: "wss://relay.example.com/wisp/" }), false);
-	assert.equal(sameChoice(own, OURS), false);
-	assert.equal(sameChoice(OURS, own), false);
-});
-
 test("relayFor: ours by default; ?wisp=0 is none; a link keeps today's rule", () => {
 	assert.deepEqual(use({}), { servers: BUILT, use: { kind: "ours" }, linkIgnored: false });
 	assert.deepEqual(use({ param: "0" }).use, { kind: "none" });
@@ -154,18 +148,6 @@ test("a link that names the page's own relay is wasmdroid's, whatever else it na
 	assert.deepEqual(use({ param: "wss://test-relay.example/", open: true }).use, { kind: "own", url: "wss://test-relay.example/", host: "test-relay.example", loopback: false, typed: false });
 });
 
-test("a link that names the page's own relay is wasmdroid's, whatever else it names", () => {
-	for (const param of ["wss://wasmdroid.dev/wisp/,ws://127.0.0.1:6001/", "ws://127.0.0.1:6001/,wss://wasmdroid.dev/wisp/"]) {
-		const r = use({ param });
-		assert.deepEqual(r.use, { kind: "ours" }, param);
-		assert.equal(r.servers.length, 2, `${param}: the SDK still gets both servers`);
-	}
-	assert.deepEqual(use({ param: "wss://wasmdroid.dev/wisp/,wss://test-relay.example/", open: true }).use, { kind: "ours" });
-	// Servers all on this computer are the person's own; all off the page's host on a test build, a link's own.
-	assert.deepEqual(use({ param: "ws://127.0.0.1:6001/,ws://[::1]:6001/" }).use, { kind: "own", url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true, typed: false });
-	assert.deepEqual(use({ param: "wss://test-relay.example/", open: true }).use, { kind: "own", url: "wss://test-relay.example/", host: "test-relay.example", loopback: false, typed: false });
-});
-
 test("a saved own relay and a loopback ?wisp= link: the link wins for this visit, the saved choice is unchanged", () => {
 	const { store, during } = watchedStorage({ [RELAY_KEY]: "wss://relay.example.com/" });
 	const r = during(() => use({ choice: readRelay(store.getItem(RELAY_KEY)), param: "ws://127.0.0.1:8479/" }));
@@ -173,6 +155,54 @@ test("a saved own relay and a loopback ?wisp= link: the link wins for this visit
 	assert.deepEqual(store.writes, []);
 	assert.deepEqual([...store.m], [[RELAY_KEY, "wss://relay.example.com/"]]);
 	assert.deepEqual(use({ choice: readRelay(store.getItem(RELAY_KEY)) }).servers, ["wss://relay.example.com/"]);
+});
+
+const LINK6001 = use({ param: RELAY_LOCAL_URL }).use;
+const LINK_AT: RelayAt = { ...AT, param: RELAY_LOCAL_URL };
+
+test("relayRow: on the script's link the row shows My own relay with the link's address, saved choice or not, and nothing is pending", () => {
+	assert.deepEqual(LINK6001, { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: false });
+	assert.deepEqual(relayRow(LINK6001, OURS, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
+	assert.deepEqual(relayRow(LINK6001, own, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
+	// Another tab's choice leaves this visit's link in the address: a restart here runs the link again.
+	assert.deepEqual(relayRow(LINK6001, { kind: "own", url: "wss://my.server/" }, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
+});
+
+test("relayRow: a choice made on a link visit takes ?wisp= off the address, is pending, and is what Restart runs", () => {
+	// Use on the link's address keeps it.
+	const kept: RelayChoice = { kind: "own", url: RELAY_LOCAL_URL };
+	assert.deepEqual(relayRow(LINK6001, kept, AT), { value: "own", text: RELAY_LOCAL_URL, pending: true });
+	assert.deepEqual(relayFor({ ...AT, choice: kept }).use, { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: true });
+	// A server relay typed on the link visit.
+	const server: RelayChoice = { kind: "own", url: "wss://my.server/" };
+	assert.deepEqual(relayRow(LINK6001, server, AT), { value: "own", text: "wss://my.server/", pending: true });
+	assert.deepEqual(relayFor({ ...AT, choice: server }).servers, ["wss://my.server/"]);
+	// wasmdroid's relay, with or without a saved typed relay before.
+	assert.deepEqual(relayRow(LINK6001, OURS, AT), { value: "ours", text: "", pending: true });
+	assert.deepEqual(relayFor({ ...AT, choice: OURS }).use, { kind: "ours" });
+});
+
+test("relayRow: a plain visit shows the stored choice, pending while it is not the relay in use", () => {
+	const typed = use({ choice: own }).use;
+	assert.deepEqual(relayRow({ kind: "ours" }, OURS, AT), { value: "ours", text: "", pending: false });
+	assert.deepEqual(relayRow({ kind: "ours" }, own, AT), { value: "own", text: own.url, pending: true });
+	assert.deepEqual(relayRow(typed, own, AT), { value: "own", text: own.url, pending: false });
+	assert.deepEqual(relayRow(typed, { kind: "own", url: "wss://relay.example.com/wisp/" }, AT), { value: "own", text: "wss://relay.example.com/wisp/", pending: true });
+	// "Use wasmdroid's relay" (the no-answer notice), then Cancel: the row shows ours, still pending.
+	assert.deepEqual(relayRow(typed, OURS, AT), { value: "ours", text: "", pending: true });
+	// ?wisp=0 keeps none for the visit and shows the stored choice.
+	assert.deepEqual(relayRow({ kind: "none" }, own, { ...AT, param: "0" }), { value: "own", text: own.url, pending: false });
+	// A test build's link off the page's host loses to a typed relay at Restart, so the row shows the typed one.
+	const testLink = use({ param: "wss://test-relay.example/", open: true }).use;
+	assert.deepEqual(relayRow(testLink, own, { ...AT, param: "wss://test-relay.example/", open: true }), { value: "own", text: own.url, pending: true });
+	assert.deepEqual(relayRow(testLink, OURS, { ...AT, param: "wss://test-relay.example/", open: true }), { value: "own", text: "wss://test-relay.example/", pending: false });
+});
+
+test("relayRow: a local build's row never has a choice pending; choiceRow is the stored choice before the page read the relay", () => {
+	const at: RelayAt = { ...AT, builtIn: ["ws://127.0.0.1:8497/wisp/"], pageHost: "127.0.0.1:8497", local: true };
+	assert.equal(relayRow({ kind: "local", host: "127.0.0.1:8497" }, own, at).pending, false);
+	assert.deepEqual(choiceRow(OURS), { value: "ours", text: "", pending: false });
+	assert.deepEqual(choiceRow(own), { value: "own", text: own.url, pending: false });
 });
 
 test("relayLabel: a typed relay is named by where it runs; any other by its address", () => {
@@ -274,9 +304,10 @@ test("android.ts at load: the stored choice (ours on a local build or where stor
 	const load = src.slice(src.indexOf("const wispParam = "), src.indexOf("const wispServers = "));
 	assert.match(load, /if \(LOCAL_RUN\) return OURS;/);
 	assert.match(load, /return readRelay\(localStorage\.getItem\(RELAY_KEY\)\);\s*\} catch \{\s*return OURS;/);
-	assert.match(load, /relayFor\(\{ param: wispParam, choice: relayChoice, builtIn: __KW_WISP__, pageHost: location\.host, open: TEST_SITE \|\| import\.meta\.env\.DEV, local: LOCAL_RUN \}\)/);
+	assert.match(load, /const relayAt: RelayAt = \{ param: wispParam, builtIn: __KW_WISP__, pageHost: location\.host, open: TEST_SITE \|\| import\.meta\.env\.DEV, local: LOCAL_RUN \};/);
+	assert.match(load, /relayFor\(\{ \.\.\.relayAt, choice: relayChoice \}\)/);
 	assert.ok(!src.includes("wispServersFor("), "the servers come from relayFor alone");
-	assert.match(src, /uiRelay\(relay\.use, relayChoice\);/);
+	assert.match(src, /uiRelay\(relay\.use, relayChoice, relayAt\);/);
 	assert.match(src, /facts\.relay = relayFact\(relay\.use\);/);
 	assert.match(src, /if \(relay\.linkIgnored\) status\("relay", "the link's \?wisp= is not used: your own relay is chosen in the settings"\);/);
 });

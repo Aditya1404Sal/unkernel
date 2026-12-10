@@ -2901,8 +2901,11 @@ panel's rows, tiles and settings with their components.
   `#relay-url` and `#relay-use`, which store a typed address only through `chooseOwnRelay`
   (a refusal is `#relay-refusal`); `#relay-note` names the relay in use,
   `#relay-cautious` and `#relay-howto` open the How-to in About (`openAboutAt("about-relay")`,
-  which scrolls that element to the top; closing clears `aboutAt`); while a choice is
-  pending, `RELAY_PENDING` and `#relay-restart`; a local build shows the note only); a relay
+  which scrolls that element to the top; closing clears `aboutAt`); the select and the field
+  show what a restart runs (`relayRow()`: a link's relay as My own relay with its address, else
+  the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
+  while what the row shows is not the relay in use, `RELAY_PENDING` and `#relay-restart`; a
+  local build shows the note only); a relay
   of the person's own that does not answer (`relayDown`) shows `#relay-down` over the column with
   `#relay-ours`, which forgets the choice, takes `?wisp=` off the address and asks Restart's
   question; the links Will my app work?
@@ -3119,9 +3122,11 @@ panel's rows, tiles and settings with their components.
   a report's `what` is hidden and its `relay` line is `relayReport()`
   ("own (a server)", ...). A link's relay and ours keep their address in those
   lines and `facts.wisp.url`. The store holds the relay in use, the
-  choice read at load and the one stored since (`uiRelay()`,
-  `uiRelayStored()`; `relayPending()`: a new choice applies when
-  Android restarts; `relayUseOf()`).
+  stored choice and what `relayFor()` took besides it (`uiRelay()`;
+  `uiRelayStored()` for another tab's choice, `uiRelayChosen()` for one
+  made on the page, which takes `?wisp=` off the address;
+  `relayPending()`: what the Internet row shows is not the relay in
+  use, so it applies when Android restarts; `relayUseOf()`).
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
   `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
   (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Theme, Auto
