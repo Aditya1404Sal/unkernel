@@ -9,7 +9,7 @@
 // buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Terminal a tile row of
 // its own under them, Back, Home and Apps as rows, Off at its foot, More not shown), on a stacked one as the slim row
 // under the phone. One sheet at a time on a stacked page: opening More's popover closes Files and hides the terminal's
-// sheet, and Files and Terminal close the popover (uiFiles, showTerm). A click on Back, Home or Apps leaves the focus
+// sheet, and Files and Terminal close the popover and each other (uiFiles, showTerm). A click on Back, Home or Apps leaves the focus
 // where it was, so a focused screen keeps Esc (Back) and typing.
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";

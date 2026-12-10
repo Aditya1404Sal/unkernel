@@ -614,3 +614,16 @@ test("termStartNeeded: none yet, or the other layout's shape still opens or runs
 	}
 	assert.deepEqual(androidUi.get().term, TERM_NONE, "the store starts with no terminal");
 });
+
+test("Files and the terminal show one at a time: opening one hides the other, and the terminal's session goes on", () => {
+	androidUi.set({ term: TERM_NONE, filesOpen: false, popover: false });
+	uiFiles({ filesOpen: true });
+	uiTerm({ state: "open", shape: "line" });
+	showTerm();
+	assert.deepEqual([androidUi.get().filesOpen, androidUi.get().term.shown], [false, true], "Terminal closes Files");
+	uiFiles({ filesOpen: true });
+	assert.deepEqual([androidUi.get().filesOpen, androidUi.get().term.shown, androidUi.get().term.state], [true, false, "open"], "Files hides the terminal");
+	uiFiles({ filesTab: "Music" });
+	assert.equal(androidUi.get().filesOpen, true, "Files' other fields leave it open");
+	androidUi.set({ term: TERM_NONE, filesOpen: false, filesTab: "Download" });
+});

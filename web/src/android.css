@@ -352,11 +352,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
    them, the rows
    Back, Home and Apps, the settings rows (CPUs, Screen, Look) and the links with Off beside them; #android-settings and
    #android-row are `display: contents` there, so their buttons are the grid's items, placed by area (Tab follows the
-   grid's rows: ControlPanel.tsx). The one-overlay rule (wide): the terminal's panel covers the column (the column's own
-   rules above), the Control Center inert under it; at most one overlay shows. Stacked: the slim row under the phone
+   grid's rows: ControlPanel.tsx). The one-overlay rule (wide): the Get files panel or the terminal's panel covers the
+   column (the column's own rules above), the Control Center inert under it; at most one overlay shows. Stacked: the slim row under the phone
    (#android-row, Terminal after Install APK's "?"), More's popover over it (#android-settings; a sheet along the bottom
-   edge below 640 px), and "Will my app work?" over it too; the one-sheet rule: More's popover and the terminal's sheet
-   show one at a time. */
+   edge below 640 px), and "Will my app work?" over it too; the one-sheet rule: More's popover, the Files sheet and the
+   terminal's sheet show one at a time. */
 .android-cc { position: relative; touch-action: manipulation; }
 #android[data-layout="wide"] .android-cc {
 	--off-w: 76px;

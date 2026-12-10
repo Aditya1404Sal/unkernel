@@ -400,9 +400,9 @@ export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "lo
 const CLOSED: PortalUi = { kind: "closed" };
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
 export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
-/** The Files fields; opening Files closes More's popover. */
+/** The Files fields; opening Files closes More's popover and hides the terminal (its shell runs on): one at a time. */
 export const uiFiles = (f: Partial<Pick<AndroidUi, "filesOpen" | "filesTab" | "filesList" | "filesTile" | "filesSaving">>) =>
-	androidUi.set(f.filesOpen ? { ...f, popover: false } : f);
+	androidUi.set((s) => (f.filesOpen ? { ...f, popover: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) } : f));
 /**
  * Opens the idle portal: by the tile, or by a file drag (`over`: the drag is on the portal). One a drag opened becomes
  * the tile's when the tile opens it too. A transfer's portal is left as it is.
@@ -444,8 +444,8 @@ export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout 
  * starts none: the panel or the sheet shows why it ended, and New shell starts the next.
  */
 export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || (t.state !== "ended" && t.shape !== termShapeFor(layout));
-/** Shows the terminal; More's popover closes. */
-export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false }));
+/** Shows the terminal; More's popover and Files close (one at a time). */
+export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false, filesOpen: false }));
 /** Hides the terminal; its session goes on. */
 export const hideTerm = () => uiTerm({ shown: false });
 /** No shell can start now: no exec path, no running phone, the phone's session ended, or a save runs. */
