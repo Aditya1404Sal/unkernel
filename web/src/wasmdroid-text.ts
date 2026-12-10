@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's and
-// What's new's copy, without a DOM.
+// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
+// relay's and What's new's copy, without a DOM.
 
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
+import type { RelayUse } from "./wasmdroid-relay.ts";
 import type { Circle } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN } from "./wasmdroid.ts";
 
@@ -357,6 +358,8 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 		"The phone's screen shows a shared phone while it arrives.",
 		"A shared phone now opens without downloading a phone first.",
 		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
+		"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
+		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 	] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
@@ -521,3 +524,52 @@ export const RELAY_NO_LOGIN = "An address with a name and @ before its host cann
 export const RELAY_NO_HASH = "An address with # cannot be used. Remove the # and what follows it.";
 export const RELAY_NEEDS_WSS = "An address that is not on this computer must start with wss://.";
 export const RELAY_NOT_KEPT = "This browser refused to keep the address, so the page cannot use it.";
+
+/** The Internet row (Options), its how-to sheet and the notice for a relay that does not answer. */
+export const RELAY_LABEL = "Internet";
+export const RELAY_OURS = "wasmdroid's relay (Finland)";
+export const RELAY_OWN = "My own relay";
+export const RELAY_URL_LABEL = "Your relay's address";
+/** The local relay script's address (web/public/relay.sh and relay.ps1: 127.0.0.1, their port and path). */
+export const RELAY_LOCAL = "ws://127.0.0.1:6001/";
+export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
+export const RELAY_USE = "Use";
+export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
+/** The line under RELAY_TRUST_NOTE whose link opens the how-to. */
+export const RELAY_CAUTIOUS = "Extra cautious? Run your own relay with one script.";
+export const ownRelayNote = (host: string): string => `The phone's internet goes through your own relay at ${host}.`;
+export const RELAY_PENDING = "Applies when Android restarts.";
+export const RELAY_HOWTO_LINK = "How to run your own relay";
+/** The notice for the person's own relay that does not answer; `local`: it runs on this computer. */
+export const relayDownText = (host: string, local: boolean): string =>
+	`Your relay at ${host} does not answer.${local ? " Check that it runs, and if Chrome asks, allow this page to reach devices on your local network." : ""}`;
+export const USE_OURS_LABEL = "Use wasmdroid's relay";
+export const RELAY_HOWTO_TITLE = "Your own relay";
+/** The how-to, one paragraph each; text between backticks is shown as code. */
+export const RELAY_HOWTO: readonly string[] = [
+	"The phone's internet can go through a Wisp relay you run instead of ours: on your computer, or on your own server. Your own connection is then the only speed limit.",
+	"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and does not let the phone reach your local network.",
+	`The script prints a link: open it, and the phone's internet goes through your relay for that visit. To keep your relay for later visits, in the settings beside the phone, under Internet, choose My own relay, enter \`${RELAY_LOCAL}\` and press Use. Then press Restart Android.`,
+	"Chrome may ask to let this page reach devices on your local network. Allow it: that is how the page reaches the relay on your computer.",
+	"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`.",
+	"Your relay sees what ours sees: which sites the phone connects to, not what it sends. If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
+	"While it runs, any site you allow to reach your local network can use it. Stop it when you are done.",
+];
+/** What the local relay script prints once its relay answers (the same lines in relay.sh and relay.ps1). */
+export const RELAY_SCRIPT_SAYS: readonly string[] = [
+	"Your relay runs on this computer.",
+	`Open this link to use it: https://wasmdroid.dev/?wisp=${RELAY_LOCAL}`,
+	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
+];
+
+/** Where the page says the phone's internet goes (the Internet row's note): what our relay keeps, or whose relay it is. */
+export function relayNote(use: RelayUse): string {
+	if (use.kind === "own") return ownRelayNote(use.host);
+	if (use.kind === "local") return localInternetText(use.host);
+	return RELAY_TRUST_NOTE;
+}
+
+/** About's internet paragraphs: our relay's place and cap with what it keeps, or the person's own or local relay. */
+export function internetLines(use: RelayUse): string[] {
+	return use.kind === "ours" || use.kind === "none" ? [INTERNET_TEXT, RELAY_TRUST_NOTE] : [relayNote(use)];
+}

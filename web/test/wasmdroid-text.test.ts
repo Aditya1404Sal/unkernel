@@ -25,6 +25,12 @@ import { FILES_CANCEL_HINT } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
+import {
+	RELAY_CAUTIOUS, RELAY_EMPTY, RELAY_HOWTO, RELAY_HOWTO_LINK, RELAY_HOWTO_TITLE, RELAY_LABEL, RELAY_LOCAL, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN,
+	RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_SCHEME, RELAY_SCRIPT_SAYS, RELAY_TRUST_NOTE, RELAY_URL_LABEL,
+	RELAY_USE, USE_OURS_LABEL, internetLines, ownRelayNote, relayDownText, relayNote,
+} from "../src/wasmdroid-text.ts";
+import type { RelayUse } from "../src/wasmdroid-relay.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -274,6 +280,8 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 			"The phone's screen shows a shared phone while it arrives.",
 			"A shared phone now opens without downloading a phone first.",
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
+			"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
+			"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 		] },
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
@@ -555,4 +563,68 @@ test("a local build's words: its internet, and no human check", () => {
 	assert.match(page, /sessionTokens\(LOCAL_RUN, \(\) => captchaIn\(/);
 	assert.equal(page.match(/captchaIn\(/g)?.length, 1, "the human check is made only through sessionTokens");
 	assert.match(page, /if \(!LOCAL_RUN\) \$<HTMLButtonElement>\("row-share"\)\.onclick/, "a local page has no Share button to wire");
+});
+
+test("the relay's words are the copy's", () => {
+	assert.deepEqual(
+		[RELAY_LABEL, RELAY_OURS, RELAY_OWN, RELAY_URL_LABEL, RELAY_PLACEHOLDER, RELAY_USE, RELAY_PENDING, RELAY_HOWTO_LINK, USE_OURS_LABEL, RELAY_HOWTO_TITLE],
+		["Internet", "wasmdroid's relay (Finland)", "My own relay", "Your relay's address", "ws://127.0.0.1:6001/ or wss://relay.example.com/", "Use", "Applies when Android restarts.", "How to run your own relay", "Use wasmdroid's relay", "Your own relay"],
+	);
+	assert.equal(RELAY_TRUST_NOTE, "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.");
+	assert.equal(RELAY_CAUTIOUS, "Extra cautious? Run your own relay with one script.");
+	assert.equal(ownRelayNote("relay.example.com"), "The phone's internet goes through your own relay at relay.example.com.");
+	assert.equal(relayDownText("127.0.0.1:6001", true), "Your relay at 127.0.0.1:6001 does not answer. Check that it runs, and if Chrome asks, allow this page to reach devices on your local network.");
+	assert.equal(relayDownText("relay.example.com", false), "Your relay at relay.example.com does not answer.");
+	// The local relay script's address and what it prints (pinned against web/public/relay.sh and relay.ps1 in
+	// wasmdroid-relay-script.test.ts).
+	assert.equal(RELAY_LOCAL, "ws://127.0.0.1:6001/");
+	assert.deepEqual(RELAY_SCRIPT_SAYS, [
+		"Your relay runs on this computer.",
+		"Open this link to use it: https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/",
+		"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
+	]);
+});
+
+test("the relay how-to: its lines, exactly", () => {
+	assert.deepEqual(RELAY_HOWTO, [
+		"The phone's internet can go through a Wisp relay you run instead of ours: on your computer, or on your own server. Your own connection is then the only speed limit.",
+		"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and does not let the phone reach your local network.",
+		"The script prints a link: open it, and the phone's internet goes through your relay for that visit. To keep your relay for later visits, in the settings beside the phone, under Internet, choose My own relay, enter `ws://127.0.0.1:6001/` and press Use. Then press Restart Android.",
+		"Chrome may ask to let this page reach devices on your local network. Allow it: that is how the page reaches the relay on your computer.",
+		"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`.",
+		"Your relay sees what ours sees: which sites the phone connects to, not what it sends. If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
+		"While it runs, any site you allow to reach your local network can use it. Stop it when you are done.",
+	]);
+	// Code spans come in pairs, so each line renders its commands and addresses as code.
+	for (const l of RELAY_HOWTO) assert.equal((l.match(/`/g)?.length ?? 0) % 2, 0, l);
+});
+
+test("internetLines and relayNote: ours or none, the person's own (typed or a link's), a local build's", () => {
+	const ours: RelayUse = { kind: "ours" };
+	const none: RelayUse = { kind: "none" };
+	const typed: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
+	const link: RelayUse = { kind: "own", url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true, typed: false };
+	const local: RelayUse = { kind: "local", host: "127.0.0.1:8497" };
+	assert.deepEqual(internetLines(ours), [INTERNET_TEXT, RELAY_TRUST_NOTE]);
+	assert.deepEqual(internetLines(none), [INTERNET_TEXT, RELAY_TRUST_NOTE]);
+	assert.deepEqual(internetLines(typed), ["The phone's internet goes through your own relay at relay.example.com."]);
+	assert.deepEqual(internetLines(link), ["The phone's internet goes through your own relay at 127.0.0.1:6001."]);
+	assert.deepEqual(internetLines(local), [localInternetText("127.0.0.1:8497")]);
+	assert.equal(relayNote(ours), RELAY_TRUST_NOTE);
+	assert.equal(relayNote(none), RELAY_TRUST_NOTE);
+	assert.equal(relayNote(typed), ownRelayNote("relay.example.com"));
+	assert.equal(relayNote(link), ownRelayNote("127.0.0.1:6001"));
+	assert.equal(relayNote(local), localInternetText("127.0.0.1:8497"));
+});
+
+test("a typed relay's refusals are the copy's (wasmdroid-relay.ts)", () => {
+	assert.deepEqual([RELAY_EMPTY, RELAY_NOT_ADDRESS, RELAY_SCHEME, RELAY_NO_LOGIN, RELAY_NO_HASH, RELAY_NEEDS_WSS, RELAY_NOT_KEPT], [
+		"Enter your relay's address.",
+		"This is not an address. A relay's address starts with ws:// or wss://.",
+		"A relay's address starts with ws:// or wss://.",
+		"An address with a name and @ before its host cannot be used.",
+		"An address with # cannot be used. Remove the # and what follows it.",
+		"An address that is not on this computer must start with wss://.",
+		"This browser refused to keep the address, so the page cannot use it.",
+	]);
 });
