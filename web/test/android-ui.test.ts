@@ -23,6 +23,8 @@ import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
+import { openMore } from "../src/android-ui.ts";
+import { readFileSync } from "node:fs";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -626,4 +628,18 @@ test("Files and the terminal show one at a time: opening one hides the other, an
 	uiFiles({ filesTab: "Music" });
 	assert.equal(androidUi.get().filesOpen, true, "Files' other fields leave it open");
 	androidUi.set({ term: TERM_NONE, filesOpen: false, filesTab: "Download" });
+});
+
+test("openMore opens More's popover as More's button does: Files closes and the terminal hides, its session going on", () => {
+	androidUi.set({ term: TERM_NONE, filesOpen: true, popover: false });
+	uiTerm({ shown: true, state: "open", shape: "line" });
+	openMore();
+	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen, androidUi.get().term.shown, androidUi.get().term.state], [true, false, false, "open"]);
+	androidUi.set({ term: TERM_NONE, popover: false });
+	// More's button and a share's "joined" (sendSaved) open it through openMore; nothing else sets the popover open.
+	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+	const row = src("../src/components/android/PhoneRow.tsx"), page = src("../src/android.ts");
+	assert.match(row, /const more = \(\) => \(androidUi\.get\(\)\.popover \? androidUi\.set\(\{ popover: false \}\) : openMore\(\)\);/);
+	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
+	for (const s of [row, page]) assert.ok(!/popover: true/.test(s), "no other way to open More's popover");
 });

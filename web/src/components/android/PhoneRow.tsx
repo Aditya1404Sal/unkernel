@@ -14,7 +14,7 @@
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import {
-	androidUi, closePortal, filesApi, filesOff, filesPicked, hideTerm, openPortal, pageTheme, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiApkPanel, uiFiles,
+	androidUi, closePortal, filesApi, filesOff, filesPicked, hideTerm, openMore, openPortal, pageTheme, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiApkPanel, uiFiles,
 	useAndroidUi,
 } from "../../android-ui.ts";
 import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, TERM_LABEL, TERM_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
@@ -38,8 +38,8 @@ function toggleTerm() {
 		if (termStartNeeded(term, layout)) void termApi()?.open(termShapeFor(layout));
 	});
 }
-/** More: opens or closes its popover; opening it closes Files and hides the terminal's sheet (one sheet at a time). */
-const more = () => androidUi.set((s) => (s.popover ? { popover: false } : { popover: true, filesOpen: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) }));
+/** More: opens or closes its popover; opening it closes Files and hides the terminal's sheet (openMore). */
+const more = () => (androidUi.get().popover ? androidUi.set({ popover: false }) : openMore());
 
 const B = "btn btn-sm android-key";
 /** Opens or closes Files; opening reads the open tab. */

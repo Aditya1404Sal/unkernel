@@ -448,6 +448,8 @@ export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.sta
 export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false, filesOpen: false }));
 /** Hides the terminal; its session goes on. */
 export const hideTerm = () => uiTerm({ shown: false });
+/** Opens More's popover (its button, a share's joined step): Files closes and the terminal hides (one at a time). */
+export const openMore = () => androidUi.set((s) => ({ popover: true, filesOpen: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) }));
 /** No shell can start now: no exec path, no running phone, the phone's session ended, or a save runs. */
 export const termOff = (s: AndroidUi) => !s.term.ready || s.runningSince === null || s.ended || s.saving;
 let termApiNow: TermApi | null = null;

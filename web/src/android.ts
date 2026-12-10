@@ -146,7 +146,7 @@ import { lookRangesFor } from "./android-look-ranges.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
-	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
+	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
@@ -2296,7 +2296,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
 			if (st.stage === "joined" && androidUi.get().share?.stage !== "joined") {
 				uiToast({ msg: SHARE_JOINED, stay: true });
-				if (androidUi.get().layout === "stack") androidUi.set({ popover: true });
+				if (androidUi.get().layout === "stack") openMore();
 			}
 			sharedState(f, st);
 			uiShare(st);
