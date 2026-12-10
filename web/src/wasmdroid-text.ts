@@ -337,10 +337,10 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives."] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
-		"The phone's screen shows a shared phone while it arrives.",
 		"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
 		"Games in .xapk files get their game data.",
 	] },
