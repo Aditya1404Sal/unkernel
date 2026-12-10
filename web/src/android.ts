@@ -79,7 +79,9 @@
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
 // visitor's look: nightToSet) and whenever the shown theme changes (`cmd uimode night`, setNight), one command after
-// another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it.
+// another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it. The
+// image's look service is put on its 20 s check before the first night mode is set (after a boot completes, after a
+// restore's wake: android-look-loop.ts startLookLoop), and woken after each night mode the page sets (wakeLookLoop).
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
@@ -129,6 +131,7 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
+import { startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
@@ -486,8 +489,29 @@ function soundStatus(sound: SoundSink | boolean, restore: KernelSnapshot | undef
 // NightMode's "none" and setPicked's text for no scheme do not happen on this page.
 const visitorNight = () => nightOf(darkParam, pageTheme.shown() === "dark", pageTheme.pref() !== "auto");
 let nightVm: KernelHandle | null = null;
-/** Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. */
-const night = new NightMode((mode) => setNight(nightVm!, mode));
+/**
+ * Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. Each mode set
+ * wakes the look service's 20 s loop (lookWake), so the look follows at once.
+ */
+const night = new NightMode(async (mode) => {
+	const why = await setNight(nightVm!, mode);
+	if (!why) await lookWake(nightVm!);
+	return why;
+});
+/**
+ * The image's look service on its 20 s check (android-look-loop.ts startLookLoop), once per machine before its first
+ * night mode: its outcome in the host log and facts.lookLoop; a failure leaves the service as it was (its 2 s check).
+ */
+async function lookLoop(vm: KernelHandle) {
+	const t = performance.now();
+	const r = await startLookLoop(vm);
+	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
+	log(`[host] android: the look service: ${r.line}`);
+}
+/** The look service's 20 s loop woken after a night mode the page set (wakeLookLoop): its outcome in the host log. */
+async function lookWake(vm: KernelHandle) {
+	log(`[host] android: the look service: ${(await wakeLookLoop(vm)).line}`);
+}
 /** The night mode asked for, or the look service's report, changed: the Save button's state follows (saveButton). */
 let lookChanged = () => {};
 const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
@@ -1661,7 +1685,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => void applyNight(vm));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => void lookLoop(vm).then(() => applyNight(vm)));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
@@ -1729,12 +1753,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 
 /**
  * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
- * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then Android's night mode for
- * the visitor (applyNight: none when the snapshot's manifest names their look) and, with a network, the network's
- * renewal (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried
- * three times; a renewal that fails or does not answer is not tried again (facts.networkError): the status line
- * `network` says whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore
- * records `tries`.
+ * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the look service on its
+ * 20 s check (lookLoop) and, after it, Android's night mode for the visitor (applyNight: none when the snapshot's
+ * manifest names their look); and, with a network, the network's renewal (wakeAfterRestore: NETWORK_RENEW,
+ * marks.network_renewed), whether the wake ran or not. The wake is tried three times; a renewal that fails or does not
+ * answer is not tried again (facts.networkError): the status line `network` says whether Android validates. A restore
+ * on its second try (`tries` 2) says so, and facts.restore records `tries`.
  */
 async function wakeRestored(vm: WorkerKernel, from: Restored) {
 	const { tries } = from;
@@ -1751,7 +1775,7 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 			woke = `${restored}, woken at ${secs()} s`;
 		}
 		status("snapshot", net ? `${woke}; renewing the network` : woke);
-		void applyNight(vm);
+		void lookLoop(vm).then(() => applyNight(vm));
 	});
 	if (!net) return;
 	if (r.network) {

@@ -2780,6 +2780,8 @@ the guest side of the files portal (send, list, read, index; `web/test/android-f
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
+`src/android-look-loop.ts` the image's look service on a 20 s check and
+its wake (`web/test/android-look-loop.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: an
 event's toast, the lines as text, and the running panel's state line
 and its internet (`stateLine()`, `uptimeText()`, `netOfLog()`;
@@ -3143,6 +3145,31 @@ panel's rows, tiles and settings with their components.
   service's console lines (`lookLine()`: `unkwatch: look <look>`, the
   look in place at its start; `kwlook: <look>`, a switch begun; `kwlook:
   <look> set in N s`, done) give the status line `look applied`.
+- **The look service's check** (`src/android-look-loop.ts`): the
+  image's kwlook checks the night mode every 2 s. Before the first night
+  mode of a machine (after a boot completes, after a restore's wake: a
+  set's, a Continue, a Load), `startLookLoop()` puts it on a 20 s
+  check: a sed of look.sh into root's `/data/local/tmp/kw/look20.sh`
+  (0700) with two lines changed (the loop's USR1 trap, and `sleep 2`
+  made a 20 s wait that USR1 cuts short), bound over
+  `/usr/lib/kw-android/look.sh` (`mount --bind`: the exec path, init and
+  kwlook share one mount namespace), then `setprop ctl.restart kwlook`,
+  so init keeps owning the one loop. Each step runs only when missing:
+  look.sh that shows the copy is bound already, and a kwlook whose
+  `/proc/PID/status` SigCgt has USR1 (bit 9; `init.svc_debug_pid.kwlook`)
+  runs the 20 s loop. A kwlook not running yet (a fresh boot: provision.sh
+  starts it later) is left to start on the copy; a look.sh without
+  exactly one `while :; do` and one tab-indented `sleep 2` (the image
+  changed) gets no copy. After each night mode the page sets,
+  `wakeLookLoop()` sends USR1 to a kwlook that traps it (the 2 s loop
+  would end on it). The page's switch applies as fast as before; one
+  from Android's quick settings within about 20 s. The bind lives in the
+  running machine: a save keeps it, a reboot drops it. Outcomes go to
+  the host log and `facts.lookLoop`; a failure leaves the 2 s check.
+  Counting the loops in a guest (`ps` is not used there): each pid of
+  `pidof sh` whose `/proc/PID/cmdline` is `/system/bin/sh
+  /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
+  has the same cmdline and the loop's pid as its PPid).
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
