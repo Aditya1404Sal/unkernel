@@ -34,9 +34,6 @@ export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's serv
 /** What About says about a local run's internet: its relay is on the person's own computer (`host`). */
 export const localInternetText = (host: string): string => `The phone's internet goes through your own connection: the relay at ${host} runs on this computer, with no speed cap.`;
 
-/** About's internet paragraph for this build. */
-export const aboutInternet = (local: boolean, host: string): string => (local ? localInternetText(host) : INTERNET_TEXT);
-
 /** The circle's title while the session starts: the human check on the site, nothing of the kind on a local run. */
 export const checkingText = (local: boolean): string => (local ? "Getting ready…" : "Checking you're human…");
 

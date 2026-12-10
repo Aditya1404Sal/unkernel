@@ -356,7 +356,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px;
 	grid-template-areas:
 		"brand brand" "state state" "savecard savecard" "save save" "apk addfiles" "getfiles full" "look restart" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
-		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "rule3 rule3"
+		"back back" "home home" "apps apps" "rule2 rule2" "cpus cpus" "screen screen" "lookset lookset" "relay relay" "rule3 rule3"
 		"links links" "report report" "adv adv";
 }
 #android[data-layout="wide"] :is(#android-settings, #android-row) { display: contents; }
@@ -382,13 +382,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"] .cc-cpus { grid-area: cpus; }
 #android[data-layout="wide"] .cc-screen { grid-area: screen; }
 #android[data-layout="wide"] .cc-lookset { grid-area: lookset; }
+#android[data-layout="wide"] .cc-relay { grid-area: relay; }
 #android[data-layout="wide"] .cc-rule-3 { grid-area: rule3; }
 #android[data-layout="wide"] .cc-links { grid-area: links; margin-right: calc(var(--off-w) + 12px); }
 #android[data-layout="wide"] #row-off { grid-area: links; justify-self: end; align-self: center; width: var(--off-w); }
 #android[data-layout="wide"] #android-report { grid-area: report; }
 #android[data-layout="wide"] #android-advanced { grid-area: adv; }
 #android[data-layout="wide"] .cc-rule { margin-block: 12px; }
-#android[data-layout="wide"] :is(.cc-cpus, .cc-screen, .cc-lookset) { margin-block: 5px; }
+#android[data-layout="wide"] :is(.cc-cpus, .cc-screen, .cc-lookset, .cc-relay) { margin-block: 5px; }
 /* Tiles: icon over label, in unkernel's .btn tint and edge. */
 #android[data-layout="wide"] .cc-tile {
 	flex-direction: column; gap: 6px; height: 64px; padding: 0 8px; border-radius: 10px;
@@ -419,6 +420,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-set :is(select, .android-seg) { justify-self: end; }
 .cc-set :is(.android-pop-note, .android-res-note) { grid-column: 1 / -1; }
 .cc-set .android-seg { font-family: var(--font-mono); }
+/* The Internet row (RelayRow.tsx): the address field and Use on a line of their own, the how-to link and the pending
+   Restart under the note. */
+.cc-relay-own { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
+.cc-relay-own label { grid-column: 1 / -1; }
+.cc-relay-pending { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.cc-relay .cc-link { justify-self: start; text-align: left; }
+.cc-relay > .cc-relay-howto { grid-column: 1 / -1; }
+.android-sheet-link { background: none; border: 0; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
 .cc-label { font: 500 10.5px/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--color-faint); }
 /* Save my phone and Download: two tiles of the grid (wide), a row of More's sheet (stacked); the card after a save, or
    the room line. */

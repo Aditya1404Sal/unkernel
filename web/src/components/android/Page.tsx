@@ -5,15 +5,16 @@
 // landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
-// #saved (a Save's three files and how to restore them), the notice that the last visit stopped, and the card of a
+// #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a save that replaces
 // another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
-import { setLayout, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, relayUseOf, setLayout, uiRelayStored, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { OURS, chooseOurRelay, relayDown, withoutWisp } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
-import { LAST_STOPPED } from "../../wasmdroid-text.ts";
+import { LAST_STOPPED, RELAY_NOT_KEPT, USE_OURS_LABEL, relayDownText } from "../../wasmdroid-text.ts";
 import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
@@ -70,6 +71,24 @@ export function Page() {
 }
 
 /**
+ * Back to wasmdroid's relay from one that does not answer: forgets the saved choice, takes ?wisp= off the address (a link's
+ * relay has no saved choice, and Restart would come back to it), then asks Restart's question. A browser that
+ * refuses to forget the choice says so and changes nothing.
+ */
+function useOurs() {
+	let kept = false;
+	try {
+		kept = chooseOurRelay(localStorage);
+	} catch {
+		// said below
+	}
+	if (!kept) return uiToast({ msg: RELAY_NOT_KEPT });
+	uiRelayStored(OURS);
+	history.replaceState(history.state, "", withoutWisp(location.href));
+	androidUi.set({ restartAsk: {} });
+}
+
+/**
  * The notices, each hidden while it has nothing to say. #fresh's text and its link are what a check reads ("This
  * restore's screen failed its check (<why>): boot LineageOS fresh"). #saved's links are the Save's files again, should
  * the browser hold a download back. The card says why Android does not run on this visit (with the report's links once
@@ -81,8 +100,16 @@ function Notes() {
 	const lastStopped = useAndroidUi((s) => (s.phase === "landing" ? s.lastStopped : null));
 	const error = useAndroidUi((s) => s.error);
 	const report = useAndroidUi((s) => s.report);
+	const use = useAndroidUi(relayUseOf);
+	const down = useAndroidUi((s) => relayDown(relayUseOf(s), s.net));
 	return (
 		<div className="android-notes">
+			{down && use.kind === "own" && (
+				<div className="android-note" data-tone="warn">
+					<p id="relay-down" role="alert">{relayDownText(use.host, use.loopback)}</p>
+					<button id="relay-ours" type="button" className="btn btn-sm" onClick={useOurs}>{USE_OURS_LABEL}</button>
+				</div>
+			)}
 			{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} actions={report ? <ReportLinks links={report} /> : undefined} />}
 			<p id="fresh" role="alert" hidden={!fresh} className="android-note" data-tone="warn">
 				{fresh && <>{`This restore's screen failed its check (${fresh.why}): `}<a href={fresh.href}>boot LineageOS fresh</a></>}

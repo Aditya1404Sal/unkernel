@@ -53,7 +53,8 @@ test("the wired ids are each rendered exactly once", () => {
 		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
 		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "replace-ask", "saved-card", "save-room",
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
-		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file"];
+		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
+		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-howto", "relay-down", "relay-ours", "about-relay"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 

@@ -2896,7 +2896,16 @@ panel's rows, tiles and settings with their components.
   label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Theme (Auto, Dark, Light: three radio
-  inputs drawn as a segmented control); the links Will my app work?
+  inputs drawn as a segmented control), and Internet (`RelayRow.tsx`, `.cc-relay`,
+  after Theme: `#relay`, a native select of wasmdroid's relay or My own relay; own shows
+  `#relay-url` and `#relay-use`, which store a typed address only through `chooseOwnRelay`
+  (a refusal is `#relay-refusal`); `#relay-note` names the relay in use,
+  `#relay-cautious` and `#relay-howto` open the How-to in About (`openAboutAt("about-relay")`,
+  which scrolls that element to the top; closing clears `aboutAt`); while a choice is
+  pending, `RELAY_PENDING` and `#relay-restart`; a local build shows the note only); a relay
+  of the person's own that does not answer (`relayDown`) shows `#relay-down` over the column with
+  `#relay-ours`, which forgets the choice, takes `?wisp=` off the address and asks Restart's
+  question; the links Will my app work?
   (`#apk-panel`, shown under the tiles), Details, Report a problem
   (`#android-report-open`: the report's two links, which `src/android.ts`
   makes at each click, with that moment's time and window; after a
@@ -3483,7 +3492,7 @@ A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local 
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
-says "wasmdroid", About has the credit, the phone's internet (`INTERNET_TEXT`),
+says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the person's own relay's note), the own relay's how-to (`#about-relay`, `RELAY_HOWTO`; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
 page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
 through a Worker on a free plan
@@ -3491,7 +3500,7 @@ that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
 
-A local run starts its session without the human check: `sessionTokens(LOCAL_RUN, ...)` hands out `LOCAL_SESSION_TOKEN` for the first session and every renewal, and never makes the Turnstile widget (the circle says `checkingText`, "Getting ready…"; the failure paths keep their words). About's internet paragraph is `aboutInternet`, naming the relay's host (`localRelayHost`), and Share is not rendered (`#row-share` and `SHARE_ABOUT` only when `!LOCAL_RUN`; android.ts wires the button only then).
+A local run starts its session without the human check: `sessionTokens(LOCAL_RUN, ...)` hands out `LOCAL_SESSION_TOKEN` for the first session and every renewal, and never makes the Turnstile widget (the circle says `checkingText`, "Getting ready…"; the failure paths keep their words). About's internet paragraph is `internetLines(relayUseOf(s))` (a local build's names the relay's host, `localRelayHost`), and Share is not rendered (`#row-share` and `SHARE_ABOUT` only when `!LOCAL_RUN`; android.ts wires the button only then).
 
 Save my phone (`android-gpu.ts` `savePhone`, the tiles `#row-save` and
 `#row-download`; only at the home screen, `saveBlocker`): the look Android
@@ -3969,3 +3978,14 @@ web/test/sha256-stream.test.ts web/test/share.test.ts`.
   Collecting freed modules). On an iPhone the JIT row of System's Environment
   should show `collected` keeping up with `freed`, uncollected modules in
   the hundreds, and `refused` 0. Not yet measured on a phone.
+
+## The relay scripts (`web/public/relay.sh`, `relay.ps1`)
+
+Vite's public folder serves both at the site's root once the site is assembled (the site's assembly
+copies them by name, with `Content-Type: text/plain`). Each checks for Python 3.9 or newer, installs a
+pinned open-source Wisp server (wisp-server-python 0.11.0, its imports pinned with SHA-256 hashes,
+`--no-deps --only-binary :all: --require-hashes`) once into `~/.wasmdroid-relay`, starts it on
+127.0.0.1 only, port 6001 (`WASMDROID_RELAY_PORT` changes it; the server refuses loopback and
+private targets), waits until it answers, prints `RELAY_SCRIPT_SAYS` (the link
+`https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/`) and stops it on Ctrl+C. `RELAY_LOCAL` is that
+address; `web/test/wasmdroid-relay-script.test.ts` pins both scripts to the copy and the pins.

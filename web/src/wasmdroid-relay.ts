@@ -74,6 +74,13 @@ export function chooseOurRelay(store: Pick<Storage, "removeItem">): boolean {
 	}
 }
 
+/** A page address without its ?wisp= (a link relay that is down: Restart must not come back to it). */
+export function withoutWisp(href: string): string {
+	const u = new URL(href);
+	u.searchParams.delete("wisp");
+	return u.href;
+}
+
 export function sameChoice(a: RelayChoice, b: RelayChoice): boolean {
 	if (a.kind === "ours" || b.kind === "ours") return a.kind === b.kind;
 	return a.url === b.url;

@@ -290,8 +290,16 @@ export const uiRelayStored = (stored: RelayChoice) => androidUi.set((s) => (s.re
 /** A stored choice that is not the one read at load: it applies when Android restarts. */
 export const relayPending = (s: AndroidUi): boolean => !!s.relay && !sameChoice(s.relay.loaded, s.relay.stored);
 /** The relay in use; before android.ts set it, a local build's own relay, else wasmdroid's. */
-export const relayUseOf = (s: AndroidUi): RelayUse =>
-	s.relay?.use ?? (LOCAL_RUN ? { kind: "local", host: localRelayHost(__KW_WISP__, location.host) } : { kind: "ours" });
+export const relayUseOf = (s: AndroidUi): RelayUse => s.relay?.use ?? beforeRelay();
+const OURS_USE: RelayUse = { kind: "ours" };
+let localUse: RelayUse | null = null;
+/** The relay before android.ts set one; the same object each time, so a component selecting it does not re-render forever. */
+function beforeRelay(): RelayUse {
+	if (!LOCAL_RUN) return OURS_USE;
+	const host = localRelayHost(__KW_WISP__, location.host);
+	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
+	return localUse;
+}
 /** Opens About at the element `id`, closing the popover. */
 export const openAboutAt = (id: string) => androidUi.set({ popover: false, sheet: "about", aboutAt: id });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });

@@ -19,7 +19,7 @@ import {
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
-import { aboutInternet, checkingText, localInternetText } from "../src/wasmdroid-text.ts";
+import { checkingText, localInternetText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { FILES_CANCEL_HINT } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
@@ -550,13 +550,14 @@ test("FILES_CANCEL_HINT: the sending portal's hint", () => {
 
 test("a local build's words: its internet, and no human check", () => {
 	assert.equal(localInternetText("127.0.0.1:8497"), "The phone's internet goes through your own connection: the relay at 127.0.0.1:8497 runs on this computer, with no speed cap.");
-	assert.equal(aboutInternet(true, "127.0.0.1:8497"), localInternetText("127.0.0.1:8497"));
-	assert.equal(aboutInternet(false, "127.0.0.1:8497"), INTERNET_TEXT);
+	assert.deepEqual(internetLines({ kind: "local", host: "127.0.0.1:8497" }), [localInternetText("127.0.0.1:8497")]);
 	assert.equal(checkingText(true), "Getting ready…");
 	assert.equal(checkingText(false), "Checking you're human…");
 	assert.equal(circleWords({ kind: "checking" }, now).title, "Checking you're human…");
 	const about = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
-	assert.match(about, /aboutInternet\(LOCAL_RUN, localRelayHost\(__KW_WISP__, location\.host\)\)/);
+	assert.match(about, /internetLines\(use\)/);
+	assert.match(about, /useAndroidUi\(relayUseOf\)/);
+	assert.ok(!about.includes("aboutInternet"), "the old equality-checked paragraph is gone");
 	assert.match(about, /!LOCAL_RUN && <p>\{SHARE_ABOUT\}<\/p>/);
 	const pop = readFileSync(new URL("../src/components/android/SettingsPopover.tsx", import.meta.url), "utf8");
 	assert.match(pop, /\{!LOCAL_RUN && \(\s*<button id="row-share"/);
@@ -628,4 +629,29 @@ test("a typed relay's refusals are the copy's (wasmdroid-relay.ts)", () => {
 		"An address that is not on this computer must start with wss://.",
 		"This browser refused to keep the address, so the page cannot use it.",
 	]);
+});
+
+test("the Internet row, the no-answer notice and About use the relay's copy and rules", () => {
+	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
+	const row = src("RelayRow.tsx");
+	for (const c of ["RELAY_LABEL", "RELAY_OURS", "RELAY_OWN", "RELAY_URL_LABEL", "RELAY_PLACEHOLDER", "RELAY_USE", "RELAY_PENDING", "RELAY_HOWTO_LINK", "RELAY_CAUTIOUS", "RESTART_LABEL"]) assert.ok(row.includes(c), c);
+	for (const c of ["chooseOwnRelay(", "chooseOurRelay(", "uiRelayStored(", "relayPending", "relayNote(", "relayUseOf", "readRelay(", "openAboutAt(\"about-relay\")", "RELAY_KEY", "LOCAL_RUN"]) assert.ok(row.includes(c), c);
+	assert.match(row, /restartAsk: \{\}/);
+	assert.match(row, /inputMode="url"/);
+	assert.match(row, /autoCapitalize="none"/);
+	assert.match(row, /spellCheck=\{false\}/);
+	assert.match(row, /autoComplete="off"/);
+	assert.match(row, /role="alert"/);
+	const pop = src("SettingsPopover.tsx");
+	assert.match(pop, /<RelayRow \/>/);
+	assert.ok(pop.indexOf("<RelayRow />") > pop.indexOf('id="look-label"'), "after the Theme row");
+	const page = src("Page.tsx");
+	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayStored(", "RELAY_NOT_KEPT", "withoutWisp(", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
+	assert.ok(page.indexOf("withoutWisp(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
+	const about = src("AboutSheet.tsx");
+	for (const c of ["internetLines(", "RELAY_HOWTO", "RELAY_HOWTO_TITLE", 'id="about-relay"', "aboutAt", "RELAY_CAUTIOUS"]) assert.ok(about.includes(c), c);
+	assert.match(about, /!LOCAL_RUN && \(?[\s\S]*?id="about-relay"/);
+	assert.match(about, /aboutAt: null/);
+	const details = src("DetailsSheet.tsx");
+	assert.ok(details.replace(/\s+/g, " ").includes("A link may name only this page's own server or one on this computer, and your own relay, chosen under Internet in the settings, wins over it."));
 });

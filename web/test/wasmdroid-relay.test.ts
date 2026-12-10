@@ -6,10 +6,10 @@
 //   node --test web/test/wasmdroid-relay.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
 	OURS, RELAY_KEY, checkOwnRelay, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
-	relayReport, sameChoice, type RelayChoice, type RelayUse,
+	relayReport, sameChoice, withoutWisp, type RelayChoice, type RelayUse,
 } from "../src/wasmdroid-relay.ts";
 import { netOfLog } from "../src/android-view.ts";
 import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "../src/wasmdroid-text.ts";
@@ -242,4 +242,33 @@ test("the SDK's wisp lines, hidden as log() hides them, still tell the phone's i
 	].map((l) => hideRelay(l, typed));
 	assert.ok(hidden.every((l) => !l.includes("relay.example.com")), hidden.join("\n"));
 	assert.deepEqual(hidden.map(netOfLog), ["on", "off", null]);
+});
+
+/** Every .ts and .tsx under web/src, as [path relative to web/src, text]. */
+function srcFiles(): Array<[string, string]> {
+	const root = new URL("../src/", import.meta.url);
+	const out: Array<[string, string]> = [];
+	const walk = (dir: string) => {
+		for (const e of readdirSync(new URL(dir, root), { withFileTypes: true })) {
+			const rel = dir + e.name;
+			if (e.isDirectory()) walk(`${rel}/`);
+			else if (/\.tsx?$/.test(e.name)) out.push([rel, readFileSync(new URL(rel, root), "utf8")]);
+		}
+	};
+	walk("");
+	return out;
+}
+
+test("only the Internet row stores a typed relay, and only wasmdroid-relay.ts writes its key", () => {
+	const files = srcFiles();
+	assert.deepEqual(files.filter(([, t]) => t.includes("chooseOwnRelay(")).map(([p]) => p).sort(), ["components/android/RelayRow.tsx", "wasmdroid-relay.ts"]);
+	assert.deepEqual(files.filter(([, t]) => t.includes('"wasmdroid.relay"')).map(([p]) => p), ["wasmdroid-relay.ts"]);
+	assert.deepEqual(files.filter(([, t]) => /setItem\(RELAY_KEY/.test(t)).map(([p]) => p), ["wasmdroid-relay.ts"]);
+});
+
+test("withoutWisp: the page's address without ?wisp=, everything else kept", () => {
+	assert.equal(withoutWisp("https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/"), "https://wasmdroid.dev/");
+	assert.equal(withoutWisp("https://wasmdroid.dev/android.html?cpus=4&wisp=ws%3A%2F%2F127.0.0.1%3A6001%2F&dark=1#x"), "https://wasmdroid.dev/android.html?cpus=4&dark=1#x");
+	assert.equal(withoutWisp("https://wasmdroid.dev/?cpus=4"), "https://wasmdroid.dev/?cpus=4");
+	assert.equal(withoutWisp("https://wasmdroid.dev/?wisp=0"), "https://wasmdroid.dev/");
 });

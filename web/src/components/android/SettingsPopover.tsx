@@ -15,7 +15,8 @@
 //   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
 //   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Theme, Auto, Dark or
 //   Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three
-//   radio inputs drawn as a segmented control (android.css .android-seg);
+//   radio inputs drawn as a segmented control (android.css .android-seg); Internet (RelayRow.tsx): the Wisp relay the
+//   phone's internet goes through, wasmdroid's or the person's own;
 // - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
 //   report's two links, which android.ts makes at each click), Advanced, and Close below 640 px (the sheet covers the
 //   slim row there);
@@ -38,6 +39,7 @@ import {
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
 } from "../../wasmdroid-text.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
+import { RelayRow } from "./RelayRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { SaveCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
@@ -140,6 +142,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 					))}
 				</span>
 			</div>
+			<RelayRow />
 			<hr className="cc-rule cc-rule-3" />
 			<nav className="cc-links" aria-label="Details and options">
 				<button type="button" className="cc-link" aria-expanded={apkPanel} aria-controls="apk-panel"

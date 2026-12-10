@@ -65,7 +65,8 @@ function Developers() {
 					A count the page cannot offer gives the next one below, and the status line cpus says why.</li>
 				<li><C>?dark=1</C> or <C>?dark=0</C> picks Android's dark or light look, whatever the page's Theme.</li>
 				<li><C>?wisp=URL</C> picks the Wisp server that gives Android its network (without it, the servers this build was made
-					with, if any); <C>?wisp=0</C>: no network.</li>
+					with, if any); <C>?wisp=0</C>: no network. A link may name only this page's own server or one on this computer, and your own
+					relay, chosen under Internet in the settings, wins over it. A link to a relay on this computer is the exception: it is used for that visit and not saved.</li>
 				<li><C>?sound=0</C> boots without the sound card.</li>
 				<li><C>?snapshots=0</C> boots without the snapshot session, for comparison (no Save snapshot then).</li>
 			</ul>
