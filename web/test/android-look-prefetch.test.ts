@@ -20,6 +20,12 @@ const ends = (list: ReadonlyArray<readonly [number, number]>) => list.map(([o, n
 /** The served image's ranges (its data file), and its two lists. */
 const IMG = LOOK_RANGES[0]!, DARK_LIST = IMG.dark.ranges, LIGHT_LIST = IMG.light.ranges;
 
+/** The page's applyNight: Android's mode as the page knew it, the ask, then the prefetch's. */
+const askOf = (p: LookPrefetch, night: NightMode, want: Night | null) => {
+	const was = night.android;
+	return p.asked(night.ask(want), was);
+};
+
 /** The disk's fetch: each call waits until released (all, or one by one); `inFlight` and `most` count calls not settled. */
 function fakeDisk(answer: (start: number, end: number) => number | Error = (s, e) => e - s) {
 	const calls: Array<[number, number]> = [], waiting: Array<() => void> = [];
@@ -59,7 +65,7 @@ test("a Theme ask that switches Android fetches that look's ranges in the list's
 	assert.equal(AT_ONCE, 8);
 	const a = night.ask(DARK);
 	assert.equal(a.kind, "sent");
-	const run = p.asked(a);
+	const run = p.asked(a, "no");
 	assert.ok(run);
 	await tick();
 	assert.equal(disk.calls.length, 8);
@@ -84,7 +90,7 @@ test("the light look's ask fetches the light list", async () => {
 	const stop = new AbortController();
 	const p = new LookPrefetch({ lists: IMG, fetch: disk.fetch, signal: stop.signal, status: () => {} });
 	const night = new NightMode(async () => "", "yes");
-	const run = p.asked(night.ask(LIGHT));
+	const run = askOf(p, night, LIGHT);
 	await tick();
 	await disk.releaseAll();
 	assert.equal((await run)?.look, "light");
@@ -93,10 +99,10 @@ test("the light look's ask fetches the light list", async () => {
 
 test("an ask that switches nothing fetches nothing: Android has the look, a Save holds it, or no scheme is named", async () => {
 	const { disk, lines, p, night } = setup();
-	assert.equal(p.asked(night.ask(LIGHT)), null);   // kept: the light set is light
-	assert.equal(p.asked(night.ask(null)), null);   // none
+	assert.equal(askOf(p, night, LIGHT), null);   // kept: the light set is light
+	assert.equal(askOf(p, night, null), null);   // none
 	void night.hold();
-	assert.equal(p.asked(night.ask(DARK)), null);   // held while a Save runs
+	assert.equal(askOf(p, night, DARK), null);   // held while a Save runs
 	await tick();
 	assert.deepEqual(disk.calls, []);
 	assert.deepEqual(lines, []);
@@ -106,7 +112,7 @@ test("ranges the disk holds already count as here, and a look is fetched once pe
 	// The disk's answer: 0 bytes for a range whose chunks it holds (the front, the stored pieces, an earlier fetch).
 	const held = new Set(ends(DARK_LIST).slice(0, 5).map(([s]) => s));
 	const { disk, lines, p, night } = setup(fakeDisk((s, e) => (held.has(s) ? 0 : e - s)));
-	const first = p.asked(night.ask(DARK));
+	const first = askOf(p, night, DARK);
 	await tick();
 	await disk.releaseAll();
 	const o = await first;
@@ -114,21 +120,21 @@ test("ranges the disk holds already count as here, and a look is fetched once pe
 	assert.equal(o?.done, DARK_LIST.length);
 	assert.match(lines.at(-1)!, /, 5 already in the browser\)$/);
 	// Dark, light, dark: the second dark ask fetches nothing more.
-	const light = p.asked(night.ask(LIGHT));
+	const light = askOf(p, night, LIGHT);
 	assert.ok(light);
 	await tick();
 	await disk.releaseAll();
 	await light;
 	const n = disk.calls.length;
-	assert.equal(p.asked(night.ask(DARK)), null);
-	assert.equal(p.asked(night.ask(DARK)), null);   // kept
+	assert.equal(askOf(p, night, DARK), null);
+	assert.equal(askOf(p, night, DARK), null);   // kept
 	await tick();
 	assert.equal(disk.calls.length, n);
 });
 
 test("a stop (the machine ended) starts no more ranges, and none after it", async () => {
 	const { disk, lines, stop, p, night } = setup();
-	const run = p.asked(night.ask(DARK));
+	const run = askOf(p, night, DARK);
 	await tick();
 	assert.equal(disk.calls.length, 8);
 	disk.releaseOne();
@@ -140,7 +146,7 @@ test("a stop (the machine ended) starts no more ranges, and none after it", asyn
 	await disk.releaseAll();
 	assert.equal(disk.calls.length, 9);
 	assert.match(lines.at(-1)!, /^dark: stopped after 1 of \d+ ranges \(the machine ended\)/);
-	assert.equal(p.asked(night.ask(LIGHT)), null);
+	assert.equal(askOf(p, night, LIGHT), null);
 	await tick();
 	assert.equal(disk.calls.length, 9);
 });
@@ -148,7 +154,7 @@ test("a stop (the machine ended) starts no more ranges, and none after it", asyn
 test("a range that fails starts no more: Android reads the rest on demand", async () => {
 	const bad = DARK_LIST[0]![0];
 	const { disk, lines, p, night } = setup(fakeDisk((s, e) => (s === bad ? new Error("range: HTTP 429") : e - s)));
-	const run = p.asked(night.ask(DARK));
+	const run = askOf(p, night, DARK);
 	await tick();
 	disk.releaseOne();
 	await tick();
@@ -183,14 +189,14 @@ test("a look-service line of a look in place starts nothing", async () => {
 
 test("the page's send and Android's begin line of one look start it once, either first", async () => {
 	const a = setup();
-	assert.ok(a.p.asked(a.night.ask(DARK)));
+	assert.ok(askOf(a.p, a.night, DARK));
 	assert.equal(a.p.begun(lookLine("kwlook: dark")!), null);
 	await tick();
 	await a.disk.releaseAll();
 	assert.equal(a.disk.calls.length, DARK_LIST.length);
 	const b = setup();
 	assert.ok(b.p.begun(lookLine("kwlook: dark")!));
-	assert.equal(b.p.asked(b.night.ask(DARK)), null);
+	assert.equal(askOf(b.p, b.night, DARK), null);
 	await tick();
 	await b.disk.releaseAll();
 	assert.equal(b.disk.calls.length, DARK_LIST.length);
@@ -204,9 +210,41 @@ test("a begin line after the machine ended starts nothing", async () => {
 	assert.deepEqual(disk.calls, []);
 });
 
+test("a fresh boot's look lines start nothing: the first look and its settings line are not a switch", async () => {
+	const { disk, lines, p } = setup();
+	for (const l of ["[   40.1] kwlook: dark, the first look", "[   41.0] kwlook: dark: its settings at 40.9 s, its icons at 95.2 s after the boot", "[   95.3] kwlook: dark set in 55 s",
+		"[  130.0] kwlook: light: the wallpaper was not set (failed), again in 30 s"])
+		assert.equal(p.begun(lookLine(l)!), null, l);
+	await tick();
+	assert.deepEqual(disk.calls, []);
+	assert.deepEqual(lines, []);
+});
+
+test("an ask starts nothing when the page did not know Android's mode (a fresh boot, a manifest with no look)", async () => {
+	const { disk, p } = setup();
+	const night = new NightMode(async () => "", null);
+	const a = night.ask(DARK);
+	assert.equal(a.kind, "sent");
+	assert.equal(p.asked(a, null), null);
+	await tick();
+	assert.deepEqual(disk.calls, []);
+});
+
+test("an ask that sends the mode Android has (while Android switches itself) starts nothing", async () => {
+	const { disk, p } = setup();
+	const night = new NightMode(async () => "", "yes");
+	night.seen(lookLine("kwlook: light")!);   // Android begins a switch itself; the page's next ask sends
+	const was = night.android;
+	const a = night.ask(DARK);
+	assert.equal(a.kind, "sent");
+	assert.equal(p.asked(a, was), null);
+	await tick();
+	assert.deepEqual(disk.calls, []);
+});
+
 test("an image with no data file fetches nothing, and says so", async () => {
 	const { disk, lines, p, night } = setup(fakeDisk(), lookRangesFor("f".repeat(64)));
-	assert.equal(p.asked(night.ask(DARK)), null);
+	assert.equal(askOf(p, night, DARK), null);
 	await tick();
 	assert.deepEqual(disk.calls, []);
 	assert.deepEqual(lines, ["none: no ranges were made for the image this page serves"]);
@@ -217,7 +255,7 @@ test("a partial list (no cold switch recorded) says so in its line and its outco
 	const lists: LookRanges = { image: "x.erofs", sha256: "e".repeat(64), dark: { partial: false, ranges: [[CS, CS]] }, light: { partial: true, ranges: [[2 * CS, CS], [4 * CS, 2 * CS]] } };
 	const disk = fakeDisk(), lines: string[] = [];
 	const p = new LookPrefetch({ lists, fetch: disk.fetch, signal: new AbortController().signal, status: (l) => lines.push(l) });
-	const run = p.asked(new NightMode(async () => "", "yes").ask(LIGHT));
+	const run = askOf(p, new NightMode(async () => "", "yes"), LIGHT);
 	await tick();
 	await disk.releaseAll();
 	assert.equal((await run)?.partial, true);

@@ -555,10 +555,11 @@ let lookChanged = () => {};
 const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
 async function applyNight(vm: KernelHandle) {
 	nightVm = vm;
-	const want = visitorNight(), t = performance.now();
+	const want = visitorNight(), t = performance.now(), was = night.android;
 	const a = night.ask(want);
-	// A switch sent: its look's image ranges come in before the look service reads them (android-look-prefetch.ts).
-	if (lookPrefetch?.vm === vm) void lookPrefetch.p.asked(a)?.then((o) => record("lookPrefetch", o));
+	// A switch sent from a known mode: its look's image ranges come in before the look service reads them
+	// (android-look-prefetch.ts).
+	if (lookPrefetch?.vm === vm) void lookPrefetch.p.asked(a, was)?.then((o) => record("lookPrefetch", o));
 	lookChanged();
 	if (a.kind === "held") return status("look", "a change of the colour scheme waits for the save to end");
 	if (a.kind === "none") return status("look", "Android's own (this browser names no colour scheme)");
@@ -619,7 +620,7 @@ function milestone(l: string) {
 	const seen = lookLine(l);
 	if (seen) {
 		night.seen(seen);
-		// A switch begun (Android's own, or the page's just sent: started once): its look's image ranges come in too.
+		// A switch's begin line (Android's own, or the page's just sent: started once): its look's image ranges come too.
 		void lookPrefetch?.p.begun(seen)?.then((o) => record("lookPrefetch", o));
 		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
 		if (set) {

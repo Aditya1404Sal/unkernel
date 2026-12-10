@@ -1159,10 +1159,11 @@ test("the android page hands every look-service line to NightMode.seen", () => {
 	assert.doesNotMatch(src, /night\.look = seen/);
 });
 
-test("lookLine: the look service's console lines, a look in place or not yet; any other line is none", () => {
+test("lookLine: the look service's console lines, a look in place or not yet (begin: a switch's bare first line); any other line is none", () => {
 	const cases: Array<[string, ReturnType<typeof lookLine>]> = [
 		["[   61.310374] unkwatch: look dark", { look: "dark", applied: true }],
-		["[   61.570012] kwlook: light", { look: "light", applied: false }],
+		["[   61.570012] kwlook: light", { look: "light", applied: false, begin: true }],
+		["kwlook: dark", { look: "dark", applied: false, begin: true }],
 		["[   74.802201] kwlook: light set in 13 s\r", { look: "light", applied: true }],
 		["kwlook: dark set in 9 s", { look: "dark", applied: true }],
 		["kwlook: light, the first look", { look: "light", applied: false }],

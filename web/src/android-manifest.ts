@@ -932,21 +932,25 @@ export async function setNight(vm: KernelHandle, mode: Night["mode"], ms = NIGHT
 	return `Android's night mode was not set (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})`;
 }
 
-/** What the image's look service reported last (lookLine): a look in place (`applied`), or one being applied. */
-export interface LookSeen { look: Scheme; applied: boolean }
+/**
+ * What the image's look service reported last (lookLine): a look in place (`applied`), or one being applied; `begin`:
+ * the bare first line of a switch (look.sh's look()), not a first look's or a failed switch's.
+ */
+export interface LookSeen { look: Scheme; applied: boolean; begin?: true }
 
 /**
  * A guest console line of the image's look service (provision.sh, look.sh), or null for any other: `unkwatch: look
  * <look>` (the look in place when the service starts) and `kwlook: <look> set in N s` (a switch done) name a look in
- * place; `kwlook: <look>` (a switch begins), or followed by ", " or ": " (a first look, a switch that failed), one not
- * in place yet.
+ * place; `kwlook: <look>` (a switch begins: `begin`), or followed by ", " or ": " (a first look, a switch that failed),
+ * one not in place yet.
  */
 export function lookLine(line: string): LookSeen | null {
 	const l = line.trimEnd();
 	const at = /unkwatch: look (dark|light)$/.exec(l) ?? /kwlook: (dark|light) set in \d+ s$/.exec(l);
 	if (at) return { look: at[1] as Scheme, applied: true };
 	const to = /kwlook: (dark|light)(?:$|[,:] )/.exec(l);
-	return to ? { look: to[1] as Scheme, applied: false } : null;
+	if (!to) return null;
+	return /kwlook: (dark|light)$/.test(l) ? { look: to[1] as Scheme, applied: false, begin: true } : { look: to[1] as Scheme, applied: false };
 }
 
 /**

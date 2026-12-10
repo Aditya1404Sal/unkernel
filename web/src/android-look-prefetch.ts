@@ -8,7 +8,7 @@
 // (WorkerKernel.fetchRange), AT_ONCE requests at a time, once per look and machine. Nothing is fetched without a
 // switch.
 
-import { firstLine, type LookSeen, type NightAsk, type Scheme } from "./android-manifest.ts";
+import { firstLine, type LookSeen, type Night, type NightAsk, type Scheme } from "./android-manifest.ts";
 import type { LookRangeList, LookRanges } from "./android-look-ranges.ts";
 
 /** Ranges in flight at once. */
@@ -91,19 +91,23 @@ export class LookPrefetch {
 	}
 
 	/**
-	 * What NightMode.ask() did: a night mode sent fetches its look's ranges, the first time on this machine; null when
-	 * nothing starts (no switch, the look's ranges asked before, the machine ended, or no ranges for this image).
+	 * What NightMode.ask() did, `was` Android's mode as the page knew it before the ask (NightMode.android): a night mode
+	 * sent that changes a known mode fetches its look's ranges, the first time on this machine. Null when nothing starts:
+	 * no switch, a mode not known (a fresh boot, a manifest with no look: the switch's begin line starts it if there is
+	 * one), the mode Android has, the look's ranges asked before, the machine ended, or no ranges for this image.
 	 */
-	asked(a: NightAsk): Promise<LookPrefetchOutcome> | null {
-		return a.kind === "sent" ? this.#start(a.night.mode === "yes" ? "dark" : "light") : null;
+	asked(a: NightAsk, was: Night["mode"] | null): Promise<LookPrefetchOutcome> | null {
+		if (a.kind !== "sent" || was === null || was === a.night.mode) return null;
+		return this.#start(a.night.mode === "yes" ? "dark" : "light");
 	}
 
 	/**
-	 * A look-service line (lookLine's): a switch begun (not in place yet; a theme set inside Android, or the page's own
-	 * a moment after its send) fetches its look's ranges as asked() does, once per look; a look in place starts nothing.
+	 * A look-service line (lookLine's): a switch's begin line (a theme set inside Android, or the page's own a moment
+	 * after its send) fetches its look's ranges as asked() does, once per look. Any other line starts nothing: a fresh
+	 * boot's first look reads no switch's ranges, and a failed switch's line comes after its begin line.
 	 */
 	begun(l: LookSeen): Promise<LookPrefetchOutcome> | null {
-		return l.applied ? null : this.#start(l.look);
+		return l.begin ? this.#start(l.look) : null;
 	}
 
 	#start(look: Scheme): Promise<LookPrefetchOutcome> | null {
