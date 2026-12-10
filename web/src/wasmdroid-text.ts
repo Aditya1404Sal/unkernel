@@ -360,6 +360,7 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 		"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
 		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 		"Lighter when idle: less CPU, and animations twice as fast.",
+		"The first switch between light and dark is faster.",
 	] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
