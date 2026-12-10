@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Which Wisp relay the phone's internet goes through, and how a typed one is checked, kept and hidden
+// (src/wasmdroid-relay.ts).
+//
+//   node --test web/test/wasmdroid-relay.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+	OURS, RELAY_KEY, checkOwnRelay, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
+	relayReport, sameChoice, type RelayChoice, type RelayUse,
+} from "../src/wasmdroid-relay.ts";
+import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "../src/wasmdroid-text.ts";
+
+const BUILT = ["wss://wasmdroid.dev/wisp/"];
+const HOST = "wasmdroid.dev";
+const own: RelayChoice = { kind: "own", url: "wss://relay.example.com/" };
+const use = (o: Partial<Parameters<typeof relayFor>[0]>) =>
+	relayFor({ param: null, choice: OURS, builtIn: BUILT, pageHost: HOST, open: false, local: false, ...o });
+const LINK: RelayUse = { kind: "own", url: "ws://127.0.0.1:8479/", host: "127.0.0.1:8479", loopback: true, typed: false };
+
+/** A storage that records every write, and the global localStorage swapped for one while `f` runs. */
+function watchedStorage(start: Record<string, string> = {}) {
+	const m = new Map(Object.entries(start));
+	const writes: string[] = [];
+	const store = {
+		m, writes,
+		getItem: (k: string) => m.get(k) ?? null,
+		setItem: (k: string, v: string) => { writes.push(`set ${k}`); m.set(k, v); },
+		removeItem: (k: string) => { writes.push(`remove ${k}`); m.delete(k); },
+	};
+	const during = <T>(f: () => T): T => {
+		const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		Object.defineProperty(globalThis, "localStorage", { value: store, configurable: true });
+		try {
+			return f();
+		} finally {
+			if (was) Object.defineProperty(globalThis, "localStorage", was);
+			else delete (globalThis as { localStorage?: unknown }).localStorage;
+		}
+	};
+	return { store, during };
+}
+
+test("checkOwnRelay: this computer's ws:// addresses and any wss:// address, normalized", () => {
+	assert.deepEqual(checkOwnRelay(" ws://127.0.0.1:6001 "), { url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true });
+	assert.deepEqual(checkOwnRelay("ws://127.1:6001/"), { url: "ws://127.0.0.1:6001/", host: "127.0.0.1:6001", loopback: true });
+	assert.equal((checkOwnRelay("ws://[::1]:6001/") as { loopback: boolean }).loopback, true);
+	assert.deepEqual(checkOwnRelay("WSS://Relay.Example.com/wisp/"), { url: "wss://relay.example.com/wisp/", host: "relay.example.com", loopback: false });
+});
+
+test("checkOwnRelay: each refusal and its reason", () => {
+	const r = (t: string) => (checkOwnRelay(t) as { refused?: string }).refused;
+	assert.equal(r("  "), RELAY_EMPTY);
+	assert.equal(r("relay.example.com"), RELAY_NOT_ADDRESS);
+	for (const t of ["https://relay.example.com/", "javascript:alert(1)"]) assert.equal(r(t), RELAY_SCHEME, t);
+	for (const t of ["wss://wasmdroid.dev@evil.example/", "wss://u:p@relay.example.com/"]) assert.equal(r(t), RELAY_NO_LOGIN, t);
+	assert.equal(r("wss://relay.example.com/#x"), RELAY_NO_HASH);
+	// An empty fragment is a fragment too: a browser's WebSocket refuses the address.
+	assert.equal(r("wss://relay.example.com/#"), RELAY_NO_HASH);
+	for (const t of ["ws://relay.example.com/", "ws://192.168.1.5:6001/", "ws://0.0.0.0:6001/", "ws://localhost.:6001/", "ws://127.0.0.1.evil.example/"])
+		assert.equal(r(t), RELAY_NEEDS_WSS, t);
+});
+
+test("checkOwnRelay: a look-alike is taken under its real host", () => {
+	assert.equal((checkOwnRelay("wss://wasmdroid.dev.evil.example/") as { host: string }).host, "wasmdroid.dev.evil.example");
+	assert.match((checkOwnRelay("wss://wаsmdroid.dev/") as { host: string }).host, /^xn--/); // a Cyrillic а
+});
+
+test("readRelay: no key is ours; a stored address is checked again", () => {
+	assert.deepEqual(readRelay(null), OURS);
+	assert.deepEqual(readRelay("wss://relay.example.com/"), own);
+	for (const raw of ["ws://relay.example.com/", "garbage", ""]) assert.deepEqual(readRelay(raw), OURS, raw);
+});
+
+test("chooseOwnRelay stores only a checked address; chooseOurRelay removes it; a refusing browser is told", () => {
+	const kept = new Map<string, string>();
+	const store = { setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+	assert.deepEqual(chooseOwnRelay("ws://relay.example.com/", store), { refused: RELAY_NEEDS_WSS });
+	assert.equal(kept.size, 0);
+	assert.deepEqual(chooseOwnRelay("wss://relay.example.com", store), { choice: own });
+	assert.equal(kept.get(RELAY_KEY), "wss://relay.example.com/");
+	assert.equal(chooseOurRelay(store), true);
+	assert.equal(kept.has(RELAY_KEY), false);
+	const no = { setItem: () => { throw new Error("quota"); }, removeItem: () => { throw new Error("no"); } };
+	assert.deepEqual(chooseOwnRelay("wss://relay.example.com/", no), { refused: RELAY_NOT_KEPT });
+	assert.equal(chooseOurRelay(no), false);
+});
+
+test("sameChoice: ours is ours; an own relay is the same only at the same address", () => {
+	assert.equal(sameChoice(OURS, { kind: "ours" }), true);
+	assert.equal(sameChoice(own, { kind: "own", url: "wss://relay.example.com/" }), true);
+	assert.equal(sameChoice(own, { kind: "own", url: "wss://relay.example.com/wisp/" }), false);
+	assert.equal(sameChoice(own, OURS), false);
+	assert.equal(sameChoice(OURS, own), false);
+});
+
+test("relayFor: ours by default; ?wisp=0 is none; a link keeps today's rule", () => {
+	assert.deepEqual(use({}), { servers: BUILT, use: { kind: "ours" }, linkIgnored: false });
+	assert.deepEqual(use({ param: "0" }).use, { kind: "none" });
+	assert.deepEqual(use({ param: "0" }).servers, []);
+	assert.deepEqual(use({ param: "wss://evil.example/" }).servers, BUILT);
+	assert.deepEqual(use({ param: "wss://wasmdroid.dev/wisp/" }).use, { kind: "ours" });
+	assert.deepEqual(use({ param: "ws://127.0.0.1:8479/" }).use, LINK);
+});
+
+test("relayFor: a build with no relay of its own and no link has none", () => {
+	assert.deepEqual(use({ builtIn: [] }), { servers: [], use: { kind: "none" }, linkIgnored: false });
+});
+
+test("relayFor: a typed relay is the only server, and no link but this computer's replaces it", () => {
+	for (const param of [null, "wss://wasmdroid.dev/wisp/", "wss://evil.example/", "ws://127.0.0.1:8479/,wss://wasmdroid.dev/wisp/"]) {
+		const r = use({ choice: own, param, open: true });
+		assert.deepEqual(r.servers, ["wss://relay.example.com/"], String(param));
+		assert.deepEqual(r.use, { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true }, String(param));
+		assert.equal(r.linkIgnored, param !== null);
+	}
+	assert.deepEqual(use({ choice: own, param: "0" }), { servers: [], use: { kind: "none" }, linkIgnored: false });
+});
+
+test("relayFor: a local build uses its own relay and never a typed one", () => {
+	const r = use({ choice: own, local: true, builtIn: ["ws://127.0.0.1:8497/wisp/"], pageHost: "127.0.0.1:8497" });
+	assert.deepEqual(r, { servers: ["ws://127.0.0.1:8497/wisp/"], use: { kind: "local", host: "127.0.0.1:8497" }, linkIgnored: false });
+	const linked = use({ choice: own, local: true, builtIn: ["ws://127.0.0.1:8497/wisp/"], pageHost: "127.0.0.1:8497", param: "ws://127.0.0.1:6001/" });
+	assert.deepEqual(linked, { servers: ["ws://127.0.0.1:6001/"], use: { kind: "local", host: "127.0.0.1:6001" }, linkIgnored: false });
+	assert.deepEqual(use({ local: true, builtIn: ["ws://127.0.0.1:8497/wisp/"], pageHost: "127.0.0.1:8497", param: "0" }).use, { kind: "none" });
+});
+
+test("a loopback ?wisp= link with no saved choice is the person's own relay for this visit, and nothing is written", () => {
+	const { store, during } = watchedStorage();
+	const r = during(() => use({ choice: readRelay(store.getItem(RELAY_KEY)), param: "ws://127.0.0.1:8479/" }));
+	assert.deepEqual(r, { servers: ["ws://127.0.0.1:8479/"], use: LINK, linkIgnored: false });
+	assert.deepEqual(store.writes, []);
+	// The next plain visit is back on wasmdroid's relay.
+	assert.deepEqual(use({ choice: readRelay(store.getItem(RELAY_KEY)) }).use, { kind: "ours" });
+});
+
+test("a ?wisp= link off this computer and off the page's host is refused on the live site, as today", () => {
+	for (const param of ["wss://evil.example/", "ws://192.168.1.5:6001/", "wss://wasmdroid.dev.evil.example/", "ws://127.0.0.1:8479/,wss://evil.example/"])
+		assert.deepEqual(use({ param }), { servers: BUILT, use: { kind: "ours" }, linkIgnored: false }, param);
+});
+
+test("a saved own relay and a loopback ?wisp= link: the link wins for this visit, the saved choice is unchanged", () => {
+	const { store, during } = watchedStorage({ [RELAY_KEY]: "wss://relay.example.com/" });
+	const r = during(() => use({ choice: readRelay(store.getItem(RELAY_KEY)), param: "ws://127.0.0.1:8479/" }));
+	assert.deepEqual(r, { servers: ["ws://127.0.0.1:8479/"], use: LINK, linkIgnored: false });
+	assert.deepEqual(store.writes, []);
+	assert.deepEqual([...store.m], [[RELAY_KEY, "wss://relay.example.com/"]]);
+	assert.deepEqual(use({ choice: readRelay(store.getItem(RELAY_KEY)) }).servers, ["wss://relay.example.com/"]);
+});
+
+test("relayLabel: a typed relay is named by where it runs; any other by its address", () => {
+	const typed = use({ choice: own }).use;
+	const typedHere = use({ choice: { kind: "own", url: "ws://127.0.0.1:6001/" } }).use;
+	assert.equal(relayLabel(typed, "wss://relay.example.com/"), "your own relay on a server");
+	assert.equal(relayLabel(typedHere, "ws://127.0.0.1:6001/"), "your own relay on this computer");
+	assert.equal(relayLabel(LINK, "ws://127.0.0.1:8479/"), "ws://127.0.0.1:8479/");
+	assert.equal(relayLabel({ kind: "ours" }, "wss://wasmdroid.dev/wisp/"), "wss://wasmdroid.dev/wisp/");
+});
+
+test("hideRelay, relayFact, relayReport: a typed relay is own and loopback-or-not, never its address", () => {
+	const typed = use({ choice: own }).use;
+	assert.equal(hideRelay("[net] wisp connected: wss://relay.example.com/ (handshake 12 ms)", typed), "[net] wisp connected: your own relay on a server (handshake 12 ms)");
+	assert.equal(hideRelay("connect to relay.example.com failed", typed), "connect to your own relay on a server failed");
+	assert.ok(!JSON.stringify(relayFact(typed)).includes("relay.example.com"));
+	assert.deepEqual(relayFact(typed), { kind: "own", loopback: false, typed: true });
+	assert.equal(relayReport(typed), "own (a server)");
+	const link = use({ param: "ws://127.0.0.1:8479/" }).use;
+	assert.equal(hideRelay("[net] wisp connected: ws://127.0.0.1:8479/", link), "[net] wisp connected: ws://127.0.0.1:8479/", "a link's relay stays as written");
+	assert.equal(relayReport({ kind: "ours" }), "wasmdroid's");
+});
+
+test("hideRelay: a host's bare name, any case, and a one-word host are hidden once", () => {
+	const ported = use({ choice: { kind: "own", url: "wss://relay.example.com:8443/tok/" } }).use;
+	assert.equal(hideRelay("WebSocket to 'wss://relay.example.com:8443/tok/' failed; relay.example.com:8443 and RELAY.example.com refused", ported),
+		"WebSocket to 'your own relay on a server' failed; your own relay on a server and your own relay on a server refused");
+	const word = use({ choice: { kind: "own", url: "wss://relay/" } }).use;
+	assert.equal(hideRelay("[net] wisp connected: wss://relay/ via relay; relayed", word), "[net] wisp connected: your own relay on a server via your own relay on a server; relayed");
+	assert.equal(hideRelay("nothing of it", { kind: "ours" }), "nothing of it");
+});
+
+test("relayFact and relayReport: every kind, never an address", () => {
+	const typedHere = use({ choice: { kind: "own", url: "ws://127.0.0.1:6001/" } }).use;
+	const linkServer: RelayUse = { kind: "own", url: "wss://test-relay.example/", host: "test-relay.example", loopback: false, typed: false };
+	const local: RelayUse = { kind: "local", host: "127.0.0.1:8497" };
+	assert.deepEqual(
+		[{ kind: "ours" } as RelayUse, { kind: "none" } as RelayUse, local, typedHere, use({ choice: own }).use, LINK, linkServer].map(relayReport),
+		["wasmdroid's", "none", "local", "own (this computer)", "own (a server)", "a link's (this computer)", "a link's (a server)"],
+	);
+	assert.deepEqual(relayFact({ kind: "ours" }), { kind: "ours" });
+	assert.deepEqual(relayFact({ kind: "none" }), { kind: "none" });
+	assert.deepEqual(relayFact(local), { kind: "local" });
+	assert.deepEqual(relayFact(LINK), { kind: "own", loopback: true, typed: false });
+});
+
+test("relayDown: the person's own relay (typed, or a loopback link's for this visit) that is off", () => {
+	const typed = use({ choice: own }).use, link = use({ param: "ws://127.0.0.1:8479/" }).use;
+	assert.deepEqual([relayDown(typed, "off"), relayDown(typed, null), relayDown(typed, "on"), relayDown({ kind: "ours" }, "off"), relayDown(link, "off"), relayDown(link, "on")],
+		[true, false, false, false, true, false]);
+	assert.equal(relayDown({ kind: "local", host: "127.0.0.1:8497" }, "off"), false);
+	assert.equal(relayDown({ kind: "none" }, "off"), false);
+});

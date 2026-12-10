@@ -512,3 +512,12 @@ export const FILES_ABOUT: readonly string[] = [
 	"Get files lists the files in the phone's shared folders and saves one, or a folder's files as one .zip, to your computer.",
 	FILES_KEEP,
 ];
+
+/** Why a typed relay address is refused (checkOwnRelay, chooseOwnRelay), in the order they are checked. */
+export const RELAY_EMPTY = "Enter your relay's address.";
+export const RELAY_NOT_ADDRESS = "This is not an address. A relay's address starts with ws:// or wss://.";
+export const RELAY_SCHEME = "A relay's address starts with ws:// or wss://.";
+export const RELAY_NO_LOGIN = "An address with a name and @ before its host cannot be used.";
+export const RELAY_NO_HASH = "An address with # cannot be used. Remove the # and what follows it.";
+export const RELAY_NEEDS_WSS = "An address that is not on this computer must start with wss://.";
+export const RELAY_NOT_KEPT = "This browser refused to keep the address, so the page cannot use it.";
