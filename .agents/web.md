@@ -2782,6 +2782,7 @@ the CPUs selector and the status line of a per-CPU memory failure
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
 `src/android-look-loop.ts` the image's look service on a 20 s check and
 its wake (`web/test/android-look-loop.test.ts`);
+`src/android-idle.ts` the idle phone's tweaks (`web/test/android-idle.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: an
 event's toast, the lines as text, and the running panel's state line
 and its internet (`stateLine()`, `uptimeText()`, `netOfLog()`;
@@ -3166,6 +3167,16 @@ panel's rows, tiles and settings with their components.
   from Android's quick settings within about 20 s. The bind lives in the
   running machine: a save keeps it, a reboot drops it. Outcomes go to
   the host log and `facts.lookLoop`; a failure leaves the 2 s check.
+- **The idle phone** (`src/android-idle.ts`): 3 s after the look
+  service's start (`lookAndIdle()`, once per wake: boot completion,
+  restore wake, Load), `idlePhone()` runs `am kill-all` (cached and
+  background processes only: not the app in front, the launcher or
+  SystemUI; left out while `apk.installing()` names a page install) and,
+  for `window_animation_scale`, `transition_animation_scale` and
+  `animator_duration_scale`, `settings get global` then `settings put
+  global <name> 0.5` only when the answer is `null`, `1.0` or `1`. Each
+  command is an `execWithin()` of 10 s; a failure is a host-log line
+  (`the idle phone: ...`), never thrown, never retried.
   Counting the loops in a guest (`ps` is not used there): each pid of
   `pidof sh` whose `/proc/PID/cmdline` is `/system/bin/sh
   /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell

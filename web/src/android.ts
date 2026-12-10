@@ -132,6 +132,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveSt
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
+import { idlePhone } from "./android-idle.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
@@ -507,6 +508,17 @@ async function lookLoop(vm: KernelHandle) {
 	const r = await startLookLoop(vm);
 	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
 	log(`[host] android: the look service: ${r.line}`);
+}
+/** How long after the look service's start the idle tweaks run (ms). */
+const IDLE_AFTER_MS = 3000;
+/** The idle phone's tweaks (android-idle.ts idlePhone): their outcomes in the host log; the background kill waits for an install. */
+async function idle(vm: KernelHandle) {
+	for (const l of await idlePhone(vm, () => apk.installing())) log(`[host] android: the idle phone: ${l}`);
+}
+/** Once per wake: the look service on its 20 s check, then Android's night mode; and the idle tweaks 3 s after the check started. */
+function lookAndIdle(vm: KernelHandle) {
+	void lookLoop(vm).then(() => applyNight(vm));
+	setTimeout(() => void idle(vm), IDLE_AFTER_MS);
 }
 /** The look service's 20 s loop woken after a night mode the page set (wakeLookLoop): its outcome in the host log. */
 async function lookWake(vm: KernelHandle) {
@@ -1685,7 +1697,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => void lookLoop(vm).then(() => applyNight(vm)));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => lookAndIdle(vm));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
@@ -1775,7 +1787,7 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 			woke = `${restored}, woken at ${secs()} s`;
 		}
 		status("snapshot", net ? `${woke}; renewing the network` : woke);
-		void lookLoop(vm).then(() => applyNight(vm));
+		lookAndIdle(vm);
 	});
 	if (!net) return;
 	if (r.network) {
