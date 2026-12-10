@@ -3037,9 +3037,10 @@ panel's rows, tiles and settings with their components.
   guest does (`term`'s `endMs` says how long). A save refused before it
   (a blocker, the replace question's No, the look) leaves the shell
   running. Advanced's Save snapshot, which does not set the store's
-  `saving`, ends the shell with Off's note and then takes the
-  terminal's machine away (`machineEnded`), so neither the tile nor New
-  shell starts one in its quiet; a refused one gives it back (`ready`). A shell that exits on its own gets `END_SH` too before its end
+  `saving`, ends the shell with Off's note and, in the same task, takes
+  the terminal's machine away (`machineEnded`, while `END_SH` runs), so
+  neither the tile nor New shell starts one from its hook on; a refused
+  one gives it back (`ready`). A shell that exits on its own gets `END_SH` too before its end
   shows (a `cmd &`, then `exit`, leaves no job into a later save), and a
   save meanwhile waits for it. A session that ended with no `END_SH`
   that answered (its connection lost, a failure after its spawn, an

@@ -1946,9 +1946,14 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
 			await waitForTweaks();
 			await night.hold();
-			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's); from there the
-			// terminal has no machine (machineEnded), so neither the tile nor New shell starts one in the quiet.
-			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot: () => term.end("off").then(() => term.machineEnded()) }, f);
+			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's); from the hook's start the
+			// terminal has no machine (machineEnded, while END_SH runs), so neither the tile nor New shell starts one.
+			const beforeSnapshot = () => {
+				const done = term.end("off");
+				term.machineEnded();
+				return done;
+			};
+			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot }, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });

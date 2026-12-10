@@ -540,6 +540,23 @@ test("Save snapshot's hook: end('off'), then machineEnded(): no shell starts; re
 	assert.deepEqual([h.spawns.length, h.ui().state], [2, "open"]);
 });
 
+test("Save snapshot's hook: machineEnded() in the same task as end('off'): no machine for the terminal at once, END_SH still ends the shell, and no shell starts while it runs", async () => {
+	const h = harness();
+	await h.api.open("line");
+	let release!: () => void;
+	h.endGate = new Promise<void>((r) => (release = r));
+	const done = h.api.end("off");
+	h.api.machineEnded();
+	assert.deepEqual([h.ui().ready, h.ui().state, h.ui().note], [false, "ended", termEndText({ kind: "off" })], "off from the hook's start");
+	await h.api.open("line");
+	await tick();
+	assert.equal(h.spawns.length, 1, "a press while END_SH runs starts no shell");
+	release();
+	await done;
+	assert.deepEqual(h.execs.filter((e) => e.argv[2] === END_SH).map((e) => e.argv.at(-1)), ["321"], "END_SH ran for the shell");
+	assert.equal(h.ui().ready, false);
+});
+
 test("a replaced phone after an end the person caused, or after the machine stopped: a fresh start, its old lines gone; Off's line stays while no machine comes", async () => {
 	const h = harness();
 	await h.api.open("line");
