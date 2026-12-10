@@ -40,6 +40,8 @@ export const DiskIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="5.5" rx="8" 
 export const DownloadIcon = (p: P) => <Icon {...p}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></Icon>;
 /** An arrow up from a line: an upload (Download's arrow, mirrored). */
 export const UploadIcon = (p: P) => <Icon {...p}><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14" /></Icon>;
+/** A portal: a tilted ring around a dot (the android page's Add files and Files). */
+export const PortalIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="12" rx="5.5" ry="9" transform="rotate(30 12 12)" /><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none" /></Icon>;
 export const PauseIcon = (p: P) => <Icon {...p}><path d="M9 5v14M15 5v14" /></Icon>;
 /** A circular arrow. */
 export const RebootIcon = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4.5h-4.5" /></Icon>;

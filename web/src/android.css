@@ -10,12 +10,16 @@
    column; stacked, the slim row under the stage and More's popover over it. The notices (Page.tsx Notes) sit over the
    column (at the top of the stacked page); the sheets About, What's new and Details. Below 640 px (the end of this file) the
    stacked page has narrow edges, the running phone is edge to edge, and the popover and the sheets are sheets along the
-   bottom edge. Only this page loads this file: its ids are the page's own. */
+   bottom edge. On the stage, the files portal and the message after a transfer (FilesPortal.tsx, FilesHud.tsx). Only
+   this page loads this file: its ids are the page's own. */
 [hidden] { display: none !important; }
 /* --gutter, --gap and the stage's padding are android-layout.ts's GUTTER, GAP, STAGE_PAD_Y and stagePadX (its RUN_ and
-   EDGE_ numbers for a stacked running phone); android-layout.test.ts checks them. */
+   EDGE_ numbers for a stacked running phone); the --files-* times are files-flow.ts's MOVE (the files portal's move);
+   android-layout.test.ts checks them. */
 #android {
 	--gutter: 16px; --gap: 48px; --stage-py: 20px; --stage-px: clamp(40px, 5vw, 88px);
+	--files-open: 600ms; --files-suck: 600ms; --files-beam: 900ms; --files-close: 400ms; --files-hud-open: 350ms; --files-hud-end: 450ms;
+	--files-fly: 900ms; --files-fade: 200ms;
 	position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr);
 	padding: max(var(--gutter), var(--st)) max(var(--gutter), var(--sr)) max(var(--gutter), var(--sb)) max(var(--gutter), var(--sl));
 	background: var(--color-bg); color: var(--color-fg);
@@ -32,9 +36,9 @@
 
 /* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's
    shadow. An APK over the page (android-apk.ts toggles #android's `drop`) outlines it. Full screen shows the phone alone
-   on black (#android #left:fullscreen outranks the dark rule). */
+   on black (#android #left:fullscreen outranks the dark rule). The files portal and its move are placed in it. */
 #left {
-	grid-area: stage; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; overflow: clip;
+	grid-area: stage; position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; overflow: clip;
 	padding: var(--stage-py) var(--stage-px); border-radius: 12px;
 	background: radial-gradient(130% 100% at 50% 0%, #eef7f1 0%, #d9eadf 70%); box-shadow: inset 0 0 0 1px #cfe3d6;
 }
@@ -61,6 +65,178 @@
 #fb { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
 /* The focus ring inside the screen, which clips what is outside. */
 #fb:focus-visible { outline-offset: -2px; }
+
+/* The files portal (FilesPortal.tsx), the approved mockup's look on the stage: #files-portal, a button 104 x 150 px at
+   --portal-size 104 (a number; its art scales with it), its middle at the left and top FilesPortal.tsx gives it
+   (portalPlace, android-layout.ts: right of the phone, or at the screen's right edge), clipped by the stage. The ring turns (purple, cyan and pink, a sheen going round,
+   particles drawn in); its label under it. data-kind: open (idle; data-over: a drag on it), in or out; data-step:
+   files-flow.ts's step. It opens from nothing (scale 0, 1.08, 1), flares as the beam leaves and closes to nothing. The
+   move (.files-move, the stage's box; --fx0 the screen's middle, --fx1 and --fy the portal's): the file's card spins
+   in from the stage's top right (suck), the beam and its bolt cross to the phone, the file lands with a ripple
+   (beam), a file flies out to the bottom right (fly). Reduced motion: no spin, card, beam, bolt, landing, ripple or
+   flicker; the portal and the HUD fade. */
+.files-portal {
+	--portal-size: 104;
+	position: absolute; z-index: 1; width: calc(var(--portal-size) * 1px); height: calc(var(--portal-size) * 150px / 104); translate: -50% -50%;
+	padding: 0; border: 0; border-radius: 50%; background: none; color: #67e8f9; cursor: pointer; pointer-events: auto;
+	animation: files-open var(--files-open) ease-out both;
+}
+.files-portal:disabled { cursor: default; }
+.files-portal:focus-visible { outline: 2px solid #67e8f9; outline-offset: 6px; }
+.files-portal[data-step="beam"] { animation: files-flare var(--files-beam) both; }
+.files-portal[data-step="close"] { pointer-events: none; animation: files-close var(--files-close) ease-in both; }
+.files-art { position: absolute; left: 50%; top: 50%; width: 104px; height: 150px; translate: -50% -50%; scale: calc(var(--portal-size) / 104); pointer-events: none; }
+.files-ring {
+	position: absolute; inset: 0; border-radius: 50%; transform: scaleX(.62);
+	background: conic-gradient(from 0deg, #7c3aed, #06b6d4, #67e8f9, #a855f7, #ec4899, #7c3aed);
+	box-shadow: 0 0 26px 8px rgba(124, 58, 237, .55), 0 0 60px 18px rgba(6, 182, 212, .3);
+}
+.files-ring::before {
+	content: ""; position: absolute; inset: -3px; border-radius: 50%;
+	background: conic-gradient(from 90deg, transparent, rgba(255, 255, 255, .75), transparent 30%); animation: files-spin 1.5s linear infinite;
+}
+.files-ring::after {
+	content: ""; position: absolute; inset: 12px; border-radius: 50%;
+	background: radial-gradient(circle, #000 0%, #1e1b4b 55%, #4c1d95 100%); animation: files-pulse 2s ease-in-out infinite;
+}
+.files-portal[data-over] .files-ring { filter: brightness(1.3) saturate(1.2); box-shadow: 0 0 34px 12px rgba(124, 58, 237, .7), 0 0 80px 26px rgba(6, 182, 212, .45); }
+/* Particles drawn in toward the middle. */
+.files-suck {
+	position: absolute; inset: -30px -40px; border-radius: 50%; opacity: .9; animation: files-spin 2.2s linear infinite reverse;
+	background: radial-gradient(circle at 20% 30%, #a5f3fc 0 1.5px, transparent 2px), radial-gradient(circle at 80% 20%, #e9d5ff 0 1.5px, transparent 2px),
+		radial-gradient(circle at 75% 80%, #67e8f9 0 1.5px, transparent 2px), radial-gradient(circle at 15% 75%, #f5d0fe 0 1.5px, transparent 2px),
+		radial-gradient(circle at 50% 5%, #a5f3fc 0 1px, transparent 1.5px), radial-gradient(circle at 50% 95%, #c4b5fd 0 1px, transparent 1.5px);
+}
+/* The progress ring round the portal: the file's bytes sent (pathLength 100). */
+.files-prog { position: absolute; left: -14px; top: -14px; width: 132px; height: 178px; overflow: visible; }
+.files-prog-fill { filter: drop-shadow(0 0 4px #67e8f9); }
+/* The label: DROP FILES HERE / or click to choose; SENDING i OF n / name · pct%. At most the room's width; a long name
+   ends in an ellipsis and its percentage stays. */
+.files-lab {
+	position: absolute; top: calc(100% + 10px); left: 50%; translate: -50% 0; width: min(160px, var(--files-room, 160px)); text-align: center;
+	font: 700 10px/1.5 var(--font-mono); letter-spacing: 1.2px; color: #67e8f9; text-shadow: 0 0 8px rgba(103, 232, 249, .6);
+}
+.files-lab small { display: flex; justify-content: center; white-space: pre; color: #a5f3fc; font-weight: 500; letter-spacing: .5px; opacity: .85; }
+.files-lab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.files-lab u { text-decoration: none; border-bottom: 1px dashed #67e8f9; }
+:root[data-theme="light"] .files-lab { color: #0e7490; text-shadow: none; }
+:root[data-theme="light"] .files-lab small { color: #155e75; }
+:root[data-theme="light"] .files-lab u { border-bottom-color: #0e7490; }
+@keyframes files-spin { to { transform: rotate(360deg); } }
+@keyframes files-pulse { 50% { transform: scale(.88); } }
+@keyframes files-open { 0% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes files-flare { 0% { transform: scale(1); filter: none; } 14% { transform: scale(1.22); filter: brightness(1.6); } 28%, 100% { transform: scale(1); filter: none; } }
+@keyframes files-close { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(0); opacity: 0; } }
+
+.files-move { position: absolute; inset: 0; pointer-events: none; }
+/* The file's card, from the stage's top right into the portal's middle. */
+.files-card {
+	position: absolute; z-index: 2; box-sizing: border-box; width: 112px; padding: 7px 9px; border-radius: 8px; background: #fff;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font: 11px/1.35 var(--font-sans); color: #111; animation: files-suck var(--files-suck) both;
+}
+.files-card span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.files-card small { display: block; color: #71717a; font-size: 10px; }
+@keyframes files-suck {
+	0% { left: calc(100% + 13px); top: 60px; transform: rotate(-6deg) scale(1); opacity: 0; }
+	16% { left: calc(100% - 67px); top: 90px; transform: rotate(-6deg) scale(1); opacity: 1; }
+	48% { left: calc(var(--fx1) - 32px); top: calc(var(--fy) - 105px); transform: rotate(-4deg) scale(1); opacity: 1; }
+	72% { left: calc(var(--fx1) - 42px); top: calc(var(--fy) - 60px); transform: rotate(140deg) scale(.6); }
+	92% { left: calc(var(--fx1) - 56px); top: calc(var(--fy) - 17px); transform: rotate(420deg) scale(.15); opacity: 1; }
+	100% { left: calc(var(--fx1) - 56px); top: calc(var(--fy) - 17px); transform: rotate(540deg) scale(0); opacity: 0; }
+}
+/* The beam from the portal to the phone, its bolt, the landing and the ripple, in the beam's time: the flare 0-28 %,
+   the beam and the bolt 11-72 %, the landing 67-100 %, the ripple from 72 %. */
+.files-beam {
+	position: absolute; left: var(--fx0); top: calc(var(--fy) - 2px); width: calc(var(--fx1) - var(--fx0)); height: 4px; border-radius: 2px;
+	background: linear-gradient(90deg, rgba(103, 232, 249, 0), #67e8f9 40%, #e9d5ff 80%, rgba(168, 85, 247, .9));
+	box-shadow: 0 0 12px #67e8f9, 0 0 24px rgba(168, 85, 247, .7); animation: files-beam var(--files-beam) both;
+}
+@keyframes files-beam {
+	0%, 11% { clip-path: inset(0 0 0 100%); opacity: 1; }
+	62% { clip-path: inset(0); opacity: 1; }
+	72%, 100% { clip-path: inset(0); opacity: 0; }
+}
+.files-bolt { position: absolute; width: 16px; height: 20px; border-radius: 3px; background: #fff; box-shadow: 0 0 14px 4px #67e8f9; animation: files-bolt var(--files-beam) both; }
+@keyframes files-bolt {
+	0%, 11% { left: calc(var(--fx1) - 8px); top: calc(var(--fy) - 10px); opacity: 0; transform: scale(.3); }
+	17% { opacity: 1; transform: scale(.9); }
+	64% { left: calc(var(--fx0) - 8px); top: calc(var(--fy) - 10px); opacity: 1; transform: scale(1); }
+	72%, 100% { left: calc(var(--fx0) - 8px); top: calc(var(--fy) - 10px); opacity: 0; transform: scale(1.6); }
+}
+.files-land {
+	position: absolute; left: calc(var(--fx0) - 15px); top: calc(var(--fy) - 24px); width: 30px; height: 38px; border-radius: 4px; background: #fff;
+	box-shadow: 0 4px 18px rgba(34, 211, 238, .8); animation: files-land var(--files-beam) both;
+}
+.files-land::after { content: ""; position: absolute; left: 6px; right: 6px; top: 9px; height: 16px; background: repeating-linear-gradient(#cbd5e1 0 2px, transparent 2px 4px); }
+@keyframes files-land {
+	0%, 67% { transform: scale(0); opacity: 0; }
+	76% { transform: scale(1.35); opacity: 1; }
+	86% { transform: scale(1); opacity: 1; }
+	100% { transform: translateY(20px) scale(.2); opacity: 0; }
+}
+.files-ripple { position: absolute; left: var(--fx0); top: var(--fy); width: 0; height: 0; border: 2px solid #67e8f9; border-radius: 50%; animation: files-ripple var(--files-beam) both; }
+@keyframes files-ripple {
+	0%, 72% { width: 0; height: 0; margin: 0; opacity: 0; }
+	76% { opacity: .9; }
+	100% { width: 220px; height: 220px; margin: -110px 0 0 -110px; opacity: 0; }
+}
+/* A file out: from the portal's middle down to the bottom right, toward the computer's downloads. */
+.files-fly { position: absolute; width: 22px; height: 28px; border-radius: 3px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); animation: files-fly var(--files-fly) ease-out both; }
+.files-fly::after { content: ""; position: absolute; left: 4px; right: 4px; top: 7px; height: 11px; background: repeating-linear-gradient(#cbd5e1 0 2px, transparent 2px 4px); }
+@keyframes files-fly {
+	0% { left: calc(var(--fx1) - 11px); top: calc(var(--fy) - 10px); transform: rotate(200deg) scale(.15); opacity: 0; }
+	15% { opacity: 1; }
+	80% { left: calc(var(--fx1) + 78px); top: calc(var(--fy) + 195px); transform: rotate(0) scale(1.2); opacity: 1; }
+	100% { left: calc(var(--fx1) + 108px); top: calc(var(--fy) + 245px); opacity: 0; }
+}
+
+/* The message after a transfer (FilesHud.tsx), the mockup's Sci-fi HUD: cyan on near black, scan lines, corner
+   brackets. On the phone (#files-hud, in .android-screen, sized to the screen) or over the stage at its top right
+   (#files-hud-stage). It opens from a thin line (data-step open), shows, then flickers once and closes to a line (end);
+   tone warn is amber. A button when a tap opens Download (TAP TO OPEN blinking), else taps go through it. */
+.files-hud {
+	position: absolute; z-index: 3; left: 8%; top: 37%; width: 84%; box-sizing: border-box; margin: 0; padding: 16px 12px 14px; border: 0; border-radius: 0;
+	text-align: center; color: #67e8f9; background: rgba(2, 6, 23, .86); box-shadow: 0 0 24px rgba(34, 211, 238, .35);
+	font: 700 clamp(13px, 3.8cqw, 17px)/1.6 var(--font-mono); letter-spacing: 2px; overflow-wrap: anywhere;
+	pointer-events: none; animation: files-hud-open var(--files-hud-open) both;
+}
+button.files-hud { pointer-events: auto; cursor: pointer; }
+.files-hud[data-step="end"] { pointer-events: none; animation: files-hud-end var(--files-hud-end) both; }
+.files-hud::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 2px, rgba(103, 232, 249, .08) 2px 3px); pointer-events: none; }
+.files-hud small { display: block; color: #e0f2fe; font-size: clamp(11px, 3.2cqw, 14px); font-weight: 500; letter-spacing: 1px; }
+.files-tap { display: block; margin-top: 6px; color: #67e8f9; font-size: clamp(9px, 2.4cqw, 11px); font-weight: 500; letter-spacing: 1.5px; opacity: .8; animation: files-blink 1.2s steps(2) infinite; }
+.files-c { position: absolute; width: 12px; height: 12px; border: 0 solid #67e8f9; }
+.files-c-tl { top: -2px; left: -2px; border-width: 2px 0 0 2px; }
+.files-c-tr { top: -2px; right: -2px; border-width: 2px 2px 0 0; }
+.files-c-bl { bottom: -2px; left: -2px; border-width: 0 0 2px 2px; }
+.files-c-br { bottom: -2px; right: -2px; border-width: 0 2px 2px 0; }
+.files-hud[data-tone="warn"] { color: #fbbf24; }
+.files-hud[data-tone="warn"] .files-c { border-color: #fbbf24; }
+.files-hud-stage { left: auto; right: 18px; top: 18px; width: min(250px, calc(100% - 36px)); padding: 12px 14px; font-size: 12px; text-align: left; }
+.files-hud-stage small { font-size: 11px; }
+/* The open state's clip leaves room for the corners and the glow outside the box. */
+@keyframes files-hud-open {
+	0% { opacity: 0; clip-path: inset(50% -30px 50% -30px); }
+	37.5% { opacity: 1; clip-path: inset(48% -30px 48% -30px); }
+	100% { opacity: 1; clip-path: inset(-30px); }
+}
+@keyframes files-hud-end {
+	0% { opacity: 1; clip-path: inset(-30px); }
+	28.6% { opacity: .3; }
+	42.9% { opacity: 1; }
+	100% { opacity: 0; clip-path: inset(50% -30px 50% -30px); }
+}
+@keyframes files-blink { 50% { opacity: .25; } }
+@keyframes files-fade { from { opacity: 0; } }
+@keyframes files-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.files-portal, .files-portal[data-step="beam"] { animation: files-fade var(--files-fade) both; }
+	.files-portal[data-step="close"] { animation: files-fade-out var(--files-fade) both; }
+	.files-ring::before, .files-ring::after, .files-suck, .files-tap { animation: none; }
+	.files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly { display: none; }
+	.files-hud { animation: files-fade var(--files-fade) both; }
+	.files-hud[data-step="end"] { animation: files-fade-out var(--files-fade) both; }
+}
 
 /* The column: the landing's words in the landing phase, the panel once the phone runs. Wide, each sits in its middle,
    and from its top once it is taller (auto margins never clip them); stacked, under the stage. */

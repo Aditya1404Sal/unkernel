@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
-// running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers.
+// running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
+// the files portal's place, and android.css timing its move with files-flow.ts's MOVE.
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, stackedPhoneHeight, stagePadX, widePhoneHeight,
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, portalPlace, stackedPhoneHeight,
+	stagePadX, widePhoneHeight,
 } from "../src/android-layout.ts";
+import { MOVE } from "../src/files-flow.ts";
 
 const S = { w: 1080, h: 1920 };
 const S2 = { w: 1440, h: 2560 };
@@ -139,4 +142,37 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-frame', narrow)["--bezel"], "0px");
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-cc', narrow).padding, "6px 8px 10px");
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
+});
+
+test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
+	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });
+	assert.deepEqual(portalPlace(100, "wide"), { size: 76, edge: false, label: false });
+	assert.deepEqual(portalPlace(70, "wide"), { size: 104, edge: true, label: false });
+	assert.deepEqual(portalPlace(500, "stack"), { size: 104, edge: true, label: false });
+	// The bounds: the label from 120 px, the edge under 80 px, full size from 128 px.
+	assert.deepEqual(portalPlace(120, "wide"), { size: 96, edge: false, label: true });
+	assert.deepEqual(portalPlace(119.5, "wide"), { size: 95.5, edge: false, label: false });
+	assert.deepEqual(portalPlace(80, "wide"), { size: 56, edge: false, label: false });
+	assert.deepEqual(portalPlace(79.9, "wide"), { size: 104, edge: true, label: false });
+	assert.deepEqual(portalPlace(128, "wide"), { size: 104, edge: false, label: true });
+});
+
+test("android.css times the move with MOVE's numbers", () => {
+	const page = decls("#android");
+	const times: Array<[string, number]> = [
+		["--files-open", MOVE.openMs], ["--files-suck", MOVE.suckMs], ["--files-beam", MOVE.beamMs], ["--files-close", MOVE.closeMs],
+		["--files-hud-open", MOVE.hudOpenMs], ["--files-hud-end", MOVE.hudEndMs], ["--files-fly", MOVE.flyMs], ["--files-fade", MOVE.fadeMs],
+	];
+	for (const [name, ms] of times) assert.equal(page[name], `${ms}ms`, name);
+	// Every step's animation takes its time from those variables; only the endless loops (the spin, the pulse, the
+	// blink of TAP TO OPEN) have their own.
+	const files = [...css.matchAll(/([^{}]*\.files-[^{}]*)\{([^{}]*)\}/g)];
+	assert.ok(files.length > 10, "the .files-* rules");
+	for (const [, sel, body] of files) {
+		for (const m of body!.matchAll(/(?:^|;)\s*animation:\s*([^;]+)/g)) {
+			const a = m[1]!.trim();
+			if (a === "none" || /\binfinite\b/.test(a)) continue;
+			assert.match(a, /var\(--files-(open|suck|beam|close|hud-open|hud-end|fly|fade)\)/, `${sel!.trim()}: ${a}`);
+		}
+	}
 });
