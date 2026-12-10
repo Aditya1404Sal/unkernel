@@ -117,6 +117,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } f
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { frontBytesOf } from "../src/wasmdroid-visit.ts";
+import { lookRangesFor } from "../src/android-look-ranges.ts";
 import { checkChunkMap } from "../../js/core/remap.ts";
 import { smpKernelFromBundle, withoutSmpPatch } from "../../js/core/kpatch.ts";
 
@@ -779,6 +780,8 @@ export async function androidSource(dev: boolean): Promise<{ page: AndroidPage |
 	const id = await readFile(path.join(path.dirname(files.distro), "android.id"), "utf8").then((t) => t.trim(), () => "");
 	const [wasm, mjs] = await Promise.all([readFile(s.gl.wasm), readFile(s.gl.mjs)]);
 	const distroSha = await fileSha256(files.distro);
+	// The look prefetch (src/android-look-prefetch.ts) has ranges only for images with a file in src/look-ranges/.
+	if (!lookRangesFor(distroSha)) log(`the served image (sha256 ${distroSha.slice(0, 16)}) has no look ranges in src/look-ranges/: its first look switches read on demand`);
 	return {
 		page: {
 			kernel: { url: urls.kernel, size: bytes.length, sha256: sha256(bytes), buildId },
