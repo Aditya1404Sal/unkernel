@@ -132,7 +132,7 @@ import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveSt
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
-import { LookPrefetch } from "./android-look-prefetch.ts";
+import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import {
@@ -536,17 +536,22 @@ async function lookWake(vm: KernelHandle) {
 	log(`[host] android: the look service: ${(await wakeLookLoop(vm)).line}`);
 }
 /**
- * The running machine's look prefetch (LookPrefetch): each look's switch ranges, at the first switch to it the page
- * sends; stopped when the machine ends or another one runs. The status line `look prefetch`, facts.lookPrefetch.
+ * The running machine's look prefetch (LookPrefetch): each look's switch ranges, at the first switch to it (the page's
+ * send that changes a mode it knew, or the look service's begin line), stopped once the look is in place, when the
+ * machine ends or when another one runs; four lanes over HTTP/1.1, else eight. The status line `look prefetch`,
+ * facts.lookPrefetch and facts.lookLanes.
  */
 let lookPrefetch: { vm: KernelHandle; p: LookPrefetch; stop: AbortController } | null = null;
 function prefetchFor(vm: WorkerKernel, s: Served) {
 	lookPrefetch?.stop.abort();
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
+	const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+	const lanes = lanesFor(nav?.nextHopProtocol ?? "");
+	facts.lookLanes = lanes;
 	const p = new LookPrefetch({
 		lists: lookRangesFor(s.distro.sha256), fetch: (start, end) => vm.fetchRange(start, end), signal: stop.signal,
-		status: (line) => status("look prefetch", line),
+		status: (line) => status("look prefetch", line), atOnce: lanes,
 	});
 	lookPrefetch = { vm, p, stop };
 }
@@ -622,6 +627,8 @@ function milestone(l: string) {
 		night.seen(seen);
 		// A switch's begin line (Android's own, or the page's just sent: started once): its look's image ranges come too.
 		void lookPrefetch?.p.begun(seen)?.then((o) => record("lookPrefetch", o));
+		// A look in place: the rest of its ranges are not needed.
+		lookPrefetch?.p.placed(seen);
 		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
 		if (set) {
 			mark("look_set");

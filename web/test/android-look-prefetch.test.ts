@@ -12,7 +12,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NightMode, lookLine, type Night } from "../src/android-manifest.ts";
 import { LOOK_RANGES, lookRangesFor, type LookRanges } from "../src/android-look-ranges.ts";
-import { AT_ONCE, LookPrefetch, type LookPrefetchOutcome } from "../src/android-look-prefetch.ts";
+import { readFileSync } from "node:fs";
+import { AT_ONCE, LookPrefetch, lanesFor, type LookPrefetchOutcome } from "../src/android-look-prefetch.ts";
 
 const DARK: Night = { mode: "yes", why: "the page's Theme" }, LIGHT: Night = { mode: "no", why: "the page's Theme" };
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -79,9 +80,9 @@ test("a Theme ask that switches Android fetches that look's ranges in the list's
 	assert.deepEqual(disk.calls, ends(DARK_LIST));
 	assert.equal(disk.most(), 8);
 	const bytes = DARK_LIST.reduce((n, [, b]) => n + b, 0), n = DARK_LIST.length, partial = IMG.dark.partial;
-	assert.deepEqual({ ...o, ms: 0 }, { look: "dark", ranges: n, partial, done: n, here: 0, bytes, ms: 0 } satisfies LookPrefetchOutcome);
-	const tail = partial ? "; a partial list" : "";
-	assert.match(lines.at(-1)!, new RegExp(`^dark: ${n} of ${n} ranges in \\d+\\.\\d s \\(${(bytes / 1048576).toFixed(1)} MiB fetched, 0 already in the browser${tail}\\)$`));
+	assert.deepEqual({ ...o, ms: 0 }, { look: "dark", ranges: n, partial, done: n, here: 0, failed: 0, bytes, ms: 0 } satisfies LookPrefetchOutcome);
+	const tail = partial ? ", a partial list" : "";
+	assert.match(lines.at(-1)!, new RegExp(`^dark: ${n} of ${n} ranges in \\d+\\.\\d s \\(${(bytes / 1048576).toFixed(1)} MiB fetched, 0 needed no request${tail}\\)$`));
 	assert.match(lines[0]!, new RegExp(`^dark: 0 of ${n} ranges`));
 });
 
@@ -118,7 +119,7 @@ test("ranges the disk holds already count as here, and a look is fetched once pe
 	const o = await first;
 	assert.equal(o?.here, 5);
 	assert.equal(o?.done, DARK_LIST.length);
-	assert.match(lines.at(-1)!, /, 5 already in the browser\)$/);
+	assert.match(lines.at(-1)!, /, 5 needed no request(, a partial list)?\)$/);
 	// Dark, light, dark: the second dark ask fetches nothing more.
 	const light = askOf(p, night, LIGHT);
 	assert.ok(light);
@@ -151,7 +152,7 @@ test("a stop (the machine ended) starts no more ranges, and none after it", asyn
 	assert.equal(disk.calls.length, 9);
 });
 
-test("a range that fails starts no more: Android reads the rest on demand", async () => {
+test("a refused range (HTTP 429, the daily limit) starts no more: Android reads the rest on demand", async () => {
 	const bad = DARK_LIST[0]![0];
 	const { disk, lines, p, night } = setup(fakeDisk((s, e) => (s === bad ? new Error("range: HTTP 429") : e - s)));
 	const run = askOf(p, night, DARK);
@@ -242,6 +243,92 @@ test("an ask that sends the mode Android has (while Android switches itself) sta
 	assert.deepEqual(disk.calls, []);
 });
 
+test("both looks share eight lanes: the second look's ranges wait for a free one", async () => {
+	const { disk, lines, p, night } = setup();
+	const dark = askOf(p, night, DARK);
+	await tick();
+	assert.equal(disk.calls.length, 8);
+	const light = askOf(p, night, LIGHT);   // Android's mode is yes now: a switch back
+	assert.ok(dark && light);
+	await tick();
+	assert.equal(disk.calls.length, 8);
+	disk.releaseOne();
+	await tick();
+	assert.equal(disk.calls.length, 9);
+	assert.equal(disk.inFlight(), 8);
+	// One status line names both looks.
+	assert.match(lines.at(-1)!, /^dark: \d+ of \d+ ranges .*; light: \d+ of \d+ ranges/);
+	await disk.releaseAll();
+	await Promise.all([dark, light]);
+	assert.equal(disk.most(), 8);
+	assert.equal(disk.calls.length, DARK_LIST.length + LIGHT_LIST.length);
+});
+
+test("a look's ranges stop once that look is in place (its set-in line), without waiting for those in flight", async () => {
+	const { disk, lines, p, night } = setup();
+	const run = askOf(p, night, DARK);
+	await tick();
+	disk.releaseOne();
+	await tick();
+	assert.equal(disk.calls.length, 9);
+	p.placed(lookLine("[  455.6] kwlook: dark set in 51 s")!);
+	const o = await run;
+	assert.equal(o?.stopped, "its look is in place");
+	assert.equal(o?.done, 1);
+	await disk.releaseAll();
+	assert.equal(disk.calls.length, 9);
+	assert.match(lines.at(-1)!, /^dark: in place after 1 of \d+ ranges in \d+\.\d s \(/);
+	// The other look's line, and a line of a look not in place, stop nothing.
+	const b = setup();
+	const r2 = askOf(b.p, b.night, DARK);
+	b.p.placed(lookLine("unkwatch: look light")!);
+	b.p.placed(lookLine("kwlook: dark")!);
+	await tick();
+	await b.disk.releaseAll();
+	assert.equal((await r2)?.stopped, undefined);
+	assert.equal(b.disk.calls.length, DARK_LIST.length);
+});
+
+test("a range that fails is skipped and the rest go on; eight failures stop the rest", async () => {
+	const bad = new Set(DARK_LIST.slice(0, 2).map(([o]) => o));
+	const { disk, lines, p, night } = setup(fakeDisk((s, e) => (bad.has(s) ? new Error("range: HTTP 500") : e - s)));
+	const run = askOf(p, night, DARK);
+	await tick();
+	await disk.releaseAll();
+	const o = await run;
+	assert.equal(o?.stopped, undefined);
+	assert.equal(o?.failed, 2);
+	assert.equal(o?.done, DARK_LIST.length - 2);
+	assert.equal(disk.calls.length, DARK_LIST.length);
+	assert.match(lines.at(-1)!, /, 2 failed(, a partial list)?\)$/);
+	const all = setup(fakeDisk(() => new Error("range: Failed to fetch")));
+	const r2 = askOf(all.p, all.night, DARK);
+	await tick();
+	await all.disk.releaseAll();
+	const o2 = await r2;
+	// The eighth failure starts no more; the ranges the other lanes had begun end as they do.
+	assert.match(o2?.stopped ?? "", /^8 ranges failed \(the last: range: Failed to fetch\)$/);
+	assert.ok(all.disk.calls.length <= 8 + 7, `${all.disk.calls.length} calls`);
+	assert.equal(o2?.failed, all.disk.calls.length);
+});
+
+test("lanesFor: four lanes over HTTP/1.1 (six connections a host), eight otherwise", () => {
+	assert.equal(lanesFor("http/1.1"), 4);
+	assert.equal(lanesFor("http/1.0"), 4);
+	assert.equal(lanesFor("h2"), 8);
+	assert.equal(lanesFor("h3"), 8);
+	assert.equal(lanesFor(""), 8);
+});
+
+test("android.ts: a prefetch per running machine, the ask with the mode the page knew, and the look lines that start and stop it", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /function running\(vm: WorkerKernel, s: Served, from: Restored \| undefined\) \{[^]*?\n\tprefetchFor\(vm, s\);/);
+	assert.match(src, /lists: lookRangesFor\(s\.distro\.sha256\)/);
+	assert.match(src, /const lanes = lanesFor\(nav\?\.nextHopProtocol \?\? ""\);[^]{0,300}atOnce: lanes,/);
+	assert.match(src, /was = night\.android;\n\tconst a = night\.ask\(want\);[^]{0,300}lookPrefetch\.p\.asked\(a, was\)/);
+	assert.match(src, /night\.seen\(seen\);[^]{0,400}lookPrefetch\?\.p\.begun\(seen\)[^]{0,200}lookPrefetch\?\.p\.placed\(seen\)/);
+});
+
 test("an image with no data file fetches nothing, and says so", async () => {
 	const { disk, lines, p, night } = setup(fakeDisk(), lookRangesFor("f".repeat(64)));
 	assert.equal(askOf(p, night, DARK), null);
@@ -260,7 +347,7 @@ test("a partial list (no cold switch recorded) says so in its line and its outco
 	await disk.releaseAll();
 	assert.equal((await run)?.partial, true);
 	assert.deepEqual(disk.calls, [[2 * CS, 3 * CS], [4 * CS, 6 * CS]]);
-	assert.match(lines.at(-1)!, /^light: 2 of 2 ranges in \d+\.\d s \(0\.8 MiB fetched, 0 already in the browser; a partial list\)$/);
+	assert.match(lines.at(-1)!, /^light: 2 of 2 ranges in \d+\.\d s \(0\.8 MiB fetched, 0 needed no request, a partial list\)$/);
 });
 
 test("the data files: one per served image, found by its SHA-256; whole 256 KiB chunks, 4 MiB at most a range, no chunk twice", () => {
