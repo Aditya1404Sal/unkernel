@@ -56,6 +56,7 @@ their top):
   and one entry at a time through Blob.slice), `android-bundle.ts` (the bundle
   reader: the format by content, the parts for 64-bit ARM, the refusals), `share-key.ts` (a share link's secret and
   what it derives by HKDF: the room id, the MACs, the check words), `share-words.ts` (the 256 check words),
+  `share-signal.ts` (a share's room client: its messages, the socket's ping and way back, the SDP rules),
   `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
@@ -3474,6 +3475,32 @@ the image its blocks make (`dataRawBytes`), which seeds the data disk. A
 stored file that is not its manifest's is refused as the manifest's, and
 is not tried a second time.
 
+A share's room client (`src/share-signal.ts`; the Worker's
+`/share/<room>?side=send|get`, `ws:` or `wss:` as the page): `roomLink`
+is up at the room's first message (`open` for send, `joined` for get,
+`rejoined` after a drop), not at the socket's open, because the room
+accepts and then closes a refused connect (`SignalRefused`: 4404 gone,
+4409 taken, any other code unreachable). It takes the side's token out
+of `open` (send) or `joined` (get) before anything else sees the message
+and keeps it in its closure only. Each message is checked as the room
+sends it and rebuilt from its own fields (`parseRoomMsg`; one that does
+not parse is `end broken`; a refusal's reason loses its control
+characters and is cut to 300 characters). The link sends `{"t":"ping"}`
+every 30 s (`PING_MS`: Cloudflare closes an idle socket, and the room's
+auto-response answers without waking it); a ping still without its pong
+at the next one closes the socket 4001 (a black-holed path keeps a
+socket open), and so does a socket with no first message in 60 s. A
+close the page did not ask for (not `close()`, not after an `end`) comes
+back with `back=1&token=<the side's token>` after 1, 2, 4, 8 and 16 s
+(`BACK_WAITS`, 5 tries): control messages sent meanwhile go after
+`rejoined` in their order, `sdp` and `cand` are dropped (a fresh offer
+follows); a 4404 or 4409 there ends gone or taken, five failed tries
+unreachable. The SDP rules, for an SDP sent and one applied alike:
+`sdpWithoutAddresses` drops the `a=candidate` and `a=end-of-candidates`
+lines and makes every `c=` line `c=IN IP4 0.0.0.0` and every `m=` port 9
+(0 stays 0); `sdpFingerprint` is the SDP's one sha-256 fingerprint, or
+null for none, for two values or for any other hash on any line.
+
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
@@ -3571,7 +3598,8 @@ script.
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
-`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts` and `share-key.test.ts` are no browser tests:
+`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts` and
+`share-signal.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
@@ -3579,13 +3607,16 @@ page's rules (`src/android-manifest.ts`, the parts of
 `src/android-view.ts` and the store, `src/android-ui.ts`, the zip
 reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
 share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
-with `android.html`'s first script run in a `node:vm` context): `node --test
+with `android.html`'s first script run in a `node:vm` context, and its room
+client and SDP rules, `src/share-signal.ts`, on a fake WebSocket with
+node:test's mock timers): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
 web/test/android-theme.test.ts web/test/android-view.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
-web/test/android-bundle.test.ts web/test/share-key.test.ts`.
+web/test/android-bundle.test.ts web/test/share-key.test.ts
+web/test/share-signal.test.ts`.
 
 ## Engines
 
