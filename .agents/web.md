@@ -3033,7 +3033,9 @@ panel's rows, tiles and settings with their components.
   the desktop). Never recorded: what is typed and printed stays in the
   terminal (wterm's screen, the console's lines in the store): it is in
   no status line (`term`: `opening`, `open: pid N`, `ended: <why>`,
-  `failed: <why>`, `unavailable: <why>`), log line, toast, report,
+  `failed: <why>`, and `unavailable: <why>` on a visit that cannot run,
+  only once the terminal was opened: a visit that never opens it has
+  no `term` line), log line, toast, report,
   `facts` or `window.android` entry (`term` holds the sessions' shape,
   times, end, whether Android's environment came and `endMs`). The
   promise is narrow: the shell, its processes, its history and its

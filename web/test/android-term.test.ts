@@ -397,6 +397,19 @@ test("end while a shell opens: the open stops, the end's text stands", async () 
 	assert.equal(h.spawns.length, 0, "aborted before the spawn");
 });
 
+test("never(): no status line on a visit that never opens the terminal; the line once the terminal is opened", async () => {
+	const h = harness();
+	h.api.never("this page serves no Android");
+	assert.deepEqual([h.ui().ready, h.statusLines, h.execs, h.spawns], [false, [], [], []], "as before the terminal: nothing in window.android's state");
+	await h.api.open("line");
+	assert.deepEqual([h.statusLines, h.execs, h.spawns], [["unavailable: this page serves no Android"], [], []]);
+	// Opened before: the line at once.
+	const g = harness();
+	await g.api.open("line");
+	g.api.never("Android did not start");
+	assert.deepEqual([g.ui().ready, g.statusLines.at(-1)], [false, "unavailable: Android did not start"]);
+});
+
 test("no session: end() and machineEnded() change nothing but ready", async () => {
 	const h = harness();
 	await h.api.end("save");

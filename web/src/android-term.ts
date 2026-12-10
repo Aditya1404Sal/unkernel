@@ -354,7 +354,7 @@ export interface TermOptions {
 export interface TermApi {
 	/** A machine runs `vm`: shells may start in it. A session of another machine ends first (off). */
 	ready(vm: KernelHandle): void;
-	/** No shell can start on this visit (`why`, for the status line). */
+	/** No shell can start on this visit: `why` goes on the status line once the terminal was opened (never before). */
 	never(why: string): void;
 	/** Starts a shell of `shape`, unless one of that shape opens or runs; one of the other shape ends first (layout). */
 	open(shape: TermShape): Promise<void>;
@@ -452,6 +452,8 @@ export function termSession(o: TermOptions): TermApi {
 	let env: { vm: KernelHandle; zygote: Record<string, string> } | null = null;
 	let cur: Session | null = null;
 	let ctrl = false;
+	/** The terminal was opened on this page; and why no shell can start on this visit (never), else null. */
+	let asked = false, unavailable: string | null = null;
 
 	const where = (shape: TermShape) => (shape === "pty" ? "panel" : "console");
 	/** The session ended while an open awaited (a call, so no narrowing from before the await holds). */
@@ -475,6 +477,8 @@ export function termSession(o: TermOptions): TermApi {
 	}
 
 	async function open(shape: TermShape): Promise<void> {
+		asked = true;
+		if (unavailable !== null && !vm) return void o.status(`unavailable: ${unavailable}`);
 		for (;;) {
 			const c = cur;
 			if (c && c.state !== "ended") {
@@ -709,12 +713,15 @@ export function termSession(o: TermOptions): TermApi {
 			if (cur && cur.state !== "ended" && cur.vm !== v) endOff(cur);
 			if (env && env.vm !== v) env = null;
 			vm = v;
+			unavailable = null;
 			o.ui({ ready: true });
 		},
 		never(why) {
 			vm = env = null;
+			unavailable = why;
 			o.ui({ ready: false });
-			o.status(`unavailable: ${why}`);
+			// A visit that never opens the terminal keeps the status lines it had before the terminal.
+			if (asked) o.status(`unavailable: ${why}`);
 		},
 		open,
 		input(d, typed = false) {
