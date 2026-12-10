@@ -387,3 +387,29 @@ test("Share's cards and the page that mounts them: ids, copy constants and place
 	assert.ok(src("AboutSheet.tsx").includes("SHARE_ABOUT"));
 	assert.ok(src("SaveCards.tsx").includes("if (share) return null;"));
 });
+
+test("android.ts wires Share and the receive: the sessions, the questions, the secret taken first and kept only across its own reload", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	for (const want of ['"hashchange"', "shareSend(", "shareReceive(", '"row-share"', "await askShare()", "answerReceiveRunning(", "RECEIVE_OTHER_TAB", "fitsHere(", "offerLoaded("])
+		assert.ok(src.includes(want), want);
+	const take = src.indexOf("takeShareSecret(globalThis)");
+	assert.ok(take >= 0 && take < src.indexOf("async function main("), "the secret is taken at the module's evaluation, before main()");
+	assert.ok(!src.includes("__wasmdroidTakeShare") && !src.includes("SHARE_GET_KEY"), "share-key.ts and android.html's first script name them; android.ts does not");
+	const lines = src.split("\n");
+	const keeps = lines.flatMap((l, i) => (l.includes("keepForReload(") ? [i] : []));
+	assert.ok(keeps.length > 0);
+	for (const i of keeps) {
+		const rest = lines[i]!.slice(lines[i]!.indexOf("keepForReload("));
+		assert.ok(rest.includes("location.reload()") || lines[i + 1]!.includes("location.reload()"), `line ${i + 1}: keepForReload right before location.reload()`);
+	}
+	// The share is its own saved-phone task after the save's, never one inside the other.
+	assert.ok(src.includes("withSavedLock(() => sendSaved("));
+	assert.equal(src.split("sendSaved(").length - 1, 2, "its definition and that call");
+	assert.ok(src.includes("function sendSaved("));
+	const run = src.indexOf("const run = async", src.indexOf("function phoneSaves("));
+	const fin = src.indexOf("} finally {", run);
+	assert.ok(run >= 0 && fin > run && src.indexOf("await share?.()", run) > fin, "the share is awaited after the save's finally");
+	// Off and Stop wait only for writes to the saved phone, never for a share; closing the tab asks for both.
+	assert.ok(src.includes("if (!writesSaved()) return void vm.stop("));
+	assert.ok(src.includes("if (!writesSaved() && !shareRuns()) return;"));
+});

@@ -3,9 +3,11 @@
 // The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
 // the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
 // marks, facts: window.android) and the DOM properties it sets by id (.disabled of #row-back, #row-home, #row-apps,
-// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save): React
-// renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
-// render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
+// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save,
+// #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at first) and never
+// writes those properties again, so a render never undoes a write of android.ts. Save my phone (#row-save) is the
+// store's: shown with canSave, disabled once the session ended. A share's cards (share, receive) and its questions are
+// android.ts's to set, and their buttons its to wire; a share that sends holds a reload (reloadWith: SHARE_HOLDS).
 // The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
 // android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
@@ -18,7 +20,7 @@ import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
-import { SAVE_HOLDS, WHATS_NEW, type Kept } from "./wasmdroid-text.ts";
+import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 
 /**
@@ -220,10 +222,12 @@ export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set(
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /**
  * Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE
- * instead. While a save runs or a file loads into the browser it reloads nothing: the toast says to wait (SAVE_HOLDS).
+ * instead. While a save runs, a file loads or a share is received into the browser it reloads nothing: the toast says
+ * to wait (SAVE_HOLDS); while a share sends the phone (shareRuns), SHARE_HOLDS.
  */
 export function reloadWith(next: Next) {
 	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
+	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
 	let ok: boolean;
 	try {
 		ok = reloadFor(next, sessionStorage, localStorage, () => location.reload());

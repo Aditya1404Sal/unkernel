@@ -4,13 +4,14 @@
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
-// (setNet, setRunningSince), with Node's mock timers for the clock (and the frame: a timer where there are no frames).
+// (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), with Node's
+// mock timers for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, shareRuns, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad, uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved } from "../src/android-ui.ts";
-import { SAVE_HOLDS } from "../src/wasmdroid-text.ts";
+import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -212,6 +213,46 @@ test("reloadWith: while a save runs or a file loads, it reloads nothing and says
 	}
 	androidUi.set({ saving: false, loading: false, toast: null });
 	assert.equal(writesSaved(), false);
+});
+
+/** `globalThis[name]` as `value` for one test; the property as it was afterwards. */
+function stubGlobal(t: { after(f: () => void): void }, name: string, value: unknown) {
+	const was = Object.getOwnPropertyDescriptor(globalThis, name);
+	Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+	t.after(() => (was ? Object.defineProperty(globalThis, name, was) : void delete (globalThis as Record<string, unknown>)[name]));
+}
+
+test("reloadWith toasts SHARE_HOLDS and does not reload while a share sends; it reloads after `sent`", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const flags: string[] = [], reloads: string[] = [];
+	stubGlobal(t, "sessionStorage", { setItem: (k: string, v: string) => flags.push(`${k}=${v}`) });
+	stubGlobal(t, "localStorage", { removeItem: () => {} });
+	stubGlobal(t, "location", { reload: () => reloads.push("reload") });
+	t.after(() => androidUi.set({ share: null, toast: null, noStorage: false }));
+	androidUi.set({ saving: false, loading: false, receive: null, noStorage: false });
+	const sends: Parameters<typeof uiShare>[0][] = [
+		{ stage: "saving" }, { stage: "waiting", link: "l", until: 1 }, { stage: "joined" }, { stage: "words", words: ["a", "b"], ready: true },
+		{ stage: "sending", n: 1, total: 2, via: "direct" },
+	];
+	for (const s of sends) {
+		androidUi.set({ toast: null });
+		uiShare(s);
+		assert.equal(writesSaved(), false, "a share writes no saved phone");
+		reloadWith("restart");
+		assert.deepEqual(androidUi.get().toast, { msg: SHARE_HOLDS, stay: true }, s?.stage);
+		assert.deepEqual([flags, reloads], [[], []], "no flag kept, no reload");
+	}
+	// A save that runs beside it says SAVE_HOLDS.
+	uiSaving(true);
+	reloadWith("restart");
+	assert.equal(androidUi.get().toast?.msg, SAVE_HOLDS);
+	uiSaving(false);
+	androidUi.set({ toast: null });
+	uiShare({ stage: "sent", bytes: 2, ms: 1 });
+	reloadWith("restart");
+	assert.equal(androidUi.get().toast, null);
+	assert.deepEqual([flags, reloads], [["wasmdroid.next=restart"], ["reload"]], "the flag, then the reload");
+	assert.equal(androidUi.get().noStorage, false);
 });
 
 test("askShare: answerShare resolves and closes it; a second question answers the first no", async () => {

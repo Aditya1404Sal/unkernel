@@ -2744,7 +2744,8 @@ Its first script, before every other and anything of another origin,
 takes a share link's secret out of the address bar (`#get=`), or across
 the page's own reload out of `sessionStorage` `wasmdroid.share-get` (the
 key is removed at once), and keeps it in its closure until
-`src/android.ts` takes it once (`share-key.ts` `takeShareSecret`).
+`src/android.ts` takes it once (`share-key.ts` `takeShareSecret`), the
+first statement of its module, before `main()` loads the human check.
 `android.html` has two module scripts, which the browser downloads at
 once and runs in their order: `src/android-main.tsx` renders the page
 (`src/components/android/`, `src/android.css`), then `src/android.ts`
@@ -3426,13 +3427,14 @@ the renderer process afterwards (not the pool's: its workers end with it).
 With a raw buffer per piece (the same Mac, the same day, saves of 442 MB)
 it rose 1.5-2.1 GiB.
 
-While a save runs or a file loads into the saved phone (`writesSaved`),
-Off, Stop, Restart Android, a screen change and Delete download wait with
-`SAVE_HOLDS`, a CPU change is refused (`cpusBusy`), and the browser asks before the
-tab is closed or reloaded (`beforeunload`). The one-tab lock
+While a save runs, a file loads or a share is received into the saved
+phone (`writesSaved`), Off, Stop, Restart Android, a screen change and
+Delete download wait with `SAVE_HOLDS`, a CPU change is refused
+(`cpusBusy`), and the browser asks before the tab is closed or reloaded
+(`beforeunload`; also while a share sends, below). The one-tab lock
 (`kwdisk:android`) is released only after the machine has ended and the
-saved phone is no longer written (`savedIdle`); a tab reads and writes its
-saved phone one task at a time (`withSavedLock`).
+saved phone is no longer written or sent (`savedIdle`); a tab reads and
+writes its saved phone one task at a time (`withSavedLock`).
 
 The saved phone (`saved-phone.ts`) is the OPFS folder `wasmdroid-saved`,
 beside `wasmdroid` (so Delete download never touches it): two slots, `a/`
@@ -3603,6 +3605,55 @@ release's share lines go on top of its entry (the same day: first in that
 entry), and `RELEASE_CHANGES` gets one line for it. The texts, with
 `shareEndText(side, why, note)` for every end, are in `wasmdroid-text.ts`.
 
+The page's wiring of a share (`src/android.ts`). Share asks first
+(`askShare`: No saves nothing), then saves the phone as Save my phone does
+(`run("share")`: the same refusals and replace question, and `SHARE_RUNS`
+while a share sends; the card's saving state once they have passed). A
+save that ends saved is followed by the share as the saved phone's next
+task (`withSavedLock`), queued after the save's own, never inside it: it
+reads the saved phone (another `made` than the save's ends the card with
+`SHARE_SAVED_CHANGED`) and sends it (`shareSend`: the link at
+`PAGE_BASE`, so it names the sender's release; the parts read from the
+stored files) until the share ends. The tab so keeps the saved-phone
+queue, and with it the one-tab lock, for the whole share, also when the
+machine ends first: Off is never held by a share. A save that does not
+end saved takes the card away, its refusal shown as Save's. Someone
+opening the link gives the toast `SHARE_JOINED` and opens the popover on
+a stacked page; the card's buttons are matched by id (Send, Cancel, Copy
+link: `LINK_COPIED`, or the link selected in its field; Download a copy
+after no-path; Close). While a share sends, Save and Share are refused,
+Delete save and Load from file refuse at once (`SHARE_RUNS`), Restart and
+a reload wait (`reloadWith`: `SHARE_HOLDS`), and the browser asks before
+the tab goes. `?relay=1`, on every build, makes a share's connection
+relay-only (the other side never sees the visitor's address).
+
+A link opened in a new tab is received after the session (a dev server:
+at once), beside the visit, as one saved-phone task, the way a file loads:
+its build (`saveBuildMismatch`) and `fitsHere` (CPUs, screen, memory, this
+device's GPU) checked, the replace question (`askToReplace`), the parts
+into the other slot (`beginSave`). While it runs the welcome, update,
+gone and unreadable cards and Load from file wait, Start waits, nothing
+presses Start by itself, and the set's GPU check does not stop the visit
+(the shared phone's own check decides). The secret goes once the room
+answered, or with gone or taken. Received, the phone is offered and
+continued as a loaded file is (`offerLoaded`); this side's Cancel or No
+brings the cards back with nothing changed; any other end shows its
+`shareEndText("get", …)`. When another tab holds the one-tab lock, the
+circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
+the reload (`keepForReload`, right before `location.reload()`). A link
+opened in a tab that has the page already comes as a `hashchange`: the
+hash is cleared at once; on the landing the receive starts (after the
+session); where a phone runs, `askReceiveRunning` asks first: Download a
+copy first saves and downloads it, then reloads with the secret kept;
+Don't save reloads; Cancel drops the link. A link opened by navigation
+(another path, so no `hashchange`) is a new load: the browser asks only
+while a save or a receive writes the saved phone or a share sends it, and
+a phone that only runs ends without a question, as on any navigation.
+`facts.share` is one object per share (its side, stage, words, path,
+bytes, time, resumes, outcome and why; never its link or secret),
+rewritten at each state and at the end; `page.share.drop()` drops its
+connection for a check.
+
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
@@ -3716,7 +3767,8 @@ node:test's mock timers, its transfer, `src/share-wire.ts` and
 `test/fake-channel.ts`, and its two sessions, `src/share.ts`, on a fake
 WebRTC and room, `test/fake-rtc.ts`, which can play the attacker, drop or
 black-hole a socket, or never connect; the share texts in
-`test/wasmdroid-text.test.ts`, and the share question and a receive's hold on the saved phone in
+`test/wasmdroid-text.test.ts` with source checks of `src/android.ts`'s share wiring, and the share
+question, a receive's hold on the saved phone and a share's hold on a reload in
 `test/android-ui.test.ts`): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts

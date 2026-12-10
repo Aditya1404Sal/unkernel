@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker), when a save asks before it
+// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker; Share's too), when a save asks before it
 // replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
 // paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
@@ -25,7 +25,7 @@ import { replaceNeeded } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
-import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, coresNote, roomLine } from "../src/wasmdroid-text.ts";
+import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, SHARE_RUNS, coresNote, roomLine } from "../src/wasmdroid-text.ts";
 import { blobSave, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest, savedIn } from "./save-manifest.ts";
@@ -51,6 +51,11 @@ test("save refusals", () => {
 	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: true }), SAVE_RUNNING);
 	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: false }), SAVE_NOT_HOME);
 	assert.equal(saveBlocker({ ...clear, lookWaits: "" }), undefined, "an empty wait is none");
+	// A share that sends the phone refuses Save and Share; a save that runs still answers first.
+	assert.equal(saveBlocker({ home: true, fingerDown: false, saving: false, sharing: true }), SHARE_RUNS);
+	assert.equal(saveBlocker({ ...clear, saving: true, sharing: true }), SAVE_RUNNING);
+	assert.equal(saveBlocker({ ...clear, home: false, sharing: true }), SHARE_RUNS, "before the home screen too");
+	assert.equal(saveBlocker({ ...clear, sharing: false }), undefined);
 });
 
 test("same phone re-saves without a question", () => {
