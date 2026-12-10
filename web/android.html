@@ -5,12 +5,28 @@
   /android.html: LineageOS 24 (Android 17) on the kernel's android variant, in GPU mode on this browser's WebGL2
   (src/android.ts). Its kernel and image are what the page serves (vite.config.ts, scripts/kernel.ts androidSource()).
   The page is drawn by React (src/android-main.tsx, src/components/android/) in unkernel.dev's look (src/style.css).
+  The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts).
   Two module scripts, so that the browser downloads both at once: src/android-main.tsx draws the page, then
   src/android.ts, which takes the page's elements by id, runs (module scripts run in their order here).
 -->
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
+		<script>
+			// First, before every other script and anything of another origin: a share link's secret (#get=, src/share-key.ts)
+			// leaves the address bar at once and stays in this closure until src/android.ts takes it (takeShareSecret).
+			(() => {
+				const key = "wasmdroid.share-get", m = /^#get=([A-Za-z0-9_-]{22})$/.exec(location.hash);
+				let s = m ? m[1] : null;
+				if (s) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+				// The page's own reload keeps the secret for the next load only (keepForReload): read, and removed in every case.
+				try { const v = s ? null : sessionStorage.getItem(key); if (v && /^[A-Za-z0-9_-]{22}$/.test(v)) s = v; } catch {}
+				try { sessionStorage.removeItem(key); } catch {}
+				/^/.exec(""); // RegExp's legacy statics ($1, lastMatch, input) keep no secret.
+				if (!s) return;
+				Object.defineProperty(window, "__wasmdroidTakeShare", { configurable: true, value() { delete window.__wasmdroidTakeShare; const t = s; s = null; return t; } });
+			})();
+		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="theme-color" content="#000000" />
 		<meta name="color-scheme" content="dark" />

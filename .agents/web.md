@@ -54,7 +54,9 @@ their top):
   `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
   `android-apk.ts`, `zip-read.ts` (the zip reader for app bundles: directory
   and one entry at a time through Blob.slice), `android-bundle.ts` (the bundle
-  reader: the format by content, the parts for 64-bit ARM, the refusals), `android-cpus.ts`, `android-theme.ts` and
+  reader: the format by content, the parts for 64-bit ARM, the refusals), `share-key.ts` (a share link's secret and
+  what it derives by HKDF: the room id, the MACs, the check words), `share-words.ts` (the 256 check words),
+  `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
@@ -2734,6 +2736,11 @@ WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
 which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
 on it, in unkernel.dev's look (`style.css`; the theme, below).
+Its first script, before every other and anything of another origin,
+takes a share link's secret out of the address bar (`#get=`), or across
+the page's own reload out of `sessionStorage` `wasmdroid.share-get` (the
+key is removed at once), and keeps it in its closure until
+`src/android.ts` takes it once (`share-key.ts` `takeShareSecret`).
 `android.html` has two module scripts, which the browser downloads at
 once and runs in their order: `src/android-main.tsx` renders the page
 (`src/components/android/`, `src/android.css`), then `src/android.ts`
@@ -3564,19 +3571,21 @@ script.
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
-`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts` and `android-bundle.test.ts` are no browser tests:
+`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts` and `share-key.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
 `src/android-apk.ts`, `src/android-cpus.ts`, `src/android-theme.ts`,
 `src/android-view.ts` and the store, `src/android-ui.ts`, the zip
-reader `src/zip-read.ts` and the bundle reader `src/android-bundle.ts`): `node --test
+reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
+share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
+with `android.html`'s first script run in a `node:vm` context): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
 web/test/android-theme.test.ts web/test/android-view.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
-web/test/android-bundle.test.ts`.
+web/test/android-bundle.test.ts web/test/share-key.test.ts`.
 
 ## Engines
 
