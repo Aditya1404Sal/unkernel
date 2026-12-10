@@ -13,7 +13,9 @@
 //     reboot drops it; the default user stays root.
 //   - A FUSE write gets a pending MediaStore row, which the Files app does not show until a scan: INDEX (content call
 //     scan_file, as root with zygote64's environment; without it `content` prints nothing and exits 0) is queued after
-//     each landed file, one at a time, and takes 1.6-1.7 s. The send does not wait for it; openDownloads does (indexed).
+//     each landed file and takes 1.6-1.7 s; one runs at a time, files that waited together get one scan of Download,
+//     and a failed one runs once more. The send does not wait for it; a save of the phone does (indexing), and
+//     openDownloads does for up to OPEN_WAIT_MS (indexed).
 //   - mksh: `: > taken` under `set -C` ends the whole script, so IN_SH claims with `true` in a command substitution.
 //     An EXIT trap's status replaces that of an `exit` from a TERM trap, so the page never reads the status after a
 //     kill. FUSE refuses links and the characters : ? * " < > | \ in names (downloadName maps them to _), and says
@@ -39,6 +41,8 @@ export const FILES_MARGIN = 256 * 1048576;
 export const LIST_MAX = 500;
 /** A read out may go this long with no bytes. */
 export const READ_IDLE_MS = 60_000;
+/** The HUD's tap waits this long at most for the INDEX queue, then opens Download. */
+export const OPEN_WAIT_MS = 3000;
 
 const SH = "/system/bin/sh";
 const DOWNLOAD = `${SHARED_ROOT}/${TAB_DIR.Download}`;
@@ -46,6 +50,8 @@ const ROOT = 0;
 /** The longest waits for the passwd step, INDEX and am (ms), and for a list. */
 const EXEC_MS = 30_000;
 const LIST_MS = 60_000;
+/** A failed INDEX runs once more after this long. */
+const INDEX_RETRY_MS = 1000;
 const TEMP_NAME = /^\.wasmdroid-in\.[\w-]+$/;
 
 /** A send ended by its signal. */
@@ -94,11 +100,22 @@ export const LIST_SH = `date +%s || exit
 [ -d "$1" ] || exit 0
 exec find "$1" -mindepth 1 -maxdepth 4 -name '.*' -prune -o -type f -printf '%s %T@ %P\\0'`;
 
-/** INDEX, as root: `sh -c INDEX_SH sh PATH`. MediaProvider scans PATH as itself; `content` needs zygote64's environment. */
+/**
+ * INDEX, as root: `sh -c INDEX_SH sh PATH`. MediaProvider scans PATH (a file, or a folder and all under it) as itself.
+ * `content` needs Android's environment, read from the one zygote64 whose parent is init and whose owner is root: a
+ * child zygote64 has just forked keeps its name for a moment, and an app may name itself so. `exec` lets a timeout's
+ * kill reach `content`, not only the shell.
+ */
 export const INDEX_SH = `set -f
-z=$(pidof zygote64)
-case "$z" in ''|*[!0-9]*) echo "not one zygote64: \${z:-none}" >&2; exit 1 ;; esac
-env $(tr '\\0' ' ' < /proc/$z/environ) content call --uri content://media --method scan_file --arg "$1"`;
+z=
+for p in $(pidof zygote64); do
+	case "$p" in *[!0-9]*) continue ;; esac
+	[ "$(stat -c %u /proc/$p 2>/dev/null)" = 0 ] && grep -q '^PPid:[[:space:]]*1$' /proc/$p/status 2>/dev/null || continue
+	[ -z "$z" ] || { echo "more than one zygote64 under init: $z $p" >&2; exit 1; }
+	z=$p
+done
+[ -n "$z" ] || { echo "no zygote64 under init" >&2; exit 1; }
+exec env $(tr '\\0' ' ' < /proc/$z/environ) content call --uri content://media --method scan_file --arg "$1"`;
 
 /** The passwd step, as root: the shell entry kwtty needs for FILES_USER, bound over the image's empty /etc/passwd unless it has one. */
 export const FILES_PASSWD_SH = "grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/tmp/kw && printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\\n' > /data/local/tmp/kw/passwd && chmod 644 /data/local/tmp/kw/passwd && mount --bind /data/local/tmp/kw/passwd /etc/passwd; }";
@@ -148,33 +165,62 @@ export function ensureFilesUser(v: KernelHandle): Promise<void> {
 	return run;
 }
 
-/** Each machine's INDEX queue: the last one queued, which never rejects. */
-const indexes = new WeakMap<KernelHandle, Promise<void>>();
+/** A landed file's INDEX ended: null once MediaStore has the file at `path`, else why not. */
+export type Told = (why: string | null, path: string) => void;
+/** Each machine's INDEX queue: the files that wait, and the run that drains them (none: the queue is empty). */
+const queues = new WeakMap<KernelHandle, { waiting: Array<{ path: string; told?: Told }>; run?: Promise<void> }>();
+
+/** One INDEX of `target` (a file, or a folder and all under it): null once MediaStore answered, else why not. */
+async function indexOnce(v: KernelHandle, target: string): Promise<string | null> {
+	try {
+		const x = await v.exec(SH, ["-c", INDEX_SH, "sh", target], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) });
+		if (x.exitCode === 0 && /^Result: /m.test(x.stdout)) return null;
+		return `MediaStore did not index ${target}: ${`${x.stdout}${x.stderr}`.trim() || (x.exitCode === 0 ? "no answer" : `exit ${x.exitCode}`)}`;
+	} catch (e) {
+		return `MediaStore did not index ${target}: ${(e as Error)?.message ?? e}`;
+	}
+}
 
 /**
- * Queues INDEX on `path` behind the machine's others: one runs at a time (each is a `content` app_process of about
- * 1.7 s; a drop of many files would start that many at once). `told` gets null once MediaStore has the file, else why not.
+ * Runs the queue's INDEX one at a time until no file waits: a file that waits alone is scanned by its path, files that
+ * waited together by one scan of Download (each INDEX is a `content` app_process of about 1.7 s). A failed scan runs
+ * once more after INDEX_RETRY_MS; each file's `told` gets the last answer.
  */
-function startIndex(v: KernelHandle, path: string, told?: (why: string | null) => void) {
-	const run = (indexes.get(v) ?? Promise.resolve()).then(() => v.exec(SH, ["-c", INDEX_SH, "sh", path], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) })).then((x) => {
-		if (x.exitCode === 0 && /^Result: /m.test(x.stdout)) return null;
-		return `MediaStore did not index ${path}: ${`${x.stdout}${x.stderr}`.trim() || (x.exitCode === 0 ? "no answer" : `exit ${x.exitCode}`)}`;
-	}, (e: unknown) => `MediaStore did not index ${path}: ${(e as Error)?.message ?? e}`).then((why) => {
-		try {
-			told?.(why);
-		} catch { /* a listener's error is not INDEX's */ }
-	});
-	indexes.set(v, run);
+async function drain(v: KernelHandle, q: { waiting: Array<{ path: string; told?: Told }>; run?: Promise<void> }) {
+	try {
+		while (q.waiting.length) {
+			const batch = q.waiting.splice(0);
+			const target = batch.length === 1 ? batch[0]!.path : DOWNLOAD;
+			let why = await indexOnce(v, target);
+			if (why) {
+				await new Promise((r) => setTimeout(r, INDEX_RETRY_MS));
+				why = await indexOnce(v, target);
+			}
+			for (const w of batch) {
+				try {
+					w.told?.(why, w.path);
+				} catch { /* a listener's error is not INDEX's */ }
+			}
+		}
+	} finally {
+		q.run = undefined;
+	}
 }
+
+/** Queues INDEX on `path` (a landed file in Download) behind the machine's others. */
+function startIndex(v: KernelHandle, path: string, told?: Told) {
+	let q = queues.get(v);
+	if (!q) queues.set(v, (q = { waiting: [] }));
+	q.waiting.push({ path, told });
+	q.run ??= drain(v, q);
+}
+
+/** True while the machine's INDEX queue is not empty: a landed file may still be hidden from Android's Files app. */
+export const indexing = (v: KernelHandle): boolean => !!queues.get(v)?.run;
 
 /** Resolves once the machine's INDEX queue is empty, those queued while it waits included; never rejects. */
 export async function indexed(v: KernelHandle): Promise<void> {
-	for (let last = indexes.get(v); last; ) {
-		await last;
-		const now = indexes.get(v);
-		if (now === last) return;
-		last = now;
-	}
+	for (const q = queues.get(v); q?.run; ) await q.run;
 }
 
 export interface SendOptions {
@@ -186,8 +232,8 @@ export interface SendOptions {
 	signal: AbortSignal;
 	/** No byte taken and no answer for this long ends the send (default IDLE_MS). */
 	limitMs?: number;
-	/** The landed file's INDEX ended: null once MediaStore has it, else why not. */
-	onIndexed?: (why: string | null) => void;
+	/** The landed file's INDEX ended: null once MediaStore has it, else why not (after a second try). */
+	onIndexed?: Told;
 }
 
 /**
@@ -321,9 +367,14 @@ export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: 
 	}
 }
 
-/** Opens Download on the phone (am start VIEW_DOWNLOADS, as root) once every pending INDEX has ended, so a new file is listed. */
+/**
+ * Opens Download on the phone (am start VIEW_DOWNLOADS, as root) once every pending INDEX has ended, so a new file is
+ * listed, or after OPEN_WAIT_MS of waiting for them, so a long queue does not open it over what the visitor does later.
+ */
 export async function openDownloads(v: KernelHandle): Promise<void> {
-	await indexed(v);
+	let t: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([indexed(v), new Promise<void>((r) => { t = setTimeout(r, OPEN_WAIT_MS); })]);
+	clearTimeout(t);
 	const x = await v.exec("am", ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) });
 	const said = `${x.stdout}${x.stderr}`.trim();
 	if (x.exitCode !== 0 || /^Error/m.test(said)) throw new Error(said || `exit ${x.exitCode}`);

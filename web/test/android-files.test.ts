@@ -17,8 +17,8 @@ import { join } from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import {
-	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, SHARED_ROOT, TAB_DIR, downloadName, ensureFilesUser, indexed,
-	listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
+	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, downloadName, ensureFilesUser, indexed,
+	indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
 } from "../src/android-files.ts";
 import { FILES_TABS } from "../src/wasmdroid-text.ts";
 
@@ -207,6 +207,48 @@ test("FILES_PASSWD_SH is Task 1's proposed form, word for word", () => {
 	assert.equal(FILES_PASSWD_SH, String.raw`grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/tmp/kw && printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n' > /data/local/tmp/kw/passwd && chmod 644 /data/local/tmp/kw/passwd && mount --bind /data/local/tmp/kw/passwd /etc/passwd; }`);
 });
 
+for (const sh of SHELLS) {
+	test(`INDEX_SH under ${sh} (/proc moved into a temp folder; pidof, stat and content faked): the one zygote64 under init and owned by root gives the environment, and content takes the shell's place`, () => {
+		const root = mkdtempSync(join(tmpdir(), "files-index-"));
+		try {
+			const bin = join(root, "bin");
+			mkdirSync(bin);
+			// pid: [owner, parent, environment]. 100 is zygote64; 200 a child it has just forked; 300 an app that named itself
+			// zygote64; 500 an app's orphan (init took it) that did the same.
+			const procs: Record<number, [number, number, string]> = {
+				100: [0, 1, "/z100"], 200: [0, 100, "/z200"], 300: [10085, 100, "/z300"], 400: [0, 1, "/z400"], 500: [10085, 1, "/z500"],
+			};
+			for (const [pid, [uid, ppid, boot]] of Object.entries(procs)) {
+				mkdirSync(join(root, "proc", pid), { recursive: true });
+				writeFileSync(join(root, "proc", pid, "uid"), `${uid}\n`);
+				writeFileSync(join(root, "proc", pid, "status"), `Name:\tzygote64\nState:\tS (sleeping)\nTgid:\t${pid}\nPid:\t${pid}\nPPid:\t${ppid}\nTracerPid:\t0\n`);
+				writeFileSync(join(root, "proc", pid, "environ"), `ANDROID_ROOT=/system\0BOOTCLASSPATH=${boot}\0`);
+			}
+			writeFileSync(join(bin, "stat"), `#!/bin/sh\n[ "$1 $2" = "-c %u" ] && cat "$3/uid"\n`, { mode: 0o755 });
+			writeFileSync(join(bin, "content"), `#!/bin/sh\necho "Result: Bundle[{}] boot=$BOOTCLASSPATH ppid=$PPID args=$*"\n`, { mode: 0o755 });
+			// A line after the script: with exec it never runs (sh and dash would exec a last command by themselves).
+			const script = `${INDEX_SH.replaceAll("/proc/", `${root}/proc/`)}\necho after >&2`;
+			const run = (pids: string) => {
+				writeFileSync(join(bin, "pidof"), `#!/bin/sh\n[ "$1" = zygote64 ] && echo '${pids}'\n`, { mode: 0o755 });
+				return spawnSync(sh, ["-c", script, "sh", `${DOWNLOAD}/a b.txt`], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+			};
+			// The child, the app and a pid gone since pidof are passed over; with exec, content's parent is this test's process.
+			const ok = run("999 500 300 200 100");
+			assert.equal(ok.status, 0, ok.stderr);
+			assert.equal(ok.stdout.trim(), `Result: Bundle[{}] boot=/z100 ppid=${process.pid} args=call --uri content://media --method scan_file --arg ${DOWNLOAD}/a b.txt`);
+			assert.equal(ok.stderr, "", "content took the shell's place");
+			for (const [pids, why] of [["100 400", "more than one zygote64 under init: 100 400"], ["500 300 200", "no zygote64 under init"], ["", "no zygote64 under init"]]) {
+				const r = run(pids!);
+				assert.equal(r.status, 1, pids);
+				assert.equal(r.stdout, "", `${pids}: content did not run`);
+				assert.equal(r.stderr.trim(), why);
+			}
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+}
+
 // ---- a fake machine ----
 
 const done = (stdout: string, exitCode = 0, stderr = ""): Promise<ExecResult> => Promise.resolve({ stdout, stderr, exitCode, signal: null });
@@ -312,6 +354,11 @@ async function waitFor(cond: () => boolean, what: string) {
 	}
 	assert.fail(`timed out after 2 s waiting for ${what}`);
 }
+/** Lets the fake machine's promises and streams run under mocked timers (setImmediate is not mocked). */
+const settle = async () => {
+	for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+};
+const indexCalls = (m: { execs: Call[] }) => m.execs.filter((c) => c.args[1] === INDEX_SH);
 const rmCall = (user = FILES_USER): Call => ({ cmd: "rm", args: ["-f", `${DOWNLOAD}/${TEMP}`], user });
 const passwdCall: Call = { cmd: "/system/bin/sh", args: ["-c", FILES_PASSWD_SH], user: 0 };
 const indexCall = (name: string): Call => ({ cmd: "/system/bin/sh", args: ["-c", INDEX_SH, "sh", `${DOWNLOAD}/${name}`], user: 0 });
@@ -363,18 +410,82 @@ test("sendFile: INDEX starts as root on the landed path once the script ended, a
 	assert.deepEqual(m.execs.at(-1), { cmd: "am", args: ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], user: 0 });
 });
 
-test("sendFile: an INDEX that MediaStore does not answer is told to onIndexed, and the send still resolves", async () => {
-	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? done("") : undefined) });
-	const said: Array<string | null> = [];
-	assert.equal(await send(m.vm, bytesFile(8, "a.txt"), { onIndexed: (why) => said.push(why) }), "a.txt");
+test("INDEX: a failed one runs once more a second later; told null when the second works, else why; never a third", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const ok = () => done("Result: Bundle[{}]\n");
+	let answers: Array<() => Promise<ExecResult>> = [() => done("", 1, "no zygote64 under init\n"), ok];
+	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? (answers.shift() ?? ok)() : undefined) });
+	const said: Array<[string | null, string]> = [];
+	assert.equal(await send(m.vm, bytesFile(8, "a.txt"), { onIndexed: (why, path) => said.push([why, path]) }), "a.txt");
+	await settle();
+	assert.equal(indexCalls(m).length, 1);
+	assert.equal(indexing(m.vm), true, "a retry waits: the queue is not empty");
+	t.mock.timers.tick(999);
+	await settle();
+	assert.equal(indexCalls(m).length, 1);
+	t.mock.timers.tick(1);
+	await settle();
 	await indexed(m.vm);
-	assert.equal(said.length, 1);
-	assert.match(said[0]!, /a\.txt/);
-	const r = machine({ exec: (c) => (c.args[1] === INDEX_SH ? Promise.reject(new Error("gone")) : undefined) });
-	const r2: Array<string | null> = [];
-	await send(r.vm, bytesFile(8, "b.txt"), { onIndexed: (why) => r2.push(why) });
-	await indexed(r.vm);
-	assert.match(r2[0]!, /gone/);
+	assert.deepEqual(indexCalls(m), [indexCall("a.txt"), indexCall("a.txt")]);
+	assert.deepEqual(said, [[null, `${DOWNLOAD}/a.txt`]]);
+	assert.equal(indexing(m.vm), false);
+	// Twice: an empty answer (content without Android's environment), then a rejected exec.
+	answers = [() => done(""), () => Promise.reject(new Error("gone"))];
+	await send(m.vm, bytesFile(8, "b.txt"), { onIndexed: (why, path) => said.push([why, path]) });
+	await settle();
+	t.mock.timers.tick(1000);
+	await settle();
+	await indexed(m.vm);
+	assert.deepEqual(said[1], [`MediaStore did not index ${DOWNLOAD}/b.txt: gone`, `${DOWNLOAD}/b.txt`]);
+	t.mock.timers.tick(5000);
+	await settle();
+	assert.equal(indexCalls(m).length, 4, "two tries each");
+	assert.equal(indexing(m.vm), false);
+});
+
+test("INDEX: files that waited together are listed by one scan of Download; a file alone by its own path; indexing() is true until the queue is empty", async () => {
+	const held: Array<() => void> = [];
+	const m = machine({
+		exec: (c) => (c.args[1] === INDEX_SH ? new Promise<ExecResult>((r) => held.push(() => r({ stdout: "Result: Bundle[{}]\n", stderr: "", exitCode: 0, signal: null }))) : undefined),
+	});
+	const said: Array<[string | null, string]> = [];
+	const onIndexed = (why: string | null, path: string) => void said.push([why, path]);
+	assert.equal(indexing(m.vm), false);
+	await send(m.vm, bytesFile(8, "a.txt"), { onIndexed });
+	assert.equal(indexing(m.vm), true);
+	for (const n of ["b.txt", "c.txt", "d.txt"]) await send(m.vm, bytesFile(8, n), { onIndexed });
+	held[0]!();
+	await waitFor(() => held.length === 2, "the scan of Download");
+	assert.deepEqual(indexCalls(m), [indexCall("a.txt"), { cmd: "/system/bin/sh", args: ["-c", INDEX_SH, "sh", DOWNLOAD], user: 0 }]);
+	assert.deepEqual(said, [[null, `${DOWNLOAD}/a.txt`]]);
+	held[1]!();
+	await waitFor(() => said.length === 4, "b, c and d told");
+	assert.deepEqual(said.slice(1), ["b.txt", "c.txt", "d.txt"].map((n) => [null, `${DOWNLOAD}/${n}`]));
+	await indexed(m.vm);
+	assert.equal(indexing(m.vm), false);
+	await send(m.vm, bytesFile(8, "e.txt"), { onIndexed });
+	assert.deepEqual(indexCalls(m).at(-1), indexCall("e.txt"));
+	held[2]!();
+	await indexed(m.vm);
+	assert.equal(indexCalls(m).length, 3);
+});
+
+test("openDownloads waits at most OPEN_WAIT_MS (3 s) for the INDEX queue, then opens Download", async (t) => {
+	assert.equal(OPEN_WAIT_MS, 3000);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? new Promise<ExecResult>(() => {}) : undefined) });
+	await send(m.vm, bytesFile(8, "a.txt"));
+	let opened = false;
+	const open = openDownloads(m.vm).then(() => { opened = true; });
+	await settle();
+	t.mock.timers.tick(OPEN_WAIT_MS - 1);
+	await settle();
+	assert.equal(opened, false);
+	assert.ok(!m.execs.some((c) => c.cmd === "am"));
+	t.mock.timers.tick(1);
+	await open;
+	assert.deepEqual(m.execs.at(-1), { cmd: "am", args: ["start", "-a", "android.intent.action.VIEW_DOWNLOADS"], user: 0 });
+	assert.equal(indexing(m.vm), true, "the INDEX still runs");
 });
 
 test("INDEX runs one at a time: two sends never run INDEX together; the second starts when the first ends; indexed() waits for the queue's end (FS5)", async () => {
