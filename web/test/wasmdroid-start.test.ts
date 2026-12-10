@@ -233,6 +233,13 @@ test("android.ts: a receive's end is the visit's receipt", () => {
 	assert.ok(brought >= 0 && brought < offer);
 });
 
+test("android.ts: a share load that gets its phone asks to keep the browser's storage, as a visit does", () => {
+	const at = recv.indexOf('if (out.kind === "received" && isSaved(saved))');
+	assert.ok(at >= 0);
+	const received = recv.slice(at, recv.indexOf("return null;", at));
+	assert.ok(received.includes("void askPersist().then((on) => (facts.persist = on));"));
+});
+
 test("android.ts: only a visit sets what is kept, the image's front and the pieces, so a share visit shows no Delete download and fetches no front or pieces", () => {
 	for (const want of ["setKept({", "distroFront = ", "piecesToFetch = "]) assert.ok(once(src, want) && visit.includes(want), want);
 });

@@ -2210,6 +2210,8 @@ function startReceive(): boolean {
 			facts.saved = { made: saved.manifest.made, bytes: saved.manifest.bytes, release: saved.manifest.release, offered: true, received: true };
 			heldCards = null;
 			brought = true;
+			// The browser is asked to keep its storage for the received phone, as a visit asks (a share load runs none).
+			void askPersist().then((on) => (facts.persist = on));
 			offerLoaded(saved, gpu);
 			return null;
 		}
