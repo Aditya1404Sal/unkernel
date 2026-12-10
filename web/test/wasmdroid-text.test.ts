@@ -347,6 +347,21 @@ test("termEndText: each end in its words, saying only what happened (ruling F1: 
 	assert.equal(termEndText({ kind: "lost" }), "The phone's terminal server closed the shell. If New shell does not start, Restart Android.");
 });
 
+test("the terminal's sheet and panel take their visible words from here: Close is CLOSE_LABEL", () => {
+	const src = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
+	for (const f of ["TermSheet.tsx", "TermPanel.tsx"]) {
+		assert.ok(src(f).includes("{CLOSE_LABEL}"), f);
+		assert.ok(!/>\s*Close\s*</.test(src(f)), `${f}: no literal Close`);
+	}
+});
+
+test("the line console's input is editable while the shell opens (a phone's keyboard rises on the first tap); Enter waits for the shell", () => {
+	const sheet = readFileSync(new URL("../src/components/android/TermSheet.tsx", import.meta.url), "utf8");
+	assert.ok(sheet.includes('id="term-input"'));
+	assert.ok(!/readOnly/.test(sheet), "never read-only");
+	assert.ok(sheet.includes("if (termApi()?.run(el.value)) el.value = \"\";"), "run() refuses until the shell is open; the typed line stays");
+});
+
 test("the key bar's labels and names", () => {
 	assert.deepEqual(TERM_KEY_LABELS, { esc: "Esc", tab: "Tab", ctrl: "Ctrl", "^c": "^C", left: "←", up: "↑", down: "↓", right: "→", "|": "|", "/": "/", "-": "-", "~": "~" });
 	assert.deepEqual(TERM_KEY_NAMES, { "^c": "Ctrl-C", left: "Left", up: "Up", down: "Down", right: "Right" });

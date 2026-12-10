@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent 
 import { flushSync } from "react-dom";
 import { keyboardInset } from "../../android-term.ts";
 import { hideTerm, termApi, termOff, useAndroidUi } from "../../android-ui.ts";
-import { TERM_INPUT_HINT, TERM_INPUT_LABEL, TERM_LABEL, TERM_NEW_LABEL, TERM_NOTE, TERM_STARTING, TERM_STOP_LABEL, termPrompt } from "../../wasmdroid-text.ts";
+import { CLOSE_LABEL, TERM_INPUT_HINT, TERM_INPUT_LABEL, TERM_LABEL, TERM_NEW_LABEL, TERM_NOTE, TERM_STARTING, TERM_STOP_LABEL, termPrompt } from "../../wasmdroid-text.ts";
 
 /** The prompt shows at most this many characters; a longer one loses its start (the working directory's end matters). */
 const PROMPT_MAX = 28;
@@ -62,7 +62,8 @@ export function TermSheet() {
 		if (el && atBottom.current) el.scrollTop = el.scrollHeight;
 	}, [term.lines, open]);
 	// The input takes the focus when the sheet opens (the opening tap's own task, so a phone raises its keyboard), and
-	// again when New shell brings the input back.
+	// again when New shell brings the input back. It stays editable while the shell opens (a read-only field raises no
+	// keyboard): Enter does nothing until the shell runs (run() refuses), and the typed line stays.
 	const ended = term.state === "ended";
 	useLayoutEffect(() => {
 		if (open && !ended) input.current?.focus();
@@ -87,7 +88,7 @@ export function TermSheet() {
 		<section id="term-sheet" role="region" aria-label={TERM_LABEL} onKeyDown={onKeyDown}>
 			<div className="term-head">
 				<h2>{TERM_LABEL}</h2>
-				<button type="button" className="cc-link" onClick={close}>Close</button>
+				<button type="button" className="cc-link" onClick={close}>{CLOSE_LABEL}</button>
 			</div>
 			<p className="term-note">{TERM_NOTE}</p>
 			<div ref={out} className="term-out" role="log" onScroll={(e) => {
@@ -108,7 +109,7 @@ export function TermSheet() {
 				<form className="term-line" onSubmit={submit}>
 					<span className="term-prompt" aria-hidden="true">{cutPrompt(termPrompt(term.cwd))}</span>
 					<input ref={input} id="term-input" type="text" aria-label={TERM_INPUT_LABEL} placeholder={TERM_INPUT_HINT}
-						readOnly={opening} enterKeyHint="send" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
+						enterKeyHint="send" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
 					{term.running && <button type="button" className="btn btn-sm" onMouseDown={keep} onClick={() => termApi()?.stop()}>{TERM_STOP_LABEL}</button>}
 				</form>
 			)}
