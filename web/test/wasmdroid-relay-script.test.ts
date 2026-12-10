@@ -117,3 +117,10 @@ test("the how-to's commands are the ones each script names", () => {
 	assert.ok(RELAY_HOWTO[1]!.includes(`\`${RUN_PS1}\``));
 	assert.ok(RELAY_HOWTO[1]!.includes("wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1"));
 });
+
+test("relay.sh stops the relay on Ctrl+C, Ctrl+\\, hang-up and TERM", () => {
+	const sh = readFileSync(SH, "utf8");
+	for (const [sig, code] of [["INT", 130], ["QUIT", 131], ["TERM", 143], ["HUP", 129]] as const)
+		assert.match(sh, new RegExp(`^\\ttrap 'stop ${code}' ${sig}$`, "m"), sig);
+	assert.match(sh, /^\ttrap - INT QUIT TERM HUP$/m);
+});

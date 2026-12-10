@@ -81,7 +81,7 @@ find_python() {
 }
 
 stop() {
-	trap - INT TERM HUP
+	trap - INT QUIT TERM HUP
 	if [ -n "${pid:-}" ]; then
 		kill "$pid" 2>/dev/null
 		wait "$pid" 2>/dev/null
@@ -121,6 +121,7 @@ main() {
 	esac
 
 	trap 'stop 130' INT
+	trap 'stop 131' QUIT
 	trap 'stop 143' TERM
 	trap 'stop 129' HUP
 	"$relay" -I -c "$LAUNCH" --host 127.0.0.1 --port "$PORT" --log-level critical </dev/null &
