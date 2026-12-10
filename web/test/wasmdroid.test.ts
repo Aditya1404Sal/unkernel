@@ -7,7 +7,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_TEST_KEY, turnstileKeyFor } from "../scripts/turnstile.ts";
-import { DAILY_LIMIT_HINT, DEFAULT_SET, PAGE_BASE, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
+import { localBuildFor } from "../scripts/local-build.ts";
+import { DAILY_LIMIT_HINT, DEFAULT_SET, LOCAL_RUN, LOCAL_SESSION_TOKEN, localRelayHost, PAGE_BASE, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v6/1080/set.json", auto: false });
@@ -122,4 +123,27 @@ test("inAppBrowser: an app's built-in browser (Android WebView, Instagram, X) is
 	assert.equal(inAppBrowser("Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0"), false);
 	assert.equal(inAppBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"), false);
 	assert.equal(inAppBrowser("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36"), false);
+});
+
+test("localBuildFor: KW_WASMDROID_LOCAL=1 needs a relay on this computer, and is not the test site", () => {
+	assert.equal(localBuildFor({}), false);
+	assert.equal(localBuildFor({ KW_WASMDROID_LOCAL: "0", KW_WISP: "wss://wasmdroid.dev/wisp/" }), false);
+	for (const w of ["ws://127.0.0.1:8497/wisp/", "ws://localhost:8497/wisp/", "/wisp/"]) assert.equal(localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: w }), true, w);
+	for (const w of [undefined, "", "wss://wasmdroid.dev/wisp/", "ws://192.168.1.5:8497/wisp/", "ws://127.0.0.1:8497/wisp/,wss://wasmdroid.dev/wisp/", "//wasmdroid.dev/wisp/"])
+		assert.throws(() => localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: w }), /KW_WISP/, String(w));
+	assert.throws(() => localBuildFor({ KW_WASMDROID_LOCAL: "1", KW_WISP: "/wisp/", KW_WASMDROID_TEST: "1" }), /KW_WASMDROID_TEST/);
+});
+test("LOCAL_RUN: a build without KW_WASMDROID_LOCAL=1 is not a local run", () => assert.equal(LOCAL_RUN, false));
+test("LOCAL_SESSION_TOKEN is the test key's token, which the local server accepts", () => assert.equal(LOCAL_SESSION_TOKEN, "XXXX.DUMMY.TOKEN.XXXX"));
+test("a local run gets no daily-limit hint", () => {
+	const page = new URL("https://wasmdroid.dev/");
+	const text = "GET /lineage/v6/1080/home.kwsnap.gz answered 429";
+	assert.equal(limitHintFor("/files/distros/android.erofs", page, true), null);
+	assert.equal(limitHintIn(text, page, true), null);
+	assert.equal(limitHintIn(text, page, false), DAILY_LIMIT_HINT);
+});
+test("localRelayHost: the host of the build's first relay; a relative one is on the page's host", () => {
+	assert.equal(localRelayHost(["ws://127.0.0.1:8497/wisp/"], "127.0.0.1:8497"), "127.0.0.1:8497");
+	assert.equal(localRelayHost(["/wisp/"], "127.0.0.1:9000"), "127.0.0.1:9000");
+	assert.equal(localRelayHost([], "127.0.0.1:9000"), "127.0.0.1:9000");
 });

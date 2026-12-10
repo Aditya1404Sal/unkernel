@@ -4,6 +4,9 @@
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
+/** Whether `hostname` (URL.hostname form) is one of this computer's names. */
+export const isLoopbackHost = (hostname: string): boolean => LOOPBACK.has(hostname);
+
 /** Whether a ?wisp= server may be used: the page's own host (ws or wss), a loopback host, or anything on a test or dev build. */
 export function wispAllowed(url: string, pageHost: string, open: boolean): boolean {
 	if (open) return true;
@@ -14,7 +17,7 @@ export function wispAllowed(url: string, pageHost: string, open: boolean): boole
 		return false;
 	}
 	if (u.protocol !== "ws:" && u.protocol !== "wss:") return false;
-	return u.host === pageHost || LOOPBACK.has(u.hostname);
+	return u.host === pageHost || isLoopbackHost(u.hostname);
 }
 
 /** The Wisp servers of a visit: the ?wisp= value (0: none, else a comma list, kept only where allowed), or the build's own. */

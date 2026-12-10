@@ -42,6 +42,23 @@ export const SITE = {
 /** A build of the test site (KW_WASMDROID_TEST=1): ?iphone=1 lets any phone through (phoneDoor) and the circle has a red Boot fresh. */
 export const TEST_SITE: boolean = typeof __KW_WASMDROID_TEST__ === "boolean" ? __KW_WASMDROID_TEST__ : false;
 
+/** A build of the local run (KW_WASMDROID_LOCAL=1, scripts/local-build.ts): its relay is on this computer and there is no daily limit. */
+export const LOCAL_RUN: boolean = typeof __KW_WASMDROID_LOCAL__ === "boolean" ? __KW_WASMDROID_LOCAL__ : false;
+
+/** The session token Cloudflare's always-passing test key gives; the local server accepts exactly it. */
+export const LOCAL_SESSION_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+
+/** The host of a local build's first relay; a relative one (or none) is on the page's own host. */
+export function localRelayHost(builtIn: readonly string[], pageHost: string): string {
+	const first = builtIn[0];
+	if (!first || first.startsWith("/")) return pageHost;
+	try {
+		return new URL(first).host;
+	} catch {
+		return pageHost;
+	}
+}
+
 /** Whether a phone or tablet is refused before any request: one that is not Android (`ua`, the user agent; an iPhone or iPad does not run it yet), unless `door` (phoneDoor). */
 export function phoneRefused(mobile: boolean, ua: string, door: boolean): boolean {
 	return mobile && !/Android/i.test(ua) && !door;
@@ -103,8 +120,9 @@ const WORKER_ROUTES = ["/lineage/", "/files/"];
 /** Whether `u` is on the page's origin and one of the Worker's routes (its answers carry `x-wasmdroid: 1`, and the big ones need the cookie). */
 export const isWorkerRoute = (u: URL, page: URL): boolean => u.origin === page.origin && WORKER_ROUTES.some((p) => u.pathname.startsWith(p));
 
-/** DAILY_LIMIT_HINT when `url` (resolved against `page`) is on the page's origin and one of the Worker's routes, else null. */
-export function limitHintFor(url: string, page: URL): string | null {
+/** DAILY_LIMIT_HINT (null on a local run) when `url` (resolved against `page`) is on the page's origin and one of the Worker's routes, else null. */
+export function limitHintFor(url: string, page: URL, local = LOCAL_RUN): string | null {
+	if (local) return null;
 	let u: URL;
 	try {
 		u = new URL(url, page);
@@ -115,9 +133,10 @@ export function limitHintFor(url: string, page: URL): string | null {
 }
 
 /** limitHintFor for a failure's text: the hint when the text names a path of one of the Worker's routes. */
-export function limitHintIn(text: string, page: URL): string | null {
+export function limitHintIn(text: string, page: URL, local = LOCAL_RUN): string | null {
+	if (local) return null;
 	for (const m of text.matchAll(/(?<![\w.-])\/(?:lineage|files)\/[^\s)"',;]*/g)) {
-		const hint = limitHintFor(m[0], page);
+		const hint = limitHintFor(m[0], page, false);
 		if (hint) return hint;
 	}
 	return null;

@@ -5,7 +5,7 @@
 //   node --test web/test/wasmdroid-wisp.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { wispAllowed, wispServersFor } from "../src/wasmdroid-wisp.ts";
+import { isLoopbackHost, wispAllowed, wispServersFor } from "../src/wasmdroid-wisp.ts";
 
 const HOST = "wasmdroid.dev";
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
@@ -34,4 +34,9 @@ test("wispServersFor: 0 is none, a refused value falls back to the built-in serv
 	assert.deepEqual(wispServersFor("ws://127.0.0.1:8479/", BUILT, HOST, false), ["ws://127.0.0.1:8479/"]);
 	assert.deepEqual(wispServersFor("ws://127.0.0.1:8479/,wss://evil.example/", BUILT, HOST, false), BUILT);
 	assert.deepEqual(wispServersFor("wss://evil.example/", BUILT, HOST, true), ["wss://evil.example/"]);
+});
+
+test("isLoopbackHost: this computer's names only", () => {
+	for (const h of ["127.0.0.1", "localhost", "[::1]"]) assert.equal(isLoopbackHost(h), true, h);
+	for (const h of ["localhost.", "127.0.0.1.evil.example", "0.0.0.0", "192.168.1.5"]) assert.equal(isLoopbackHost(h), false, h);
 });

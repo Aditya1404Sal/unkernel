@@ -20,6 +20,8 @@
 // KW_WISP=<url>[,<url>...]: the page's default Wisp servers (__KW_WISP__,
 // src/net.ts) instead of the project's, which refuses other origins; a
 // relative URL (/wisp/) is on the page's own origin.
+// KW_WASMDROID_LOCAL=1: wasmdroid's local run (__KW_WASMDROID_LOCAL__, scripts/local-build.ts); the build
+// fails unless KW_WISP names only relays on this computer, and it is not the test site.
 //
 // The guest GL renderer (virgl.mjs and virgl.wasm, only with the page's GL
 // option) and the Vulkan translator (kwvk-naga.wasm, only with the Vulkan
@@ -73,6 +75,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
+import { localBuildFor } from "./scripts/local-build.ts";
 import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, type AndroidPage } from "./scripts/kernel.ts";
 import { RELEASE, RELEASE_CHANGES, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
@@ -231,7 +234,8 @@ export default defineConfig({
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
 				const turnstile = turnstileKeyFor(process.env, command === "serve", android);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_BASE__: JSON.stringify(base) } };
+				const wasmdroidLocal = localBuildFor(process.env);
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{
