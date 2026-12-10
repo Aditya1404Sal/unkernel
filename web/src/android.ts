@@ -599,7 +599,7 @@ function milestone(l: string) {
 	// `kwlook: dark set in 9 s` once a look is on (facts.looks).
 	const seen = lookLine(l);
 	if (seen) {
-		night.look = seen;
+		night.seen(seen);
 		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
 		if (set) {
 			mark("look_set");

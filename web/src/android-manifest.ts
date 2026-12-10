@@ -978,7 +978,7 @@ export type NightAsk =
 export class NightMode {
 	/**
 	 * Android's night mode as the page knows it: a restored snapshot's (its manifest's scheme), then the mode of the last
-	 * command asked for (null once it failed); null: not known.
+	 * command asked for (null once it failed) or of a look switch Android made itself (seen()); null: not known.
 	 */
 	android: Night["mode"] | null;
 	/** What the image's look service reported last; null before its first line. */
@@ -988,6 +988,10 @@ export class NightMode {
 	#seq = 0;
 	#held = false;
 	#late = false;
+	/** The seq of the last command ended (they end in order): none runs while it is #seq. */
+	#ended = 0;
+	/** The look of a switch begun with no command running and none asked since. */
+	#begun: Scheme | null = null;
 
 	constructor(send: (mode: Night["mode"]) => Promise<string>, android: Night["mode"] | null = null) {
 		this.#send = send;
@@ -1009,13 +1013,28 @@ export class NightMode {
 		if (!night) return { kind: "kept", night: want };
 		const seq = ++this.#seq;
 		this.android = night.mode;
+		this.#begun = null;
 		const done = this.#chain.then(() => this.#send(night.mode)).catch((e: unknown) => `Android's night mode was not set: ${firstLine(e)}`).then((why) => {
+			this.#ended = seq;
 			// A newer command's mode stands; the last one's failure leaves the mode not known.
 			if (why && seq === this.#seq) this.android = null;
 			return why;
 		});
 		this.#chain = done;
 		return { kind: "sent", night, done, latest: () => seq === this.#seq };
+	}
+
+	/**
+	 * A look-service line (lookLine's) in `look`. A switch begun with no command of the page running or asked since is
+	 * Android's own (a theme set inside Android): once that look is in place, it is `android`.
+	 */
+	seen(l: LookSeen): void {
+		if (!l.applied) this.#begun = this.#ended === this.#seq ? l.look : null;
+		else {
+			if (l.look === this.#begun) this.android = l.look === "dark" ? "yes" : "no";
+			this.#begun = null;
+		}
+		this.look = l;
 	}
 
 	/**

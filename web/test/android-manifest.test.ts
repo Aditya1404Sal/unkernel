@@ -1069,6 +1069,60 @@ test("NightMode.saveWaits: a Save waits until the look service has a look in pla
 	assert.equal(new NightMode(() => Promise.resolve(""), "yes").saveWaits(), "the image's look service has reported no look yet", "after a restore: no line yet");
 });
 
+test("NightMode: a dark theme switched inside Android: once the look service has it in place, a Save no longer waits, and the page's light theme is sent again", async () => {
+	const { send, cmds } = nightSends();
+	// A light phone restored (its manifest's scheme), the light look in place.
+	const night = new NightMode(send, "no");
+	night.seen({ look: "light", applied: true });
+	assert.equal(night.saveWaits(), "");
+	// Quick settings' dark theme: the look service's next check begins the dark look, then has it in place.
+	night.seen({ look: "dark", applied: false });
+	assert.equal(night.saveWaits(), "the image's look service is applying the dark look", "never a half-applied look");
+	night.seen({ look: "dark", applied: true });
+	assert.equal(night.saveWaits(), "", "the dark look is Android's own mode now");
+	assert.equal(night.android, "yes");
+	// The page's light theme asked again: Android is dark now, so the command goes.
+	assert.equal(night.ask(LIGHT).kind, "sent");
+	await tick();
+	assert.deepEqual(cmds.map((c) => c.mode), ["no"]);
+});
+
+test("NightMode: a look switch that began before the page's last ask, or while it ran, does not stand for Android's mode", async () => {
+	const { send, cmds } = nightSends();
+	// The page asked dark; the look service begins it; the page asks light before the dark look is in place.
+	const night = new NightMode(send, "no");
+	night.seen({ look: "light", applied: true });
+	night.ask(DARK);
+	await tick();
+	cmds[0]!.end("");
+	await tick();
+	night.seen({ look: "dark", applied: false });
+	night.ask(LIGHT);
+	await tick();
+	cmds[1]!.end("");
+	await tick();
+	night.seen({ look: "dark", applied: true });
+	assert.equal(night.android, "no", "the dark switch was the page's older ask");
+	assert.equal(night.saveWaits(), "Android's night mode is no, and the image's look service has not applied the light look yet");
+	night.seen({ look: "light", applied: false });
+	night.seen({ look: "light", applied: true });
+	assert.equal(night.saveWaits(), "");
+	// A switch that begins while the page's command runs: it may have read the mode before the command.
+	night.ask(DARK);
+	await tick();
+	night.seen({ look: "light", applied: false });
+	cmds[2]!.end("");
+	await tick();
+	night.seen({ look: "light", applied: true });
+	assert.equal(night.android, "yes", "the page's ask stands");
+});
+
+test("the android page hands every look-service line to NightMode.seen", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /const seen = lookLine\(l\);\n\tif \(seen\) \{\n\t\tnight\.seen\(seen\);/);
+	assert.doesNotMatch(src, /night\.look = seen/);
+});
+
 test("lookLine: the look service's console lines, a look in place or not yet; any other line is none", () => {
 	const cases: Array<[string, ReturnType<typeof lookLine>]> = [
 		["[   61.310374] unkwatch: look dark", { look: "dark", applied: true }],
