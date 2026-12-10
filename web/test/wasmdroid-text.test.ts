@@ -260,7 +260,7 @@ test("the theme switch is called Theme", () => {
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives."] },
+		{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives.", "A shared phone now opens without downloading a phone first."] },
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 			"Before anything is sent, you both see two check words. Read them to each other, then press Send.",

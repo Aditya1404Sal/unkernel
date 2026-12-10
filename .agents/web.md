@@ -3682,18 +3682,26 @@ gives none, so local pages stay offline), and a pair without a direct
 path ends no-path (`NO_PATH`), the sender's card offering Download a copy.
 
 A link opened in a new tab is received after the session (a dev server:
-at once), beside the visit, as one saved-phone task, the way a file loads:
-its build (`saveBuildMismatch`) and `fitsHere` (CPUs, screen, memory, this
-device's GPU) checked, the replace question (`askToReplace`), the parts
-into the other slot (`beginSave`). While it runs the welcome, update,
-gone and unreadable cards and Load from file wait, Start waits, nothing
-presses Start by itself, and the set's GPU check does not stop the visit
-(the shared phone's own check decides). The secret goes once the room
-answered, or with gone or taken. Received, the phone is offered and
-continued as a loaded file is (`offerLoaded`); this side's Cancel or No
-brings the cards back with nothing changed; any other end shows its
-`shareEndText("get", …)`, and a replace question still open closes with
-it. When another tab holds the one-tab lock, the
+at once), with no download of the set beside it, as one saved-phone
+task, the way a file loads: its build (`saveBuildMismatch`) and
+`fitsHere` (CPUs, screen, memory, this device's GPU) checked, the replace
+question (`askToReplace`), the parts into the other slot (`beginSave`).
+While it runs the welcome, update, gone and unreadable cards and Load
+from file wait, Start waits, and nothing presses Start by itself.
+`startPhone` (`wasmdroid-start.ts`) awaits the receive's end
+(`shareEnd`) before any visit: the phone it wrote is continued at once;
+a receive that brings no phone, or a Continue that fails, downloads the
+set as a plain visit does. A load with a link runs no GPU check of the
+set (the shared phone's own check decides), and the 1440p probe waits
+for a visit or the running phone; a link opened during the visit stops
+it (`ShareCame`); `kept` stays null, so no Delete download or Download
+row, unless the fallback visit runs. The secret goes once the room
+answered, or with gone or taken. Received, the phone is offered
+(`offerLoaded`, which also presses Continue for a link opened at Start)
+and continued once; this side's Cancel or No brings the cards back with
+nothing changed; any other end shows its `shareEndText("get", …)`, and a
+replace question still open closes with it.
+When another tab holds the one-tab lock, the
 circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
 the reload (`keepForReload`, right before `location.reload()`). A link
 opened in a tab that has the page already comes as a `hashchange`: the

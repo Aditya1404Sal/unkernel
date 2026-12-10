@@ -69,8 +69,10 @@
 // manifest.json (android-gpu.ts), which names that look.
 // Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; browser
 // to browser, no relay) while the phone runs on, the tab keeping the saved phone's lock until the share ends. A link opened here
-// (#get=) receives the shared phone beside the visit, as a loaded file loads, and continues it (once per browser: a used
-// link is refused); a tab whose phone runs asks first, then reloads with the link's secret kept for that reload only.
+// (#get=) receives the shared phone, as a loaded file loads, with no download of the set beside it, and continues it
+// once written (once per browser: a used link is refused); a receive that brings no phone, or a Continue that fails,
+// downloads the set as a plain visit does. A tab whose phone runs asks first, then reloads with the link's secret kept
+// for that reload only.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -135,7 +137,7 @@ import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type Sav
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
-import { startPhone, type StartChoice } from "./wasmdroid-start.ts";
+import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SHARE_HOLDS,
@@ -942,6 +944,15 @@ function onResChosen(res: Res) {
 	resWake?.();
 }
 
+/** Whether the site has the 1440p set (the screen switch shows then), asked once: at a load, a visit or a running phone. */
+let probed1440 = false;
+function probe1440(): void {
+	if (probed1440) return;
+	probed1440 = true;
+	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
+		.then(setHas1440, () => {});
+}
+
 /**
  * The visit's files at the screen size `res`: the set's manifest and plan (a link or set that is refused leaves a fresh
  * boot, with its reason), then what the circle downloads into the store (visitItems: the kernel, the snapshot, the data
@@ -949,6 +960,7 @@ function onResChosen(res: Res) {
  * size's files stay in the store. A store that fails to write (a full disk) is replaced by memory for this visit.
  */
 async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
+	probe1440();
 	setCircle({ kind: "downloading", got: 0, total: 0 });
 	// A visit at another screen size fetches other files: the Download row is unknown again until this one knows.
 	setKept(null);
@@ -1118,6 +1130,7 @@ function startLatest() {
 /**
  * Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start
  * does there; `auto` is pressed by itself there ("new" unless a file loaded meanwhile, "continue" while a save is offered).
+ * A share link's receive that starts during the visit stops it (ShareCame, to startPhone).
  */
 async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
 	for (;;) {
@@ -1128,6 +1141,7 @@ async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Vis
 			v = await visitFor(s, res, ac.signal);
 		} catch (e) {
 			if (ac.signal.reason instanceof ResSwitched) continue;
+			if (ac.signal.reason instanceof ShareCame) throw ac.signal.reason;
 			throw e;
 		}
 		setCircle({ kind: "ready" });
@@ -1239,9 +1253,11 @@ async function main() {
 	}
 	const s = served!;
 	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
-	// fresh boot saves nothing to compare, so it skips the check.
+	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
+	// the shared phone's own check decides.
+	const shareAtLoad = !!shareSecret;
 	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
-	const gpuCheck = reportSet ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
+	const gpuCheck = reportSet && !shareAtLoad ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
@@ -1303,8 +1319,7 @@ async function main() {
 	// From here a saved phone's file may load, and its Continue waits for Start as the welcome card's does.
 	loadOpen = true;
 	uiLoad({ canLoad: true });
-	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
-		.then(setHas1440, () => {});
+	if (!shareAtLoad) probe1440();
 	// The human check, then the session; a dev server fetches directly.
 	if (!DEV) {
 		setCircle({ kind: "checking" });
@@ -1333,7 +1348,8 @@ async function main() {
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
 	sessionOk();
-	// A share link's phone is received beside the visit; Start waits for it, so nothing presses Start by itself then.
+	// A share link's phone is received first, with no visit (startPhone awaits its end), so nothing presses Start by
+	// itself then.
 	const receives = startReceive();
 	// A new phone at once ("start", or ?start=1 / Restart without a save; a dev server unless ?start=0); with a saved
 	// phone to offer, the welcome card waits for the visitor, unless Next "continue" pressed Continue already.
@@ -1573,6 +1589,8 @@ async function fetchPieces(vm: WorkerKernel) {
  * restored, a set's snapshot or the saved phone; its `tries` 2 after a second try); a fresh boot's Save button.
  */
 function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
+	// A received phone's panel needs it for its Screen switch.
+	probe1440();
 	const booted = !from;
 	mark("running");
 	setCircle({ kind: "running" });
@@ -2138,7 +2156,7 @@ let shareEnd: Promise<boolean> | null = null;
 /** The landing's saved-phone cards as the visit set them, hidden while a receive runs and back after one that brought no phone. */
 let heldCards: Pick<AndroidUi, "welcome" | "oldSave" | "unreadableSave"> | null = null;
 
-/** The link's phone received beside the visit in one saved-phone task, checked and written as a loaded file; false when none starts. */
+/** The link's phone received in one saved-phone task, checked and written as a loaded file, its end in shareEnd; false when none starts. */
 function startReceive(): boolean {
 	const secret = shareSecret;
 	if (!secret || receiveRuns || !served || !loadOpen || androidUi.get().phase !== "landing") return false;
@@ -2177,7 +2195,11 @@ function startReceive(): boolean {
 		answerReplace(false);
 		return { out, saved: out.kind === "received" ? await readSaved() : null };
 	}, holds);
-	void got.then((g) => {
+	// The receive's end, which startPhone awaits before any visit: true once its phone is offered (and Continue pressed).
+	let brought = false;
+	shareEnd = got.then((g) => {
+		// Cleared before the offer presses Continue: a Continue that then fails visits, with no second Continue of it.
+		shareEnd = null;
 		if (g === "other-tab") {
 			sharedEnd(f, { kind: "ended", why: "other-tab" });
 			return { stage: "ended", text: RECEIVE_OTHER_TAB } as const;
@@ -2187,6 +2209,7 @@ function startReceive(): boolean {
 		if (out.kind === "received" && isSaved(saved)) {
 			facts.saved = { made: saved.manifest.made, bytes: saved.manifest.bytes, release: saved.manifest.release, offered: true, received: true };
 			heldCards = null;
+			brought = true;
 			offerLoaded(saved, gpu);
 			return null;
 		}
@@ -2199,13 +2222,16 @@ function startReceive(): boolean {
 		return { stage: "ended", text: shareEndText("get", "broken") } as const;
 	}).then((card) => {
 		receiveRuns = false;
+		shareEnd = null;
 		uiReceive(card);
 		uiLoad({ canLoad: loadOpen });
-		if (!heldCards) return;
-		uiWelcome(heldCards.welcome);
-		uiOldSave(heldCards.oldSave);
-		uiUnreadable(heldCards.unreadableSave);
-		heldCards = null;
+		if (heldCards) {
+			uiWelcome(heldCards.welcome);
+			uiOldSave(heldCards.oldSave);
+			uiUnreadable(heldCards.unreadableSave);
+			heldCards = null;
+		}
+		return brought;
 	});
 	return true;
 }
@@ -2246,7 +2272,8 @@ addEventListener("hashchange", () => {
 	const ui = androidUi.get();
 	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
 	shareSecret = secret;
-	if (ui.phase === "landing") return void sessionReady.then(() => startReceive());
+	// On the landing a receive that starts stops the running visit (a download of the set; at Start, nothing to stop).
+	if (ui.phase === "landing") return void sessionReady.then(() => { if (startReceive()) current?.abort(new ShareCame()); });
 	if (ui.ended) return reloadKeepingShare();
 	void receiveWhileRunning(secret);
 });
