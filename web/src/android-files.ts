@@ -27,7 +27,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { cleanup, IDLE_MS, Idle, idleWatch, pipeCounted, readText, TooLong } from "./android-apk.ts";
 import { guestName, NotAFile, readPaths } from "./upload.ts";
-import { FILE_CHANGED, FILE_GONE, filesIdle, filesUnread, filesUserFailed, type FilesTab } from "./wasmdroid-text.ts";
+import { FILE_CHANGED, FILE_GONE, filesIdle, filesShort, filesTaken, filesUnread, filesUserFailed, type FilesTab } from "./wasmdroid-text.ts";
 
 /** The user every shared-file call runs as: shell. Never root. */
 export const FILES_USER = 2000;
@@ -70,9 +70,10 @@ class Unread extends Error {}
 /**
  * The in script, as FILES_USER: `/system/bin/sh -c IN_SH sh NAME SIZE DIR TEMP`. In DIR it writes stdin to TEMP,
  * made with noclobber (a TEMP already there, a file or a link, stops it and is left as it is), and checks its byte
- * count is SIZE (else `got N of SIZE bytes`). Then it claims the first free name among NAME, `STEM (1).EXT` …
+ * count is SIZE (else the line `short N`). Then it claims the first free name among NAME, `STEM (1).EXT` …
  * `STEM (999).EXT` with noclobber (a name taken by a file, a folder or a link is skipped; a claim that fails on a free
- * name is an error), moves TEMP onto it and prints the name. Any exit before the end removes TEMP and the claimed name.
+ * name is an error; all taken: the line `taken`), moves TEMP onto it and prints the name. Any exit before the end
+ * removes TEMP and the claimed name. sendFile words `short N` and `taken` (filesShort, filesTaken).
  */
 export const IN_SH = `set -C
 cd "$3" || exit 1
@@ -87,7 +88,7 @@ trap 'exit 1' HUP INT TERM
 cat >> "$T" || exit 1
 n=$(wc -c < "$T") || exit 1
 n=\${n##* }
-[ "$n" = "$2" ] || { echo "got $n of $2 bytes" >&2; exit 1; }
+[ "$n" = "$2" ] || { echo "short $n" >&2; exit 1; }
 N=$1 i=0
 while :; do
 	if [ ! -e "$N" ] && [ ! -L "$N" ]; then
@@ -95,7 +96,7 @@ while :; do
 		[ -e "$N" ] || [ -L "$N" ] || { echo "$e" >&2; exit 1; }
 	fi
 	i=$((i + 1))
-	[ "$i" -le 999 ] || { echo "$1 and $S (1)$E to $S (999)$E are taken" >&2; exit 1; }
+	[ "$i" -le 999 ] || { echo taken >&2; exit 1; }
 	N="$S ($i)$E"
 done
 C=$N
@@ -254,13 +255,13 @@ export interface SendOptions {
  * Sends `file` into Download (IN_SH as FILES_USER, the file's stream piped and counted); resolves with the name it
  * landed under, and queues its INDEX without waiting for it. An abort, the idle limit or a file the browser cannot read
  * kills the writer (TERM; KILL at the idle limit) and removes the temp as FILES_USER. An abort after the last byte
- * lets the file land (the script may have moved it already); the next send rejects at its top. The guest's own words
- * are the error when the script fails; it removes its temp itself.
+ * lets the file land (the script may have moved it already); the next send rejects at its top. When the script fails,
+ * its lines are the error (its codes worded by the page, the tools' words as they are); it removes its temp itself.
  */
 export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Promise<string> {
 	if (!TEMP_NAME.test(o.temp)) throw new Error(`not a temporary name: ${JSON.stringify(o.temp)}`);
 	if (o.signal.aborted) throw new Cancelled("cancelled");
-	const limitMs = o.limitMs ?? IDLE_MS;
+	const limitMs = o.limitMs ?? IDLE_MS, name = downloadName(file.name);
 	let p: Subprocess | undefined;
 	let stopWith: "TERM" | "KILL" | undefined;
 	let stopped = false, spawned = false, over = false;
@@ -282,7 +283,7 @@ export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Pro
 		w.arm();
 		await guard(ensureFilesUser(v));
 		spawned = true;
-		const spawning = v.spawn(SH, ["-c", IN_SH, "sh", downloadName(file.name), String(file.size), DOWNLOAD, o.temp], { pty: false, user: FILES_USER });
+		const spawning = v.spawn(SH, ["-c", IN_SH, "sh", name, String(file.size), DOWNLOAD, o.temp], { pty: false, user: FILES_USER });
 		spawning.then((q) => {
 			p = q;
 			if (stopWith) stop(stopWith);
@@ -308,7 +309,11 @@ export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Pro
 			startIndex(v, `${DOWNLOAD}/${stdout}`, o.onIndexed);
 			return stdout;
 		}
-		const words = stderr.split("\n").map((l) => l.trim()).filter(Boolean).join("; ");
+		const words = stderr.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+			if (l === "taken") return filesTaken(name);
+			const short = /^short (\d+)$/.exec(l);
+			return short ? filesShort(Number(short[1]), file.size) : l;
+		}).join("; ");
 		const how = end.type === "exit" ? `exit ${end.code}` : end.type === "signal" ? `signal ${end.signal}` : `the session was ${end.type}`;
 		// A script that did not exit (killed, or the session lost) may have left its temp.
 		const also = end.type === "exit" ? "" : await cleanup(v, `remove ${DOWNLOAD}/${o.temp}`, "rm", ["-f", `${DOWNLOAD}/${o.temp}`], { user: FILES_USER });

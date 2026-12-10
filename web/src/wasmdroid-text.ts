@@ -456,6 +456,14 @@ export const filesUnread = (name: string, why: string) => `${FILES_UNREAD} ${nam
 export const FILE_CHANGED = "(it changed since it was chosen)";
 export const FILES_IDLE = "no progress from the phone";
 export const filesIdle = (ms: number) => `${FILES_IDLE} for ${ms / 1000} s`;
+/** IN_SH's `short N`: the phone got fewer bytes than the file has. */
+export const filesShort = (got: number, size: number) => `the phone got ${got} of ${size} bytes`;
+/** IN_SH's `taken`: the name and its 999 numbered copies are all in Download (STEM and EXT split as the script does). */
+export function filesTaken(name: string): string {
+	const dot = name.lastIndexOf(".");
+	const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+	return `${name} and ${stem} (1)${ext} to ${stem} (999)${ext} are taken in Download`;
+}
 /** Why a listed file cannot be saved now: it went, or a folder took its name. */
 export const FILE_GONE = "it is no longer in the phone, or it is a folder now";
 export const filesUserFailed = (why: string) => `the phone could not be set up for files: ${why}`;

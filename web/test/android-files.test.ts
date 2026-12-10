@@ -20,7 +20,7 @@ import {
 	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, TooBigToRead, downloadName,
 	ensureFilesUser, indexed, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
 } from "../src/android-files.ts";
-import { FILE_GONE, FILES_TABS } from "../src/wasmdroid-text.ts";
+import { FILE_GONE, FILES_TABS, filesShort, filesTaken } from "../src/wasmdroid-text.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const DOWNLOAD = `${SHARED_ROOT}/Download`;
@@ -100,13 +100,13 @@ for (const sh of SHELLS) {
 		}
 	});
 
-	test(`IN_SH under ${sh}: a short stream leaves nothing: exit 1, 'got 3 of 10 bytes', no temp, no claimed name`, () => {
+	test(`IN_SH under ${sh}: a short stream leaves nothing: exit 1, 'short 3' (the bytes it got), no temp, no claimed name`, () => {
 		const t = inShell(sh);
 		try {
 			const r = t.run("short.bin", enc("abc"), 10);
 			assert.equal(r.status, 1);
 			assert.equal(r.stdout, "");
-			assert.equal(r.stderr.trim(), "got 3 of 10 bytes");
+			assert.equal(r.stderr.trim(), "short 3");
 			assert.deepEqual(readdirSync(t.dir), []);
 		} finally {
 			t.done();
@@ -160,7 +160,7 @@ for (const sh of SHELLS) {
 			for (let i = 1; i <= 999; i++) writeFileSync(join(t.dir, `a (${i}).txt`), "");
 			const r = t.run("a.txt");
 			assert.equal(r.status, 1);
-			assert.equal(r.stderr.trim(), "a.txt and a (1).txt to a (999).txt are taken");
+			assert.equal(r.stderr.trim(), "taken");
 			assert.equal(readdirSync(t.dir).length, 1000);
 			assert.deepEqual(temps(t.dir), []);
 		} finally {
@@ -322,7 +322,7 @@ function machine(o: Fake = {}) {
 				const script = () => {
 					s.stdinDone = true;
 					const got = s.got.reduce((n, c) => n + c.length, 0);
-					const a = o.inSh?.answer?.(got, args) ?? (String(got) === args[4] ? { out: args[3] } : { err: `got ${got} of ${args[4]} bytes\n`, code: 1 });
+					const a = o.inSh?.answer?.(got, args) ?? (String(got) === args[4] ? { out: args[3] } : { err: `short ${got}\n`, code: 1 });
 					const answer = () => end({ out: a.out ?? "", err: a.err ?? "", end: { type: "exit", code: a.code ?? 0 } });
 					if (o.inSh?.tail) void o.inSh.tail.then(answer);
 					else answer();
@@ -610,6 +610,19 @@ test("sendFile: a cleanup that fails is named ('; also: could not remove …')",
 	await waitFor(() => c.spawns.length === 1, "the in script");
 	ac.abort();
 	await assert.rejects(run, (e: unknown) => e instanceof Cancelled && e.message.endsWith(`; also: could not remove ${DOWNLOAD}/${TEMP}: rm: Read-only file system`));
+});
+
+test("sendFile: the script's codes are worded by the page: 'short N' and 'taken' (wasmdroid-text.ts), other lines are the guest's own", async () => {
+	const short = machine({ inSh: { answer: () => ({ err: "short 3\n", code: 1 }) } });
+	await assert.rejects(send(short.vm, bytesFile(10, "a.txt")), { message: filesShort(3, 10) });
+	const taken = machine({ inSh: { answer: () => ({ err: "taken\n", code: 1 }) } });
+	await assert.rejects(send(taken.vm, bytesFile(10, "song:1.mp3")), { message: filesTaken("song_1.mp3") });
+	assert.equal(filesShort(3, 10), "the phone got 3 of 10 bytes");
+	assert.equal(filesTaken("song_1.mp3"), "song_1.mp3 and song_1 (1).mp3 to song_1 (999).mp3 are taken in Download");
+	assert.equal(filesTaken("README"), "README and README (1) to README (999) are taken in Download");
+	assert.equal(filesTaken(".bashrc"), ".bashrc and .bashrc (1) to .bashrc (999) are taken in Download", "as the script splits a name: a leading dot is no extension");
+	const mixed = machine({ inSh: { answer: () => ({ err: "mv: Operation not permitted\ntaken\n", code: 1 }) } });
+	await assert.rejects(send(mixed.vm, bytesFile(10, "a.txt")), { message: `mv: Operation not permitted; ${filesTaken("a.txt")}` });
 });
 
 test("sendFile: the guest's own words are the error, 'No space left on device' kept (Review Focus 3)", async () => {
