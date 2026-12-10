@@ -365,6 +365,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"] .cc-state { grid-area: state; margin-bottom: 12px; }
 #android[data-layout="wide"] .cc-savecard { grid-area: savecard; margin-bottom: 12px; }
 #android[data-layout="wide"] .cc-save { grid-area: save; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; margin-bottom: 8px; }
+#android[data-layout="wide"] .cc-save:not(:has(#row-share)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #android[data-layout="wide"] #row-apk { grid-area: apk; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-addfiles { grid-area: addfiles; margin-bottom: 8px; }
 #android[data-layout="wide"] #row-getfiles { grid-area: getfiles; margin-bottom: 8px; }

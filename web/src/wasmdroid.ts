@@ -132,7 +132,7 @@ export function limitHintFor(url: string, page: URL, local = LOCAL_RUN): string 
 	return isWorkerRoute(u, page) ? DAILY_LIMIT_HINT : null;
 }
 
-/** limitHintFor for a failure's text: the hint when the text names a path of one of the Worker's routes. */
+/** limitHintFor for a failure's text: the hint when the text names a path of one of the Worker's routes; null on a local run. */
 export function limitHintIn(text: string, page: URL, local = LOCAL_RUN): string | null {
 	if (local) return null;
 	for (const m of text.matchAll(/(?<![\w.-])\/(?:lineage|files)\/[^\s)"',;]*/g)) {

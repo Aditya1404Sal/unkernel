@@ -9,7 +9,7 @@
 // says so (startOf); a page that serves no Android says why.
 //
 // wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
-// (Turnstile, then POST /session: the cookie the big files need) -> the download into the browser's storage (the
+// (Turnstile, then POST /session: the cookie the big files need; a local run posts the local token instead) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
 // by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
 // Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
@@ -874,7 +874,8 @@ function useScreen(res: Res) {
 }
 
 // The visitor's session with the Worker: the human check's token is posted to /session (a cookie the big files need),
-// renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither.
+// renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither;
+// a local run posts the local token (sessionTokens).
 const SESSION = sessionTiming(Number(q.get("renew")));
 /** When the cookie ends by the wall clock (ms; 0: no session yet). */
 let expiresAt = 0;

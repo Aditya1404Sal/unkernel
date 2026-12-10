@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The visitor's session with the site's Worker: the captcha's token is posted to /session, which answers with the
-// cookie (`wd`, 12 hours) that the big files need; and a request that meets an expired cookie renews it once and
+// cookie (`wd`, 12 hours) that the big files need (a local run posts the local token instead of the human check's: sessionTokens); and a request that meets an expired cookie renews it once and
 // goes again.
 
 import { LOCAL_SESSION_TOKEN } from "./wasmdroid.ts";
