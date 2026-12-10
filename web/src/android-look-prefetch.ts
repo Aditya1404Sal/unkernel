@@ -18,9 +18,12 @@ export const lanesFor = (protocol: string) => (/^http\/1\./.test(protocol) ? 4 :
 /** Why a look's ranges stopped: its machine ended (its signal), or its look is in place (placed()). */
 const ENDED = "the machine ended";
 const IN_PLACE = "its look is in place";
-/** A refusal (a session ended, the daily limit) stops a look's ranges; other failures skip the range, MAX_FAILED of them stop it. */
+/**
+ * A refusal (a session ended, the daily limit) stops a look's ranges; other failures skip the range, MAX_FAILED of them
+ * in a row stop it: twice the lanes, so one dropped connection (every range in flight failing at once) does not.
+ */
 const REFUSED = /\bHTTP (403|429)\b/;
-const MAX_FAILED = 8;
+const MAX_FAILED = 2 * AT_ONCE;
 
 /**
  * How one look's ranges went: `done` of `ranges` came in (`here` of them needed no request: stored, cached or on their
@@ -56,15 +59,15 @@ export class Lanes {
 
 /**
  * Each range of `list` once, started in the list's order, each in a lane of `lanes`: `fetch` resolves to the bytes a
- * range brought (0: it needed no request). A failed range is skipped; a refusal or MAX_FAILED failures, or `signal`
- * (its reason, a string, says why; else the machine ended), start no more. A stop by `signal` does not wait for the
+ * range brought (0: it needed no request). A failed range is skipped; a refusal or MAX_FAILED failures in a row, or
+ * `signal` (its reason, a string, says why; else the machine ended), start no more. A stop by `signal` does not wait for the
  * ranges in flight.
  */
 export async function fetchRanges(list: LookRangeList, fetch: (start: number, end: number) => Promise<number>, opts: {
 	lanes: Lanes; signal: AbortSignal; progress?: (p: { done: number; here: number; failed: number; bytes: number }) => void;
 }): Promise<{ done: number; here: number; failed: number; bytes: number; stopped?: string }> {
 	const { lanes, signal, progress } = opts;
-	let next = 0, done = 0, here = 0, failed = 0, bytes = 0, stopped: string | undefined;
+	let next = 0, done = 0, here = 0, failed = 0, inRow = 0, bytes = 0, stopped: string | undefined;
 	const why = () => (typeof signal.reason === "string" ? signal.reason : ENDED);
 	const ended = new Promise<null>((resolve) => {
 		if (signal.aborted) resolve(null);
@@ -85,8 +88,12 @@ export async function fetchRanges(list: LookRangeList, fetch: (start: number, en
 				got = await Promise.race([run, ended]);
 			} catch (e) {
 				const line = firstLine(e);
-				if (REFUSED.test(line)) stopped ??= line;
-				else if (++failed >= MAX_FAILED) stopped ??= `${failed} ranges failed (the last: ${line})`;
+				if (REFUSED.test(line)) {
+					stopped ??= line;
+					continue;
+				}
+				failed++;
+				if (++inRow >= MAX_FAILED) stopped ??= `${inRow} ranges failed in a row (the last: ${line})`;
 				else progress?.({ done, here, failed, bytes });
 				continue;
 			}
@@ -95,6 +102,7 @@ export async function fetchRanges(list: LookRangeList, fetch: (start: number, en
 				return;
 			}
 			done++;
+			inRow = 0;
 			if (!got) here++;
 			bytes += got;
 			progress?.({ done, here, failed, bytes });

@@ -289,7 +289,7 @@ test("a look's ranges stop once that look is in place (its set-in line), without
 	assert.equal(b.disk.calls.length, DARK_LIST.length);
 });
 
-test("a range that fails is skipped and the rest go on; eight failures stop the rest", async () => {
+test("a range that fails is skipped and the rest go on; sixteen failures in a row stop the rest", async () => {
 	const bad = new Set(DARK_LIST.slice(0, 2).map(([o]) => o));
 	const { disk, lines, p, night } = setup(fakeDisk((s, e) => (bad.has(s) ? new Error("range: HTTP 500") : e - s)));
 	const run = askOf(p, night, DARK);
@@ -306,10 +306,43 @@ test("a range that fails is skipped and the rest go on; eight failures stop the 
 	await tick();
 	await all.disk.releaseAll();
 	const o2 = await r2;
-	// The eighth failure starts no more; the ranges the other lanes had begun end as they do.
-	assert.match(o2?.stopped ?? "", /^8 ranges failed \(the last: range: Failed to fetch\)$/);
-	assert.ok(all.disk.calls.length <= 8 + 7, `${all.disk.calls.length} calls`);
+	// The sixteenth failure in a row starts no more; the ranges the other lanes had begun end as they do.
+	assert.match(o2?.stopped ?? "", /^16 ranges failed in a row \(the last: range: Failed to fetch\)$/);
+	assert.ok(all.disk.calls.length <= 16 + 7, `${all.disk.calls.length} calls`);
 	assert.equal(o2?.failed, all.disk.calls.length);
+});
+
+test("one dropped connection (every range in flight fails at once) does not stop a look's ranges", async () => {
+	const first = new Set(DARK_LIST.slice(0, AT_ONCE).map(([o]) => o));
+	const { disk, p, night } = setup(fakeDisk((s, e) => (first.has(s) ? new Error("range: Failed to fetch") : e - s)));
+	const run = askOf(p, night, DARK);
+	await tick();
+	assert.equal(disk.inFlight(), AT_ONCE);
+	await disk.releaseAll();
+	const o = await run;
+	assert.equal(o?.stopped, undefined);
+	assert.equal(o?.failed, AT_ONCE);
+	assert.equal(o?.done, DARK_LIST.length - AT_ONCE);
+	assert.equal(disk.calls.length, DARK_LIST.length);
+});
+
+test("a range that comes in resets the failures in a row", async () => {
+	// 15 fail, one comes in, 15 fail again: 30 failures, never 16 in a row.
+	const bad = new Set([...DARK_LIST.slice(0, 15), ...DARK_LIST.slice(16, 31)].map(([o]) => o));
+	const disk = fakeDisk((s, e) => (bad.has(s) ? new Error("range: Failed to fetch") : e - s));
+	const { p, night } = setup(disk);
+	const run = askOf(p, night, DARK);
+	await tick();
+	// One range at a time, in the order asked, so the failures in a row are those of the list's order.
+	while (disk.inFlight() > 0) {
+		disk.releaseOne();
+		await tick();
+	}
+	const o = await run;
+	assert.equal(o?.stopped, undefined);
+	assert.equal(o?.failed, 30);
+	assert.equal(o?.done, DARK_LIST.length - 30);
+	assert.equal(disk.calls.length, DARK_LIST.length);
 });
 
 test("lanesFor: four lanes over HTTP/1.1 (six connections a host), eight otherwise", () => {

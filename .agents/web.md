@@ -3216,8 +3216,9 @@ panel's rows, tiles and settings with their components.
   ranges stop at its `set in` line (`placed()`: the rest are not needed,
   and a Save, allowed from that line, waits for none), at the machine's
   end or when another machine runs; a failed range is skipped, and a
-  refusal (403, 429) or 8 failures stop the rest (Android reads them on
-  demand). The ranges are data, one file per served image
+  refusal (403, 429) or 16 failures in a row stop the rest (Android reads
+  them on demand; twice the lanes, so one dropped connection, which fails
+  every range in flight at once, does not). The ranges are data, one file per served image
   (`src/look-ranges/android-<sha prefix>.ts`, listed in
   `src/android-look-ranges.ts`, found by `Served.distro.sha256`; an image
   without one has no prefetch: the build logs it, and the status line
