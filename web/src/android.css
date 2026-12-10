@@ -592,6 +592,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android[data-layout="stack"][data-phase="phone"] .android-screen { border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-cc { padding: 6px 8px 10px; }
 	#android[data-layout="stack"] :is(.android-col-landing, .android-notes) { padding-inline: 8px; }
+	/* Terminal is its icon (its name the button's aria-label), so the slim row keeps two lines at 390 px. */
+	#android[data-layout="stack"] #row-term .cc-term-name { display: none; }
 	/* About, What's new and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;

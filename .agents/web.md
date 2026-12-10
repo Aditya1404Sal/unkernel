@@ -2934,7 +2934,8 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Terminal, Theme,
+  APK, "?" for Will my app work? (stacked only: one tap), Terminal (its
+  icon only below 640 px, so the row keeps two lines at 390 px), Theme,
   Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens

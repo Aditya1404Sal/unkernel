@@ -238,6 +238,15 @@ test("the Terminal tile is its own row under the tiles, and the column holds the
 	assert.equal(decls('#android[data-layout="wide"] #row-term')["margin-top"], "8px");
 });
 
+test("below 640 px the Terminal tile shows its icon only, so the slim row keeps its two lines at 390 px (F4)", () => {
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	assert.equal(decls('#android[data-layout="stack"] #row-term .cc-term-name', narrow).display, "none");
+	assert.ok(!css.slice(0, narrow).includes("#row-term .cc-term-name"), "the name hides only below 640 px");
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /id="row-term"[^>]*aria-label=\{TERM_LABEL\}/);
+	assert.match(row, /<PromptIcon size=\{16\} \/><span className="cc-term-name">\{TERM_LABEL\}<\/span><\/button>/);
+});
+
 test("the console sheet sits on the keyboard and never zooms the page (Review Focus 4)", () => {
 	assert.match(css, /#term-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--kb-inset, 0px\)/s);
 	assert.match(css, /max-height: min\(70dvh, calc\(var\(--vvh, 100dvh\) - 16px\)\)/);
