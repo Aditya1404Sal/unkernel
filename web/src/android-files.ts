@@ -8,8 +8,8 @@
 //   - A write as shell through /storage/emulated/0 lands as Android's own download does: owner 10082 (MediaProvider),
 //     group 1023 (media_rw), the label media_rw_data_file with MediaProvider's categories; the mode is 0660 (FUSE
 //     makes every create so). It is as fast as root's write to /data/media: about 61 MB/s, bound by the page's pipe.
-//   - kwtty finds users in /etc/passwd, which is empty on this image: ensureFilesUser binds a root-owned file with
-//     the shell entry over it, once per machine, before the first send, list or read. A save keeps the bind and a
+//   - kwtty finds users in /etc/passwd, which is empty on this image: ensureFilesUser binds a root-owned copy with
+//     the shell entry added over it, once per machine, before the first send, list or read. A save keeps the bind and a
 //     reboot drops it; the default user stays root.
 //   - A FUSE write gets a pending MediaStore row, which the Files app does not show until a scan: INDEX (content call
 //     scan_file, as root with zygote64's environment; without it `content` prints nothing and exits 0) is queued after
@@ -125,8 +125,12 @@ done
 [ -n "$z" ] || { echo "no zygote64 under init" >&2; exit 1; }
 exec env $(tr '\\0' ' ' < /proc/$z/environ) content call --uri content://media --method scan_file --arg "$1"`;
 
-/** The passwd step, as root: the shell entry kwtty needs for FILES_USER, bound over the image's empty /etc/passwd unless it has one. */
-export const FILES_PASSWD_SH = "grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/tmp/kw && printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\\n' > /data/local/tmp/kw/passwd && chmod 644 /data/local/tmp/kw/passwd && mount --bind /data/local/tmp/kw/passwd /etc/passwd; }";
+/**
+ * The passwd step, as root: unless /etc/passwd has the shell entry kwtty needs for FILES_USER, a copy of it with that
+ * entry added is bound over it. The copy is staged in /data/local, root's own (shell owns /data/local/tmp, where it
+ * could plant a link for root to follow).
+ */
+export const FILES_PASSWD_SH = "grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/kw && { cat /etc/passwd; printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\\n'; } > /data/local/kw/passwd && chmod 644 /data/local/kw/passwd && mount --bind /data/local/kw/passwd /etc/passwd; }";
 
 /** A host file's name in Download: guestName's, with FAT's characters that FUSE refuses as _. */
 export const downloadName = (name: string) => guestName(name).replace(/["*:<>?\\|]/g, "_");

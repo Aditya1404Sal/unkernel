@@ -183,28 +183,33 @@ for (const sh of SHELLS) {
 }
 
 for (const sh of SHELLS) {
-	test(`FILES_PASSWD_SH under ${sh} (its paths moved into a temp folder, mount faked): writes the shell entry, binds once, then does nothing`, () => {
-		const root = mkdtempSync(join(tmpdir(), "files-passwd-"));
-		try {
-			const bin = join(root, "bin");
-			mkdirSync(bin);
-			// The fake mount records its arguments and copies the file over the target (a bind's view).
-			writeFileSync(join(bin, "mount"), `#!/bin/sh\necho "$@" >> "${root}/mounts"\ncp "$2" "$3"\n`, { mode: 0o755 });
-			writeFileSync(join(root, "passwd"), "");
-			const script = FILES_PASSWD_SH.replaceAll("/etc/passwd", `${root}/passwd`).replaceAll("/data/local/tmp/kw", `${root}/kw`);
-			const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-			for (let i = 0; i < 2; i++) assert.equal(spawnSync(sh, ["-c", script], { env, encoding: "utf8" }).status, 0);
-			assert.equal(readFileSync(join(root, "kw/passwd"), "utf8"), "shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n");
-			assert.equal(readFileSync(join(root, "passwd"), "utf8"), "shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n");
-			assert.deepEqual(readFileSync(join(root, "mounts"), "utf8").trim().split("\n"), [`--bind ${root}/kw/passwd ${root}/passwd`]);
-		} finally {
-			rmSync(root, { recursive: true, force: true });
+	test(`FILES_PASSWD_SH under ${sh} (its paths moved into a temp folder, mount faked): the image's entries and the shell entry, bound once, then nothing`, () => {
+		const shell = "shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n";
+		// Today's image has an empty /etc/passwd; a later one may have entries, which the bind keeps.
+		for (const image of ["", "root:x:0:0:root:/:/system/bin/sh\nsystem:x:1000:1000::/:/system/bin/false\n"]) {
+			const root = mkdtempSync(join(tmpdir(), "files-passwd-"));
+			try {
+				const bin = join(root, "bin");
+				mkdirSync(bin);
+				// The fake mount records its arguments and copies the file over the target (a bind's view).
+				writeFileSync(join(bin, "mount"), `#!/bin/sh\necho "$@" >> "${root}/mounts"\ncp "$2" "$3"\n`, { mode: 0o755 });
+				writeFileSync(join(root, "passwd"), image);
+				const script = FILES_PASSWD_SH.replaceAll("/etc/passwd", `${root}/passwd`).replaceAll("/data/local/kw", `${root}/kw`);
+				assert.ok(!script.includes("/data/local/kw"), "every staged path moved");
+				const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+				for (let i = 0; i < 2; i++) assert.equal(spawnSync(sh, ["-c", script], { env, encoding: "utf8" }).status, 0);
+				assert.equal(readFileSync(join(root, "kw/passwd"), "utf8"), image + shell);
+				assert.equal(readFileSync(join(root, "passwd"), "utf8"), image + shell);
+				assert.deepEqual(readFileSync(join(root, "mounts"), "utf8").trim().split("\n"), [`--bind ${root}/kw/passwd ${root}/passwd`]);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
 		}
 	});
 }
 
-test("FILES_PASSWD_SH is Task 1's proposed form, word for word", () => {
-	assert.equal(FILES_PASSWD_SH, String.raw`grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/tmp/kw && printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n' > /data/local/tmp/kw/passwd && chmod 644 /data/local/tmp/kw/passwd && mount --bind /data/local/tmp/kw/passwd /etc/passwd; }`);
+test("FILES_PASSWD_SH word for word: staged in root's /data/local (shell's /data/local/tmp could hold a planted link), the image's entries kept", () => {
+	assert.equal(FILES_PASSWD_SH, String.raw`grep -q '^shell:x:2000:' /etc/passwd || { mkdir -p -m 700 /data/local/kw && { cat /etc/passwd; printf 'shell:x:2000:2000:shell:/data/local/tmp:/system/bin/sh\n'; } > /data/local/kw/passwd && chmod 644 /data/local/kw/passwd && mount --bind /data/local/kw/passwd /etc/passwd; }`);
 });
 
 for (const sh of SHELLS) {
