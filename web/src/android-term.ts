@@ -369,7 +369,7 @@ export interface TermApi {
 	resize(cols: number, rows: number, xpixel: number, ypixel: number): void;
 	/** Runs a line in the console: false unless a console is open with no command running. */
 	run(line: string): boolean;
-	/** Stop in the console: SIGINT to the running command, SIGKILL from STOP_KILL_MS after. */
+	/** Stop in the console: SIGINT to the running command, SIGKILL from STOP_KILL_MS after; aborted once the command ends. */
 	stop(): void;
 	/** Ends the session for `why` (a save, a share, Off, the layout); resolves within END_MS. */
 	end(why: TermEndWhy): Promise<void>;
@@ -449,13 +449,16 @@ interface Session {
 	typed: Array<string | Uint8Array>;
 	typedBytes: number;
 	size?: [number, number, number, number];
-	/** The console's lines, stdin, its commands' ids (`nonce`.`n`), folder and running command (the INT's time once Stop sent it). */
+	/**
+	 * The console's lines, stdin, its commands' ids (`nonce`.`n`), folder and running command (the INT's time once Stop
+	 * sent it, and the abort of its Stop execs: once the command ended, a Stop still on its way is not sent).
+	 */
 	feed?: ConsoleFeed;
 	stdin?: WritableStreamDefaultWriter<Uint8Array | string>;
 	readonly nonce: string;
 	n: number;
 	cwd: string;
-	cmd: { id: string; intAt?: number } | null;
+	cmd: { id: string; intAt?: number; stops?: AbortController } | null;
 	linesQueued: boolean;
 }
 
@@ -499,6 +502,7 @@ export function termSession(o: TermOptions): TermApi {
 	/** The session ended (`kind`), with `note` under it and `line` as the status line. */
 	function setEnded(s: Session, kind: NonNullable<TermRun["end"]>, note: string, line = `ended: ${kind}`) {
 		s.state = "ended";
+		s.cmd?.stops?.abort();
 		s.cmd = null;
 		s.typed = [];
 		s.run.ended = now();
@@ -662,7 +666,9 @@ export function termSession(o: TermOptions): TermApi {
 		if (!text || !s.feed) return;
 		const done = s.feed.out(text, s.cmd?.id ?? null);
 		if (done && s.cmd) {
-			if (s.cmd.intAt !== undefined) s.feed.note(TERM_STOPPED);
+			s.cmd.stops?.abort();
+			// Stopped by a signal: a command that ended by itself meanwhile says nothing.
+			if (s.cmd.intAt !== undefined && done.status > 128) s.feed.note(TERM_STOPPED);
 			s.cmd = null;
 			s.cwd = done.cwd;
 			if (cur === s) o.ui({ running: false, cwd: done.cwd, lines: s.feed.lines });
@@ -826,7 +832,9 @@ export function termSession(o: TermOptions): TermApi {
 				sig = "INT";
 			} else if (t - c.intAt >= STOP_KILL_MS) sig = "KILL";
 			else return;
-			void s.vm.exec(SH, ["-c", STOP_SH, "sh", String(s.pid), sig], { user: 0, signal: AbortSignal.timeout(STOP_EXEC_MS) }).catch(() => {});
+			c.stops ??= new AbortController();
+			const signal = AbortSignal.any([c.stops.signal, AbortSignal.timeout(STOP_EXEC_MS)]);
+			void s.vm.exec(SH, ["-c", STOP_SH, "sh", String(s.pid), sig], { user: 0, signal }).catch(() => {});
 		},
 		end,
 		layoutChanged(layout) {

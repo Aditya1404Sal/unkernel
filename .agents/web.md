@@ -3007,7 +3007,9 @@ panel's rows, tiles and settings with their components.
   store at most once a frame. Stop sends SIGINT to the shell's process
   group (`STOP_SH`; the shell traps it and lives on); a second Stop 2 s
   or more after it (`STOP_KILL_MS`) sends SIGKILL to the group's other
-  processes. The end before a snapshot: every save (Save my phone,
+  processes. Once the command ends, a Stop still on its way is aborted
+  (it does not reach the next command), and "Stopped." shows only for a
+  status above 128. The end before a snapshot: every save (Save my phone,
   Download, the room line's copy, Share, Advanced's Save snapshot)
   awaits `GpuSaveContext.beforeSnapshot` after its look check and
   before the quiet (the save's facts: `shellMs`); the page's `term.end()` closes

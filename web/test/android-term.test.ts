@@ -200,11 +200,11 @@ type Spawn = { vm: string; file: string; args: readonly string[]; opts: Record<s
  * and status lines).
  */
 function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermUi>) => void; status?: (line: string | null) => void } = {}) {
-	const execs: Exec[] = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
+	const execs: Exec[] = [], execSignals: Array<AbortSignal | undefined> = [], spawns: Spawn[] = [], statusLines: Array<string | null> = [];
 	const ptys: ReturnType<typeof fakePty>[] = [], procs: ReturnType<typeof fakeProc>[] = [];
 	let term: TermUi = { ...TERM_NONE };
 	const h = {
-		execs, spawns, statusLines, ptys, procs,
+		execs, execSignals, spawns, statusLines, ptys, procs,
 		clock: 1000, envExit: 0, envMs: 0, envNever: false, endNever: false, sinkAppCursor: false, pid: 321,
 		spawnFail: null as Error | null, sinkFail: null as Error | null, sinkWriteFail: null as Error | null, endGate: null as Promise<void> | null,
 		ui: () => term,
@@ -228,8 +228,9 @@ function harness(o: { endMs?: number; envExecMs?: number; ui?: (t: Partial<TermU
 	const vm = (name: string) => {
 		const v = {
 			attachCalls: 0,
-			async exec(file: string, args: string[] = [], opts: { user?: unknown } = {}) {
+			async exec(file: string, args: string[] = [], opts: { user?: unknown; signal?: AbortSignal } = {}) {
 				execs.push({ argv: [file, ...args], user: opts.user });
+				execSignals.push(opts.signal);
 				if (args[1] === ENV_SH) {
 					if (h.envNever) return new Promise(() => {});
 					h.clock += h.envMs;
@@ -356,6 +357,18 @@ test("stop: SIGINT to the shell's group, SIGKILL to the rest from 2 s on, Stoppe
 	assert.equal(h.api.run("true"), true);
 	h.proc.push("\x1eabcdef012345.2 0 /\x1e\n"); await tick();
 	assert.notEqual(h.ui().lines.at(-1)!.text, TERM_STOPPED, "only after a Stop");
+});
+
+test("a late Stop: its exec is aborted once the command ended by itself, and Stopped. only for a status above 128", async () => {
+	const h = harness();
+	await h.api.open("line");
+	h.api.run("sleep 1");
+	h.api.stop();
+	const at = h.execs.findIndex((e) => e.argv[2] === STOP_SH);
+	assert.equal(h.execSignals[at]!.aborted, false);
+	h.proc.push("\x1eabcdef012345.1 0 /\x1e\n"); await tick();
+	assert.equal(h.execSignals[at]!.aborted, true, "an INT not sent yet is not sent into the next command");
+	assert.deepEqual([h.ui().running, h.ui().lines.some((l) => l.text === TERM_STOPPED)], [false, false]);
 });
 
 test("end before a save: the connection closed, then END_SH as root with the shell's pid, the note (Review Focus 1)", async () => {
