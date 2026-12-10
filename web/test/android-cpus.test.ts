@@ -11,9 +11,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { apkInstall } from "../src/android-apk.ts";
-import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus } from "../src/android-cpus.ts";
+import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus, saveBlocker } from "../src/android-cpus.ts";
 import { toastFor } from "../src/android-view.ts";
-import { SHARE_RUNS } from "../src/wasmdroid-text.ts";
+import { FILES_RUN, SHARE_RUNS } from "../src/wasmdroid-text.ts";
 
 const PAGE = "http://127.0.0.1:8491/android.html?restore=/lineage/set.json&wisp=ws://127.0.0.1:8492/&cpus=4#log";
 /** The line a dropped APK gets while a Save runs (SAVE_RUNS), which a change of CPUs gets too. */
@@ -246,4 +246,12 @@ test("cpusConfirmText: the restart sentence, and after a Save a warning that the
 	const plain = "Android restarts from its home screen with 8 CPUs.";
 	assert.equal(cpusConfirmText(8, false), plain);
 	assert.equal(cpusConfirmText(8, true), `${plain} The download links of the Save on this page go away with the restart: download any file that did not download first.`);
+});
+
+test("cpusBusy and saveBlocker: a file transfer holds a CPU change and a save", () => {
+	assert.equal(cpusBusy("none", undefined, false, FILES_RUN), FILES_RUN);
+	assert.equal(saveBlocker({ home: true, fingerDown: false, saving: false, transfer: FILES_RUN }), FILES_RUN);
+	assert.equal(cpusBusy("running", undefined, false, FILES_RUN), SAVE_RUNS, "a running save first");
+	assert.equal(cpusBusy("none", undefined, true, FILES_RUN), SHARE_RUNS, "a share before a transfer");
+	assert.equal(cpusBusy("none", undefined, false, undefined), undefined);
 });

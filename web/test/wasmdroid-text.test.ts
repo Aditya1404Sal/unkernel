@@ -20,6 +20,7 @@ import {
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
+import { FILES_CANCEL_HINT } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
@@ -260,7 +261,11 @@ test("the theme switch is called Theme", () => {
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives.", "A shared phone now opens without downloading a phone first."] },
+		{ date: "2026-12-11", lines: [
+			"The phone's screen shows a shared phone while it arrives.",
+			"A shared phone now opens without downloading a phone first.",
+			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
+		] },
 		{ date: "2026-12-10", lines: [
 			"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 			"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
@@ -447,7 +452,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	assert.ok(src.includes("if (!writesSaved()) return void vm.stop("));
 	assert.ok(src.includes("if (!writesSaved() && !shareRuns()) return;"));
 	// A CPU change waits for a share as for a save.
-	assert.ok(src.includes("cpusBusy(phoneSaving ? \"running\" : saveState(), apk.installing(), shareRuns())"));
+	assert.ok(src.includes("cpusBusy(phoneSaving ? \"running\" : saveState(), apk.installing(), shareRuns(), files.transferring())"));
 	// A link opened in the tab: refused while a phone loads or is received (its secret dropped); after the phone
 	// ended, a reload with it; where a phone runs, the question, again after a refused save.
 	const hash = src.slice(src.indexOf('addEventListener("hashchange"'));
@@ -519,4 +524,8 @@ test("fileBadge: the extension up to 4 letters, and its kind", () => {
 test("saveRoomLost: the files' words, and no Remove sentence", () => {
 	assert.equal(saveRoomLost(1.3e9, 1.2e9, false, "these files"), "After these files, this phone can no longer be saved: its new data would be about 1.3 GB, and a save holds at most 1.2 GB.");
 	assert.match(saveRoomLost(1.3e9, 1.2e9), /^After this install, .* Remove the app to save again\.$/, "the install's text as before");
+});
+
+test("FILES_CANCEL_HINT: the sending portal's hint", () => {
+	assert.equal(FILES_CANCEL_HINT, "Click to cancel");
 });

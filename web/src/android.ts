@@ -101,6 +101,11 @@
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
 // .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
 // with their cards, so a click on the page is matched to them.
+// Files (files-flow.ts, the portal beside the phone): Add files (a drop on the portal, a click to choose, a file of a
+// drop on the phone that is not an app) sends files into the phone's Download folder, and Files' Get files saves one
+// file, or a tab's as a .zip, to the computer. One transfer runs at a time, in either direction; it holds a Save and a
+// change of CPUs back (files.transferring()), and a running Save or an ended session refuses it (filesFlow's busy).
+// A file drag opens the portal on a wide page while the phone runs. The status lines `files` and `files room` are its.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
@@ -123,9 +128,11 @@ import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-in
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive,
-	uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
+import { filesFlow } from "./files-flow.ts";
+import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch,
@@ -135,6 +142,7 @@ import {
 import { PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
+import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
@@ -250,6 +258,8 @@ let loadOpen = false;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
+/** The latest stats of the data disk's overlay (at most about 500 ms old); zeroed blocks count too, so this errs on the early side. */
+const filesDataBlocks = (v: KernelHandle) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks;
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
@@ -263,10 +273,31 @@ const apk = apkInstall({
 		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;
 	},
 	saveFile: (f) => void loadSaveFile(f),
-	// The latest stats (at most about 500 ms old); zeroed blocks count too, so this errs on the early side.
-	dataBlocks: (v) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks,
+	dataBlocks: filesDataBlocks,
+	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
+	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
+	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
+	// A file drag opens the portal while the phone runs on a wide page; it closes when the drag leaves or ends.
+	drag: (over) => {
+		if (!over) return closePortal("drag");
+		const ui = androidUi.get();
+		if (ui.layout === "wide" && ui.runningSince !== null && !ui.ended) openPortal("drag", over === "portal");
+	},
 });
 page.apk = apk.runs;
+/**
+ * The files portal's transfers (files-flow.ts): files into the phone's Download folder and the phone's files out. A
+ * Save my phone or a snapshot save holds them back (SAVE_RUNS), and so does a session that ended (FILES_ENDED).
+ */
+const files = filesFlow({
+	status, log: (m) => log(m), toast: uiToast,
+	busy: () => (androidUi.get().ended || saveState() === "saved" ? FILES_ENDED : phoneSaving || saveState() === "running" ? SAVE_RUNS : undefined),
+	dataBlocks: filesDataBlocks,
+	download: (blob, name) => void downloadBlob(blob, name, false, false),
+	reduced: reducedMotion,
+});
+setFilesApi(files);
+page.files = files.runs;
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -281,7 +312,7 @@ loadInput.addEventListener("change", () => {
 // The question is the page's dialog (askCpus), for the count the selector shows while it is open.
 const cpusEl = $<HTMLSelectElement>("cpus");
 const cpusFill = cpusSelect({
-	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing(), shareRuns()),
+	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing(), shareRuns(), files.transferring()),
 	saved: () => saveState() === "saved",
 	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => {
@@ -819,6 +850,7 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	const why = kind === "no-webgl2" ? "this browser gives the page no WebGL2" : "this page serves no Android";
 	status("stage", `not started: ${why} (the card on the page says more)`);
 	apk.never(why);
+	files.never(why);
 	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card on the page says why)");
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
@@ -1599,8 +1631,11 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
 	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
-	else apk.ready(vm);
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => void applyNight(vm));
+	else {
+		apk.ready(vm);
+		files.ready(vm);
+	}
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);
 		// The panel's state line says Ended; Back, Home, Apps and Install APK dim, as after a Save.
@@ -1765,7 +1800,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
 		// Android as a tap: no save then, and no new press while one runs (Save my phone's too). A wheel step's swipe ends here.
 		touch.end();
-		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving });
+		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving, transfer: files.transferring() });
 		if (why) {
 			facts.save = { outcome: "refused", error: why };
 			status("save", `refused: ${why}; the session goes on (${secs()} s)`);
@@ -1815,9 +1850,9 @@ let phoneSave: ((kind: SaveKind) => Promise<string>) | null = null;
 
 /**
  * `blob` downloaded as `name` (a Blob URL clicked as an <a download>, revoked a minute later unless `keep`: the caller
- * revokes it); the status line `download` says so. Gives the URL.
+ * revokes it); the status line `download` says so unless `line` is false. Gives the URL.
  */
-function downloadBlob(blob: Blob, name: string, keep = false): string {
+function downloadBlob(blob: Blob, name: string, keep = false, line = true): string {
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement("a");
 	a.href = url;
@@ -1825,7 +1860,8 @@ function downloadBlob(blob: Blob, name: string, keep = false): string {
 	a.click();
 	if (!keep) setTimeout(() => URL.revokeObjectURL(url), 60000);
 	record("downloads", { name, bytes: blob.size, at: Math.round(performance.now()) });
-	status("download", `downloading ${name}, ${sizeText(blob.size)} (${secs()} s)`);
+	// The files portal's downloads give no line: the COPY_PRIVATE toast is about a saved phone.
+	if (line) status("download", `downloading ${name}, ${sizeText(blob.size)} (${secs()} s)`);
 	return url;
 }
 
@@ -1891,7 +1927,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	const run = async (kind: SaveKind): Promise<string> => {
 		// A wheel step's swipe ends here; a finger still down refuses the save.
 		touch.end();
-		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits() });
+		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits(), transfer: files.transferring() });
 		if (blocked) {
 			record("phoneSaves", { kind, outcome: "refused", error: blocked });
 			status("save", `refused: ${blocked} (${secs()} s)`);
@@ -2506,6 +2542,7 @@ main().catch((e: unknown) => {
 	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");
+	files.never("Android did not start");
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

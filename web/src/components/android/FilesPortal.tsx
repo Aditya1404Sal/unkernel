@@ -20,7 +20,7 @@ import { PORTAL_SIZE, portalPlace } from "../../android-layout.ts";
 import { androidUi, closePortal, filesApi, useAndroidUi, type PortalUi } from "../../android-ui.ts";
 import { MOVE } from "../../files-flow.ts";
 import { reducedMotion } from "../../hooks.ts";
-import { PORTAL_CHOOSE, PORTAL_IDLE, fileSizeText, portalSending } from "../../wasmdroid-text.ts";
+import { FILES_CANCEL_HINT, PORTAL_CHOOSE, PORTAL_IDLE, fileSizeText, portalSending } from "../../wasmdroid-text.ts";
 
 /** The stage's size and the phone frame's box in it, in CSS px. */
 type Stage = { w: number; h: number; l: number; t: number; r: number; b: number };
@@ -129,6 +129,8 @@ export function FilesPortal() {
 	const ringPct = p.kind === "in" && p.ring ? (p.size > 0 ? Math.min(100, (p.got / p.size) * 100) : 100) : null;
 	// A Save's portal only shows the file going out: no control, nothing to announce (the HUD does).
 	const quiet = closing || p.kind === "out";
+	// Only a transfer going in is cancelled by a click.
+	const sending = !closing && p.kind === "in";
 	return (
 		<div className="files-move" style={move}>
 			{step === "beam" && <>
@@ -136,7 +138,8 @@ export function FilesPortal() {
 			</>}
 			<button id="files-portal" type="button" className="files-portal" style={box} data-kind={p.kind} data-step={step}
 				data-over={p.kind === "open" && p.over && !closing ? "" : undefined} data-edge={place.edge ? "" : undefined}
-				tabIndex={quiet ? -1 : undefined} aria-hidden={quiet || undefined} onClick={press}>
+				tabIndex={quiet ? -1 : undefined} aria-hidden={quiet || undefined} onClick={press}
+				title={sending ? FILES_CANCEL_HINT : undefined} aria-description={sending ? FILES_CANCEL_HINT : undefined}>
 				<span className="files-art" aria-hidden="true">
 					<span className="files-suck" /><span className="files-ring" />
 					{ringPct !== null && (

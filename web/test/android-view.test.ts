@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
-import { COPY_PRIVATE } from "../src/wasmdroid-text.ts";
+import { COPY_PRIVATE, FOLDER_REFUSED, saveRoomLost } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
 
@@ -146,4 +146,15 @@ test("netOfLog: the Wisp's lines set the phone's internet: connected on, unavail
 test("toastFor apk room: the line, and it stays", () => {
 	const v = "After this install, this phone can no longer be saved: its new data would be about 1.2 GB, and a save holds at most 1.1 GB. Remove the app to save again.";
 	assert.deepEqual(toastFor("apk room", v), { msg: v, stay: true });
+});
+
+test("toastFor: files' failure and Save's refusal stay, a refusal shows, progress and ends give none; files room stays", () => {
+	assert.deepEqual(toastFor("files", "failed: The files did not go in: No space left on device"), { msg: "The files did not go in: No space left on device", stay: true });
+	assert.deepEqual(toastFor("files", `refused: ${FOLDER_REFUSED}`), { msg: FOLDER_REFUSED });
+	assert.deepEqual(toastFor("files", "refused: a file transfer runs; try again when it is done"), { msg: "A file transfer runs; try again when it is done" });
+	assert.deepEqual(toastFor("files", "not saved: Could not save photo.jpg: No such file"), { msg: "Could not save photo.jpg: No such file", stay: true });
+	assert.equal(toastFor("files", "sending 1 of 3: a.pdf, 1.0 of 2.0 MiB (3.1 s)"), null);
+	assert.equal(toastFor("files", "sent 3 files, 12.0 MiB in 4.1 s: a.pdf, a (1).pdf, song.mp3"), null);
+	assert.equal(toastFor("files", null), null);
+	assert.deepEqual(toastFor("files room", saveRoomLost(1.3e9, 1.2e9, false, "these files")), { msg: saveRoomLost(1.3e9, 1.2e9, false, "these files"), stay: true });
 });

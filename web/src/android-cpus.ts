@@ -41,24 +41,27 @@ export type SaveState = "running" | "saved" | "none";
 /**
  * Why the page takes no change of CPUs now, undefined when it does: a Save runs (`save`: SAVE_RUNS), a share sends the
  * phone (`sharing`: SHARE_RUNS; its reload would end the share), or an APK install runs (`installing`: its file,
- * apkInstall's installing()). A Save that ended the session holds nothing back.
+ * apkInstall's installing()), or a file transfer runs (`transfer`: files-flow's transferring(), either direction). A
+ * Save that ended the session holds nothing back.
  */
-export function cpusBusy(save: SaveState, installing: string | undefined, sharing = false): string | undefined {
+export function cpusBusy(save: SaveState, installing: string | undefined, sharing = false, transfer?: string): string | undefined {
 	if (save === "running") return SAVE_RUNS;
 	if (sharing) return SHARE_RUNS;
+	if (transfer) return transfer;
 	return installing === undefined ? undefined : `an APK install runs (${installing}); try again when it is done`;
 }
 
 /**
  * Why a save (Save my phone, Share's, or Advanced's Save snapshot) is refused now, undefined when it may start: one runs
- * (`saving`), a share sends the phone (`sharing`: SHARE_RUNS), Android is not at its home screen yet (`home`), an APK
+ * (`saving`), a share sends the phone (`sharing`: SHARE_RUNS), a file transfer runs (`transfer`), Android is not at its home screen yet (`home`), an APK
  * install runs (`installing`: cpusBusy's text), the look of Android's night mode is not in place (`lookWaits`:
  * NightMode.saveWaits, "" when it is), or a finger is down on the screen (it would be in the snapshot, and its release
  * would reach the restored Android as a tap).
  */
-export function saveBlocker(s: { home: boolean; installing?: string; fingerDown: boolean; saving: boolean; sharing?: boolean; lookWaits?: string }): string | undefined {
+export function saveBlocker(s: { home: boolean; installing?: string; fingerDown: boolean; saving: boolean; sharing?: boolean; lookWaits?: string; transfer?: string }): string | undefined {
 	if (s.saving) return SAVE_RUNNING;
 	if (s.sharing) return SHARE_RUNS;
+	if (s.transfer) return s.transfer;
 	if (!s.home) return SAVE_NOT_HOME;
 	const apk = cpusBusy("none", s.installing);
 	if (apk) return apk;

@@ -340,7 +340,11 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
-	{ date: "2026-12-11", lines: ["The phone's screen shows a shared phone while it arrives.", "A shared phone now opens without downloading a phone first."] },
+	{ date: "2026-12-11", lines: [
+		"The phone's screen shows a shared phone while it arrives.",
+		"A shared phone now opens without downloading a phone first.",
+		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
+	] },
 	{ date: "2026-12-10", lines: [
 		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
 		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
@@ -432,6 +436,8 @@ export const ADD_BOX_NOTE = "Choose files to send into the phone";
 export const GET_FILES_HEAD = "GET FILES";
 export const FILES_RUN = "a file transfer runs; try again when it is done";
 export const FILES_NOT_READY = "Android is not ready yet (the restore or boot still runs): try again once the home screen shows";
+/** The sending portal's hint (its title and its description for assistive tech): a click cancels the transfer. */
+export const FILES_CANCEL_HINT = "Click to cancel";
 export const FILES_ENDED = "this session has ended; reload the page to send files";
 export const filesFailed = (why: string, k: number, n: number) => (k > 0 ? `${k} of ${n} files went into Download, then the transfer stopped: ${why}` : `The files did not go in: ${why}`);
 export const saveFailed = (name: string, why: string) => `Could not save ${name}: ${why}`;

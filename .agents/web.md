@@ -2771,7 +2771,12 @@ wake), which `web/test/android-manifest.test.ts` runs in Node;
 `src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
 options, the scanout's painter, Save); `src/android-input.ts` the touch
 input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
-the APK install (`web/test/android-apk.test.ts`); `src/android-cpus.ts`
+the APK install (`web/test/android-apk.test.ts`); `src/android-files.ts`
+the guest side of the files portal (send, list, read, index; `web/test/android-files.test.ts`),
+`src/android-drop.ts` the drop's routing (`web/test/android-drop.test.ts`),
+`src/files-flow.ts` its transfers (`web/test/files-flow.test.ts`) and
+`src/zip-write.ts` the stored zip of Get files (`web/test/zip-write.test.ts`);
+`src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
@@ -2874,7 +2879,12 @@ panel's rows, tiles and settings with their components.
   the phone turns touchable, null again when the machine ends or the
   start fails, which also marks the session ended: Ended, not
   Starting, beside the "Android did not start" card); a 2 by 2 grid of
-  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
+  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Add
+  files `#row-addfiles` (wide only: it opens the portal; its file input
+  is `#filesinput`), Get files `#row-getfiles` (wide: it opens the panel
+  `#files-panel` over the column; stacked, Files `#row-files` after "?"
+  opens the sheet `#files-sheet`; all three are disabled until the phone
+  runs and after the session ended), Full
   screen `#row-full`, Theme `#row-look` (dark or light) and Restart
   Android `#restart` (it asks first, as a change of the CPUs does: the
   dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
@@ -2981,13 +2991,15 @@ panel's rows, tiles and settings with their components.
   radio group stays as the settings row LOOK, under Screen, so no choice
   is lost; Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
-  `marks`, `facts`, `taps`, `apk`, `error`) and `globalThis.vm`; `#fb`, a
+  `marks`, `facts`, `taps`, `apk`, `files`, `error`) and `globalThis.vm`; `#fb`, a
   2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
   border or padding of its own; `#left`; `#log`, one element whose text
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
-  `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`;
+  `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`; the files
+  portal's `#files-portal`, `#row-addfiles`, `#row-getfiles`,
+  `#row-files` and `#filesinput`;
   `#row-home`, shown in both layouts while the phone runs (the restore
   check clicks it). Save sits under Advanced: on a stacked page a tool
   opens `#settings`, then `#advanced`, each when its `aria-expanded`
@@ -3154,6 +3166,39 @@ panel's rows, tiles and settings with their components.
   `application/vnd.android.package-archive`, `application/zip` and
   `application/octet-stream`, because a browser may grey out an
   extension it has no type for (pinned in `wasmdroid-text.test.ts`).
+- **Files** (`src/files-flow.ts`, the guest side `src/android-files.ts`):
+  the portal `#files-portal` beside the phone (`FilesPortal.tsx`) takes
+  files into the phone's Download folder, and Get files saves the phone's
+  files to the computer. A drop on the phone sends its app files to the
+  APK install and the others to the flow (`splitDrop`, `android-drop.ts`;
+  a folder is refused, `FOLDER_REFUSED`); a drop on the portal sends all
+  of them, and so does the picker (`#filesinput`). A file drag opens the
+  portal while the phone runs on a wide page (`dragWatch`: dragenter and
+  dragleave depth, a 600 ms dragover timer as a fallback). A file goes in
+  as `File.stream()`, piped and counted, never whole in page memory,
+  through a temp name and a rename to a free `NAME (1).EXT` in Download,
+  as the user `shell` (uid 2000), never root; the same rule binds the
+  other direction: only regular files, read as that user or as root only
+  through the `/proc` fd check, so no root call opens or changes a path
+  an app can change. Each landed file is indexed at once (MediaStore),
+  so the Files app and Gallery show it. Get files lists a tab (Download,
+  Camera, Pictures, Documents, Music, Movies; up to 3 subfolders deep, no
+  dot files, the newest 500) and Save saves one file, Save all a stored
+  zip (no zip64; at most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries).
+  The phone's room is checked first (`freeBytes` less `FILES_MARGIN`,
+  256 MiB), and the data disk's Save limit (`saveRoomAfter` over
+  `DATA_RAW_MAX`) sets the status line `files room` and lets the files go
+  (its toast stays). The move (`MOVE`: suck, ring, beam, close) and the
+  HUD (over the phone for files in, over the stage for files out; its tap
+  opens Download) run on the store (`portal`, `hud`, `files*`); with
+  `prefers-reduced-motion` they only fade. A click on the sending portal
+  cancels (`FILES_CANCEL_HINT`). One transfer runs at a time, in either
+  direction (`transferring()`): it holds back a Save, Save all, Save my
+  phone, a share and a change of CPUs, and is refused while a Save runs
+  and after the session ended. The status line `files` carries its
+  progress and end (toasts only for a failure, a Save's failure and a
+  refusal); `window.android.files` lists the runs. Files that went in stay
+  only if the phone is saved (`FILES_KEEP`, toasted once).
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
@@ -3826,7 +3871,8 @@ script.
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
-`src/android-apk.ts`, `src/android-cpus.ts`, `src/android-theme.ts`,
+`src/android-apk.ts`, `src/android-files.ts`, `src/android-drop.ts`, `src/files-flow.ts`, `src/zip-write.ts`,
+`src/android-cpus.ts`, `src/android-theme.ts`,
 `src/android-view.ts` and the store, `src/android-ui.ts`, the zip
 reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
 share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,

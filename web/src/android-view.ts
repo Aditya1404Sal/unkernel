@@ -96,6 +96,14 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 		case "apk refused":
 		case "cpus refused":
 			return { msg: plain(value) };
+		case "files room":
+			return { msg: plain(value), stay: true };
+		case "files":
+			// Progress and the end of a send give none: the portal and the HUD say them. Failures stay; a refusal shows.
+			if (value.startsWith("failed: ")) return { msg: value.slice("failed: ".length), stay: true };
+			if (value.startsWith("not saved: ")) return { msg: plain(value.slice("not saved: ".length)), stay: true };
+			if (value.startsWith("refused: ")) return { msg: plain(value.slice("refused: ".length)) };
+			return null;
 		case "snapshot":
 			return value.startsWith("not restored") && value.includes(FRESH_INSTEAD) ? { msg: "The saved phone did not restore; Android starts fresh" } : null;
 		case "save":

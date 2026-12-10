@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { INTERNET_TEXT, SHARE_ABOUT } from "../../wasmdroid-text.ts";
+import { FILES_ABOUT, INTERNET_TEXT, SHARE_ABOUT } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -64,6 +64,8 @@ export function AboutSheet() {
 						<li>Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.</li>
 						<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
 					</ul>
+					<h3>Your files</h3>
+					{FILES_ABOUT.map((t) => <p key={t}>{t}</p>)}
 					<h3>Internet</h3>
 					<p>{INTERNET_TEXT}</p>
 					<p>{SHARE_ABOUT}</p>
