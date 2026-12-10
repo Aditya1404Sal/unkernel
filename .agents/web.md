@@ -3109,7 +3109,9 @@ panel's rows, tiles and settings with their components.
   chooses again and Android restarts. A typed relay's address shows
   only in the page's UI: `log()` and `status()` pass every line through
   `hideRelay()` (the SDK's `[net] wisp connected: <url>` and a
-  WebSocket error's message too), the status line `network` names it
+  WebSocket error's message too; the whole address with its path and
+  query, and a bare name that is a word of the label or the page's own
+  host only after ws:// or wss://), the status line `network` names it
   by `relayLabel()` ("your own relay on this computer", "... on a
   server"), `facts.relay` (every relay) and a typed relay's
   `facts.wisp` hold `relayFact()` (kind, loopback, typed; `facts.wisp`

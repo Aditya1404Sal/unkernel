@@ -243,7 +243,7 @@ if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your own 
  * stage, snapshot, save, sync, kernel, apk and refusal lines): a line written in other words changes what the page shows.
  */
 function status(k: string, v: string | null) {
-	const line = v === null ? null : hideRelay(v, relay.use);
+	const line = v === null ? null : hideRelay(v, relay.use, location.host);
 	if (line === null) delete state[k];
 	else state[k] = line;
 	uiStatus(state);
@@ -373,7 +373,7 @@ function onOutput(bytes: Uint8Array) {
 }
 // A typed relay's address never reaches the log (the SDK's "[net] wisp connected: <url>" included).
 const log = (raw: string) => {
-	const m = hideRelay(raw, relay.use);
+	const m = hideRelay(raw, relay.use, location.host);
 	const on = netOfLog(m);
 	if (on !== undefined) {
 		if (on === "on") mark("wisp_connected");
@@ -955,7 +955,7 @@ function reportFacts(what: string): ReportFacts {
 	const gpu = facts.gpuCheck as GpuCheck | null | undefined;
 	const mem = (navigator as { deviceMemory?: number }).deviceMemory;
 	return {
-		what: hideRelay(what, relay.use), page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
+		what: hideRelay(what, relay.use, location.host), page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
 		relay: relayReport(relay.use), gpu,
 		ua: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: mem,
 		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
@@ -2562,7 +2562,7 @@ addEventListener("beforeunload", (e) => {
 uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
-	page.error = hideRelay(String((e as Error)?.stack ?? e), relay.use);
+	page.error = hideRelay(String((e as Error)?.stack ?? e), relay.use, location.host);
 	startMark(false);
 	// The panel's state line says Ended, not Starting, beside the card.
 	setRunningSince(null);

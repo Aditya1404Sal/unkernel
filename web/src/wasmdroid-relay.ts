@@ -130,11 +130,20 @@ export function relayLabel(use: RelayUse, url: string): string {
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `text` with a typed relay's URL, host and bare host name (any case, in one pass) replaced by relayLabel's words. */
-export function hideRelay(text: string, use: RelayUse): string {
+/**
+ * `text` with a typed relay's address replaced by relayLabel's words, any case, in one pass: its URL, or its host or
+ * host name with the port, path and query after it. A bare name that is a word of the label (so a second pass changes
+ * nothing) or the page's own host (its downloads keep their addresses) is hidden only after ws:// or wss://.
+ */
+export function hideRelay(text: string, use: RelayUse, pageHost = ""): string {
 	if (use.kind !== "own" || !use.typed) return text;
-	const names = [...new Set([use.host, parse(use.url)?.hostname ?? use.host])].map(escape).join("|");
-	return text.replace(new RegExp(`${escape(use.url)}|(?<![\\w.-])(?:${names})(?![\\w-])`, "gi"), relayLabel(use, use.url));
+	const label = relayLabel(use, use.url);
+	const names = [...new Set([use.host, parse(use.url)?.hostname ?? use.host])];
+	const keep = [...label.split(" "), pageHost.toLowerCase(), parse(`http://${pageHost}`)?.hostname ?? ""];
+	const bare = names.filter((n) => !keep.includes(n.toLowerCase()));
+	const any = (l: string[]) => l.map(escape).join("|");
+	const host = `wss?://(?:${any(names)})${bare.length ? `|${any(bare)}` : ""}`;
+	return text.replace(new RegExp(`${escape(use.url)}|(?<![\\w.-])(?:${host})(?::\\d+)?(?:[/?#][^\\s'")]*)?(?![\\w-])`, "gi"), label);
 }
 
 /** The relay for window.android.facts: its kind, and for an own relay loopback-or-not and typed-or-link; never its URL or host. */
