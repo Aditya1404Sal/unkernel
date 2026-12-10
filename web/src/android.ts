@@ -1946,8 +1946,9 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
 			await waitForTweaks();
 			await night.hold();
-			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's).
-			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot: () => term.end("off") }, f);
+			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's); from there the
+			// terminal has no machine (machineEnded), so neither the tile nor New shell starts one in the quiet.
+			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot: () => term.end("off").then(() => term.machineEnded()) }, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
@@ -1961,6 +1962,8 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			log(`[host] android: the save was refused: ${why}`);
 			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
 			touch.saving = false;
+			// The phone runs on: New shell starts a shell again.
+			if (!ended) term.ready(vm);
 			const late = night.release();
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();

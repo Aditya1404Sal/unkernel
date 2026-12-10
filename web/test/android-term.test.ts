@@ -405,6 +405,20 @@ test("no session: end() and machineEnded() change nothing but ready", async () =
 	assert.deepEqual([h.execs, h.statusLines, h.ui().state, h.ui().ready], [[], [], "none", false]);
 });
 
+test("Save snapshot's hook: end('off'), then machineEnded(): no shell starts; ready() after a refused save: New shell starts one", async () => {
+	const h = harness();
+	await h.api.open("pty");
+	await h.api.end("off");
+	h.api.machineEnded();
+	assert.deepEqual([h.ui().state, h.ui().note, h.ui().ready], ["ended", termEndText({ kind: "off" }), false]);
+	await h.api.open("pty");
+	assert.equal(h.spawns.length, 1, "no machine for the terminal in the quiet: nothing spawned");
+	h.api.ready(h.vmA);
+	assert.deepEqual([h.ui().ready, h.ui().note], [true, termEndText({ kind: "off" })], "the end's line stays until New shell");
+	await h.api.open("pty");
+	assert.deepEqual([h.spawns.length, h.ui().state], [2, "open"]);
+});
+
 test("Off and the machine's end: the off note, also over a lost end, and kept after one", async () => {
 	const h = harness();
 	await h.api.open("pty");

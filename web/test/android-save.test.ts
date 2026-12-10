@@ -12,6 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { kwsparseHeader } from "../../js/core/kwsparse.ts";
 import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "../../js/core/snapshot.ts";
@@ -351,6 +352,20 @@ test("saveGpuSnapshot ends the shell before its snapshot", async () => {
 	const ctx = { ...context(), beforeSnapshot: async () => void events.push("shell ended") };
 	await assert.rejects(saveGpuSnapshot(vm, GPU, ctx), /stop here/);
 	assert.deepEqual(events, ["shell ended", "snapshot"]);
+});
+
+/** android.ts as text, comments dropped (a comment may name a call). */
+const androidTs = () => readFileSync(new URL("../src/android.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+test("Advanced's Save snapshot leaves no machine to the terminal from its hook on, and gives it back after a refusal", () => {
+	const src = androidTs();
+	const button = src.slice(src.indexOf("function saveButton("), src.indexOf("let phoneSaveCount"));
+	assert.ok(button.length > 0);
+	// The shell ends, then the tile and New shell go off: no shell can start in the quiet before the snapshot.
+	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), beforeSnapshot: \(\) => term\.end\("off"\)\.then\(\(\) => term\.machineEnded\(\)\) \}, f\)/);
+	// A refused save: the phone runs on, and New shell works again.
+	const refused = button.slice(button.indexOf("} catch (e) {"));
+	assert.match(refused, /if \(!ended\) term\.ready\(vm\);/);
 });
 
 test("cores note", () => {
