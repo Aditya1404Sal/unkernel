@@ -11,15 +11,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NightMode, lookLine, type Night } from "../src/android-manifest.ts";
-import { LOOK_RANGES, lookRangesFor, type LookRanges } from "../src/android-look-ranges.ts";
+import { LOOK_RANGES, lookRangesFor, withFront, type LookRanges } from "../src/android-look-ranges.ts";
 import { readFileSync } from "node:fs";
 import { AT_ONCE, LookPrefetch, lanesFor, type LookPrefetchOutcome } from "../src/android-look-prefetch.ts";
 
 const DARK: Night = { mode: "yes", why: "the page's Theme" }, LIGHT: Night = { mode: "no", why: "the page's Theme" };
 const tick = () => new Promise<void>((r) => setImmediate(r));
 const ends = (list: ReadonlyArray<readonly [number, number]>) => list.map(([o, n]) => [o, o + n] as [number, number]);
-/** The served image's ranges (its data file), and its two lists. */
-const IMG = LOOK_RANGES[0]!, DARK_LIST = IMG.dark.ranges, LIGHT_LIST = IMG.light.ranges;
+/** The served image's ranges (its data file), and its two lists as fetched (each with its front ranges spread over it). */
+const IMG = LOOK_RANGES[0]!, DARK_LIST = withFront(IMG.dark), LIGHT_LIST = withFront(IMG.light);
 
 /** The page's applyNight: Android's mode as the page knew it, the ask, then the prefetch's. */
 const askOf = (p: LookPrefetch, night: NightMode, want: Night | null) => {
@@ -381,6 +381,36 @@ test("a partial list (no cold switch recorded) says so in its line and its outco
 	assert.equal((await run)?.partial, true);
 	assert.deepEqual(disk.calls, [[2 * CS, 3 * CS], [4 * CS, 6 * CS]]);
 	assert.match(lines.at(-1)!, /^light: 2 of 2 ranges in \d+\.\d s \(0\.8 MiB fetched, 0 needed no request, a partial list\)$/);
+});
+
+test("a look's front ranges (a received phone: no image front stored) are fetched with its list, spread over it in proportion", async () => {
+	const CS = 256 * 1024, F = 64 * CS;
+	const lists: LookRanges = {
+		image: "x.erofs", sha256: "f".repeat(64), frontBytes: F,
+		dark: { partial: false, ranges: [[F, CS], [F + 2 * CS, CS], [F + 4 * CS, CS], [F + 6 * CS, CS]], front: [[2 * CS, CS], [8 * CS, 2 * CS]] },
+		light: { partial: false, ranges: [[F + 8 * CS, CS]] },
+	};
+	const order = [[F, F + CS], [2 * CS, 3 * CS], [F + 2 * CS, F + 3 * CS], [F + 4 * CS, F + 5 * CS], [8 * CS, 10 * CS], [F + 6 * CS, F + 7 * CS]];
+	assert.deepEqual(ends(withFront(lists.dark)), order);
+	// A received phone: the disk has no front, so every range is a request.
+	const recv = fakeDisk();
+	const p = new LookPrefetch({ lists, fetch: recv.fetch, signal: new AbortController().signal, status: () => {} });
+	const run = askOf(p, new NightMode(async () => "", "no"), DARK);
+	await tick();
+	await recv.releaseAll();
+	const o = await run;
+	assert.deepEqual(recv.calls, order);
+	assert.deepEqual({ ranges: o?.ranges, done: o?.done, here: o?.here, bytes: o?.bytes }, { ranges: 6, done: 6, here: 0, bytes: 7 * CS });
+	// A set visit: the disk holds its front, so the front ranges bring nothing and need no request.
+	const set = fakeDisk((s, e) => (e <= F ? 0 : e - s));
+	const q = new LookPrefetch({ lists, fetch: set.fetch, signal: new AbortController().signal, status: () => {} });
+	const run2 = askOf(q, new NightMode(async () => "", "no"), DARK);
+	await tick();
+	await set.releaseAll();
+	const o2 = await run2;
+	assert.deepEqual({ done: o2?.done, here: o2?.here, bytes: o2?.bytes }, { done: 6, here: 2, bytes: 4 * CS });
+	// A list with no front ranges is fetched as it is.
+	assert.deepEqual(withFront(lists.light), lists.light.ranges);
 });
 
 test("the data files: one per served image, found by its SHA-256; whole 256 KiB chunks, 4 MiB at most a range, no chunk twice", () => {

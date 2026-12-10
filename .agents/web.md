@@ -3339,6 +3339,12 @@ panel's rows, tiles and settings with their components.
   `facts.lookLanes`). Chunks in the front (the stored pieces), cached or
   on their way are skipped (the range "needed no request"), so a list may
   hold more than a given phone needs at no cost but bytes. A look's
+  front list (`LookList.front`: its switch's reads inside the image
+  front, `frontBytes`) is spread over its list in proportion
+  (`withFront()`): a visit with a set has its front stored before
+  Android starts, so the disk answers those ranges with no request; a
+  received phone (a share opened with no download) has none, and its
+  first switch read 85-121 front ranges (32-42 MiB) on demand. A look's
   ranges stop at its `set in` line (`placed()`: the rest are not needed,
   and a Save, allowed from that line, waits for none), at the machine's
   end or when another machine runs; a failed range is skipped, and a
@@ -3352,7 +3358,9 @@ panel's rows, tiles and settings with their components.
   dark-look runs) from request logs of guest runs (serve-local's
   `READ_LOG`, or peer-net's `net.jsonl`) and each switch's window (press
   to its `set in` line): the on-demand reads past the front, in 256 KiB
-  chunks, merged into runs of 4 MiB at most. A list is `partial` until a
+  chunks, merged into runs of 4 MiB at most; with `nofront` (a received
+  phone's record), its reads inside the front make the front list
+  (`frontonly`: only those). A list is `partial` until a
   switch to its look was recorded with its reads cold (nothing stored
   past the front) on a build with no prefetch (its own requests would
   enter the list); the status line and `facts.lookPrefetch` say so. Each
@@ -3360,10 +3368,9 @@ panel's rows, tiles and settings with their components.
   list is complete: a received phone with no front read 440 chunks in its
   switch, every chunk of the three light-set switches (351-354 each) and
   80 more, mostly at 123-172 MiB, which those had stored. Its light list
-  is partial (96 chunks seen in a continued dark phone's switch with
-  pieces stored to 659 MiB, and two second switches) until a cold
-  dark->light switch is recorded. Status line `look prefetch` (both
-  looks' states), `facts.lookPrefetch`.
+  is complete too: a received dark phone's switch to light read 350
+  chunks past the front, 300 of them dark-list chunks. Status line
+  `look prefetch` (both looks' states), `facts.lookPrefetch`.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
   phone), `tweak()` runs `wakeTweaks()`: the look service's start, then

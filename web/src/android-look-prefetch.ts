@@ -4,12 +4,13 @@
 // of the image its snapshot never touched (the look service's wallpaper step), one or two ranges at a time over the
 // network: about a minute on the live site. When the page sends Android a night mode that changes a mode it knew
 // (NightMode.ask "sent"), or Android begins a switch itself (the look service's begin line: a theme set in quick
-// settings), that look's ranges (android-look-ranges.ts, the served image's) go into the image disk's chunk cache
-// (WorkerKernel.fetchRange), once per look and machine, both looks sharing AT_ONCE lanes; a look's ranges stop once
-// that look is in place. Nothing is fetched without a switch.
+// settings), that look's ranges (android-look-ranges.ts, the served image's, with its front ranges: withFront) go into
+// the image disk's chunk cache (WorkerKernel.fetchRange), once per look and machine, both looks sharing AT_ONCE lanes; a
+// look's ranges stop once that look is in place. Nothing is fetched without a switch. A disk with its front stored (a
+// visit with a set) answers the front ranges with no request; a received phone (no front) fetches them.
 
 import { firstLine, type LookSeen, type Night, type NightAsk, type Scheme } from "./android-manifest.ts";
-import type { LookRangeList, LookRanges } from "./android-look-ranges.ts";
+import { withFront, type LookRangeList, type LookRanges } from "./android-look-ranges.ts";
 
 /** Ranges in flight at once, both looks together. */
 export const AT_ONCE = 8;
@@ -179,7 +180,7 @@ export class LookPrefetch {
 			d.status("none: no ranges were made for the image this page serves");
 			return null;
 		}
-		return this.#run(look, d.lists[look].ranges, d.lists[look].partial, AbortSignal.any([d.signal, stop.signal]));
+		return this.#run(look, withFront(d.lists[look]), d.lists[look].partial, AbortSignal.any([d.signal, stop.signal]));
 	}
 
 	/** The status line: each started look's state, in the order started. */
