@@ -3182,36 +3182,25 @@ panel's rows, tiles and settings with their components.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
   phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
-  the night mode; `setScales()` at once, which for
+  the night mode; and `setScales()` at once, which for
   `window_animation_scale`, `transition_animation_scale` and
   `animator_duration_scale` runs `settings get global`, then `settings
-  put global <name> 0.5` only when the answer is `null`, `1.0` or `1`;
-  and, once the restored screen's check has ended (passed or not; at
-  once after a boot), `closeWakeApps()`: `am wait-for-broadcast-idle`
-  within 10 s (missing or past the limit, the line says which and the
-  kills run anyway), then the six apps the wake's clock step starts.
-  Five by package, `am kill <package>` (`WAKE_APPS`: Settings, Etar,
-  DeskClock, LineageParts, CalendarProvider), which kills only that
-  package's background processes (adj 500 and up). microG's
-  `com.google.android.gms:persistent` by its pid
-  (`CLOSE_GMS_PERSISTENT`: `pidof`, then `kill -9` only when
-  `/proc/PID/oom_score_adj` is 900 or more, cached; nothing when it is
-  missing or lower), never `am kill com.google.android.gms`: that would
-  also close the visitor's background apps that loaded microG's code
-  (Play services clients), between adj 500 and 999. The app in front
-  and the visitor's other apps stay, and no low-memory report follows
-  (`am kill-all` would). The six stay open for that wake while
-  `apk.installing()` names a page install. Save snapshot and Save my
-  phone (a Download's and a Share's too) wait for the tweaks to end
+  put global <name> 0.5` only when the answer is `null`, `1.0` or `1`.
+  The page closes no app (a test pins that no android module holds `am
+  kill`, `kill -9`, `kill-all` or `wait-for-broadcast-idle`): the apps
+  the wake's clock step starts stay cached. On a guest (2026-12-11),
+  closing them set off Android's low-memory report (`am_low_memory`,
+  `onLowMemory` and a GC every 5 s in every app) and its critical memory
+  state at each wake, and freed no browser memory: the tab keeps the
+  pages the guest gave back. Save snapshot and Save my phone (a
+  Download's and a Share's too) wait for the tweaks to end
   (`waitForTweaks()`, `WakeWait`) before the night chain, the status
   line `save` saying `SAVE_WAITS_WAKE` ("waiting for the phone to finish
   starting") meanwhile. A restore's wait begins before its wake, so a
   Save pressed before the wake's callback waits too; the wake's own end
   without its tweaks, or 60 s, ends it. Each command is an
   `execWithin()` of 10 s; a failure is a host-log line (`the idle phone:
-  ...`), never thrown, never retried. The line `the wake's apps closed:
-  …` names the packages `am kill` answered for, which does not tell
-  whether any process was running.
+  ...`), never thrown, never retried.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
