@@ -185,11 +185,14 @@ export type Told = (why: string | null, path: string) => void;
 /** Each machine's INDEX queue: the files that wait, and the run that drains them (none: the queue is empty). */
 const queues = new WeakMap<KernelHandle, { waiting: Array<{ path: string; told?: Told }>; run?: Promise<void> }>();
 
-/** One INDEX of `target` (a file, or a folder and all under it): null once MediaStore answered, else why not. */
+/**
+ * One INDEX of `target` (a file, or a folder and all under it): null once MediaStore answered with what it listed, else
+ * why not. An answer whose STREAM is null listed nothing (a path that is gone).
+ */
 async function indexOnce(v: KernelHandle, target: string): Promise<string | null> {
 	try {
 		const x = await v.exec(SH, ["-c", INDEX_SH, "sh", target], { user: ROOT, signal: AbortSignal.timeout(EXEC_MS) });
-		if (x.exitCode === 0 && /^Result: /m.test(x.stdout)) return null;
+		if (x.exitCode === 0 && /^Result: /m.test(x.stdout) && !/\bSTREAM=null\b/.test(x.stdout)) return null;
 		return `MediaStore did not index ${target}: ${`${x.stdout}${x.stderr}`.trim() || (x.exitCode === 0 ? "no answer" : `exit ${x.exitCode}`)}`;
 	} catch (e) {
 		return `MediaStore did not index ${target}: ${(e as Error)?.message ?? e}`;

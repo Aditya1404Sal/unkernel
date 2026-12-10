@@ -489,6 +489,30 @@ test("INDEX: a failed one runs once more a second later; told null when the seco
 	assert.equal(indexing(m.vm), false);
 });
 
+test("INDEX: an answer with STREAM=null (MediaStore listed nothing) is not listed: tried once more, then told why", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const none = () => done("Result: Bundle[{android.intent.extra.STREAM=null}]\n");
+	const ok = () => done("Result: Bundle[{android.intent.extra.STREAM=Supplier{VAL_PARCELABLE@64+128}}]\n");
+	let answers = [none, ok];
+	const m = machine({ exec: (c) => (c.args[1] === INDEX_SH ? (answers.shift() ?? ok)() : undefined) });
+	const said: Array<[string | null, string]> = [];
+	await send(m.vm, bytesFile(8, "a.txt"), { onIndexed: (why, path) => said.push([why, path]) });
+	await settle();
+	t.mock.timers.tick(1000);
+	await settle();
+	await indexed(m.vm);
+	assert.deepEqual(indexCalls(m), [indexCall("a.txt"), indexCall("a.txt")], "STREAM=null runs once more");
+	assert.deepEqual(said, [[null, `${DOWNLOAD}/a.txt`]], "the second answer listed it");
+	answers = [none, none];
+	await send(m.vm, bytesFile(8, "b.txt"), { onIndexed: (why, path) => said.push([why, path]) });
+	await settle();
+	t.mock.timers.tick(1000);
+	await settle();
+	await indexed(m.vm);
+	assert.deepEqual(said[1], [`MediaStore did not index ${DOWNLOAD}/b.txt: Result: Bundle[{android.intent.extra.STREAM=null}]`, `${DOWNLOAD}/b.txt`]);
+	assert.equal(indexCalls(m).length, 4);
+});
+
 test("INDEX: files that waited together are listed by one scan of Download; a file alone by its own path; indexing() is true until the queue is empty", async () => {
 	const held: Array<() => void> = [];
 	const m = machine({

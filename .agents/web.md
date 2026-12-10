@@ -3184,8 +3184,9 @@ panel's rows, tiles and settings with their components.
   so no root call opens or changes a path an app can change. Each landed
   file is queued for Android's index (MediaStore `scan_file` as root, with
   the environment of the zygote64 under init): one scan at a time, files
-  that waited together in one scan of Download, a failed scan tried once
-  more, and a file it still did not take named in the status line
+  that waited together in one scan of Download, a failed scan (an error,
+  or an answer whose STREAM is null: nothing listed) tried once more, and
+  a file it still did not take named in the status line
   `files index` (its toast stays). Until the queue is empty a save of the
   phone (Save my phone, a share's, Save snapshot) is refused
   (`indexing()`, `FILES_INDEXING`), so a saved phone never keeps a file
