@@ -10,7 +10,7 @@
 // Apps leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { androidUi, closePortal, filesApi, openPortal, pageTheme, uiApkPanel, uiFiles, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, closePortal, filesApi, filesOff, filesPicked, openPortal, pageTheme, uiApkPanel, uiFiles, useAndroidUi } from "../../android-ui.ts";
 import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
 
@@ -33,12 +33,11 @@ const toggleAdd = () => {
 		document.getElementById("files-portal")?.focus();
 	} else if (p.kind === "open") closePortal();
 };
-/** Files chosen with the portal's picker go in; the input is emptied so the same file can be chosen again. */
+/** Files chosen with the portal's picker go in (filesPicked); the input is emptied so the same file can be chosen again. */
 const picked = (e: ChangeEvent<HTMLInputElement>) => {
 	const input = e.currentTarget, files = [...(input.files ?? [])];
 	input.value = "";
-	uiFiles({ filesOpen: false });
-	if (files.length) filesApi()?.take(files, 0, "pick");
+	filesPicked(files);
 };
 
 /** Android's keys take no focus from a click (keys still reach them). */
@@ -52,7 +51,7 @@ export function PhoneRow() {
 	const filesOpen = useAndroidUi((s) => s.filesOpen);
 	const portal = useAndroidUi((s) => s.portal.kind);
 	const tile = useAndroidUi((s) => s.filesTile);
-	const off = useAndroidUi((s) => s.runningSince === null || s.ended || s.saving);
+	const off = useAndroidUi(filesOff);
 	const sending = portal === "in" || portal === "out";
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">

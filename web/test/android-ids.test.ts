@@ -174,6 +174,19 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
 });
 
+test("Files' controls follow filesOff: the tiles, the tabs, Save and Save all; a pick goes through filesPicked; Esc on the open portal gives the focus to Add files", () => {
+	const row = component("PhoneRow.tsx"), panel = component("FilesPanel.tsx"), portal = component("FilesPortal.tsx");
+	assert.match(row, /const off = useAndroidUi\(filesOff\);/);
+	assert.match(row, /onChange=\{picked\}/);
+	assert.match(row, /filesPicked\(files\)/);
+	assert.ok(!row.includes("uiFiles({ filesOpen: false });\n\tif (files.length)"), "the pick does not close the wide panel itself");
+	assert.match(panel, /const off = useAndroidUi\(filesOff\);/);
+	assert.match(panel, /id=\{`files-tab-\$\{t\}`\}[^>]*disabled=\{off\}/);
+	assert.match(panel, /className="btn btn-sm files-save" disabled=\{busy \|\| off\}/);
+	assert.match(panel, /id="files-save-all"[^>]*disabled=\{!ok \|\| ok\.files\.length === 0 \|\| busy \|\| off\}/);
+	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-addfiles"\)\?\.focus\(\);/);
+});
+
 test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
 	for (const id of ["row-addfiles", "row-getfiles", "row-files", "filesinput", "files-panel", "files-sheet", "files-add", "files-save-all"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);

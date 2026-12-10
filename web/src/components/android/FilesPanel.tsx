@@ -10,7 +10,7 @@
 // PhoneRow.tsx has the tiles and #filesinput; the store's filesOpen says which shell shows.
 import { useEffect, useRef, type KeyboardEvent as ReactKey } from "react";
 import { relParts, type SharedFile } from "../../android-files.ts";
-import { filesApi, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
+import { filesApi, filesOff, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import {
 	ADD_BOX_NOTE, ADD_FILES_LABEL, CLOSE_LABEL, FILES_EMPTY, FILES_KEEP, FILES_LABEL, FILES_LEAD, FILES_READING, FILES_TABS, GET_FILES_HEAD, GET_FILES_LABEL,
@@ -35,6 +35,8 @@ export function FilesList() {
 	const list = useAndroidUi((s) => s.filesList);
 	const saving = useAndroidUi((s) => s.filesSaving);
 	const busy = useAndroidUi(transfers);
+	// No phone, an ended session or a save of the phone: nothing to read or save (the flow refuses it too).
+	const off = useAndroidUi(filesOff);
 	const shown = list && list.tab === tab ? list : null;
 	const ok = shown?.state === "ok" ? shown : null;
 	const pick = (t: (typeof FILES_TABS)[number]) => {
@@ -46,7 +48,7 @@ export function FilesList() {
 			<p className="files-lead">{FILES_LEAD}</p>
 			<div role="tablist" className="files-tabs">
 				{FILES_TABS.map((t) => (
-					<button key={t} id={`files-tab-${t}`} type="button" role="tab" aria-selected={t === tab} className="files-tab" onClick={() => pick(t)}>{t}</button>
+					<button key={t} id={`files-tab-${t}`} type="button" role="tab" aria-selected={t === tab} disabled={off} className="files-tab" onClick={() => pick(t)}>{t}</button>
 				))}
 			</div>
 			<div role="tabpanel" aria-labelledby={`files-tab-${tab}`} className="files-rows">
@@ -64,7 +66,7 @@ export function FilesList() {
 									{sub && <span className="files-sub">{sub}</span>}
 									<span className="files-meta">{fileSizeText(f.size)} · {ageOf(f, shown)}</span>
 								</span>
-								<button type="button" className="btn btn-sm files-save" disabled={busy} aria-busy={saving === f.path || undefined}
+								<button type="button" className="btn btn-sm files-save" disabled={busy || off} aria-busy={saving === f.path || undefined}
 									onClick={() => filesApi()?.save(f)}>{saving === f.path ? SAVING_LABEL : SAVE_LABEL}</button>
 							</div>
 						);
@@ -74,7 +76,7 @@ export function FilesList() {
 			{ok && ok.room !== null && <p className="files-note">{roomFree(ok.room)}</p>}
 			<p className="files-note files-keep">{FILES_KEEP}</p>
 			<div className="files-foot">
-				<button id="files-save-all" type="button" className="btn btn-sm btn-primary" disabled={!ok || ok.files.length === 0 || busy}
+				<button id="files-save-all" type="button" className="btn btn-sm btn-primary" disabled={!ok || ok.files.length === 0 || busy || off}
 					onClick={() => filesApi()?.saveAll()}>{SAVE_ALL_LABEL}</button>
 			</div>
 		</div>

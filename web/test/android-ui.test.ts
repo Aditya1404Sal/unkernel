@@ -13,7 +13,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, openPortal, setFilesApi, shareRuns,
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal,
+	setFilesApi, shareRuns,
 	uiFiles, uiPortal, uiReceive, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
@@ -329,6 +330,39 @@ test("the files fields: the portal closed, no HUD, Files shut on Download with n
 	const api: FilesApi = { take() {}, cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} };
 	setFilesApi(api);
 	assert.equal(filesApi(), api);
+});
+
+test("filesOff: Files' controls (the tiles, the tabs, Save and Save all) are off with no phone running, after the session ended and while a save runs", () => {
+	const base = androidUi.get();
+	const on = { ...base, runningSince: 1, ended: false, saving: false };
+	assert.equal(filesOff(on), false);
+	assert.equal(filesOff({ ...on, runningSince: null }), true);
+	assert.equal(filesOff({ ...on, ended: true }), true);
+	assert.equal(filesOff({ ...on, saving: true }), true);
+});
+
+test("filesPicked: the chosen files go in; the stacked page's Files sheet closes, the wide page's Get files panel stays", () => {
+	const took: Array<[string[], number, string]> = [];
+	const was = filesApi();
+	setFilesApi({ take: (fs, folders, via) => void took.push([fs.map((f) => f.name), folders, via]), cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} });
+	try {
+		const S = { w: 1080, h: 1920 };
+		setLayout({ w: 1440, h: 900 }, S);
+		assert.equal(androidUi.get().layout, "wide");
+		uiFiles({ filesOpen: true });
+		filesPicked([new File(["a"], "a.txt")]);
+		assert.equal(androidUi.get().filesOpen, true, "the wide panel stays open");
+		setLayout({ w: 500, h: 900 }, S);
+		assert.equal(androidUi.get().layout, "stack");
+		uiFiles({ filesOpen: true });
+		filesPicked([new File(["b"], "b.txt")]);
+		assert.equal(androidUi.get().filesOpen, false, "the sheet closes");
+		filesPicked([]);
+		assert.deepEqual(took, [[["a.txt"], 0, "pick"], [["b.txt"], 0, "pick"]], "no take for an empty pick");
+	} finally {
+		if (was) setFilesApi(was);
+		uiFiles({ filesOpen: false });
+	}
 });
 
 test("openPortal and closePortal: the tile and a drag open it; a drag's leave closes only a drag's portal; Esc's close never ends a transfer", () => {

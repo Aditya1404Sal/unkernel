@@ -122,6 +122,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	/** The `files room` line as this flow last left it. */
 	let roomLine: string | null = null;
 	let listSeq = 0;
+	/** A tap's Download opens (taps meanwhile do nothing). */
+	let opening = false;
 	let hudId = 0;
 	let hudTimers: Array<ReturnType<typeof setTimeout>> = [];
 	/** Landed files Android did not list, said together: one scan of Download tells several at once. */
@@ -454,8 +456,11 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		if (!quiet) uiFiles({ filesTab: tab, filesList: { tab, state: "reading" } });
 		const keep = () => seq === listSeq && androidUi.get().filesTab === tab;
 		const v = vm;
-		if (!v) {
-			if (keep()) uiFiles({ filesList: { tab, state: "error", why: neverWhy ?? FILES_NOT_READY } });
+		// No machine, a save of the phone that runs (no new input then) or an ended session: no guest call; a quiet read
+		// keeps the shown list.
+		const why = !v ? neverWhy ?? FILES_NOT_READY : o.busy();
+		if (!v || why) {
+			if (!quiet && keep()) uiFiles({ filesList: { tab, state: "error", why: why! } });
 			return;
 		}
 		const [l, free] = await Promise.allSettled([g.listShared(v, tab), g.freeBytes(v)]);
@@ -476,8 +481,12 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		saveAll,
 		openDownloads() {
 			const v = vm, id = androidUi.get().hud?.id;
-			if (!v) return;
+			if (!v || opening) return;
+			const why = o.busy();
+			if (why) return o.status("files", `refused: ${why}`);
+			opening = true;
 			void g.openDownloads(v).catch((e: unknown) => o.log(`[files] Download did not open: ${said(e)}`)).then(() => {
+				opening = false;
 				if (id !== undefined) hudGoes(id);
 			});
 		},

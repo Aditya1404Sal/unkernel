@@ -857,6 +857,44 @@ test("openDownloads: a tap on the HUD opens Download (Task 4's, after the pendin
 	uiPortal(CLOSED);
 });
 
+test("list and the HUD's tap ask busy(): no guest call while a save of the phone runs or after the session ended; a quiet re-read is skipped", async (t) => {
+	let busy: string | undefined = "a Save runs, and no new input reaches Android while it does; try again if the session goes on";
+	const h = harness(t, { busy: () => busy });
+	h.f.list("Pictures");
+	await flush();
+	assert.deepEqual(h.g.lists, []);
+	assert.deepEqual(androidUi.get().filesList, { tab: "Pictures", state: "error", why: busy });
+	h.f.openDownloads();
+	await flush();
+	assert.equal(h.g.opened, 0);
+	assert.equal(h.status.files, `refused: ${busy}`);
+	// A failed Save's quiet re-read while busy: nothing runs and the shown list stays.
+	const shown = { tab: "Download" as const, state: "ok" as const, files: [], more: 0, room: 1, guestNow: 1, at: 1 };
+	uiFiles({ filesOpen: true, filesTab: "Download", filesList: shown });
+	busy = undefined;
+	h.f.save({ path: "/storage/emulated/0/Download/x", rel: "x", size: 1, mtime: 1 });
+	busy = "this session has ended; reload the page to send files";
+	await flush();
+	assert.deepEqual(h.g.lists, []);
+	assert.equal(androidUi.get().filesList, shown);
+});
+
+test("openDownloads: taps while one open is pending run am start once", async (t) => {
+	const h = harness(t);
+	let ends = () => {};
+	h.g.openWaits = new Promise<void>((r) => { ends = r; });
+	h.f.openDownloads();
+	h.f.openDownloads();
+	await flush();
+	ends();
+	await flush();
+	assert.equal(h.g.opened, 1);
+	h.g.openWaits = null;
+	h.f.openDownloads();
+	await flush();
+	assert.equal(h.g.opened, 2, "a tap after it ended opens again");
+});
+
 test("shortReason: room, idle, read and the phone's own refusal", () => {
 	assert.equal(shortReason(new Error("cat: xwrite: No space left on device")), FILES_SHORT.room);
 	assert.equal(shortReason(new Error("write failed: ENOSPC")), FILES_SHORT.room);

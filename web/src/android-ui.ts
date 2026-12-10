@@ -356,6 +356,13 @@ export const setFilesApi = (api: FilesApi) => {
 };
 /** The files portal's controller, once android.ts made it. */
 export const filesApi = () => files;
+/** Files' controls (the tiles, the tabs, Save and Save all) are off: no phone runs, the session ended, or a save runs. */
+export const filesOff = (s: AndroidUi) => s.runningSince === null || s.ended || s.saving;
+/** Files chosen with the portal's picker go in; a stacked page's Files sheet closes (the wide page's panel stays). */
+export function filesPicked(chosen: readonly File[]) {
+	if (androidUi.get().layout === "stack") uiFiles({ filesOpen: false });
+	if (chosen.length) files?.take(chosen, 0, "pick");
+}
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;
