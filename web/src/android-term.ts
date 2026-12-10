@@ -80,13 +80,14 @@ export const lineCommand = (id: string, line: string) => `${id} ${line.replace(/
 
 /**
  * After the page closed a shell's connection, as root: `SH -c END_SH sh PID`. Waits up to 1 s for the shell (PID) to go,
- * then kills what is left of its session (a program it started that ignores the hang-up).
+ * then kills what is left of its session (a program it started that ignores the hang-up), each pid pgrep -s lists (the
+ * guest's toybox pkill -s with no pattern kills nothing).
  */
 export const END_SH = `for i in 1 2 3 4 5 6 7 8 9 10; do
 	kill -0 "$1" 2>/dev/null || break
 	sleep 0.1
 done
-pkill -9 -s "$1" 2>/dev/null
+for p in $(pgrep -s "$1"); do kill -9 "$p" 2>/dev/null; done
 exit 0`;
 /** How long the page waits for END_SH, whatever the guest does. */
 export const END_MS = 3000;

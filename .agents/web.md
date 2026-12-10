@@ -3026,7 +3026,8 @@ panel's rows, tiles and settings with their components.
   before the quiet (the save's facts: `shellMs`); the page's `term.end()` closes
   the connection (kwtty hangs the session up), then runs `END_SH` as
   root: it waits up to 1 s for the shell, then kills every process left
-  in its session (`pkill -9 -s`), within `END_MS` (3 s) whatever the
+  in its session (each pid `pgrep -s` lists: the guest's toybox `pkill
+  -s` with no pattern kills nothing), within `END_MS` (3 s) whatever the
   guest does (`term`'s `endMs` says how long). A save refused before it
   (a blocker, the replace question's No, the look) leaves the shell
   running. Advanced's Save snapshot, which does not set the store's

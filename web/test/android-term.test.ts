@@ -83,6 +83,11 @@ test("STOP_SH: INT goes to the shell's group; KILL lists the shell's session wit
 	assert.ok(!STOP_SH.includes("pgrep -g"));
 });
 
+test("END_SH kills what is left of the session one pid at a time from pgrep -s (the guest's toybox pkill -s with no pattern kills nothing)", () => {
+	assert.match(END_SH, /^for p in \$\(pgrep -s "\$1"\); do kill -9 "\$p" 2>\/dev\/null; done$/m);
+	assert.ok(!END_SH.includes("pkill"));
+});
+
 test("lineCommand: the id, a space, the line on one line", () => {
 	assert.equal(lineCommand("k.1", "ls\r\n/x\0y"), "k.1 ls  /x y\n");
 });
