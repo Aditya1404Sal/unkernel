@@ -479,8 +479,9 @@ interface Session {
  * The root terminal's session for the page's life: one shell at a time, of either shape. A shell opens as root in /,
  * with Android's environment (read once per machine; without it the shell still starts, and says so). A pty's output
  * goes to the sink, the console's to a ConsoleFeed whose lines reach the store at most once a frame. The page ends a
- * shell with end() (before a save or a share, at Off, for the layout), the machine's end with machineEnded(), and the
- * shell may end on its own (exit, a signal, its connection lost); the store gets the end's words (termEndText).
+ * shell with end() (before a save or a share, at Off, for the layout, at Stop's third press), the machine's end with
+ * machineEnded(), and the shell may end on its own (exit, a signal, its connection lost); the store gets the end's words
+ * (termEndText).
  */
 export function termSession(o: TermOptions): TermApi {
 	const now = o.now ?? (() => performance.now());
