@@ -69,11 +69,12 @@ class Unread extends Error {}
 
 /**
  * The in script, as FILES_USER: `/system/bin/sh -c IN_SH sh NAME SIZE DIR TEMP`. In DIR it writes stdin to TEMP,
- * made with noclobber (a TEMP already there, a file or a link, stops it and is left as it is), and checks its byte
- * count is SIZE (else the line `short N`). Then it claims the first free name among NAME, `STEM (1).EXT` …
- * `STEM (999).EXT` with noclobber (a name taken by a file, a folder or a link is skipped; a claim that fails on a free
- * name is an error; all taken: the line `taken`), moves TEMP onto it and prints the name. Any exit before the end
- * removes TEMP and the claimed name. sendFile words `short N` and `taken` (filesShort, filesTaken).
+ * made with noclobber (a TEMP already there, a file or a link, stops it and is left as it is), and checks its size
+ * is SIZE (else the line `short N`) by stat, not by reading it back, which delays a large file's COMPLETE. Then it
+ * claims the first free name among NAME, `STEM (1).EXT` … `STEM (999).EXT` with noclobber (a name taken by a file, a
+ * folder or a link is skipped; a claim that fails on a free name is an error; all taken: the line `taken`), moves TEMP
+ * onto it and prints the name. Any exit before the end removes TEMP and the claimed name. sendFile words `short N` and
+ * `taken` (filesShort, filesTaken).
  */
 export const IN_SH = `set -C
 cd "$3" || exit 1
@@ -86,8 +87,7 @@ e=$(true 2>&1 > "$T") || { echo "$e" >&2; exit 1; }
 trap 'rm -f "./$T"; [ -z "$C" ] || rm -f "./$C"' EXIT
 trap 'exit 1' HUP INT TERM
 cat >> "$T" || exit 1
-n=$(wc -c < "$T") || exit 1
-n=\${n##* }
+n=$(stat -c %s "./$T") || exit 1
 [ "$n" = "$2" ] || { echo "short $n" >&2; exit 1; }
 N=$1 i=0
 while :; do

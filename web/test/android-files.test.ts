@@ -4,7 +4,7 @@
 // (downloadName), the in script (IN_SH) run in this machine's /bin/sh (bash in POSIX mode on a Mac) and /bin/dash
 // where there is one, the passwd step's script with its paths moved into a temp folder, and sendFile, listShared,
 // readShared and openDownloads against a fake machine that records each exec and spawn with its user.
-// What only the phone's mksh, toybox and FUSE can prove (the `true` claim under mksh, toybox's unpadded wc, the bind,
+// What only the phone's mksh, toybox and FUSE can prove (the `true` claim under mksh, toybox's stat -c %s, the bind,
 // INDEX's zygote64 environment, find's -printf) needs a run on a phone.
 //
 //   node --test web/test/android-files.test.ts
@@ -55,15 +55,24 @@ test("relParts: the base name and the sub-path above it", () => {
 
 const SHELLS = ["/bin/sh", "/bin/dash"].filter((s) => existsSync(s));
 
-/** IN_SH in a temp folder under `sh`; each command in `failing` is one on PATH that says why on stderr and exits 1. */
+/** This machine's `stat` for a file's size: BSD's on a Mac, GNU's elsewhere. */
+const HOST_SIZE = process.platform === "darwin" ? "command -p stat -f %z" : "command -p stat -c %s";
+
+/**
+ * IN_SH in a temp folder under `sh`, with toybox's `stat -c %s FILE` on PATH (each call's FILE logged: `stats`); each
+ * command in `failing` is one on PATH that says why on stderr and exits 1.
+ */
 function inShell(sh: string, failing: Record<string, string> = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "files-in-"));
 	const bin = mkdtempSync(join(tmpdir(), "files-bin-"));
+	const log = join(bin, "stat.log");
+	writeFileSync(join(bin, "stat"), `#!/bin/sh\n[ "$#:$1:$2" = "3:-c:%s" ] || { echo "stat: not toybox's -c %s FILE: $*" >&2; exit 1; }\necho "$3" >> '${log}'\n${HOST_SIZE} "$3"\n`, { mode: 0o755 });
 	for (const [cmd, why] of Object.entries(failing)) writeFileSync(join(bin, cmd), `#!/bin/sh\necho '${cmd}: ${why}' >&2\nexit 1\n`, { mode: 0o755 });
 	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
 	const run = (name: string, input: Uint8Array = enc(`bytes of ${name}`), size = input.length, temp = TEMP) =>
 		spawnSync(sh, ["-c", IN_SH, "sh", name, String(size), dir, temp], { input, encoding: "utf8", env });
-	return { dir, run, done: () => [dir, bin].forEach((d) => rmSync(d, { recursive: true, force: true })) };
+	const stats = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+	return { dir, run, stats, done: () => [dir, bin].forEach((d) => rmSync(d, { recursive: true, force: true })) };
 }
 const temps = (dir: string) => readdirSync(dir).filter((n) => n.startsWith(".wasmdroid-in."));
 
@@ -113,6 +122,24 @@ for (const sh of SHELLS) {
 		}
 	});
 
+	test(`IN_SH under ${sh}: the landed size is the temp's stat, never a read back (a wc that fails changes nothing)`, () => {
+		const t = inShell(sh, { wc: "must not read the file back" });
+		try {
+			const bytes = new Uint8Array(1 << 20).fill(9);
+			const r = t.run("big.bin", bytes);
+			assert.equal(r.status, 0, r.stderr);
+			assert.equal(r.stdout, "big.bin");
+			assert.equal(readFileSync(join(t.dir, "big.bin")).length, bytes.length);
+			assert.deepEqual(t.stats(), [`./${TEMP}`], "one stat, of the temp");
+			const s = t.run("short.bin", enc("abc"), 10);
+			assert.equal(s.status, 1);
+			assert.equal(s.stderr.trim(), "short 3");
+			assert.deepEqual(temps(t.dir), []);
+		} finally {
+			t.done();
+		}
+	});
+
 	test(`IN_SH under ${sh}: a temp name already there (a link to a file outside, or a dangling link) stops it; the outside file is unchanged and nothing is created`, () => {
 		const t = inShell(sh);
 		const outside = mkdtempSync(join(tmpdir(), "files-out-"));
@@ -138,8 +165,8 @@ for (const sh of SHELLS) {
 		}
 	});
 
-	test(`IN_SH under ${sh}: a write that fails (a full disk) or a move that fails leaves the tool's words, exit 1, no temp and no claimed name`, () => {
-		for (const [cmd, why] of [["cat", "xwrite: No space left on device"], ["mv", "Operation not permitted"]] as const) {
+	test(`IN_SH under ${sh}: a write, a stat or a move that fails leaves the tool's words, exit 1, no temp and no claimed name`, () => {
+		for (const [cmd, why] of [["cat", "xwrite: No space left on device"], ["stat", "Input/output error"], ["mv", "Operation not permitted"]] as const) {
 			const t = inShell(sh, { [cmd]: why });
 			try {
 				const r = t.run("a.txt");
@@ -318,7 +345,7 @@ function machine(o: Fake = {}) {
 				stdin: new WritableStream<Uint8Array>(),
 			};
 			if (cmd === "/system/bin/sh" && args[1] === IN_SH) {
-				// `tail`: the script's wc, claim, mv and exit, and its answer's way back, after stdin ended.
+				// `tail`: the script's stat, claim, mv and exit, and its answer's way back, after stdin ended.
 				const script = () => {
 					s.stdinDone = true;
 					const got = s.got.reduce((n, c) => n + c.length, 0);
