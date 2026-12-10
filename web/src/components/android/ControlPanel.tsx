@@ -4,20 +4,24 @@
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
 // - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About, What's new), the state line (a dot in the
 //   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the tiles Save my
-//   phone (the primary one) and Download, then Install APK, Full screen, Theme and Restart
+//   phone (the primary one) and Download, then Install APK, Add files, Get files, Full screen, Theme and Restart, and
+//   Terminal as a tile row of its own under them
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Theme,
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
-// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Theme, Full screen, Off, More);
+// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Files, Terminal, Theme, Full
+//   screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx, Save my phone and Download among it) as a popover over the row, a bottom sheet below 640 px;
-//   Files (#row-files) opens the Files sheet (FilesPanel.tsx) the same way.
+//   Files (#row-files) opens the Files sheet (FilesPanel.tsx) the same way, and Terminal the line console's sheet.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
 // goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.
 // The root terminal: its tile (#row-term, PhoneRow.tsx) is a tile row of its own under the tiles on a wide page, where
-// its panel is the column's overlay (Column.tsx: one overlay at a time, the Control Center inert under it); on a
+// its panel is one of the column's overlays, with the Get files panel (Column.tsx: one overlay at a time, the Control
+// Center inert under it); on a
 // stacked page the tile sits in the slim row and the line console's sheet (TermSheet.tsx) comes after the panel, so Tab
 // goes from the row into it. The one-sheet rule (stacked): More's popover, the Files sheet and the terminal's sheet, one
-// at a time: opening one closes the others (the terminal's sheet only hides; its shell runs on).
+// at a time: opening one closes the others (openMore, uiFiles, showTerm; the terminal's sheet only hides; its shell
+// runs on).
 import { useEffect, useReducer, useRef, type RefObject } from "react";
 import { readingOrder, tabStep } from "../../android-focus.ts";
 import { useAndroidUi } from "../../android-ui.ts";

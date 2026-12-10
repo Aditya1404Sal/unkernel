@@ -2934,7 +2934,8 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Terminal (its
+  APK, "?" for Will my app work? (stacked only: one tap), Files
+  `#row-files`, Terminal (its
   icon only below 640 px, so the row keeps two lines at 390 px), Theme,
   Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
@@ -2985,13 +2986,18 @@ panel's rows, tiles and settings with their components.
   restore: `term.ready()` with a new machine) leaves no end line: the
   tile starts a fresh shell at `/`, as after a reload. Close (or the tile) only hides it: the shell
   runs on and its output is still read. The
-  column's one-overlay rule (wide): the panel is an overlay of the
-  column (absolute, inset 0, opaque), the column scrolled to its top
-  when it opens and not scrolling while it shows, the Control Center
-  under it inert; at most one overlay shows, and a hidden panel stays
-  laid out (`visibility: hidden`), so wterm keeps its grid. The
-  one-sheet rule (stacked): More's popover and the terminal's sheet show
-  one at a time, opening one closes the other (the sheet only hides).
+  column's one-overlay rule (wide): the terminal's panel and the Get
+  files panel (`#files-panel`) are overlays of the column (absolute,
+  inset 0, opaque), the Control Center under them inert (`Column.tsx`
+  `covered`); at most one shows: Terminal closes Files (`showTerm`) and
+  Get files hides the terminal (`uiFiles`). The terminal's panel scrolls
+  the column to its top when it opens, the column does not scroll while
+  it shows, and a hidden panel stays laid out (`visibility: hidden`), so
+  wterm keeps its grid. The one-sheet rule (stacked): More's popover,
+  the Files sheet (`#files-sheet`) and the terminal's sheet show one at
+  a time, opening one closes the others (`openMore`, used by More and
+  by a share's joined step; `uiFiles`; `showTerm`); the terminal's sheet
+  only hides, its shell runs on.
   The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
   `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`
   and `TERM`, then root's (`HOME=/`, `USER=root`, `HISTFILE` empty: no
