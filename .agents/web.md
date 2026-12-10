@@ -58,7 +58,8 @@ their top):
   what it derives by HKDF: the room id, the MACs, the check words), `share-words.ts` (the 256 check words),
   `share-signal.ts` (a share's room client: its messages, the socket's ping and way back, the SDP rules),
   `share-wire.ts` (a share's transfer over the data channel: its messages, the parts with back-pressure, each
-  part's checks), `sha256-stream.ts` (SHA-256 fed piece by piece),
+  part's checks), `share.ts` (a share's two sessions: the order over the room, the checks, Send, the transfer and its
+  resume), `sha256-stream.ts` (SHA-256 fed piece by piece),
   `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
@@ -3526,6 +3527,59 @@ resume sends `ready {from}` with the first part not yet whole, and a part
 begun again starts over. Progress comes from the data path (`sendParts`'
 `sent`, the receiver's `bytes`), never from a timer.
 
+Share (`src/share.ts`: `shareSend`, `shareReceive`, `browserEnv`) puts
+the two together. The sender makes a new secret and its link (the page's
+origin and release path, the secret in `#get=`), opens the room as send
+and shows the link for `SHARE_JOIN_MS` (10 minutes, the room's join
+window); the receiver's page derives the same room from the link and
+joins as get. Both made their certificate first (ECDSA P-256, one for the
+whole share; its sha-256 fingerprint read from an offer of a peer that
+needs no ICE server). What passes the room, in order: get's `commit` (the
+MAC of `commit\n<its fingerprint>`); send's `hello` (its fingerprint and
+its MAC), which get checks; get's `hello`, whose MAC send checks and whose
+fingerprint must be the committed one; both show the two check words of
+the two fingerprints. Then the sender's peer (its data channel `phone`,
+ordered) and its offer, and the receiver's answer: each without any
+network address (`sdpWithoutAddresses`, also when applied) and with the
+MAC of its whole text; the side that takes one checks the MAC and that its
+one fingerprint, sha-256, is the other's hello's. A failed check sends
+`cancel {why: "unverified"}`, and both end unverified with nothing
+approved. Send (`approve()`) is the only `approve`: until it, and on the
+receiver until `approved`, each side holds its ICE candidates and drops
+any the room passes. After it the candidates go (`cand`, after the offer
+or the answer they belong to), the connection opens (relay only when the
+page asks for it), and the transfer runs: the manifest (its JSON within
+the connection's max message size, else broken), the receiver's checks
+(checkSaveManifest, whether this page runs it, `roomFor` with 10 % more:
+`receiveNoRoom`; a refusal goes to the sender as `refuse {why}` before any
+part), its replace question (No: `cancel`, ended `mine`, nothing written),
+`ready {from}`, the parts written as they come, `at {n}` (and the card) at
+most every 250 ms and after each part, `progress {n}` to the room at each
+`ready`, after each part and every `PROGRESS_STEP` (16 MiB; every byte
+received over every connection, so never down), and after the commit
+`done` on the channel and to the room. Progress comes only from the data
+path, so a hidden tab whose timers the browser throttles goes on. The
+limits: no channel within `NO_PATH_MS` (30 s) of Send ends no-path; from
+the first `ready` on, no byte for `PAGE_STALL_MS` (60 s, checked against
+the clock when its timer fires) ends stalled; the room ends a share not
+approved within 10 minutes, and any share after 3 hours. Reconnects: the
+room link comes back by itself (above); the sender counts the receiver
+there from its `joined`, `back` or commit (a `joined` sent while the
+sender's socket was down is lost), and after its own `rejoined` or the
+receiver's `back` it sends its offer and candidates again until a
+channel opens; the receiver answers that same offer with the same answer
+and candidates. A connection lost after Send (the channel's close, `failed`,
+`disconnected` for 5 s, or `drop()`) gets a new peer with the same
+certificate: the sender offers at once when the receiver is there, the
+receiver drops what the old channel still held, checks the manifest again
+(the same made, phoneId and bytes, else broken) and sends `ready` with the
+first part not yet whole (the outcome's `resumes`). A room link lost for
+good (gone, taken, unreachable) ends the share with that why unless parts
+are moving: they finish, and a later resume ends with it. After its end a
+session keeps its room link up for the room's own end, 2 minutes at most,
+so a `cancel` or `done` sent while it was down still goes after
+`rejoined` (the receiver sends `done` again after one).
+
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
@@ -3624,7 +3678,7 @@ script.
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
 `android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts`,
-`share-signal.test.ts`, `share-wire.test.ts` and `sha256-stream.test.ts` are no browser tests:
+`share-signal.test.ts`, `share-wire.test.ts`, `sha256-stream.test.ts` and `share.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
@@ -3634,9 +3688,11 @@ reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
 share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
 with `android.html`'s first script run in a `node:vm` context, and its room
 client and SDP rules, `src/share-signal.ts`, on a fake WebSocket with
-node:test's mock timers, and its transfer, `src/share-wire.ts` and
+node:test's mock timers, its transfer, `src/share-wire.ts` and
 `src/sha256-stream.ts`, on a fake data channel pair,
-`test/fake-channel.ts`): `node --test
+`test/fake-channel.ts`, and its two sessions, `src/share.ts`, on a fake
+WebRTC and room, `test/fake-rtc.ts`, which can play the attacker, drop or
+black-hole a socket, or never connect): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
@@ -3644,7 +3700,7 @@ web/test/android-theme.test.ts web/test/android-view.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
 web/test/android-bundle.test.ts web/test/share-key.test.ts
 web/test/share-signal.test.ts web/test/share-wire.test.ts
-web/test/sha256-stream.test.ts`.
+web/test/sha256-stream.test.ts web/test/share.test.ts`.
 
 ## Engines
 

@@ -101,6 +101,8 @@ export const savedFacts = (bytes: number, made: Date, tz?: string) => `${sizeTex
 /** The browser's free room and the room a save needs, when it has too little (`free`, `need`: bytes). */
 export const roomLine = (free: number, need: number) =>
 	`This browser keeps too little for a save (${sizeText(free)} free, ${sizeText(need)} needed). Download a copy instead.`;
+/** Why a receiver refuses a shared phone before any part: too little room (`free`, `need`: bytes; the refusal's note). */
+export const receiveNoRoom = (free: number, need: number) => `this browser keeps too little for it (${sizeText(free)} free, ${sizeText(need)} needed)`;
 
 /** The running panel's second save tile (a save, then its download), the saved card's question and button, and the line under them. */
 export const DOWNLOAD_LABEL = "Download";
