@@ -43,7 +43,8 @@ export function splitDrop(items: readonly DropItem[], onPortal: boolean): { app:
 	return { app, other, folders };
 }
 
-export const DRAG_QUIET_MS = 600;
+/** The quiet timer: well past the 350 ms ± 200 ms between dragover events, so a still pointer on a busy page never closes it. */
+export const DRAG_QUIET_MS = 1000;
 
 export type DragOver = "portal" | "page" | null;
 

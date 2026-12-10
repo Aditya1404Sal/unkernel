@@ -7,6 +7,7 @@
 //   node --test web/test/android-drop.test.ts
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { dragWatch, dropItems, DRAG_QUIET_MS, isAppKind, splitDrop, type DragOver, type DropItem } from "../src/android-drop.ts";
 
 const file = (name: string) => new File([new Uint8Array(8)], name);
@@ -63,22 +64,27 @@ test("dragWatch: one call per change; enter and leave are counted, and a nested 
 	assert.deepEqual(seen, ["page", "portal", null]);
 });
 
-test("dragWatch: a drop closes at once; the timer is only a fallback: 600 ms with no dragover closes, a dragover re-arms it", (t) => {
+test("dragWatch: a drop closes at once; the timer is only a fallback: 1000 ms with no dragover closes (well past dragover's 350 ms ± 200 ms on a busy page), a dragover re-arms it", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
-	assert.equal(DRAG_QUIET_MS, 600);
+	assert.equal(DRAG_QUIET_MS, 1000);
 	const seen: DragOver[] = [];
 	const w = dragWatch((o) => void seen.push(o));
 	w.enter("page");
-	t.mock.timers.tick(500);
+	t.mock.timers.tick(900);
 	w.over("portal");
-	t.mock.timers.tick(500);
+	t.mock.timers.tick(900);
 	assert.deepEqual(seen, ["page", "portal"], "re-armed by the dragover");
 	t.mock.timers.tick(100);
-	assert.deepEqual(seen, ["page", "portal", null], "600 ms quiet closes");
+	assert.deepEqual(seen, ["page", "portal", null], "1000 ms quiet closes");
 	w.enter("page");
 	w.dropped();
 	assert.deepEqual(seen, ["page", "portal", null, "page", null]);
 	t.mock.timers.tick(1000);
 	assert.equal(seen.length, 5, "the dropped watch's timer is gone");
 	mock.timers.reset();
+});
+
+test("android.ts opens the portal by a drag only on a wide page with the phone running, the session going on and no save running", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /if \(ui\.layout === "wide" && ui\.runningSince !== null && !ui\.ended && !ui\.saving\) openPortal\("drag", over === "portal"\);/);
 });

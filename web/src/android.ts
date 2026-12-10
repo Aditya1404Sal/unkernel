@@ -279,11 +279,12 @@ const apk = apkInstall({
 	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
 	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
 	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
-	// A file drag opens the portal while the phone runs on a wide page; it closes when the drag leaves or ends.
+	// A file drag opens the portal while the phone runs on a wide page and no save runs (a drop would be refused then);
+	// it closes when the drag leaves or ends.
 	drag: (over) => {
 		if (!over) return closePortal("drag");
 		const ui = androidUi.get();
-		if (ui.layout === "wide" && ui.runningSince !== null && !ui.ended) openPortal("drag", over === "portal");
+		if (ui.layout === "wide" && ui.runningSince !== null && !ui.ended && !ui.saving) openPortal("drag", over === "portal");
 	},
 });
 page.apk = apk.runs;

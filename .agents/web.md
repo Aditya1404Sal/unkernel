@@ -3174,7 +3174,8 @@ panel's rows, tiles and settings with their components.
   a folder is refused, `FOLDER_REFUSED`); a drop on the portal sends all
   of them, and so does the picker (`#filesinput`). A file drag opens the
   portal while the phone runs on a wide page (`dragWatch`: dragenter and
-  dragleave depth, a 600 ms dragover timer as a fallback). A file goes in
+  dragleave depth, a 1000 ms dragover timer as a fallback; not while a
+  save runs). A file goes in
   as `File.stream()`, piped and counted, never whole in page memory,
   through a temp name and a rename to a free `NAME (1).EXT` in Download,
   as the user `shell` (uid 2000), never root; the same rule binds the
