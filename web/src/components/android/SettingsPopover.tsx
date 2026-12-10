@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
+import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
 import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
 import {
@@ -109,8 +110,10 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<div className="cc-save" hidden={!canSave}>
 				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
-				<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
-					disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
+				{!LOCAL_RUN && (
+					<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
+						disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
+				)}
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-session.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "../src/wasmdroid-session.ts";
+import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "../src/wasmdroid-session.ts";
 
 const worker = (status: number, body = "") => new Response(body, { status, headers: { "x-wasmdroid": "1" } });
 const cloudflare = (status: number) => new Response("over the limit", { status });
@@ -104,4 +104,19 @@ test("refusalHandler: a 403 renews and says whether to retry; a 429 says the pho
 	const failed = refusalHandler({ renew: async () => "network", resting: () => {} });
 	assert.equal(await failed(403), false);
 	assert.equal(await refusalHandler({ renew: async () => "ok", resting: () => {} })(500), false);
+});
+
+test("sessionTokens: a local run posts the local token, renewals too, and never makes the human check", async () => {
+	let made = 0;
+	const t = sessionTokens(true, () => { made++; return { token: async () => "real" }; });
+	assert.equal(await t.token(), "XXXX.DUMMY.TOKEN.XXXX");
+	assert.equal(await t.token(), "XXXX.DUMMY.TOKEN.XXXX");
+	assert.equal(made, 0);
+});
+test("sessionTokens: any other build makes the human check once and takes its tokens", async () => {
+	let made = 0;
+	const t = sessionTokens(false, () => { made++; return { token: async () => "real" }; });
+	assert.equal(await t.token(), "real");
+	assert.equal(await t.token(), "real");
+	assert.equal(made, 1);
 });

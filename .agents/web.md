@@ -3465,6 +3465,8 @@ that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
 
+A local run starts its session without the human check: `sessionTokens(LOCAL_RUN, ...)` hands out `LOCAL_SESSION_TOKEN` for the first session and every renewal, and never makes the Turnstile widget (the circle says `checkingText`, "Getting ready…"; the failure paths keep their words). About's internet paragraph is `aboutInternet`, naming the relay's host (`localRelayHost`), and Share is not rendered (`#row-share` and `SHARE_ABOUT` only when `!LOCAL_RUN`; android.ts wires the button only then).
+
 Save my phone (`android-gpu.ts` `savePhone`, the tiles `#row-save` and
 `#row-download`; only at the home screen, `saveBlocker`): the look Android
 is in (`readScheme`), `quietForSnapshot()`, then `vm.snapshot({ inPlace,

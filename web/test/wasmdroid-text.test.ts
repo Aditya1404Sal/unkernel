@@ -19,6 +19,7 @@ import {
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
+import { aboutInternet, checkingText, localInternetText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { FILES_CANCEL_HINT } from "../src/wasmdroid-text.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
@@ -528,4 +529,22 @@ test("saveRoomLost: the files' words, and no Remove sentence", () => {
 
 test("FILES_CANCEL_HINT: the sending portal's hint", () => {
 	assert.equal(FILES_CANCEL_HINT, "Click to cancel");
+});
+
+test("a local build's words: its internet, and no human check", () => {
+	assert.equal(localInternetText("127.0.0.1:8497"), "The phone's internet goes through your own connection: the relay at 127.0.0.1:8497 runs on this computer, with no speed cap.");
+	assert.equal(aboutInternet(true, "127.0.0.1:8497"), localInternetText("127.0.0.1:8497"));
+	assert.equal(aboutInternet(false, "127.0.0.1:8497"), INTERNET_TEXT);
+	assert.equal(checkingText(true), "Getting ready…");
+	assert.equal(checkingText(false), "Checking you're human…");
+	assert.equal(circleWords({ kind: "checking" }, now).title, "Checking you're human…");
+	const about = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	assert.match(about, /aboutInternet\(LOCAL_RUN, localRelayHost\(__KW_WISP__, location\.host\)\)/);
+	assert.match(about, /!LOCAL_RUN && <p>\{SHARE_ABOUT\}<\/p>/);
+	const pop = readFileSync(new URL("../src/components/android/SettingsPopover.tsx", import.meta.url), "utf8");
+	assert.match(pop, /\{!LOCAL_RUN && \(\s*<button id="row-share"/);
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(page, /sessionTokens\(LOCAL_RUN, \(\) => captchaIn\(/);
+	assert.equal(page.match(/captchaIn\(/g)?.length, 1, "the human check is made only through sessionTokens");
+	assert.match(page, /if \(!LOCAL_RUN\) \$<HTMLButtonElement>\("row-share"\)\.onclick/, "a local page has no Share button to wire");
 });

@@ -141,14 +141,14 @@ import {
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
 import { wispServersFor } from "./wasmdroid-wisp.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
-import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
+import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SHARE_HOLDS,
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
@@ -878,7 +878,7 @@ function useScreen(res: Res) {
 const SESSION = sessionTiming(Number(q.get("renew")));
 /** When the cookie ends by the wall clock (ms; 0: no session yet). */
 let expiresAt = 0;
-let captcha: ReturnType<typeof captchaIn> | undefined;
+let captcha: ReturnType<typeof sessionTokens> | undefined;
 let renewing: Promise<Answer> | null = null;
 let lastRenew: Answer = "ok";
 /** A new session, one at a time (the downloads that meet the cookie's end share it). */
@@ -1362,7 +1362,7 @@ async function main() {
 	// The human check, then the session; a dev server fetches directly.
 	if (!DEV) {
 		setCircle({ kind: "checking" });
-		captcha = captchaIn($("ts"), SITE.turnstileKey);
+		captcha = sessionTokens(LOCAL_RUN, () => captchaIn($("ts"), SITE.turnstileKey));
 		let answer: Answer;
 		try {
 			answer = await startSession(await captcha.token());
@@ -2039,7 +2039,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	$<HTMLButtonElement>("row-save").onclick = () => void run("save");
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
-	$<HTMLButtonElement>("row-share").onclick = async () => {
+	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
 		if (await askShare()) void run("share");
 	};
 	phoneSave = (kind) => run(kind);

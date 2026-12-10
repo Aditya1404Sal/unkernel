@@ -4,6 +4,7 @@
 // cookie (`wd`, 12 hours) that the big files need; and a request that meets an expired cookie renews it once and
 // goes again.
 
+import { LOCAL_SESSION_TOKEN } from "./wasmdroid.ts";
 import { answerKind, type Answer } from "./wasmdroid-visit.ts";
 
 /** POST /session with the Turnstile `token`: the Worker's answer read as answerKind reads it (ok: the cookie is set). */
@@ -16,6 +17,12 @@ export async function startSession(token: string, f: typeof fetch = fetch): Prom
 	} catch (e) {
 		return answerKind(e instanceof Error ? e : new Error(String(e)));
 	}
+}
+
+/** The page's source of session tokens: a local run posts the local token every time and never makes the human check (`captcha` is not called). */
+export function sessionTokens(local: boolean, captcha: () => { token(): Promise<string> }): { token(): Promise<string> } {
+	if (local) return { token: async () => LOCAL_SESSION_TOKEN };
+	return captcha();
 }
 
 /** A new session: `run` gives a fresh Turnstile token (it throws when the check cannot run). */

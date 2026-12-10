@@ -6,6 +6,7 @@
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { Circle } from "./wasmdroid-visit.ts";
+import { LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
 export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
@@ -28,6 +29,15 @@ export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open w
 
 /** What About says about the phone's internet (its Wisp server). */
 export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 3 MB/s.";
+
+/** What About says about a local run's internet: its relay is on the person's own computer (`host`). */
+export const localInternetText = (host: string): string => `The phone's internet goes through your own connection: the relay at ${host} runs on this computer, with no speed cap.`;
+
+/** About's internet paragraph for this build. */
+export const aboutInternet = (local: boolean, host: string): string => (local ? localInternetText(host) : INTERNET_TEXT);
+
+/** The circle's title while the session starts: the human check on the site, nothing of the kind on a local run. */
+export const checkingText = (local: boolean): string => (local ? "Getting ready…" : "Checking you're human…");
 
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
@@ -319,7 +329,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "phone": return { title: PHONES_TEXT, sub: "" };
 		case "inapp": return { title: INAPP_TEXT, sub: "" };
 		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.`, sub: "" };
-		case "checking": return { title: "Checking you're human…", sub: "" };
+		case "checking": return { title: checkingText(LOCAL_RUN), sub: "" };
 		case "downloading": return { title: `${pct(c.got, c.total)}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
 		case "ready":
 			return { title: continues ? CONTINUE_RING : "Start", sub: kept?.memory ? "Downloads again on your next visit" : `Kept in your browser for your next visit${kept ? ` (${MB(kept.bytes)} MB)` : ""}` };

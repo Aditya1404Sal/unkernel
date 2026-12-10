@@ -3,14 +3,14 @@
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
 // "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs), the phone's internet (INTERNET_TEXT), and the credit, source links, where
+// needs (WebGL2, the cores for 8 CPUs), the phone's internet (aboutInternet), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
-import { SITE } from "../../wasmdroid.ts";
-import { FILES_ABOUT, INTERNET_TEXT, SHARE_ABOUT } from "../../wasmdroid-text.ts";
+import { LOCAL_RUN, SITE, localRelayHost } from "../../wasmdroid.ts";
+import { FILES_ABOUT, SHARE_ABOUT, aboutInternet } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -67,8 +67,8 @@ export function AboutSheet() {
 					<h3>Your files</h3>
 					{FILES_ABOUT.map((t) => <p key={t}>{t}</p>)}
 					<h3>Internet</h3>
-					<p>{INTERNET_TEXT}</p>
-					<p>{SHARE_ABOUT}</p>
+					<p>{aboutInternet(LOCAL_RUN, localRelayHost(__KW_WISP__, location.host))}</p>
+					{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
