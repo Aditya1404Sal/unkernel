@@ -3013,8 +3013,9 @@ panel's rows, tiles and settings with their components.
   holds back its own unfinished escape or marker, and only stdout ends
   a command (the shell's own stderr never does). Stop sends SIGINT to the shell's process
   group (`STOP_SH`; the shell traps it and lives on); a second Stop 2 s
-  or more after it (`STOP_KILL_MS`) sends SIGKILL to the group's other
-  processes, and a third 2 s or more after the KILL ends the shell
+  or more after it (`STOP_KILL_MS`) sends SIGKILL to the other
+  processes of the shell's session (`pgrep -s`: the guest's toybox
+  `pgrep -g` matches nothing), and a third 2 s or more after the KILL ends the shell
   ("Stop ended the shell.", then New shell): a command whose marker
   never comes (`exec >/dev/null`, a process in a session of its own)
   cannot hold the console. Once the command ends, a Stop still on its way is aborted

@@ -77,6 +77,12 @@ test("the guest scripts parse under this machine's sh; ENV_SH is ZYGOTE_SH, then
 	}
 });
 
+test("STOP_SH: INT goes to the shell's group; KILL lists the shell's session with pgrep -s (the guest's toybox pgrep -g matches nothing)", () => {
+	assert.match(STOP_SH, /^INT\) kill -s INT -- -"\$1" ;;$/m);
+	assert.match(STOP_SH, /^KILL\) for p in \$\(pgrep -s "\$1"\); do \[ "\$p" = "\$1" \] \|\| kill -s KILL "\$p" 2>\/dev\/null; done ;;$/m);
+	assert.ok(!STOP_SH.includes("pgrep -g"));
+});
+
 test("lineCommand: the id, a space, the line on one line", () => {
 	assert.equal(lineCommand("k.1", "ls\r\n/x\0y"), "k.1 ls  /x y\n");
 });

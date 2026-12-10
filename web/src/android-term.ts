@@ -93,13 +93,14 @@ export const END_MS = 3000;
 /** The most sessions kept for the next end's sweep (the oldest go). */
 const UNSWEPT_MAX = 8;
 /**
- * Stop in the line console, as root: `SH -c STOP_SH sh PGID INT|KILL`. INT goes to the shell's whole group (the shell
- * ignores it); KILL to every process of the group but the shell. A Stop STOP_KILL_MS or more after the KILL ends the
- * shell (the page's end: a command whose marker never comes cannot hold the console).
+ * Stop in the line console, as root: `SH -c STOP_SH sh PID INT|KILL` (the shell leads its group and its session). INT
+ * goes to the shell's whole group (the shell ignores it); KILL to every process of its session but the shell (the
+ * guest's toybox `pgrep -g` matches nothing). A Stop STOP_KILL_MS or more after the KILL ends the shell (the page's
+ * end: a command whose marker never comes cannot hold the console).
  */
 export const STOP_SH = `case "$2" in
 INT) kill -s INT -- -"$1" ;;
-KILL) for p in $(pgrep -g "$1"); do [ "$p" = "$1" ] || kill -s KILL "$p" 2>/dev/null; done ;;
+KILL) for p in $(pgrep -s "$1"); do [ "$p" = "$1" ] || kill -s KILL "$p" 2>/dev/null; done ;;
 esac
 exit 0`;
 /** A second Stop this long after the first sends KILL; a third this long after the KILL ends the shell. */
