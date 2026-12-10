@@ -13,6 +13,11 @@
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
 // goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.
+// The root terminal: its tile (#row-term, PhoneRow.tsx) is a tile row of its own under the tiles on a wide page, where
+// its panel is the column's overlay (Column.tsx: one overlay at a time, the Control Center inert under it); on a
+// stacked page the tile sits in the slim row and the line console's sheet (TermSheet.tsx) comes after the panel, so Tab
+// goes from the row into it. The one-sheet rule (stacked): More's popover and the terminal's sheet, one at a time:
+// opening one closes the other (the terminal's sheet only hides; its shell runs on).
 import { useEffect, useReducer, useRef, type RefObject } from "react";
 import { readingOrder, tabStep } from "../../android-focus.ts";
 import { useAndroidUi } from "../../android-ui.ts";
@@ -22,6 +27,7 @@ import { BrandRow } from "./BrandRow.tsx";
 import { FilesSheet } from "./FilesPanel.tsx";
 import { PhoneRow } from "./PhoneRow.tsx";
 import { SettingsPopover } from "./SettingsPopover.tsx";
+import { TermSheet } from "./TermSheet.tsx";
 
 export function ControlPanel() {
 	const ended = useAndroidUi((s) => s.ended);
@@ -37,6 +43,7 @@ export function ControlPanel() {
 			</SettingsPopover>
 			<ApkPanel />
 			<FilesSheet />
+			<TermSheet />
 		</div>
 	);
 }

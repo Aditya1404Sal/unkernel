@@ -228,6 +228,16 @@ test("the Internet row keeps the settings rows' 12 px between its label and sele
 	assert.equal(decls(".cc-relay select")["max-width"], "100%");
 });
 
+test("the Terminal tile is its own row under the tiles, and the column holds the overlay", () => {
+	assert.match(css, /"apk full" "look restart" "term term" "nostore nostore"/);
+	assert.match(css, /#android\[data-layout="wide"\] #row-term \{[^}]*grid-area: term/);
+	assert.match(css, /#android\[data-layout="wide"\] #android-column \{[^}]*position: relative/);
+	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-term/);
+	// While the panel shows, the column does not scroll: the overlay (inset 0) stays on the column's box.
+	assert.match(css, /#android-column:has\(#term-panel:not\(\[data-hidden\]\)\) \{[^}]*overflow: hidden/);
+	assert.equal(decls('#android[data-layout="wide"] #row-term')["margin-top"], "8px");
+});
+
 test("the console sheet sits on the keyboard and never zooms the page (Review Focus 4)", () => {
 	assert.match(css, /#term-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--kb-inset, 0px\)/s);
 	assert.match(css, /max-height: min\(70dvh, calc\(var\(--vvh, 100dvh\) - 16px\)\)/);

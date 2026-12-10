@@ -2,21 +2,43 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
 // Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
-// wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
+// wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker), Terminal (#row-term: the root terminal, the panel over the column on a wide page, the line
+// console's sheet on a stacked one; off until a shell can start: termOff), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
-// and #row-off and alone sets their .disabled; Theme and Full screen are the page's own. android.css lays these same
-// buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Back, Home and Apps as
-// rows, Off at its foot, More not shown), on a stacked one as the slim row under the phone. A click on Back, Home or
-// Apps leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
+// and #row-off and alone sets their .disabled; Terminal, Theme and Full screen are the page's own. android.css lays these same
+// buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Terminal a tile row of
+// its own under them, Back, Home and Apps as rows, Off at its foot, More not shown), on a stacked one as the slim row
+// under the phone. One sheet at a time on a stacked page: opening More's popover closes Files and hides the terminal's
+// sheet, and Files and Terminal close the popover (uiFiles, showTerm). A click on Back, Home or Apps leaves the focus
+// where it was, so a focused screen keeps Esc (Back) and typing.
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { androidUi, closePortal, filesApi, filesOff, filesPicked, openPortal, pageTheme, uiApkPanel, uiFiles, useAndroidUi } from "../../android-ui.ts";
-import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
-import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
+import {
+	androidUi, closePortal, filesApi, filesOff, filesPicked, hideTerm, openPortal, pageTheme, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiApkPanel, uiFiles,
+	useAndroidUi,
+} from "../../android-ui.ts";
+import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, TERM_LABEL, TERM_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
+import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, PromptIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
 
 /** Theme: the other of dark and light (the panel's Theme row has Auto too). */
 const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "dark");
 const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("left")?.requestFullscreen())?.catch(() => {});
+/**
+ * Terminal: hides it when it shows. Else, on a wide page, the column scrolls to its top first (the panel covers the
+ * column's box, which does not scroll while it shows); then it shows, and a shell of the layout's shape starts unless
+ * one opens or runs. Both in one flushSync, so the sheet's input takes the focus in the tap (a phone raises its keyboard).
+ */
+function toggleTerm() {
+	const { term, layout } = androidUi.get();
+	if (term.shown) return hideTerm();
+	if (layout === "wide") document.getElementById("android-column")?.scrollTo(0, 0);
+	flushSync(() => {
+		showTerm();
+		if (termStartNeeded(term, layout)) void termApi()?.open(termShapeFor(layout));
+	});
+}
+/** More: opens or closes its popover; opening it closes Files and hides the terminal's sheet (one sheet at a time). */
+const more = () => androidUi.set((s) => (s.popover ? { popover: false } : { popover: true, filesOpen: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) }));
 
 const B = "btn btn-sm android-key";
 /** Opens or closes Files; opening reads the open tab. */
@@ -53,6 +75,8 @@ export function PhoneRow() {
 	const tile = useAndroidUi((s) => s.filesTile);
 	const off = useAndroidUi(filesOff);
 	const sending = portal === "in" || portal === "out";
+	const termShown = useAndroidUi((s) => s.term.shown);
+	const termIsOff = useAndroidUi(termOff);
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">
 			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (Esc on the focused screen, or a right click on it, is Back too)" aria-keyshortcuts="Escape"
@@ -69,12 +93,14 @@ export function PhoneRow() {
 			<button id="row-files" type="button" className={`${B} cc-files`} disabled={off} aria-expanded={filesOpen} aria-controls="files-sheet"
 				onClick={toggleFiles}><PortalIcon size={16} />{FILES_LABEL}</button>
 			<input id="filesinput" type="file" multiple hidden onChange={picked} />
+			<button id="row-term" type="button" className={`${B} cc-tile`} data-help={TERM_TIP} aria-expanded={termShown} disabled={termIsOff}
+				onClick={toggleTerm}><PromptIcon size={16} />{TERM_LABEL}</button>
 			<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
 			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}>{theme === "dark" ? <MoonIcon size={16} /> : <SunIcon size={16} />}{THEME_LABEL}</button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>
 			<button id="row-off" type="button" className={`${B} cc-off`}><PowerIcon size={16} />Off</button>
 			<button id="settings" type="button" className={B} aria-label="More" title="More: the state, Save my phone, Download, Restart, CPUs, screen, theme, Details, Advanced" aria-haspopup="dialog"
-				aria-expanded={open} aria-controls="android-settings" onClick={() => androidUi.set((s) => ({ popover: !s.popover, ...(s.popover ? {} : { filesOpen: false }) }))}><SettingsIcon size={16} /></button>
+				aria-expanded={open} aria-controls="android-settings" onClick={more}><SettingsIcon size={16} /></button>
 		</nav>
 	);
 }
