@@ -202,3 +202,17 @@ test("android.css: under reduced motion the portal and the HUD fade, with no mov
 	assert.equal(decls('#files-hud[data-step="end"], #files-hud-stage[data-step="end"]', at).animation, fadeOut);
 	assert.equal(decls(".files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly", at).display, "none");
 });
+
+test("android.css: on a stacked page a Save's move plays over the Files sheet, and its portal lets taps through to the sheet", () => {
+	assert.equal(decls('#android[data-layout="stack"] :is(#android-settings, #files-sheet)')["z-index"], "var(--z-menu)");
+	assert.equal(decls('#android[data-layout="stack"] .files-move:has(> #files-portal[data-kind="out"])')["z-index"], "calc(var(--z-menu) + 1)");
+	assert.equal(decls('#android[data-layout="stack"] #files-portal[data-kind="out"]')["pointer-events"], "none");
+	// The move and the sheet share #android's stacking context: the stage makes none (container-type applies no layout
+	// containment), so the move's z-index is compared with the sheet's.
+	const stage = decls("#left");
+	assert.match(stage["container-type"] ?? "", /^(size|inline-size)$/);
+	for (const p of ["z-index", "isolation", "transform", "translate", "scale", "rotate", "filter", "opacity", "contain", "will-change", "backdrop-filter", "mix-blend-mode"]) {
+		assert.equal(stage[p], undefined, `#left ${p}`);
+		assert.equal(decls(".files-move")[p], undefined, `.files-move ${p}`);
+	}
+});

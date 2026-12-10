@@ -129,6 +129,9 @@
 @keyframes files-close { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(0); opacity: 0; } }
 
 .files-move { position: absolute; inset: 0; pointer-events: none; }
+/* Stacked, a Save's move plays over the Files sheet (which covers the phone below 640 px); taps go through to it. */
+#android[data-layout="stack"] .files-move:has(> #files-portal[data-kind="out"]) { z-index: calc(var(--z-menu) + 1); }
+#android[data-layout="stack"] #files-portal[data-kind="out"] { pointer-events: none; }
 /* The file's card, from the stage's top right into the portal's middle. */
 .files-card {
 	position: absolute; z-index: 2; box-sizing: border-box; width: 112px; padding: 7px 9px; border-radius: 8px; background: #fff;
