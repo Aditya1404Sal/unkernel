@@ -26,9 +26,9 @@ import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
 import {
-	RELAY_CAUTIOUS, RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_EMPTY, RELAY_GUIDE_LEAD, RELAY_HOWTO_LINK, RELAY_HOWTO_TITLE, RELAY_KEEP, RELAY_KEEP_TITLE,
-	RELAY_OPEN_NOTE, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE, RELAY_STEP_CHECK,
-	RELAY_STEP_OPEN, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STOP, RELAY_TERMINAL, relayCommand, relayLink, relayScriptUrl, RELAY_LABEL, RELAY_LOCAL, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN,
+	RELAY_CAUTIOUS, RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_EMPTY, RELAY_GUIDE_LEAD, RELAY_HOWTO_LINK, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE,
+	RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE, RELAY_STEP_CHECK,
+	RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE, relayCommand, relayLink, relayScriptUrl, RELAY_LABEL, RELAY_LOCAL, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN,
 	RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_SCHEME, RELAY_SCRIPT_SAYS, RELAY_TRUST_NOTE, RELAY_URL_LABEL,
 	RELAY_USE, USE_OURS_LABEL, internetLines, ownRelayNote, relayDownText, relayNote,
 } from "../src/wasmdroid-text.ts";
@@ -617,7 +617,7 @@ test("a local build's words: its internet, and no human check", () => {
 test("the relay's words are the copy's", () => {
 	assert.deepEqual(
 		[RELAY_LABEL, RELAY_OURS, RELAY_OWN, RELAY_URL_LABEL, RELAY_PLACEHOLDER, RELAY_USE, RELAY_PENDING, RELAY_HOWTO_LINK, USE_OURS_LABEL, RELAY_HOWTO_TITLE],
-		["Internet", "wasmdroid's relay (Finland)", "My own relay", "Your relay's address", "ws://127.0.0.1:6001/ or wss://relay.example.com/", "Use", "Applies when Android restarts.", "How to run your own relay", "Use wasmdroid's relay", "Run your own relay"],
+		["Internet", "wasmdroid's relay (Finland)", "My own relay", "Your relay's address", "ws://127.0.0.1:6001/ or wss://relay.example.com/", "Use", "Restart Android to use this relay.", "How to run your own relay", "Use wasmdroid's relay", "Run your own relay"],
 	);
 	assert.equal(RELAY_TRUST_NOTE, "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.");
 	assert.equal(RELAY_CAUTIOUS, "Extra cautious? Run your own relay with one script.");
@@ -638,20 +638,20 @@ test("the relay guide: its words, exactly, and the test site's host in its comma
 	assert.equal(RELAY_GUIDE_LEAD, "The phone's internet then goes through your computer, not through our relay in Finland. Your own connection is the only speed limit.");
 	assert.deepEqual(RELAY_OS_LABEL, { unix: "macOS or Linux", windows: "Windows" });
 	assert.deepEqual([RELAY_COPY, RELAY_COPIED], ["Copy", "Copied"]);
-	assert.deepEqual([RELAY_STEP_TERMINAL, RELAY_STEP_RUN, RELAY_STEP_OPEN, RELAY_STEP_CHECK], ["Open a terminal", "Run this command", "Open the link it prints", "Check that it works"]);
+	assert.deepEqual([RELAY_STEP_TERMINAL, RELAY_STEP_RUN, RELAY_STEP_USE, RELAY_STEP_CHECK], ["Open a terminal", "Run this command", "Ran the command? Leave the rest to us", "Check that it works"]);
 	assert.deepEqual(RELAY_TERMINAL, {
 		unix: "On a Mac, open Terminal (in Applications, then Utilities). On Linux, open your terminal.",
 		windows: "Open PowerShell: press the Windows key, type PowerShell and press Enter.",
 	});
 	assert.equal(RELAY_RUN_NOTE, "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open");
-	assert.equal(RELAY_OPEN_NOTE, "If Chrome asks to let this page reach devices on your local network, press Allow. That is how the page reaches the relay on your computer.");
-	assert.equal(RELAY_CHECK, "In the settings beside the phone, Internet says My own relay. Open a website in the phone.");
-	assert.equal(RELAY_STOP, "To stop the relay, press Ctrl+C in the terminal.");
-	assert.equal(RELAY_KEEP_TITLE, "Keep it for later visits");
-	assert.deepEqual(RELAY_KEEP, [
-		"In the settings beside the phone, under Internet, choose My own relay.",
-		"Enter this address and press Use:",
-		"Press Restart Android. Start the relay before each visit.",
+	assert.deepEqual([RELAY_USE_MINE, RELAY_IN_USE], ["Use my relay", "Your relay is in use."]);
+	assert.equal(RELAY_USE_NOTE, "This chooses your relay, ws://127.0.0.1:6001/, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.");
+	assert.equal(RELAY_CHECK, "After the restart, Internet in the settings says My own relay. Open a website in the phone.");
+	assert.equal(RELAY_STOP, "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.");
+	assert.equal(RELAY_HAND_TITLE, "Do it by hand");
+	assert.deepEqual(RELAY_HAND, [
+		"In the settings beside the phone, under Internet, choose My own relay. The address ws://127.0.0.1:6001/ is filled in: press Use, then Restart Android. If you changed the script's port, enter your address.",
+		"Or open the link the script prints:",
 	]);
 	assert.equal(RELAY_SERVER_TITLE, "On a phone, or on your own server");
 	assert.equal(RELAY_SERVER, "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as");
@@ -731,8 +731,12 @@ test("the Internet row, the no-answer notice and About use the relay's copy and 
 	assert.ok(!row.includes("openAboutAt") && !about.includes("RELAY_HOWTO_TITLE"));
 	const guide = src("RelaySheet.tsx");
 	assert.match(guide, /const HOST = TEST_SITE \? location\.host : "wasmdroid\.dev";/);
-	for (const c of ['id="relay-guide"', 'size="sheet"', "onCancel={closeRelayGuide}", "copyLink(text, navigator.clipboard)", "relayCommand(os, HOST)", "relayLink(HOST)", 'text={RELAY_LOCAL}', "aria-pressed={os === o}"]) assert.ok(guide.includes(c), c);
-	assert.equal(guide.match(/<details>/g)?.length, 3, "keep it, a phone or a server, and what the relay sees start closed");
+	for (const c of ['id="relay-guide"', 'size="sheet"', "onCancel={closeRelayGuide}", "copyLink(text, navigator.clipboard)", "relayCommand(os, HOST)", "relayLink(HOST)", "aria-pressed={os === o}", "chooseOwnRelay(RELAY_LOCAL, localStorage)", 'reloadWith("restart")', 'id="relay-use-mine"', "restartNote(hasSave)"]) assert.ok(guide.includes(c), c);
+	assert.equal(guide.match(/<details>/g)?.length, 3, "by hand, a phone or a server, and what the relay sees start closed");
+	assert.ok(guide.indexOf("uiRelayChosen(r.choice)") < guide.indexOf('reloadWith("restart")'), "the choice is stored before the restart");
+	// Own starts filled with the script's address; the restart a choice still needs is the row's primary button.
+	assert.match(row, /setText\(\(t\) => \(t\.trim\(\) \? t : RELAY_LOCAL\)\)/);
+	assert.match(row, /id="relay-restart" type="button" className="btn btn-primary btn-sm"/);
 	assert.match(page, /<RelaySheet \/>/);
 	assert.match(about, /aboutAt: null/);
 	const details = src("DetailsSheet.tsx");

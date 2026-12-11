@@ -606,8 +606,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .relay-guide .relay-cmd code { flex: 1; min-width: 0; font-size: 12px; user-select: all; }
 .relay-cmd .btn { flex: none; min-width: 64px; }
 .relay-guide .relay-stop { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--color-hover); color: var(--color-fg); }
-.relay-guide .relay-keep { padding-left: 1.3em; list-style: decimal; }
-.relay-guide .relay-keep li + li { margin-top: 4px; }
+.relay-guide .relay-use-mine { margin-top: 4px; min-width: 160px; }
+.relay-guide .relay-done { color: var(--color-ok); font-weight: 600; }
+.relay-guide .relay-more details > p + p { margin-top: -4px; }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
 .android-details .alert-msg { text-align: left; }

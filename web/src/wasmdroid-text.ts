@@ -588,7 +588,7 @@ export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to t
 /** The line under RELAY_TRUST_NOTE whose link opens the how-to. */
 export const RELAY_CAUTIOUS = "Extra cautious? Run your own relay with one script.";
 export const ownRelayNote = (host: string): string => `The phone's internet goes through your own relay at ${host}.`;
-export const RELAY_PENDING = "Applies when Android restarts.";
+export const RELAY_PENDING = "Restart Android to use this relay.";
 export const RELAY_HOWTO_LINK = "How to run your own relay";
 /** The notice for the person's own relay that does not answer; `local`: it runs on this computer. */
 export const relayDownText = (host: string, local: boolean): string =>
@@ -615,16 +615,19 @@ export const RELAY_TERMINAL: Record<RelayOs, string> = {
 };
 export const RELAY_STEP_RUN = "Run this command";
 export const RELAY_RUN_NOTE = "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open";
-export const RELAY_STEP_OPEN = "Open the link it prints";
-export const RELAY_OPEN_NOTE = "If Chrome asks to let this page reach devices on your local network, press Allow. That is how the page reaches the relay on your computer.";
+/** Step 3: one button chooses the script's relay and restarts Android with it (RelaySheet.tsx useMine). */
+export const RELAY_STEP_USE = "Ran the command? Leave the rest to us";
+export const RELAY_USE_MINE = "Use my relay";
+export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.`;
+export const RELAY_IN_USE = "Your relay is in use.";
 export const RELAY_STEP_CHECK = "Check that it works";
-export const RELAY_CHECK = `In the settings beside the phone, Internet says ${RELAY_OWN}. Open a website in the phone.`;
-export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal.";
-export const RELAY_KEEP_TITLE = "Keep it for later visits";
-export const RELAY_KEEP: readonly string[] = [
-	`In the settings beside the phone, under Internet, choose ${RELAY_OWN}.`,
-	`Enter this address and press ${RELAY_USE}:`,
-	`Press ${RESTART_LABEL}. Start the relay before each visit.`,
+export const RELAY_CHECK = `After the restart, Internet in the settings says ${RELAY_OWN}. Open a website in the phone.`;
+export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.";
+/** The closed section for doing step 3 by hand. */
+export const RELAY_HAND_TITLE = "Do it by hand";
+export const RELAY_HAND: readonly string[] = [
+	`In the settings beside the phone, under Internet, choose ${RELAY_OWN}. The address ${RELAY_LOCAL} is filled in: press ${RELAY_USE}, then ${RESTART_LABEL}. If you changed the script's port, enter your address.`,
+	"Or open the link the script prints:",
 ];
 export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
 export const RELAY_SERVER = "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as";

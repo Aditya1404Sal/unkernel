@@ -12,7 +12,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { androidUi, openRelayGuide, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
 import { OURS, RELAY_KEY, choiceRow, chooseOurRelay, chooseOwnRelay, readRelay, relayRow, type RelayChoice } from "../../wasmdroid-relay.ts";
 import {
-	RELAY_CAUTIOUS, RELAY_HOWTO_LINK, RELAY_LABEL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_URL_LABEL, RELAY_USE,
+	RELAY_CAUTIOUS, RELAY_HOWTO_LINK, RELAY_LABEL, RELAY_LOCAL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_URL_LABEL, RELAY_USE,
 	RESTART_LABEL, relayNote,
 } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
@@ -57,7 +57,11 @@ export function RelayRow() {
 	}, []);
 	const pick = (value: string) => {
 		setRefusal(null);
-		if (value === "own") return setPicking(true);
+		// Own starts with the local script's address filled in, unless the field holds one already.
+		if (value === "own") {
+			setText((t) => (t.trim() ? t : RELAY_LOCAL));
+			return setPicking(true);
+		}
 		setPicking(false);
 		let kept = false;
 		try {
@@ -115,7 +119,7 @@ export function RelayRow() {
 			{row.pending && (
 				<div className="cc-relay-pending">
 					<p className="android-pop-note">{RELAY_PENDING}</p>
-					<button id="relay-restart" type="button" className="btn btn-sm" onClick={() => androidUi.set({ restartAsk: {} })}>{RESTART_LABEL}</button>
+					<button id="relay-restart" type="button" className="btn btn-primary btn-sm" onClick={() => androidUi.set({ restartAsk: {} })}>{RESTART_LABEL}</button>
 				</div>
 			)}
 			{!LOCAL_RUN && <button id="relay-howto" type="button" className="cc-link cc-relay-howto" onClick={openRelayGuide}>{RELAY_HOWTO_LINK}</button>}

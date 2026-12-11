@@ -349,9 +349,12 @@ function srcFiles(): Array<[string, string]> {
 	return out;
 }
 
-test("only the Internet row stores a typed relay, and only wasmdroid-relay.ts writes its key", () => {
+test("only the Internet row stores a typed relay, the guide only the script's, and only wasmdroid-relay.ts writes its key", () => {
 	const files = srcFiles();
-	assert.deepEqual(files.filter(([, t]) => t.includes("chooseOwnRelay(")).map(([p]) => p).sort(), ["components/android/RelayRow.tsx", "wasmdroid-relay.ts"]);
+	assert.deepEqual(files.filter(([, t]) => t.includes("chooseOwnRelay(")).map(([p]) => p).sort(),
+		["components/android/RelayRow.tsx", "components/android/RelaySheet.tsx", "wasmdroid-relay.ts"]);
+	const guide = files.find(([p]) => p === "components/android/RelaySheet.tsx")![1];
+	assert.deepEqual(guide.match(/chooseOwnRelay\([^)]*\)/g), ["chooseOwnRelay(RELAY_LOCAL, localStorage)"], "the guide stores the script's address only");
 	assert.deepEqual(files.filter(([, t]) => t.includes('"wasmdroid.relay"')).map(([p]) => p), ["wasmdroid-relay.ts"]);
 	assert.deepEqual(files.filter(([, t]) => /setItem\(RELAY_KEY/.test(t)).map(([p]) => p), ["wasmdroid-relay.ts"]);
 });

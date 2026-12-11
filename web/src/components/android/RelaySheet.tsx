@@ -2,17 +2,20 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The relay guide (#relay-guide, a sheet as About's; opened by openRelayGuide from the Internet row's #relay-cautious
 // and #relay-howto, and from About's #about-relay): running one's own relay in four numbered steps, for macOS or Linux
-// or for Windows (#relay-os-*, starting at the visitor's system), each command and address with a Copy button; then
-// keeping the relay for later visits, a phone or a server, and what the relay sees, each closed until pressed. The commands name this page's host
+// or for Windows (#relay-os-*, starting at the visitor's system), the command with a Copy button; step 3's button
+// (#relay-use-mine) chooses the script's relay and restarts Android with it (reloadWith "restart"). Then doing that by
+// hand, a phone or a server, and what the relay sees, each closed until pressed. The commands name this page's host
 // on the test site (its own copies of relay.sh and relay.ps1), else wasmdroid.dev. Close goes back to About when About
 // opened it (closeRelayGuide), else gives the focus to More.
 import { useEffect, useRef, useState } from "react";
-import { closeRelayGuide, useAndroidUi } from "../../android-ui.ts";
+import { closeRelayGuide, reloadWith, relayUseOf, uiRelayChosen, useAndroidUi } from "../../android-ui.ts";
+import { chooseOwnRelay } from "../../wasmdroid-relay.ts";
 import { TEST_SITE, copyLink } from "../../wasmdroid.ts";
 import {
-	RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_GUIDE_LEAD, RELAY_HOWTO_TITLE, RELAY_KEEP, RELAY_KEEP_TITLE, RELAY_LOCAL, RELAY_OPEN_NOTE,
-	RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE, RELAY_STEP_CHECK,
-	RELAY_STEP_OPEN, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STOP, RELAY_TERMINAL, relayCommand, relayLink, relayScriptUrl, type RelayOs,
+	RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE, RELAY_LOCAL,
+	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
+	RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE,
+	relayCommand, relayLink, relayScriptUrl, restartNote, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
@@ -47,6 +50,25 @@ function Cmd({ id, text }: { id: string; text: string }) {
 export function RelaySheet() {
 	const open = useAndroidUi((s) => s.sheet === "relay");
 	const [os, setOs] = useState<RelayOs>(startOs);
+	const use = useAndroidUi(relayUseOf);
+	const running = useAndroidUi((s) => s.phase === "phone");
+	const hasSave = useAndroidUi((s) => !!s.savedPhone || !!s.unreadableSave);
+	const [refusal, setRefusal] = useState<string | null>(null);
+	const inUse = use.kind === "own" && use.url === RELAY_LOCAL;
+	// Step 3: the script's relay becomes the stored choice, then Android restarts with it (a save or a share running
+	// holds the reload, and says so; the row then shows the restart that is still needed).
+	const useMine = () => {
+		let r: ReturnType<typeof chooseOwnRelay>;
+		try {
+			r = chooseOwnRelay(RELAY_LOCAL, localStorage);
+		} catch {
+			r = { refused: RELAY_NOT_KEPT };
+		}
+		if ("refused" in r) return setRefusal(r.refused);
+		setRefusal(null);
+		uiRelayChosen(r.choice);
+		reloadWith("restart");
+	};
 	const was = useRef(open);
 	// After the dialog's own effect: an opened guide starts at its top; closed to nothing, the focus goes back to More.
 	useEffect(() => {
@@ -76,9 +98,14 @@ export function RelaySheet() {
 							<p className="relay-small">{RELAY_RUN_NOTE} <a href={script} target="_blank" rel="noopener">{script.replace("https://", "")}</a>.</p>
 						</li>
 						<li>
-							<h3>{RELAY_STEP_OPEN}</h3>
-							<Cmd id="relay-link" text={relayLink(HOST)} />
-							<p className="relay-small">{RELAY_OPEN_NOTE}</p>
+							<h3>{RELAY_STEP_USE}</h3>
+							{inUse ? <p className="relay-done">{RELAY_IN_USE}</p> : (
+								<>
+									<button id="relay-use-mine" type="button" className="btn btn-primary relay-use-mine" onClick={useMine}>{RELAY_USE_MINE}</button>
+									<p className="relay-small">{RELAY_USE_NOTE}{running ? ` ${restartNote(hasSave)}` : ""}</p>
+									{refusal && <p role="alert" className="relay-small">{refusal}</p>}
+								</>
+							)}
 						</li>
 						<li>
 							<h3>{RELAY_STEP_CHECK}</h3>
@@ -88,12 +115,10 @@ export function RelaySheet() {
 					<p className="relay-stop">{RELAY_STOP}</p>
 					<div className="relay-more">
 						<details>
-							<summary>{RELAY_KEEP_TITLE}</summary>
-							<ol className="relay-keep">
-								<li>{RELAY_KEEP[0]}</li>
-								<li>{RELAY_KEEP[1]}<Cmd id="relay-local" text={RELAY_LOCAL} /></li>
-								<li>{RELAY_KEEP[2]}</li>
-							</ol>
+							<summary>{RELAY_HAND_TITLE}</summary>
+							<p>{RELAY_HAND[0]}</p>
+							<p>{RELAY_HAND[1]}</p>
+							<Cmd id="relay-link" text={relayLink(HOST)} />
 						</details>
 						<details>
 							<summary>{RELAY_SERVER_TITLE}</summary>

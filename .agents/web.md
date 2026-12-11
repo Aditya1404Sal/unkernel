@@ -2913,8 +2913,10 @@ panel's rows, tiles and settings with their components.
   `#relay-url` and `#relay-use`, which store a typed address only through `chooseOwnRelay`
   (a refusal is `#relay-refusal`); `#relay-note` names the relay in use,
   `#relay-cautious` and `#relay-howto` open the relay guide (`RelaySheet.tsx`, `#relay-guide`,
-  `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, each command with
-  Copy; on the test site its commands name the test site's own scripts); the select and the field
+  `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, the command with
+  Copy, then `#relay-use-mine`, which stores the script's address and restarts Android with it; on
+  the test site its commands name the test site's own scripts); My own relay starts with
+  `RELAY_LOCAL` filled in; the select and the field
   show what a restart runs (`relayRow()`: a link's relay as My own relay with its address, else
   the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
   while what the row shows is not the relay in use, `RELAY_PENDING` and `#relay-restart`; a
