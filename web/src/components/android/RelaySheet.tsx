@@ -10,10 +10,10 @@
 import { useEffect, useRef, useState } from "react";
 import { closeRelayGuide, reloadWith, relayUseOf, uiRelayChosen, useAndroidUi } from "../../android-ui.ts";
 import { chooseOwnRelay } from "../../wasmdroid-relay.ts";
-import { TEST_SITE, copyLink } from "../../wasmdroid.ts";
+import { SITE, TEST_SITE, copyLink } from "../../wasmdroid.ts";
 import {
 	RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE, RELAY_LOCAL,
-	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
+	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SOURCE_LINK, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
 	RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE,
 	relayCommand, relayLink, relayScriptUrl, restartNote, type RelayOs,
 } from "../../wasmdroid-text.ts";
@@ -95,7 +95,7 @@ export function RelaySheet() {
 						<li>
 							<h3>{RELAY_STEP_RUN}</h3>
 							<Cmd key={os} id="relay-run" text={relayCommand(os, HOST)} />
-							<p className="relay-small">{RELAY_RUN_NOTE} <a href={script} target="_blank" rel="noopener">{script.replace("https://", "")}</a>.</p>
+							<p className="relay-small">{RELAY_RUN_NOTE} <a href={script} target="_blank" rel="noopener">{script.replace("https://", "")}</a>. <a href={SITE.relaySource} target="_blank" rel="noopener">{RELAY_SOURCE_LINK}</a>.</p>
 						</li>
 						<li>
 							<h3>{RELAY_STEP_USE}</h3>
@@ -129,6 +129,7 @@ export function RelaySheet() {
 							<ul>
 								{RELAY_SEES.map((l) => <li key={l}>{l}</li>)}
 							</ul>
+							<p><a href={SITE.relaySource} target="_blank" rel="noopener">{RELAY_SOURCE_LINK}</a>.</p>
 						</details>
 					</div>
 				</div>

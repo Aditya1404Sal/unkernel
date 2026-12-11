@@ -650,6 +650,7 @@ export const RELAY_HAND: readonly string[] = [
 export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
 export const RELAY_SERVER = "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as";
 export const RELAY_SERVER_EXAMPLE = "wss://relay.example.com/";
+export const RELAY_SOURCE_LINK = "Inspect the relay's code";
 export const RELAY_SEES_TITLE = "What your relay sees";
 export const RELAY_SEES: readonly string[] = [
 	"Which sites the phone connects to, not what it sends: your sign-ins stay encrypted, as with ours.",

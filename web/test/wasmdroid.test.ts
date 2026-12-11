@@ -47,7 +47,9 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.name, "wasmdroid");
 	assert.equal(SITE.contact, "contact@wasmdroid.dev");
 	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
-	for (const l of SITE.source.slice(1)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v3/);
+	assert.equal(SITE.source[1].href, SITE.relaySource);
+	assert.equal(SITE.relaySource, "https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay");
+	for (const l of SITE.source.slice(2)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v3/);
 	assert.ok(SITE.source.every((l) => !l.href.includes("wasmdroid/v2")));
 });
 test("phoneRefused: an Android phone is let through and an iPhone or iPad is refused, unless the test site's door (phoneDoor) is open", () => {

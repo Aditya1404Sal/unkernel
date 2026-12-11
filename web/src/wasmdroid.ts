@@ -26,9 +26,12 @@ export const SITE = {
 	repo: "https://github.com/pithings/unkernel",
 	source: [
 		{ label: "the wasmdroid project (the site, its Worker, how to build and deploy)", href: "https://github.com/Aditya1404Sal/wasmdroid" },
+		{ label: "the private relay program and its scripts", href: "https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay" },
 		{ label: "the Android port (kernel patches, Android image recipe, this page)", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3" },
 		{ label: "the Android image recipe", href: "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/guest/distro/android" },
 	],
+	/** The private relay's program and scripts, in the wasmdroid repo (relay/); the relay guide links to it. */
+	relaySource: "https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay",
 	licenses: `${PAGE_BASE}licenses.md`,
 	lineage: {
 		source: "https://github.com/LineageOS",
@@ -36,7 +39,7 @@ export const SITE = {
 	},
 } as const satisfies {
 	name: string; contact: string; unkernel: string; turnstileKey: string; repo: string; source: readonly { label: string; href: string }[];
-	licenses: string; lineage: { source: string; build: string };
+	relaySource: string; licenses: string; lineage: { source: string; build: string };
 };
 
 /** A build of the test site (KW_WASMDROID_TEST=1): ?iphone=1 lets any phone through (phoneDoor) and the circle has a red Boot fresh. */
