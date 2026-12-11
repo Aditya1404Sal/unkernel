@@ -406,6 +406,9 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-12", lines: [
+		"A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.",
+	] },
 	{ date: "2026-12-11", lines: [
 		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
 		"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",

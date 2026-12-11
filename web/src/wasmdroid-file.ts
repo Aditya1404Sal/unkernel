@@ -8,7 +8,7 @@
 // only its header and manifest are read into memory, then one part at a time for its SHA-256. A loaded file, or a
 // share's save, replaces the browser's saved phone only by askToReplace's rule.
 
-import { NotRestored, checkSaveManifest, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
+import { NotRestored, checkSaveManifest, memoryRefusal, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
 import { saveChoice, type Release } from "./releases.ts";
 import { beginSave, isSaved, readSaved, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
@@ -153,13 +153,15 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
 }
 
 /**
- * What loadFile needs of the page: what it serves, the site's kept releases (for a file of another build: releases.ts
+ * What loadFile needs of the page: what it serves and the guest memory it runs (GUEST_MEMORY_MIB: a save of other
+ * memory is another release's), the site's kept releases (for a file of another build or memory: releases.ts
  * fetchReleases), whether it can run the save (`fits`: rejects when this computer or page cannot, as a continue would:
  * its CPUs, its memory, its screen, this device's GPU), the replace question (with when the browser's saved phone was
  * made; null for one this page cannot read and whose time it cannot read either), and its stages.
  */
 export interface LoadContext {
 	served: Served;
+	memoryMiB: number;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
 	replace: (made: string | null) => Promise<boolean>;
@@ -189,21 +191,22 @@ export async function askToReplace(m: SaveManifest, replace: LoadContext["replac
 
 /**
  * Load from file: the .wasmdroid file `f` made the browser's saved phone. Its header and manifest (readFile), its build
- * (this page's: saveBuildMismatch; another kept release's is OnRelease, one that no kept release runs says so, and
- * without the releases list the build's own refusal stands), whether the page can run it (ctx.fits) and every part's
- * SHA-256 (one part read at a time) are checked first; then the replace question when askToReplace asks it (the
- * browser holds another phone's save, another save of it, or one this page cannot read); then the parts are written
- * beside the saved phone and committed (beginSave). Any refusal or failure leaves the saved phone as it was. Resolves to
- * the new saved phone (readSaved's), or "cancelled" at the question. The caller holds the lock.
+ * and memory (this page's: saveBuildMismatch, memoryRefusal; another kept release's is OnRelease, one that no kept
+ * release runs says so, and without the releases list the build's or memory's own refusal stands), whether the page
+ * can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then the replace
+ * question when askToReplace asks it (the browser holds another phone's save, another save of it, or one this page
+ * cannot read); then the parts are written beside the saved phone and committed (beginSave). Any refusal or failure
+ * leaves the saved phone as it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the question. The
+ * caller holds the lock.
  */
 export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<Saved | "cancelled"> {
 	const stage = ctx.stage ?? (() => {});
 	stage("reading the file");
 	const { manifest: m, part } = await readFile(f);
-	const other = saveBuildMismatch(m, ctx.served);
+	const other = saveBuildMismatch(m, ctx.served) ?? memoryRefusal(m, ctx.memoryMiB);
 	if (other) {
 		const list = await ctx.releases?.().catch(() => null);
-		const c = list ? saveChoice(m, ctx.served, list) : null;
+		const c = list ? saveChoice(m, ctx.served, list, ctx.memoryMiB) : null;
 		throw c?.kind === "update" ? new OnRelease(c.old) : c?.kind === "gone" ? new NotRestored("mismatch", fileGone(c.old)) : other;
 	}
 	await ctx.fits?.(m);

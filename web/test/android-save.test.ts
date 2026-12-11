@@ -508,7 +508,7 @@ test("a downloaded copy loads into another browser and continues there", async (
 		distro: { url: "/distros/android.erofs", size: c.distro.size, sha256: c.distro.sha256, imageSha256: c.distro.sha256, imageId: null, front: null, pieces: [], remap: null, trace: false },
 		gl: c.gl,
 	};
-	const saved = await loadFile(await copy.file(), { served, replace: async () => assert.fail("no save to replace") }, { root: other.root });
+	const saved = await loadFile(await copy.file(), { served, memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
 	assert.ok(saved !== "cancelled");
 	assert.deepEqual(saved.manifest, m);
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });

@@ -49,8 +49,8 @@
 // test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts). A local run (KW_WASMDROID_LOCAL=1) needs no key.
 // KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
 // each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
-// beside it: its release (RELEASE, RELEASE_CHANGES), that path and the build a save of it records (servedBuild), from
-// which the site's releases.json is assembled.
+// beside it: its release (RELEASE, RELEASE_CHANGES), that path, the build a save of it records (servedBuild) and its
+// phones' memory (RELEASE_MEMORY_MIB), from which the site's releases.json is assembled.
 //
 // A local wland build (.agents/web.md, Wayland desktop): KW_WLAND_PKG=<dir>
 // (a copy of a wland checkout's package.json, LICENSE, README.md and dist/)
@@ -79,7 +79,7 @@ import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
 import { localBuildFor } from "./scripts/local-build.ts";
 import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, type AndroidPage } from "./scripts/kernel.ts";
-import { RELEASE, RELEASE_CHANGES, servedBuild } from "./src/releases.ts";
+import { RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
 import { IMMUTABLE } from "./server/range.ts";
 
@@ -275,7 +275,7 @@ export default defineConfig({
 			generateBundle() {
 				const page = androidBuilt.get(this.environment.name);
 				if (!page) return;
-				const release = { id: RELEASE, path: base, build: servedBuild(page), changes: RELEASE_CHANGES };
+				const release = { id: RELEASE, path: base, build: servedBuild(page), memoryMiB: RELEASE_MEMORY_MIB, changes: RELEASE_CHANGES };
 				this.emitFile({ type: "asset", fileName: "android-release.json", source: `${JSON.stringify(release, null, "\t")}\n` });
 			},
 		},

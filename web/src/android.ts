@@ -1538,12 +1538,13 @@ async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promis
 }
 
 /**
- * The saved phone `m` of another build than this page's: which kept release runs it (saveChoice against the site's
- * releases list), or null when the list cannot be read (no card then: the save stays, and the status line says why).
+ * The saved phone `m` of another build or memory than this page's: which kept release runs it (saveChoice against the
+ * site's releases list), or null when the list cannot be read (no card then: the save stays, and the status line says
+ * why).
  */
 async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> {
 	try {
-		const c = saveChoice(m, s, await releases());
+		const c = saveChoice(m, s, await releases(), MEMORY_MIB);
 		status("saved phone", c.kind === "update" ? `of ${c.old.id}'s build: the update card offers it there (latest ${c.latest.id})` : c.kind === "gone" ? `of ${c.old}, which no kept release runs` : "of this page's build");
 		return c;
 	} catch (e) {
@@ -1653,17 +1654,19 @@ async function main() {
 		}
 	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
-	// The browser's saved phone, read now that this tab holds the phone's lock. One of this page's build is offered on
-	// the welcome card (unless the load starts a new phone by itself: autoStart; Next "continue" continues it at once),
-	// its GPU check run beside the visit; one of another build is kept (Delete's question names it), and the update or
-	// gone card says which kept release runs it (choiceOf).
+	// The browser's saved phone, read now that this tab holds the phone's lock. One of this page's build and memory is
+	// offered on the welcome card (unless the load starts a new phone by itself: autoStart; Next "continue" continues it
+	// at once), its GPU check run beside the visit; one of another build or memory is kept (Delete's question names it),
+	// and the update or gone card says which kept release runs it (choiceOf).
 	const found = await withSavedLock(() => readSaved(), holds);
 	if (found === "other-tab") status("saved phone", OTHER_TAB_SAVED);
 	if (isUnreadable(found)) unreadableFound(found);
 	const saved = isSaved(found) ? found : null;
-	const how = autoStart(next, q, !!saved && !saveBuildMismatch(saved.manifest, s));
+	// Another build or memory than this page's: another release's phone (saveChoice).
+	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
+	const how = autoStart(next, q, !!saved && !other);
 	if (saved) {
-		const m = saved.manifest, other = saveBuildMismatch(m, s), offers = !other && (how === "card" || how === "continue");
+		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
 		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
 		facts.saved = savedRecord;
@@ -2429,7 +2432,7 @@ async function loadSaveFile(f: File) {
 	let gpu: Promise<GpuCheck | null> | undefined;
 	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
 	try {
-		const r = await withSavedLock(() => loadFile(f, { served, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
+		const r = await withSavedLock(() => loadFile(f, { served, memoryMiB: MEMORY_MIB, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		if (r === "cancelled") {
 			facts.load = { outcome: "cancelled", file: f.name };

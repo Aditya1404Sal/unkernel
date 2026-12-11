@@ -29,6 +29,7 @@ import { GpuRestoreError } from "../../js/core/snapshot.ts";
 import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { RELEASE_MEMORY_MIB } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
 
@@ -171,8 +172,10 @@ const PIECE_MAX = 256 * 1048576;
 /** A head's raw size: it holds the GPU blob (about 160 MB raw), and a continue allocates it before it unpacks. */
 export const HEAD_RAW_MAX = 512 * 1048576;
 const TOTAL_MAX = 4 * 1024 ** 3;
-/** The guest memory this page runs (a fresh boot's; a saved phone's must be the same). */
-export const GUEST_MEMORY_MIB = 2048;
+/** The guest memory this page runs (a fresh boot's; a saved phone's must be the same): its release's. */
+export const GUEST_MEMORY_MIB = RELEASE_MEMORY_MIB;
+/** A saved phone's memory at most: one of more than this page's is still a save, which another release runs. */
+export const SAVE_MEMORY_MAX_MIB = 4096;
 /** A saved phone's data disk at most: the disk's size, and its kwsparse image once gunzipped (a continue holds it whole). */
 const DATA_DISK_MAX = 16 * 1024 ** 3;
 export const DATA_RAW_MAX = 1024 ** 3;
@@ -183,7 +186,7 @@ const DPI_MIN = 120, DPI_MAX = 960;
 
 /**
  * The manifest of a saved phone (SAVE_FORMAT), from a file or the store: its rules as planned()'s (plain file names,
- * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its machine (at most GUEST_MEMORY_MIB,
+ * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its machine (at most SAVE_MEMORY_MAX_MIB,
  * a screen of at most 8192 pixels a side and a density from 120 to 960), its head (at most 256 MiB, unpacking to at
  * most 512 MiB), its data disk (a hex uid, a generation, a size in whole blocks of at most 16 GiB, at most as many
  * blocks as that, an image of at most DATA_RAW_MAX, a file at most a little over it) and its pieces: in order from
@@ -207,7 +210,7 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (typeof o.release !== "string" || typeof o.phoneId !== "string" || typeof o.made !== "string") bad("no release, phone id or time");
 	if (Number.isNaN(Date.parse(o.made))) bad(`its time ${JSON.stringify(o.made.slice(0, 40))} is not a time`);
 	if (!whole(o.cpus) || !whole(o.memoryMiB)) bad(`its machine is no machine (cpus ${JSON.stringify(o.cpus)}, memoryMiB ${JSON.stringify(o.memoryMiB)})`);
-	if (o.memoryMiB > GUEST_MEMORY_MIB) bad(`its machine has ${o.memoryMiB} MiB of memory, more than this page's ${GUEST_MEMORY_MIB}`);
+	if (o.memoryMiB > SAVE_MEMORY_MAX_MIB) bad(`its machine has ${o.memoryMiB} MiB of memory, more than ${SAVE_MEMORY_MAX_MIB} MiB`);
 	if (!whole(o.display?.width) || !whole(o.display?.height) || o.display.width > 8192 || o.display.height > 8192) bad("no display size");
 	if (o.display.dpi !== undefined && (!whole(o.display.dpi) || o.display.dpi < DPI_MIN || o.display.dpi > DPI_MAX)) bad(`its screen's density ${JSON.stringify(o.display.dpi)} is not one from ${DPI_MIN} to ${DPI_MAX}`);
 	if (typeof o.build !== "object" || o.build === null || !/^[0-9a-f]+$/.test(String(o.build.kernel))) bad("no kernel build id");

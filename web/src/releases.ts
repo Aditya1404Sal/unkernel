@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// wasmdroid.dev's releases. A release is one phone build (its kernel build, the image the guest sees, the GL renderer),
-// frozen at its own path (/v7/, later /v8/ ...) so that its saved phones keep running; wasmdroid.dev/ shows the latest.
-// The site's list (/releases.json: id, path, date, build, change lines; latest last) is written when the site is
-// assembled, from what each build says of itself: vite.config.ts writes this page's release (RELEASE, RELEASE_CHANGES,
-// the path it is built for and servedBuild) beside the page. A visit with a saved phone (saveChoice) continues it when
-// its build is this page's, whatever release it names; else it offers the kept release that runs that build (the
-// update card), or says that none does. No runtime imports: vite.config.ts imports this file.
+// wasmdroid.dev's releases. A release is one phone build (its kernel build, the image the guest sees, the GL renderer,
+// and the guest memory its phones run), frozen at its own path (/v7/, /v9/ ...) so that its saved phones keep running;
+// wasmdroid.dev/ shows the latest. The site's list (/releases.json: id, path, date, build, memory, change lines; latest
+// last) is written when the site is assembled, from what each build says of itself: vite.config.ts writes this page's
+// release (RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB, the path it is built for and servedBuild) beside the page. A
+// visit with a saved phone (saveChoice) continues it when its build and memory are this page's, whatever release it
+// names; else it offers the kept release that runs that build and memory (the update card), or says that none does.
+// No runtime imports: vite.config.ts imports this file.
 
 import type { SaveManifest, Served } from "./android-manifest.ts";
 
 /** This page's release, which a saved phone's manifest names (SaveManifest.release). */
-export const RELEASE = "v7";
+export const RELEASE = "v9";
 
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
-	"Save your phone in this browser and continue it later.",
-	"Download your phone as one file and load it on another computer.",
-	"Install app bundles (.apks, .xapk and .apkm files), not only .apk files.",
-	"Share your phone with someone on a call, browser to browser.",
+	"A smaller download before your phone starts.",
+	"Switching CPUs or screen size downloads much less, and nothing for one this browser already has.",
+	"A lighter phone when it is idle.",
 ];
+
+/** The guest memory this release's phones run (android-manifest.ts GUEST_MEMORY_MIB): part of its build, as a save's memoryMiB. */
+export const RELEASE_MEMORY_MIB = 2048;
+/** A kept release's memory when /releases.json names none: the releases listed before memory joined the build ran 2048 MiB. */
+const UNLISTED_MEMORY_MIB = 2048;
 
 /** The site's list of kept releases (static, beside the latest page's index.html). */
 export const RELEASES_URL = "/releases.json";
@@ -35,6 +40,8 @@ export interface Release {
 	/** The day it was first deployed (YYYY-MM-DD). */
 	date: string;
 	build: ReleaseBuild;
+	/** The guest memory its phones run, in MiB (a save's memoryMiB). */
+	memoryMiB: number;
 	changes: string[];
 }
 
@@ -54,13 +61,14 @@ export function releaseName(raw: string): string {
 }
 
 /**
- * What to offer for the saved phone `m` on a page that serves `served`, given the site's kept `releases` (latest last):
- * continue when its build is this page's (whatever release it names: a page-only fix keeps the build); else the update card with the kept release
- * of its build (the one it names, else the newest of them) and the latest; else gone, with the release it names.
+ * What to offer for the saved phone `m` on a page that serves `served` with `memoryMiB` of guest memory, given the site's
+ * kept `releases` (latest last): continue when its build and memory are this page's (whatever release it names: a
+ * page-only fix keeps both); else the update card with the kept release of its build and memory (the one it names,
+ * else the newest of them) and the latest; else gone, with the release it names.
  */
-export function saveChoice(m: SaveManifest, served: Served, releases: Release[]): SaveChoice {
-	if (sameBuild(m.build, servedBuild(served))) return { kind: "continue" };
-	const runs = releases.filter((r) => sameBuild(r.build, m.build));
+export function saveChoice(m: SaveManifest, served: Served, releases: Release[], memoryMiB: number): SaveChoice {
+	if (sameBuild(m.build, servedBuild(served)) && m.memoryMiB === memoryMiB) return { kind: "continue" };
+	const runs = releases.filter((r) => sameBuild(r.build, m.build) && r.memoryMiB === m.memoryMiB);
 	const old = runs.find((r) => r.id === m.release) ?? runs.at(-1);
 	const latest = releases.at(-1);
 	return old && latest ? { kind: "update", old, latest } : { kind: "gone", old: releaseName(m.release) };
@@ -90,8 +98,10 @@ export function parseReleases(json: unknown): Release[] {
 		const b = r.build;
 		if (typeof b !== "object" || b === null || typeof b.kernel !== "string" || !/^[0-9a-f]+$/.test(b.kernel)) bad(`${r.id} has no kernel build id`);
 		for (const k of ["image", "virgl", "glue"]) if (!HEX64.test(String(b[k]))) bad(`${r.id} has no SHA-256 for its ${k}`);
+		const memoryMiB = r.memoryMiB === undefined ? UNLISTED_MEMORY_MIB : r.memoryMiB;
+		if (!Number.isSafeInteger(memoryMiB) || memoryMiB <= 0) bad(`${r.id} names a memory (${JSON.stringify(r.memoryMiB)}) that is not a whole number of MiB`);
 		if (!Array.isArray(r.changes) || !r.changes.every((c: unknown) => typeof c === "string")) bad(`${r.id} has no change lines`);
-		return { id: r.id, path: r.path, date: r.date, build: { kernel: b.kernel, image: b.image, virgl: b.virgl, glue: b.glue }, changes: [...r.changes] };
+		return { id: r.id, path: r.path, date: r.date, build: { kernel: b.kernel, image: b.image, virgl: b.virgl, glue: b.glue }, memoryMiB, changes: [...r.changes] };
 	});
 }
 

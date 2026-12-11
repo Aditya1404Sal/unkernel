@@ -236,8 +236,7 @@ test("the update card and the gone card: the Copy's words", () => {
 	assert.equal(updateLine("v8", ["faster saves", "a newer Android"], "v7"), "There is a new phone image (v8): faster saves a newer Android. Your saved phone is on v7.",
 		"lines without their own end get the Copy's full stop");
 	assert.equal(updateLine("v8", ["  ", ""], "v7"), "There is a new phone image (v8). Your saved phone is on v7.", "no change lines");
-	assert.equal(updateLine("v7", RELEASE_CHANGES, "v6"),
-		"There is a new phone image (v7): Save your phone in this browser and continue it later. Download your phone as one file and load it on another computer. Install app bundles (.apks, .xapk and .apkm files), not only .apk files. Share your phone with someone on a call, browser to browser. Your saved phone is on v6.");
+	assert.equal(updateLine("v9", RELEASE_CHANGES, "v7"), `There is a new phone image (v9): ${RELEASE_CHANGES.join(" ")} Your saved phone is on v7.`);
 	assert.equal(continueOn("v7"), "Continue on v7");
 	assert.equal(startNewOn("v8"), "Start a new phone on v8");
 	assert.equal(goneLine("v6"), "Your saved phone is on v6, which this site no longer runs.");
@@ -282,8 +281,18 @@ test("the theme switch is called Theme", () => {
 	assert.equal(THEME_LABEL, "Theme");
 });
 
+/** v9's entry: the new phone image. */
+const V9_NEWS = "A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.";
+
+test("WHATS_NEW: v9's entry is first, its date unique", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-12", lines: [V9_NEWS] });
+	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
+	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V9_NEWS)).length, 1);
+});
+
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-12", lines: [V9_NEWS] },
 		{ date: "2026-12-11", lines: [
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
 			"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",

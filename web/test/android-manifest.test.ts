@@ -28,7 +28,7 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	SAVE_FORMAT, checkSaveManifest, memoryRefusal, saveBuildMismatch,
+	GUEST_MEMORY_MIB, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, memoryRefusal, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
@@ -37,7 +37,7 @@ import {
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
 } from "../src/android-manifest.ts";
-
+import { RELEASE_MEMORY_MIB } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
@@ -1562,6 +1562,14 @@ test("planOf: a manifest saved for another screen than this visit's is refused i
 
 const saveRefused = (m: unknown, re: RegExp) => assert.throws(() => checkSaveManifest(m), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && re.test(e.message));
 const clone = () => JSON.parse(JSON.stringify(saveManifest()));
+/** clone() with `mib` MiB of memory, in pieces of 512 chunks (32 MiB) of 20 bytes each. */
+function ofMemory(mib: number) {
+	const m = clone(), n = mib / 32;
+	m.memoryMiB = mib;
+	m.pieces = Array.from({ length: n }, (_, i) => ({ file: `p${i}.bin`, size: 20, sha256: sha("c"), first: i * 512, end: (i + 1) * 512, rawSize: 1 }));
+	m.bytes = 10 + 40 + n * 20;
+	return m;
+}
 
 test("checkSaveManifest accepts a valid manifest and ignores unknown fields", () => {
 	assert.equal(SAVE_FORMAT, "unkernel-android-snapshot 2");
@@ -1631,18 +1639,34 @@ test("checkSaveManifest refuses a data disk that is not GPU_DATA and a gpu part 
 	const s = clone(); s.gpu.display = "readback"; saveRefused(s, /gpu part/);
 });
 
-test("checkSaveManifest caps a loaded file's machine: its memory at the page's, its screen and its density", () => {
-	const mem = clone(); mem.memoryMiB = 4096; saveRefused(mem, /^the saved phone's manifest is refused: its machine has 4096 MiB of memory, more than this page's 2048$/);
+test("checkSaveManifest caps a loaded file's machine: its memory at SAVE_MEMORY_MAX_MIB, its screen and its density", () => {
+	saveRefused(ofMemory(2 * SAVE_MEMORY_MAX_MIB), /^the saved phone's manifest is refused: its machine has 8192 MiB of memory, more than 4096 MiB$/);
 	for (const [w, h] of [[10000, 1920], [1080, 8193], [0, 1920]]) { const d = clone(); d.display = { width: w, height: h }; saveRefused(d, /no display size/); }
 	for (const dpi of [100, 961, 480.5, "480"]) { const d = clone(); d.display.dpi = dpi; saveRefused(d, /its screen's density .* is not one from 120 to 960/); }
 	for (const dpi of [120, 480, 640, 960]) { const d = clone(); d.display.dpi = dpi; assert.equal(checkSaveManifest(d).display.dpi, dpi); }
 	const none = clone(); delete none.display.dpi; assert.equal(checkSaveManifest(none).display.dpi, undefined);
-	// A loaded file's memory must be the page's own (fits, a continue): anything else is refused there.
-	assert.equal(memoryRefusal({ memoryMiB: 2048 }), null);
-	for (const mib of [64, 1024, 4096]) {
+});
+
+test("checkSaveManifest takes a 2048 MiB save and refuses 8192: a save of more memory than this page's is still a save", () => {
+	assert.equal(SAVE_MEMORY_MAX_MIB, 4096);
+	for (const mib of [2048, GUEST_MEMORY_MIB, GUEST_MEMORY_MIB + 512, SAVE_MEMORY_MAX_MIB]) assert.equal(checkSaveManifest(ofMemory(mib)).memoryMiB, mib, String(mib));
+	for (const mib of [SAVE_MEMORY_MAX_MIB + 32, 8192])
+		saveRefused(ofMemory(mib), new RegExp(`^the saved phone's manifest is refused: its machine has ${mib} MiB of memory, more than 4096 MiB$`));
+});
+
+test("GUEST_MEMORY_MIB is RELEASE_MEMORY_MIB: the page runs its release's memory", () => {
+	assert.equal(GUEST_MEMORY_MIB, RELEASE_MEMORY_MIB);
+});
+
+test("memoryRefusal still needs an exact match: a save of other memory is never continued here", () => {
+	assert.equal(memoryRefusal({ memoryMiB: GUEST_MEMORY_MIB }), null);
+	for (const mib of [64, GUEST_MEMORY_MIB - 512, GUEST_MEMORY_MIB + 512, SAVE_MEMORY_MAX_MIB]) {
 		const e = memoryRefusal({ memoryMiB: mib });
-		assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === `the saved phone has ${mib} MiB of memory: this page runs 2048 MiB`, String(e));
+		assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === `the saved phone has ${mib} MiB of memory: this page runs ${GUEST_MEMORY_MIB} MiB`, String(e));
 	}
+	const e = memoryRefusal({ memoryMiB: 2048 }, 1536);
+	assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === "the saved phone has 2048 MiB of memory: this page runs 1536 MiB", String(e));
+	assert.equal(memoryRefusal({ memoryMiB: 1536 }, 1536), null);
 });
 
 test("checkSaveManifest checks the data disk's fields and caps what it unpacks to", () => {

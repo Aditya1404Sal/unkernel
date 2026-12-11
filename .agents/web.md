@@ -3778,7 +3778,7 @@ and a first switch can start from any full file it holds. Files of another
 release, and a `switch-*.bin` that is not this visit's, are pruned. The store
 also gives a stored file as a Blob (`file`, null unless whole) and removes one
 (`remove`). The old-save hold (`wasmdroid-visit.ts` `oldHoldAfter`): a saved
-phone of another build holds the store while the releases list is read
+phone of another build or memory holds the store while the releases list is read
 (`pending`) and while its update card stands (`update`, choiceOf's answer); a
 releases list that could not be read keeps the hold as it was, and a save of
 this build or of no kept release ends it. While it holds, the page does not
@@ -3914,8 +3914,9 @@ question, as for another phone's save.
 
 The manifest (`SAVE_FORMAT`, `checkSaveManifest`, for a stored save and a
 loaded file alike): the release and build it ran on, its machine (CPUs,
-`memoryMiB`, at most the page's 2048; the screen at most 8192 pixels a
-side, a density from 120 to 960 dpi), the look, the GPU facts it was saved
+`memoryMiB`, at most 4096, `SAVE_MEMORY_MAX_MIB`: a save of more memory
+than the page's is still a save, another release's; the screen at most 8192
+pixels a side, a density from 120 to 960 dpi), the look, the GPU facts it was saved
 with (`gpuSaved`), the head, the pieces and the data disk with their sizes
 and SHA-256s (the data disk's uid, generation, disk size up to 16 GiB and
 block count checked against each other and its file's size), and the sum
@@ -3927,8 +3928,8 @@ little-endian, at most 1 MiB), the manifest as JSON with an `offset` for
 the head, each piece and the data disk, then those files in that order.
 It is named `wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid`. Load from file
 (before Start, until the visit stops at a circle) reads only its header
-and manifest into memory, refuses one of another build (a kept release's
-page is linked), one whose machine or GPU this device cannot run, and one
+and manifest into memory, refuses one of another build or memory (a kept
+release's page is linked), one whose machine or GPU this device cannot run, and one
 whose parts do not match their SHA-256s, asks before it replaces the
 browser's saved phone (`askToReplace`, also a share's rule: no question for
 no save or the same save, its phoneId and made), and writes it into the
@@ -4182,17 +4183,20 @@ rewritten at each state and at the end; `page.share.drop()` drops its
 connection for a check.
 
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
-`RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
+`RELEASE_CHANGES`, and `RELEASE_MEMORY_MIB`, the guest memory its phones run:
+`GUEST_MEMORY_MIB`), built for its own folder with `KW_BASE=/<id>/`
 (Vite's `base`, `__KW_BASE__`: `wasmdroid.ts` `PAGE_BASE`; its asset
 URLs are absolute, so the site's `/` is a copy of the latest release's
 page) and with `KW_ANDROID_KERNEL_URL=/<id>/_android/unkernel.wasm`. A
 build of the android page writes `android-release.json` beside it (the
-release, its path and `servedBuild`: the kernel build id, the image the
-guest sees, the renderer's SHA-256s), from which the deploy's assembly
-writes the site's `/releases.json` (kept releases, latest last); the sets
-stay at `/lineage/`. A release is one phone build and stays runnable: a
-saved phone of another build (`saveChoice`) gets the update card when a
-kept release runs it (Continue on it opens that release's page with Next
+release, its path, `servedBuild`: the kernel build id, the image the
+guest sees, the renderer's SHA-256s, and `memoryMiB`), from which the
+deploy's assembly writes the site's `/releases.json` (kept releases, latest
+last; an entry without `memoryMiB`, v7's, reads 2048); the sets stay at
+`/lineage/`. A release is one phone build and memory and stays runnable: a
+saved phone of another build or memory (`saveChoice`: the welcome card and
+Load from file compare both, `saveBuildMismatch` then `memoryRefusal`) gets
+the update card when a kept release of its build and memory runs it (Continue on it opens that release's page with Next
 `continue`, which continues it at once) or the gone card when none does,
 and a loaded file of another kept release's build links to that release's
 page (`OnRelease`). On an older release's page, a save of the newest one is
