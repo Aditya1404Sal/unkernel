@@ -170,7 +170,7 @@ import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel,
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
-import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
+import { ResSwitched, ShareCame, settleVisit, startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
@@ -1257,8 +1257,7 @@ function refuse(e: Refused) {
  * why not), a release's set it restores (`set`), the look it was saved in.
  */
 interface Visit { res: Res; plan?: Plan; set?: SetVisit; saved: Restore["night"]; fallback?: NotRestored }
-/** The visit ends and starts again at another screen size. */
-class ResSwitched extends Error {}
+/** The downloading visit's controller (settleVisit's `running`); null once a visit stands at Start. */
 let current: AbortController | null = null;
 let resWake: (() => void) | null = null;
 /** The switch under the circle: the choice is kept for the next visit; before Start it stops the download and starts the other size's. */
@@ -1297,8 +1296,10 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	visitKeep = null;
 	status("set", null);
 	delete facts.set;
-	// The last visit's switch file goes before this visit prunes.
+	// The last visit's switch file goes before this visit prunes, and a prune the hold's end started (it removes
+	// partial files) before this visit downloads.
 	await tempDrop;
+	await holdPrune;
 	const site = siteStart(q, res);
 	const start = startOf(site.restore, "", s, "", PAGE);
 	let items: StoreItem[] = [kernelItem(s, PAGE)];
@@ -1494,33 +1495,21 @@ function startLatest() {
 	else toRelease("start", old.choice.latest.path);
 }
 
-/**
- * Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start
- * does there; `auto` is pressed by itself there ("new" unless a file loaded meanwhile, "continue" while a save is offered).
- * A share link's receive that starts during the visit stops it (ShareCame, to startPhone).
- */
-async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
-	for (;;) {
-		const res = androidUi.get().res;
-		const ac = (current = new AbortController());
-		let v: Visit;
-		try {
-			v = await visitFor(s, res, ac.signal);
-		} catch (e) {
-			if (ac.signal.reason instanceof ResSwitched) continue;
-			if (ac.signal.reason instanceof ShareCame) throw ac.signal.reason;
-			throw e;
-		}
-		setCircle({ kind: "ready" });
-		mark("ready");
-		// A file loaded meanwhile is continued (its Continue is already chosen), not a new phone.
-		if (auto === "new" && !offered) return { visit: v, choice: "new" };
-		if (auto === "continue" && offered) return { visit: v, choice: "continue" };
-		const switched = new Promise<"res">((resolve) => { resWake = () => resolve("res"); });
-		if (androidUi.get().res !== res) continue;
-		const picked = await Promise.race([startChoice, switched]);
-		if (picked !== "res") return { visit: v, choice: picked };
-	}
+/** Visits until one stands at Start, and what Start does there (settleVisit), with this page's steps. */
+function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
+	return settleVisit<Visit, Res>({
+		res: () => androidUi.get().res,
+		visit: (res, signal) => visitFor(s, res, signal),
+		running: (ac) => void (current = ac),
+		ready: () => {
+			setCircle({ kind: "ready" });
+			mark("ready");
+		},
+		offered: () => !!offered,
+		pressed: () => Promise.race([startChoice, new Promise<"res">((resolve) => { resWake = () => resolve("res"); })]),
+		// A diff plan's signal drops its rebuilt switch file.
+		left: (v) => v.set?.stop.abort(new ResSwitched()),
+	}, auto);
 }
 
 /**

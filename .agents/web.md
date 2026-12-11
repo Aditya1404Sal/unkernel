@@ -4152,8 +4152,12 @@ from file wait, Start waits, and nothing presses Start by itself.
 a receive that brings no phone, or a Continue that fails, downloads the
 set as a plain visit does. A load with a link runs no GPU check of the
 set (the shared phone's own check decides), and the 1440p probe waits
-for a visit or the running phone; a link opened during the visit stops
-it (`ShareCame`). A load that would press Start by itself (`?start=1`,
+for a visit or the running phone; a link opened during the visit's
+download stops it (`ShareCame`). A visit that stands at Start is stopped
+by nothing (`settleVisit` clears `current` once it stands): its signal is
+its restore's, so a Start after a receive that brings no phone restores
+from it, and a screen switch there drops its switch file through its own
+stop (`left`). A load that would press Start by itself (`?start=1`,
 Restart without a save, a CPU or screen change, a dev server) drops that
 press once a link stopped its visit: after a receive that brings no
 phone, the visit waits for Start. `kept` stays null, so no Delete

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The landing's way to Start (src/wasmdroid-start.ts) on a model of the page: a share link's receive comes before the
-// set's visit, and android.ts wires it (read as text).
+// set's visit, a visit that stands at Start is stopped by nothing, and android.ts wires it (read as text).
 //
 //   node --test web/test/wasmdroid-start.test.ts
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { ShareCame, startPhone, type StartChoice, type StartSteps } from "../src/wasmdroid-start.ts";
+import { ResSwitched, ShareCame, settleVisit, startPhone, type SettleSteps, type StartChoice, type StartSteps } from "../src/wasmdroid-start.ts";
 
 /** What a visit of the set asks of the site: its set, snapshot, data disk and the image's front. */
 const SET = ["/lineage/v6/1080/set.json", "/lineage/v6/1080/home.kwsnap.gz", "/lineage/v6/1080/data.kwsparse.gz", "/files/distros/front bytes=0-128974847"];
@@ -211,6 +211,161 @@ test("a refusal of the visit's download goes to the caller", async () => {
 	await assert.rejects(startPhone({ ...page().steps, settle: () => Promise.reject(e) }, null), (x) => x === e);
 });
 
+/** A set visit as setVisitFor makes it: its signal is the visit's and its own stop's. */
+interface SetVisitModel { res: string; signal: AbortSignal; stop: AbortController }
+
+/**
+ * settleVisit on a model of the landing: `current` as android.ts keeps it (onResChosen and the hashchange handler abort
+ * it), each visit stored when the test says so, Start's press or a screen switch as the page gives them.
+ */
+function landing() {
+	const p = { current: null as AbortController | null, res: "1080", offered: false, ready: 0, visits: [] as SetVisitModel[], left: [] as SetVisitModel[] };
+	let stored: () => void = () => {};
+	let choose: (c: StartChoice) => void = () => {};
+	const startChoice = new Promise<StartChoice>((resolve) => { choose = resolve; });
+	let wake: () => void = () => {};
+	let onReady = () => {};
+	const steps: SettleSteps<SetVisitModel, string> = {
+		res: () => p.res,
+		visit: (res, signal) => {
+			const stop = new AbortController();
+			const v = { res, signal: AbortSignal.any([signal, stop.signal]), stop };
+			p.visits.push(v);
+			return new Promise((resolve, reject) => {
+				signal.addEventListener("abort", () => reject(new Error("the download stopped")), { once: true });
+				stored = () => resolve(v);
+			});
+		},
+		running: (ac) => void (p.current = ac),
+		ready: () => {
+			p.ready++;
+			onReady();
+		},
+		offered: () => p.offered,
+		pressed: () => Promise.race([startChoice, new Promise<"res">((resolve) => { wake = () => resolve("res"); })]),
+		left: (v) => {
+			p.left.push(v);
+			v.stop.abort(new ResSwitched());
+		},
+	};
+	return {
+		p, steps,
+		stored: () => stored(),
+		press: (c: StartChoice) => choose(c),
+		switchRes: (res: string) => {
+			p.res = res;
+			p.current?.abort(new ResSwitched());
+			wake();
+		},
+		shareCame: () => p.current?.abort(new ShareCame()),
+		whenReady: (f: () => void) => void (onReady = f),
+	};
+}
+/** SetRestorer.restore's answer to its signal: an aborted one is refused. */
+const restore = (signal: AbortSignal) => (signal.aborted ? Promise.reject(new Error("aborted")) : Promise.resolve("restored"));
+
+test("settleVisit: a share link opened at Start leaves the standing visit's signal unaborted, and a Start after it restores", async () => {
+	const l = landing();
+	const done = settleVisit(l.steps, null);
+	await tick();
+	l.stored();
+	await tick();
+	assert.equal(l.p.ready, 1);
+	assert.equal(l.p.current, null, "nothing to stop once the visit stands");
+	const v = l.p.visits[0]!;
+	l.shareCame();
+	assert.equal(v.signal.aborted, false);
+	// The receive brought no phone (used, gone, Cancel, No): Start is pressed.
+	l.press("new");
+	const got = await done;
+	assert.equal(got.visit, v);
+	assert.equal(got.choice, "new");
+	assert.equal(await restore(got.visit.signal), "restored");
+	assert.deepEqual(l.p.left, []);
+});
+
+test("settleVisit: a share link during the download stops the visit (ShareCame)", async () => {
+	const l = landing();
+	const done = settleVisit(l.steps, null);
+	await tick();
+	l.shareCame();
+	await assert.rejects(done, (e) => e instanceof ShareCame);
+	assert.equal(l.p.visits[0]!.signal.aborted, true);
+	assert.equal(l.p.ready, 0);
+});
+
+test("settleVisit: a screen switch during the download starts the visit again; one at Start leaves the visit that stood (its switch file goes)", async () => {
+	const l = landing();
+	const done = settleVisit(l.steps, null);
+	await tick();
+	l.switchRes("1440");
+	await tick();
+	assert.deepEqual(l.p.visits.map((v) => v.res), ["1080", "1440"]);
+	assert.ok(l.p.visits[0]!.signal.reason instanceof ResSwitched);
+	l.stored();
+	await tick();
+	const stood = l.p.visits[1]!;
+	assert.equal(stood.signal.aborted, false);
+	l.switchRes("1080");
+	await tick();
+	assert.deepEqual(l.p.left, [stood]);
+	assert.ok(stood.signal.reason instanceof ResSwitched, "its signal's abort drops the switch file");
+	assert.deepEqual(l.p.visits.map((v) => v.res), ["1080", "1440", "1080"]);
+	l.stored();
+	await tick();
+	l.press("continue");
+	const got = await done;
+	assert.equal(got.visit, l.p.visits[2]);
+	assert.equal(got.choice, "continue");
+	assert.equal(got.visit.signal.aborted, false);
+	assert.deepEqual(l.p.left, [stood]);
+});
+
+test("settleVisit: a switch between the visit's end and the wait for Start is not lost", async () => {
+	const l = landing();
+	// The switch lands while the visit stands, before the press is waited for: no controller runs then.
+	l.whenReady(() => {
+		l.whenReady(() => {});
+		l.switchRes("1440");
+	});
+	const done = settleVisit(l.steps, null);
+	await tick();
+	l.stored();
+	await tick();
+	assert.deepEqual(l.p.visits.map((v) => v.res), ["1080", "1440"]);
+	assert.deepEqual(l.p.left, [l.p.visits[0]]);
+	l.stored();
+	await tick();
+	l.press("new");
+	assert.equal((await done).visit.res, "1440");
+});
+
+test("settleVisit: auto new presses Start unless a save is offered; auto continue only while one is; a failed visit goes to the caller", async () => {
+	const a = landing();
+	const first = settleVisit(a.steps, "new");
+	await tick();
+	a.stored();
+	assert.deepEqual(await first, { visit: a.p.visits[0], choice: "new" });
+	assert.equal(a.p.current, null);
+	const b = landing();
+	b.p.offered = true;
+	const second = settleVisit(b.steps, "new");
+	await tick();
+	b.stored();
+	await tick();
+	assert.equal(b.p.ready, 1, "waits for a press");
+	b.press("new");
+	assert.equal((await second).choice, "new");
+	const c = landing();
+	c.p.offered = true;
+	const third = settleVisit(c.steps, "continue");
+	await tick();
+	c.stored();
+	assert.equal((await third).choice, "continue");
+	const e = new Error("refused");
+	await assert.rejects(settleVisit({ ...landing().steps, visit: () => Promise.reject(e) }, "new"), (x) => x === e);
+});
+
 const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 const between = (from: string, to: string) => {
 	const a = src.indexOf(from);
@@ -248,7 +403,28 @@ test("android.ts: a load with a share link asks nothing of /lineage/ before its 
 test("android.ts: a link opened in the tab stops the running visit only when its receive starts", () => {
 	const line = hash.split("\n").find((l) => l.includes("sessionReady.then("));
 	assert.ok(line?.includes("if (startReceive()) current?.abort(new ShareCame());"), line);
-	assert.ok(between("async function settle(", "async function gpuCheckOf(").includes("instanceof ShareCame) throw ac.signal.reason"));
+});
+
+test("android.ts: the visits until Start are settleVisit's, `current` is only its running visit, and a visit left at Start drops its switch file", () => {
+	const settle = fn("function settle(");
+	assert.ok(settle.includes("return settleVisit<Visit, Res>({"));
+	assert.ok(settle.includes("visit: (res, signal) => visitFor(s, res, signal),"));
+	assert.ok(settle.includes("running: (ac) => void (current = ac),"));
+	assert.ok(settle.includes("left: (v) => v.set?.stop.abort(new ResSwitched()),"));
+	assert.ok(settle.includes("resWake = () => resolve(\"res\")"));
+	// Nothing else sets `current`, so a link or a switch at Start cannot reach a standing visit's signal.
+	assert.deepEqual(src.match(/\bcurrent = /g), ["current = "]);
+	const res = fn("function onResChosen(");
+	assert.ok(res.includes("current?.abort(new ResSwitched());") && res.indexOf("resWake?.();") > res.indexOf("current?.abort("));
+	// A set visit's restore at Start runs on the visit's signal.
+	assert.ok(fn("async function restoreSet(").includes("const stop = AbortSignal.any([v.signal, signal]);"));
+	assert.ok(fn("async function setVisitFor(").includes("signal: AbortSignal.any([signal, stop.signal])"));
+});
+
+test("android.ts: a visit waits for a running hold prune before it downloads or prunes", () => {
+	const at = visit.indexOf("await holdPrune;");
+	assert.ok(at >= 0, "visitFor awaits holdPrune");
+	for (const later of ["storeItems(", "await prune("]) assert.ok(visit.indexOf(later) > at, later);
 });
 
 test("android.ts: a receive's end is the visit's receipt", () => {

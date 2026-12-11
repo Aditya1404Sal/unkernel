@@ -1,13 +1,67 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The landing's way to Start, without a DOM: a share link's phone first, else visits until one stands at Start, then
-// the saved phone continued or a new phone started; the page's own steps (android.ts) are passed in.
+// The landing's way to Start, without a DOM: a share link's phone first, else visits until one stands at Start
+// (settleVisit), then the saved phone continued or a new phone started; the page's own steps (android.ts) are passed in.
 
 /** What a press of Start does: continue the browser's saved phone, or start a new phone. */
 export type StartChoice = "continue" | "new";
 
 /** A visit stopped because a share link's receive started. */
 export class ShareCame extends Error {}
+
+/** A visit ended to start again at another screen size. */
+export class ResSwitched extends Error {}
+
+/** The page's steps of the visits until one stands at Start (settleVisit), at screen sizes R. */
+export interface SettleSteps<V, R> {
+	/** The screen size chosen now. */
+	res(): R;
+	/** One visit's files at `res`, stored; `signal` stops it. */
+	visit(res: R, signal: AbortSignal): Promise<V>;
+	/** The controller a screen switch or a share link aborts: the downloading visit's, null once a visit stands. */
+	running(ac: AbortController | null): void;
+	/** The visit stands at Start. */
+	ready(): void;
+	/** Whether a saved phone is offered (Continue). */
+	offered(): boolean;
+	/** The next press of Start, or "res" once the screen size switches. */
+	pressed(): Promise<StartChoice | "res">;
+	/** A visit that stood at Start is left for another screen size: its switch file goes. */
+	left(visit: V): void;
+}
+
+/**
+ * Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start
+ * does there; `auto` is pressed by itself there ("new" unless a file loaded meanwhile, "continue" while a save is
+ * offered). A share link's receive that starts during a visit's download stops it (ShareCame, to startPhone).
+ */
+export async function settleVisit<V, R>(d: SettleSteps<V, R>, auto: StartChoice | null): Promise<{ visit: V; choice: StartChoice }> {
+	for (;;) {
+		const res = d.res();
+		const ac = new AbortController();
+		d.running(ac);
+		let v: V;
+		try {
+			v = await d.visit(res, ac.signal);
+		} catch (e) {
+			if (ac.signal.reason instanceof ResSwitched) continue;
+			if (ac.signal.reason instanceof ShareCame) throw ac.signal.reason;
+			throw e;
+		}
+		// The visit's signal is its restore's at Start: nothing aborts it once the visit stands.
+		d.running(null);
+		d.ready();
+		// A file loaded meanwhile is continued (its Continue is already chosen), not a new phone.
+		if (auto === "new" && !d.offered()) return { visit: v, choice: "new" };
+		if (auto === "continue" && d.offered()) return { visit: v, choice: "continue" };
+		const picked = d.pressed();
+		if (d.res() === res) {
+			const c = await picked;
+			if (c !== "res") return { visit: v, choice: c };
+		}
+		d.left(v);
+	}
+}
 
 /** The page's steps to Start. */
 export interface StartSteps<V> {
