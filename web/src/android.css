@@ -608,7 +608,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-sheet-body details :is(p, li) { font-size: 12px; }
 /* The relay guide (RelaySheet.tsx): the system switch, the numbered steps with a circle each, commands with Copy, then
    the closed sections. Wide and short from 640 px, so it sits whole in the middle of the window. */
-@media (min-width: 640px) { dialog#relay-guide { width: min(760px, calc(100vw - 24px)); padding: 20px 24px; } }
+/* About, Details, What's new and the relay guide share one size from 640 px: wide, so their text runs in long lines, and
+   at most 700 px tall (the relay guide fits), a longer one scrolling inside. */
+@media (min-width: 640px) { dialog.android-sheet { width: min(760px, calc(100vw - 24px)); max-height: min(700px, calc(100dvh - 24px)); padding: 20px 24px; } }
 #relay-guide .alert-title { margin-top: 0; font-size: 14px; }
 #relay-guide .alert-msg { text-wrap: balance; }
 .relay-guide .relay-more { margin-top: 10px; border-top: 1px solid var(--color-line); }
