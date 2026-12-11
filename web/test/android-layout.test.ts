@@ -248,6 +248,19 @@ test("below 640 px the Terminal tile shows its icon only, so the slim row keeps 
 	assert.match(row, /<PromptIcon size=\{16\} \/><span className="cc-term-name">\{TERM_LABEL\}<\/span><\/button>/);
 });
 
+test("below 640 px Files and Theme show their icons only too, so the phone-width row keeps two lines at 390 px (I7)", () => {
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	for (const [id, name] of [["row-files", "cc-files-name"], ["row-look", "cc-look-name"]]) {
+		assert.equal(decls(`#android[data-layout="stack"] #${id} .${name}`, narrow).display, "none", id);
+		assert.ok(!css.slice(0, narrow).includes(`#${id} .${name}`), `${id}'s name hides only below 640 px`);
+	}
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /id="row-files"[^>]*aria-label=\{FILES_LABEL\}/);
+	assert.match(row, /<PortalIcon size=\{16\} \/><span className="cc-files-name">\{FILES_LABEL\}<\/span><\/button>/);
+	assert.match(row, /id="row-look"[^>]*aria-label=\{THEME_LABEL\}/);
+	assert.match(row, /<SunIcon size=\{16\} \/>\}<span className="cc-look-name">\{THEME_LABEL\}<\/span><\/button>/);
+});
+
 test("the console sheet sits on the keyboard and never zooms the page (Review Focus 4)", () => {
 	assert.match(css, /#term-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--kb-inset, 0px\)/s);
 	assert.match(css, /max-height: min\(70dvh, calc\(var\(--vvh, 100dvh\) - 16px\)\)/);

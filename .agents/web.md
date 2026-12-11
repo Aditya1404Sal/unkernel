@@ -2935,8 +2935,9 @@ panel's rows, tiles and settings with their components.
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
   APK, "?" for Will my app work? (stacked only: one tap), Files
-  `#row-files`, Terminal (its
-  icon only below 640 px, so the row keeps two lines at 390 px), Theme,
+  `#row-files`, Terminal, Theme (these three show their icons only
+  below 640 px, each name its button's `aria-label`, so the row keeps
+  two lines at 390 px),
   Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
   the settings rows, the links and Advanced) as the popover More opens

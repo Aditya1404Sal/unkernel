@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
 // Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
-// wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker), Terminal (#row-term: the root terminal, the panel over the column on a wide page, the line
-// console's sheet on a stacked one; off until a shell can start: termOff; below 640 px its icon only), Theme (a moon on the dark theme, a sun on the light), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
+// wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker; below 640 px its icon only), Terminal (#row-term: the root terminal, the panel over the column on a wide page, the line
+// console's sheet on a stacked one; off until a shell can start: termOff; below 640 px its icon only), Theme (a moon on the dark theme, a sun on the light; below 640 px its icon only), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
 // and #row-off and alone sets their .disabled; Terminal, Theme and Full screen are the page's own. android.css lays these same
 // buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Terminal a tile row of
@@ -91,13 +91,13 @@ export function PhoneRow() {
 				onClick={toggleAdd}><PortalIcon size={16} />{tile ?? ADD_FILES_LABEL}</button>
 			<button id="row-getfiles" type="button" className={`${B} cc-tile`} data-help={GET_FILES_TIP} disabled={off} aria-expanded={filesOpen}
 				onClick={toggleFiles}><UploadIcon size={16} />{GET_FILES_LABEL}</button>
-			<button id="row-files" type="button" className={`${B} cc-files`} disabled={off} aria-expanded={filesOpen} aria-controls="files-sheet"
-				onClick={toggleFiles}><PortalIcon size={16} />{FILES_LABEL}</button>
+			<button id="row-files" type="button" className={`${B} cc-files`} aria-label={FILES_LABEL} disabled={off} aria-expanded={filesOpen} aria-controls="files-sheet"
+				onClick={toggleFiles}><PortalIcon size={16} /><span className="cc-files-name">{FILES_LABEL}</span></button>
 			<input id="filesinput" type="file" multiple hidden onChange={picked} />
 			<button id="row-term" type="button" className={`${B} cc-tile`} data-help={TERM_TIP} aria-label={TERM_LABEL} aria-expanded={termShown} disabled={termIsOff}
 				onClick={toggleTerm}><PromptIcon size={16} /><span className="cc-term-name">{TERM_LABEL}</span></button>
 			<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
-			<button id="row-look" type="button" className={`${B} cc-tile`} onClick={look}>{theme === "dark" ? <MoonIcon size={16} /> : <SunIcon size={16} />}{THEME_LABEL}</button>
+			<button id="row-look" type="button" className={`${B} cc-tile`} aria-label={THEME_LABEL} onClick={look}>{theme === "dark" ? <MoonIcon size={16} /> : <SunIcon size={16} />}<span className="cc-look-name">{THEME_LABEL}</span></button>
 			<button id="row-full" type="button" className={`${B} cc-tile`} onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />Full screen</button>
 			<button id="row-off" type="button" className={`${B} cc-off`}><PowerIcon size={16} />Off</button>
 			<button id="settings" type="button" className={B} aria-label="More" title="More: the state, Save my phone, Download, Restart, CPUs, screen, theme, Details, Advanced" aria-haspopup="dialog"
