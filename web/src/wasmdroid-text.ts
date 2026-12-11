@@ -594,16 +594,47 @@ export const RELAY_HOWTO_LINK = "How to run your own relay";
 export const relayDownText = (host: string, local: boolean): string =>
 	`Your relay at ${host} does not answer.${local ? " Check that it runs, and if Chrome asks, allow this page to reach devices on your local network." : ""}`;
 export const USE_OURS_LABEL = "Use wasmdroid's relay";
-export const RELAY_HOWTO_TITLE = "Your own relay";
-/** The how-to, one paragraph each; text between backticks is shown as code. */
-export const RELAY_HOWTO: readonly string[] = [
-	"The phone's internet can go through a Wisp relay you run instead of ours: on your computer, or on your own server. Your own connection is then the only speed limit.",
-	"On your computer, run one script: in a terminal on macOS or Linux, `curl -fsSL https://wasmdroid.dev/relay.sh | sh`; in PowerShell on Windows, `irm https://wasmdroid.dev/relay.ps1 | iex`. To read it first, open wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1. It installs an open-source Wisp server in its own folder and starts it. The relay listens on this computer only and refuses connections to this computer and to the private addresses of your network.",
-	`The script prints a link: open it, and the phone's internet goes through your relay for that visit. To keep your relay for later visits, in the settings beside the phone, under Internet, choose My own relay, enter \`${RELAY_LOCAL}\` and press Use. Then press Restart Android.`,
-	"Chrome may ask to let this page reach devices on your local network. Allow it: that is how the page reaches the relay on your computer.",
-	"On a server: run the relay behind HTTPS and enter its address, such as `wss://relay.example.com/`. On a phone, use a relay on a server: the script runs on computers only.",
-	"Your relay sees what ours sees: which sites the phone connects to, not what it sends. If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
-	"While it runs, it answers wasmdroid.dev's page only: other sites in your browser cannot use it. Stop it when you are done.",
+/** The relay guide (RelaySheet.tsx): its title and lead, the system switch, four numbered steps, then the parts after them. */
+export const RELAY_HOWTO_TITLE = "Run your own relay";
+export const RELAY_GUIDE_LEAD = "The phone's internet then goes through your computer, not through our relay in Finland. Your own connection is the only speed limit.";
+export type RelayOs = "unix" | "windows";
+export const RELAY_OS_LABEL: Record<RelayOs, string> = { unix: "macOS or Linux", windows: "Windows" };
+/** The command that fetches and runs the script from `host` (wasmdroid.dev; the test site names its own copies). */
+export const relayCommand = (os: RelayOs, host: string): string =>
+	os === "windows" ? `irm https://${host}/relay.ps1 | iex` : `curl -fsSL https://${host}/relay.sh | sh`;
+export const relayScriptUrl = (os: RelayOs, host: string): string => `https://${host}/relay.${os === "windows" ? "ps1" : "sh"}`;
+/** The link the script prints (RELAY_SCRIPT_SAYS[1] for wasmdroid.dev). */
+export const relayLink = (host: string): string => `https://${host}/?wisp=${RELAY_LOCAL}`;
+export const RELAY_COPY = "Copy";
+export const RELAY_COPIED = "Copied";
+/** The steps: a title, then what to do (per system for the first). */
+export const RELAY_STEP_TERMINAL = "Open a terminal";
+export const RELAY_TERMINAL: Record<RelayOs, string> = {
+	unix: "On a Mac, open Terminal (in Applications, then Utilities). On Linux, open your terminal.",
+	windows: "Open PowerShell: press the Windows key, type PowerShell and press Enter.",
+};
+export const RELAY_STEP_RUN = "Run this command";
+export const RELAY_RUN_NOTE = "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open";
+export const RELAY_STEP_OPEN = "Open the link it prints";
+export const RELAY_OPEN_NOTE = "If Chrome asks to let this page reach devices on your local network, press Allow. That is how the page reaches the relay on your computer.";
+export const RELAY_STEP_CHECK = "Check that it works";
+export const RELAY_CHECK = `In the settings beside the phone, Internet says ${RELAY_OWN}. Open a website in the phone.`;
+export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal.";
+export const RELAY_KEEP_TITLE = "Keep it for later visits";
+export const RELAY_KEEP: readonly string[] = [
+	`In the settings beside the phone, under Internet, choose ${RELAY_OWN}.`,
+	`Enter this address and press ${RELAY_USE}:`,
+	`Press ${RESTART_LABEL}. Start the relay before each visit.`,
+];
+export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
+export const RELAY_SERVER = "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as";
+export const RELAY_SERVER_EXAMPLE = "wss://relay.example.com/";
+export const RELAY_SEES_TITLE = "What your relay sees";
+export const RELAY_SEES: readonly string[] = [
+	"Which sites the phone connects to, not what it sends: your sign-ins stay encrypted, as with ours.",
+	"If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
+	"The script's relay listens on this computer only. It refuses connections to this computer and to the private addresses of your network.",
+	"It answers wasmdroid's page only: other sites in your browser cannot use it.",
 ];
 /** What the local relay script prints once its relay answers (the same lines in relay.sh and relay.ps1). */
 export const RELAY_SCRIPT_SAYS: readonly string[] = [

@@ -2912,8 +2912,9 @@ panel's rows, tiles and settings with their components.
   after Theme: `#relay`, a native select of wasmdroid's relay or My own relay; own shows
   `#relay-url` and `#relay-use`, which store a typed address only through `chooseOwnRelay`
   (a refusal is `#relay-refusal`); `#relay-note` names the relay in use,
-  `#relay-cautious` and `#relay-howto` open the How-to in About (`openAboutAt("about-relay")`,
-  which scrolls that element to the top; closing clears `aboutAt`); the select and the field
+  `#relay-cautious` and `#relay-howto` open the relay guide (`RelaySheet.tsx`, `#relay-guide`,
+  `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, each command with
+  Copy; on the test site its commands name the test site's own scripts); the select and the field
   show what a restart runs (`relayRow()`: a link's relay as My own relay with its address, else
   the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
   while what the row shows is not the relay in use, `RELAY_PENDING` and `#relay-restart`; a
@@ -3753,7 +3754,7 @@ A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local 
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
-says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the person's own relay's note), the own relay's how-to (`#about-relay`, `RELAY_HOWTO`; not on a local build),
+says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the person's own relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
 page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
 through a Worker on a free plan

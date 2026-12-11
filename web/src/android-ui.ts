@@ -122,9 +122,11 @@ export interface AndroidUi {
 	/** The toast (uiToast). */
 	toast: Toast | null;
 	/** The sheet open over the page, if any. */
-	sheet: "about" | "details" | "whatsnew" | null;
-	/** The element About opens at (openAboutAt), else null: About opens at its top. */
+	sheet: "about" | "details" | "whatsnew" | "relay" | null;
+	/** The element About opens at (the relay guide's way back), else null: About opens at its top. */
 	aboutAt: string | null;
+	/** The relay guide was opened from About: its Close goes back there (openRelayGuide). */
+	relayBack: boolean;
 	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** The settings popover is open, and its Advanced part. */
@@ -245,7 +247,7 @@ export interface AndroidUi {
 }
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, aboutAt: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
@@ -343,8 +345,11 @@ function beforeRelay(): RelayUse {
 	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
 	return localUse;
 }
-/** Opens About at the element `id`, closing the popover. */
-export const openAboutAt = (id: string) => androidUi.set({ popover: false, sheet: "about", aboutAt: id });
+/** Opens the relay guide (RelaySheet.tsx), closing the popover; opened from About, its Close goes back to About. */
+export const openRelayGuide = () => androidUi.set({ popover: false, sheet: "relay", relayBack: androidUi.get().sheet === "about" });
+/** Closes the relay guide: back to About at its relay line when About opened it. */
+export const closeRelayGuide = () =>
+	androidUi.set(androidUi.get().relayBack ? { sheet: "about", aboutAt: "about-relay", relayBack: false } : { sheet: null, relayBack: false });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /**

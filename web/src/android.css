@@ -558,7 +558,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android[data-layout="stack"] .android-pop-close { display: flex; }
 }
 
-/* The sheets (AboutSheet.tsx, WhatsNewSheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
+/* The sheets (AboutSheet.tsx, WhatsNewSheet.tsx, RelaySheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
    Details: its title alone, the status lines and the console's log, each scrolling inside the sheet. */
 .android-sheet-body { margin-top: 4px; text-align: left; font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
 .android-sheet-body :is(h3, h4) { margin-top: 14px; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
@@ -575,6 +575,39 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-sheet-body summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-fg); }
 .android-sheet-body details[open] > summary { margin-bottom: 2px; }
 .android-sheet-body details :is(p, li) { font-size: 12px; }
+/* The relay guide (RelaySheet.tsx): the system switch, the numbered steps with a circle each, commands with Copy, then
+   the closed sections. Wide and short from 640 px, so it sits whole in the middle of the window. */
+@media (min-width: 640px) { dialog#relay-guide { width: min(760px, calc(100vw - 24px)); padding: 20px 24px; } }
+#relay-guide .alert-title { margin-top: 0; font-size: 14px; }
+#relay-guide .alert-msg { text-wrap: balance; }
+.relay-guide .relay-more { margin-top: 10px; border-top: 1px solid var(--color-line); }
+.relay-guide .relay-more details { margin: 0; border-bottom: 1px solid var(--color-line); }
+.relay-guide .relay-more summary { display: flex; align-items: center; justify-content: space-between; padding: 7px 2px; font-size: 12.5px; list-style: none; }
+.relay-more summary::-webkit-details-marker { display: none; }
+.relay-more summary::after { content: "›"; font-size: 15px; line-height: 1; color: var(--color-muted); transition: transform .15s; }
+.relay-more details[open] > summary::after { transform: rotate(90deg); }
+.relay-guide .relay-more details[open] > summary { margin-bottom: 0; }
+.relay-guide .relay-more details > :not(summary) { margin: 0 2px 10px; }
+.relay-os { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border: 1px solid var(--color-line-strong); border-radius: 8px; }
+.relay-os button { flex: 1; height: 26px; border-radius: 6px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
+.relay-os button[aria-pressed="true"] { background: var(--color-hover); color: var(--color-fg); font-weight: 600; }
+.relay-guide .relay-steps { display: grid; gap: 12px; margin-top: 14px; padding: 0; list-style: none; counter-reset: relay-step; }
+.relay-guide .relay-steps > li { position: relative; margin: 0; padding-left: 32px; counter-increment: relay-step; }
+.relay-steps > li::before {
+	content: counter(relay-step); position: absolute; left: 0; top: -1px; width: 22px; height: 22px; border-radius: 50%;
+	display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--color-bg); background: var(--color-fg);
+}
+.relay-guide .relay-steps h3 { margin: 0 0 3px; font-size: 13px; }
+.relay-guide .relay-small { margin-top: 6px; font-size: 12px; }
+.relay-cmd {
+	display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 6px 6px 10px;
+	border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-surface);
+}
+.relay-guide .relay-cmd code { flex: 1; min-width: 0; font-size: 12px; user-select: all; }
+.relay-cmd .btn { flex: none; min-width: 64px; }
+.relay-guide .relay-stop { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--color-hover); color: var(--color-fg); }
+.relay-guide .relay-keep { padding-left: 1.3em; list-style: decimal; }
+.relay-guide .relay-keep li + li { margin-top: 4px; }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
 .android-details .alert-msg { text-align: left; }
@@ -596,7 +629,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android[data-layout="stack"] #row-term .cc-term-name { display: none; }
 	#android[data-layout="stack"] #row-files .cc-files-name { display: none; }
 	#android[data-layout="stack"] #row-look .cc-look-name { display: none; }
-	/* About, What's new and Details along the bottom edge, as the popover is. */
+	/* About, What's new, the relay guide and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;
 		padding: 20px max(16px, var(--sr)) calc(16px + var(--sb)) max(16px, var(--sl));

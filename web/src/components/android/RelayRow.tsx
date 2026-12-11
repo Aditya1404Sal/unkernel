@@ -6,10 +6,10 @@
 // checks it (a refusal shows in #relay-refusal). The row shows what a restart runs (relayRow: a link's relay as own with
 // its address, else the stored choice); a choice made here takes ?wisp= off the address (uiRelayChosen) and applies when
 // Android restarts (#relay-restart asks), so the row says so while it is pending. #relay-note names the relay in use
-// now; #relay-cautious and #relay-howto open About's how-to. A local build has only the note. This row is the only
+// now; #relay-cautious and #relay-howto open the relay guide (RelaySheet.tsx). A local build has only the note. This row is the only
 // place that stores a typed relay.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { androidUi, openAboutAt, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, openRelayGuide, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
 import { OURS, RELAY_KEY, choiceRow, chooseOurRelay, chooseOwnRelay, readRelay, relayRow, type RelayChoice } from "../../wasmdroid-relay.ts";
 import {
 	RELAY_CAUTIOUS, RELAY_HOWTO_LINK, RELAY_LABEL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_URL_LABEL, RELAY_USE,
@@ -109,7 +109,7 @@ export function RelayRow() {
 			<p id="relay-note" className="android-pop-note">{relayNote(use)}</p>
 			{!LOCAL_RUN && use.kind !== "own" && (
 				<p id="relay-cautious" className="android-pop-note">
-					<button type="button" className="cc-link" onClick={() => openAboutAt("about-relay")}>{RELAY_CAUTIOUS}</button>
+					<button type="button" className="cc-link" onClick={openRelayGuide}>{RELAY_CAUTIOUS}</button>
 				</p>
 			)}
 			{row.pending && (
@@ -118,7 +118,7 @@ export function RelayRow() {
 					<button id="relay-restart" type="button" className="btn btn-sm" onClick={() => androidUi.set({ restartAsk: {} })}>{RESTART_LABEL}</button>
 				</div>
 			)}
-			{!LOCAL_RUN && <button id="relay-howto" type="button" className="cc-link cc-relay-howto" onClick={() => openAboutAt("about-relay")}>{RELAY_HOWTO_LINK}</button>}
+			{!LOCAL_RUN && <button id="relay-howto" type="button" className="cc-link cc-relay-howto" onClick={openRelayGuide}>{RELAY_HOWTO_LINK}</button>}
 		</div>
 	);
 }

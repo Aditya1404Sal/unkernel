@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openAboutAt, openPortal,
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal, openRelayGuide, closeRelayGuide,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
 	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
@@ -557,10 +557,18 @@ test("uiRelayStored and uiRelayChosen before android.ts set the relay change not
 	assert.equal(page.href, "https://wasmdroid.dev/", "the link still leaves the address");
 });
 
-test("openAboutAt opens About at an element and closes the popover", () => {
-	androidUi.set({ popover: true });
-	openAboutAt("about-relay");
-	assert.deepEqual([androidUi.get().sheet, androidUi.get().aboutAt, androidUi.get().popover], ["about", "about-relay", false]);
+test("openRelayGuide closes the popover; its Close goes back to About only when About opened it", () => {
+	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.popover, s.relayBack]; };
+	androidUi.set({ popover: true, sheet: null, aboutAt: null });
+	openRelayGuide();
+	assert.deepEqual(at(), ["relay", null, false, false]);
+	closeRelayGuide();
+	assert.deepEqual(at(), [null, null, false, false]);
+	androidUi.set({ sheet: "about" });
+	openRelayGuide();
+	assert.deepEqual(at(), ["relay", null, false, true]);
+	closeRelayGuide();
+	assert.deepEqual(at(), ["about", "about-relay", false, false], "back to About at its relay line");
 	androidUi.set({ sheet: null, aboutAt: null });
 });
 

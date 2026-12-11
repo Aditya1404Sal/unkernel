@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { OURS, relayFor } from "../src/wasmdroid-relay.ts";
-import { RELAY_HOWTO, RELAY_LOCAL, RELAY_SCRIPT_SAYS } from "../src/wasmdroid-text.ts";
+import { RELAY_LOCAL, RELAY_SCRIPT_SAYS, relayCommand, relayLink, relayScriptUrl } from "../src/wasmdroid-text.ts";
 import { wispServersFor } from "../src/wasmdroid-wisp.ts";
 
 const SH = new URL("../public/relay.sh", import.meta.url);
@@ -180,12 +180,14 @@ test("the link each script prints is one the page's ?wisp= rule takes, as the pe
 	assert.deepEqual(r.use, { kind: "own", url: RELAY_LOCAL, host: "127.0.0.1:6001", loopback: true, typed: false });
 });
 
-test("the how-to's commands are the ones each script names", () => {
+test("the guide's commands, script links and printed link are the ones each script names", () => {
 	assert.ok(readFileSync(SH, "utf8").includes(`#   ${RUN_SH}\n`));
 	assert.ok(readFileSync(PS1, "utf8").includes(`#   ${RUN_PS1}\n`));
-	assert.ok(RELAY_HOWTO[1]!.includes(`\`${RUN_SH}\``));
-	assert.ok(RELAY_HOWTO[1]!.includes(`\`${RUN_PS1}\``));
-	assert.ok(RELAY_HOWTO[1]!.includes("wasmdroid.dev/relay.sh or wasmdroid.dev/relay.ps1"));
+	assert.equal(relayCommand("unix", "wasmdroid.dev"), RUN_SH);
+	assert.equal(relayCommand("windows", "wasmdroid.dev"), RUN_PS1);
+	assert.ok(RUN_SH.includes(relayScriptUrl("unix", "wasmdroid.dev")));
+	assert.ok(RUN_PS1.includes(relayScriptUrl("windows", "wasmdroid.dev")));
+	assert.equal(`Open this link to use it: ${relayLink("wasmdroid.dev")}`, RELAY_SCRIPT_SAYS[1]);
 });
 
 test("both scripts write the same launcher into the relay's folder and run it from there, no code on the command line", () => {
