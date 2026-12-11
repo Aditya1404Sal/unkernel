@@ -544,9 +544,9 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   CJK font, the neuralnetworks APEX, cameraserver and the camera and
   Bluetooth HALs; and what nothing on the phone loads: the lavapipe and
   pastel Vulkan drivers, the `vendor_dlkm` kernel modules, vim's runtime
-  files, the boot animation, the asan, hwasan and ubsan runtimes and
-  simpleperf), the ringtones, notification sounds and alarms but the
-  three defaults the stage's `ro.config.ringtone`,
+  files, the boot animation, the asan and hwasan runtimes (ubsan stays:
+  libinput links it) and simpleperf), the ringtones, notification
+  sounds and alarms but the three defaults the stage's `ro.config.ringtone`,
   `ro.config.notification_sound` and `ro.config.alarm_alert` name (a
   missing default stops the build), the payload of each `ANDROID_APEX_KEEP` APEX but its
   line (virt.apex, and adservices, ondevicepersonalization, rkpd, uwb,

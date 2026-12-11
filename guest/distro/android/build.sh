@@ -153,7 +153,8 @@ tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --p
 # loads: the Vulkan drivers but virtio's (ro.hardware.vulkan), the kernel
 # modules (the kernel takes none: the vendor's module loader is
 # /system/bin/true), vim's runtime files, the boot animation
-# (debug.sf.nobootanimation), the sanitizer runtimes and simpleperf.
+# (debug.sf.nobootanimation), the asan and hwasan runtimes and simpleperf
+# (ubsan stays: libinput, libjxl and libstagefright_wfd link it).
 # None is on a class path: an APEX with a jar there is on ANDROID_APEX_KEEP.
 # compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
 ANDROID_TRIM="
@@ -196,7 +197,7 @@ ANDROID_TRIM="
 	vendor/lib64/hw/vulkan.lvp_mesa3d.so vendor/lib64/hw/vulkan.pastel.so
 	vendor_dlkm/lib/modules system_ext/usr/share/vim product/media/bootanimation.zip
 	system/lib64/libclang_rt.asan-aarch64-android.so system/lib64/bootstrap/libclang_rt.hwasan-aarch64-android.so
-	system/lib64/libclang_rt.ubsan_standalone-aarch64-android.so system/bin/simpleperf"
+	system/bin/simpleperf"
 # The APEXes that keep only part of their payload, one a line: the stage path,
 # then fnmatch patterns on the payload's paths (its links stay). Each keeps
 # $JARS: its manifest, the jars and etc/classpaths (derive_classpath, the
