@@ -38,6 +38,8 @@
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
 // look and of one saved in its light look; SET_FORMAT: count 4's), the one of the visit's CPU count and the visitor's
 // look (the other look when the set lacks it or it cannot be fetched).
+// A kwpset manifest is a release's set (android-sets.ts), decoded in the set worker (android-set-restore.ts); a saved
+// phone of another build keeps the store unpruned (wasmdroid-visit.ts oldHoldAfter). Rules: .agents/web.md.
 // The snapshot must have been saved on what this page serves: a manifest of another kernel build, image or GL
 // renderer, or one whose network is not this page's (?wisp= exactly when the snapshot has a network), is refused
 // before anything is downloaded (planOf), and the page boots fresh instead. Any other failure of the restore boots
@@ -80,8 +82,8 @@
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
 // visitor's look: nightToSet) and whenever the shown theme changes (`cmd uimode night`, setNight), one command after
 // another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it. The
-// image's look service is put on its 20 s check before the first night mode is set (after a boot completes, after a
-// restore's wake: android-look-loop.ts startLookLoop), and woken after each night mode the page sets (wakeLookLoop).
+// image's look service checks every 20 s and is woken after each night mode the page sets (android-look-loop.ts
+// wakeLookLoop).
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // The root terminal (Terminal, beside the phone): a root shell in the phone through kwtty (android-term.ts termSession,
@@ -140,10 +142,12 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
-import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
+import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
-import { plainPlan } from "./android-sets.ts";
+import { SetRestorer, spawnSetWorker } from "./android-set-restore.ts";
+import { parseSets, plainPlan, planSet, setIdOf, setKeep, storageRoom, type SetId, type SetPlan, type SetsIndex } from "./android-sets.ts";
+import { SetDecodeError } from "./set-decode.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
@@ -155,7 +159,7 @@ import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
-	CPU_COUNTS, CPUS_KEY, GPU_DATA, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
+	CPU_COUNTS, CPUS_KEY, GPU_DATA, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
@@ -176,9 +180,9 @@ import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } fro
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
-import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
+import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
-import { RES, answerKind, kernelItem, pieceItems, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { RES, SETS_URL, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
 
@@ -516,16 +520,6 @@ let nightVm: KernelHandle | null = null;
  */
 const night = new NightMode(nightThenWake((mode) => setNight(nightVm!, mode), () => lookWake(nightVm!)));
 /**
- * The image's look service on its 20 s check (android-look-loop.ts startLookLoop), once per machine before its first
- * night mode: its outcome in the host log and facts.lookLoop; a failure leaves the service as it was (its 2 s check).
- */
-async function lookLoop(vm: KernelHandle) {
-	const t = performance.now();
-	const r = await startLookLoop(vm);
-	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
-	log(`[host] android: the look service: ${r.line}`);
-}
-/**
  * The machine's wake tweaks (tweak), until they have all ended: a Save, a Download and a Share wait for them first
  * (waitForTweaks). A restore's wait begins before its wake (running), so a Save pressed before the wake's callback
  * waits too; WAKE_WAIT_CAP_MS bounds a wake that never calls back.
@@ -537,14 +531,10 @@ async function waitForTweaks() {
 	if (tweaks.waiting) status("save", `${SAVE_WAITS_WAKE} (${secs()} s)`);
 	await tweaks.done;
 }
-/**
- * Once per wake (android-idle.ts wakeTweaks): the look service on its 20 s check, then Android's night mode; the
- * animation scales at once. Outcomes in the host log.
- */
+/** Once per wake (android-idle.ts wakeTweaks): the night mode and the animation scales. Outcomes in the host log. */
 function tweak(vm: KernelHandle) {
 	const say = (lines: string[]) => { for (const l of lines) log(`[host] android: the idle phone: ${l}`); };
 	tweaks.run(wakeTweaks({
-		look: () => lookLoop(vm),
 		night: () => applyNight(vm),
 		scales: () => setScales(vm).then(say),
 	}));
@@ -604,15 +594,15 @@ onTheme(() => {
 	if (nightVm && darkParam !== "1" && darkParam !== "0") void applyNight(nightVm);
 });
 /**
- * A snapshot set's entry for this visit (restoreManifest, at `cpus` CPUs): facts.set and the console; gives the status
- * line `look` until applyNight's, for once the restore's plan is made. `night` is the look the entry's manifest names
- * (null: none), which may not be its key's.
+ * A snapshot set's entry for this visit (restoreManifest, at `cpus` CPUs): facts.setEntry and the console; gives the
+ * status line `look` until applyNight's, for once the restore's plan is made. `night` is the look the entry's manifest
+ * names (null: none), which may not be its key's.
  */
 function setPicked(set: NonNullable<Restore["set"]>, cpus: number, manifest: URL, night: Night["mode"] | null, want: Night | null): string {
 	const { look, fallback, why } = set;
 	const other = look === "dark" ? "light" : "dark";
 	const saved = night === null ? null : night === "yes" ? "dark" : "light";
-	facts.set = { set: set.url.pathname, cpus, look, manifest: manifest.pathname, fallback, scheme: saved, ...(why ? { why } : {}) };
+	facts.setEntry = { set: set.url.pathname, cpus, look, manifest: manifest.pathname, fallback, scheme: saved, ...(why ? { why } : {}) };
 	const which = !fallback ? `the set's ${look} snapshot` : why ? `the set's ${other} snapshot could not be fetched (${why}), so its ${look} one` : `the set has no ${other} snapshot, so its ${look} one`;
 	const holds = saved ? `, saved in the ${saved} look` : ", whose manifest names no look";
 	log(`[host] android: the snapshot set ${set.url.pathname} gives its ${cpus}-CPU ${look} snapshot ${manifest.pathname}${fallback ? ` (${why ? `its ${other} one could not be fetched: ${why}` : `it has no ${other} one`})` : ""}` +
@@ -737,6 +727,155 @@ async function storedFile(key: string, url: URL, what: string, signal?: AbortSig
 	return r ?? fetchOk(url, what, signal);
 }
 
+/**
+ * Puts `items` into the store (downloadItems, `progress` its bytes); a store that fails to write (a full disk) is
+ * replaced by memory for this visit, and the next visit downloads again.
+ */
+async function storeItems(items: readonly StoreItem[], progress: (got: number) => void, signal: AbortSignal): Promise<void> {
+	for (;;) {
+		try {
+			return await downloadItems(items, vstore, getItem, judgeOf, progress, signal);
+		} catch (e) {
+			if (e instanceof Refused || signal.aborted || !vstore.persistent) throw e;
+			log(`[host] android: the browser's storage failed (${firstLine(e)}); keeping the files in memory for this visit`);
+			status("storage", `the browser's storage failed (${firstLine(e)}): the files are kept in memory for this visit, and the next visit downloads again`);
+			vstore = memoryStore();
+			progress(0);
+		}
+	}
+}
+
+/** A release's set the visit restores: its sets index, target and plan. `signal`: the visit's, or `stop` (it failed). */
+interface SetVisit {
+	idx: SetsIndex;
+	id: SetId;
+	plan: SetPlan;
+	stop: AbortController;
+	signal: AbortSignal;
+	rebuildMs?: number;
+	/** Why the plan became the target's full set (the status line `set` said it). */
+	fallback?: string;
+	/** The first try's refusal of the set, which the second try answers with the full set. */
+	retry?: SetDecodeError;
+}
+
+/** The set worker's page side (a switch's rebuild, every kwpset restore), its lines on the status line `set`. */
+const restorer = new SetRestorer({ worker: spawnSetWorker, say: setLine, file: (i) => vstore.file(i) });
+
+/** A line of a set's plan, rebuild or restore: the status line `set` and the host log. */
+function setLine(line: string) {
+	status("set", line);
+	log(`[host] android: the set: ${line}`);
+}
+
+/** The id of the set whose full file is `full` (a switch's held set). */
+const heldId = (idx: SetsIndex, full: StoreItem): SetId | undefined => [...idx.sets].find(([, e]) => e.full.sha256 === full.sha256)?.[0];
+
+/** facts.set: the set, its plan's kind and file bytes, the rebuild's and restore's ms, why the full set came instead. */
+function setFacts(v: SetVisit, restoreMs?: number) {
+	const p = v.plan;
+	facts.set = {
+		id: v.id, kind: p.kind === "diff" ? "diff" : "full", ...(p.kind === "diff" ? { base: heldId(v.idx, p.base) } : {}), bytes: p.set.bytes,
+		...(v.rebuildMs !== undefined ? { rebuildMs: v.rebuildMs } : {}), ...(restoreMs !== undefined ? { restoreMs } : {}), ...(v.fallback ? { fallback: v.fallback } : {}),
+	};
+}
+
+/** The visit's plan becomes the target's full set (`why`: the line `set` says it, facts.set keeps it). */
+function setFull(v: SetVisit, why: string) {
+	const e = v.idx.sets.get(v.id)!;
+	v.plan = { kind: "full", set: e.full, data: e.data };
+	v.fallback = why;
+	delete v.rebuildMs;
+	stored.set("snapshot", e.full);
+	setLine(`${why}: downloading the full set`);
+	setFacts(v);
+}
+
+/** The visit's set of a kwpset manifest `r`: its sets index's entry, which must be `r`'s files, and planSet's plan. */
+async function setVisitFor(r: Restore, res: Res, signal: AbortSignal): Promise<SetVisit> {
+	const url = new URL(SETS_URL, PAGE);
+	status("snapshot", `fetching the sets index ${url.pathname} (${secs()} s)`);
+	const got = await fetchManifest(url);
+	signal.throwIfAborted();
+	const idx = parseSets(got.m, got.url, PAGE);
+	const id = setIdOf(res, r.cpus.cpus), e = idx.sets.get(id);
+	if (!e) throw new NotRestored("manifest", `the sets index ${url.pathname} has no set ${id}`);
+	if (e.manifest.href !== r.url.href || e.full.sha256 !== r.m.snapshot.sha256 || e.data.sha256 !== r.m.data.sha256)
+		throw new NotRestored("manifest", `the manifest ${r.url.pathname} is not set ${id} of the sets index ${url.pathname} (${e.manifest.pathname}, its files)`);
+	const plan = await planSet(idx, id, vstore, storageRoom);
+	signal.throwIfAborted();
+	const stop = new AbortController();
+	const v: SetVisit = { idx, id, plan, stop, signal: AbortSignal.any([signal, stop.signal]) };
+	if (plan.kind === "diff") {
+		const temp = fileNameOf(plan.temp);
+		v.signal.addEventListener("abort", () => { tempDrop = restorer.drop(temp).catch(() => {}); }, { once: true });
+	}
+	setLine(plan.kind === "diff"
+		? `${id}: a switch from the set ${heldId(idx, plan.base)} this browser holds: a diff of ${MiB(plan.set.bytes)} MiB, the held set rebuilt beside it`
+		: `${id}: the full set (${MiB(plan.set.bytes)} MiB)`);
+	setFacts(v);
+	return v;
+}
+
+/**
+ * A switch's rebuild of its held set (SetRestorer.rebuild, beside the visit's download): null once it is done, else why
+ * the visit downloads the full set instead, and the held set to remove first (one the worker refused).
+ */
+async function rebuildHeld(v: SetVisit): Promise<{ why: string; remove?: StoreItem } | null> {
+	const p = v.plan;
+	if (p.kind !== "diff") return null;
+	const held = heldId(v.idx, p.base) ?? fileNameOf(p.base);
+	try {
+		const base = await vstore.file(p.base).catch(() => null);
+		if (!base) return { why: `switch: the held set ${held} is no longer stored` };
+		v.rebuildMs = (await restorer.rebuild(base, fileNameOf(p.temp), v.signal)).ms;
+		setFacts(v);
+		return null;
+	} catch (e) {
+		const why = firstLine(e);
+		if (e instanceof SetDecodeError && e.kind === "data") return { why: `switch: the held set ${held} was refused (${why}); it is removed`, remove: p.base };
+		return { why: `switch: no room in this browser for the rebuild (${why})` };
+	}
+}
+
+/** The visit's full set put into the store (its progress on `say`), as a Blob. */
+async function fullSetStored(v: SetVisit, say: (s: string) => void, signal: AbortSignal): Promise<Blob> {
+	const item = v.plan.set;
+	// A prune the old-save hold's end started removes partial files too: it goes first.
+	await holdPrune;
+	let shown = 0;
+	await storeItems([item], (got) => {
+		const now = performance.now();
+		if (got < item.bytes && now - shown < 250) return;
+		shown = now;
+		say(`downloading the full set ${v.id}: ${MiB(got)} of ${MiB(item.bytes)} MiB (${secs()} s)`);
+	}, signal);
+	const blob = await vstore.file(item);
+	if (!blob) throw new Error(`the full set ${fileNameOf(item)} was stored, and the store does not give it back`);
+	return blob;
+}
+
+/** The old-save hold (wasmdroid-visit.ts oldHoldAfter): nothing is pruned while a saved phone of another build holds. */
+let oldHold: OldHold = "none";
+/** What the visit that stands keeps when it prunes; null while a visit downloads, and for a fresh boot's (no prune). */
+let visitKeep: StoreItem[] | null = null;
+/** The prune the hold's end started. */
+let holdPrune: Promise<void> = Promise.resolve();
+/** The last visit's switch file removed (SetRestorer.drop), when that visit ended without its restore. */
+let tempDrop: Promise<void> = Promise.resolve();
+
+/** An event of the old-save hold (facts.oldHold); when it ends the hold, the store prunes to the visit that stands. */
+function oldSave(ev: OldHoldEvent) {
+	const was = oldHold;
+	oldHold = oldHoldAfter(was, ev);
+	facts.oldHold = oldHold;
+	if (was === "none" || oldHold !== "none" || !visitKeep) return;
+	const keep = visitKeep;
+	holdPrune = vstore.prune(keep).then(
+		() => log(`[host] android: the old saved phone's hold ended (${ev}): the store keeps this visit's files only`),
+		(e: unknown) => log(`[host] android: the old saved phone's hold ended (${ev}), and the store's prune failed: ${firstLine(e)}`));
+}
+
 // The data disk: the snapshot's, checked against the manifest's SHA-256, then seeded into the plan's store (never a
 // name a manifest picks: planOf) with the uid and generation the snapshot recorded.
 async function seedData(p: Plan) {
@@ -770,10 +909,11 @@ function kernelBytes(s: Served): Promise<Uint8Array<ArrayBuffer>> {
 	});
 }
 
-// The snapshot, decoded as it arrives (gzip through DecompressionStream); `say` puts its progress on the status line
-// `snapshot`; `signal` stops the download.
-async function loadSnapshot(p: Plan, say: (s: string) => void, signal: AbortSignal): Promise<KernelSnapshot> {
+// The snapshot, decoded as it arrives (gzip through DecompressionStream); a release's set in the set worker
+// (restoreSet). `say` puts its progress on the status line `snapshot`; `signal` stops the download.
+async function loadSnapshot(p: Plan, set: SetVisit | undefined, say: (s: string) => void, signal: AbortSignal): Promise<KernelSnapshot> {
 	const { m } = p;
+	if (m.snapshot.encoding === "kwpset") return restoreSet(p, set, say, signal);
 	const r = await storedFile("snapshot", p.snapshotUrl, "snapshot", signal);
 	let got = 0;
 	const counted = r.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -795,6 +935,36 @@ async function loadSnapshot(p: Plan, say: (s: string) => void, signal: AbortSign
 	mark("snapshot_decoded");
 	facts.snapshot = { bytes: got, raw: m.snapshot.rawSize };
 	say(`${MiB(got)} MiB downloaded, ${MiB(m.snapshot.rawSize)} MiB decoded: ${snap.memory.byteLength / 1048576} MiB, ${snap.cpus} CPUs (${secs()} s)`);
+	return snap;
+}
+
+/** A release's set decoded in the set worker; a lost set file, or a set the first try refused, gets the full set. */
+async function restoreSet(p: Plan, v: SetVisit | undefined, say: (s: string) => void, signal: AbortSignal): Promise<KernelSnapshot> {
+	const { m } = p;
+	if (!v) throw new NotRestored("manifest", "the manifest's snapshot is a release's set (kwpset), and this visit read no sets index");
+	const stop = AbortSignal.any([v.signal, signal]);
+	const refused = v.retry, was = v.plan;
+	v.retry = undefined;
+	let set = refused ? null : await vstore.file(was.set).catch(() => null);
+	if (!set) {
+		if (refused?.kind === "data") {
+			const gone = (e: unknown) => log(`[host] android: a refused set file was not removed: ${firstLine(e)}`);
+			await vstore.remove(was.set).catch(gone);
+			if (was.kind === "diff") await vstore.remove(was.base).catch(gone);
+		}
+		if (was.kind === "diff") await restorer.drop(fileNameOf(was.temp)).catch(() => {});
+		setFull(v, !refused ? `the ${was.kind === "diff" ? "switch diff" : "set"} ${fileNameOf(was.set)} is no longer stored`
+			: refused.kind === "data" ? `the set's files were refused (${refused.message}); they are removed` : `the switch failed in this browser (${refused.message})`);
+		set = await fullSetStored(v, say, stop);
+	}
+	const what = v.plan.kind === "diff" ? "switch diff" : "set";
+	say(`decoding the ${what} ${v.id} (${MiB(set.size)} MiB) in the set worker (${secs()} s)`);
+	const t = performance.now();
+	const snap = await restorer.restore({ set, plan: v.plan, memoryBytes: m.memoryMiB * 1048576, signal: stop });
+	setFacts(v, Math.round(performance.now() - t));
+	mark("snapshot_decoded");
+	facts.snapshot = { bytes: set.size, raw: m.snapshot.rawSize };
+	say(`the ${what} decoded (${MiB(set.size)} MiB): ${snap.memory.byteLength / 1048576} MiB, ${snap.cpus} CPUs (${secs()} s)`);
 	return snap;
 }
 
@@ -867,21 +1037,22 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 }
 
 /**
- * A restore of the plan's snapshot (planOf has refused a manifest of another build or network before this). A failure
- * leaves nothing that runs or that the page refers to: before create() only unreferenced bytes (the snapshot's
- * download cancelled), and createKernel ends a worker it started and drops a renderer it made (dropGl). A second try
- * (`again`: why the first failed, said before each of its status lines `snapshot`) downloads the snapshot and the data
- * disk again and seeds the data disk again, which replaces it whole.
+ * A restore of the plan's snapshot (planOf has refused a manifest of another build or network before this), or of the
+ * visit's set (`set`: a release's, restoreSet). A failure leaves nothing that runs or that the page refers to: before
+ * create() only unreferenced bytes (the snapshot's download cancelled), and createKernel ends a worker it started and
+ * drops a renderer it made (dropGl). A second try (`again`: why the first failed, said before each of its status lines
+ * `snapshot`) downloads the snapshot and the data disk again and seeds the data disk again, which replaces it whole.
  */
-async function restoreFrom(s: Served, p: Plan, again = ""): Promise<WorkerKernel> {
+async function restoreFrom(s: Served, p: Plan, set: SetVisit | undefined, again = ""): Promise<WorkerKernel> {
 	const { m } = p;
 	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
 	uiWhat("A pre-booted LineageOS 24 (Android 17) at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)");
-	say(`saved on ${m.gpu.renderer || "an unnamed WebGL2"}, of this page's kernel, image and renderer: downloading (${secs()} s)`);
-	status("stage", `restoring${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB, snapshot ${MiB(m.snapshot.size)} MiB, data ${MiB(m.data.size)} MiB`);
+	say(`saved on ${m.gpu.renderer || "an unnamed WebGL2"}, of this page's kernel, image and renderer: ${set ? "restoring" : "downloading"} (${secs()} s)`);
+	const what = set ? `set ${set.id} (${set.plan.kind === "diff" ? "a switch diff" : "full"}) ${MiB(set.plan.set.bytes)} MiB` : `snapshot ${MiB(m.snapshot.size)} MiB`;
+	status("stage", `restoring${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB, ${what}, data ${MiB(m.data.size)} MiB`);
 	// The kernel downloads while the snapshot and the data disk do. All settle before anything goes on: a fresh boot
 	// after a failure resets the disk this seeds. A failed kernel or data disk stops the snapshot's download.
-	const snap = await alongside([kernelBytes(s), seedData(p)], (signal) => loadSnapshot(p, say, signal));
+	const snap = await alongside([kernelBytes(s), seedData(p)], (signal) => loadSnapshot(p, set, say, signal));
 	const mismatch = snapshotMismatch(m, snap, !!net);
 	if (mismatch) throw mismatch;
 	return create(s, snap);
@@ -1081,8 +1252,11 @@ function refuse(e: Refused) {
 	setCircle({ kind: "failed", text });
 }
 
-/** What the visit holds once its files are stored: the plan of the snapshot it restores (none: a fresh boot, `fallback` why not), the look it was saved in. */
-interface Visit { res: Res; plan?: Plan; saved: Restore["night"]; fallback?: NotRestored }
+/**
+ * What the visit holds once its files are stored: the plan of the snapshot it restores (none: a fresh boot, `fallback`
+ * why not), a release's set it restores (`set`), the look it was saved in.
+ */
+interface Visit { res: Res; plan?: Plan; set?: SetVisit; saved: Restore["night"]; fallback?: NotRestored }
 /** The visit ends and starts again at another screen size. */
 class ResSwitched extends Error {}
 let current: AbortController | null = null;
@@ -1111,8 +1285,8 @@ function probe1440(): void {
 /**
  * The visit's files at the screen size `res`: the set's manifest and plan (a link or set that is refused leaves a fresh
  * boot, with its reason), then what the circle downloads into the store (visitItems: the kernel, the snapshot, the data
- * disk, the image's front; a fresh boot needs the kernel only), at most three at a time, in one progress. Only this
- * size's files stay in the store. A store that fails to write (a full disk) is replaced by memory for this visit.
+ * disk, the image's front; a fresh boot needs the kernel only), at most three at a time, in one progress. A switch's
+ * rebuild ends before the visit does. The store prunes to the visit's keep unless an old save holds it (pruneKeep).
  */
 async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
 	probe1440();
@@ -1120,10 +1294,15 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	// A visit at another screen size fetches other files: the Download row is unknown again until this one knows.
 	setKept(null);
 	setDownloadTotal(null);
+	visitKeep = null;
+	status("set", null);
+	delete facts.set;
+	// The last visit's switch file goes before this visit prunes.
+	await tempDrop;
 	const site = siteStart(q, res);
 	const start = startOf(site.restore, "", s, "", PAGE);
 	let items: StoreItem[] = [kernelItem(s, PAGE)];
-	let plan: Plan | undefined, saved: Restore["night"] = null, fallback: NotRestored | undefined;
+	let plan: Plan | undefined, set: SetVisit | undefined, plain: SetPlan | undefined, saved: Restore["night"] = null, fallback: NotRestored | undefined;
 	if (start.kind === "boot") fallback = start.instead;
 	else if (start.kind === "restore") {
 		try {
@@ -1140,9 +1319,14 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			cpusShown(r.cpus);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			const p = planOf(r.m, r.url, PAGE, s, !!net, RES[res]);
-			items = visitItems(s, plainPlan(r.m, r.url), PAGE);
+			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
+			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, signal) : undefined;
+			const pp = sv ? undefined : plainPlan(r.m, r.url);
+			items = visitItems(s, sv?.plan ?? pp!, PAGE);
 			if (picked) status("look", picked);
 			plan = p;
+			set = sv;
+			plain = pp;
 			saved = r.night;
 			mark("planned");
 		} catch (e) {
@@ -1150,12 +1334,17 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			fallback = notRestored(e);
 		}
 	}
-	const total = totalBytes(items);
+	let total = totalBytes(items);
 	setDownloadTotal(total);
-	// The pieces stay in the store while they belong to this image; they are not in the circle's total.
+	// The pieces, every file of the sets index and a switch's temporary file stay in the store; the pieces are not in
+	// the circle's total.
 	const allPieces = plan ? pieceItems(s, PAGE) : [];
-	const keep = [...items, ...allPieces];
-	if (plan) await vstore.prune(keep);
+	const keepOf = (): StoreItem[] => [...items, ...allPieces, ...(set ? setKeep(set.idx) : []), ...(set?.plan.kind === "diff" ? [set.plan.temp] : [])];
+	const prune = async (keep: StoreItem[]) => {
+		const k = pruneKeep(keep, oldHold);
+		if (k) await vstore.prune(k);
+		else log(`[host] android: a saved phone of another build holds the stored files (${oldHold}): nothing pruned`);
+	};
 	let shown = 0;
 	const progress = (got: number) => {
 		const now = performance.now();
@@ -1163,23 +1352,45 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 		shown = now;
 		setCircle({ kind: "downloading", got, total });
 	};
-	void askPersist().then((on) => (facts.persist = on));
-	for (;;) {
-		try {
-			await downloadItems(items, vstore, getItem, judgeOf, progress, signal);
-			break;
-		} catch (e) {
-			if (e instanceof Refused || signal.aborted || !vstore.persistent) throw e;
-			// OPFS refused a write (disk full): this visit keeps its files in memory, and the next downloads again.
-			log(`[host] android: the browser's storage failed (${firstLine(e)}); keeping the files in memory for this visit`);
-			status("storage", `the browser's storage failed (${firstLine(e)}): the files are kept in memory for this visit, and the next visit downloads again`);
-			vstore = memoryStore();
-			progress(0);
+	try {
+		// A switch's rebuild runs beside the download; one that fails stops it and plans the full set instead.
+		let rebuilt = set ? rebuildHeld(set) : Promise.resolve(null);
+		if (plan) await prune(keepOf());
+		void askPersist().then((on) => (facts.persist = on));
+		for (;;) {
+			const round = new AbortController();
+			void rebuilt.then((why) => { if (why) round.abort(); });
+			try {
+				await storeItems(items, progress, AbortSignal.any([signal, round.signal]));
+			} catch (e) {
+				if (!round.signal.aborted || signal.aborted) throw e;
+			}
+			const why = await rebuilt;
+			signal.throwIfAborted();
+			if (!why || !set) break;
+			if (why.remove) await vstore.remove(why.remove).catch((e: unknown) => log(`[host] android: the refused held set was not removed: ${firstLine(e)}`));
+			setFull(set, why.why);
+			items = visitItems(s, set.plan, PAGE);
+			total = totalBytes(items);
+			setDownloadTotal(total);
+			rebuilt = Promise.resolve(null);
 		}
+	} catch (e) {
+		set?.stop.abort(e);
+		throw e;
 	}
-	if (plan) await vstore.prune(keep);
+	if (plan) {
+		visitKeep = keepOf();
+		await prune(visitKeep);
+	}
+	// The plan's files by their roles (storedFile's keys).
+	const sp = set?.plan ?? plain;
 	stored.clear();
-	for (const it of items) stored.set(it.key, it);
+	stored.set("kernel", items[0]!);
+	if (sp) {
+		stored.set("snapshot", sp.set);
+		stored.set("data", sp.data);
+	}
 	const front = items.find((i) => i.key === "front");
 	const opfs = front ? vstore.opfsPath(front) : null;
 	distroFront = front && opfs ? { opfs, bytes: front.bytes } : undefined;
@@ -1189,7 +1400,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	piecesToFetch = pieces.slice(run);
 	setKept({ bytes: total, ...(vstore.persistent ? {} : { memory: true }) });
 	facts.visit = { res, items: items.map((i) => i.key), bytes: total, persistent: vstore.persistent, front: !!distroFront, pieces: { total: pieces.length, stored: run, fetched: 0 } };
-	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
+	return { res, ...(plan ? { plan } : {}), ...(set ? { set } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
 let choose: (c: StartChoice) => void = () => {};
@@ -1253,6 +1464,7 @@ async function deleteSavePressed() {
 		return old ? uiOldSave({ ...old, note: why }) : uiWelcome({ note: why });
 	}
 	offered = null;
+	oldSave("deleted");
 	status("saved phone", `deleted at ${secs()} s`);
 	uiWelcome(null);
 	uiOldSave(null);
@@ -1455,6 +1667,8 @@ async function main() {
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
 		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
 		facts.saved = savedRecord;
+		// Its release may run it: the store keeps its set until the card is answered (a new phone here ends that too).
+		if (other) oldSave("found-other");
 		if (offers) {
 			offered = saved;
 			offeredGpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
@@ -1462,6 +1676,7 @@ async function main() {
 		} else if (other && how !== "new") {
 			// The site's releases list is read beside the human check, not before it: the card comes when the list does.
 			void choiceOf(m, s).then((c) => {
+				if (oldHold === "pending") oldSave(!c ? "list-failed" : c.kind === "update" ? "choice-update" : c.kind === "gone" ? "choice-gone" : "choice-continue");
 				if (!c || c.kind === "continue" || facts.saved !== savedRecord || androidUi.get().phase !== "landing") return;
 				Object.assign(savedRecord, { choice: c.kind, old: c.kind === "update" ? c.old.id : c.old, ...(c.kind === "update" ? { latest: c.latest.id } : {}) });
 				const card = { choice: c, here: c.kind === "update" && c.latest.id === RELEASE, note: null };
@@ -1577,8 +1792,12 @@ function enterPhone(res: Res, dpi?: number) {
 	else netStatus();
 }
 
-/** A new phone (Start, or Start a new phone): the visit's set restored, or LineageOS booted fresh; the saved phone stays as it is. */
+/**
+ * A new phone (Start, or Start a new phone): the visit's set restored, or LineageOS booted fresh; the saved phone stays
+ * as it is, and an old saved phone's hold on the store ends.
+ */
 async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
+	oldSave("start-new");
 	enterPhone(visit.res);
 	let vm: WorkerKernel, plan = visit.plan, tries = 1;
 	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
@@ -1602,9 +1821,12 @@ async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
 		const p = plan;
 		// A failure that may pass a second time (retriesOf) is tried once more, from nothing the first try left
 		// (restoreFrom): RETRY_PAUSE_MS later if the first try started a kernel worker, else at once.
-		const r = await restoreTwice((again) => restoreFrom(s, p, again), {
+		const r = await restoreTwice((again) => restoreFrom(s, p, visit.set, again), {
 			started: () => started, pauseMs: RETRY_PAUSE_MS,
 			again: (why, pause) => {
+				// A set the worker refused (or a switch that failed) is answered with the target's full set.
+				const e = why.cause;
+				if (visit.set && e instanceof SetDecodeError && (e.kind === "data" || (e.kind === "storage" && visit.set.plan.kind === "diff"))) visit.set.retry = e;
 				// The first try's end. A mark keeps its first time, so the stages both tries pass keep the first try's.
 				mark("retry");
 				const again = `not restored: ${why.message}; trying the restore once more`;
@@ -1721,6 +1943,7 @@ async function fetchPieces(vm: WorkerKernel) {
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
 	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number; stopped?: string } };
+	await holdPrune;
 	mark("pieces_start");
 	const r = await runPieces(piecesToFetch, {
 		waitIdle: () => waitIdle(() => vm.stats().block.async),
@@ -1830,8 +2053,8 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 /**
  * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
  * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the wake's tweaks
- * (tweak: the look service on its 20 s check and, after it, Android's night mode for the visitor, applyNight: none when
- * the snapshot's manifest names their look; the scales); and, with a network, the network's renewal
+ * (tweak: Android's night mode for the visitor, applyNight: none when the snapshot's manifest names their look; and
+ * the scales); and, with a network, the network's renewal
  * (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried three times;
  * a renewal that fails or does not answer is not tried again (facts.networkError): the status line `network` says
  * whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore records `tries`.

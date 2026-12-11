@@ -219,6 +219,23 @@ test("planOf: a manifest of another format, or whose machine is no machine, is r
 	assert.ok(planOf({ ...snapshot(), cpus: 1, memoryMiB: 512 }, AT, PAGE, served(), true), "any whole numbers: the page's counts are restoreManifest's rule");
 });
 
+test("planOf takes encoding kwpset", () => {
+	const m: Manifest = { ...snapshot(), snapshot: { file: "full.kwpset", encoding: "kwpset", size: 195000000, rawSize: 1635871423, sha256: sha("4") } };
+	const p = planOf(m, AT, PAGE, served(), true);
+	assert.equal(p.snapshotUrl.href, "http://127.0.0.1:8080/s/full.kwpset");
+	assert.equal(p.m.snapshot.encoding, "kwpset");
+	for (const encoding of ["gzip", "none"] as const) assert.ok(planOf({ ...snapshot(), snapshot: { ...snapshot().snapshot, encoding } }, AT, PAGE, served(), true), encoding);
+	// A set file is matched to its entry in the sets index by its SHA-256: a kwpset manifest without one is refused.
+	for (const sha256 of [undefined, "", sha("A"), "x"])
+		refused({ ...m, snapshot: { ...m.snapshot, sha256 } }, AT, /^the manifest gives no SHA-256 for its snapshot$/);
+});
+
+test("an unknown encoding is refused", () => {
+	for (const encoding of ["zstd", "KWPSET", "gzip ", "", undefined, 1, null])
+		refused({ ...snapshot(), snapshot: { ...snapshot().snapshot, encoding: encoding as "gzip" } }, AT,
+			/^the manifest's snapshot encoding .* is not one this page restores \(gzip, none or kwpset\)$/);
+});
+
 test("planOf: what is not a manifest at all is refused as the manifest, not a TypeError", () => {
 	for (const m of [null, "a string", 7, [], {}, { snapshot: { file: "home.kwsnap.gz" } }])
 		refused(m as unknown as Manifest, AT, /^the manifest('s| gives| names| is not one of this page's)/);

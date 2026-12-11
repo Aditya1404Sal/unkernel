@@ -2787,8 +2787,8 @@ the guest side of the files portal (send, list, read, index; `web/test/android-f
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
-`src/android-look-loop.ts` the image's look service on a 20 s check and
-its wake (`web/test/android-look-loop.test.ts`);
+`src/android-look-loop.ts` the wake of the image's look service
+(`web/test/android-look-loop.test.ts`);
 `src/android-idle.ts` the idle phone's tweaks (`web/test/android-idle.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: an
 event's toast, the lines as text, and the running panel's state line
@@ -3299,35 +3299,22 @@ panel's rows, tiles and settings with their components.
   read before the page's last command, and a pending switch is leaving
   the mode the page knew. A command for the mode Android has costs one
   exec, not a look switch.
-- **The look service's check** (`src/android-look-loop.ts`): the
-  image's kwlook checks the night mode every 2 s. Before the first night
-  mode of a machine (after a boot completes, after a restore's wake: a
-  set's, a Continue, a Load), `startLookLoop()` puts it on a 20 s
-  check: a sed of look.sh into root's `/data/local/tmp/kw/look20.sh`
-  (0700) with two lines changed (the loop's USR1 trap, and `sleep 2`
-  made a 20 s wait that USR1 cuts short), bound over
-  `/usr/lib/kw-android/look.sh` (`mount --bind`: the exec path, init and
-  kwlook share one mount namespace), then `setprop ctl.restart kwlook`,
-  so init keeps owning the one loop. Each step runs only when missing:
-  look.sh that shows the copy is bound already, and a kwlook whose
-  `/proc/PID/status` SigCgt has USR1 (bit 9; `init.svc_debug_pid.kwlook`)
-  runs the 20 s loop. A kwlook not running yet (a fresh boot: provision.sh
-  starts it later) is left to start on the copy; a look.sh without
-  exactly one `while :; do` and one tab-indented `sleep 2` (the image
-  changed) gets no copy, nor does a sed that fails or a copy without as
-  many lines as look.sh. After each night mode the page sets
-  (`nightThenWake()`, in the night chain), `wakeLookLoop()` sends USR1 to
-  a kwlook that traps it (the 2 s loop would end on it), and again
+- **The look service's check** (`src/android-look-loop.ts`): from v9
+  the image's kwlook (`/usr/lib/kw-android/look.sh`) checks the night
+  mode every 20 s itself: its loop sets a USR1 trap first, and its wait
+  is 20 s, cut short by USR1 (`LOOP_LINE_20`, `SLEEP_LINE_20`). The page
+  binds nothing over look.sh and restarts no service (/v7/'s page, which
+  bound a 20 s copy over the 2 s loop of v6's image, keeps doing so for
+  its saves). After each night mode the page sets (`nightThenWake()`, in
+  the night chain), `wakeLookLoop()` sends USR1 to a kwlook whose
+  `/proc/PID/status` SigCgt has USR1 (bit 9; `init.svc_debug_pid.kwlook`;
+  an older image's 2 s loop traps none and would end on it), and again
   0.3 s later, for a wake that lands between the loop's `$woke` test and
-  its `wait`. The page's switch applies as fast as before; one from
-  Android's quick settings within about 20 s. A Save whose night mode is
-  not the look the service reported wakes it before the refusal
-  (`GpuSaveContext.wakeLook`), so the wait is the switch itself. The
-  bind lives in the running machine: a save keeps it, a reboot drops it.
-  A saved phone keeps its copy for good: a later release whose wait line
-  differs finds look.sh bound to this copy, which has no `sleep 2` line
-  to change (exit 3), and leaves that phone on this loop. Outcomes go to
-  the host log and `facts.lookLoop`; a failure leaves the 2 s check.
+  its `wait`. The page's switch applies at once; one from Android's
+  quick settings within about 20 s. A Save whose night mode is not the
+  look the service reported wakes it before the refusal
+  (`GpuSaveContext.wakeLook`), so the wait is the switch itself.
+  Outcomes go to the host log.
   Counting the loops in a guest (`ps` is not used there): each pid of
   `pidof sh` whose `/proc/PID/cmdline` is `/system/bin/sh
   /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
@@ -3391,8 +3378,8 @@ panel's rows, tiles and settings with their components.
   states), `facts.lookPrefetch`.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
-  phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
-  the night mode; and `setScales()` at once, which for
+  phone), `tweak()` runs `wakeTweaks()`: the night mode and
+  `setScales()` at once, which for
   `window_animation_scale`, `transition_animation_scale` and
   `animator_duration_scale` runs `settings get global`, then `settings
   put global <name> 0.5` only when the answer is `null`, `1.0` or `1`.
@@ -3822,6 +3809,42 @@ worker empties and removes the temporary file after a failed rebuild and
 after every restore that read it; `drop(temp)` removes it, stopping its
 rebuild first. The worker ends once a restore or a drop leaves no job
 running, so its zstd decoder's memory does not stay beside the phone.
+
+The page's restore from a release's set (`src/android.ts` `visitFor`,
+`setVisitFor`, `restoreSet`). A manifest of encoding `kwpset` (`planOf`
+takes gzip, none and kwpset, a kwpset one with its SHA-256, and refuses
+any other encoding) is a release's set: the visit reads the sets index once
+(`fetchManifest`'s limit), takes its set of the visit's screen size and CPU
+count (`setIdOf`), whose manifest URL, full file and data disk must be the
+manifest's (else `NotRestored("manifest")`: a fresh boot), and plans it
+(`planSet`). A gzip or none manifest plans as before (`plainPlan`, no
+sets index). The visit keeps the kernel, the front, the pieces, every file
+of the index (`setKeep`) and a diff plan's `switch-*.bin`, and both its
+prunes go through `pruneKeep`; `stored` keeps its roles (`kernel`,
+`snapshot`, `data`) for the plan's files. A diff plan's rebuild starts with
+the plan, beside the download, and the visit is ready only once it has
+ended: one that fails `storage` stops the download and plans the full set
+(the circle's total grows; the status line `set`: "switch: no room in this
+browser for the rebuild (why): downloading the full set"), one that fails
+`data` removes the held set first, and a held set the store lost plans the
+full set too. A visit that ends without its restore (another screen size, a
+share) drops its switch file. At Start the set worker decodes the stored set
+(the diff over its rebuilt held set); a set file the store lost makes the
+plan the full set, downloaded into the store first. A `SetDecodeError`
+`data` at Start (or a switch's `storage`) makes the second try remove the set
+files the first read (a diff and its held set; `data` only), drop the
+switch file, download the full set and decode it. `facts.set` is `{ id,
+kind: "full" | "diff", base?, bytes (the set file's), rebuildMs?, restoreMs,
+fallback? (why the full set came instead) }`; the status line `set` shows
+each stage (the plan, the rebuild, the decode, a fallback), and the snapshot
+set's entry pick (dark or light) is `facts.setEntry`. The old-save hold: a
+saved phone of another build found at the load is `found-other`; the
+releases list's answer `choice-update`, `choice-gone`, `choice-continue` or
+`list-failed` (while the hold is pending); every new phone (Start, Start a
+new phone, the update card's Start here, a load that starts one by itself)
+`start-new`; Delete save `deleted`. When the hold ends while a visit stands,
+the store prunes to that visit's keep at once (a download at Start, and the
+pieces, wait for that prune); `facts.oldHold`.
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
@@ -4263,10 +4286,10 @@ page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
 `src/android-apk.ts`, `src/android-files.ts`, `src/android-drop.ts`, `src/files-flow.ts`, `src/zip-write.ts`,
 `src/android-cpus.ts`, `src/android-theme.ts`,
-the look service's start and wake, `src/android-look-loop.ts`, run in a
-real shell on a folder of their own with stand-ins for getprop, setprop,
-mount and sleep, and the copy's two changed lines run as a loop of
-their own, the idle phone's tweaks, `src/android-idle.ts`, with source
+the look service's wake, `src/android-look-loop.ts`, run in a
+real shell on a folder of its own with stand-ins for getprop, setprop,
+mount and sleep (it binds nothing and restarts nothing), and the 20 s
+loop's two lines run as a loop of their own, the idle phone's tweaks, `src/android-idle.ts`, with source
 checks of `src/android.ts`'s wake wiring,
 `src/android-view.ts` and the store, `src/android-ui.ts`, the zip
 reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a

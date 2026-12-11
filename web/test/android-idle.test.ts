@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the idle phone's tweaks (src/android-idle.ts) against a fake machine: the scales set only when unset or
-// 1.0; failures as lines, never thrown; the order of a wake's tweaks (wakeTweaks) and a Save's wait for them
-// (WakeWait); that the page closes no app (no `am kill`, `kill -9`, `kill-all` or `wait-for-broadcast-idle` in its
-// android modules); and, by source checks, how android.ts wires the tweaks (a boot, a restore's wake, the night
-// mode's send, the saves' wait and its status line).
+// 1.0; failures as lines, never thrown; a wake's tweaks (wakeTweaks: the night mode and the scales, no bind or restart
+// of the look service) and a Save's wait for them (WakeWait); that the page closes no app (no `am kill`, `kill -9`,
+// `kill-all` or `wait-for-broadcast-idle` in its android modules); and, by source checks, how android.ts wires the
+// tweaks (a boot, a restore's wake, the night mode's send, the saves' wait and its status line).
 //
 //   node --test web/test/android-idle.test.ts
 import test from "node:test";
@@ -80,31 +80,41 @@ function step(order: string[], name: string) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test("wakeTweaks: the look service's start and the scales at once; the night mode only after the start; ends when all have", async () => {
+test("wakeTweaks: the night mode and the scales at once; ends when both have", async () => {
 	const order: string[] = [];
-	const look = step(order, "look"), night = step(order, "night"), scales = step(order, "scales");
+	const night = step(order, "night"), scales = step(order, "scales");
 	let ended = false;
-	const all = wakeTweaks({ look: look.run, night: night.run, scales: scales.run }).then(() => void (ended = true));
+	const all = wakeTweaks({ night: night.run, scales: scales.run }).then(() => void (ended = true));
 	await tick();
-	assert.deepEqual(order, ["look start", "scales start"], "the start and the scales at once; no night mode yet");
+	assert.deepEqual(order, ["night start", "scales start"], "both at once");
 	scales.end();
-	look.end();
 	await tick();
-	assert.deepEqual(order.slice(2), ["scales end", "look end", "night start"], "the night mode after the start");
 	assert.equal(ended, false);
 	night.end();
 	await all;
 	assert.equal(ended, true);
 });
 
-test("wakeTweaks: a failed step does not reject, and a failed start still sets the night mode", async () => {
+test("wakeTweaks: a failed step does not reject, and the other still runs", async () => {
 	const order: string[] = [];
-	await wakeTweaks({
-		look: () => Promise.reject(new Error("look")),
-		night: async () => void order.push("night"),
-		scales: () => Promise.reject(new Error("scales")),
-	});
-	assert.deepEqual(order, ["night"]);
+	await wakeTweaks({ night: async () => void order.push("night"), scales: () => Promise.reject(new Error("scales")) });
+	await wakeTweaks({ night: () => Promise.reject(new Error("night")), scales: async () => void order.push("scales") });
+	assert.deepEqual(order, ["night", "scales"]);
+});
+
+test("the wake sends no bind and no restart of kwlook", async () => {
+	// The image runs the 20 s loop itself: a wake's tweaks are the night mode and the scales, nothing for the look service.
+	const order: string[] = [];
+	await wakeTweaks({ look: async () => void order.push("look"), night: async () => void order.push("night"), scales: async () => void order.push("scales") } as Parameters<typeof wakeTweaks>[0]);
+	assert.deepEqual(order.sort(), ["night", "scales"]);
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	for (const no of ["startLookLoop", "lookLoop(", "facts.lookLoop"]) assert.ok(!src.includes(no), no);
+	const at = src.indexOf("function tweak(");
+	assert.ok(at >= 0 && !/look/i.test(src.slice(at, src.indexOf("\n}\n", at))), "the wake's tweaks name nothing of the look service");
+	for (const f of ["android.ts", "android-idle.ts", "android-look-loop.ts", "android-manifest.ts", "android-gpu.ts"]) {
+		const text = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+		for (const no of ["mount --bind", "ctl.restart kwlook", "look20.sh"]) assert.ok(!text.includes(no), `${f}: ${no}`);
+	}
 });
 
 test("the page closes no app: no am kill, kill -9, kill-all or wait-for-broadcast-idle in its android modules", () => {
@@ -166,9 +176,9 @@ test("android.ts wires the wake's tweaks: once per wake, the wake after each nig
 		assert.ok(at >= 0, from);
 		return src.slice(at, src.indexOf("\n}\n", at));
 	};
-	// The steps: the look service's start then the night mode, and the scales.
+	// The steps: the night mode and the scales.
 	const tweak = body("function tweak(");
-	for (const want of ["tweaks.run(wakeTweaks({", "look: () => lookLoop(vm),", "night: () => applyNight(vm),", "scales: () => setScales(vm)", "}));"])
+	for (const want of ["tweaks.run(wakeTweaks({", "night: () => applyNight(vm),", "scales: () => setScales(vm)", "}));"])
 		assert.ok(tweak.includes(want), want);
 	// A boot: at its completion. A restore (a set's, a Continue, a Load, a received phone): in its wake's callback; the
 	// wake's own end releases a Save that waits for it.

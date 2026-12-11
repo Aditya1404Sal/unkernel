@@ -121,9 +121,10 @@ export interface Manifest {
 	kernel?: ManifestFile;
 	/**
 	 * `sha256` is the producer's: the save writes it and the tooling that keeps a set checks it. The page does not hash
-	 * the snapshot (it decodes it as it downloads); gzip's CRC and the snapshot's own checks refuse a damaged one.
+	 * the snapshot (it decodes it as it downloads); gzip's CRC and the snapshot's own checks refuse a damaged one. A
+	 * release's set (encoding "kwpset": a KWPSET1 file, android-sets.ts) needs it: its sets index entry must name it.
 	 */
-	snapshot: { file: string; encoding: "gzip" | "none"; size: number; rawSize: number; sha256?: string };
+	snapshot: { file: string; encoding: SnapshotEncoding; size: number; rawSize: number; sha256?: string };
 	data: ManifestFile & { name: string; version: string; uid: string; gen: number; diskSize: number; blocks: number };
 	/** The image the session booted (the page's own then): its SHA-256 must be the image this page serves. */
 	distro: ManifestFile;
@@ -133,6 +134,10 @@ export interface Manifest {
 	scheme?: Scheme;
 	gpu: GpuManifestPart;
 }
+
+/** How a manifest's snapshot file is encoded: a KWSNAP file gzipped or not, or a release's KWPSET1 set. */
+export type SnapshotEncoding = "gzip" | "none" | "kwpset";
+const ENCODINGS: readonly SnapshotEncoding[] = ["gzip", "none", "kwpset"];
 
 /** The format of a saved phone's manifest (the page's Save my phone): pieces of memory that decode on their own. */
 export const SAVE_FORMAT = "unkernel-android-snapshot 2";
@@ -723,9 +728,10 @@ export const isPlainName = (f: unknown): f is string => typeof f === "string" &&
  * The manifest's own rules. It is of SNAPSHOT_FORMAT (a later format, even with the same field names, is not read as
  * this one), and its machine is one: whole numbers of CPUs and MiB. Its snapshot and data disk must be plain relative
  * names (letters, digits, `._-`, `/` between names; no segment starting with a dot) that resolve under the manifest's
- * own folder (`url`, where it was served from) on `page`'s origin, so a manifest never sends the page elsewhere; the
- * data disk needs a SHA-256 (checked before use: shaMismatch) and is always GPU_DATA, so a manifest never picks another
- * store, such as the user's persistent disk. It is a LineageOS GPU snapshot (capset profile 1, the scanout display)
+ * own folder (`url`, where it was served from) on `page`'s origin, so a manifest never sends the page elsewhere; its
+ * snapshot is gzip, none or kwpset (a kwpset one with its SHA-256, which its sets index entry must name); the data disk
+ * needs a SHA-256 (checked before use: shaMismatch) and is always GPU_DATA, so a manifest never picks another store,
+ * such as the user's persistent disk. It is a LineageOS GPU snapshot (capset profile 1, the scanout display)
  * with the build facts buildMismatch compares: a kernel build id, the image's and the renderer's SHA-256s.
  */
 function planned(m: Manifest, url: URL, page: URL): Plan {
@@ -746,6 +752,10 @@ function planned(m: Manifest, url: URL, page: URL): Plan {
 		if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) throw new NotRestored("manifest", `the manifest gives no SHA-256 for its ${what}`);
 	};
 	const p: Plan = { m, snapshotUrl: name("snapshot", m.snapshot?.file), dataUrl: name("data disk", m.data?.file), disk: GPU_DATA };
+	const enc: unknown = m.snapshot.encoding;
+	if (!ENCODINGS.some((e) => e === enc))
+		throw new NotRestored("manifest", `the manifest's snapshot encoding ${JSON.stringify(enc)} is not one this page restores (${ENCODINGS.slice(0, -1).join(", ")} or ${ENCODINGS.at(-1)})`);
+	if (enc === "kwpset") hex("snapshot", m.snapshot.sha256);
 	hex("data disk", m.data.sha256);
 	const { name: n, version: v } = m.data;
 	if (n !== GPU_DATA.name || v !== GPU_DATA.version)

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // What the page does for an idle phone once per wake (a boot's completion; a restore's wake: a set's, a Continue, a
-// Load, a received phone), in wakeTweaks' order: the look service's start, then the night mode, and Android's three
-// animation scales at 0.5 at once when the visitor has not chosen one (the setting is unset or exactly 1.0). The page
-// closes no app: the apps the wake's clock step starts stay cached (closing them set off Android's low-memory report
-// and its critical memory state on a guest, and freed no browser memory). Each command goes through the exec path with
-// its limit; a failure is a line for the host log, never thrown. WakeWait is what a Save waits for.
+// Load, a received phone), both at once (wakeTweaks): the night mode, and Android's three animation scales at 0.5 when
+// the visitor has not chosen one (the setting is unset or exactly 1.0). The page closes no app: the apps the wake's
+// clock step starts stay cached (closing them set off Android's low-memory report and its critical memory state on a
+// guest, and freed no browser memory). Each command goes through the exec path with its limit; a failure is a line for
+// the host log, never thrown. WakeWait is what a Save waits for.
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { execWithin } from "./android-manifest.ts";
 
@@ -42,20 +42,15 @@ export async function setScales(vm: KernelHandle): Promise<string[]> {
 	return lines;
 }
 
-/** A wake's tweaks (android.ts gives the real ones): the look service's start, the night mode, the scales. */
+/** A wake's tweaks (android.ts gives the real ones): the night mode and the scales. */
 export interface WakeSteps {
-	look: () => Promise<unknown>;
 	night: () => Promise<unknown>;
 	scales: () => Promise<unknown>;
 }
 
-/**
- * Once per wake: the look service's start, then the night mode (so the page's switch wakes the new loop); the scales at
- * once (they wait for nothing). Resolves once every step has ended; never rejects.
- */
+/** Once per wake: the night mode and the scales at once. Resolves once both have ended; never rejects. */
 export async function wakeTweaks(steps: WakeSteps): Promise<void> {
-	const look = steps.look().then(() => steps.night(), () => steps.night());
-	await Promise.allSettled([look, steps.scales()]);
+	await Promise.allSettled([steps.night(), steps.scales()]);
 }
 
 /**
