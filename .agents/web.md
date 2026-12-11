@@ -2870,6 +2870,25 @@ panel's rows, tiles and settings with their components.
   check, with the link that boots fresh), `#saved` (a Save's three
   files as links and how to restore them) and, before Start, the
   notice that the last visit stopped.
+- **The legal footer and the Legal page**: `LegalFoot.tsx`
+  (`.android-legal`) ends the column in both phases: `LEGAL_FOOT` (the
+  not-affiliated sentence, word for word as approved; the README has it
+  too) and the links Legal (`SITE.legal`), Licences (`SITE.licenses`)
+  and the contact. It is in the column's flow, with the landing words'
+  edges, except on a stacked page while the phone runs: there it hangs
+  under the column (absolute, `top: 100%`), so the stage keeps what the
+  slim row leaves and the page scrolls down to it. It is inert with the
+  Control Center while a wide overlay covers the column. The Legal page
+  is `web/public/legal.html`: static (no script, no outside resource),
+  following `prefers-color-scheme`, its own links relative (a release
+  folder's copy leads to that release's page and licences) and its
+  source links equal to `SITE`'s (`web/test/wasmdroid-text.test.ts`).
+  The site serves it at `/<release>/legal` and its latest copy at
+  `/legal` (the site assembly refuses a build without it). Its privacy
+  lines state only what the Worker, the share rooms and the relay
+  design show; `THIRD-PARTY.md`'s "The Android image" section, which
+  `/licenses.md` carries, has the written offer and the list of sources
+  we keep.
 - **The Control Center** (`ControlPanel.tsx`, in `.android-col-panel`,
   modelled on unkernel's own, `components/ControlCenter.tsx`): one tree
   that `src/android.css` lays out for both layouts. Wide, the panel
@@ -3004,11 +3023,11 @@ panel's rows, tiles and settings with their components.
   runs on and its output is still read. The
   column's one-overlay rule (wide): the terminal's panel and the Get
   files panel (`#files-panel`) are overlays of the column (absolute,
-  inset 0, opaque), the Control Center under them inert (`Column.tsx`
-  `covered`); at most one shows: Terminal closes Files (`showTerm`) and
-  Get files hides the terminal (`uiFiles`). The terminal's panel scrolls
-  the column to its top when it opens, the column does not scroll while
-  it shows, and a hidden panel stays laid out (`visibility: hidden`), so
+  inset 0, opaque), the Control Center and the legal footer under them
+  inert (`Column.tsx` `covered`); at most one shows: Terminal closes Files (`showTerm`) and
+  Get files hides the terminal (`uiFiles`). Each scrolls the column to
+  its top when it opens (`PhoneRow.tsx`), the column does not scroll while
+  one shows, and the terminal's hidden panel stays laid out (`visibility: hidden`), so
   wterm keeps its grid. The one-sheet rule (stacked): More's popover,
   the Files sheet (`#files-sheet`) and the terminal's sheet show one at
   a time, opening one closes the others (`openMore`, used by More and
@@ -3857,7 +3876,7 @@ A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` l
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
-page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
+page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it; it also says where the Android image's source is), the Legal page (`SITE.legal`) and the contact. The set and the image come
 through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
