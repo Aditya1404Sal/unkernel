@@ -103,7 +103,7 @@ export async function fetchRanges(list: LookRangeList, fetch: (start: number, en
 				return;
 			}
 			done++;
-			inRow = 0;
+			if (got) inRow = 0;
 			if (!got) here++;
 			bytes += got;
 			progress?.({ done, here, failed, bytes });

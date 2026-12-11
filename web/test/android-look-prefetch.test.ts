@@ -312,6 +312,24 @@ test("a range that fails is skipped and the rest go on; sixteen failures in a ro
 	assert.equal(o2?.failed, all.disk.calls.length);
 });
 
+test("a range that needed no request (its front is stored) is neither a success nor a failure in a row", async () => {
+	// Every request fails; every third range needs none (0 bytes): the sixteenth failure still stops the look.
+	const free = new Set(DARK_LIST.filter((_, i) => i % 3 === 2).map(([o]) => o));
+	assert.ok(DARK_LIST.length >= 40, `${DARK_LIST.length} ranges`);
+	const { disk, p, night } = setup(fakeDisk((s) => (free.has(s) ? 0 : new Error("range: Failed to fetch"))));
+	const run = askOf(p, night, DARK);
+	await tick();
+	// One range at a time, in the order asked.
+	while (disk.inFlight() > 0) {
+		disk.releaseOne();
+		await tick();
+	}
+	const o = await run;
+	assert.match(o?.stopped ?? "", /^16 ranges failed in a row /);
+	// The ranges the other lanes had begun end as they do.
+	assert.ok((o?.failed ?? 0) >= 16 && (o?.failed ?? 0) <= 16 + 7, `${o?.failed} failed`);
+});
+
 test("one dropped connection (every range in flight fails at once) does not stop a look's ranges", async () => {
 	const first = new Set(DARK_LIST.slice(0, AT_ONCE).map(([o]) => o));
 	const { disk, p, night } = setup(fakeDisk((s, e) => (first.has(s) ? new Error("range: Failed to fetch") : e - s)));
