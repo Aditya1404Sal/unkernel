@@ -343,7 +343,7 @@ test("terminal: the design's copy, word for word", () => {
 	assert.equal(termFailed("no user 0"), "Could not start a root shell: no user 0");
 });
 
-test("termEndText: each end in its words, saying only what happened (ruling F1: no claim about what a save holds)", () => {
+test("termEndText: each end in its words, saying only what happened, with no claim about what a save holds", () => {
 	assert.equal(termEndText({ kind: "save" }), "The shell ended before the save.");
 	assert.equal(termEndText({ kind: "share" }), "The shell ended before the share.");
 	assert.equal(termEndText({ kind: "off" }), "The phone is off, and the shell with it.");

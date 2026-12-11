@@ -381,7 +381,7 @@ export const termFailed = (why: string) => `Could not start a root shell: ${why}
 export type TermEndWhy = "save" | "share" | "off" | "layout" | "stop";
 /** How a shell ended: the page's reasons (TermEndWhy), the shell's own exit or signal, or its connection lost. */
 export type TermEnd = { kind: TermEndWhy } | { kind: "exit"; code: number } | { kind: "signal"; signal: number } | { kind: "lost" };
-/** The line the panel or the console shows when the shell ended: what happened, never what a save holds (ruling F1). */
+/** The line the panel or the console shows when the shell ended: what happened, never what a save holds. */
 export function termEndText(e: TermEnd): string {
 	switch (e.kind) {
 		case "save": return "The shell ended before the save.";
