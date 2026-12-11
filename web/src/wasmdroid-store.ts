@@ -33,7 +33,8 @@ export interface Store {
 	prune(keep: readonly StoreItem[]): Promise<void>;
 }
 
-const DIR = "wasmdroid";
+/** The store's OPFS folder (the set worker keeps a switch's temporary file there too). */
+export const STORE_DIR = "wasmdroid";
 const TMP = ".tmp";
 
 export function fileNameOf(item: StoreItem): string {
@@ -108,7 +109,8 @@ type ListableDir = FileSystemDirectoryHandle & { keys(): AsyncIterable<string> }
 
 const isNotFound = (e: unknown) => (e as Error)?.name === "NotFoundError";
 
-async function removeQuietly(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
+/** Removes `name` from `dir`; nothing when there is none. */
+export async function removeQuietly(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
 	try {
 		await dir.removeEntry(name);
 	} catch (e) {
@@ -173,7 +175,7 @@ function opfsStore(dir: FileSystemDirectoryHandle): Store {
 		async remove(item) {
 			await removeQuietly(dir, fileNameOf(item));
 		},
-		opfsPath: (item) => `${DIR}/${fileNameOf(item)}`,
+		opfsPath: (item) => `${STORE_DIR}/${fileNameOf(item)}`,
 		async prune(keep) {
 			const names = new Set(keep.map(fileNameOf));
 			const stored: string[] = [];
@@ -187,7 +189,7 @@ function opfsStore(dir: FileSystemDirectoryHandle): Store {
 export async function openStore(root?: FileSystemDirectoryHandle): Promise<Store> {
 	try {
 		if (!root && opfsBlocker()) return memoryStore();
-		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true }));
+		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(STORE_DIR, { create: true }));
 	} catch {
 		return memoryStore();
 	}
@@ -208,7 +210,7 @@ export async function deleteAll(root?: FileSystemDirectoryHandle, pauseMs = 400)
 	const top = root ?? await navigator.storage.getDirectory();
 	let dir: FileSystemDirectoryHandle;
 	try {
-		dir = await top.getDirectoryHandle(DIR);
+		dir = await top.getDirectoryHandle(STORE_DIR);
 	} catch (e) {
 		if (isNotFound(e)) return 0;
 		throw e;
@@ -224,7 +226,7 @@ export async function deleteAll(root?: FileSystemDirectoryHandle, pauseMs = 400)
 	// Handles of a just-closed page's workers can refuse the removal for a moment: retry, 5 tries in all.
 	for (let tries = 1; ; tries++) {
 		try {
-			await top.removeEntry(DIR, { recursive: true });
+			await top.removeEntry(STORE_DIR, { recursive: true });
 			return bytes;
 		} catch (e) {
 			if (isNotFound(e) || tries >= 5) throw e;

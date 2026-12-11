@@ -1,12 +1,62 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// An in-memory OPFS root with nested directories, for the tests of the stores that live in it.
+// An in-memory OPFS root with nested directories, for the tests of the stores that live in it. A file's sync access
+// handle locks it until closed: another handle, or removing it, is refused (NoModificationAllowedError).
 
 const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
+const inUse = () => Object.assign(new Error("open in a sync access handle"), { name: "NoModificationAllowedError" });
 
 type Node = Uint8Array<ArrayBuffer> | Map<string, Node>;
 
 export interface FakeRoot { root: FileSystemDirectoryHandle; tree: Map<string, Node> }
+
+/** The files of each directory a sync access handle holds (locked, as a browser locks them). */
+const held = new WeakMap<Map<string, Node>, Set<string>>();
+
+/** A FileSystemSyncAccessHandle over file `name` of `tree`. */
+function syncHandle(tree: Map<string, Node>, name: string) {
+	const locks = held.get(tree) ?? held.set(tree, new Set()).get(tree)!;
+	if (locks.has(name)) throw inUse();
+	locks.add(name);
+	let open = true;
+	const data = () => {
+		if (!open) throw Object.assign(new Error("the handle is closed"), { name: "InvalidStateError" });
+		const d = tree.get(name);
+		if (!(d instanceof Uint8Array)) throw notFound();
+		return d;
+	};
+	const resize = (d: Uint8Array<ArrayBuffer>, n: number) => {
+		const out = new Uint8Array(n);
+		out.set(d.subarray(0, Math.min(n, d.length)));
+		tree.set(name, out);
+		return out;
+	};
+	return {
+		read(into: Uint8Array, o?: { at?: number }) {
+			const d = data(), at = o?.at ?? 0, n = Math.max(0, Math.min(into.length, d.length - at));
+			into.set(d.subarray(at, at + n));
+			return n;
+		},
+		write(from: Uint8Array, o?: { at?: number }) {
+			let d = data();
+			const at = o?.at ?? 0;
+			if (at + from.length > d.length) d = resize(d, at + from.length);
+			d.set(from, at);
+			return from.length;
+		},
+		truncate(n: number) {
+			resize(data(), n);
+		},
+		getSize: () => data().length,
+		flush() {
+			data();
+		},
+		close() {
+			if (open) locks.delete(name);
+			open = false;
+		},
+	};
+}
 
 function dirOf(tree: Map<string, Node>): FileSystemDirectoryHandle {
 	return {
@@ -44,9 +94,13 @@ function dirOf(tree: Map<string, Node>): FileSystemDirectoryHandle {
 						async abort() {},
 					};
 				},
+				async createSyncAccessHandle() {
+					return syncHandle(tree, name);
+				},
 			};
 		},
 		async removeEntry(name: string) {
+			if (held.get(tree)?.has(name)) throw inUse();
 			if (!tree.delete(name)) throw notFound();
 		},
 		async *keys() { yield* [...tree.keys()]; },

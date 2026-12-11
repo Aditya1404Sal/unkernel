@@ -3799,6 +3799,30 @@ prune (`pruneKeep` gives null), so Continue on the old release finds its set
 still stored instead of downloading it again. Start a new phone and Delete
 save end the hold.
 
+The set worker (`src/set-worker.ts`, a module worker; its work in
+`src/set-decode.ts`, free of the DOM and OPFS; the page's side
+`src/android-set-restore.ts`, `SetRestorer`, started by `spawnSetWorker`).
+`rebuild(base, temp, signal)` decodes the held full set a switch diff
+starts from (the store's file, a Blob: no lock) into the switch's
+temporary file in the store's folder (`fileNameOf(plan.temp)`), through a
+FileSystemSyncAccessHandle: one rebuild per file, so a second call gets the
+running or finished one; a failed or stopped one is forgotten.
+`restore({ set, plan, memoryBytes, signal })` decodes a full set, or a diff
+reading its source's pages from that file, into a new memory
+(`newSnapshotMemory(memoryBytes, true)`: shared with the worker at every
+size), gives it its used chunks (`setUsedChunks`) and returns the snapshot
+(`kwpsetSnapshot`). A diff's restore waits for its file's rebuild however
+long it runs, or starts one from the store's file of `plan.base`: nothing
+has a timer. A failure is a `SetDecodeError`: `data` (a set file refused:
+damaged, a diff of another source, a set of another memory size),
+`aborted` (the caller's signal; the worker stops between batches) or
+`storage` (anything else: the temporary file failed or filled up, a base
+the store no longer holds, the worker or the tab's memory failed). The
+worker empties and removes the temporary file after a failed rebuild and
+after every restore that read it; `drop(temp)` removes it, stopping its
+rebuild first. The worker ends once a restore or a drop leaves no job
+running, so its zstd decoder's memory does not stay beside the phone.
+
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
