@@ -121,6 +121,76 @@ Khronos Vulkan headers (Apache-2.0 OR MIT). It speaks wland's
 out by hand after wland's `protocol/wland-external-buffer-v1.xml`
 (MPL-2.0; [wland](https://github.com/pithings/wland)).
 
+## The Android image (wasmdroid.dev)
+
+wasmdroid.dev's Android image is LineageOS 24.0 (Android 17), from
+[jqssun's build of 2026-11-29](https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29)
+for QEMU's arm64 virt machine, changed by the image recipe in the owner's
+unkernel fork,
+[guest/distro/android](https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/guest/distro/android):
+`pins.sh` names every input with its SHA-256, and `build.sh`, `apk-edits`
+and `tools/` make every change. The files the recipe adds are wasmdroid's
+own (GPL-2.0-or-later), and the recipe is their source. Everything else
+keeps its own license; the image carries Android's license notices in
+`NOTICE.xml.gz` under `/system/etc`, `/vendor/etc` and `/odm/etc`.
+
+Its GPL and LGPL parts include:
+
+- From LineageOS: bash, nano and rsync (GPL-3.0); htop, iproute2 (`ip`),
+  iptables, GPT fdisk (`sgdisk`), e2fsprogs' programs (such as `e2fsck`),
+  f2fs-tools (such as `fsck.f2fs`), ntfs-3g (its programs and
+  `libntfs-3g`) and the Linux kernel modules (`.ko` files) (GPL-2.0);
+  libnl (LGPL-2.1); e2fsprogs' `libext2fs` and `libe2p`, and ntfs-3g's
+  `libfuse-lite` (LGPL-2.0).
+- In Fennec F-Droid: `libmozavcodec.so` and `libmozavutil.so` (FFmpeg) and
+  `liblgpllibs.so` (LGPL).
+- The F-Droid apps Calculator, Notes and File Manager (Fossify), Etar and
+  Aurora Store (GPL-3.0-or-later), as F-Droid built and signed them.
+
+Where their exact source is:
+
+- LineageOS: its source on branch `lineage-24.0` as it stood when jqssun's
+  build ran (the release came out on 2026-11-29), that is the repositories
+  in [LineageOS's manifest](https://github.com/LineageOS/android/tree/lineage-24.0)
+  and those the [`virtio_arm64only` device](https://github.com/LineageOS/android_device_virt_virtio_arm64only/tree/lineage-24.0)
+  adds through its `lineage.dependencies`, among them the kernel the
+  modules are built from,
+  [android_kernel_virt_virtio](https://github.com/LineageOS/android_kernel_virt_virtio/tree/lineage-24.0).
+- jqssun's changes to it: `build.sh` and `patches/` at the tag
+  [v2026.11.29](https://github.com/jqssun/android-lineage-qemu/tree/v2026.11.29).
+- The F-Droid apps: F-Droid's source tarball of each version,
+  [Calculator](https://f-droid.org/repo/org.fossify.math_10_src.tar.gz),
+  [Notes](https://f-droid.org/repo/org.fossify.notes_13_src.tar.gz),
+  [File Manager](https://f-droid.org/repo/org.fossify.filemanager_16_src.tar.gz),
+  [Etar](https://f-droid.org/repo/ws.xsoh.etar_57_src.tar.gz) and
+  [Aurora Store](https://f-droid.org/repo/com.aurora.store_77_src.tar.gz);
+  when F-Droid moves a version to its archive, the same file is under
+  <https://f-droid.org/archive/>.
+- Fennec F-Droid: below.
+
+**Written offer.** For three years after wasmdroid.dev last serves an
+image, anyone can ask at [contact@wasmdroid.dev](mailto:contact@wasmdroid.dev)
+for the complete source that image's GPL and LGPL parts were built from,
+and we send it, or a link to download it, at no charge.
+
+### Fennec F-Droid
+
+Fennec F-Droid 160.0.1 (MPL-2.0) is F-Droid's build with its APK changed
+by the recipe's
+[apk-edits](https://github.com/Aditya1404Sal/unkernel/blob/wasmdroid/v3/guest/distro/android/apk-edits)
+(`tools/apk.py`): its `classes*.dex` stored instead of compressed, its
+`lib/` folder taken out (`build.sh` puts its 64-bit ARM libraries, byte for
+byte, in the app's `lib/arm64` folder), F-Droid's v1 signature files left
+out, and the APK signed again with wasmdroid's key. No file of its source
+is changed: the dex files and the libraries are F-Droid's, byte for byte.
+Its source is
+[F-Droid's build recipe at the commit 160.0.1 was built from](https://gitlab.com/relan/fennecbuild/-/tree/5b374901e0fd5073ba73f94e30cdcb373b37f5ce),
+with [Firefox's source at FIREFOX-ANDROID_160_0_1_RELEASE](https://github.com/mozilla-firefox/firefox/tree/FIREFOX-ANDROID_160_0_1_RELEASE)
+and the other source libraries that
+[F-Droid's build metadata](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/org.mozilla.fennec_fdroid.yml)
+names for version code 1600120. F-Droid's source tarball of that version is
+[org.mozilla.fennec_fdroid_1600120_src.tar.gz](https://f-droid.org/repo/org.mozilla.fennec_fdroid_1600120_src.tar.gz).
+
 ## The distro images
 
 Alpine Linux and Debian images hold those distributions' packages, which
