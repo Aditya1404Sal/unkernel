@@ -24,13 +24,16 @@
 #                    apps' permissions and app-ops, Fennec as the browser,
 #                    no Bluetooth features, a /data-less fstab
 #   left out         LineageSetupWizard (provision.sh sets what it would),
-#                    the apps, APEXes and font of ANDROID_TRIM (duplicates of
-#                    kept apps, for hardware the guest does not have, or
-#                    what a phone in a browser does not use), what else
-#                    names them (tools/trim.py: XML entries and files,
-#                    overlays, font entries; apk-edits: kept overlays'
-#                    values), and the payload of each ANDROID_APEX_KEEP APEX
-#                    but what its line keeps
+#                    the apps, APEXes, font and files of ANDROID_TRIM
+#                    (duplicates of kept apps, for hardware the guest does
+#                    not have, what a phone in a browser does not use, or
+#                    what nothing on it loads), what else names them
+#                    (tools/trim.py: XML entries and files, overlays, font
+#                    entries; apk-edits: kept overlays' values), the
+#                    ringtones, notification sounds and alarms but the
+#                    three defaults the stage's ro.config.* properties name,
+#                    and the payload of each ANDROID_APEX_KEEP APEX but
+#                    what its line keeps
 #   APEXes           every compressed APEX expanded, then each
 #                    ANDROID_APEX_KEEP payload as zstd erofs (virt.apex's lz4
 #                    payload does not mount on this kernel: erofs' lz4 maps
@@ -40,13 +43,15 @@
 #                    /product/app/PACKAGE, ANDROID_APPS_LIBS' libraries
 #                    extracted into the app's lib/arm64
 #   priv apps        pins.sh's ANDROID_PRIV_APPS (microG's GmsCore and
-#                    Companion) as they are, never signed again, in
+#                    Companion), never signed again (GmsCore's apk-edits line
+#                    keeps its signing block), in
 #                    /product/priv-app/PACKAGE, ANDROID_PRIV_APPS_LIBS'
 #                    libraries extracted the same way; their privileged
 #                    permissions, default permissions and power-save
 #                    exemptions are in rootfs/product/etc
 #   APK edits        apk-edits (tools/apk.py): changed and signed again with
-#                    KW_ANDROID_KEY
+#                    KW_ANDROID_KEY, or changed with their own signing block
+#                    kept (keep)
 #   compiled code    KW_ANDROID_PREOPT's files (see below) next to the APKs,
 #                    where ART looks for an app's compiled code before it
 #                    compiles one into the data disk
@@ -74,7 +79,8 @@
 # list. KW_ANDROID_TRACE=1 also writes android-trace.erofs, the same tree
 # uncompressed and without inline data, for tools/erofs-trace.py. Out: android.erofs, android.erofs.sha256, android.id and
 # image.json (the id, the sizes, the inputs, what the build changed, the
-# signing certificate's SHA-256). The image id is
+# signing certificate's SHA-256, each compiled code file's path and
+# SHA-256). The image id is
 # android-ANDROID_VERSION-<16 hex digits> of the root (tools/tree-id.py),
 # the UUID derived from it: an identical rebuild with the same key gives the
 # same bytes.
@@ -95,7 +101,8 @@
 #   KW_ANDROID_OUT=DIR      the output folder (default $KW_BUILD/android); its
 #                           work/ folder holds the stage while it builds
 #   KW_ANDROID_TRIM="P..."  the stage paths to leave out instead of
-#                           ANDROID_TRIM (set and empty: none), for a bisect
+#                           ANDROID_TRIM (set and empty: none), for a bisect;
+#                           the sounds but the defaults go either way
 #   KW_ANDROID_APEX_KEEP="LINES"  the lines instead of ANDROID_APEX_KEEP, for
 #                           a bisect (virt.apex's stays: its lz4 payload does
 #                           not mount)
@@ -142,7 +149,11 @@ tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --p
 # cameraserver and the external camera and Bluetooth HALs (no camera, no
 # Bluetooth: each with its program, .rc, VINTF fragment and the libraries
 # only it links; zz-kw-android.rc sets config.disable_cameraservice, so
-# nothing looks for the camera service).
+# nothing looks for the camera service); and files nothing on the phone
+# loads: the Vulkan drivers but virtio's (ro.hardware.vulkan), the kernel
+# modules (the kernel takes none: the vendor's module loader is
+# /system/bin/true), vim's runtime files, the boot animation
+# (debug.sf.nobootanimation), the sanitizer runtimes and simpleperf.
 # None is on a class path: an APEX with a jar there is on ANDROID_APEX_KEEP.
 # compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
 ANDROID_TRIM="
@@ -181,7 +192,11 @@ ANDROID_TRIM="
 	vendor/lib64/android.hardware.camera.device-V1-ndk.so vendor/lib64/android.hardware.camera.common-V1-ndk.so
 	vendor/lib64/android.hardware.camera.metadata-V1-ndk.so
 	vendor/bin/hw/android.hardware.bluetooth-service.default vendor/etc/init/bluetooth-service-default.rc
-	vendor/etc/vintf/manifest/bluetooth-service-default.xml vendor/lib64/android.hardware.bluetooth-V1-ndk.so"
+	vendor/etc/vintf/manifest/bluetooth-service-default.xml vendor/lib64/android.hardware.bluetooth-V1-ndk.so
+	vendor/lib64/hw/vulkan.lvp_mesa3d.so vendor/lib64/hw/vulkan.pastel.so
+	vendor_dlkm/lib/modules system_ext/usr/share/vim product/media/bootanimation.zip
+	system/lib64/libclang_rt.asan-aarch64-android.so system/lib64/bootstrap/libclang_rt.hwasan-aarch64-android.so
+	system/lib64/libclang_rt.ubsan_standalone-aarch64-android.so system/bin/simpleperf"
 # The APEXes that keep only part of their payload, one a line: the stage path,
 # then fnmatch patterns on the payload's paths (its links stay). Each keeps
 # $JARS: its manifest, the jars and etc/classpaths (derive_classpath, the
@@ -420,8 +435,9 @@ mkdir -p "$S/usr/lib" "$S/run"
 echo android > "$S/usr/lib/kw-distro"
 install_tree "$here/rootfs" "$S"
 
-# 6. What the image leaves out, each one there: LineageSetupWizard, the trims
-# and each ANDROID_APEX_KEEP payload but what its line keeps. First every
+# 6. What the image leaves out, each one there: LineageSetupWizard, the trims,
+# the sounds but the defaults and each ANDROID_APEX_KEEP payload but what its
+# line keeps. First every
 # compressed APEX is expanded, so that the lists name .apex files: each
 # .capex replaced by its original APEX, with the .capex's SELinux label
 # (apexd and zygote are denied an unlabelled one). apex.py cut takes a kept
@@ -437,7 +453,31 @@ for d in system/apex system_ext/apex product/apex vendor/apex; do
 	while IFS= read -r c; do capex+=("/$d/$c"); done < "$work/capex.txt"
 done
 echo "capex expanded: ${#capex[@]}"
-gone=(system_ext/priv-app/LineageSetupWizard ${trim[@]+"${trim[@]}"})
+# The ringtones, notification sounds and alarms but the one default of each
+# that ro.config.ringtone, ro.config.notification_sound and
+# ro.config.alarm_alert name, as init reads them (a later file wins).
+python3 -I - "$S" > "$work/sounds.txt" <<'EOF'
+import os, sys
+s = sys.argv[1]
+props = {}
+for f in ("system/etc/prop.default", "system/build.prop", "system_ext/etc/build.prop", "system_dlkm/etc/build.prop",
+          "vendor/default.prop", "vendor/build.prop", "vendor_dlkm/etc/build.prop", "odm_dlkm/etc/build.prop",
+          "odm/etc/build.prop", "product/etc/build.prop"):
+    if os.path.isfile(os.path.join(s, f)):
+        for line in open(os.path.join(s, f), encoding="utf-8", errors="replace"):
+            k, eq, v = line.strip().partition("=")
+            if eq and not k.startswith("#"):
+                props[k.strip()] = v.strip()
+for name, d in (("ro.config.ringtone", "ringtones"), ("ro.config.notification_sound", "notifications"),
+                ("ro.config.alarm_alert", "alarms")):
+    top, keep = f"product/media/audio/{d}", props.get(name, "")
+    if not keep or "/" in keep or not os.path.isfile(os.path.join(s, top, keep)):
+        sys.exit(f"android: {name} is {keep!r}, not a file in /{top}")
+    print("\n".join(f"{top}/{n}" for n in sorted(os.listdir(os.path.join(s, top))) if n != keep))
+EOF
+mapfile -t sounds < <(grep -v '^$' "$work/sounds.txt")
+echo "sounds: ${#sounds[@]} out, the defaults stay"
+gone=(system_ext/priv-app/LineageSetupWizard ${trim[@]+"${trim[@]}"} ${sounds[@]+"${sounds[@]}"})
 roots=()
 kept=()
 : > "$work/apex-cut.txt"
@@ -703,10 +743,10 @@ echo "$sha  android.erofs" > "$img.sha256"
 python3 -I - "$out/image.json" "$id" "$bytes" "$sha" "$ANDROID_EPOCH" "$uuid" "$KW_EROFS_COMPRESS $KW_EROFS_OPTS" \
 	"$ANDROID_ZIP_NAME" "$ANDROID_URL" "$ANDROID_SIZE" "$ANDROID_SHA256" "$ANDROID_MEMBER" "$ANDROID_MEMBER_SIZE" \
 	"$ANDROID_MEMBER_SHA256" "$patches" "${removed[*]}" "${apps[*]}" "${kept[*]}" "${capex[*]}" "$work/trim.json" \
-	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" "$(printf '%s\n' ${preopt[@]+"${preopt[@]}"})" <<'EOF'
-import json, sys
+	"$work/apex-cut.txt" "$work/apk.json" "$test_key" "$work/looks.json" "$(printf '%s\n' ${preopt[@]+"${preopt[@]}"})" "$S" <<'EOF'
+import hashlib, json, os, sys
 (out, id_, n, sha, epoch, uuid, erofs, zname, zurl, zbytes, zsha, mname, mbytes, msha, patches, removed, apps, repacked,
- capex, tc, apexcut, apk, test_key, looks, preopt) = sys.argv[1:]
+ capex, tc, apexcut, apk, test_key, looks, preopt, stage) = sys.argv[1:]
 tc, apk = json.load(open(tc)), json.load(open(apk))
 cut = {}
 for line in filter(None, open(apexcut).read().splitlines()):
@@ -719,7 +759,8 @@ j = {"id": id_, "file": "android.erofs", "bytes": int(n), "sha256": sha, "epoch"
      "removedPackages": sorted({p for ps in tc["packages"].values() for p in ps}), "edited": tc["edited"],
      "apexRepacked": repacked.split(), "apexPayloadCut": cut, "capexExpanded": capex.split(),
      "apkEdited": [a["path"] for a in apk["apks"]], "looks": json.load(open(looks)), "certificate": apk["certificate"],
-     "preopt": preopt.splitlines(), "testKey": test_key == "true"}
+     "preopt": [{"path": p, "sha256": hashlib.sha256(open(os.path.join(stage, p), "rb").read()).hexdigest()}
+                for p in preopt.splitlines()], "testKey": test_key == "true"}
 open(out, "w").write(json.dumps(j, indent=2) + "\n")
 EOF
 # The id, written last: it says the image is complete.

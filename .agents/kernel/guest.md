@@ -542,13 +542,21 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   and what a phone in a browser does not use: phone and SIM, printing,
   backup, work profiles and system updates, dreams and pickers, the serif
   CJK font, the neuralnetworks APEX, cameraserver and the camera and
-  Bluetooth HALs), the payload of each `ANDROID_APEX_KEEP` APEX but its
+  Bluetooth HALs; and what nothing on the phone loads: the lavapipe and
+  pastel Vulkan drivers, the `vendor_dlkm` kernel modules, vim's runtime
+  files, the boot animation, the asan, hwasan and ubsan runtimes and
+  simpleperf), the ringtones, notification sounds and alarms but the
+  three defaults the stage's `ro.config.ringtone`,
+  `ro.config.notification_sound` and `ro.config.alarm_alert` name (a
+  missing default stops the build), the payload of each `ANDROID_APEX_KEEP` APEX but its
   line (virt.apex, and adservices, ondevicepersonalization, rkpd, uwb,
   nfcservices and devicelock, whose jars are on a class path:
   they keep the jars, their metadata and what the jars load, not their
   apps), and what names a left-out package or font (`tools/trim.py`: XML
   entries and files, overlays, font entries; `apk-edits`: the kept
-  overlays' values). Compressed APEXes are expanded with their `.capex`'s
+  overlays' values; LatinIME's main dictionaries but English's en, en_US,
+  en_GB and en_AU; microG's x86, x86_64 and armeabi-v7a libraries).
+  Compressed APEXes are expanded with their `.capex`'s
   label, the kept payloads become zstd erofs (virt.apex's lz4 one does not
   mount: no vmap), three
   binaries are patched (`tools/patch-bins.py`: init's restorecon thread
@@ -559,11 +567,21 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   a first boot compiles none of it into the data disk, `apk-edits` changes and signs
   again (`tools/apk.py`, APK Signature Scheme v2/v3 by openssl, the same
   bytes as apksigner's with `--alignment-preserved`) with `KW_ANDROID_KEY`
-  or the local test key, what the build added is labelled
+  or the local test key, but for microG, whose spoofing checks its
+  certificate: its line is `keep`, which leaves its v1 files and puts its
+  own APK Signing Block back as it is, its digests then stale
+  (PackageManager reads a system partition app's certificate without
+  checking them; `apk.py verify` reports them), image.json lists the
+  compiled code's files with their SHA-256, what the build added is labelled
   (`system_file`, `vendor_configs_file`, `init_exec`, `bpfloader_exec`)
   and `cgroups.json` makes every v1 controller optional. Two looks follow
   the night mode (`look.sh`, the service `kwlook` that provision.sh starts
-  once the boot completed; the state is root's, in `/data/local/tmp/kw`,
+  once the boot completed: it checks the night mode every 20 s, a wait that
+  a USR1 cuts short, which the page sends to a kwlook whose SigCgt has bit 9
+  after it sets the night mode; an idle check runs `cmd uimode night` and
+  no other program, and looks SystemUI up again, for the lock screen's
+  date, only once its pid or start time changed;
+  the state is root's, in `/data/local/tmp/kw`,
   0700 from post-fs-data: `look`, the look applied, and `ui`, SystemUI's
   first pid, its start time and the look it started in; the log `kwlook:`
   lines): light, a pastel gradient made by code, Tonal spot, coloured
@@ -606,7 +624,8 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   colour once, at SystemUI's start (8.3:1 on 2026-12-04, 2.2:1 before it
   on 2026-12-03), and logs the switch's
   `kwlook: LOOK set in N s` once that restart is done.
-  A fresh data disk also gets Show taps off (provision.sh). The image: one
+  A fresh data disk also gets the three animation scales at 0.5 and Show
+  taps off (provision.sh). The image: one
   sorted tar with every xattr and the pin's time, mkfs.erofs zstd level 22
   (`KW_EROFS_COMPRESS`), fsck and a read-back (the extraction, owners,
   modes and xattrs too, has the stage's id); no distro

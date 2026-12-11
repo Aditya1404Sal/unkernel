@@ -3302,7 +3302,8 @@ panel's rows, tiles and settings with their components.
 - **The look service's check** (`src/android-look-loop.ts`): from v9
   the image's kwlook (`/usr/lib/kw-android/look.sh`) checks the night
   mode every 20 s itself: its loop sets a USR1 trap first, and its wait
-  is 20 s, cut short by USR1 (`LOOP_LINE_20`, `SLEEP_LINE_20`). The page
+  is 20 s, cut short by USR1 (`LOOP_LINE_20`, `SLEEP_LINE_20`, which
+  android-look-loop.test.ts finds in the repo's look.sh). The page
   binds nothing over look.sh and restarts no service (/v7/'s page, which
   bound a 20 s copy over the 2 s loop of v6's image, keeps doing so for
   its saves). After each night mode the page sets (`nightThenWake()`, in

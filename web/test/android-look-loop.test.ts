@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Unit tests for the look service's wake (src/android-look-loop.ts): USR1 to the image's 20 s loop only, twice, run in a
-// real shell on a folder of its own with stand-ins for getprop, setprop, mount and sleep, and never a bind or a restart
-// of kwlook; the loop's two lines (its USR1 trap and its 20 s wait) run as a loop of their own; and the page's call
-// through the exec path against a fake machine, and the night mode's send that wakes after a set.
+// Unit tests for the look service's wake (src/android-look-loop.ts): the repo's look.sh holds the loop's two lines (its
+// USR1 trap and its 20 s wait); USR1 to the image's 20 s loop only, twice, run in a real shell on a folder of its own
+// with stand-ins for getprop, setprop, mount and sleep, and never a bind or a restart of kwlook; the loop's two lines run
+// as a loop of their own; and the page's call through the exec path against a fake machine, and the night mode's send
+// that wakes after a set.
 //
 //   node --test web/test/android-look-loop.test.ts
 import test from "node:test";
@@ -17,6 +18,8 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import * as lookLoop from "../src/android-look-loop.ts";
 import { LOOK_LOOP_WAKE, LOOP_LINE_20, SLEEP_LINE_20, lookLoopWake, nightThenWake, wakeLookLoop, type LookLoopPaths } from "../src/android-look-loop.ts";
 
+/** The repo's look.sh: the image's look service, kwlook. */
+const LOOK_SH = readFileSync(new URL("../../guest/distro/android/rootfs/usr/lib/kw-android/look.sh", import.meta.url), "utf8");
 /** SigCgt of a kwlook without the USR1 trap (an older image's 2 s loop) and of the 20 s loop (USR1, bit 9, caught), as the spike read them. */
 const CGT_2S = "0000004c4801e4ff", CGT_20S = "0000004c4801e6ff";
 const skip = process.platform === "win32";
@@ -59,6 +62,17 @@ test("the wake's script names /proc and changes nothing on disk", () => {
 	assert.ok(!LOOK_LOOP_WAKE.includes("look.sh"), "the wake changes nothing on disk");
 	assert.equal(LOOP_LINE_20, 'trap "woke=1" USR1; while :; do');
 	assert.equal(SLEEP_LINE_20, '\t[ -n "$woke" ] || { sleep 20 & wait $! || kill $! 2>/dev/null; }; woke=');
+});
+
+test("the image's look.sh sets the USR1 trap before its loop and waits 20 s, cut short by USR1, as the wake needs", () => {
+	const lines = LOOK_SH.split("\n");
+	assert.equal(lines.filter((l) => l === LOOP_LINE_20).length, 1, "one loop line, with the trap");
+	assert.equal(lines.filter((l) => l === SLEEP_LINE_20).length, 1, "one 20 s wait");
+	const loop = lines.indexOf(LOOP_LINE_20), wait = lines.indexOf(SLEEP_LINE_20);
+	assert.ok(wait > loop, "the wait is the loop's");
+	assert.equal(lines[wait + 1], "done", "the wait ends each round");
+	assert.ok(!lines.some((l) => /\btrap\b/.test(l) && l !== LOOP_LINE_20), "no other trap");
+	assert.ok(!lines.some((l) => l.trim() === "sleep 2"), "no 2 s wait");
 });
 
 test("the wake sends no bind and no restart of kwlook", { skip }, async (t) => {

@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
 # The APKs the android image ships changed (build.sh, tools/apk.py apply),
-# each signed again with KW_ANDROID_KEY: PackageManager reads a system
-# partition app's certificates with no former signer to match on a first
-# boot, WebViewUpdateService takes a system app as a provider whoever signed
-# it, and an overlay preinstalled on /product may overlay any value its
-# target declares in no <overlayable> (the product partition's policy, which
-# needs no signature), as these values are.
+# each signed again with KW_ANDROID_KEY but a keep line's (its own signing
+# block stays): PackageManager reads a system partition app's certificates
+# with no former signer to match on a first boot, WebViewUpdateService takes
+# a system app as a provider whoever signed it, and an overlay preinstalled
+# on /product may overlay any value its target declares in no <overlayable>
+# (the product partition's policy, which needs no signature), as these
+# values are.
 #
 #   PATH ORIGINAL EDITED SCHEMES TOKEN...
 #
 # ORIGINAL and EDITED: SHA-256 of the input's file and of the unsigned edit
-# (apk.py edit prints it). Tokens: a PREFIX takes its entries out, +GLOB
-# stores deflated entries, arsc:EDIT changes resources.arsc (tools/arsc.py),
-# when:PACKAGE applies the line only when the image leaves PACKAGE out.
+# (apk.py edit, or apk.py keep, prints it). SCHEMES: v2, v3 or v2,v3, or
+# keep (the v1 files and the signing block stay). Tokens: a PREFIX takes its
+# entries out, +GLOB stores deflated entries, arsc:EDIT changes
+# resources.arsc (tools/arsc.py), when:PACKAGE applies the line only when
+# the image leaves PACKAGE out.
 #
 # The kept overlays whose values name a package the image leaves out, less
 # those values: a dropped value falls back to the target's own ("" for
@@ -50,3 +53,15 @@ product/app/webview/webview.apk 08ceb1e387a17d84610072c7851b183e2fa3ca4e16513c80
 # lib/arm64, and nothing reads the APK's copies); F-Droid's v1 signature
 # files out (Android checks v2 and v3 alone for this minSdk 26 app).
 product/app/org.mozilla.fennec_fdroid/org.mozilla.fennec_fdroid.apk 657e5cdc11fae8e14676a4f96c82f665bac792f6f989e2838700e7356656e0d8 54cb970a6b6aa97bc01e359d5fdfc7c6a566f9ca7874e8c40ada3d55835416a1 v2,v3 lib/ META-INF/D0EF7A98.SF META-INF/D0EF7A98.RSA META-INF/MANIFEST.MF +classes*.dex
+# LatinIME with English suggestions only: the main dictionaries but en,
+# en_US, en_GB and en_AU out (51 MB stored; another language's keyboard then
+# has no suggestions); its dex stays byte for byte (its odex names the dex's
+# CRC).
+product/app/LatinIME/LatinIME.apk 42c68514d11bb6ca4c67c1beb962a49d32ceb3a7e038de58e6410fec6fc0f585 b5154409fc92812911557842c31640ac4c375048717ea84d6cce7afaa8d8f715 v2,v3 res/raw/main_bg.dict res/raw/main_cs.dict res/raw/main_da.dict res/raw/main_de.dict res/raw/main_el.dict res/raw/main_es.dict res/raw/main_fi.dict res/raw/main_fr.dict res/raw/main_hr.dict res/raw/main_hu.dict res/raw/main_it.dict res/raw/main_iw.dict res/raw/main_ka.dict res/raw/main_lb.dict res/raw/main_lt.dict res/raw/main_lv.dict res/raw/main_nb.dict res/raw/main_nl.dict res/raw/main_pl.dict res/raw/main_pt_br.dict res/raw/main_pt_pt.dict res/raw/main_ro.dict res/raw/main_ru.dict res/raw/main_sl.dict res/raw/main_sr.dict res/raw/main_sv.dict res/raw/main_tr.dict res/raw/main_uk.dict
+# microG without its x86, x86_64 and 32-bit ARM libraries (67 MB stored; the
+# arm64 ones are extracted into its lib/arm64). It is never signed again
+# (signature spoofing checks its certificate): keep puts its own signing
+# block back, whose digests then no longer match; PackageManager reads a
+# system partition app's certificate without checking them, which a boot
+# of the image must show.
+product/priv-app/com.google.android.gms/com.google.android.gms.apk 1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382 0cb7b8f95cb98ee1dc0829d158fbe046ae9016b30ec5e5720cd51cbca6581cbe keep lib/x86/ lib/x86_64/ lib/armeabi-v7a/

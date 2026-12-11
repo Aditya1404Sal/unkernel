@@ -16,17 +16,22 @@
 #                   kernel command line, light or dark (the default), whose
 #                   wallpaper is the default one (ro.config.wallpaper)
 #   look.sh         the service kwlook (provision.sh starts it once the boot
-#                   completed): checks the night mode every 2 s and applies
-#                   the other look when it differs from the one applied
+#                   completed): checks the night mode every 20 s, at once on a
+#                   USR1 (the page sends one after it sets the night mode),
+#                   and applies the other look when it differs from the one
+#                   applied; an idle check runs `cmd uimode night` and no
+#                   other program
 #
 # On the lock screen the light look sets the clock's seed colour, and a
 # SystemUI that started in the other look is restarted while the lock screen
 # is on, for the date's colour. Each look applied logs `kwlook: LOOK set in
 # N s` on the kernel log, a switch's once that restart is done too.
+# KW_LOOK_ROOT, unset on the phone, is a folder the paths lie under (tools/test_look.py).
 
-k=/dev/kmsg
-state=/data/local/tmp/kw/look
-ui=/data/local/tmp/kw/ui
+r=${KW_LOOK_ROOT:-}
+k=$r/dev/kmsg
+state=$r/data/local/tmp/kw/look
+ui=$r/data/local/tmp/kw/ui
 U=content://com.android.launcher3.grid_control
 # The lock screen clock draws the palette's accent2_600 on a light wallpaper, too light under the lock screen's dim;
 # the light look gives it this seed colour, kw-light.png's accent2_800 (tools/wallpaper.py: it changes with DAWN_*).
@@ -35,10 +40,10 @@ seed='{"seedColor":-13881534}'
 # try SECS CMD...: CMD every 0.5 s until it runs with no error (once the service or provider it needs is up), SECS
 # seconds at most (of uptime: the clock may be set meanwhile).
 try() {
-	end=$(($(cut -d. -f1 /proc/uptime) + $1))
+	end=$(($(cut -d. -f1 $r/proc/uptime) + $1))
 	shift
 	until o=$("$@" 2>&1) && ! echo "$o" | grep -q -i -E "error|exception|can't find service"; do
-		[ "$(cut -d. -f1 /proc/uptime)" -lt $end ] || { echo "kwlook: $*: $(echo "$o" | head -n 1)" > $k; return 1; }
+		[ "$(cut -d. -f1 $r/proc/uptime)" -lt $end ] || { echo "kwlook: $*: $(echo "$o" | head -n 1)" > $k; return 1; }
 		sleep 0.5
 	done
 }
@@ -94,10 +99,10 @@ first() {
 	clock $l
 	try 180 cmd uimode night $m
 	try 180 content insert --uri content://lineagesettings/secure --bind name:s:berry_black_theme --bind value:s:1
-	a=$(cut -d' ' -f1 /proc/uptime)
+	a=$(cut -d' ' -f1 $r/proc/uptime)
 	icons $l
 	echo $l > $state
-	echo "kwlook: $l: its settings at $a s, its icons at $(cut -d' ' -f1 /proc/uptime) s after the boot" > $k
+	echo "kwlook: $l: its settings at $a s, its icons at $(cut -d' ' -f1 $r/proc/uptime) s after the boot" > $k
 	echo "kwlook: $l set in $(($(date +%s) - t)) s" > $k
 }
 
@@ -114,46 +119,73 @@ look() {
 	echo $1 > $state
 }
 
-# SystemUI's pid and start time (/proc/PID/stat's field 22, clock ticks after the boot): the first pid pidof names.
+# The look applied, in cur (shell builtins alone).
+applied() {
+	cur=
+	{ read -r cur < $state; } 2>/dev/null
+}
+
+# PID's start time in st (/proc/PID/stat's field 22, clock ticks after the boot), by shell builtins alone.
+started() {
+	st=
+	{ read -r st < $r/proc/$1/stat; } 2>/dev/null || return
+	set -- ${st##*") "}
+	st=
+	[ $# -ge 20 ] || return
+	shift 19
+	st=$1
+}
+
+# SystemUI's pid and start time in id, empty when none runs: the first pid pidof names.
 systemui() {
 	set -- $(pidof com.android.systemui)
-	[ -z "$1" ] || echo "$1 $(sed 's/.*) //' /proc/$1/stat | cut -d' ' -f20)"
+	id=
+	if [ -n "$1" ] && started $1; then id="$1 $st"; fi
+}
+
+# Whether the SystemUI that ui names still runs, the same pid with the same start time (shell builtins alone).
+same() {
+	{ read -r p s l < $ui; } 2>/dev/null && started $p && [ "$st" = "$s" ]
 }
 
 # The lock screen's date takes its colour once, when SystemUI starts (dark on a light wallpaper, light on a dark one),
 # and keeps it. With the lock screen on, a SystemUI that started in the other look is restarted once the new look's
 # colours are applied. A SystemUI not seen before (a restart) started in the look applied.
 lockdate() {
-	id=$(systemui)
+	systemui
 	[ -n "$id" ] || return
+	applied
 	{ read -r p s l < $ui; } 2>/dev/null
-	[ "$p $s" = "$id" ] || { echo "$id $(cat $state)" > $ui; return; }
-	[ "$l" = "$(cat $state)" ] && return
+	[ "$p $s" = "$id" ] || { echo "$id $cur" > $ui; return; }
+	[ "$l" = "$cur" ] && return
 	[ "$(locksettings get-disabled 2>/dev/null)" = false ] || return
 	sleep 8
 	echo "kwlook: SystemUI restarted for the lock screen's date" > $k
 	kill $p
-	n=0
-	while { [ -z "$(systemui)" ] || [ "$(systemui)" = "$id" ]; } && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); done
-	echo "$(systemui) $(cat $state)" > $ui
+	was=$id n=0
+	systemui
+	while { [ -z "$id" ] || [ "$id" = "$was" ]; } && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); systemui; done
+	echo "$id $cur" > $ui
 }
 
 [ "$1" != first ] || { first; exit; }
 # SystemUI started before this service, in the look applied then.
-id=$(systemui)
-[ -z "$id" ] || echo "$id $(cat $state 2>/dev/null)" > $ui
-while :; do
+systemui
+[ -z "$id" ] || { applied; echo "$id $cur" > $ui; }
+# Each round: the night mode; a look to apply, or lockdate once SystemUI is another; then 20 s, or less after a USR1.
+trap "woke=1" USR1; while :; do
 	case "$(cmd uimode night 2>/dev/null)" in
 	*yes) m=dark ;;
 	*no) m=light ;;
 	*) m= ;;
 	esac
-	if [ -n "$m" ] && [ "$m" != "$(cat $state 2>/dev/null)" ]; then
+	applied
+	if [ -n "$m" ] && [ "$m" != "$cur" ]; then
 		look $m || { sleep 30; continue; }
 		lockdate
 		echo "kwlook: $m set in $(($(date +%s) - t)) s" > $k
-	else
+	elif ! same; then
 		lockdate
 	fi
-	sleep 2
+	[ -n "$woke" ] || { sleep 20 & wait $! || kill $! 2>/dev/null; }; woke=
 done

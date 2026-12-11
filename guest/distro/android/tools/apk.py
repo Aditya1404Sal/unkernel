@@ -15,6 +15,14 @@
       signing block left out. Each token must match, and a v1 signature's
       files must be among the ones taken out (the new signature is the only
       one).
+    apk.py keep IN OUT TOKEN...     IN changed by the TOKENs (as edit, but its
+                                    v1 signature's files stay: a token that
+                                    takes one out is refused), then IN's APK
+                                    Signing Block put back as it is, right
+                                    after the entries and before the new
+                                    central directory; its digests no longer
+                                    match. Prints the edit's SHA-256 (a keep
+                                    line's EDITED)
     apk.py sign KEY.p12 SCHEMES IN OUT
                                     IN (unsigned) signed with the key and
                                     certificate of KEY.p12 by the APK
@@ -23,9 +31,10 @@
                                     --alignment-preserved: zero padding to a
                                     4096-byte boundary, then the APK Signing
                                     Block (padded to a multiple of 4096)
-    apk.py verify APK...            each scheme's digests and signatures
-                                    checked; prints the signer certificate's
-                                    SHA-256
+    apk.py verify APK...            each scheme's signatures checked and its
+                                    digests compared; prints the signer
+                                    certificate's SHA-256 and the schemes
+                                    whose digests are stale (exit 1 then)
     apk.py apply STAGE SPEC KEY.p12 PACKAGES.json OUT.json
                                     each line of SPEC (but # lines),
                                     PATH ORIG EDITED SCHEMES TOKEN...:
@@ -33,7 +42,10 @@
                                     (SHA-256), edited (checked against
                                     EDITED), signed, verified and
                                     written in place (its mode, owner and
-                                    SELinux label stay); a when:PACKAGE token
+                                    SELinux label stay); SCHEMES keep: kept
+                                    as `keep` does, never signed again, and
+                                    checked to name the original's schemes
+                                    and certificate; a when:PACKAGE token
                                     skips the line unless trim.py's
                                     PACKAGES.json lists PACKAGE as removed,
                                     and a PATH it removed is skipped.
@@ -183,8 +195,12 @@ def as_stored(span, data, align_field):
     return bytes(head) + span[30:30 + nl], extra, data
 
 
-def edit(d, tokens):
-    """d changed by tokens (see the top), unsigned; returns (bytes, what changed)."""
+def is_v1(name):
+    return name.startswith("META-INF/") and (name == "META-INF/MANIFEST.MF" or name.endswith(V1_FILES))
+
+
+def edit(d, tokens, keep=False):
+    """d changed by tokens (see the top), unsigned; returns (bytes, what changed). keep: the v1 files stay."""
     prefixes = tuple(t for t in tokens if not t.startswith(("+", "arsc:")))
     stores = [t[1:] for t in tokens if t.startswith("+")]
     arsc_edits = [t[5:] for t in tokens if t.startswith("arsc:")]
@@ -198,10 +214,12 @@ def edit(d, tokens):
     for name, off, _ in sorted(recs, key=lambda r: r[1]):
         span = d[off:after[off]]
         hit = [p for p in prefixes if name.startswith(p)]
+        if hit and keep and is_v1(name):
+            die(f"{name}: a v1 signature file {' '.join(hit)} takes out (keep leaves the signature as it is)")
         if hit:
             used.update(hit)
             continue
-        if name.startswith("META-INF/") and (name == "META-INF/MANIFEST.MF" or name.endswith(V1_FILES)):
+        if is_v1(name) and not keep:
             die(f"{name}: a v1 signature file the tokens leave in (name it, so the new signature is the only one)")
         if span[:4] != b"PK\x03\x04":
             die(f"{name}: no local header at {off}")
@@ -373,6 +391,20 @@ def sign(d, schemes, signer):
     return entries + blk + cd + bytes(eocd)
 
 
+def keep_block(orig, e):
+    """e (an unsigned edit of orig) with orig's APK Signing Block back in, as it is: e's entries, the block, e's central
+    directory, its end record's offset moved."""
+    end, cd_off, _, _ = sections(orig)
+    if end == cd_off:
+        die("keep: the original has no signing block")
+    e_end, e_cd, cd, _ = sections(e)
+    if e_end != e_cd:
+        die("keep: the edit is signed already")
+    eocd = bytearray(e[-22:])
+    struct.pack_into("<I", eocd, 16, e_cd + cd_off - end)
+    return e[:e_cd] + orig[end:cd_off] + cd + bytes(eocd)
+
+
 def parse_schemes(text):
     names = {"v2": V2, "v3": V3}
     out = [names.get(s) for s in text.split(",")]
@@ -399,8 +431,9 @@ def lp_read(b, p):
     return b[p + 4:p + 4 + n], p + 4 + n
 
 
-def verify(d):
-    """Checks each v2 and v3 signer; returns ({scheme name}, the certificate's SHA-256)."""
+def verify(d, stale_ok=False):
+    """Checks each v2 and v3 signer; returns ([scheme names], the certificate's SHA-256, [schemes whose content digest
+    does not match]). A digest that does not match stops it unless stale_ok (a keep, whose entries changed)."""
     end, cd_off, cd, _ = sections(d)
     if end == cd_off:
         die("not signed")
@@ -412,7 +445,7 @@ def verify(d):
         p += 8 + n
     eocd = bytearray(d[-22:])
     struct.pack_into("<I", eocd, 16, end)
-    found, certs = [], set()
+    found, certs, stale = [], set(), []
     for scheme, name in ((V2, "v2"), (V3, "v3")):
         if scheme not in pairs:
             continue
@@ -439,8 +472,9 @@ def verify(d):
                 if not hash_name:
                     die(f"{name}: signature algorithm {alg:#x}")
                 with tempfile.TemporaryDirectory() as t:
-                    open(os.path.join(t, "key"), "wb").write(key)
-                    open(os.path.join(t, "sig"), "wb").write(lp_read(s, 4)[0])
+                    for fname, data in (("key", key), ("sig", lp_read(s, 4)[0])):
+                        with open(os.path.join(t, fname), "wb") as h:
+                            h.write(data)
                     r2 = subprocess.run(["openssl", "dgst", f"-{hash_name}", "-verify", os.path.join(t, "key"),
                                          "-keyform", "DER", "-signature", os.path.join(t, "sig")],
                                         input=signed, capture_output=True)
@@ -450,11 +484,14 @@ def verify(d):
                 alg = struct.unpack_from("<I", dg)[0]
                 hash_name = {0x0103: "sha256", 0x0104: "sha512"}[alg]
                 if lp_read(dg, 4)[0] != content_digest(hash_name, [d[:end], cd, bytes(eocd)]):
-                    die(f"{name}: the content digest does not match")
+                    if not stale_ok:
+                        die(f"{name}: the content digest does not match")
+                    if name not in stale:
+                        stale.append(name)
             certs.add(sha(cert))
     if not found or len(certs) != 1:
         die("no v2 or v3 signer, or more than one certificate")
-    return found, certs.pop()
+    return found, certs.pop(), stale
 
 
 # ---- the spec ----
@@ -470,7 +507,8 @@ def apply(stage, spec, key, packages, out):
             continue
         if len(f) < 5:
             die(f"{spec}: a short line: {line.strip()}")
-        rel, orig, edited, schemes, tokens = f[0], f[1], f[2], parse_schemes(f[3]), f[4:]
+        rel, orig, edited, keep, tokens = f[0], f[1], f[2], f[3] == "keep", f[4:]
+        schemes = None if keep else parse_schemes(f[3])
         when = [t[5:] for t in tokens if t.startswith("when:")]
         tokens = [t for t in tokens if not t.startswith("when:")]
         if when and not set(when) <= removed:
@@ -483,18 +521,29 @@ def apply(stage, spec, key, packages, out):
         d = open(p, "rb").read()
         if sha(d) != orig:
             die(f"/{rel}: sha256 {sha(d)}, not the original {orig}")
-        e, (dropped, stored) = edit(d, tokens)
+        e, (dropped, stored) = edit(d, tokens, keep)
         if sha(e) != edited:
             die(f"/{rel} edited: sha256 {sha(e)}, not {edited}")
-        s = sign(e, schemes, signer)
-        names, cert = verify(s)
+        record = {}
+        if keep:
+            names0, cert0, _ = verify(d)
+            s = keep_block(d, e)
+            names, cert, stale = verify(s, stale_ok=True)
+            if (names, cert) != (names0, cert0):
+                die(f"/{rel} kept: {','.join(names)} by {cert}, not the original's {','.join(names0)} by {cert0}")
+            how = (f"its signing block kept ({','.join(names)}, certificate {cert}; "
+                   f"stale digests: {','.join(stale) or 'none'})")
+            record = {"kept": True, "certificate": cert, "staleDigests": stale}
+        else:
+            s = sign(e, schemes, signer)
+            names, _, _ = verify(s)
+            how = f"signed {','.join(names)}"
         with open(p, "r+b") as h:
             h.write(s)
             h.truncate()
-        print(f"/{rel}: {len(d)} B -> {len(s)} B ({dropped} entries out, {stored} changed; {' '.join(tokens)}), "
-              f"signed {','.join(names)}")
+        print(f"/{rel}: {len(d)} B -> {len(s)} B ({dropped} entries out, {stored} changed; {' '.join(tokens)}), {how}")
         done.append({"path": f"/{rel}", "original": orig, "edited": edited, "signed": sha(s), "schemes": names,
-                     "edits": tokens})
+                     "edits": tokens, **record})
     with open(out, "w") as h:
         json.dump({"certificate": sha(signer.cert), "apks": done}, h, indent=1)
 
@@ -505,19 +554,34 @@ def main():
         out, (dropped, changed) = edit(open(a[1], "rb").read(), a[3:])
         open(a[2], "wb").write(out)
         print(f"{a[2]}: {len(out)} B, {dropped} entries out, {changed} changed, sha256 {sha(out)}")
+    elif a[:1] == ["keep"] and len(a) >= 4:
+        d = open(a[1], "rb").read()
+        e, (dropped, changed) = edit(d, a[3:], keep=True)
+        out = keep_block(d, e)
+        names, cert, stale = verify(out, stale_ok=True)
+        open(a[2], "wb").write(out)
+        print(f"{a[2]}: {len(out)} B, {dropped} entries out, {changed} changed, the edit's sha256 {sha(e)}; "
+              f"its signing block kept: {','.join(names)}, certificate sha256 {cert}, "
+              f"stale digests: {','.join(stale) or 'none'}")
     elif a[:1] == ["sign"] and len(a) == 5:
         out = sign(open(a[3], "rb").read(), parse_schemes(a[2]), Signer(a[1]))
         open(a[4], "wb").write(out)
         print(f"{a[4]}: {len(out)} B, sha256 {sha(out)}")
     elif a[:1] == ["verify"] and len(a) >= 2:
+        bad = False
         for f in a[1:]:
-            names, cert = verify(open(f, "rb").read())
-            print(f"{f}: {','.join(names)}, certificate sha256 {cert}")
+            names, cert, stale = verify(open(f, "rb").read(), stale_ok=True)
+            bad |= bool(stale)
+            why = f"; the content digests of {','.join(stale)} are stale (its entries changed after signing)"
+            print(f"{f}: {','.join(names)}, certificate sha256 {cert}{why if stale else ''}")
+        if bad:
+            sys.exit(1)
     elif a[:1] == ["apply"] and len(a) == 6:
         apply(a[1].rstrip("/"), a[2], a[3], a[4], a[5])
     else:
-        die("usage: apk.py edit IN OUT TOKEN... | sign KEY.p12 SCHEMES IN OUT | verify APK... | "
+        die("usage: apk.py edit IN OUT TOKEN... | keep IN OUT TOKEN... | sign KEY.p12 SCHEMES IN OUT | verify APK... | "
             "apply STAGE SPEC KEY.p12 PACKAGES.json OUT.json")
 
 
-main()
+if __name__ == "__main__":
+    main()
