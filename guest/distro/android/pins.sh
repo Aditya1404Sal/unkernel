@@ -43,9 +43,11 @@ ANDROID_APPS_LIBS=(org.mozilla.fennec_fdroid)
 
 # The privileged apps, "FILE SHA256 URL": microG 0.3.18.252432 (Apache-2.0),
 # GmsCore and its Companion (the Play Store stand-in), the release builds of
-# github.com/microg/GmsCore. Each goes into /product/priv-app/PACKAGE as it
-# is: the signature spoofing checks microG's own certificate, so these APKs
-# are never changed or signed again. PACKAGE is the file name before its "-".
+# github.com/microg/GmsCore. Each goes into /product/priv-app/PACKAGE and is
+# never signed again: the signature spoofing checks microG's own
+# certificate. The Companion goes in as it is; GmsCore loses its x86, x86_64
+# and 32-bit ARM libraries, its own signing block kept (apk-edits' keep
+# line). PACKAGE is the file name before its "-".
 ANDROID_PRIV_APPS_URL="https://github.com/microg/GmsCore/releases/download/v0.3.18.252432"
 ANDROID_PRIV_APPS=(
 	"com.google.android.gms-252432036.apk 1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382 $ANDROID_PRIV_APPS_URL/com.google.android.gms-252432036.apk"
