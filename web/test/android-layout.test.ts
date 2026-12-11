@@ -145,6 +145,26 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
 });
 
+test("the legal footer: in the column's flow, but under the column and out of the flow on a stacked page while the phone runs", () => {
+	// The running stage keeps what the slim row alone leaves (ROW_H, EDGE_ROW_H); the page scrolls down to the footer.
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] #android-column').position, "relative");
+	const hung = decls('#android[data-layout="stack"][data-phase="phone"] .android-legal');
+	assert.equal(hung.position, "absolute");
+	assert.equal(hung.top, "100%");
+	assert.equal(decls(".android-legal").position, undefined, "in the flow everywhere else");
+	// The landing words' edges: none on a wide page, 8 px below 640 px.
+	assert.equal(decls(".android-legal")["padding-bottom"], "12px");
+	assert.equal(decls(".android-legal").padding, undefined);
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	assert.equal(decls('#android[data-layout="stack"] :is(.android-col-landing, .android-notes, .android-legal)', narrow)["padding-inline"], "8px");
+});
+
+test("Get files scrolls the wide column to its top before its panel covers it, as Terminal does", () => {
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /const toggleFiles = \(\) => \{\n\tconst s = androidUi\.get\(\);\n\tif \(!s\.filesOpen && s\.layout === "wide"\) document\.getElementById\("android-column"\)\?\.scrollTo\(0, 0\);\n\tuiFiles/);
+	assert.match(row, /if \(layout === "wide"\) document\.getElementById\("android-column"\)\?\.scrollTo\(0, 0\);\n\tflushSync/);
+});
+
 test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
 	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });
 	assert.deepEqual(portalPlace(100, "wide"), { size: 76, edge: false, label: false });

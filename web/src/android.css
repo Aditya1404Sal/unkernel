@@ -30,7 +30,8 @@
 }
 /* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
    brand row and the headline in the first view; once the phone runs, what the slim row (the column's only part in the
-   flow then) leaves, with narrow edges, so the phone is at least today's. */
+   flow then: the legal footer hangs under it, below the first view) leaves, with narrow edges, so the phone is at least
+   today's. */
 #android[data-layout="stack"] { grid-template-rows: auto calc(100% - 151px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-py: 12px; --stage-px: 8px; }
 
@@ -247,8 +248,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android-column { grid-area: column; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #android[data-phase="phone"] .android-col-landing, #android[data-phase="landing"] .android-col-panel { display: none; }
 #android[data-layout="wide"] #android-column { position: relative; overflow-y: auto; overscroll-behavior: contain; }
-/* The column's overlay (the terminal's panel: TermPanel.tsx, absolute, inset 0) sits on the column's box: the column is
-   at its top when it opens (PhoneRow.tsx) and does not scroll while it shows. */
+/* The column's overlays (the terminal's panel: TermPanel.tsx; the Get files panel: FilesPanel.tsx; absolute, inset 0) sit
+   on the column's box: the column is at its top when one opens (PhoneRow.tsx) and does not scroll while it shows. */
 #android-column:has(#term-panel:not([data-hidden])) { overflow: hidden; }
 #android[data-layout="wide"] :is(.android-col-landing, .android-col-panel) { margin-block: auto; }
 #android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
@@ -281,12 +282,16 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-how { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--color-muted); }
 .android-how span { padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; }
 .android-how i { color: var(--color-faint); font-style: normal; }
-/* The legal footer (LegalFoot.tsx): ends the column in both phases; wraps, never overlaps (it is in the flow). */
-.android-legal { flex: none; margin-top: 24px; padding: 0 8px 12px; font-size: 11px; line-height: 1.5; color: var(--color-faint); }
+/* The legal footer (LegalFoot.tsx): ends the column in both phases, in the flow (it wraps and covers nothing), with the
+   landing words' edges. On a stacked page while the phone runs it hangs under the column, out of the flow, so the stage
+   keeps what the slim row leaves (android-layout.ts ROW_H, EDGE_ROW_H) and the page scrolls down to the footer. */
+.android-legal { flex: none; margin-top: 24px; padding-bottom: 12px; font-size: 11px; line-height: 1.5; color: var(--color-faint); }
 .android-legal p { margin: 0 0 6px; }
 .android-legal nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .android-legal a { color: var(--color-muted); text-decoration: underline; }
 #android[data-layout="stack"] .android-legal { align-self: center; width: min(100%, 560px); }
+#android[data-layout="stack"][data-phase="phone"] #android-column { position: relative; }
+#android[data-layout="stack"][data-phase="phone"] .android-legal { position: absolute; top: 100%; left: 50%; translate: -50% 0; padding-bottom: calc(12px + var(--sb)); }
 .android-foot { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-faint); }
 /* The screen size switch: in the column's rows, and in the panel's Screen row once the phone runs. */
 .android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
@@ -664,7 +669,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android[data-layout="stack"][data-phase="phone"] .android-frame { --bezel: 0px; border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-screen { border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-cc { padding: 6px 8px 10px; }
-	#android[data-layout="stack"] :is(.android-col-landing, .android-notes) { padding-inline: 8px; }
+	#android[data-layout="stack"] :is(.android-col-landing, .android-notes, .android-legal) { padding-inline: 8px; }
 	/* Terminal, Files and Theme are their icons (each name the button's aria-label), so the slim row keeps two lines at 390 px. */
 	#android[data-layout="stack"] #row-term .cc-term-name { display: none; }
 	#android[data-layout="stack"] #row-files .cc-files-name { display: none; }

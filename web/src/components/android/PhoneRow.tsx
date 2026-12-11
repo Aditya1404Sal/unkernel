@@ -42,9 +42,10 @@ function toggleTerm() {
 const more = () => (androidUi.get().popover ? androidUi.set({ popover: false }) : openMore());
 
 const B = "btn btn-sm android-key";
-/** Opens or closes Files; opening reads the open tab. */
+/** Opens or closes Files; opening reads the open tab. On a wide page the column scrolls to its top first, as for Terminal. */
 const toggleFiles = () => {
 	const s = androidUi.get();
+	if (!s.filesOpen && s.layout === "wide") document.getElementById("android-column")?.scrollTo(0, 0);
 	uiFiles({ filesOpen: !s.filesOpen });
 	if (!s.filesOpen) filesApi()?.list(s.filesTab);
 };
