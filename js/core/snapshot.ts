@@ -681,7 +681,7 @@ function headerLength(n: number): number {
  * memory (whole 64 KiB chunks, at most 4 GiB, or 16 GiB, V8's bound, for
  * memory64), the input and the chunk count (at most the memory's chunks).
  */
-function checkHeader(h: ReturnType<typeof JSON.parse>, versions: readonly number[] = [1, 2]): ReturnType<typeof JSON.parse> {
+export function checkHeader(h: ReturnType<typeof JSON.parse>, versions: readonly number[] = [1, 2]): ReturnType<typeof JSON.parse> {
 	if (!h || typeof h !== "object") throw new Error("snapshot: the header is not an object");
 	if (!versions.includes(h.version)) throw new Error(`unsupported snapshot version ${h.version}`);
 	const n = h.memoryBytes;
@@ -696,14 +696,14 @@ function checkHeader(h: ReturnType<typeof JSON.parse>, versions: readonly number
  * at most 2 GiB - 1 (the renderer refuses to save a larger blob), so a
  * stream is not asked for a buffer no snapshot needs.
  */
-function gpuLength(h: ReturnType<typeof JSON.parse>): number {
+export function gpuLength(h: ReturnType<typeof JSON.parse>): number {
 	if (h.gpuBytes === undefined) return 0;
 	if (!Number.isInteger(h.gpuBytes) || h.gpuBytes < 0 || h.gpuBytes > 0x7fffffff) throw new Error(`snapshot: bad gpuBytes ${h.gpuBytes}`);
 	return h.gpuBytes;
 }
 
 /** The snapshot a checked header describes, all but its memory, with the file's input and gpu bytes. */
-function headerSnapshot(h: ReturnType<typeof JSON.parse>, input: Uint8Array, gpu?: Uint8Array): Omit<KernelSnapshot, "memory"> {
+export function headerSnapshot(h: ReturnType<typeof JSON.parse>, input: Uint8Array, gpu?: Uint8Array): Omit<KernelSnapshot, "memory"> {
 	const ttys = Array.isArray(h.ttys) ? (h.ttys as TtySessionSnapshot[]).filter((t) => t && typeof t.id === "string") : [];
 	return { version: 1, fingerprint: h.fingerprint, cpus: Number.isInteger(h.cpus) && h.cpus > 1 ? h.cpus : 1, memory64: h.memory64, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
 		disks: Array.isArray(h.disks) ? h.disks : [], devices: h.devices && typeof h.devices === "object" ? h.devices : {}, ...(ttys.length ? { ttys } : {}), ...(gpu?.length ? { gpu } : {}) };

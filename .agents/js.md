@@ -2554,9 +2554,28 @@ diff from another set, whose batches refer to that set's pages.
   `--from` takes a full set and its pack directory, checked by
   `pagesSha256`. It checks the pack and pdiff's header, writes through
   `OUT.part`, and prints the size, N, M and batches, then pdiff's stats.
-  Real sets take about 3 GB and 6 threads to encode.
-- Test: `test/kwpset-pack.test.ts`; its make, fixture and `-T` tests run
-  when `$KW_BUILD/zstd/pdiff` exists. The fixtures
+  Real sets take about 3 GB and 6 threads to encode. `node
+  guest/tools/kwpset.ts verify FILE.kwpset SNAP.kwsnap.gz [--from
+  SOURCE.kwpset]` decodes the set (a diff's source first, into a temporary
+  file) and compares it with the saved snapshot: memory, GPU state, header
+  fields, input, used chunks and `pagesSha256`; it prints `ok` and the ms
+  of each part, or each difference and exits 1.
+- **Decoder** (kwpset.ts, universal): `readKwpset(blob, zstd)` reads and
+  checks everything before the batches (magic, format, head size,
+  `checkHeader({ ...head.snapshot, chunks: 0 })`, N = M + GPU pages, the
+  map's popcount and size, the body header against the head) into a
+  `KwpsetFile`. `decodeKwpset(f, blob, { zstd, sink, old?, signal?,
+  onBatch? })` decodes the batches into a `PageSink` (pages by number,
+  read back for self refs): `memorySink(f, memory, gpu)` (its `used()` is
+  the map for setUsedChunks) or `fileSink(read, write)` (page j at j *
+  4096: a diff's source). A diff needs `old`, the source file's sha256 and
+  its pages; without it, or with another, it is refused before any write.
+  `kwpsetSnapshot({ head, input }, memory, gpu)` is the restorable
+  snapshot. Refusals are `KwpsetError`, kind "data" or "source"; the
+  signal is checked between batches.
+- Test: `pnpm test:kwpset`. `test/kwpset.test.ts` decodes the fixtures and
+  crafted damaged files; `test/kwpset-pack.test.ts`'s make, fixture and
+  `-T` tests run when `$KW_BUILD/zstd/pdiff` exists. The fixtures
   (`test/fixtures/kwpset/{a.full,b.full,a-b,b-a}.kwpset`, 3 batches each)
   are what `KW_BUILD=... node test/fixtures/kwpset/make.ts` writes:
   `fixtureSnapshot("a" | "b")` makes two seeded 16 MiB machines.
