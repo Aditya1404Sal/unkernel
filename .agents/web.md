@@ -4264,22 +4264,17 @@ web/test/sha256-stream.test.ts web/test/share.test.ts`.
   should show `collected` keeping up with `freed`, uncollected modules in
   the hundreds, and `refused` 0. Not yet measured on a phone.
 
-## The relay scripts (`web/public/relay.sh`, `relay.ps1`)
+## The relay scripts (the wasmdroid repo's `relay/`)
 
-Vite's public folder serves both at the site's root once the site is assembled (the site's assembly
-copies them by name, with `Content-Type: text/plain`). Each checks for Python 3.9 or newer, installs a
-pinned open-source Wisp server (wisp-server-python 0.11.0, its imports pinned with SHA-256 hashes,
-`--no-deps --only-binary :all: --require-hashes`) once into `~/.wasmdroid-relay`, writes the same
-launcher (`launch.py`, the server's command line with the relay's rules) into that folder and runs
-it on 127.0.0.1 only, port 6001 (`WASMDROID_RELAY_PORT` changes it). The launcher serves one page:
-a WebSocket whose Origin is not `https://wasmdroid.dev` (`WASMDROID_RELAY_ORIGIN` for the test
-site, taken in lower case with no trailing slash), or has none, gets 403. After the name lookup,
-for TCP and UDP, it refuses an explicit list (loopback, private, link-local, unique local, the
-shared address space 100.64.0.0/10, multicast, unspecified, reserved 240.0.0.0/4, benchmarking,
-protocol assignments, documentation, 6to4; for NAT64's 64:ff9b::/96 the IPv4 address inside; not
-Python's `is_private`, whose table differs between versions) and this computer's interface
-addresses with their networks (an IPv6 one at least its /64), read again at each connect. The
-script waits until it answers, prints
-`RELAY_SCRIPT_SAYS` (the link `https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/`) and stops it on
-Ctrl+C, Ctrl+\, hang-up or TERM. `RELAY_LOCAL` is that address;
-`web/test/wasmdroid-relay-script.test.ts` pins both scripts to the copy, the pins and one launcher.
+The scripts the relay guide's commands run (`relay.sh` for macOS and Linux, `relay.ps1` for Windows) and the
+program they run, `wasmdroid-relay`, live in the wasmdroid repo's `relay/`, not in this tree; the site's assembly
+puts the scripts at its root (`/relay.sh`, `/relay.ps1`, text/plain) and the programs under `/relay/`
+(`wasmdroid-relay-<os>-<arch>`, `.exe` on Windows). Each script fetches this computer's program into
+`~/.wasmdroid-relay` when that folder does not hold it with the SHA-256 the script pins, checks it and runs it: no
+Python. The program (Go, Wisp v1 as `js/core/net-wisp.ts` speaks it, TCP and UDP) listens on 127.0.0.1 only, port
+6001 (`WASMDROID_RELAY_PORT`), takes a WebSocket only with the Origin `https://wasmdroid.dev`
+(`WASMDROID_RELAY_ORIGIN` for the test site) and refuses this computer, its networks and the special ranges after the
+name lookup. Once it listens it prints `RELAY_SCRIPT_SAYS` (the link
+`https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/`), and "The relay stopped." on Ctrl+C. `RELAY_LOCAL` is that
+address; `relay/scripts.test.mjs` there checks the scripts against `RELAY_SCRIPT_SAYS` and `relayCommand` (read from
+`web/src/wasmdroid-text.ts`), and `web/test/wasmdroid-relay-script.test.ts` here the link and the commands.

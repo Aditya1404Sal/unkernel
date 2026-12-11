@@ -635,8 +635,8 @@ test("the relay's words are the copy's", () => {
 	assert.equal(ownRelayNote("relay.example.com"), "The phone's internet goes through your private relay at relay.example.com.");
 	assert.equal(relayDownText("127.0.0.1:6001", true), "Your relay at 127.0.0.1:6001 does not answer. Check that it runs, and if Chrome asks, allow this page to reach devices on your local network.");
 	assert.equal(relayDownText("relay.example.com", false), "Your relay at relay.example.com does not answer.");
-	// The local relay script's address and what it prints (pinned against web/public/relay.sh and relay.ps1 in
-	// wasmdroid-relay-script.test.ts).
+	// The local relay's address and what it prints (pinned against the program and scripts in the wasmdroid repo's
+	// relay/ by its scripts.test.mjs).
 	assert.equal(RELAY_LOCAL, "ws://127.0.0.1:6001/");
 	assert.deepEqual(RELAY_SCRIPT_SAYS, [
 		"Your relay runs on this computer.",
