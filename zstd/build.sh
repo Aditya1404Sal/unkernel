@@ -7,7 +7,8 @@
 #                          and lib/decompress with zstd/zsd.c, zig cc (Zig 0.16,
 #                          $ZIG or zig on PATH); js/core/zstd-wasm.ts embeds it
 #   zstd/build.sh native   this host's cc: $build/zstd/libzstd.a (compress and
-#                          decompress), for the set encoder
+#                          decompress) and the set encoder $build/zstd/pdiff
+#                          (zstd/pdiff.c) linked against it
 #
 # $build is $KW_BUILD, default vendor/build. The source is $ZSTD_TARBALL, else
 # vendor/downloads/zstd-$ZSTD_VERSION.tar.gz, downloaded once; either is
@@ -78,8 +79,9 @@ native)
 		"${CC:-cc}" "${flags[@]}" -c "$f" -o "$o"
 		objs+=("$o")
 	done
-	rm -f "$out/libzstd.a"
+	rm -f "$out/libzstd.a" "$out/pdiff"
 	"${AR:-ar}" rcs "$out/libzstd.a" "${objs[@]}"
-	ls -l "$out/libzstd.a"
+	"${CC:-cc}" "${flags[@]}" -pthread -o "$out/pdiff" "$root/zstd/pdiff.c" "$out/libzstd.a"
+	ls -l "$out/libzstd.a" "$out/pdiff"
 	;;
 esac

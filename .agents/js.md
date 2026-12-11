@@ -2493,7 +2493,8 @@ parts that are easy to get wrong.
 - `zstd/build.sh wasm` builds it with `zig cc` (Zig 0.16, `$ZIG` or `zig`
   on PATH) into `$KW_BUILD/zstd/zsd.wasm`; `zstd/build.sh native` builds
   `$KW_BUILD/zstd/libzstd.a` (compress and decompress) with the host's
-  `cc` for the set encoder. The tarball is
+  `cc`, and the set encoder `$KW_BUILD/zstd/pdiff` against it (below). The
+  tarball is
   `$ZSTD_TARBALL` or a download into `vendor/downloads`, checked against
   `zstd/pins.sh` with `shasum -a 256`. The script does not source
   `kernel/tools/env.sh` (`realpath -m` stops it on macOS). The output is
@@ -2502,3 +2503,60 @@ parts that are easy to get wrong.
   1.5.7 CLI, commands in the test). Its build test runs `zstd/build.sh wasm`
   and compares with the embedded bytes when `zig version` is 0.16 and
   `ZSTD_TARBALL` is set.
+
+## Snapshot sets (KWPSET1: `js/core/kwpset.ts`, `zstd/pdiff.c`, `guest/tools/kwpset.ts`)
+
+A snapshot set is one file of the machine's pages, compressed in batches
+that the page decodes with the zstd decoder above: a full set, or a switch
+diff from another set, whose batches refer to that set's pages.
+
+- **File:** `"KWPSET1\n"`, a u32 head length (at most 16 MiB), the head
+  (JSON), the console input (the head's `snapshot.inputBytes`), the page
+  map (one zstd frame of `mapBytes`, content checksum on, of memoryBytes /
+  4096 bits, least significant bit first), then the pdiff body exactly as
+  `zstd/pdiff.c` writes it: `"PDIF0\0\0\0"`, u32 pageSize 4096, batchPages
+  1024, oldPages, newPages, nBatches, flags (bit 0: self refs); per batch:
+  varint nrefs, varint gaps of the ascending ref ids (the first absolute),
+  varint frameSize, the frame. Little-endian.
+- **Head:** `{ "format": "kwpset 1", "snapshot": <the KWSNAP header object
+  as encodeFileParts writes it, without "chunks">, "pages": N, "memPages":
+  M, "from": null | { "sha256": <the source full file's sha256>, "pages": P
+  }, "mapBytes": <the map frame's bytes>, "pagesSha256": <sha256 of the N
+  decoded pages> }`, in that order. `snapshotHeader(s)` (snapshot.ts) is the
+  one builder of the header object, for both. A reader checks `snapshot` as
+  a KWSNAP header with `chunks: 0`.
+- **Pages:** N = M + ceil(gpuBytes / 4096): the M non-zero 4 KiB pages of
+  guest memory in address order (the map's set bits), then the GPU blob in
+  4 KiB pages, the last zero-padded. Page j < M goes to the address of the
+  map's j-th set bit; page j >= M to the GPU blob at (j - M) * 4096, the
+  last cut at gpuBytes. A ref id r < P is the source's page r; r >= P is
+  this file's page r - P, which must be in an earlier batch. A full set has
+  `from: null` and P = 0. A batch's frame decodes with its refs' pages,
+  concatenated in id order, as its raw-content prefix
+  (`ZstdDecoder.decompress(frame, prefix, out)`), to its pages (1024, the
+  last batch fewer).
+- **Encoder:** `packSnapshot(s)` (kwpset.ts, universal) gives the head's
+  own fields, the N pages, the map and the input; it refuses an in-place
+  snapshot (`freePages`). `zstd/pdiff.c` (`pdiff OLD.raw|- NEW.raw OUT [-T
+  n]`) picks one ref per new page: the page, old or of an earlier batch,
+  that shares the most content-defined anchors with it (a 16-byte rolling
+  hash kept at 1 offset in 32; an anchor in more than 64 pages is skipped;
+  ties go to the page after the previous page's ref). Each batch is zstd
+  -19, content checksum on, window over its prefix and pages, decoded back
+  before it is written. Work is handed out by batch, so the bytes are the
+  same for any `-T` (default 6). It prints a JSON stats line.
+- **CLI** (Node): `node guest/tools/kwpset.ts pack SNAP.kwsnap.gz DIR`
+  decodes a saved KWSNAP file (gzip'd or not) into DIR: `pages.raw`,
+  `head.json`, `map.bin`, `input.bin`. `node guest/tools/kwpset.ts make
+  OUT.kwpset DIR [--from SOURCE.kwpset SOURCE_DIR] [--pdiff PATH]` writes
+  the file: the map frame by Node's zstd (level 19), the body by pdiff
+  (default `$KW_BUILD/zstd/pdiff`, KW_BUILD defaulting to vendor/build).
+  `--from` takes a full set and its pack directory, checked by
+  `pagesSha256`. It checks the pack and pdiff's header, writes through
+  `OUT.part`, and prints the size, N, M and batches, then pdiff's stats.
+  Real sets take about 3 GB and 6 threads to encode.
+- Test: `test/kwpset-pack.test.ts`; its make, fixture and `-T` tests run
+  when `$KW_BUILD/zstd/pdiff` exists. The fixtures
+  (`test/fixtures/kwpset/{a.full,b.full,a-b,b-a}.kwpset`, 3 batches each)
+  are what `KW_BUILD=... node test/fixtures/kwpset/make.ts` writes:
+  `fixtureSnapshot("a" | "b")` makes two seeded 16 MiB machines.

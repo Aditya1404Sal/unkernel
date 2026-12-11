@@ -575,17 +575,27 @@ export function encodeFileStart(s: KernelSnapshot, records: number, fields: Reco
 }
 
 /**
+ * The JSON header of `s`'s file (encodeFileParts) as an object, with
+ * `chunks: records`, or without `chunks` when `records` is undefined (the
+ * head of a kwpset file, js/core/kwpset.ts); `fields` replace or add fields.
+ */
+export function snapshotHeader(s: KernelSnapshot, records?: number, fields: Record<string, unknown> = {}): Record<string, unknown> {
+	const gpu = s.gpu?.length ? s.gpu : undefined;
+	return {
+		version: gpu ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: s.memory.byteLength,
+		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, ...(gpu ? { gpuBytes: gpu.length } : {}),
+		...(records === undefined ? {} : { chunks: records }), disks: s.disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}), ...fields,
+	};
+}
+
+/**
  * encodeFileStart's bytes before the chunk records as two parts, without
  * copying the gpu bytes: `prefix` (MAGIC, the header length, the header and
  * the input), then `gpu` (s.gpu itself, absent when it has none).
  */
 export function encodeFileParts(s: KernelSnapshot, records: number, fields: Record<string, unknown> = {}): { prefix: Uint8Array; gpu?: Uint8Array } {
 	const gpu = s.gpu?.length ? s.gpu : undefined;
-	const header = encoder.encode(JSON.stringify({
-		version: gpu ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: s.memory.byteLength,
-		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, ...(gpu ? { gpuBytes: gpu.length } : {}), chunks: records,
-		disks: s.disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}), ...fields,
-	}));
+	const header = encoder.encode(JSON.stringify(snapshotHeader(s, records, fields)));
 	const prefix = new Uint8Array(MAGIC.length + 4 + header.length + s.input.length);
 	let p = 0;
 	prefix.set(encoder.encode(MAGIC), p);
