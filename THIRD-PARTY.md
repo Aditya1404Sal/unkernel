@@ -128,7 +128,7 @@ wasmdroid.dev's Android image is LineageOS 24.0 (Android 17), from
 [jqssun's build of 2026-11-29](https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29)
 for QEMU's arm64 virt machine, changed by the image recipe in wasmdroid's
 fork of unkernel,
-[guest/distro/android at commit e1f86ae](https://github.com/Aditya1404Sal/unkernel/tree/e1f86ae0c281c4096c0d0b0b283958580a28d1b4/guest/distro/android):
+[guest/distro/android at commit 814c65a](https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android):
 `pins.sh` names every input with its SHA-256, and `build.sh`, `apk-edits`
 and `tools/` make every change. The files the recipe adds are wasmdroid's
 own (GPL-2.0-or-later), and the recipe is their source. Everything else
@@ -282,7 +282,7 @@ each version.
 
 Fennec F-Droid 160.0.1 (MPL-2.0) is F-Droid's build with its APK changed
 by the recipe's
-[apk-edits](https://github.com/Aditya1404Sal/unkernel/blob/e1f86ae0c281c4096c0d0b0b283958580a28d1b4/guest/distro/android/apk-edits)
+[apk-edits](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits)
 (`tools/apk.py`): its `classes*.dex` stored instead of compressed, its
 `lib/` folder taken out (`build.sh` puts its 64-bit ARM libraries, byte for
 byte, in the app's `lib/arm64` folder), F-Droid's v1 signature files left

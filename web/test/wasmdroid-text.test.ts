@@ -947,7 +947,7 @@ test("THIRD-PARTY.md: the list of sources we keep has the snapshot's 46 sources,
 test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a commit, and the Fennec tarball is its recipe only", () => {
 	assert.match(thirdParty, /is at <https:\/\/github\.com\/pithings\/unkernel>, unless a section below\nsays otherwise\./);
 	assert.ok(androidPart.includes("wasmdroid.dev's kernel bundle (`/<release>/_android/unkernel.wasm`) is"));
-	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/e1f86ae0c281c4096c0d0b0b283958580a28d1b4/guest/distro/android"));
+	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android"));
 	assert.ok(!androidPart.includes("the owner's"));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
