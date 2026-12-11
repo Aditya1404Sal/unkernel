@@ -135,7 +135,7 @@ files unkernel adds are listed, with their license, in
 The page decodes snapshot sets with the decoder of
 [zstd](https://github.com/facebook/zstd) 1.5.7 (its `lib/common` and
 `lib/decompress`, pinned in [zstd/pins.sh](zstd/pins.sh)), compiled to wasm
-with unkernel's exports ([zstd/zsd.c](zstd/zsd.c), GPL-2.0-or-later) by
+with unkernel's exports ([zstd/zsd.c](zstd/zsd.c), MIT) by
 [zstd/build.sh](zstd/build.sh) and embedded in `js/core/zstd-wasm.ts`. zstd
 is BSD-3-Clause OR GPL-2.0-only; it is used here under BSD-3-Clause:
 

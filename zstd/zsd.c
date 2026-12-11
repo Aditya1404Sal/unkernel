@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 //
 // The exports of the wasm zstd decoder (zstd/build.sh wasm) for
