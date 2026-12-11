@@ -654,7 +654,7 @@ test("the relay guide: its words, exactly, and the test site's host in its comma
 		unix: "On a Mac, open Terminal (in Applications, then Utilities). On Linux, open your terminal.",
 		windows: "Open PowerShell: press the Windows key, type PowerShell and press Enter.",
 	});
-	assert.equal(RELAY_RUN_NOTE, "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open");
+	assert.equal(RELAY_RUN_NOTE, "It downloads a small open-source Wisp server into a folder of its own, checks its SHA-256 and starts it. Nothing else to install. To read the script first, open");
 	assert.deepEqual([RELAY_USE_MINE, RELAY_IN_USE], ["Use my relay", "Your relay is in use."]);
 	assert.equal(RELAY_USE_NOTE, "This chooses your relay, ws://127.0.0.1:6001/, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.");
 	assert.equal(RELAY_CHECK, "After the restart, Internet in the settings says Private relay. Open a website in the phone.");

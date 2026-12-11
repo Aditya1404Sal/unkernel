@@ -592,7 +592,7 @@ export const RELAY_SET_UP = "Set it up in a minute";
 /** Under the Private relay choice while it is picked or stored (#relay-ours-pick). */
 export const RELAY_OURS_INSTEAD = "Use wasmdroid's relay instead";
 export const RELAY_URL_LABEL = "Your relay's address";
-/** The local relay script's address (web/public/relay.sh and relay.ps1: 127.0.0.1, their port and path). */
+/** The local relay's address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
 export const RELAY_LOCAL = "ws://127.0.0.1:6001/";
 export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
 export const RELAY_USE = "Use";
@@ -632,7 +632,7 @@ export const RELAY_TERMINAL: Record<RelayOs, string> = {
 	windows: "Open PowerShell: press the Windows key, type PowerShell and press Enter.",
 };
 export const RELAY_STEP_RUN = "Run this command";
-export const RELAY_RUN_NOTE = "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open";
+export const RELAY_RUN_NOTE = "It downloads a small open-source Wisp server into a folder of its own, checks its SHA-256 and starts it. Nothing else to install. To read the script first, open";
 /** Step 3: one button chooses the script's relay and restarts Android with it (RelaySheet.tsx useMine). */
 export const RELAY_STEP_USE = "Ran the command? Leave the rest to us";
 export const RELAY_USE_MINE = "Use my relay";
@@ -658,7 +658,7 @@ export const RELAY_SEES: readonly string[] = [
 	"The script's relay listens on this computer only. It refuses connections to this computer and to the private addresses of your network.",
 	"It answers wasmdroid's page only: other sites in your browser cannot use it.",
 ];
-/** What the local relay script prints once its relay answers (the same lines in relay.sh and relay.ps1). */
+/** What the local relay prints once it listens (main.go in the wasmdroid repo's relay/). */
 export const RELAY_SCRIPT_SAYS: readonly string[] = [
 	"Your relay runs on this computer.",
 	`Open this link to use it: https://wasmdroid.dev/?wisp=${RELAY_LOCAL}`,
