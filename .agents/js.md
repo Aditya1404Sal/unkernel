@@ -574,11 +574,14 @@ parts that are easy to get wrong.
   (CPU threads, below).
 - `ConsoleOutput` (`output.ts`, the `output` stream and `onOutput()` of
   both modes) keeps up to 1 MiB for a stream nobody has read yet. It
-  drops old chunks by index: `Array.shift()` on that array (some 300k
-  chunks of a line or less) copied it every time, so once 1 MiB was out
-  every chunk cost about 100 µs. A UP kernel inline in the CLI (which
-  only uses `onOutput`) took 95 s for `seq 1 300000` instead of 6.3 s
-  (2026-11-17).
+  copies chunks under 1 KiB into 4 KiB blocks: the console writes mostly
+  a byte or two at a time, and a chunk kept on its own costs some 230
+  bytes of heap (1 MiB of one-byte chunks held 246 MiB, and the stream's
+  first read of 100,000 of them took 13 s, 2026-12-10). It drops old
+  chunks by index: `Array.shift()` on an array of some 300k chunks copied
+  it every time, so once 1 MiB was out every chunk cost about 100 µs. A
+  UP kernel inline in the CLI (which only uses `onOutput`) took 95 s for
+  `seq 1 300000` instead of 6.3 s (2026-11-17).
 - Measuring console speed: keep a consumer's per-chunk cost constant.
   Appending each chunk to one string and slicing its end flattens the
   whole string every chunk, which made `seq 1 200000` on CPU 1 (one
