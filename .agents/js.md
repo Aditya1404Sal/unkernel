@@ -2469,3 +2469,36 @@ parts that are easy to get wrong.
   10.0.2.15 is rewritten to the tailnet address). A raw-Ethernet
   relay backend is not useful: v86's relay gave DHCP but no upstream DNS
   or TCP.
+
+## zstd decoder (`js/core/zstd.ts`, `zstd-wasm.ts`, `zstd/`)
+
+- zstd 1.5.7's decoder (`lib/common`, `lib/decompress`) compiled to wasm
+  with `zstd/zsd.c`'s exports (71,230 bytes, no imports), embedded in
+  `zstd-wasm.ts` as base64 with the commands that made it, for snapshot
+  sets. `ZstdDecoder.decompress(frame, prefix, out)` decodes one call's
+  frames into `out` (`ZSTD_decompressDCtx`), with `prefix` as the raw-content
+  prefix (`ZSTD_DCtx_refPrefix`), and returns the bytes written; zstd's
+  refusals throw `ZstdError` (`zstd`: zstd's error name), a memory that
+  cannot grow `RangeError`. A wrong prefix decodes to other bytes, which
+  only the frame's content checksum (32 bits of XXH64) catches: every
+  frame the sets use carries one.
+- No libc is linked (wasi-libc's headers only), so the module imports
+  nothing: the DCtx is a static workspace (`ZSTD_initStaticDCtx`); `malloc`
+  serves a 64 KiB arena that `zs_decompress` empties on entry, after
+  `ZSTD_DCtx_reset` dropped the last prefix's DDict (about 27 KB, the only
+  allocation); the prefix, frame and output come from `zs_alloc`, a bump
+  allocator above `__heap_base` that `zs_reset` empties before each call.
+  Memory (`wasmBytes`) grows to the largest call's prefix + frame + output
+  (a 4 MiB batch with a 4 MiB prefix: 8.7 MB) and stays.
+- `zstd/build.sh wasm` builds it with `zig cc` (Zig 0.16, `$ZIG` or `zig`
+  on PATH) into `$KW_BUILD/zstd/zsd.wasm`; `zstd/build.sh native` builds
+  `$KW_BUILD/zstd/libzstd.a` (compress and decompress) with the host's
+  `cc` for the set encoder. The tarball is
+  `$ZSTD_TARBALL` or a download into `vendor/downloads`, checked against
+  `zstd/pins.sh` with `shasum -a 256`. The script does not source
+  `kernel/tools/env.sh` (`realpath -m` stops it on macOS). The output is
+  the same for any checkout and temporary folder (`-ffile-prefix-map`).
+- Test: `test/zstd.test.ts` (`pnpm test:zstd`; fixtures made with the zstd
+  1.5.7 CLI, commands in the test). Its build test runs `zstd/build.sh wasm`
+  and compares with the embedded bytes when `zig version` is 0.16 and
+  `ZSTD_TARBALL` is set.
