@@ -196,10 +196,11 @@ bundle is not part of this offer: its source is the fork's, as above.
 
 ### The list of sources we keep
 
-Each part's source at the revision the image was built from, kept as
-downloaded on 2026-12-12. LineageOS's repositories are on branch
-`lineage-24.0`, at its state of the build's sync; AOSP's are at the
-manifest's tag; F-Droid's are its source tarball of each version.
+Each part's source as the image was built from it, kept as downloaded on
+2026-12-12. LineageOS's repositories are at the last commit on branch
+`lineage-24.0` before the build's sync began (2026-11-29, 03:33 UTC);
+AOSP's are at the manifest's tag; F-Droid's are its source tarball of
+each version.
 
 | Part | Licence | Repository | Revision |
 |---|---|---|---|
