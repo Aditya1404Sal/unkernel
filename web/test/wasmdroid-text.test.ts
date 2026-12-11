@@ -857,3 +857,35 @@ test("LegalFoot links Legal, Licences and the contact, in that order", () => {
 	const a = src.indexOf("SITE.legal"), b = src.indexOf("SITE.licenses"), c = src.indexOf("`mailto:${SITE.contact}`");
 	assert.ok(a >= 0 && a < b && b < c, "order legal, licences, contact");
 });
+
+const legalPage = readFileSync(new URL("../public/legal.html", import.meta.url), "utf8");
+
+test("legal.html has the nine sections in order", () => {
+	const heads = [...legalPage.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]);
+	assert.deepEqual(heads, ["Not affiliated", "Trademarks", "microG", "Aurora Store", "Your apps and files", "No warranty", "Notices", "Privacy", "Licences and source"]);
+});
+
+test("legal.html carries the footer sentence, contact@wasmdroid.dev and \"within 7 days\"", () => {
+	assert.ok(legalPage.includes(LEGAL_FOOT));
+	assert.ok(legalPage.includes(`mailto:${SITE.contact}`));
+	assert.ok(legalPage.includes("within 7 days"));
+});
+
+test("legal.html has no script element and no external resource but links", () => {
+	assert.ok(!/<script/i.test(legalPage));
+	assert.ok(!/<(img|link|iframe|video|audio|source|embed|object)\b/i.test(legalPage));
+	assert.ok(!/url\(|@import|src=/i.test(legalPage));
+});
+
+test("legal.html carries every source link of SITE and the licences page", () => {
+	for (const href of [...SITE.source.map((l) => l.href), SITE.lineage.source, SITE.lineage.build]) assert.ok(legalPage.includes(`href="${href}"`), href);
+	assert.ok(legalPage.includes('href="/licenses.md"'));
+	assert.ok(legalPage.includes('href="/"'));
+});
+
+test("the About sheet's Aurora note says unofficial and links Legal", () => {
+	const src = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	assert.ok(src.includes("an unofficial Google Play client, not made or endorsed by Google; using it may break Google Play's terms (see Legal)"));
+	assert.ok(!src.includes("sign in with your Google account\""));
+	assert.ok(src.includes("href={SITE.legal}"));
+});

@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
-import { FILES_ABOUT, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, internetLines } from "../../wasmdroid-text.ts";
+import { FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -20,7 +20,7 @@ const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> =
 	["File Manager (Fossify)", "org.fossify.filemanager", "GPL-3.0 or later"],
 	["Etar, a calendar", "ws.xsoh.etar", "GPL-3.0 or later"],
 	["Fennec F-Droid (Firefox)", "org.mozilla.fennec_fdroid", "MPL-2.0", "the default browser, the browser icon on the home screen"],
-	["Aurora Store", "com.aurora.store", "GPL-3.0 or later", "installs apps from Google Play; sign in with your Google account"],
+	["Aurora Store", "com.aurora.store", "GPL-3.0 or later", "an unofficial Google Play client, not made or endorsed by Google; using it may break Google Play's terms (see Legal)"],
 ];
 
 export function AboutSheet() {
@@ -94,6 +94,7 @@ export function AboutSheet() {
 						))}
 						<li>Android is LineageOS 24, from <a href={SITE.lineage.build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
 						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>. Android's own parts keep their own licences.</li>
+						<li>Legal: <a href={SITE.legal} target="_blank" rel="noopener">{LEGAL_LINK}</a>, with the disclaimers, the notice address and what the page does with your data.</li>
 						<li>Contact: <a href={`mailto:${SITE.contact}`} target="_blank" rel="noopener">{SITE.contact}</a>.</li>
 					</ul>
 					<p className="android-sheet-end">Details, beside the phone's settings, shows what runs, its status and its log.</p>

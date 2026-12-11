@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Aditya Salunkhe -->
+<!--
+  /legal.html (the site serves it at /legal): the disclaimers, the notice address and the privacy facts of wasmdroid.
+  Static: no script, inline CSS, no external resources (only links). It cannot import SITE (web/src/wasmdroid.ts), so
+  its source links are written out here; web/test/wasmdroid-text.test.ts checks that they match SITE.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="index">
+<title>wasmdroid: legal</title>
+<style>
+	:root { color-scheme: light dark; --bg: #fff; --fg: #1d2330; --dim: #5a6475; --link: #0b57d0; --rule: #d9dde5; }
+	@media (prefers-color-scheme: dark) { :root { --bg: #0e1118; --fg: #e3e6ee; --dim: #9aa3b5; --link: #8ab4f8; --rule: #2a3040; } }
+	body { margin: 0; padding: 2rem 1rem 3rem; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+	main { max-width: 42rem; margin: 0 auto; }
+	h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+	h2 { font-size: 1.1rem; margin: 2rem 0 .4rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+	p, ul { margin: .4rem 0; }
+	ul { padding-left: 1.25rem; }
+	a { color: var(--link); }
+	.back, .note { color: var(--dim); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<p class="back"><a href="/">Back to wasmdroid</a></p>
+<h1>Legal</h1>
+<p class="note">Short and plain. This page is not legal advice.</p>
+
+<h2 id="not-affiliated">Not affiliated</h2>
+<p>wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC.</p>
+
+<h2 id="trademarks">Trademarks</h2>
+<p>Android, Google and Google Play are trademarks of Google LLC. Other names are trademarks of their owners. Using them here only names the software. It does not mean their owners endorse wasmdroid.</p>
+
+<h2 id="microg">microG</h2>
+<p>microG is an independent open-source project (Apache-2.0). It is not Google software. A Google sign-in through it goes to Google's servers, and Google's terms apply to that account.</p>
+
+<h2 id="aurora-store">Aurora Store</h2>
+<p>Aurora Store is an unofficial open-source Google Play client (GPL-3.0 or later). It is not made or endorsed by Google. Using it may break Google Play's terms of service. You decide whether to use it. Its anonymous login uses shared accounts that Aurora's team provides.</p>
+
+<h2 id="your-apps-and-files">Your apps and files</h2>
+<p>You are responsible for what you put in the phone. Install only apps you may use.</p>
+
+<h2 id="no-warranty">No warranty</h2>
+<p>wasmdroid is provided as is, without warranty of any kind. Do not use it for accounts or data you cannot afford to lose.</p>
+
+<h2 id="notices">Notices</h2>
+<p>A rights holder who wants something changed or removed writes to <a href="mailto:contact@wasmdroid.dev">contact@wasmdroid.dev</a>. We answer within 7 days.</p>
+
+<h2 id="privacy">Privacy</h2>
+<ul>
+<li>The phone runs in your browser. We do not store it.</li>
+<li>The phone's internet goes through a relay that passes its encrypted connections. The relay keeps errors only: no addresses and no sites.</li>
+<li>Cloudflare serves the site. Before the phone's big files download, Cloudflare's Turnstile bot check runs in your browser, and the site then sets one cookie (12 hours) that lets those files download.</li>
+<li>A shared phone goes from one browser to the other. Nothing of it is stored on our servers. When the two browsers cannot connect directly, it passes through our relay, encrypted between the two browsers.</li>
+<li>The page has no analytics.</li>
+</ul>
+
+<h2 id="licences-and-source">Licences and source</h2>
+<ul>
+<li><a href="/licenses.md">Licences and notices</a> of the open-source code in the page.</li>
+<li><a href="https://github.com/Aditya1404Sal/wasmdroid">The wasmdroid project</a> (the site, its Worker, how to build and deploy).</li>
+<li><a href="https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay">The private relay program and its scripts</a>.</li>
+<li><a href="https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3">The Android port</a> (kernel patches, Android image recipe, this page).</li>
+<li><a href="https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/guest/distro/android">The Android image recipe</a>.</li>
+<li><a href="https://github.com/LineageOS">LineageOS's source</a>, and <a href="https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29">the build for QEMU</a> that wasmdroid starts from.</li>
+</ul>
+</main>
+</body>
+</html>
