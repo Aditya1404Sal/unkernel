@@ -327,12 +327,12 @@ export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
 export const uiRelay = (use: RelayUse, choice: RelayChoice, at: RelayAt) => androidUi.set({ relay: { use, stored: choice, at } });
 /** A choice another tab stored; nothing before android.ts read the relay. */
 export const uiRelayStored = (stored: RelayChoice) => androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored } } : {}));
-/** A choice made on this page (the Internet row, the no-answer notice): ?wisp= leaves the address, so Restart runs the choice. */
+/** A choice made on this page (the Internet group, the no-answer notice): ?wisp= leaves the address, so Restart runs the choice. */
 export function uiRelayChosen(stored: RelayChoice) {
 	if (new URL(location.href).searchParams.has("wisp")) history.replaceState(history.state, "", withoutWisp(location.href));
 	androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored, at: { ...s.relay.at, param: null } } } : {}));
 }
-/** What the Internet row shows is not the relay in use: it applies when Android restarts. */
+/** What the Internet group shows is not the relay in use: it applies when Android restarts. */
 export const relayPending = (s: AndroidUi): boolean => !!s.relay && relayRow(s.relay.use, s.relay.stored, s.relay.at).pending;
 /** The relay in use; before android.ts set it, a local build's own relay, else wasmdroid's. */
 export const relayUseOf = (s: AndroidUi): RelayUse => s.relay?.use ?? beforeRelay();

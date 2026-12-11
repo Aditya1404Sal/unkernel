@@ -32,6 +32,10 @@ import {
 	RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OWN, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_SCHEME, RELAY_SCRIPT_SAYS, RELAY_TRUST_NOTE, RELAY_URL_LABEL,
 	RELAY_USE, USE_OURS_LABEL, internetLines, ownRelayNote, relayDownText, relayNote,
 } from "../src/wasmdroid-text.ts";
+import {
+	PHONE_LABEL, RELAY_ALLOW_LOCAL, RELAY_LATER, RELAY_OURS_INSTEAD, RELAY_OURS_LINE, RELAY_OURS_TAG, RELAY_OWN_LINE, RELAY_OWN_TAG, RELAY_SET_UP, phoneRestartNote,
+	relaySwitchTitle,
+} from "../src/wasmdroid-text.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
 import { hasNews } from "../src/wasmdroid-news.ts";
@@ -282,7 +286,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
 		{ date: "2026-12-12", lines: [
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
-			"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
+			"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
 			"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 			"Lighter when idle: less CPU, and animations twice as fast.",
 			"The first switch between light and dark is faster.",
@@ -617,11 +621,18 @@ test("a local build's words: its internet, and no human check", () => {
 test("the relay's words are the copy's", () => {
 	assert.deepEqual(
 		[RELAY_LABEL, RELAY_OURS, RELAY_OWN, RELAY_URL_LABEL, RELAY_PLACEHOLDER, RELAY_USE, RELAY_PENDING, RELAY_HOWTO_LINK, USE_OURS_LABEL, RELAY_HOWTO_TITLE],
-		["Internet", "wasmdroid's relay (Finland)", "My own relay", "Your relay's address", "ws://127.0.0.1:6001/ or wss://relay.example.com/", "Use", "Restart Android to use this relay.", "How to run your own relay", "Use wasmdroid's relay", "Run your own relay"],
+		["Internet", "wasmdroid's relay", "Private relay", "Your relay's address", "ws://127.0.0.1:6001/ or wss://relay.example.com/", "Use", "Restart Android to use this relay.", "How to run a private relay", "Use wasmdroid's relay", "Run a private relay"],
 	);
+	// The two choices' tags and lines, the Private relay's links, and the pending banner.
+	assert.deepEqual(
+		[RELAY_OURS_TAG, RELAY_OURS_LINE, RELAY_OWN_TAG, RELAY_OWN_LINE, RELAY_SET_UP, RELAY_OURS_INSTEAD, RELAY_ALLOW_LOCAL, RELAY_LATER],
+		["Finland", "Encrypted, keeps no record. Up to 3 MB/s.", "no speed cap", "Runs on your computer.", "Set it up in a minute", "Use wasmdroid's relay instead", "Allow local network access when your browser asks.", "Later"],
+	);
+	assert.equal(relaySwitchTitle(true), "Restart Android to switch to your relay");
+	assert.equal(relaySwitchTitle(false), "Restart Android to switch to wasmdroid's relay");
 	assert.equal(RELAY_TRUST_NOTE, "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.");
-	assert.equal(RELAY_CAUTIOUS, "Extra cautious? Run your own relay with one script.");
-	assert.equal(ownRelayNote("relay.example.com"), "The phone's internet goes through your own relay at relay.example.com.");
+	assert.equal(RELAY_CAUTIOUS, "Extra cautious? Run a private relay with one script.");
+	assert.equal(ownRelayNote("relay.example.com"), "The phone's internet goes through your private relay at relay.example.com.");
 	assert.equal(relayDownText("127.0.0.1:6001", true), "Your relay at 127.0.0.1:6001 does not answer. Check that it runs, and if Chrome asks, allow this page to reach devices on your local network.");
 	assert.equal(relayDownText("relay.example.com", false), "Your relay at relay.example.com does not answer.");
 	// The local relay script's address and what it prints (pinned against web/public/relay.sh and relay.ps1 in
@@ -646,11 +657,11 @@ test("the relay guide: its words, exactly, and the test site's host in its comma
 	assert.equal(RELAY_RUN_NOTE, "It installs an open-source Wisp server in a folder of its own and starts it. It needs Python 3.9 or newer. To read the script first, open");
 	assert.deepEqual([RELAY_USE_MINE, RELAY_IN_USE], ["Use my relay", "Your relay is in use."]);
 	assert.equal(RELAY_USE_NOTE, "This chooses your relay, ws://127.0.0.1:6001/, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.");
-	assert.equal(RELAY_CHECK, "After the restart, Internet in the settings says My own relay. Open a website in the phone.");
+	assert.equal(RELAY_CHECK, "After the restart, Internet in the settings says Private relay. Open a website in the phone.");
 	assert.equal(RELAY_STOP, "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.");
 	assert.equal(RELAY_HAND_TITLE, "Do it by hand");
 	assert.deepEqual(RELAY_HAND, [
-		"In the settings beside the phone, under Internet, choose My own relay. The address ws://127.0.0.1:6001/ is filled in: press Use, then Restart Android. If you changed the script's port, enter your address.",
+		"In the settings beside the phone, under Internet, choose Private relay. The address ws://127.0.0.1:6001/ is filled in: press Use, then Restart Android. If you changed the script's port, enter your address.",
 		"Or open the link the script prints:",
 	]);
 	assert.equal(RELAY_SERVER_TITLE, "On a phone, or on your own server");
@@ -678,8 +689,8 @@ test("internetLines and relayNote: ours or none, the person's own (typed or a li
 	const local: RelayUse = { kind: "local", host: "127.0.0.1:8497" };
 	assert.deepEqual(internetLines(ours), [INTERNET_TEXT, RELAY_TRUST_NOTE]);
 	assert.deepEqual(internetLines(none), [INTERNET_TEXT, RELAY_TRUST_NOTE]);
-	assert.deepEqual(internetLines(typed), ["The phone's internet goes through your own relay at relay.example.com."]);
-	assert.deepEqual(internetLines(link), ["The phone's internet goes through your own relay at 127.0.0.1:6001."]);
+	assert.deepEqual(internetLines(typed), ["The phone's internet goes through your private relay at relay.example.com."]);
+	assert.deepEqual(internetLines(link), ["The phone's internet goes through your private relay at 127.0.0.1:6001."]);
 	assert.deepEqual(internetLines(local), [localInternetText("127.0.0.1:8497")]);
 	assert.equal(relayNote(ours), RELAY_TRUST_NOTE);
 	assert.equal(relayNote(none), RELAY_TRUST_NOTE);
@@ -700,23 +711,73 @@ test("a typed relay's refusals are the copy's (wasmdroid-relay.ts)", () => {
 	]);
 });
 
-test("the Internet row, the no-answer notice and About use the relay's copy and rules", () => {
+test("the Internet group, the no-answer notice and About use the relay's copy and rules", () => {
 	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
 	const row = src("RelayRow.tsx");
-	for (const c of ["RELAY_LABEL", "RELAY_OURS", "RELAY_OWN", "RELAY_URL_LABEL", "RELAY_PLACEHOLDER", "RELAY_USE", "RELAY_PENDING", "RELAY_HOWTO_LINK", "RELAY_CAUTIOUS", "RESTART_LABEL"]) assert.ok(row.includes(c), c);
+	/** A function's body in `row`, from its head to its closing line. */
+	const body = (head: string): string => {
+		const at = row.indexOf(head);
+		assert.ok(at >= 0, head);
+		return row.slice(at, row.indexOf("\n\t};", at));
+	};
+	for (const c of [
+		"RELAY_LABEL", "RELAY_OURS", "RELAY_OURS_TAG", "RELAY_OURS_LINE", "RELAY_OWN", "RELAY_OWN_TAG", "RELAY_OWN_LINE", "RELAY_SET_UP", "RELAY_OURS_INSTEAD", "RELAY_URL_LABEL",
+		"RELAY_PLACEHOLDER", "RELAY_USE", "RELAY_PENDING", "RELAY_HOWTO_LINK", "RELAY_ALLOW_LOCAL", "RELAY_LATER", "RESTART_LABEL", "relaySwitchTitle(",
+	]) assert.ok(row.includes(c), c);
 	for (const c of ["chooseOwnRelay(", "chooseOurRelay(", "uiRelayChosen(", "uiRelayStored(", "relayNote(", "relayUseOf", "readRelay(", "RELAY_KEY", "LOCAL_RUN"]) assert.ok(row.includes(c), c);
-	// The row shows what a restart runs, from the store once android.ts read the relay, else the stored choice.
+	// The group shows what a restart runs, from the store once android.ts read the relay, else the stored choice.
 	assert.match(row, /const relay = useAndroidUi\(\(s\) => s\.relay\);/);
 	assert.match(row, /const row = relay \? relayRow\(relay\.use, relay\.stored, relay\.at\) : choiceRow\(early\);/);
-	assert.match(row, /value=\{own \? "own" : "ours"\}/);
-	assert.match(row, /\{row\.pending && \(/);
+	// Two choices with radio semantics: a radiogroup named by the group's title, the chosen tile the Tab stop, arrows move.
+	assert.match(row, /<h3 id="relay-label" className="cc-group">\{RELAY_LABEL\}<\/h3>/);
+	assert.match(row, /id="relay" role="radiogroup" aria-labelledby="relay-label"/);
+	assert.match(row, /id="relay-tile-ours" type="button" role="radio" aria-checked="true" tabIndex=\{0\}/);
+	assert.match(row, /id="relay-tile-own" type="button" role="radio" aria-checked=\{own\} tabIndex=\{own \? 0 : -1\}/);
+	assert.equal(row.match(/onKeyDown=\{arrows\}/g)?.length, 2);
+	const arrows = row.slice(row.indexOf("const STEPS"), row.indexOf("export function RelayRow"));
+	assert.match(arrows, /\{ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 \}/);
+	assert.match(arrows, /e\.preventDefault\(\);[\s\S]*\.focus\(\);/);
+	assert.ok(!/chooseOur|pickOwn|onClick|click\(\)/.test(arrows), "arrows move the focus only; Space or Enter choose");
+	// While Private relay is picked or stored, it is the only tile, with the field and Use in it and two links under it.
+	assert.match(row, /const own = picking \|\| row\.value === "own";/);
+	assert.ok(row.indexOf("{!own && (") >= 0 && row.indexOf("{!own && (") < row.indexOf('id="relay-tile-ours"'), "wasmdroid's tile only while Private relay is not picked or stored");
+	const ownTile = row.slice(row.indexOf('id="relay-tile-own"'), row.indexOf('{refusal && <p id="relay-refusal"'));
+	assert.match(ownTile, /\{own \? \([\s\S]*id="relay-url"[\s\S]*id="relay-use"[\s\S]*\) : \([\s\S]*id="relay-cautious"[\s\S]*\)\}/);
+	assert.match(row, /\{!LOCAL_RUN && own && \(\s*<div className="cc-relay-links">\s*<button id="relay-ours-pick"[^>]*>\{RELAY_OURS_INSTEAD\}<\/button>\s*<button id="relay-howto"/);
+	// Only Use or Enter stores a typed relay; picking Private relay fills the script's address and stores nothing.
+	assert.equal(row.match(/chooseOwnRelay\(/g)?.length, 1);
+	assert.match(body("const useOwn = () => {"), /chooseOwnRelay\(text, localStorage\)[\s\S]*uiRelayChosen\(r\.choice\)/);
+	assert.match(row, /id="relay-use" type="button" className="btn btn-sm" onClick=\{useOwn\}/);
+	assert.match(row, /<input id="relay-url"(?:(?!\/>)[\s\S])*onKeyDown=\{enter\} \/>/);
+	assert.match(body("const enter = ("), /if \(e\.key !== "Enter"\) return;\s*e\.preventDefault\(\);\s*useOwn\(\);/);
+	const pickOwn = body("const pickOwn = () => {");
+	assert.match(pickOwn, /setText\(\(t\) => \(t\.trim\(\) \? t : RELAY_LOCAL\)\)/);
+	assert.ok(!/chooseO|localStorage|uiRelay|useOwn/.test(pickOwn), "picking Private relay stores nothing");
+	assert.equal(row.match(/\buseOwn\b/g)?.length, 3, "useOwn: its definition, Use and Enter");
+	assert.match(row, /id="relay-tile-own"[^>]*onClick=\{pickOwn\}/);
+	// wasmdroid's tile and "Use wasmdroid's relay instead" store ours at once, through one path.
+	assert.match(row, /id="relay-tile-ours"[^>]*onClick=\{chooseOurs\}/);
+	assert.match(row, /id="relay-ours-pick" type="button" className="cc-link" onClick=\{chooseOurs\}/);
+	const ours = body("const chooseOurs = () => {");
+	assert.match(ours, /kept = chooseOurRelay\(localStorage\);[\s\S]*if \(!kept\) return setRefusal\(RELAY_NOT_KEPT\);[\s\S]*setEarly\(OURS\);\s*uiRelayChosen\(OURS\);/);
 	assert.equal(row.match(/uiRelayChosen\(/g)?.length, 2, "Use and wasmdroid's relay are choices made here; another tab's is uiRelayStored");
-	assert.match(row, /restartAsk: \{\}/);
-	assert.match(row, /inputMode="url"/);
-	assert.match(row, /autoCapitalize="none"/);
-	assert.match(row, /spellCheck=\{false\}/);
-	assert.match(row, /autoComplete="off"/);
-	assert.match(row, /role="alert"/);
+	// Another tab's choice is followed.
+	assert.match(row, /if \(e\.key !== RELAY_KEY && e\.key !== null\) return;\s*const c = storedChoice\(\);[\s\S]*uiRelayStored\(c\);/);
+	assert.match(row, /addEventListener\("storage", f\)/);
+	// The pending banner: its title by the pending choice, the local network line for one on this computer, Restart
+	// through Restart's question, and Later, which leaves RELAY_PENDING's line until what the group shows changes.
+	assert.match(row, /\{!LOCAL_RUN && row\.pending && \(later \? <p className="android-pop-note">\{RELAY_PENDING\}<\/p> : \(/);
+	assert.match(row, /\{relaySwitchTitle\(row\.value === "own"\)\}/);
+	assert.match(row, /const next = row\.value === "own" \? checkOwnRelay\(row\.text\) : null;\s*const askLocal = !!next && !\("refused" in next\) && next\.loopback;/);
+	assert.match(row, /\{askLocal && <p className="cc-relay-banner-line">\{RELAY_ALLOW_LOCAL\}<\/p>\}/);
+	assert.match(row, /id="relay-restart" type="button" className="btn btn-primary btn-sm" onClick=\{\(\) => androidUi\.set\(\{ restartAsk: \{\} \}\)\}>\{RESTART_LABEL\}/);
+	assert.match(row, /id="relay-later" type="button" className="btn btn-sm" onClick=\{putOff\}>\{RELAY_LATER\}/);
+	assert.match(body("const putOff = () => {"), /setLater\(true\);/);
+	assert.match(row, /setText\(row\.text\);\s*setPicking\(false\);\s*setLater\(false\);\s*\}, \[row\.value, row\.text\]\);/);
+	// A local build has the title and the note only.
+	assert.equal(row.match(/\{!LOCAL_RUN && /g)?.length, 3, "the choices, the links and the banner");
+	assert.match(row, /\n\t\t\t<p id="relay-note" className="android-pop-note">\{relayNote\(use\)\}<\/p>\n\t\t<\/div>/);
+	for (const c of ['inputMode="url"', 'autoCapitalize="none"', "spellCheck={false}", 'autoComplete="off"', 'role="alert"', 'htmlFor="relay-url"']) assert.ok(row.includes(c), c);
 	const pop = src("SettingsPopover.tsx");
 	assert.match(pop, /<RelayRow \/>/);
 	assert.ok(pop.indexOf("<RelayRow />") > pop.indexOf('id="look-label"'), "after the Theme row");
@@ -726,19 +787,39 @@ test("the Internet row, the no-answer notice and About use the relay's copy and 
 	const about = src("AboutSheet.tsx");
 	for (const c of ["internetLines(", "RELAY_HOWTO_LINK", 'id="about-relay"', "aboutAt", "RELAY_CAUTIOUS"]) assert.ok(about.includes(c), c);
 	assert.match(about, /!LOCAL_RUN && \(?[\s\S]*?id="about-relay"[\s\S]*?onClick=\{openRelayGuide\}/);
-	// The row's two links open the guide, not About; the guide is a sheet with Copy on its commands, its host the test site's there.
+	// The group's two links open the guide, not About; the guide is a sheet with Copy on its commands, its host the test site's there.
 	assert.equal(row.match(/onClick=\{openRelayGuide\}/g)?.length, 2);
+	assert.match(row, /id="relay-cautious"[^>]*onClick=\{openRelayGuide\}>\{RELAY_SET_UP\}/);
+	assert.match(row, /id="relay-howto"[^>]*onClick=\{openRelayGuide\}>\{RELAY_HOWTO_LINK\}/);
 	assert.ok(!row.includes("openAboutAt") && !about.includes("RELAY_HOWTO_TITLE"));
 	const guide = src("RelaySheet.tsx");
 	assert.match(guide, /const HOST = TEST_SITE \? location\.host : "wasmdroid\.dev";/);
 	for (const c of ['id="relay-guide"', 'size="sheet"', "onCancel={closeRelayGuide}", "copyLink(text, navigator.clipboard)", "relayCommand(os, HOST)", "relayLink(HOST)", "aria-pressed={os === o}", "chooseOwnRelay(RELAY_LOCAL, localStorage)", 'reloadWith("restart")', 'id="relay-use-mine"', "restartNote(hasSave)"]) assert.ok(guide.includes(c), c);
 	assert.equal(guide.match(/<details>/g)?.length, 3, "by hand, a phone or a server, and what the relay sees start closed");
 	assert.ok(guide.indexOf("uiRelayChosen(r.choice)") < guide.indexOf('reloadWith("restart")'), "the choice is stored before the restart");
-	// Own starts filled with the script's address; the restart a choice still needs is the row's primary button.
-	assert.match(row, /setText\(\(t\) => \(t\.trim\(\) \? t : RELAY_LOCAL\)\)/);
-	assert.match(row, /id="relay-restart" type="button" className="btn btn-primary btn-sm"/);
 	assert.match(page, /<RelaySheet \/>/);
 	assert.match(about, /aboutAt: null/);
 	const details = src("DetailsSheet.tsx");
-	assert.ok(details.replace(/\s+/g, " ").includes("A link may name only this page's own server or one on this computer, and your own relay, chosen under Internet in the settings, wins over it."));
+	assert.ok(details.replace(/\s+/g, " ").includes("A link may name only this page's own server or one on this computer, and your private relay, chosen under Internet in the settings, wins over it."));
+});
+
+test("the settings' Phone group: CPUs, Screen and Theme in one card, one note under it", () => {
+	assert.equal(PHONE_LABEL, "Phone");
+	assert.equal(phoneRestartNote(true), "Changing CPUs or Screen restarts Android.");
+	assert.equal(phoneRestartNote(false), "Changing CPUs restarts Android.");
+	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
+	const pop = src("SettingsPopover.tsx");
+	const at = pop.indexOf('<div className="cc-settings">');
+	const settings = pop.slice(at, pop.indexOf("<RelayRow />", at) + "<RelayRow />".length);
+	assert.match(settings, /<h3 className="cc-group">\{PHONE_LABEL\}<\/h3>\s*<div className="cc-card">/);
+	const card = settings.slice(settings.indexOf('<div className="cc-card">'), settings.indexOf('<p className="android-pop-note cc-card-note">'));
+	for (const c of ['<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", 'id="look-label"']) assert.ok(card.includes(c), c);
+	assert.equal(card.match(/className="cc-card-row"/g)?.length, 3);
+	assert.equal(card.match(/android-pop-note/g), null, "no row has a note of its own");
+	assert.match(pop, /const screen = phase === "phone" && has1440;/);
+	assert.match(settings, /\{screen && <div className="cc-card-row"><span>Screen<\/span><ResSwitch running \/><\/div>\}/);
+	assert.match(settings, /<p className="android-pop-note cc-card-note">\{phoneRestartNote\(screen\)\}<\/p>\s*<RelayRow \/>/);
+	assert.ok(!pop.includes("A change restarts Android"));
+	// The running switch leaves its note to the card's; the landing's keeps its own.
+	assert.match(src("ResSwitch.tsx"), /\{!running && <span className="android-res-note">\(sharper, a little slower\)<\/span>\}/);
 });

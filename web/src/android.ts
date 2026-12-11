@@ -253,7 +253,7 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
 facts.relay = relayFact(relay.use);
-if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your own relay is chosen in the settings");
+if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your private relay is chosen in the settings");
 /**
  * A status line set (null: removed), a typed relay's address hidden: `state`, for the page (the top bar, Details:
  * uiStatus, at the next frame), and the toast it gives (toastFor). android-view.ts reads the texts of these lines (the

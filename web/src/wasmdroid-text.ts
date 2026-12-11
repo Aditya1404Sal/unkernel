@@ -138,6 +138,10 @@ export const screenNote = (size: string, hasSave: boolean) =>
 /** Hover help of Save my phone (#row-save). */
 /** The switch of dark and light: its tile, and the settings row. */
 export const THEME_LABEL = "Theme";
+/** The settings' Phone group (SettingsPopover.tsx): its title, and the one note under its card. */
+export const PHONE_LABEL = "Phone";
+/** The note under the Phone card; `screen`: the card has the Screen row. */
+export const phoneRestartNote = (screen: boolean) => (screen ? "Changing CPUs or Screen restarts Android." : "Changing CPUs restarts Android.");
 export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
@@ -404,7 +408,7 @@ export type NewsEntry = { readonly date: string; readonly lines: readonly string
 export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2026-12-12", lines: [
 		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
-		"Your own relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
+		"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
 		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
 		"Lighter when idle: less CPU, and animations twice as fast.",
 		"The first switch between light and dark is faster.",
@@ -575,27 +579,41 @@ export const RELAY_NO_HASH = "An address with # cannot be used. Remove the # and
 export const RELAY_NEEDS_WSS = "An address that is not on this computer must start with wss://.";
 export const RELAY_NOT_KEPT = "This browser refused to keep the address, so the page cannot use it.";
 
-/** The Internet row (Options), its how-to sheet and the notice for a relay that does not answer. */
+/** The Internet group (RelayRow.tsx: its two choices, the pending banner), its how-to sheet and the notice for a relay that does not answer. */
 export const RELAY_LABEL = "Internet";
-export const RELAY_OURS = "wasmdroid's relay (Finland)";
-export const RELAY_OWN = "My own relay";
+export const RELAY_OURS = "wasmdroid's relay";
+export const RELAY_OURS_TAG = "Finland";
+export const RELAY_OURS_LINE = "Encrypted, keeps no record. Up to 3 MB/s.";
+export const RELAY_OWN = "Private relay";
+export const RELAY_OWN_TAG = "no speed cap";
+export const RELAY_OWN_LINE = "Runs on your computer.";
+/** The Private relay choice's link (#relay-cautious), which opens the relay guide. */
+export const RELAY_SET_UP = "Set it up in a minute";
+/** Under the Private relay choice while it is picked or stored (#relay-ours-pick). */
+export const RELAY_OURS_INSTEAD = "Use wasmdroid's relay instead";
 export const RELAY_URL_LABEL = "Your relay's address";
 /** The local relay script's address (web/public/relay.sh and relay.ps1: 127.0.0.1, their port and path). */
 export const RELAY_LOCAL = "ws://127.0.0.1:6001/";
 export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
 export const RELAY_USE = "Use";
 export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
-/** The line under RELAY_TRUST_NOTE whose link opens the how-to. */
-export const RELAY_CAUTIOUS = "Extra cautious? Run your own relay with one script.";
-export const ownRelayNote = (host: string): string => `The phone's internet goes through your own relay at ${host}.`;
+/** About's line under RELAY_TRUST_NOTE (#about-relay), which opens the relay guide. */
+export const RELAY_CAUTIOUS = "Extra cautious? Run a private relay with one script.";
+export const ownRelayNote = (host: string): string => `The phone's internet goes through your private relay at ${host}.`;
+/** The pending banner's title, by the relay a restart switches to (`own`: the person's). */
+export const relaySwitchTitle = (own: boolean): string => `Restart Android to switch to ${own ? "your relay" : "wasmdroid's relay"}`;
+/** The banner's line for a private relay on this computer. */
+export const RELAY_ALLOW_LOCAL = "Allow local network access when your browser asks.";
+/** The banner's second button; after it, RELAY_PENDING stands in for the banner. */
+export const RELAY_LATER = "Later";
 export const RELAY_PENDING = "Restart Android to use this relay.";
-export const RELAY_HOWTO_LINK = "How to run your own relay";
+export const RELAY_HOWTO_LINK = "How to run a private relay";
 /** The notice for the person's own relay that does not answer; `local`: it runs on this computer. */
 export const relayDownText = (host: string, local: boolean): string =>
 	`Your relay at ${host} does not answer.${local ? " Check that it runs, and if Chrome asks, allow this page to reach devices on your local network." : ""}`;
 export const USE_OURS_LABEL = "Use wasmdroid's relay";
 /** The relay guide (RelaySheet.tsx): its title and lead, the system switch, four numbered steps, then the parts after them. */
-export const RELAY_HOWTO_TITLE = "Run your own relay";
+export const RELAY_HOWTO_TITLE = "Run a private relay";
 export const RELAY_GUIDE_LEAD = "The phone's internet then goes through your computer, not through our relay in Finland. Your own connection is the only speed limit.";
 export type RelayOs = "unix" | "windows";
 export const RELAY_OS_LABEL: Record<RelayOs, string> = { unix: "macOS or Linux", windows: "Windows" };
@@ -646,7 +664,7 @@ export const RELAY_SCRIPT_SAYS: readonly string[] = [
 	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
 ];
 
-/** Where the page says the phone's internet goes (the Internet row's note): what our relay keeps, or whose relay it is. */
+/** Where the page says the phone's internet goes (the Internet group's note): what our relay keeps, or whose relay it is. */
 export function relayNote(use: RelayUse): string {
 	if (use.kind === "own") return ownRelayNote(use.host);
 	if (use.kind === "local") return localInternetText(use.host);

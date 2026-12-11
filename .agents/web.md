@@ -2904,24 +2904,38 @@ panel's rows, tiles and settings with their components.
   row's end, `aria-keyshortcuts`: Android takes Esc on the focused
   screen as Back), Home `#row-home` and Apps `#row-apps` (a click on
   the three takes no focus, so a focused screen keeps Esc and typing);
-  the settings rows, an uppercase mono
-  label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
+  the settings (`.cc-settings`, one item of the grid), two groups under a
+  small mono caps title each: Phone, one card of rows, a label and its
+  control at the end: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Theme (Auto, Dark, Light: three radio
-  inputs drawn as a segmented control), and Internet (`RelayRow.tsx`, `.cc-relay`,
-  after Theme: `#relay`, a native select of wasmdroid's relay or My own relay; own shows
-  `#relay-url` and `#relay-use`, which store a typed address only through `chooseOwnRelay`
-  (a refusal is `#relay-refusal`); `#relay-note` names the relay in use,
-  `#relay-cautious` and `#relay-howto` open the relay guide (`RelaySheet.tsx`, `#relay-guide`,
+  inputs drawn as a segmented control), with one note under the card
+  (`phoneRestartNote`: changing CPUs or Screen restarts Android); and
+  Internet (`RelayRow.tsx`, `.cc-relay`): `#relay`, a radiogroup of two
+  tiles (`role="radio"` buttons stretched over their tile: arrows move,
+  Space or Enter choose), wasmdroid's relay `#relay-tile-ours` (Finland:
+  encrypted, no record, up to 3 MB/s), which stores at once, and Private
+  relay `#relay-tile-own` (no speed cap; its link `#relay-cautious` opens
+  the relay guide), which shows `#relay-url` (with `RELAY_LOCAL` filled
+  in) and `#relay-use`; those store a typed address only through
+  `chooseOwnRelay` (a refusal is `#relay-refusal`). While Private relay is
+  picked or stored it is the only tile, with `#relay-ours-pick` ("Use
+  wasmdroid's relay instead", what wasmdroid's tile does) and
+  `#relay-howto` under it; `#relay-cautious` and `#relay-howto` open the
+  relay guide (`RelaySheet.tsx`, `#relay-guide`,
   `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, the command with
   Copy, then `#relay-use-mine`, which stores the script's address and restarts Android with it; on
-  the test site its commands name the test site's own scripts); My own relay starts with
-  `RELAY_LOCAL` filled in; the select and the field
-  show what a restart runs (`relayRow()`: a link's relay as My own relay with its address, else
+  the test site its commands name the test site's own scripts); the tiles and the field
+  show what a restart runs (`relayRow()`: a link's relay as Private relay with its address, else
   the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
-  while what the row shows is not the relay in use, `RELAY_PENDING` and `#relay-restart`; a
-  local build shows the note only); a relay
-  of the person's own that does not answer (`relayDown`) shows `#relay-down` over the column with
+  while what the group shows is not the relay in use, a banner in the
+  warning tint says "Restart Android to switch to your relay" (or to
+  wasmdroid's relay; for a private relay on this computer, also to allow
+  local network access when the browser asks), with `#relay-restart`
+  (Restart's question) and `#relay-later` (`RELAY_PENDING` as one line
+  instead, until what the group shows changes); `#relay-note` names the
+  relay in use; a local build shows the note only); a private relay
+  that does not answer (`relayDown`) shows `#relay-down` over the column with
   `#relay-ours`, which forgets the choice, takes `?wisp=` off the address and asks Restart's
   question; the links Will my app work?
   (`#apk-panel`, shown under the tiles), Details, Report a problem
@@ -2943,7 +2957,7 @@ panel's rows, tiles and settings with their components.
   two lines at 390 px),
   Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
-  the settings rows, the links and Advanced) as the popover More opens
+  the settings, the links and Advanced) as the popover More opens
   over the row, a sheet along the bottom edge below 640 px; Will my app
   work? opens over the row too, and takes the focus unless the screen
   has it. The boxes of the two groups,
@@ -3229,7 +3243,7 @@ panel's rows, tiles and settings with their components.
   main page's `fetch()` routes. The relay is decided once at load
   (`wasmdroid-relay.ts` `relayFor()`): `?wisp=0` none; a local build
   its own relay (`KW_WISP`, `?wisp=` by today's rule) and never a typed
-  one; else the person's own relay, typed under Internet in the
+  one; else the person's private relay, typed under Internet in the
   settings (localStorage `wasmdroid.relay`, read with `readRelay()`;
   wasmdroid's where storage throws), as the only server: a `?wisp=`
   that names any server is not used then (the status line `relay`
@@ -3246,7 +3260,7 @@ panel's rows, tiles and settings with their components.
   WebSocket error's message too; the whole address with its path and
   query, and a bare name that is a word of the label or the page's own
   host only after ws:// or wss://), the status line `network` names it
-  by `relayLabel()` ("your own relay on this computer", "... on a
+  by `relayLabel()` ("your private relay on this computer", "... on a
   server"), `facts.relay` (every relay) and a typed relay's
   `facts.wisp` hold `relayFact()` (kind, loopback, typed; `facts.wisp`
   with the handshake time), `window.android.error` is hidden too, and
@@ -3256,7 +3270,7 @@ panel's rows, tiles and settings with their components.
   stored choice and what `relayFor()` took besides it (`uiRelay()`;
   `uiRelayStored()` for another tab's choice, `uiRelayChosen()` for one
   made on the page, which takes `?wisp=` off the address;
-  `relayPending()`: what the Internet row shows is not the relay in
+  `relayPending()`: what the Internet group shows is not the relay in
   use, so it applies when Android restarts; `relayUseOf()`).
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
   `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
@@ -3756,7 +3770,7 @@ A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local 
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
-says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the person's own relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
+says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
 page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
 through a Worker on a free plan

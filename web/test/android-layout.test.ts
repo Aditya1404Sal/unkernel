@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
 // running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
-// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the Internet row's select
-// clear of its label; and the root terminal's sheet and panel (the keyboard, the theme's palettes).
+// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the settings' Phone card and
+// Internet choices; and the root terminal's sheet and panel (the keyboard, the theme's palettes).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -218,14 +218,30 @@ test("android.css: on a stacked page a Save's move plays over the Files sheet, a
 	}
 });
 
-test("the Internet row keeps the settings rows' 12 px between its label and select", () => {
-	// The rows share .cc-set's gap; the select's longest option is wider than a 340 px sheet's column, so unheld at
-	// the column's end it runs over the label ("INTERNETMy own relay").
+test("the settings are one item of the wide grid: the Phone card's rows, then Internet's choices as tiles", () => {
 	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
-	assert.match(row, /<div className="cc-set cc-relay">/);
-	assert.equal(decls(".cc-set").gap, "4px 12px");
-	assert.equal(decls(".cc-set :is(select, .android-seg)")["justify-self"], "end");
-	assert.equal(decls(".cc-relay select")["max-width"], "100%");
+	assert.match(row, /<div className="cc-relay">/);
+	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"rule2 rule2" "settings settings" "rule3 rule3"/);
+	assert.equal(decls('#android[data-layout="wide"] .cc-settings')["grid-area"], "settings");
+	// A card row: the label at the start, the control at the end, 12 px between them at least; a hairline between rows.
+	const cardRow = decls(".cc-card-row");
+	assert.equal(cardRow.display, "flex");
+	assert.equal(cardRow["justify-content"], "space-between");
+	assert.equal(cardRow.gap, "12px");
+	assert.equal(decls(".cc-card-row + .cc-card-row")["border-top"], "1px solid var(--color-line)");
+	// A tile: its name shrinks before its tag; the address field shrinks so Use stays in a 340 px sheet.
+	assert.equal(decls(".cc-choice")["grid-template-columns"], "minmax(0, 1fr) auto");
+	assert.equal(decls(".cc-choice-more")["grid-template-columns"], "minmax(0, 1fr) auto");
+	// A press anywhere on a tile is its radio's (stretched over the tile), the link and the field above it.
+	assert.equal(decls(".cc-choice").position, "relative");
+	assert.equal(decls(".cc-choice-radio::after").position, "absolute");
+	assert.equal(decls(".cc-choice-radio::after").inset, "0");
+	assert.equal(decls(".cc-choice-link")["z-index"], "1");
+	assert.equal(decls(".cc-choice-more")["z-index"], "1");
+	// The pending banner in the warning tint, in both themes' tokens.
+	const banner = decls(".cc-relay-banner");
+	assert.match(banner.border ?? "", /var\(--color-warn\)/);
+	assert.match(banner.background ?? "", /var\(--color-warn\)/);
 });
 
 test("the Terminal tile is its own row under the tiles, and the column holds the overlay", () => {

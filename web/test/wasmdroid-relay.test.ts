@@ -160,7 +160,7 @@ test("a saved own relay and a loopback ?wisp= link: the link wins for this visit
 const LINK6001 = use({ param: RELAY_LOCAL_URL }).use;
 const LINK_AT: RelayAt = { ...AT, param: RELAY_LOCAL_URL };
 
-test("relayRow: on the script's link the row shows My own relay with the link's address, saved choice or not, and nothing is pending", () => {
+test("relayRow: on the script's link the row shows Private relay with the link's address, saved choice or not, and nothing is pending", () => {
 	assert.deepEqual(LINK6001, { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: false });
 	assert.deepEqual(relayRow(LINK6001, OURS, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
 	assert.deepEqual(relayRow(LINK6001, own, LINK_AT), { value: "own", text: RELAY_LOCAL_URL, pending: false });
@@ -208,16 +208,16 @@ test("relayRow: a local build's row never has a choice pending; choiceRow is the
 test("relayLabel: a typed relay is named by where it runs; any other by its address", () => {
 	const typed = use({ choice: own }).use;
 	const typedHere = use({ choice: { kind: "own", url: "ws://127.0.0.1:6001/" } }).use;
-	assert.equal(relayLabel(typed, "wss://relay.example.com/"), "your own relay on a server");
-	assert.equal(relayLabel(typedHere, "ws://127.0.0.1:6001/"), "your own relay on this computer");
+	assert.equal(relayLabel(typed, "wss://relay.example.com/"), "your private relay on a server");
+	assert.equal(relayLabel(typedHere, "ws://127.0.0.1:6001/"), "your private relay on this computer");
 	assert.equal(relayLabel(LINK, "ws://127.0.0.1:8479/"), "ws://127.0.0.1:8479/");
 	assert.equal(relayLabel({ kind: "ours" }, "wss://wasmdroid.dev/wisp/"), "wss://wasmdroid.dev/wisp/");
 });
 
 test("hideRelay, relayFact, relayReport: a typed relay is own and loopback-or-not, never its address", () => {
 	const typed = use({ choice: own }).use;
-	assert.equal(hideRelay("[net] wisp connected: wss://relay.example.com/ (handshake 12 ms)", typed), "[net] wisp connected: your own relay on a server (handshake 12 ms)");
-	assert.equal(hideRelay("connect to relay.example.com failed", typed), "connect to your own relay on a server failed");
+	assert.equal(hideRelay("[net] wisp connected: wss://relay.example.com/ (handshake 12 ms)", typed), "[net] wisp connected: your private relay on a server (handshake 12 ms)");
+	assert.equal(hideRelay("connect to relay.example.com failed", typed), "connect to your private relay on a server failed");
 	assert.ok(!JSON.stringify(relayFact(typed)).includes("relay.example.com"));
 	assert.deepEqual(relayFact(typed), { kind: "own", loopback: false, typed: true });
 	assert.equal(relayReport(typed), "own (a server)");
@@ -229,14 +229,14 @@ test("hideRelay, relayFact, relayReport: a typed relay is own and loopback-or-no
 test("hideRelay: a host's bare name, any case, and a one-word host are hidden once", () => {
 	const ported = use({ choice: { kind: "own", url: "wss://relay.example.com:8443/tok/" } }).use;
 	assert.equal(hideRelay("WebSocket to 'wss://relay.example.com:8443/tok/' failed; relay.example.com:8443 and RELAY.example.com refused", ported),
-		"WebSocket to 'your own relay on a server' failed; your own relay on a server and your own relay on a server refused");
+		"WebSocket to 'your private relay on a server' failed; your private relay on a server and your private relay on a server refused");
 	assert.equal(hideRelay("nothing of it", { kind: "ours" }), "nothing of it");
 });
 
 test("hideRelay: a one-word host that is a word of the label is hidden only as an address, and a second pass changes nothing", () => {
 	const word = use({ choice: { kind: "own", url: "wss://relay/" } }).use;
 	const once = hideRelay("[net] wisp connected: wss://relay/ via relay; relayed", word, HOST);
-	assert.equal(once, "[net] wisp connected: your own relay on a server via relay; relayed");
+	assert.equal(once, "[net] wisp connected: your private relay on a server via relay; relayed");
 	assert.equal(hideRelay(once, word, HOST), once);
 	// The network line: log() hides it, then status() hides it again.
 	const typed = use({ choice: own }).use;
@@ -244,15 +244,15 @@ test("hideRelay: a one-word host that is a word of the label is hidden only as a
 	assert.equal(hideRelay(line, typed, HOST), line);
 	const here = use({ choice: { kind: "own", url: "ws://127.0.0.1:6001/" } }).use;
 	const local = hideRelay("[net] wisp connected: ws://127.0.0.1:6001/", here, HOST);
-	assert.equal(local, "[net] wisp connected: your own relay on this computer");
+	assert.equal(local, "[net] wisp connected: your private relay on this computer");
 	assert.equal(hideRelay(local, here, HOST), local);
 });
 
 test("hideRelay: the whole address around the host goes, its path and query too", () => {
 	const r = use({ choice: { kind: "own", url: "wss://relay.example.com:8443/secret/path/?k=v" } }).use;
-	assert.equal(hideRelay("failed: wss://relay.example.com:8443/secret/path/ (closed)", r, HOST), "failed: your own relay on a server (closed)");
-	assert.equal(hideRelay("to 'relay.example.com:8443/secret/x?k=v' and RELAY.example.com/other#f refused", r, HOST), "to 'your own relay on a server' and your own relay on a server refused");
-	assert.equal(hideRelay('"wss://relay.example.com/secret/path/?k=v"', r, HOST), '"your own relay on a server"');
+	assert.equal(hideRelay("failed: wss://relay.example.com:8443/secret/path/ (closed)", r, HOST), "failed: your private relay on a server (closed)");
+	assert.equal(hideRelay("to 'relay.example.com:8443/secret/x?k=v' and RELAY.example.com/other#f refused", r, HOST), "to 'your private relay on a server' and your private relay on a server refused");
+	assert.equal(hideRelay('"wss://relay.example.com/secret/path/?k=v"', r, HOST), '"your private relay on a server"');
 	assert.ok(!hideRelay("x wss://relay.example.com:8443/secret/path/?k=v&more y", r, HOST).includes("secret"));
 	// A look-alike is not the relay's host.
 	assert.equal(hideRelay("notrelay.example.com and relay.example.community", r, HOST), "notrelay.example.com and relay.example.community");
@@ -263,10 +263,10 @@ test("hideRelay: a typed relay on the page's own host leaves the page's other ad
 	assert.deepEqual(ours, { kind: "own", url: "wss://wasmdroid.dev/wisp/", host: "wasmdroid.dev", loopback: false, typed: true });
 	assert.equal(hideRelay("download https://wasmdroid.dev/v7/unkernel.wasm failed (wasmdroid.dev)", ours, HOST), "download https://wasmdroid.dev/v7/unkernel.wasm failed (wasmdroid.dev)");
 	assert.equal(hideRelay("[net] wisp connected: wss://wasmdroid.dev/wisp/ and wss://wasmdroid.dev/other/", ours, HOST),
-		"[net] wisp connected: your own relay on a server and your own relay on a server");
+		"[net] wisp connected: your private relay on a server and your private relay on a server");
 	// On a dev page on this computer, the bare loopback name stays; the relay's host and port go.
 	const here = use({ choice: { kind: "own", url: "ws://127.0.0.1:6001/" } }).use;
-	assert.equal(hideRelay("page http://127.0.0.1:8470/ relay 127.0.0.1:6001", here, "127.0.0.1:8470"), "page http://127.0.0.1:8470/ relay your own relay on this computer");
+	assert.equal(hideRelay("page http://127.0.0.1:8470/ relay 127.0.0.1:6001", here, "127.0.0.1:8470"), "page http://127.0.0.1:8470/ relay your private relay on this computer");
 });
 
 test("relayFact and relayReport: every kind, never an address", () => {
@@ -309,7 +309,7 @@ test("android.ts at load: the stored choice (ours on a local build or where stor
 	assert.ok(!src.includes("wispServersFor("), "the servers come from relayFor alone");
 	assert.match(src, /uiRelay\(relay\.use, relayChoice, relayAt\);/);
 	assert.match(src, /facts\.relay = relayFact\(relay\.use\);/);
-	assert.match(src, /if \(relay\.linkIgnored\) status\("relay", "the link's \?wisp= is not used: your own relay is chosen in the settings"\);/);
+	assert.match(src, /if \(relay\.linkIgnored\) status\("relay", "the link's \?wisp= is not used: your private relay is chosen in the settings"\);/);
 });
 
 test("android.ts: every status line hides a typed relay, the network line names it by its label, and its fact holds no address", () => {
@@ -349,7 +349,7 @@ function srcFiles(): Array<[string, string]> {
 	return out;
 }
 
-test("only the Internet row stores a typed relay, the guide only the script's, and only wasmdroid-relay.ts writes its key", () => {
+test("only the Internet group stores a typed relay, the guide only the script's, and only wasmdroid-relay.ts writes its key", () => {
 	const files = srcFiles();
 	assert.deepEqual(files.filter(([, t]) => t.includes("chooseOwnRelay(")).map(([p]) => p).sort(),
 		["components/android/RelayRow.tsx", "components/android/RelaySheet.tsx", "wasmdroid-relay.ts"]);

@@ -6,7 +6,7 @@
 //   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the tiles Save my
 //   phone (the primary one) and Download, then Install APK, Add files, Get files, Full screen, Theme and Restart, and
 //   Terminal as a tile row of its own under them
-//   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings rows CPUs, Screen and Theme,
+//   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings (the Phone card: CPUs, Screen and Theme; Internet's choices),
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
 // - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Files, Terminal, Theme, Full
 //   screen, Off, More);

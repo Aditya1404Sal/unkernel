@@ -13,7 +13,7 @@ export const RELAY_KEY = "wasmdroid.relay";
 export type RelayChoice = { kind: "ours" } | { kind: "own"; url: string };
 export const OURS: RelayChoice = { kind: "ours" };
 
-/** typed: from the Internet row; false: a ?wisp= link that is not the page's host (loopback, or any on a test or dev build). */
+/** typed: from the Internet group; false: a ?wisp= link that is not the page's host (loopback, or any on a test or dev build). */
 export type RelayUse =
 	| { kind: "ours" }
 	| { kind: "none" }
@@ -120,7 +120,7 @@ export function relayFor(o: RelayAt & { choice: RelayChoice }): {
 	return { servers, use: linked ? linkUse(servers, pageHost) : { kind: "ours" }, linkIgnored: false };
 }
 
-/** The Internet row: the select's value, the address field's text, and whether that applies only when Android restarts. */
+/** The Internet group: the choice it shows, the address field's text, and whether that applies only when Android restarts. */
 export type RelayRow = { value: "ours" | "own"; text: string; pending: boolean };
 
 /** The same relay runs: one address is one relay, typed or a link's (a restart would change only how logs name it). */
@@ -131,7 +131,7 @@ function sameUse(a: RelayUse, b: RelayUse): boolean {
 }
 
 /**
- * The Internet row shows what a restart runs (relayFor with the stored choice and the address's ?wisp= now): a link's
+ * The Internet group shows what a restart runs (relayFor with the stored choice and the address's ?wisp= now): a link's
  * relay as own with its address, else the stored choice; pending while that is not the relay in use.
  */
 export function relayRow(use: RelayUse, stored: RelayChoice, at: RelayAt): RelayRow {
@@ -148,7 +148,7 @@ export function choiceRow(c: RelayChoice): RelayRow {
 /** How status lines and logs name the relay at `url`: a typed relay by where it runs, any other by its address. */
 export function relayLabel(use: RelayUse, url: string): string {
 	if (use.kind !== "own" || !use.typed) return url;
-	return use.loopback ? "your own relay on this computer" : "your own relay on a server";
+	return use.loopback ? "your private relay on this computer" : "your private relay on a server";
 }
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
