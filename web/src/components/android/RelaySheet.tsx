@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The relay guide (#relay-guide, a sheet as About's; opened by openRelayGuide from the Internet group's #relay-cautious
-// and #relay-howto, and from About's #about-relay): running a private relay in four numbered steps, for macOS or Linux
+// The relay guide (#relay-guide, a sheet as About's; opened by openRelayGuide from the Internet group's Set up button
+// #relay-cautious, and from About's #about-relay): running a private relay in four numbered steps, for macOS or Linux
 // or for Windows (#relay-os-*, starting at the visitor's system), the command with a Copy button; step 3's button
 // (#relay-use-mine) chooses the script's relay and restarts Android with it (reloadWith "restart"). Then doing that by
 // hand, a phone or a server, and what the relay sees, each closed until pressed. The commands name this page's host

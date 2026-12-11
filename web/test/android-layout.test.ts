@@ -232,11 +232,11 @@ test("the settings are one item of the wide grid: the Phone card's rows, then In
 	// A tile: its name shrinks before its tag; the address field shrinks so Use stays in a 340 px sheet.
 	assert.equal(decls(".cc-choice")["grid-template-columns"], "minmax(0, 1fr) auto");
 	assert.equal(decls(".cc-choice-more")["grid-template-columns"], "minmax(0, 1fr) auto");
-	// A press anywhere on a tile is its radio's (stretched over the tile), the link and the field above it.
+	// A press anywhere on a tile is its radio's (stretched over the tile), Set up and the field above it.
 	assert.equal(decls(".cc-choice").position, "relative");
 	assert.equal(decls(".cc-choice-radio::after").position, "absolute");
 	assert.equal(decls(".cc-choice-radio::after").inset, "0");
-	assert.equal(decls(".cc-choice-link")["z-index"], "1");
+	assert.equal(decls(".cc-choice-setup .btn")["z-index"], "1");
 	assert.equal(decls(".cc-choice-more")["z-index"], "1");
 	// The pending banner in the warning tint, in both themes' tokens.
 	const banner = decls(".cc-relay-banner");

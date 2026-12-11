@@ -2915,14 +2915,12 @@ panel's rows, tiles and settings with their components.
   tiles (`role="radio"` buttons stretched over their tile: arrows move,
   Space or Enter choose), wasmdroid's relay `#relay-tile-ours` (Finland:
   encrypted, no record, up to 3 MB/s), which stores at once, and Private
-  relay `#relay-tile-own` (no speed cap; its link `#relay-cautious` opens
-  the relay guide), which shows `#relay-url` (with `RELAY_LOCAL` filled
-  in) and `#relay-use`; those store a typed address only through
-  `chooseOwnRelay` (a refusal is `#relay-refusal`). While Private relay is
-  picked or stored it is the only tile, with `#relay-ours-pick` ("Use
-  wasmdroid's relay instead", what wasmdroid's tile does) and
-  `#relay-howto` under it; `#relay-cautious` and `#relay-howto` open the
-  relay guide (`RelaySheet.tsx`, `#relay-guide`,
+  relay `#relay-tile-own` (no speed cap; its Set up button `#relay-cautious`
+  opens the relay guide), which shows `#relay-url` (with `RELAY_LOCAL`
+  filled in) and `#relay-use`; those store a typed address only through
+  `chooseOwnRelay` (a refusal is `#relay-refusal`). Both tiles always show;
+  while Private relay is picked or stored, wasmdroid's tile drops its line.
+  The relay guide is `RelaySheet.tsx` (`#relay-guide`,
   `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, the command with
   Copy, then `#relay-use-mine`, which stores the script's address and restarts Android with it; on
   the test site its commands name the test site's own scripts); the tiles and the field

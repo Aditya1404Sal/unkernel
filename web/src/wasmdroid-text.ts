@@ -587,10 +587,8 @@ export const RELAY_OURS_LINE = "Encrypted, keeps no record. Up to 3 MB/s.";
 export const RELAY_OWN = "Private relay";
 export const RELAY_OWN_TAG = "no speed cap";
 export const RELAY_OWN_LINE = "Runs on your computer.";
-/** The Private relay choice's link (#relay-cautious), which opens the relay guide. */
-export const RELAY_SET_UP = "Set it up in a minute";
-/** Under the Private relay choice while it is picked or stored (#relay-ours-pick). */
-export const RELAY_OURS_INSTEAD = "Use wasmdroid's relay instead";
+/** The Private relay choice's button (#relay-cautious), which opens the relay guide. */
+export const RELAY_SET_UP = "Set up";
 export const RELAY_URL_LABEL = "Your relay's address";
 /** The local relay's address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
 export const RELAY_LOCAL = "ws://127.0.0.1:6001/";

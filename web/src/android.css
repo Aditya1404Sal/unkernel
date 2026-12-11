@@ -455,15 +455,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-choice-tag { justify-self: end; padding: 1px 6px; border: 1px solid var(--color-line-strong); border-radius: 999px; font: 11px/1.4 var(--font-mono); color: var(--color-muted); white-space: nowrap; }
 .cc-choice-tag-ok { border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); color: var(--color-ok); }
 .cc-choice-line { grid-column: 1 / -1; padding-left: 22px; font-size: 12px; line-height: 1.45; color: var(--color-muted); }
-.cc-choice-link {
-	position: relative; z-index: 1; font-size: 12px; color: var(--color-fg); text-align: left;
-	text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px;
-}
-/* The arrow is drawn, not spoken. */
-.cc-choice-link::after { content: " \2192" / ""; }
+/* Private relay's line with its Set up button, above the tile's press area. */
+.cc-choice-setup { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-choice-setup .btn { position: relative; z-index: 1; flex: none; }
 .cc-choice-more { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; padding-left: 22px; }
 .cc-relay > .android-pop-note { margin-top: 6px; }
-.cc-relay-links { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; font-size: 12px; }
 .cc-relay-banner {
 	margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-warn) 45%, transparent); border-radius: 10px;
 	background: color-mix(in srgb, var(--color-warn) 9%, transparent);
