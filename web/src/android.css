@@ -728,7 +728,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #term-panel .term-starting { position: absolute; inset: 1px; padding: 6px 8px; font: 12px/14px var(--font-mono); color: var(--color-faint); }
 #term-panel .wterm {
 	width: 100%; height: 100%; padding: 0; border-radius: 0; box-shadow: none;
-	scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #333 transparent;
+	scrollbar-gutter: stable;
 	overscroll-behavior: contain;
 	--term-font-family: var(--font-mono);
 	--term-fg: #ededed; --term-bg: #000; --term-cursor: #ededed;
@@ -739,7 +739,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	--term-color-12: #8ec5ff; --term-color-13: #d9a6fd; --term-color-14: #5fe0d0; --term-color-15: #ffffff;
 }
 :root[data-theme="light"] #term-panel .wterm {
-	color-scheme: light; scrollbar-color: #afb8c1 transparent;
+	color-scheme: light;
 	--term-fg: #24292f; --term-bg: #ffffff; --term-cursor: #24292f;
 	--term-selection-bg: rgb(9 105 218 / 20%);
 	--term-color-0: #000000; --term-color-1: #de333f; --term-color-2: #1f883d; --term-color-3: #a06c00;
@@ -786,3 +786,16 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-help-tip[data-side="top"]::after { bottom: -5px; }
 .android-help-tip[data-side="bottom"]::after { top: -5px; }
 @media (prefers-reduced-motion: reduce) { .android-help-tip { transition: none; } }
+
+/* Every scroll bar on this page (the column, the sheets, the settings, the terminal): a thin rounded thumb inside the
+   box with no track, brighter while the pointer is over the box. Firefox has no thumb styling: a thin bar there. */
+:root { --sb-thumb: rgb(255 255 255 / 14%); --sb-thumb-over: rgb(255 255 255 / 26%); --sb-thumb-held: rgb(255 255 255 / 40%); }
+:root[data-theme="light"] { --sb-thumb: rgb(0 0 0 / 14%); --sb-thumb-over: rgb(0 0 0 / 26%); --sb-thumb-held: rgb(0 0 0 / 40%); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-track:vertical { margin: 10px 0; }
+::-webkit-scrollbar-track:horizontal { margin: 0 10px; }
+::-webkit-scrollbar-thumb { min-height: 40px; min-width: 40px; border: 3px solid transparent; border-radius: 999px; background: var(--sb-thumb) padding-box; }
+:hover::-webkit-scrollbar-thumb { background-color: var(--sb-thumb-over); }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--sb-thumb-held); }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--sb-thumb-over) transparent; } }
