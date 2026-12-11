@@ -17,6 +17,10 @@ export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone
 /** The Android row of the landing's column. */
 export const ANDROID_VERSION = "17 · LineageOS 24";
 export const FOOT = "built on unkernel · open source";
+/** The footer on every page: who wasmdroid is not. */
+export const LEGAL_FOOT = "wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC.";
+export const LEGAL_LINK = "Legal";
+export const LICENCES_LINK = "Licences";
 export const REPORT_LABEL = "Email us the report";
 /** The running panel's link that shows the report's two links (REPORT_LABEL, GMAIL_LABEL). */
 export const REPORT_PROBLEM_LABEL = "Report a problem";

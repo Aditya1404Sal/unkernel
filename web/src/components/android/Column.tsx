@@ -8,11 +8,13 @@
 // ControlPanel.tsx; on a stacked page the slim row and its sheet), and on a wide page the overlays after it: the
 // Get files panel (FilesPanel.tsx) and the terminal's panel (TermPanel.tsx). android.css shows one group per phase
 // (#android's data-phase) and lays the column out per #android's data-layout; the notices sit over it (Page.tsx Notes).
+// The legal footer (LegalFoot.tsx) closes the column in both phases.
 // The column's one-overlay rule (wide): an overlay of the column (the Get files panel, the terminal's panel: absolute,
 // inset 0, opaque) covers the Control Center, which is inert while one shows; at most one shows at a time.
 import { useAndroidUi } from "../../android-ui.ts";
 import { ControlPanel } from "./ControlPanel.tsx";
 import { Landing } from "./Landing.tsx";
+import { LegalFoot } from "./LegalFoot.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
 import { ReceiveCard } from "./ShareCards.tsx";
 import { UnreadableCard, UpdateCard, WelcomeCard } from "./SaveCards.tsx";
@@ -25,6 +27,7 @@ export function Column() {
 		<aside id="android-column" aria-label="wasmdroid">
 			<div className="android-col-landing"><ReceiveCard /><WelcomeCard /><UpdateCard /><UnreadableCard /><Landing /></div>
 			<div className="android-col-panel" inert={covered}><ControlPanel /></div>
+			<LegalFoot />
 			<FilesPanel />
 			<TermPanel />
 		</aside>

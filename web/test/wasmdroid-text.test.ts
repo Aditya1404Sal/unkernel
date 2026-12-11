@@ -21,7 +21,8 @@ import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNR
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
 import { checkingText, localInternetText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
-import { FILES_CANCEL_HINT } from "../src/wasmdroid-text.ts";
+import { FILES_CANCEL_HINT, LEGAL_FOOT } from "../src/wasmdroid-text.ts";
+import { SITE } from "../src/wasmdroid.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
@@ -831,4 +832,28 @@ test("the settings' Phone group: CPUs, Screen and Theme in one card, one note un
 	assert.ok(!pop.includes("A change restarts Android"));
 	// The running switch leaves its note to the card's; the landing's keeps its own.
 	assert.match(src("ResSwitch.tsx"), /\{!running && <span className="android-res-note">\(sharper, a little slower\)<\/span>\}/);
+});
+
+test("LEGAL_FOOT is the footer sentence, exactly", () => {
+	assert.equal(LEGAL_FOOT, "wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC.");
+});
+
+test("SITE.legal is legal.html beside the page", () => {
+	assert.equal(SITE.legal, "/legal.html");
+});
+
+test("Column renders LegalFoot in both phases", () => {
+	const col = readFileSync(new URL("../src/components/android/Column.tsx", import.meta.url), "utf8");
+	assert.equal(col.match(/<LegalFoot/g)?.length, 1);
+	const at = col.indexOf("<LegalFoot");
+	const landing = col.indexOf('<div className="android-col-landing">');
+	const panel = col.indexOf('<div className="android-col-panel"');
+	assert.ok(!(at > landing && at < col.indexOf("</div>", landing)), "not inside the landing group");
+	assert.ok(!(at > panel && at < col.indexOf("</div>", panel)), "not inside the panel group");
+});
+
+test("LegalFoot links Legal, Licences and the contact, in that order", () => {
+	const src = readFileSync(new URL("../src/components/android/LegalFoot.tsx", import.meta.url), "utf8");
+	const a = src.indexOf("SITE.legal"), b = src.indexOf("SITE.licenses"), c = src.indexOf("`mailto:${SITE.contact}`");
+	assert.ok(a >= 0 && a < b && b < c, "order legal, licences, contact");
 });

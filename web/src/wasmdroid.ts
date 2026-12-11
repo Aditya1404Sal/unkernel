@@ -33,13 +33,15 @@ export const SITE = {
 	/** The private relay's program and scripts, in the wasmdroid repo (relay/); the relay guide links to it. */
 	relaySource: "https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay",
 	licenses: `${PAGE_BASE}licenses.md`,
+	/** The Legal page, beside the page (legal.html; the site build ships it). */
+	legal: `${PAGE_BASE}legal.html`,
 	lineage: {
 		source: "https://github.com/LineageOS",
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29",
 	},
 } as const satisfies {
 	name: string; contact: string; unkernel: string; turnstileKey: string; repo: string; source: readonly { label: string; href: string }[];
-	relaySource: string; licenses: string; lineage: { source: string; build: string };
+	relaySource: string; licenses: string; legal: string; lineage: { source: string; build: string };
 };
 
 /** A build of the test site (KW_WASMDROID_TEST=1): ?iphone=1 lets any phone through (phoneDoor) and the circle has a red Boot fresh. */

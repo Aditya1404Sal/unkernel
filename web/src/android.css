@@ -281,6 +281,12 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-how { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--color-muted); }
 .android-how span { padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; }
 .android-how i { color: var(--color-faint); font-style: normal; }
+/* The legal footer (LegalFoot.tsx): ends the column in both phases; wraps, never overlaps (it is in the flow). */
+.android-legal { flex: none; margin-top: 24px; padding: 0 8px 12px; font-size: 11px; line-height: 1.5; color: var(--color-faint); }
+.android-legal p { margin: 0 0 6px; }
+.android-legal nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.android-legal a { color: var(--color-muted); text-decoration: underline; }
+#android[data-layout="stack"] .android-legal { align-self: center; width: min(100%, 560px); }
 .android-foot { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-faint); }
 /* The screen size switch: in the column's rows, and in the panel's Screen row once the phone runs. */
 .android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
