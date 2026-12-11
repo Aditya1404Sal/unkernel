@@ -3321,12 +3321,14 @@ panel's rows, tiles and settings with their components.
   /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
   has the same cmdline and the loop's pid as its PPid).
 - **The look prefetch** (`src/android-look-prefetch.ts`): a phone's first
-  switch to a look reads about 90-110 MiB of the image its snapshot never
-  touched (240-300 ranges past the front of the served file, nearly all
-  in look.sh's `wall()`), one or two at a time on demand; at the live
-  site's ~0.4 s per request that held Save refused for about a minute
-  (measured 2026-12-11 with a local server adding 400 ms a request: the
-  switch's look set in 62 s, `wall()` 52 s). A list starts only on a
+  switch to a look reads tens of MiB of the image its snapshot never
+  touched, nearly all in look.sh's `wall()`, one or two chunks at a time
+  on demand (v9's image: dark 82.5 MiB in 330 chunks past the front of
+  the served file, light 52.5 MiB in 210; v6's: 90-110 MiB in 240-300
+  ranges). At the live site's ~0.4 s per request that held Save refused
+  for about a minute (v6's image, measured 2026-12-11 with a local server
+  adding 400 ms a request: the switch's look set in 62 s, `wall()` 52 s).
+  A list starts only on a
   real switch: `applyNight()`'s ask that sends a mode other than the one
   the page knew (`asked(a, was)`, `was` = `night.android` before the
   ask: a Theme press, a wake whose visitor's look is not the set's, a
@@ -3348,35 +3350,39 @@ panel's rows, tiles and settings with their components.
   (`withFront()`): a visit with a set has its front stored before
   Android starts, so the disk answers those ranges with no request; a
   received phone (a share opened with no download) has none, and its
-  first switch read 85-121 front ranges (32-42 MiB) on demand. A look's
+  first switch reads them on demand (v9's image: 83-99 chunks, 20.8-24.8
+  MiB; v6's: 85-121 ranges, 32-42 MiB). A look's
   ranges stop at its `set in` line (`placed()`: the rest are not needed,
   and a Save, allowed from that line, waits for none), at the machine's
   end or when another machine runs; a failed range is skipped, and a
   refusal (403, 429) or 16 failures in a row stop the rest (Android reads
   them on demand; twice the lanes, so one dropped connection, which fails
-  every range in flight at once, does not). The ranges are data, one file per served image
-  (`src/look-ranges/android-<sha prefix>.ts`, listed in
-  `src/android-look-ranges.ts`, found by `Served.distro.sha256`; an image
-  without one has no prefetch: the build logs it, and the status line
-  says so at a switch). They are made by `ranges.mjs` (kept with the
-  dark-look runs) from request logs of guest runs (serve-local's
-  `READ_LOG`, or peer-net's `net.jsonl`) and each switch's window (press
-  to its `set in` line): the on-demand reads past the front, in 256 KiB
-  chunks, merged into runs of 4 MiB at most; with `nofront` (a received
-  phone's record), its reads inside the front make the front list
-  (`frontonly`: only those). A list is `partial` until a
-  switch to its look was recorded with its reads cold (nothing stored
-  past the front) on a build with no prefetch (its own requests would
-  enter the list); the status line and `facts.lookPrefetch` say so. Each
-  look's list holds only its own switches' reads. The first image's dark
-  list is complete: a received phone with no front read 440 chunks in its
-  switch, every chunk of the three light-set switches (351-354 each) and
-  80 more, mostly at 123-172 MiB, which those had stored. Its light list
-  is complete too: a received dark phone's switch to light read 350
-  chunks past the front, 300 of them dark-list chunks. Its front lists
-  come from received phones' switches: dark 58 ranges (42.0 MiB), light
-  50 ranges (32.0 MiB). Status line `look prefetch` (both looks'
-  states), `facts.lookPrefetch`.
+  every range in flight at once, does not). The ranges are data, one file
+  per served image (`src/look-ranges/android-<sha prefix>.ts`, listed in
+  `src/android-look-ranges.ts`, found by `Served.distro.sha256`; only the
+  images the release's page serves are listed; an image without one has
+  no prefetch: the build logs it, and the status line says so at a
+  switch). They are made by `look-ranges.mjs` (kept with the set-rebuild
+  runs, under `sets/`) from serve-local's `READ_LOG` of guest runs and
+  each switch's window (press to its `set in` line; `--add
+  LOOK:LOG:FROM:TO[:cold]`): the on-demand reads in 256 KiB chunks, merged
+  into runs of 4 MiB at most, ordered by first read. The served image's
+  name, SHA-256, size and front come from its serve folder (`--serve`);
+  `--remap FILE` maps a trace site's guest offsets to served ones through
+  the image's chunk map (`served[]`): a trace site serves the image
+  unremapped, with no front, no pieces and no read-ahead, so every read
+  reaches the server. A `cold` record (such a run, nothing of the image
+  stored, no prefetch: the page had no ranges for the image) makes its
+  look's list complete and its reads inside the front its front list; a
+  record that is not cold adds only its reads past the front, and its
+  look's list stays `partial` until a cold record of that look is added
+  (the status line and `facts.lookPrefetch` say so). Each look's list
+  holds only its own switches' reads. v9's image
+  (`android-520b858574f927b5.ts`, one cold record per look on the 1080/4
+  set, 2026-12-11; switches of 12.4 s and 11.4 s on a local trace site):
+  dark 121 ranges (82.5 MiB) and a front list of 45 (20.8 MiB), light 106
+  (52.5 MiB) and 57 (24.8 MiB), both complete. Status line `look
+  prefetch` (both looks' states), `facts.lookPrefetch`.
 - **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
   completion; a restore's wake: a set's, a Continue, a Load, a received
   phone), `tweak()` runs `wakeTweaks()`: the night mode and
