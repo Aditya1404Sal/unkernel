@@ -25,6 +25,8 @@ export const PDIFF_MAGIC = "PDIF0\0\0\0";
 export const PDIFF_HEADER_BYTES = 32;
 /** Pages per batch (one zstd frame each); the last batch may have fewer. */
 export const PDIFF_BATCH_PAGES = 1024;
+/** A batch's frame bytes at most: ZSTD_compressBound of a full batch (pdiff.c's frame buffer). */
+export const PDIFF_MAX_FRAME_BYTES = PDIFF_BATCH_PAGES * PAGE + ((PDIFF_BATCH_PAGES * PAGE) >> 8);
 /** The pdiff flags' bit 0: a batch may refer to pages of earlier batches (ids from `oldPages` up). */
 export const PDIFF_SELF_REFS = 1;
 
@@ -272,6 +274,8 @@ export async function decodeKwpset(
 		o.signal?.throwIfAborted();
 		const first = b * PDIFF_BATCH_PAGES, pages = out.subarray(0, Math.min(PDIFF_BATCH_PAGES, head.pages - first) * PAGE);
 		const nrefs = await r.varint(), ids: number[] = [];
+		// pdiff.c gives a batch at most one ref per page: a larger count would only size the prefix.
+		if (nrefs > pages.length / PAGE) throw data(`batch ${b}: ${nrefs} refs for its ${pages.length / PAGE} pages`);
 		for (let k = 0, id = 0; k < nrefs; k++) {
 			const gap = await r.varint();
 			if (k && !gap) throw data(`batch ${b}: its ref ids do not ascend`);
@@ -280,6 +284,7 @@ export async function decodeKwpset(
 			ids.push(id);
 		}
 		const size = await r.varint();
+		if (size > PDIFF_MAX_FRAME_BYTES) throw data(`batch ${b}: a frame of ${size} bytes (at most ${PDIFF_MAX_FRAME_BYTES})`);
 		await r.need(size);
 		const frame = r.bytes(size);
 		const prefix = nrefs ? new Uint8Array(nrefs * PAGE) : null;

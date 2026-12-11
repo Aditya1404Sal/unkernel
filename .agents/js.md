@@ -2570,6 +2570,9 @@ diff from another set, whose batches refer to that set's pages.
   the map for setUsedChunks) or `fileSink(read, write)` (page j at j *
   4096: a diff's source). A diff needs `old`, the source file's sha256 and
   its pages; without it, or with another, it is refused before any write.
+  A batch with more refs than its pages, or a frame over
+  `PDIFF_MAX_FRAME_BYTES` (ZSTD_compressBound of 4 MiB, pdiff.c's frame
+  buffer), is refused before its prefix or frame is read.
   `kwpsetSnapshot({ head, input }, memory, gpu)` is the restorable
   snapshot. Refusals are `KwpsetError`, kind "data" or "source"; the
   signal is checked between batches.

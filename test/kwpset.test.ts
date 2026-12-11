@@ -16,7 +16,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import {
-	KWPSET_MAGIC, KWPSET_MAX_HEAD_BYTES, KwpsetError, PDIFF_HEADER_BYTES, decodeKwpset, fileSink, kwpsetSnapshot, memorySink, readKwpset,
+	KWPSET_MAGIC, KWPSET_MAX_HEAD_BYTES, KwpsetError, PDIFF_BATCH_PAGES, PDIFF_HEADER_BYTES, PDIFF_MAX_FRAME_BYTES, decodeKwpset, fileSink, kwpsetSnapshot,
+	memorySink, readKwpset,
 	type KwpsetHead, type PageSink, type PageSource,
 } from "../js/core/kwpset.ts";
 import { CHUNK, encodeSnapshot, PAGE, snapshotHeader, type KernelSnapshot } from "../js/core/snapshot.ts";
@@ -276,6 +277,20 @@ test("a ref to a later batch is refused", async () => {
 	await assert.rejects(decodeSet(crafted((p) => { p.batches[1]!.refs = [5, 5]; })), isKwpsetError("data", /ascend/));
 	const noBatches = crafted((p) => { p.batches = []; });
 	await assert.rejects(decodeSet(new Uint8Array([...noBatches, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01])), isKwpsetError("data", /varint/));
+});
+
+test("more refs than a batch's pages, or a frame over zstd's bound for a batch, is refused before its buffer is made", async () => {
+	// ZSTD_compressBound(4 MiB), pdiff.c's frame buffer.
+	assert.equal(PDIFF_MAX_FRAME_BYTES, 4210688);
+	const last = split(fixture("a.full.kwpset")).head.pages - 2 * PDIFF_BATCH_PAGES;
+	assert.ok(last > 0 && last + 1 <= 2 * PDIFF_BATCH_PAGES, "the last batch has fewer pages than the ids before it");
+	// Ids that would pass on their own: ascending, each a page of an earlier batch.
+	const ids = (n: number) => Array.from({ length: n }, (_, i) => i);
+	await assert.rejects(decodeSet(crafted((p) => { p.batches[2]!.refs = ids(last + 1); })), isKwpsetError("data", new RegExp(`batch 2: ${last + 1} refs for its ${last} pages`)));
+	await assert.rejects(decodeSet(crafted((p) => { p.batches[1]!.refs = ids(PDIFF_BATCH_PAGES + 1); })), isKwpsetError("data", /batch 1: 1025 refs for its 1024 pages/));
+	await assert.rejects(decodeSet(crafted((p) => { p.batches[0]!.frame = new Uint8Array(PDIFF_MAX_FRAME_BYTES + 1); })), isKwpsetError("data", /batch 0: a frame of 4210689 bytes \(at most 4210688\)/));
+	// A frame of the bound itself passes the cap; zstd then refuses its bytes.
+	await assert.rejects(decodeSet(crafted((p) => { p.batches[0]!.frame = new Uint8Array(PDIFF_MAX_FRAME_BYTES); })), isKwpsetError("data", /batch 0 of 3:/));
 });
 
 test("an aborted signal stops between batches", async () => {
