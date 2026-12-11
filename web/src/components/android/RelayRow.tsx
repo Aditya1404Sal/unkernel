@@ -166,12 +166,6 @@ export function RelayRow() {
 				</div>
 			)}
 			{refusal && <p id="relay-refusal" role="alert" className="android-pop-note">{refusal}</p>}
-			{!LOCAL_RUN && own && (
-				<div className="cc-relay-links">
-					<button id="relay-ours-pick" type="button" className="cc-link" onClick={chooseOurs}>{RELAY_OURS_INSTEAD}</button>
-					<button id="relay-howto" type="button" className="cc-link" onClick={openRelayGuide}>{RELAY_HOWTO_LINK}</button>
-				</div>
-			)}
 			{!LOCAL_RUN && row.pending && (later ? <p className="android-pop-note">{RELAY_PENDING}</p> : (
 				<div className="cc-relay-banner">
 					<p className="cc-relay-banner-title">{relaySwitchTitle(row.value === "own")}</p>
@@ -182,6 +176,12 @@ export function RelayRow() {
 					</div>
 				</div>
 			))}
+			{!LOCAL_RUN && own && (
+				<div className="cc-relay-links">
+					<button id="relay-ours-pick" type="button" className="cc-link" onClick={chooseOurs}>{RELAY_OURS_INSTEAD}</button>
+					<button id="relay-howto" type="button" className="cc-link" onClick={openRelayGuide}>{RELAY_HOWTO_LINK}</button>
+				</div>
+			)}
 			<p id="relay-note" className="android-pop-note">{relayNote(use)}</p>
 		</div>
 	);
