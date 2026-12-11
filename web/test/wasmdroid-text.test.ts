@@ -935,13 +935,13 @@ test("THIRD-PARTY.md: the written offer is per image, three years, the list of s
 	assert.ok(!/complete source/i.test(androidPart));
 });
 
-test("THIRD-PARTY.md: the list of sources we keep has the snapshot's 27 sources, each with a licence and a revision", () => {
+test("THIRD-PARTY.md: the list of sources we keep has the snapshot's 46 sources, each with a licence and a revision", () => {
 	const list = androidPart.slice(androidPart.indexOf("### The list of sources we keep"), androidPart.indexOf("### Fennec F-Droid"));
 	const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
-	assert.equal(rows.length, 27);
+	assert.equal(rows.length, 46);
 	for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
 	for (const part of ["bash", "libnl", "Linux 6.18.32", "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(part)), part);
-	assert.equal(rows.filter((r) => r.includes("android-17.0.0_r1")).length, 4, "the four AOSP projects at the manifest's tag");
+	assert.equal(rows.filter((r) => r.includes("android-17.0.0_r1")).length, 16, "the sixteen AOSP projects at the manifest's tag");
 });
 
 test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a commit, and the Fennec tarball is its recipe only", () => {
@@ -951,7 +951,7 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.ok(!androidPart.includes("the owner's"));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
-	assert.ok(flat.includes("iproute2, iptables, libnl and f2fs-tools from AOSP at its tag `android-17.0.0_r1`"));
+	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore and oj-libjdwp from AOSP at its tag `android-17.0.0_r1`"));
 	assert.ok(flat.includes("holds only that build recipe, not Firefox's source"));
 });
 
