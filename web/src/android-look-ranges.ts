@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The image ranges a look switch reads, per served image: one data file each in look-ranges/ (named after the served
-// file, made by ranges.mjs from the request logs of guest runs), found by the served file's SHA-256. An image without
-// one has no look prefetch; a new image needs its file made from its own runs. A look's ranges are past the image front,
-// which a visit with a set stores before Android starts; its front list holds the reads inside the front, which only a
-// phone with no front stored (a received phone) requests: a disk with its front skips them (HttpBase.fetchRange).
+// file, made by look-ranges.mjs from the request logs of guest runs), found by the served file's SHA-256. An image
+// without one has no look prefetch; a new image needs its file made from its own runs. Only the images this release's
+// page serves are listed. A look's ranges are past the image front, which a visit with a set stores before Android
+// starts; its front list holds the reads inside the front, which only a phone with no front stored (a received phone)
+// requests: a disk with its front skips them (HttpBase.fetchRange).
 
-import android25b3694716302df8 from "./look-ranges/android-25b3694716302df8.ts";
+import android520b858574f927b5 from "./look-ranges/android-520b858574f927b5.ts";
 
 /** A look's ranges of the served image, [offset, bytes] (served offsets), in the order Android first read them. */
 export type LookRangeList = ReadonlyArray<readonly [number, number]>;
@@ -21,7 +22,7 @@ export interface LookList { partial: boolean; ranges: LookRangeList; front?: Loo
 export interface LookRanges { image: string; sha256: string; frontBytes?: number; dark: LookList; light: LookList }
 
 /** Every image's ranges. */
-export const LOOK_RANGES: readonly LookRanges[] = [android25b3694716302df8];
+export const LOOK_RANGES: readonly LookRanges[] = [android520b858574f927b5];
 
 /** The ranges of the served file whose SHA-256 is `sha256` (Served.distro.sha256); null when none were made for it. */
 export const lookRangesFor = (sha256: string): LookRanges | null => LOOK_RANGES.find((l) => l.sha256 === sha256) ?? null;

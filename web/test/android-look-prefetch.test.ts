@@ -5,7 +5,7 @@
 // order, eight at a time; an ask that switches nothing fetches none; ranges the disk holds count as here; a look is
 // fetched once per machine; a stop (the machine ended) starts no more; an image with no data file fetches nothing; a
 // partial list says so; a switch Android begins itself (the look service's begin line) fetches too, once with the
-// page's; and the data files' shape.
+// page's; and the data files' shape, each list complete (recorded cold).
 //
 //   node --test web/test/android-look-prefetch.test.ts
 import test from "node:test";
@@ -431,7 +431,7 @@ test("a look's front ranges (a received phone: no image front stored) are fetche
 	assert.deepEqual(withFront(lists.light), lists.light.ranges);
 });
 
-test("the data files: one per served image, found by its SHA-256; whole 256 KiB chunks, 4 MiB at most a range, no chunk twice", () => {
+test("the data files: one per served image, found by its SHA-256; both lists complete; whole 256 KiB chunks, 4 MiB at most a range, no chunk twice", () => {
 	const CS = 256 * 1024;
 	assert.equal(new Set(LOOK_RANGES.map((l) => l.sha256)).size, LOOK_RANGES.length);
 	for (const l of LOOK_RANGES) {
@@ -444,6 +444,8 @@ test("the data files: one per served image, found by its SHA-256; whole 256 KiB 
 		for (const look of ["dark", "light"] as const) {
 			const seen = new Set<number>();
 			assert.ok(l[look].ranges.length > 0, `${l.image} ${look}: no ranges`);
+			// Each list was recorded cold (nothing of the image stored), so none is partial.
+			assert.equal(l[look].partial, false, `${l.image} ${look}: a partial list`);
 			assert.ok((l[look].front ?? []).length > 0, `${l.image} ${look}: no front ranges`);
 			for (const [part, list] of [["ranges", l[look].ranges], ["front", l[look].front ?? []]] as const) {
 				for (const [o, n] of list) {
