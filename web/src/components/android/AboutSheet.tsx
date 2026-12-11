@@ -93,7 +93,7 @@ export function AboutSheet() {
 							<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
 						))}
 						<li>Android is LineageOS 24, from <a href={SITE.lineage.build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
-						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>. Android's own parts keep their own licences.</li>
+						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>, and where the Android image's source is. Android's own parts keep their own licences.</li>
 						<li>Legal: <a href={SITE.legal} target="_blank" rel="noopener">{LEGAL_LINK}</a>, with the disclaimers, the notice address and what the page does with your data.</li>
 						<li>Contact: <a href={`mailto:${SITE.contact}`} target="_blank" rel="noopener">{SITE.contact}</a>.</li>
 					</ul>

@@ -850,6 +850,10 @@ test("Column renders LegalFoot in both phases", () => {
 	const panel = col.indexOf('<div className="android-col-panel"');
 	assert.ok(!(at > landing && at < col.indexOf("</div>", landing)), "not inside the landing group");
 	assert.ok(!(at > panel && at < col.indexOf("</div>", panel)), "not inside the panel group");
+	// Inert behind a wide overlay, as the Control Center is.
+	assert.match(col, /<div className="android-col-panel" inert=\{covered\}>/);
+	assert.match(col, /<LegalFoot inert=\{covered\} \/>/);
+	assert.match(readFileSync(new URL("../src/components/android/LegalFoot.tsx", import.meta.url), "utf8"), /<footer className="android-legal" inert=\{inert\}>/);
 });
 
 test("LegalFoot links Legal, Licences and the contact, in that order", () => {
@@ -879,8 +883,76 @@ test("legal.html has no script element and no external resource but links", () =
 
 test("legal.html carries every source link of SITE and the licences page", () => {
 	for (const href of [...SITE.source.map((l) => l.href), SITE.lineage.source, SITE.lineage.build]) assert.ok(legalPage.includes(`href="${href}"`), href);
-	assert.ok(legalPage.includes('href="/licenses.md"'));
-	assert.ok(legalPage.includes('href="/"'));
+	// Relative, so /<id>/legal leads to that release's licences and page, and /legal to the latest's.
+	assert.ok(legalPage.includes('href="licenses.md"'));
+	assert.ok(legalPage.includes('href="./"'));
+	assert.ok(!/href="\/[^"]*"/.test(legalPage), "no root-absolute link");
+});
+
+/** legal.html's words, without tags and with spaces made single. */
+const legalText = legalPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+
+test("legal.html: a share never passes through a relay of ours", () => {
+	assert.ok(!/our relay/i.test(legalText));
+	assert.ok(legalText.includes("A shared phone goes straight from one browser to the other, encrypted. Our server only passes the two browsers' set-up messages and stores nothing of the phone. If the two browsers cannot connect directly, the share does not start."));
+});
+
+test("legal.html: the relay, the cookie and the analytics say no more than is proven", () => {
+	assert.ok(legalText.includes("What the phone's apps encrypt (HTTPS) passes through it unread."));
+	assert.ok(legalText.includes("It keeps no record of your address or of those sites: its log holds errors only."));
+	assert.ok(!legalText.includes("passes its encrypted connections"));
+	assert.ok(legalText.includes("one cookie of its own for 12 hours"));
+	assert.ok(legalText.includes("The page loads no analytics or tracking scripts."));
+	assert.ok(legalText.includes("Its anonymous login uses an account that Aurora's own server hands out. wasmdroid provides no Google accounts."));
+	assert.ok(!legalText.includes("shared accounts"));
+	assert.ok(legalText.includes("We aim to answer within 7 days."));
+	assert.ok(legalText.includes("Other names may be trademarks of their owners."));
+});
+
+test("legal.html: not affiliated with Mozilla, F-Droid or Aurora OSS either, and Google's line for the Android robot", () => {
+	assert.ok(legalText.includes("Nor is it affiliated with, endorsed or sponsored by Mozilla, F-Droid, Aurora OSS"));
+	assert.ok(legalText.includes("For the wasmdroid mascot, where it is modelled on the Android robot: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License."));
+	assert.ok(legalPage.includes('href="https://creativecommons.org/licenses/by/3.0/"'));
+});
+
+test("legal.html and About say the licences page tells where the Android image's source is", () => {
+	assert.ok(legalText.includes("Licences and notices: the open-source code in the page, where the source of the Android image is, and the written offer"));
+	const about = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	assert.ok(about.includes("the open-source code in this page and its notices</a>, and where the Android image's source is."));
+});
+
+const thirdParty = readFileSync(new URL("../../THIRD-PARTY.md", import.meta.url), "utf8");
+const androidPart = thirdParty.slice(thirdParty.indexOf("## The Android image (wasmdroid.dev)"), thirdParty.indexOf("## The distro images"));
+
+test("THIRD-PARTY.md: the written offer is per image, three years, the list of sources we keep, by mail, at no charge", () => {
+	const offer = androidPart.slice(androidPart.indexOf("**Written offer.**"), androidPart.indexOf("### The list of sources we keep")).replace(/\s+/g, " ");
+	assert.ok(offer.includes("For each Android image wasmdroid.dev serves, and for three years from the day the site last serves that image"));
+	assert.ok(offer.includes("the list of sources we keep"));
+	assert.ok(offer.includes("[contact@wasmdroid.dev](mailto:contact@wasmdroid.dev)"));
+	assert.ok(offer.includes("at no charge"));
+	assert.ok(offer.includes("LineageOS's public manifest at commit 913c6baa"));
+	assert.ok(offer.includes("The kernel bundle is not part of this offer"));
+	assert.ok(!/complete source/i.test(androidPart));
+});
+
+test("THIRD-PARTY.md: the list of sources we keep has the snapshot's 27 sources, each with a licence and a revision", () => {
+	const list = androidPart.slice(androidPart.indexOf("### The list of sources we keep"), androidPart.indexOf("### Fennec F-Droid"));
+	const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
+	assert.equal(rows.length, 27);
+	for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
+	for (const part of ["bash", "libnl", "Linux 6.18.32", "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(part)), part);
+	assert.equal(rows.filter((r) => r.includes("android-17.0.0_r1")).length, 4, "the four AOSP projects at the manifest's tag");
+});
+
+test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a commit, and the Fennec tarball is its recipe only", () => {
+	assert.match(thirdParty, /is at <https:\/\/github\.com\/pithings\/unkernel>, unless a section below\nsays otherwise\./);
+	assert.ok(androidPart.includes("wasmdroid.dev's kernel bundle (`/<release>/_android/unkernel.wasm`) is"));
+	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/e1f86ae0c281c4096c0d0b0b283958580a28d1b4/guest/distro/android"));
+	assert.ok(!androidPart.includes("the owner's"));
+	const flat = androidPart.replace(/\s+/g, " ");
+	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
+	assert.ok(flat.includes("iproute2, iptables, libnl and f2fs-tools from AOSP at its tag `android-17.0.0_r1`"));
+	assert.ok(flat.includes("holds only that build recipe, not Firefox's source"));
 });
 
 test("the About sheet's Aurora note says unofficial and links Legal", () => {
