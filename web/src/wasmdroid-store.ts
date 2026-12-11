@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The files wasmdroid downloads before Start (kernel, snapshot, data disk, the image's front), kept in the
-// browser's OPFS for the next visit. A file appears under its final name only after its SHA-256 matched, so a
+// The files wasmdroid downloads before Start (kernel, snapshot set or switch diff, data disk, the image's front), kept in
+// the browser's OPFS for the next visit. A file appears under its final name only after its SHA-256 matched, so a
 // partial download is never trusted. Where OPFS is refused (a private window, an insecure context) the files
 // live in memory for this visit.
 
@@ -23,6 +23,10 @@ export interface Store {
 	/** Stores the stream; rejects, leaving nothing behind, on an abort, a failed write or a SHA-256 or size mismatch. */
 	put(item: StoreItem, body: ReadableStream<Uint8Array>, onBytes: (n: number) => void, signal?: AbortSignal): Promise<void>;
 	response(item: StoreItem): Promise<Response | null>;
+	/** The stored file (OPFS's File, or the memory Blob), null when it is not stored whole. */
+	file(item: StoreItem): Promise<Blob | null>;
+	/** Removes the item's file; nothing when there is none. */
+	remove(item: StoreItem): Promise<void>;
 	/** The "/"-separated path under the OPFS root (HttpDiskSpec.front), null when memory only. */
 	opfsPath(item: StoreItem): string | null;
 	/** Removes every stored file that is not one of `keep`. */
@@ -80,8 +84,15 @@ export function memoryStore(): Store {
 			files.set(fileNameOf(item), data);
 		},
 		async response(item) {
+			const data = await this.file(item);
+			return data ? new Response(data) : null;
+		},
+		async file(item) {
 			const data = files.get(fileNameOf(item));
-			return data?.size === item.bytes ? new Response(data) : null;
+			return data?.size === item.bytes ? data : null;
+		},
+		async remove(item) {
+			files.delete(fileNameOf(item));
 		},
 		opfsPath: () => null,
 		async prune(keep) {
@@ -147,13 +158,20 @@ function opfsStore(dir: FileSystemDirectoryHandle): Store {
 			}
 		},
 		async response(item) {
-			if (!(await this.has(item))) return null;
+			const data = await this.file(item);
+			return data ? new Response(data) : null;
+		},
+		async file(item) {
 			try {
-				return new Response(await (await dir.getFileHandle(fileNameOf(item))).getFile());
+				const data = await (await dir.getFileHandle(fileNameOf(item))).getFile();
+				return data.size === item.bytes ? data : null;
 			} catch (e) {
 				if (isNotFound(e)) return null;
 				throw e;
 			}
+		},
+		async remove(item) {
+			await removeQuietly(dir, fileNameOf(item));
 		},
 		opfsPath: (item) => `${DIR}/${fileNameOf(item)}`,
 		async prune(keep) {

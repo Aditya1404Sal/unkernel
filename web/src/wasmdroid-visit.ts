@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What a wasmdroid visit does before Start, without a DOM: the resolutions, what is downloaded into the browser, the
-// time the daily limit lifts, and how a server answer reads.
+// What a wasmdroid visit does before Start, without a DOM: the resolutions, what is downloaded into the browser, when
+// the store may prune (the old-save hold), the time the daily limit lifts, and how a server answer reads.
 
 import { readDistroHeader } from "../../js/core/block.ts";
-import type { Manifest, Served } from "./android-manifest.ts";
+import type { Served } from "./android-manifest.ts";
+import type { SetPlan } from "./android-sets.ts";
 import type { StoreItem } from "./wasmdroid-store.ts";
 
 export type Res = "1080" | "1440";
 
 /** The two screen sizes and the set of snapshots each one is restored from. */
 export const RES: Record<Res, { width: number; height: number; dpi: number; set: string }> = {
-	"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v6/1080/set.json" },
-	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v6/1440/set.json" },
+	"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v9/1080/set.json" },
+	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v9/1440/set.json" },
 };
+
+/** The release's sets index (android-sets.ts parseSets). */
+export const SETS_URL = "/lineage/v9/sets.json";
 
 /** The screen size of a display (a saved phone's), by its width and height; null for one the site does not run. */
 export const resOfDisplay = (d: { width: number; height: number }): Res | null =>
@@ -30,16 +34,9 @@ export function frontBytesOf(head: Uint8Array, size: number): number {
 /** The kernel the page serves, as a download. */
 export const kernelItem = (s: Served, page: URL): StoreItem => ({ key: "kernel", url: new URL(s.kernel.url, page).href, bytes: s.kernel.size, sha256: s.kernel.sha256 });
 
-/** The downloads of a visit: the kernel, the snapshot, the data disk, and the image's front when it has one. */
-export function visitItems(s: Served, m: Manifest, manifestUrl: URL, page: URL): StoreItem[] {
-	const base = new URL(".", manifestUrl);
-	const sha = m.snapshot.sha256;
-	if (!sha) throw new Error("the manifest gives no SHA-256 for its snapshot");
-	const items: StoreItem[] = [
-		kernelItem(s, page),
-		{ key: "snapshot", url: new URL(m.snapshot.file, base).href, bytes: m.snapshot.size, sha256: sha },
-		{ key: "data", url: new URL(m.data.file, base).href, bytes: m.data.size, sha256: m.data.sha256 },
-	];
+/** The downloads of a visit: the kernel, the plan's set (or diff) and data disk, and the image's front when it has one. */
+export function visitItems(s: Served, plan: SetPlan, page: URL): StoreItem[] {
+	const items: StoreItem[] = [kernelItem(s, page), plan.set, plan.data];
 	const front = s.distro.front;
 	if (front) {
 		items.push({ key: "front", url: new URL(s.distro.url, page).href, bytes: front.bytes, sha256: front.sha256, range: { start: 0, end: front.bytes } });
@@ -52,6 +49,26 @@ export const pieceItems = (s: Served, page: URL): StoreItem[] =>
 	s.distro.pieces.map((p) => ({ key: `piece-${p.offset}`, url: new URL(s.distro.url, page).href, bytes: p.bytes, sha256: p.sha256, range: { start: p.offset, end: p.offset + p.bytes } }));
 
 export const totalBytes = (items: readonly StoreItem[]): number => items.reduce((n, i) => n + i.bytes, 0);
+
+/**
+ * The old-save hold: a saved phone of another build ("found-other") holds the store's files while the releases list is
+ * read ("pending") and while its update card stands ("update"), so Continue on its release finds that set still stored.
+ */
+export type OldHold = "none" | "pending" | "update";
+export type OldHoldEvent = "found-other" | "choice-update" | "choice-gone" | "choice-continue" | "list-failed" | "start-new" | "deleted";
+
+/** The hold after `ev`; a releases list that could not be read keeps it as it was. */
+export function oldHoldAfter(was: OldHold, ev: OldHoldEvent): OldHold {
+	switch (ev) {
+		case "found-other": return "pending";
+		case "choice-update": return "update";
+		case "list-failed": return was;
+		case "choice-gone": case "choice-continue": case "start-new": case "deleted": return "none";
+	}
+}
+
+/** What the store keeps when it prunes: `keep`, or null (no prune) while an old save holds it. */
+export const pruneKeep = (keep: StoreItem[], hold: OldHold): StoreItem[] | null => (hold === "none" ? keep : null);
 
 /** When the daily limit lifts: the next 00:00 UTC. */
 export const restingUntil = (now: Date): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));

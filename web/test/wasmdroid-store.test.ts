@@ -153,6 +153,32 @@ test("prune keeps only the listed items", async () => {
 	}
 });
 
+test("file() gives the stored bytes; remove() deletes them; a stale switch-*.bin not in keep is pruned", async () => {
+	for (const { name, store, files } of await stores()) {
+		const d = data(700, 13), item = itemOf("full-1080-4", d);
+		assert.equal(await store.file(item), null, name);
+		await store.put(item, stream(d), () => {});
+		const got = await store.file(item);
+		assert.ok(got, name);
+		assert.deepEqual(new Uint8Array(await got.arrayBuffer()), d, name);
+		assert.equal(await store.file({ ...item, bytes: 699 }), null, `${name}: a file of another size is not the item`);
+		await store.remove(item);
+		assert.equal(await store.has(item), false, name);
+		assert.equal(await store.file(item), null, name);
+		await store.remove(item);
+		if (files) assert.deepEqual([...files.keys()], [], name);
+
+		const kept = itemOf("full-1080-8", data(300, 5));
+		const stale = itemOf("switch", data(40, 3)), current = itemOf("switch", data(50, 7));
+		await store.put(kept, stream(data(300, 5)), () => {});
+		await store.put(stale, stream(data(40, 3)), () => {});
+		await store.put(current, stream(data(50, 7)), () => {});
+		await store.prune([kept, current]);
+		assert.deepEqual([await store.has(kept), await store.has(stale), await store.has(current)], [true, false, true], name);
+		if (files) assert.deepEqual([...files.keys()].sort(), [fileNameOf(kept), fileNameOf(current)].sort(), name);
+	}
+});
+
 test("opfsPath is wasmdroid/<file> on OPFS and null in memory", async () => {
 	const item = itemOf("snapshot", data(10, 1));
 	const [opfs, , mem] = await stores();

@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the wasmdroid visit plan (src/wasmdroid-visit.ts): the resolutions, the image's front, what a visit
-// downloads, the daily-limit time and how a server answer reads.
+// downloads, the old-save hold on the store's prune, the daily-limit time and how a server answer reads.
 //
 //   node --test web/test/wasmdroid-visit.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Manifest, Served } from "../src/android-manifest.ts";
-import { RES, answerKind, frontBytesOf, pieceItems, resOf, restingUntil, totalBytes, visitItems } from "../src/wasmdroid-visit.ts";
+import { plainPlan, type SetPlan } from "../src/android-sets.ts";
+import type { StoreItem } from "../src/wasmdroid-store.ts";
+import {
+	RES, SETS_URL, answerKind, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, restingUntil, totalBytes, visitItems,
+	type OldHold,
+} from "../src/wasmdroid-visit.ts";
 
 const sha = (c: string) => c.repeat(64);
 
@@ -38,6 +43,7 @@ const manifest = {
 } as unknown as Manifest;
 const PAGE = new URL("https://wasmdroid.dev/");
 const MANIFEST = new URL("https://wasmdroid.dev/lineage/1080/4-dark/manifest.json");
+const PLAIN = plainPlan(manifest, MANIFEST);
 
 test("resOf: only \"1440\" picks 1440", () => {
 	assert.equal(resOf(null), "1080");
@@ -47,9 +53,10 @@ test("resOf: only \"1440\" picks 1440", () => {
 });
 test("RES values", () => {
 	assert.deepEqual(RES, {
-		"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v6/1080/set.json" },
-		"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v6/1440/set.json" },
+		"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v9/1080/set.json" },
+		"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v9/1440/set.json" },
 	});
+	assert.equal(SETS_URL, "/lineage/v9/sets.json");
 });
 test("frontBytesOf: the prefetch, else 0", () => {
 	assert.equal(frontBytesOf(header(136, 5000000, 1000, 4000), 5000000), 1000);
@@ -67,13 +74,13 @@ test("pieceItems: one item per piece, in image order", () => {
 		{ key: "piece-1000", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 3000, sha256: sha("f"), range: { start: 1000, end: 4000 } },
 		{ key: "piece-4000", url: "https://wasmdroid.dev/distros/android.erofs", bytes: 1000, sha256: sha("9"), range: { start: 4000, end: 5000 } },
 	]);
-	assert.ok(!visitItems(s, manifest, MANIFEST, PAGE).some((i) => i.key.startsWith("piece")));
+	assert.ok(!visitItems(s, PLAIN, PAGE).some((i) => i.key.startsWith("piece")));
 });
 test("pieceItems: none without pieces", () => {
 	assert.deepEqual(pieceItems(served(null), PAGE), []);
 });
 test("visitItems: the four items with the manifest's sizes and SHA-256s", () => {
-	const items = visitItems(served({ bytes: 4000, sha256: sha("e") }), manifest, MANIFEST, PAGE);
+	const items = visitItems(served({ bytes: 4000, sha256: sha("e") }), PLAIN, PAGE);
 	assert.deepEqual(items, [
 		{ key: "kernel", url: "https://wasmdroid.dev/_android/unkernel.wasm", bytes: 1000, sha256: sha("a") },
 		{ key: "snapshot", url: "https://wasmdroid.dev/lineage/1080/4-dark/home.kwsnap.gz", bytes: 300, sha256: sha("c") },
@@ -83,9 +90,44 @@ test("visitItems: the four items with the manifest's sizes and SHA-256s", () => 
 	assert.equal(totalBytes(items), 1000 + 300 + 20 + 4000);
 });
 test("visitItems: no front item without a front", () => {
-	const items = visitItems(served(null), manifest, MANIFEST, PAGE);
+	const items = visitItems(served(null), PLAIN, PAGE);
 	assert.deepEqual(items.map((i) => i.key), ["kernel", "snapshot", "data"]);
 	assert.equal(totalBytes(items), 1320);
+});
+test("visitItems lists the kernel, the plan's set and data, and the front", () => {
+	const it = (key: string, bytes: number, c: string): StoreItem => ({ key, url: `https://wasmdroid.dev/lineage/v9/${key}`, bytes, sha256: sha(c) });
+	const plan: SetPlan = {
+		kind: "diff", set: it("diff-1080-4-1080-8", 70, "1"), base: { ...it("full-1080-4", 190, "2"), pages: 9 },
+		data: it("data-1080-8", 6, "3"), temp: { key: "switch", url: "", bytes: 0, sha256: sha("4") },
+	};
+	const items = visitItems(served({ bytes: 4000, sha256: sha("e") }), plan, PAGE);
+	assert.deepEqual(items.map((i) => i.key), ["kernel", "diff-1080-4-1080-8", "data-1080-8", "front"]);
+	assert.equal(items[1], plan.set);
+	assert.equal(items[2], plan.data);
+	assert.equal(totalBytes(items), 1000 + 70 + 6 + 4000);
+	const full: SetPlan = { kind: "full", set: { ...it("full-1080-8", 190, "5"), pages: 9 } as StoreItem, data: plan.data };
+	assert.deepEqual(visitItems(served(null), full, PAGE).map((i) => i.key), ["kernel", "full-1080-8", "data-1080-8"]);
+});
+test("oldHoldAfter for each event from each state", () => {
+	const states: OldHold[] = ["none", "pending", "update"];
+	const after: Record<Parameters<typeof oldHoldAfter>[1], (was: OldHold) => OldHold> = {
+		"found-other": () => "pending",
+		"choice-update": () => "update",
+		"choice-gone": () => "none",
+		"choice-continue": () => "none",
+		"list-failed": (was) => was,
+		"start-new": () => "none",
+		"deleted": () => "none",
+	};
+	for (const was of states)
+		for (const [ev, want] of Object.entries(after) as [Parameters<typeof oldHoldAfter>[1], (w: OldHold) => OldHold][])
+			assert.equal(oldHoldAfter(was, ev), want(was), `${was} + ${ev}`);
+});
+test("pruneKeep is null while pending or update", () => {
+	const keep: StoreItem[] = [{ key: "kernel", url: "https://wasmdroid.dev/k", bytes: 1, sha256: sha("a") }];
+	assert.equal(pruneKeep(keep, "none"), keep);
+	assert.equal(pruneKeep(keep, "pending"), null);
+	assert.equal(pruneKeep(keep, "update"), null);
 });
 test("restingUntil: 23:59:30 UTC gives the next day's 00:00 UTC", () => {
 	assert.equal(restingUntil(new Date("2026-12-05T23:59:30Z")).toISOString(), "2026-12-06T00:00:00.000Z");

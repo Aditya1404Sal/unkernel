@@ -12,12 +12,12 @@ import { localBuildFor } from "../scripts/local-build.ts";
 import { DAILY_LIMIT_HINT, DEFAULT_SET, LOCAL_RUN, LOCAL_SESSION_TOKEN, localRelayHost, PAGE_BASE, SITE, TEST_SITE, copyLink, freshHref, inAppBrowser, isWorkerRoute, limitHintFor, limitHintIn, phoneDoor, phoneRefused, siteStart } from "../src/wasmdroid.ts";
 
 test("siteStart: no parameters restores the set and restores the 1080 set", () => {
-	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v6/1080/set.json", auto: false });
+	assert.deepEqual(siteStart(new URLSearchParams("")), { restore: "/lineage/v9/1080/set.json", auto: false });
 });
 test("siteStart: ?restore= wins, ?fresh=1 boots fresh, ?start=1 presses Start by itself", () => {
 	assert.deepEqual(siteStart(new URLSearchParams("restore=/x/manifest.json")), { restore: "/x/manifest.json", auto: false });
 	assert.deepEqual(siteStart(new URLSearchParams("fresh=1")), { restore: null, auto: false });
-	assert.deepEqual(siteStart(new URLSearchParams("start=1&cpus=8")), { restore: "/lineage/v6/1080/set.json", auto: true });
+	assert.deepEqual(siteStart(new URLSearchParams("start=1&cpus=8")), { restore: "/lineage/v9/1080/set.json", auto: true });
 });
 test("freshHref: the boot-fresh link boots fresh on a site that restores by default", () => {
 	const u = new URL(freshHref(new URL("https://wasmdroid.dev/?restore=/lineage/set.json&cpus=8")));
@@ -81,9 +81,9 @@ test("SITE: the licences page and the source of the Android image (guest/distro/
 });
 
 test("DEFAULT_SET follows the resolution", () => {
-	assert.equal(DEFAULT_SET["1080"], "/lineage/v6/1080/set.json");
-	assert.equal(DEFAULT_SET["1440"], "/lineage/v6/1440/set.json");
-	assert.deepEqual(siteStart(new URLSearchParams(""), "1440"), { restore: "/lineage/v6/1440/set.json", auto: false });
+	assert.equal(DEFAULT_SET["1080"], "/lineage/v9/1080/set.json");
+	assert.equal(DEFAULT_SET["1440"], "/lineage/v9/1440/set.json");
+	assert.deepEqual(siteStart(new URLSearchParams(""), "1440"), { restore: "/lineage/v9/1440/set.json", auto: false });
 	assert.deepEqual(siteStart(new URLSearchParams("restore=/x/manifest.json"), "1440"), { restore: "/x/manifest.json", auto: false });
 });
 test("isWorkerRoute: the gated big files and snapshots, not the static kernel", () => {

@@ -3724,7 +3724,7 @@ panel's rows, tiles and settings with their components.
 
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores the set of the chosen screen size
-(`DEFAULT_SET`: `/lineage/v6/1080/set.json` or `/lineage/v6/1440/set.json`,
+(`DEFAULT_SET`: `/lineage/v9/1080/set.json` or `/lineage/v9/1440/set.json`,
 `localStorage` `wasmdroid.res`; a release whose kernel, renderer or image
 changes has a folder of its own, so the live site's set stays whole while
 the next one is uploaded) on the page's own origin (`?fresh=1`
@@ -3761,10 +3761,43 @@ check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`); a local run
 (`KW_WASMDROID_LOCAL=1`) needs no key. The snapshot sets the
-page restores (`web/public/lineage/v6/<size>/set.json` and the folders beside
-it) are untracked: they come from the snapshot sets a release is saved
-into, and a checkout without them boots fresh (the set's JSON is a 404).
+page restores (`web/public/lineage/v9/<size>/set.json`, `sets.json` and the
+folders beside them) are untracked: they come from the snapshot sets a release
+is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
+
+The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
+KWPSET1 files listed in its sets index, `SETS_URL` (`/lineage/v9/sets.json`,
+`parseSets`): per set (`setIdOf`: `1080-4`, `1080-8`, `1440-4`, `1440-8`)
+its manifest, its full file with its page count and its data disk, and the
+switch diffs between sets. Every name is plain and under the index's folder
+on the page's origin, every file has a size and a SHA-256, and a diff joins
+two different sets of the index, one diff a pair; anything else is refused
+as a manifest is (`NotRestored("manifest")`). Store keys: `full-<id>`,
+`data-<id>`, `diff-<from>-<to>`. `planSet` decides what a visit fetches:
+the target's full file when the store holds it (no download); else, in a
+persistent store only, the smallest listed diff to the target from a full
+file the store holds, when the browser's room (`storageRoom`: quota − usage
+of `navigator.storage.estimate()`) is at least that base's pages × 4096 (the
+rebuilt base in a temporary file, `switchTemp`: `switch-<sha16>.bin`, of the
+target's SHA-256) + the diff's bytes + 128 MiB (`SWITCH_ROOM_MARGIN`); else
+the target's full file (a memory store, an unknown room or too little room).
+A gzip or none manifest (the dev page, the trace site) plans as before
+(`plainPlan`: keys `snapshot` and `data`). `visitItems` is the kernel, the
+plan's set or diff, its data disk and the image's front. The store keeps every
+full file, data disk and diff the release's index names (`setKeep`), not only
+this visit's set: a switch back to a set the browser holds downloads nothing,
+and a first switch can start from any full file it holds. Files of another
+release, and a `switch-*.bin` that is not this visit's, are pruned. The store
+also gives a stored file as a Blob (`file`, null unless whole) and removes one
+(`remove`). The old-save hold (`wasmdroid-visit.ts` `oldHoldAfter`): a saved
+phone of another build holds the store while the releases list is read
+(`pending`) and while its update card stands (`update`, choiceOf's answer); a
+releases list that could not be read keeps the hold as it was, and a save of
+this build or of no kept release ends it. While it holds, the page does not
+prune (`pruneKeep` gives null), so Continue on the old release finds its set
+still stored instead of downloading it again. Start a new phone and Delete
+save end the hold.
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
@@ -4124,7 +4157,7 @@ A visit that restores a set checks the GPU before the big download
 (`wasmdroid-gpu-check.ts`: `readSavedGpu`, read once for the visit and
 kept for a first save's GPU facts, `keptRead`; then `checkGpuAgainst`,
 started while the human check runs;
-`?fresh=1` skips it): the set's `/lineage/v6/gpu.json` (untracked, like the
+`?fresh=1` skips it): the set's `/lineage/v9/gpu.json` (untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
 device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,

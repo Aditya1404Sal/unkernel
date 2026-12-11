@@ -143,6 +143,7 @@ import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-in
 import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
+import { plainPlan } from "./android-sets.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
@@ -1139,7 +1140,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			cpusShown(r.cpus);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			const p = planOf(r.m, r.url, PAGE, s, !!net, RES[res]);
-			items = visitItems(s, r.m, r.url, PAGE);
+			items = visitItems(s, plainPlan(r.m, r.url), PAGE);
 			if (picked) status("look", picked);
 			plan = p;
 			saved = r.night;

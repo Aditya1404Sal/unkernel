@@ -10,7 +10,7 @@ import type { GpuInit } from "../../js/core/gl-gpu.ts";
 import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 
 /** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
-export const SAVED_GPU_URL = "/lineage/v6/gpu.json";
+export const SAVED_GPU_URL = "/lineage/v9/gpu.json";
 
 type Gpu = {
 	PROFILE_WEBGL2_V1: number;
