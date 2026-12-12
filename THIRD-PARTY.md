@@ -124,21 +124,21 @@ out by hand after wland's `protocol/wland-external-buffer-v1.xml`
 
 ## The Android image (wasmdroid.dev)
 
-wasmdroid.dev's Android image is LineageOS 24.0 (Android 17), from
-[jqssun's build of 2026-11-29](https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29)
-for QEMU's arm64 virt machine, changed by the image recipe in wasmdroid's
-fork of unkernel,
-[guest/distro/android at commit 814c65a](https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android):
-`pins.sh` names every input with its SHA-256, and `build.sh`, `apk-edits`
-and `tools/` make every change. The files the recipe adds are wasmdroid's
-own (GPL-2.0-or-later), and the recipe is their source. Everything else
-keeps its own license; the image carries Android's license notices in
+wasmdroid.dev serves one Android image per Android version: Android 16
+(LineageOS 23.2) and Android 17 (LineageOS 24.0). Each is one of jqssun's
+builds of LineageOS for QEMU's arm64 virt machine, pinned by its zip's
+SHA-256 and changed by the image recipe in wasmdroid's fork of unkernel,
+`guest/distro/android`, at the commit its part below names: the recipe's
+pins name every input with its SHA-256, and `build.sh`, `apk-edits` and
+`tools/` make every change. The files the recipe adds are wasmdroid's own
+(GPL-2.0-or-later), and the recipe is their source. Everything else keeps
+its own license; each image carries Android's license notices in
 `NOTICE.xml.gz` under `/system/etc`, `/system_ext/etc`, `/product/etc`,
 `/vendor/etc` and `/odm/etc`, and each APEX's in its
 `assets/NOTICE.html.gz`. Those notices are not complete. For example, they
 give LineageOS's own programs such as bash a BSD notice, and they leave
-out ntfs-3g and the WebView. The list below comes from the notices and
-from the image's files.
+out ntfs-3g and the WebView. The lists below come from the notices and
+from each image's files.
 
 wasmdroid.dev's kernel bundle (`/<release>/_android/unkernel.wasm`) is
 built from the same fork, at commit
@@ -146,6 +146,164 @@ built from the same fork, at commit
 its `kernel/` folder and
 [`kernel/patches/linux`](https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux),
 not from pithings/unkernel's.
+
+**Written offer.** For each Android image wasmdroid.dev serves, and for
+three years from the day the site last serves that image, anyone may
+write to [contact@wasmdroid.dev](mailto:contact@wasmdroid.dev) and ask
+for the source in that image's list of sources we keep, below: the parts
+and repositories it names, at the revisions it gives. Name the day you
+used the site and the Android version, or the release if you know it. We
+send that source, or a link to download it, at no charge. For the rest of
+the LineageOS tree, LineageOS's public manifest names every repository,
+with its LineageOS branch or AOSP tag: for Android 16,
+[LineageOS's public manifest at commit eabe6837](https://github.com/LineageOS/android/tree/eabe68377217a88c81fa933db0136ea4146ff369);
+for Android 17,
+[LineageOS's public manifest at commit 913c6baa](https://github.com/LineageOS/android/tree/913c6baa35ffa32be9ae33368cac69dbec6ead4b).
+The kernel bundle is not part of this offer: its source is the fork's, as
+above.
+
+### Android 16 (LineageOS 23.2)
+
+The image is jqssun's
+[build of 2026-10-19](https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.10.18)
+(release v2026.10.18), its zip
+`UTM-VM-lineage-23.2-20261019-jqssun-virtio_arm64only.zip` pinned by its
+SHA-256, `171c0d215899d68f070fd45aea05ddb25737cf4ff16a25468e7cafbc65f4d8c9`,
+changed by the recipe at
+[guest/distro/android at commit d37b036](https://github.com/Aditya1404Sal/unkernel/tree/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android):
+`pins.sh` and `versions/16/version.sh` name its inputs.
+
+Its GPL and LGPL parts include:
+
+- From LineageOS: bash, nano and rsync (GPL-3.0); htop, iproute2 (`ip`),
+  iptables, GPT fdisk (`sgdisk`), e2fsprogs' programs (such as `e2fsck`),
+  f2fs-tools (such as `fsck.f2fs`), exfatprogs, dnsmasq, erofs-utils,
+  ethtool, the BPF programs `timeInState` and `fuseMedia` in
+  `/system/etc/bpf`, ntfs-3g (its programs and `libntfs-3g`) and the
+  Linux kernel modules (`zram.ko`, `zsmalloc.ko`) (GPL-2.0); elfutils'
+  libelf (GPL-2.0-or-later or LGPL-3.0-or-later, in `libbpf` and
+  `bpftool`); libnl, libsepol (in `secilc`), libexif, libfuse (in
+  MediaProvider), fec (in `libfec`) and ethtool's libmnl (LGPL-2.1);
+  e2fsprogs' `libext2fs` and `libe2p`, and ntfs-3g's `libfuse-lite`
+  (LGPL-2.0); OpenJDK's class library and debugger agent and ART's
+  `libopenjdkjvm`, `libopenjdkjvmti` and `libdt_fd_forward` (GPL-2.0
+  with the Classpath exception); Vim (Vim license); Eigen (MPL-2.0, also
+  in the audio HAL's `libtflite`); Chromium's `prtime` and `url_parse` in
+  the Tethering module's Cronet, `libmainlinecronet` (MPL-1.1,
+  GPL-2.0-or-later or LGPL-2.1-or-later); and the Armenian, Hungarian,
+  Latvian, Russian and Swedish hyphenation patterns (LGPL-2.1, MPL).
+- In Fennec F-Droid: `libmozavcodec.so` and `libmozavutil.so` (FFmpeg) and
+  `liblgpllibs.so` (LGPL).
+- In LineageOS's Android System WebView (`/product/app/webview`, Chromium
+  155.0.8059.39): FFmpeg (LGPL-2.1) and Blink's LGPL files (LGPL-2.0,
+  LGPL-2.1), built into `libwebviewchromium.so`.
+- The F-Droid apps Calculator, Notes and File Manager (Fossify), Etar and
+  Aurora Store (GPL-3.0-or-later), as F-Droid built and signed them.
+
+Where their exact source is:
+
+- LineageOS: its source on branch `lineage-23.2` as it stood when jqssun's
+  build synced it, on 2026-10-19 at about 10:29 UTC: the repositories in
+  [LineageOS's manifest at commit eabe6837](https://github.com/LineageOS/android/tree/eabe68377217a88c81fa933db0136ea4146ff369)
+  and those the
+  [`virtio_arm64only` device](https://github.com/LineageOS/android_device_virt_virtio_arm64only/tree/05609653c67fe93de3a7f0e115a1680355c9a8e5)
+  adds through its `lineage.dependencies`, among them the kernel the
+  modules are built from,
+  [android_kernel_virt_virtio](https://github.com/LineageOS/android_kernel_virt_virtio/tree/4f6bf47200d9cf735e65cad80823295d2141982c).
+  The manifest takes iproute2, iptables, libnl, f2fs-tools, SELinux,
+  dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec,
+  system/bpfprogs, the hyphenation patterns, Eigen, libcore, oj-libjdwp
+  and Cronet from AOSP at its tag `android-16.0.0_r4`, not from a
+  LineageOS branch.
+- Cronet: GitHub's mirrors of AOSP do not hold that tag's commit, so its
+  two folders come from
+  [AOSP's own host at commit b95a7a26](https://android.googlesource.com/platform/external/cronet/+/b95a7a2609ef29d08bd4a8a7c65a8269bc9510f5/stable)
+  (the `stable` folder is Cronet 141.0.7340.3). They are under the
+  Mozilla Public License 1.1 or, at your choice, the GPL or the LGPL;
+  the rest of Cronet is BSD-3-Clause and other permissive licenses.
+- The WebView: LineageOS ships it prebuilt, built from Chromium's release
+  tag `155.0.8059.39` with
+  [LineageOS's patches at commit 3847f83c](https://github.com/LineageOS/android_external_chromium-webview_patches/tree/3847f83c25fa2e400f95298e012a7f026caf7c46);
+  Chromium's source is
+  [its release tarball of that tag](https://commondatastorage.googleapis.com/chromium-browser-official/chromium-155.0.8059.39-lite.tar.xz)
+  with the `android_webview` folder from chromium.googlesource.com/chromium/src
+  at the tag.
+- jqssun's changes to it: `build.sh` and `common.sh` at the tag
+  [v2026.10.18](https://github.com/jqssun/android-lineage-qemu/tree/v2026.10.18)
+  (this release has no `patches/`).
+- The F-Droid apps and Fennec F-Droid: the same versions and source as
+  Android 17's, below.
+
+The list of sources we keep, below, gives the exact revision of each.
+
+#### The list of sources we keep for Android 16
+
+Each part's source as the image was built from it, kept as downloaded on
+2026-12-12. LineageOS's repositories are at the last commit on branch
+`lineage-23.2` before the build's sync began (2026-10-19, 10:29 UTC);
+the WebView's patches are at the last commit on their branch `main`
+before then; Chromium's are at its release tag; AOSP's are at the
+manifest's tag; F-Droid's are its source tarball of each version.
+
+| Part | Licence | Repository | Revision |
+|---|---|---|---|
+| bash | GPL-3.0 | github.com/LineageOS/android_external_bash | 1094f161361a |
+| rsync | GPL-3.0 | github.com/LineageOS/android_external_rsync | 6a2e628ca95b |
+| nano | GPL-3.0 | github.com/LineageOS/android_external_nano | b83fc23d564c |
+| htop | GPL-2.0 | github.com/LineageOS/android_external_htop | ff411eb6f0b7 |
+| ntfs-3g: its programs and `libntfs-3g`; `libfuse-lite` | GPL-2.0-or-later; LGPL-2.0 | github.com/LineageOS/android_external_ntfs-3g | e2415df40153 |
+| e2fsprogs: its programs; `libext2fs`, `libe2p` | GPL-2.0; LGPL-2.0 | github.com/LineageOS/android_external_e2fsprogs | 8045c6638437 |
+| GPT fdisk (`sgdisk`) | GPL-2.0 | github.com/LineageOS/android_external_gptfdisk | 13300c4887ee |
+| exfatprogs (`fsck.exfat`, `mkfs.exfat`) | GPL-2.0 | github.com/LineageOS/android_external_exfatprogs | 1647ed54299a |
+| Vim (`vim`) | Vim license | github.com/LineageOS/android_external_vim | f31199df8fca |
+| ART's `libopenjdkjvm`, `libopenjdkjvmti` and `libdt_fd_forward` | GPL-2.0 with the Classpath exception | github.com/LineageOS/android_art | 18ea424e1026 |
+| Linux 6.12.81, the kernel modules' source | GPL-2.0 | github.com/LineageOS/android_kernel_virt_virtio | 4f6bf47200d9 |
+| The modules' kernel config fragments | (build input) | github.com/LineageOS/android_kernel_mainline_configs | 1bf0c59fb857 |
+| The device, `virtio_arm64only` | (build input) | github.com/LineageOS/android_device_virt_virtio_arm64only | 05609653c67f |
+| Its device config, `virtio_arm64` | (build input) | github.com/LineageOS/android_device_virt_virtio_arm64 | 3346a2fb77da |
+| Its device config, `virtio-common` | (build input) | github.com/LineageOS/android_device_virt_virtio-common | f17927b21dd5 |
+| Its device config, `virt-common` | (build input) | github.com/LineageOS/android_device_virt_virt-common | 00c9589ac977 |
+| LineageOS's build rules (`vendor/lineage`) | Apache-2.0 | github.com/LineageOS/android_vendor_lineage | ca37c450e98f |
+| The manifest | (build input) | github.com/LineageOS/android | eabe68377217 |
+| iproute2 (`ip`, `libiprouteutil`) | GPL-2.0 | AOSP platform/external/iproute2 | android-16.0.0_r4 (3f5e51eb7156) |
+| iptables | GPL-2.0 | AOSP platform/external/iptables | android-16.0.0_r4 (0b8fa4afc06d) |
+| libnl | LGPL-2.1 | AOSP platform/external/libnl | android-16.0.0_r4 (c93db740c8fb) |
+| f2fs-tools | GPL-2.0 | AOSP platform/external/f2fs-tools | android-16.0.0_r4 (e5aaa2909bcb) |
+| SELinux's libsepol (in `secilc`) | LGPL-2.1 | AOSP platform/external/selinux | android-16.0.0_r4 (085c131ad1b9) |
+| dnsmasq | GPL-2.0 | AOSP platform/external/dnsmasq | android-16.0.0_r4 (4eaecf6dbc09) |
+| erofs-utils (`mkfs.erofs`, `fsck.erofs`, `dump.erofs`) | GPL-2.0-or-later | AOSP platform/external/erofs-utils | android-16.0.0_r4 (2c190a73fceb) |
+| elfutils' libelf (in `libbpf` and `bpftool`) | GPL-2.0-or-later or LGPL-3.0-or-later | AOSP platform/external/elfutils | android-16.0.0_r4 (93591ccb588e) |
+| ethtool, with its copy of libmnl | GPL-2.0; LGPL-2.1 | AOSP platform/external/ethtool | android-16.0.0_r4 (bb744a782cc9) |
+| libfuse (MediaProvider's `libfuse`) | LGPL-2.1 | AOSP platform/external/libfuse | android-16.0.0_r4 (cb0f94cf4cd8) |
+| libexif | LGPL-2.1 | AOSP platform/external/libexif | android-16.0.0_r4 (6e11d6a8e4b3) |
+| fec (in `libfec`) | LGPL-2.1 | AOSP platform/external/fec | android-16.0.0_r4 (90857deb7973) |
+| The BPF programs in `/system/etc/bpf` (`timeInState`, `fuseMedia`) | GPL-2.0 | AOSP platform/system/bpfprogs | android-16.0.0_r4 (b49bbc9c1c93) |
+| Hyphenation patterns for Armenian, Hungarian, Latvian, Russian and Swedish | LGPL-2.1; MPL-2.0 | AOSP platform/external/hyphenation-patterns | android-16.0.0_r4 (2ff7aab8fae2) |
+| Eigen (in `libblas`, `libheadtracking` and the audio HAL's `libtflite`) | MPL-2.0 | AOSP platform/external/eigen | android-16.0.0_r4 (8e0a65994b69) |
+| OpenJDK's class library (`core-oj`, `libopenjdk`) | GPL-2.0 with the Classpath exception | AOSP platform/libcore | android-16.0.0_r4 (1c599b67bcd3) |
+| OpenJDK's debugger agent (`libjdwp`, `libnpt`, `libdt_socket`) | GPL-2.0 with the Classpath exception | AOSP platform/external/oj-libjdwp | android-16.0.0_r4 (3cddec8e6481) |
+| Cronet 141.0.7340.3 (the Tethering module's `libmainlinecronet`): Chromium's `prtime` and `url_parse` | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later | AOSP platform/external/cronet, its folders `stable/base/third_party/nspr` and `stable/url/third_party/mozilla` | android-16.0.0_r4 (b95a7a2609ef) |
+| jqssun's changes (`build.sh`, `common.sh`) | GPL-3.0 | github.com/jqssun/android-lineage-qemu | v2026.10.18 (54fc5dc82fa0) |
+| Fossify Calculator | GPL-3.0-or-later | f-droid.org/repo, org.fossify.math | 1.4.0 (10) |
+| Fossify Notes | GPL-3.0-or-later | f-droid.org/repo, org.fossify.notes | 1.7.0 (13) |
+| Fossify File Manager | GPL-3.0-or-later | f-droid.org/repo, org.fossify.filemanager | 1.6.4 (16) |
+| Etar | GPL-3.0-or-later | f-droid.org/repo, ws.xsoh.etar | 1.0.57 (57) |
+| Aurora Store | GPL-3.0-or-later | f-droid.org/repo, com.aurora.store | 4.8.5 (77) |
+| Fennec F-Droid's build recipe (fennecbuild) | MPL-2.0 | f-droid.org/repo, org.mozilla.fennec_fdroid | 160.0.1 (1600120) |
+| Firefox: Fennec's `libmozavcodec` and `libmozavutil` (FFmpeg), `liblgpllibs`; the rest of Firefox | LGPL-2.1; LGPL; MPL-2.0 | github.com/mozilla-firefox/firefox | FIREFOX-ANDROID_160_0_1_RELEASE (58fed86b1b68) |
+| Android System WebView 155.0.8059.39: LineageOS's build changes | (build input) | github.com/LineageOS/android_external_chromium-webview_patches | 3847f83c25fa |
+| Android System WebView: Chromium, with FFmpeg and Blink's LGPL files, and its `android_webview` folder | LGPL-2.1; LGPL-2.0; BSD-3-Clause | Chromium's source release and chromium.googlesource.com/chromium/src | 155.0.8059.39 (3ff7ac5a9224) |
+
+### Android 17 (LineageOS 24.0)
+
+The image is jqssun's
+[build of 2026-11-29](https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29)
+(release v2026.11.29), its zip
+`UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip` pinned by its
+SHA-256, `a3f70a6fb2b354fe15a18daeaaeae55617d0436c5e4a1e40b710adf51fcc2480`,
+changed by the recipe at
+[guest/distro/android at commit 814c65a](https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android):
+`pins.sh` names its inputs.
 
 Its GPL and LGPL parts include:
 
@@ -209,18 +367,7 @@ Where their exact source is:
 
 The list of sources we keep, below, gives the exact revision of each.
 
-**Written offer.** For each Android image wasmdroid.dev serves, and for
-three years from the day the site last serves that image, anyone may
-write to [contact@wasmdroid.dev](mailto:contact@wasmdroid.dev) and ask
-for the source in the list of sources we keep, below: the parts and
-repositories it names, at the revisions it gives. Name the day you used
-the site, or the release if you know it. We send that source, or a link
-to download it, at no charge. For the rest of the LineageOS tree,
-[LineageOS's public manifest at commit 913c6baa](https://github.com/LineageOS/android/tree/913c6baa35ffa32be9ae33368cac69dbec6ead4b)
-names every repository, with its LineageOS branch or AOSP tag. The kernel
-bundle is not part of this offer: its source is the fork's, as above.
-
-### The list of sources we keep
+#### The list of sources we keep for Android 17
 
 Each part's source as the image was built from it, kept as downloaded on
 2026-12-12. LineageOS's repositories are at the last commit on branch
@@ -280,8 +427,8 @@ each version.
 
 ### Fennec F-Droid
 
-Fennec F-Droid 160.0.1 (MPL-2.0) is F-Droid's build with its APK changed
-by the recipe's
+Fennec F-Droid 160.0.1 (MPL-2.0), in both images, is F-Droid's build
+with its APK changed by the recipe's
 [apk-edits](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits)
 (`tools/apk.py`): its `classes*.dex` stored instead of compressed, its
 `lib/` folder taken out (`build.sh` puts its 64-bit ARM libraries, byte for

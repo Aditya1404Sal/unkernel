@@ -973,23 +973,42 @@ const thirdParty = readFileSync(new URL("../../THIRD-PARTY.md", import.meta.url)
 const androidPart = thirdParty.slice(thirdParty.indexOf("## The Android image (wasmdroid.dev)"), thirdParty.indexOf("## The distro images"));
 
 test("THIRD-PARTY.md: the written offer is per image, three years, the list of sources we keep, by mail, at no charge", () => {
-	const offer = androidPart.slice(androidPart.indexOf("**Written offer.**"), androidPart.indexOf("### The list of sources we keep")).replace(/\s+/g, " ");
+	const offer = androidPart.slice(androidPart.indexOf("**Written offer.**"), androidPart.indexOf("### Android 16 (")).replace(/\s+/g, " ");
 	assert.ok(offer.includes("For each Android image wasmdroid.dev serves, and for three years from the day the site last serves that image"));
-	assert.ok(offer.includes("the list of sources we keep"));
+	assert.ok(offer.includes("that image's list of sources we keep"));
 	assert.ok(offer.includes("[contact@wasmdroid.dev](mailto:contact@wasmdroid.dev)"));
 	assert.ok(offer.includes("at no charge"));
+	assert.ok(offer.includes("LineageOS's public manifest at commit eabe6837"));
 	assert.ok(offer.includes("LineageOS's public manifest at commit 913c6baa"));
 	assert.ok(offer.includes("The kernel bundle is not part of this offer"));
 	assert.ok(!/complete source/i.test(androidPart));
 });
 
-test("THIRD-PARTY.md: the list of sources we keep has the snapshot's 46 sources, each with a licence and a revision", () => {
-	const list = androidPart.slice(androidPart.indexOf("### The list of sources we keep"), androidPart.indexOf("### Fennec F-Droid"));
-	const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
-	assert.equal(rows.length, 46);
-	for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
-	for (const part of ["bash", "libnl", "Linux 6.18.32", "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(part)), part);
-	assert.equal(rows.filter((r) => r.includes("android-17.0.0_r1")).length, 16, "the sixteen AOSP projects at the manifest's tag");
+/** Each shipped version's part of the Android section: its heading, the next heading, its AOSP tag and projects, its kernel. */
+const versionParts = [
+	{ v: "16", next: "### Android 17 (", tag: "android-16.0.0_r4", aosp: 18, linux: "Linux 6.12.81" },
+	{ v: "17", next: "### Fennec F-Droid", tag: "android-17.0.0_r1", aosp: 16, linux: "Linux 6.18.32" },
+] as const;
+const partOf = (v: string, next: string) => androidPart.slice(androidPart.indexOf(`### Android ${v} (`), androidPart.indexOf(next));
+
+test("THIRD-PARTY.md: each image's list of sources we keep has its 46 sources, each with a licence and a revision", () => {
+	for (const { v, next, tag, aosp, linux } of versionParts) {
+		const part = partOf(v, next);
+		const list = part.slice(part.indexOf(`#### The list of sources we keep for Android ${v}`));
+		const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
+		assert.equal(rows.length, 46, v);
+		for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
+		for (const name of ["bash", "libnl", linux, "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(name)), `${v}: ${name}`);
+		assert.equal(rows.filter((r) => r.includes(tag)).length, aosp, `${v}: the AOSP projects at the manifest's tag`);
+	}
+});
+
+test("THIRD-PARTY.md: each image's part names its zip's pinned SHA-256", () => {
+	for (const { v, next } of versionParts) {
+		const pins = readFileSync(new URL(`../../guest/distro/android/versions/${v}/version.sh`, import.meta.url), "utf8");
+		const sha = /^ANDROID_SHA256=([0-9a-f]{64})$/m.exec(pins)?.[1];
+		assert.ok(sha && partOf(v, next).includes(sha), v);
+	}
 });
 
 test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a commit, and the Fennec tarball is its recipe only", () => {
@@ -999,9 +1018,12 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux"));
 	assert.ok(!androidPart.includes("tree/wasmdroid/v3"));
 	assert.ok(!androidPart.includes("the owner's"));
+	assert.ok(partOf("16", "### Android 17 (").includes("https://github.com/Aditya1404Sal/unkernel/tree/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android"));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
 	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore and oj-libjdwp from AOSP at its tag `android-17.0.0_r1`"));
+	assert.ok(flat.includes("on 2026-10-19 at about 10:29 UTC"));
+	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, SELinux, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore, oj-libjdwp and Cronet from AOSP at its tag `android-16.0.0_r4`"));
 	assert.ok(flat.includes("holds only that build recipe, not Firefox's source"));
 });
 
