@@ -2,8 +2,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (C) 2026 Aditya Salunkhe -->
 <!--
-  /android.html: LineageOS 24 (Android 17) on the kernel's android variant, in GPU mode on this browser's WebGL2
-  (src/android.ts). Its kernel and image are what the page serves (vite.config.ts, scripts/kernel.ts androidSource()).
+  /android.html: LineageOS (each Android version the page serves) on the kernel's android variant, in GPU mode on
+  this browser's WebGL2 (src/android.ts). Its kernel and images are what the page serves (vite.config.ts,
+  scripts/kernel.ts androidSource()).
   The page is drawn by React (src/android-main.tsx, src/components/android/) in unkernel.dev's look (src/style.css).
   The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts):
   it keeps it in sessionStorage, stops this load and loads the same URL without it (the hop), then hands it over.

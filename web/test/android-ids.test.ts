@@ -172,6 +172,8 @@ test("the page's description names no Android version: the page serves more than
 	const meta = html.match(/<meta name="description" content="([^"]*)" \/>/);
 	assert.equal(meta?.[1], "Android, running entirely in your browser: a real Android phone (LineageOS) in this tab, on a Linux kernel compiled to WebAssembly. Built on unkernel.");
 	assert.ok(!/Android 1\d|LineageOS \d/.test(meta[1]));
+	// Nor does its head comment.
+	assert.ok(!/Android 1\d|LineageOS \d/.test(html), "no version anywhere in android.html");
 });
 
 test("the wordmark is Jersey 10, served by the page", () => {
