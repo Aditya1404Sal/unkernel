@@ -4,9 +4,10 @@
 """The logical partitions of an Android disk in a qcow2 file, each as the raw
 file system image a loop device mounts (guest/distro/android/build.sh):
 
-    super.py DISK.qcow2 OUTDIR NAME...
+    super.py [--raw] DISK OUTDIR NAME...
 
-DISK.qcow2: qcow2 version 2 or 3, no backing file, no encryption, zlib
+With --raw DISK is a raw disk file (a file with qcow2's magic is refused);
+otherwise a qcow2 file, which a raw file is not. DISK.qcow2: qcow2 version 2 or 3, no backing file, no encryption, zlib
 compression. Its GPT (512-byte sectors) has a partition named super, the
 dynamic partitions' container; its liblp metadata (slot 0, checksums
 checked) lists the logical partitions. Each NAME goes to OUTDIR/NAME.img,
@@ -91,6 +92,19 @@ class Qcow2:
         return bytes(out)
 
 
+class Raw:
+    """The same reads of a raw disk file."""
+
+    def __init__(self, path):
+        self.f = open(path, "rb")
+        if self.f.read(4) == b"QFI\xfb":
+            die(f"{path}: a qcow2 file, not a raw disk")
+
+    def read(self, off, n):
+        self.f.seek(off)
+        return self.f.read(n)
+
+
 def gpt_partition(disk, want):
     """(first byte, size) of the GPT partition named want."""
     h = disk.read(SECTOR, 92)
@@ -143,9 +157,13 @@ def logical_partitions(disk, base):
 
 
 def main():
-    if len(sys.argv) < 4:
-        die("usage: super.py DISK.qcow2 OUTDIR NAME...")
-    disk, outdir, names = Qcow2(sys.argv[1]), sys.argv[2], sys.argv[3:]
+    a = sys.argv[1:]
+    raw = a[:1] == ["--raw"]
+    if raw:
+        a = a[1:]
+    if len(a) < 3:
+        die("usage: super.py [--raw] DISK OUTDIR NAME...")
+    disk, outdir, names = (Raw if raw else Qcow2)(a[0]), a[1], a[2:]
     base, size = gpt_partition(disk, "super")
     parts = logical_partitions(disk, base)
     for name in names:

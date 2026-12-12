@@ -75,15 +75,17 @@ family_input() {
 	mkdir -p "$work/lp" "$work/bin"
 	python3 -I -c 'import shutil, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z, z.open(sys.argv[2]) as s, open(sys.argv[3], "wb") as o:
-    shutil.copyfileobj(s, o, 1 << 20)' "$zip" "$ANDROID_MEMBER" "$work/disk.qcow2"
-	[ "$(stat -c %s "$work/disk.qcow2")" = "$ANDROID_MEMBER_SIZE" ] || die "$ANDROID_MEMBER: not $ANDROID_MEMBER_SIZE B"
-	echo "$ANDROID_MEMBER_SHA256  $work/disk.qcow2" | sha256sum -c --status || die "$ANDROID_MEMBER: not the pinned disk ($ANDROID_MEMBER_SHA256)"
+    shutil.copyfileobj(s, o, 1 << 20)' "$zip" "$ANDROID_MEMBER" "$work/disk.$ANDROID_MEMBER_KIND"
+	[ "$(stat -c %s "$work/disk.$ANDROID_MEMBER_KIND")" = "$ANDROID_MEMBER_SIZE" ] || die "$ANDROID_MEMBER: not $ANDROID_MEMBER_SIZE B"
+	echo "$ANDROID_MEMBER_SHA256  $work/disk.$ANDROID_MEMBER_KIND" | sha256sum -c --status || die "$ANDROID_MEMBER: not the pinned disk ($ANDROID_MEMBER_SHA256)"
 
 	# 3. Its logical partitions.
 	say "3 partitions"
+	local raw=""
+	case "$ANDROID_MEMBER_KIND" in qcow2) ;; raw) raw=--raw ;; *) die "ANDROID_MEMBER_KIND: '$ANDROID_MEMBER_KIND' is not qcow2 or raw" ;; esac
 	# shellcheck disable=SC2086
-	python3 -I "$tools/super.py" "$work/disk.qcow2" "$work/lp" $PARTS
-	rm -f "$work/disk.qcow2"
+	python3 -I "$tools/super.py" $raw "$work/disk.$ANDROID_MEMBER_KIND" "$work/lp" $PARTS
+	rm -f "$work/disk.$ANDROID_MEMBER_KIND"
 
 	# 4. The partitions, read only, copied into the stage.
 	say "4 stage"
@@ -132,28 +134,47 @@ family_apex_put() {
 	done
 }
 
+# The binaries patch-bins.py knows, by name: where each is in the stage and
+# how it is installed. A name not here stops the build.
+family_patch_known() {
+	case "$1" in init | netbpfload | libmeminfo | libandroid_runtime | libandroid_servers) ;; *) die "PATCH_TARGETS: no patch target '$1'" ;; esac
+}
+
 family_patches() {
 	# 8. The binary patches (each checks its input's sha256 and bytes).
 	say "8 binary patches"
-	cp "$S/system/bin/init" "$work/bin/init"
-	cp "$S/system/lib64/libmeminfo.so" "$work/bin/libmeminfo.so"
-	cp "$S/system/lib64/libandroid_runtime.so" "$work/bin/libandroid_runtime.so"
-	python3 -I "$tools/apex.py" fs "$S/$TETHERING" "$work/tethering.img"
-	mount_ro "$work/tethering.img" "$work/apex-mnt/tethering"
-	cp "$work/apex-mnt/tethering/bin/netbpfload" "$work/bin/netbpfload"
-	unmount_all
-	rm -f "$work/tethering.img"
-	python3 -I "$tools/patch-bins.py" init "$work/bin/init" "$work/bin/init.patched"
-	python3 -I "$tools/patch-bins.py" netbpfload "$work/bin/netbpfload" "$work/bin/netbpfload.patched"
-	python3 -I "$tools/patch-bins.py" libmeminfo "$work/bin/libmeminfo.so" "$work/bin/libmeminfo.so.patched"
-	python3 -I "$tools/patch-bins.py" libandroid_runtime "$work/bin/libandroid_runtime.so" "$work/bin/libandroid_runtime.so.patched"
-	install -m 0755 -o 0 -g 2000 "$work/bin/init.patched" "$S/system/bin/init"
-	# written into the image's file, which keeps its mode, owner and SELinux label
-	cat "$work/bin/libmeminfo.so.patched" > "$S/system/lib64/libmeminfo.so"
-	cat "$work/bin/libandroid_runtime.so.patched" > "$S/system/lib64/libandroid_runtime.so"
-	# bound over the tethering APEX's at post-fs-data (zz-kw-android.rc)
-	install -m 0755 -o 0 -g 0 "$work/bin/netbpfload.patched" "$S/usr/lib/kw-android/netbpfload"
-	patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo libandroid_runtime)
+	local n
+	for n in $PATCH_TARGETS; do family_patch_known "$n"; done
+	for n in $PATCH_TARGETS; do
+		case "$n" in
+		init) cp "$S/system/bin/init" "$work/bin/init" ;;
+		netbpfload)
+			python3 -I "$tools/apex.py" fs "$S/$TETHERING" "$work/tethering.img"
+			mount_ro "$work/tethering.img" "$work/apex-mnt/tethering"
+			cp "$work/apex-mnt/tethering/bin/netbpfload" "$work/bin/netbpfload"
+			unmount_all
+			rm -f "$work/tethering.img"
+			;;
+		*) cp "$S/system/lib64/$n.so" "$work/bin/$n.so" ;;
+		esac
+	done
+	for n in $PATCH_TARGETS; do
+		case "$n" in
+		init | netbpfload) python3 -I "$tools/patch-bins.py" --release "$ANDROID_RELEASE" "$n" "$work/bin/$n" "$work/bin/$n.patched" ;;
+		*) python3 -I "$tools/patch-bins.py" --release "$ANDROID_RELEASE" "$n" "$work/bin/$n.so" "$work/bin/$n.so.patched" ;;
+		esac
+	done
+	for n in $PATCH_TARGETS; do
+		case "$n" in
+		init) install -m 0755 -o 0 -g 2000 "$work/bin/init.patched" "$S/system/bin/init" ;;
+		# bound over the tethering APEX's at post-fs-data (zz-kw-android.rc)
+		netbpfload) install -m 0755 -o 0 -g 0 "$work/bin/netbpfload.patched" "$S/usr/lib/kw-android/netbpfload" ;;
+		# written into the image's file, which keeps its mode, owner and SELinux label
+		*) cat "$work/bin/$n.so.patched" > "$S/system/lib64/$n.so" ;;
+		esac
+	done
+	# shellcheck disable=SC2086
+	patches=$(python3 -I "$tools/patch-bins.py" --list --release "$ANDROID_RELEASE" $PATCH_TARGETS)
 }
 
 family_labels() {

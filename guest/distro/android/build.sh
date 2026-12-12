@@ -468,7 +468,7 @@ with zipfile.ZipFile(sys.argv[1]) as z, open(sys.argv[2], "wb") as o:
     o.write(z.read("res/drawable-sw720dp-nodpi-v13/default_wallpaper.png"))
 EOF
 python3 -I "$tools/wallpaper.py" crop "$work/aosp-wallpaper.png" "$w/kw-dark.png" 1046 420 1114 1980
-python3 -I "$tools/rro.py" "$here/overlays/deskclock.xml" "$work/kw-deskclock.apk"
+python3 -I "$tools/rro.py" --sdk "$ANDROID_SDK" "$here/overlays/deskclock.xml" "$work/kw-deskclock.apk"
 python3 -I "$tools/apk.py" sign "$key" v2,v3 "$work/kw-deskclock.apk" "$S/product/overlay/kw-deskclock.apk"
 chmod 0644 "$w/kw-light.png" "$w/kw-dark.png" "$S/product/overlay/kw-deskclock.apk"
 looklabels=(/product/media/wallpaper /product/media/wallpaper/kw-light.png /product/media/wallpaper/kw-dark.png

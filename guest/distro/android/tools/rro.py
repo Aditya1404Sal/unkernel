@@ -4,7 +4,8 @@
 """A static resource overlay (RRO) the android image adds, compiled from its
 source without aapt2 (guest/distro/android/build.sh, overlays/):
 
-    rro.py SRC.xml OUT.apk          OUT unsigned, resources.arsc stored and
+    rro.py [--sdk N] SRC.xml OUT.apk  N replaces the source's sdk.
+                                    OUT unsigned, resources.arsc stored and
                                     4-byte aligned (apk.py sign signs it)
 
 SRC is aapt2's values vocabulary in one file:
@@ -257,10 +258,16 @@ def zip_write(path, files):
 
 
 def main():
-    if len(sys.argv) != 3:
+    a = sys.argv[1:]
+    sdk = None
+    if a[:1] == ["--sdk"] and len(a) > 1:
+        sdk, a = a[1], a[2:]
+    if len(a) != 2 or sdk is not None and not sdk.isdigit():
         sys.exit(__doc__)
-    attrib, configs = parse(sys.argv[1])
-    zip_write(sys.argv[2], [("AndroidManifest.xml", manifest(attrib)), ("resources.arsc", table(attrib["package"], configs))])
+    attrib, configs = parse(a[0])
+    if sdk is not None:
+        attrib["sdk"] = sdk
+    zip_write(a[1], [("AndroidManifest.xml", manifest(attrib)), ("resources.arsc", table(attrib["package"], configs))])
 
 
 if __name__ == "__main__":
