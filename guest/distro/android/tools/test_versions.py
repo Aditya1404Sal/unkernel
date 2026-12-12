@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
-# The android 15 and 16 parts (versions/15, versions/16): release.sh's print for each, their APEX lines, rc snippets
-# and rootfs headers; and, when the images folder is there (each version's partition manifests, APKs and vendor .rc
-# files), their trim paths, apk-edits lines and restore and warm lists against the version's own files.
+# The android 15 and 16 parts (versions/15, versions/16): release.sh's print for each (their wallpapers too), their
+# APEX lines, rc snippets and rootfs headers; and, when the images folder is there (each version's partition
+# manifests, APKs and vendor .rc files), their trim paths, apk-edits lines and restore and warm lists against the
+# version's own files.
 #
 #   cd guest/distro/android/tools && python3 -I test_versions.py
 import contextlib
@@ -36,6 +37,7 @@ WANT = {
                f"{URL}/v2026.10.18/UTM-VM-lineage-23.2-20261019-jqssun-virtio_arm64only.zip",
         "member": "LineageOS_on_arm64.utm/Data/vda.qcow2 qcow2 2255945728 "
                   "c029184fe55eeb83556067ce64f3a6ec3efee71f4ffeff491f27944a1b22c7a6",
+        "wall_light": "teal-day", "wall_dark": "teal-night",
     },
     "15": {
         "distro": "android15", "sdk": "35", "version": "22.2-20251011", "epoch": "1760140800",
@@ -44,6 +46,7 @@ WANT = {
                f"{URL}/v2025.10.11/UTM-VM-lineage-22.2-20251011-jqssun-virtio_arm64only.zip",
         "member": "LineageOS_on_arm64.utm/Data/vda.img raw 5368709120 "
                   "662d7879436d9d32f9284f73bfdad670d003357a193f4f29f577944ef01a1a7e",
+        "wall_light": "ember-day", "wall_dark": "ember-night",
     },
 }
 PATCHES = ["init", "netbpfload", "libmeminfo", "libandroid_servers"]
@@ -142,7 +145,8 @@ class Versions(unittest.TestCase):
                 out = printed(self, rel)
                 for key, want in [("release", rel), ("family", "lineage"), ("distro", w["distro"]),
                                   ("sdk", w["sdk"]), ("version", w["version"]), ("zip", w["zip"]),
-                                  ("member", w["member"]), ("epoch", w["epoch"])]:
+                                  ("member", w["member"]), ("epoch", w["epoch"]),
+                                  ("wall_light", w["wall_light"]), ("wall_dark", w["wall_dark"])]:
                     self.assertEqual(values(out, key), [want], key)
                 self.assertEqual(values(out, "patch"), PATCHES)
                 add = sourced(self, rel, "echo $TRIM_ADD")

@@ -2,18 +2,25 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
 """The android image's two wallpapers, 1440x2560 RGB PNGs made at build time
-(guest/distro/android/build.sh):
+(guest/distro/android/build.sh, from version.sh's ANDROID_WALL_LIGHT and
+ANDROID_WALL_DARK):
 
-    wallpaper.py dawn OUT.png       the light look's: a peach, lavender and
-                                    mint gradient made by code (soft colour
+    wallpaper.py PALETTE OUT.png    a gradient made by code (soft colour
                                     fields with a Gaussian falloff over a
                                     vertical base, mixed in linear light,
                                     with a 4x4 ordered dither against
-                                    banding)
+                                    banding) in one of the PALETTES: dawn
+                                    (peach, lavender and mint: the light
+                                    look's unless the version sets one),
+                                    teal-day and teal-night (16's),
+                                    ember-day and ember-night (15's),
+                                    ocean-night
     wallpaper.py crop IN.png OUT.png X Y W H
-                                    the dark look's: the rectangle X Y W H
-                                    of IN (8-bit RGB or RGBA, not
-                                    interlaced), box-filtered to 1440x2560
+                                    the rectangle X Y W H of IN (8-bit RGB
+                                    or RGBA, not interlaced), box-filtered
+                                    to 1440x2560: the dark look's unless the
+                                    version sets one
+    wallpaper.py names              the palettes, on one line
 
 Rounding is JavaScript's Math.round (halves up), as in the tools the looks
 were chosen with. OUT's rows use the Up filter and its zlib stream is stored
@@ -27,9 +34,9 @@ import zlib
 
 W, H = 1440, 2560
 
-# The dawn look: a vertical base from TOP to BOTTOM, then each field (centre x, y as fractions of the width and the
+# A palette: a vertical base from TOP to BOTTOM, then each field (centre x, y as fractions of the width and the
 # height, radii as fractions of the width, colour, strength) mixed over it. The lock screen clock's seed colour in
-# rootfs/usr/lib/kw-android/look.sh (-13881534, #2c2f42) is this wallpaper's accent2_800: it changes with them.
+# rootfs/usr/lib/kw-android/look.sh (-13881534, #2c2f42) is dawn's accent2_800: it changes with DAWN_*.
 DAWN_TOP, DAWN_BOTTOM = "#f6efe9", "#e9e4f7"
 DAWN_FIELDS = [
     (0.90, 0.12, 0.80, 0.55, "#ffc2a8", 0.90),
@@ -37,6 +44,40 @@ DAWN_FIELDS = [
     (0.80, 0.85, 0.75, 0.55, "#a6e3d0", 0.80),
     (0.20, 1.05, 0.60, 0.40, "#e7b6f0", 0.60),
 ]
+# The others place their fields as dawn does: the teal pair is 16's, the ember pair 15's.
+PALETTES = {
+    "dawn": (DAWN_TOP, DAWN_BOTTOM, DAWN_FIELDS),
+    "teal-day": ("#eef8f3", "#e2f1f8", [
+        (0.90, 0.12, 0.80, 0.55, "#8fe0c4", 0.90),
+        (0.05, 0.45, 0.85, 0.65, "#9fd2f5", 0.85),
+        (0.80, 0.85, 0.75, 0.55, "#cdeea0", 0.80),
+        (0.20, 1.05, 0.60, 0.40, "#86d9de", 0.60),
+    ]),
+    "teal-night": ("#0a1a1b", "#07121c", [
+        (0.90, 0.12, 0.80, 0.55, "#0f5a50", 0.80),
+        (0.05, 0.45, 0.85, 0.65, "#123c66", 0.75),
+        (0.80, 0.85, 0.75, 0.55, "#1d6b4c", 0.70),
+        (0.20, 1.05, 0.60, 0.40, "#0c3a4a", 0.60),
+    ]),
+    "ember-day": ("#fff4ea", "#fde9ee", [
+        (0.90, 0.12, 0.80, 0.55, "#ffb08f", 0.90),
+        (0.05, 0.45, 0.85, 0.65, "#ffd88a", 0.85),
+        (0.80, 0.85, 0.75, 0.55, "#f5a3c0", 0.80),
+        (0.20, 1.05, 0.60, 0.40, "#ffc59a", 0.60),
+    ]),
+    "ember-night": ("#1a0f0c", "#140b15", [
+        (0.90, 0.12, 0.80, 0.55, "#6e2a18", 0.80),
+        (0.05, 0.45, 0.85, 0.65, "#7a4a10", 0.70),
+        (0.80, 0.85, 0.75, 0.55, "#5a1d3e", 0.70),
+        (0.20, 1.05, 0.60, 0.40, "#3c1410", 0.60),
+    ]),
+    "ocean-night": ("#0a0f20", "#060a18", [
+        (0.90, 0.12, 0.80, 0.55, "#1c3f8f", 0.80),
+        (0.05, 0.45, 0.85, 0.65, "#0f6688", 0.70),
+        (0.80, 0.85, 0.75, 0.55, "#33287a", 0.70),
+        (0.20, 1.05, 0.60, 0.40, "#0b2a55", 0.60),
+    ]),
+}
 BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 
@@ -58,9 +99,9 @@ def srgb(v):
     return 255 * (v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
 
 
-def dawn():
-    top, bottom = [lin(c) for c in hex_rgb(DAWN_TOP)], [lin(c) for c in hex_rgb(DAWN_BOTTOM)]
-    fields = [(x, y, rx, ry, [lin(c) for c in hex_rgb(col)], a) for x, y, rx, ry, col, a in DAWN_FIELDS]
+def gradient(top, bottom, fields):
+    top, bottom = [lin(c) for c in hex_rgb(top)], [lin(c) for c in hex_rgb(bottom)]
+    fields = [(x, y, rx, ry, [lin(c) for c in hex_rgb(col)], a) for x, y, rx, ry, col, a in fields]
     out = bytearray(W * H * 3)
     o = 0
     for y in range(H):
@@ -170,10 +211,12 @@ def png_write(path, rgb):
 
 def main():
     a = sys.argv[1:]
-    if a[:1] == ["dawn"] and len(a) == 2:
-        png_write(a[1], dawn())
+    if len(a) == 2 and a[0] in PALETTES:
+        png_write(a[1], gradient(*PALETTES[a[0]]))
     elif a[:1] == ["crop"] and len(a) == 7:
         png_write(a[2], crop(a[1], *map(int, a[3:])))
+    elif a == ["names"]:
+        print(" ".join(PALETTES))
     else:
         sys.exit(__doc__)
 

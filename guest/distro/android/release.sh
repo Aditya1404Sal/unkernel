@@ -3,14 +3,17 @@
 # The android release build.sh builds, ANDROID_RELEASE (default 17), sourced:
 # pins.sh (the shared pins), versions/$ANDROID_RELEASE/version.sh (the image
 # pins, the data folder name, the SDK, the trim deltas, the APEX lines, the
-# patch targets), then families/$ANDROID_FAMILY/family.sh (the family's trim
-# list and steps). It sets ver_dir, fam_dir and the arrays trim (FAMILY_TRIM
-# less TRIM_DROP, then TRIM_ADD; or KW_ANDROID_TRIM), apex_keep (one
-# ANDROID_APEX_KEEP line each; or KW_ANDROID_APEX_KEEP's) and rootfs_trees
-# (rootfs/, the family's, the version's: those there, in that order).
+# patch targets; the looks' wallpapers ANDROID_WALL_LIGHT and
+# ANDROID_WALL_DARK, dawn and crop where it sets none), then
+# families/$ANDROID_FAMILY/family.sh (the family's trim list and steps). It
+# sets ver_dir, fam_dir and the arrays trim (FAMILY_TRIM less TRIM_DROP, then
+# TRIM_ADD; or KW_ANDROID_TRIM), apex_keep (one ANDROID_APEX_KEEP line each;
+# or KW_ANDROID_APEX_KEEP's) and rootfs_trees (rootfs/, the family's, the
+# version's: those there, in that order).
 # KW_ANDROID_VERSIONS=DIR reads the versions from DIR (tests).
 #
-#   bash release.sh --print   the release's inputs, one per line (tools/test_shim.py)
+#   bash release.sh --print   the release's inputs, one per line (tools/test_shim.py;
+#                             wall_light and wall_dark only where version.sh sets one)
 #
 # Bash 3.2 (macOS's) runs it too: no mapfile, no associative arrays, and only
 # tools macOS and Linux both have.
@@ -45,11 +48,28 @@ ver_dir=${KW_ANDROID_VERSIONS:-$rel_here/versions}/$ANDROID_RELEASE
 . "$rel_here/pins.sh"
 # Set before version.sh: its ANDROID_APEX_KEEP lines expand $JARS.
 JARS="apex_manifest.pb javalib/*.jar etc/classpaths/* etc/aconfig_flags.pb etc/flag.* etc/package.map"
+# Only version.sh picks the wallpapers, never the caller's environment.
+unset ANDROID_WALL_LIGHT ANDROID_WALL_DARK
 . "$ver_dir/version.sh"
 if ! rel_name "${ANDROID_FAMILY-}" || [ ! -f "$rel_here/families/$ANDROID_FAMILY/family.sh" ]; then
 	die "ANDROID_FAMILY: no family '${ANDROID_FAMILY-}' (families/NAME/family.sh)"
 fi
 rel_name "${ANDROID_DISTRO-}" || die "ANDROID_DISTRO: '${ANDROID_DISTRO-}' is not a data folder name ([a-z0-9]+)"
+# The looks' wallpapers (build.sh step 11): a palette of tools/wallpaper.py, or crop (AOSP's default wallpaper's
+# rectangle). rel_wall: version.sh sets one.
+rel_wall=${ANDROID_WALL_LIGHT+set}${ANDROID_WALL_DARK+set}
+ANDROID_WALL_LIGHT=${ANDROID_WALL_LIGHT-dawn}
+ANDROID_WALL_DARK=${ANDROID_WALL_DARK-crop}
+if [ -n "$rel_wall" ]; then
+	rel_pal=$(python3 -I "$rel_here/tools/wallpaper.py" names) || die "tools/wallpaper.py names failed"
+	for rel_k in ANDROID_WALL_LIGHT ANDROID_WALL_DARK; do
+		rel_ok=false
+		for rel_p in crop $rel_pal; do
+			if [ "${!rel_k}" = "$rel_p" ]; then rel_ok=true; fi
+		done
+		"$rel_ok" || die "$rel_k: '${!rel_k}' is not crop or a palette of tools/wallpaper.py ($rel_pal)"
+	done
+fi
 fam_dir=$rel_here/families/$ANDROID_FAMILY
 . "$fam_dir/family.sh"
 
@@ -100,6 +120,10 @@ if "$rel_print"; then
 	echo "zip=$ANDROID_ZIP_NAME $ANDROID_SIZE $ANDROID_SHA256 $ANDROID_URL"
 	echo "member=$ANDROID_MEMBER $ANDROID_MEMBER_KIND $ANDROID_MEMBER_SIZE $ANDROID_MEMBER_SHA256"
 	echo "epoch=$ANDROID_EPOCH"
+	if [ -n "$rel_wall" ]; then
+		echo "wall_light=$ANDROID_WALL_LIGHT"
+		echo "wall_dark=$ANDROID_WALL_DARK"
+	fi
 	set -f
 	for rel_p in $PATCH_TARGETS; do echo "patch=$rel_p"; done
 	for rel_p in ${trim[@]+"${trim[@]}"}; do echo "trim=$rel_p"; done

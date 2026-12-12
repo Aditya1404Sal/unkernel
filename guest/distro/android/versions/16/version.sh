@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
 # Android 16, sourced by release.sh: the image pins, the family, the data folder
-# name, the SDK, the deltas to the family's trim list, the APEX lines and the
-# binaries patch-bins.py patches.
+# name, the SDK, the deltas to the family's trim list, the APEX lines, the
+# binaries patch-bins.py patches and the looks' wallpapers.
 ANDROID_FAMILY=lineage
 
 # LineageOS 23.2 (Android 16), the build of 2026-10-19 for QEMU's arm64 virt
@@ -58,3 +58,7 @@ ANDROID_APEX_KEEP="
 # The binaries tools/patch-bins.py patches (step 8): microG's signature
 # spoofing gate is in libandroid_servers here.
 PATCH_TARGETS="init netbpfload libmeminfo libandroid_servers"
+# The looks' wallpapers (build.sh step 11), 16's own pair of tools/wallpaper.py's
+# palettes, so that it looks unlike 17 (dawn and AOSP's crop).
+ANDROID_WALL_LIGHT=teal-day
+ANDROID_WALL_DARK=teal-night

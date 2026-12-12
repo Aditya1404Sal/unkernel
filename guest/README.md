@@ -204,7 +204,10 @@ shape whenever the mode changes. Light: a pastel gradient
 (`tools/wallpaper.py dawn`), Tonal spot, coloured icons, squircle. Dark:
 AOSP's default wallpaper cropped to its dark half (made at build time from
 the image's framework-res), Expressive, themed icons, circle, Lineage's
-black theme. A fresh data disk starts in the look that
+black theme. Android 16 and 15 draw their own pair by the same code
+instead (their `version.sh`'s `ANDROID_WALL_LIGHT` and `ANDROID_WALL_DARK`,
+palettes of `tools/wallpaper.py`): 16's is teal, 15's ember. A fresh data
+disk starts in the look that
 `androidboot.kw_look` names on the kernel command line (light, else
 dark; the android page passes the visitor's): the default
 wallpaper (`ro.config.wallpaper`) is that look's, and provision.sh's

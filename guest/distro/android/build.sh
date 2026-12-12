@@ -63,8 +63,10 @@
 #                    where ART looks for an app's compiled code before it
 #                    compiles one into the data disk
 #   looks            the light and dark looks' wallpapers, made here
-#                    (tools/wallpaper.py, 1440x2560: a gradient, and a crop
-#                    of AOSP's default wallpaper), and DeskClock's overlay
+#                    (tools/wallpaper.py, 1440x2560: version.sh's
+#                    ANDROID_WALL_LIGHT and ANDROID_WALL_DARK, by default a
+#                    gradient, and a crop of AOSP's default wallpaper), and
+#                    DeskClock's overlay
 #                    (overlays/deskclock.xml, tools/rro.py), signed with the
 #                    key; look.sh switches the looks with the night mode
 #                    and keeps the lock screen's clock and date readable
@@ -449,10 +451,12 @@ done
 say "10 APK edits"
 python3 -I "$tools/apk.py" apply "$S" "$ver_dir/apk-edits" "$key" "$work/trim.json" "$work/apk.json"
 
-# 11. The looks (rootfs/usr/lib/kw-android/look.sh). Light: a gradient made by
-# code. Dark: AOSP's default wallpaper (framework-res's sw720dp one, which
-# Lineage's overlay hides), the rectangle of its dark half the look was
-# chosen with. And DeskClock's overlay, signed with the key.
+# 11. The looks (rootfs/usr/lib/kw-android/look.sh). Light: ANDROID_WALL_LIGHT,
+# dark: ANDROID_WALL_DARK (release.sh), each a gradient made by code
+# (tools/wallpaper.py's palettes) or crop: AOSP's default wallpaper
+# (framework-res's sw720dp one, which Lineage's overlay hides), the rectangle
+# of its dark half the look was chosen with. By default dawn and crop. And
+# DeskClock's overlay, signed with the key.
 say "11 looks"
 # kw-wallpaper.dex, the one prebuilt file: the commands in src/KwWallpaper.java
 # make exactly these bytes.
@@ -461,13 +465,21 @@ echo "$dex_sha256  $S/usr/lib/kw-android/kw-wallpaper.dex" | sha256sum -c --stat
 	die "kw-wallpaper.dex: not the pinned dex (sha256 $dex_sha256); rebuild it from src/KwWallpaper.java"
 w=$S/product/media/wallpaper
 install -d -m 0755 -o 0 -g 0 "$w"
-python3 -I "$tools/wallpaper.py" dawn "$w/kw-light.png"
-python3 -I - "$S/system/framework/framework-res.apk" "$work/aosp-wallpaper.png" <<'EOF'
+# wallpaper NAME OUT: OUT drawn in palette NAME, or for crop cut from AOSP's.
+wallpaper() {
+	if [ "$1" != crop ]; then
+		python3 -I "$tools/wallpaper.py" "$1" "$2"
+		return
+	fi
+	python3 -I - "$S/system/framework/framework-res.apk" "$work/aosp-wallpaper.png" <<'EOF'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z, open(sys.argv[2], "wb") as o:
     o.write(z.read("res/drawable-sw720dp-nodpi-v13/default_wallpaper.png"))
 EOF
-python3 -I "$tools/wallpaper.py" crop "$work/aosp-wallpaper.png" "$w/kw-dark.png" 1046 420 1114 1980
+	python3 -I "$tools/wallpaper.py" crop "$work/aosp-wallpaper.png" "$2" 1046 420 1114 1980
+}
+wallpaper "$ANDROID_WALL_LIGHT" "$w/kw-light.png"
+wallpaper "$ANDROID_WALL_DARK" "$w/kw-dark.png"
 python3 -I "$tools/rro.py" --sdk "$ANDROID_SDK" "$here/overlays/deskclock.xml" "$work/kw-deskclock.apk"
 python3 -I "$tools/apk.py" sign "$key" v2,v3 "$work/kw-deskclock.apk" "$S/product/overlay/kw-deskclock.apk"
 chmod 0644 "$w/kw-light.png" "$w/kw-dark.png" "$S/product/overlay/kw-deskclock.apk"

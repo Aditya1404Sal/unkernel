@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Aditya Salunkhe
 # release.sh, the android build's choice of release: 17's print equals testdata/release-17.txt (the inputs, lists and
 # rootfs files of the build before the split), bad names and deltas stop it, the bisect switches still replace the
-# lists, kw-init's data folder is a compile-time define, and the redroid family is an empty slot. Runs release.sh
-# with /bin/bash (macOS's 3.2 included).
+# lists, only version.sh picks the wallpapers, kw-init's data folder is a compile-time define, and the redroid family
+# is an empty slot. Runs release.sh with /bin/bash (macOS's 3.2 included).
 #
 #   python3 -I guest/distro/android/tools/test_shim.py
 import os
@@ -79,6 +79,9 @@ class Shim(unittest.TestCase):
             (['TRIM_ADD="vendor/etc/kw-new.xml product/app/Jelly"'], ["TRIM_ADD", "product/app/Jelly"]),
             (["ANDROID_DISTRO=Android-16"], ["ANDROID_DISTRO", "Android-16"]),
             (["ANDROID_FAMILY=nosuch"], ["ANDROID_FAMILY", "nosuch"]),
+            (["ANDROID_WALL_DARK=dusk"], ["ANDROID_WALL_DARK", "'dusk'", "teal-day"]),
+            (['ANDROID_WALL_LIGHT="dawn crop"'], ["ANDROID_WALL_LIGHT", "'dawn crop'"]),
+            (["ANDROID_WALL_LIGHT="], ["ANDROID_WALL_LIGHT", "''"]),
         ]
         for lines, words in cases:
             with self.subTest(lines=lines):
@@ -99,6 +102,21 @@ class Shim(unittest.TestCase):
         last = max(i for i, l in enumerate(want) if l.startswith("trim="))
         want[last + 1:last + 1] = ["trim=vendor/etc/kw-b.xml", "trim=vendor/etc/kw-a.xml"]
         self.assertEqual(r.stdout.splitlines(), want)
+
+    def test_wallpapers_only_from_version_sh(self):
+        """A version that sets one prints both after epoch (unset: dawn, crop); 17 sets none, and the caller's
+        environment picks none."""
+        want = self.golden.replace("epoch=1795910400\n", "epoch=1795910400\nwall_light=dawn\nwall_dark=ocean-night\n")
+        want = want.replace("release=17\n", "release=t\n")
+        r = run(["release.sh", "--print"], KW_ANDROID_VERSIONS=self.fixture(["ANDROID_WALL_DARK=ocean-night"]),
+                ANDROID_RELEASE="t", ANDROID_WALL_LIGHT="teal-day")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(r.stdout, want)
+        r = run(["release.sh", "--print"], ANDROID_WALL_LIGHT="teal-day", ANDROID_WALL_DARK="teal-night")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(r.stdout, self.golden)
+        r = run(["-c", '. ./release.sh; echo "$ANDROID_WALL_LIGHT $ANDROID_WALL_DARK"'], ANDROID_WALL_DARK="teal-night")
+        self.assertEqual((r.returncode, r.stderr, r.stdout), (0, "", "dawn crop\n"))
 
     def test_bisect_switches(self):
         """KW_ANDROID_TRIM and KW_ANDROID_APEX_KEEP replace the lists (no delta checks); virt.apex's line must stay."""
