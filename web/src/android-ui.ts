@@ -209,8 +209,11 @@ export interface AndroidUi {
 	saveRoom: { free: number; need: number } | null;
 	/** The room line's copy, as a link to take it by hand (its Blob URL, which android.ts revokes), until the next save. */
 	copyFile: { name: string; url: string; bytes: number } | null;
-	/** The question before a save that replaces another phone's save (askReplace) while it is open: when that one was saved (null: unknown), and its answer. */
-	replaceAsk: { when: string | null; resolve: (ok: boolean) => void } | null;
+	/**
+	 * The question before a save that replaces another phone's save (askReplace) while it is open: when that one was
+	 * saved (null: unknown), its version when it is not the visit's (null: the visit's), and its answer.
+	 */
+	replaceAsk: { when: string | null; android: AndroidVersion | null; resolve: (ok: boolean) => void } | null;
 	/** The browser's saved phone, of any build (Delete names it), else null; once android.ts has read it, and after each save. */
 	savedPhone: SavedPhone | null;
 	/**
@@ -555,11 +558,15 @@ export function answerCpus(ok: boolean) {
 	ask.resolve(ok);
 }
 
-/** Asks whether a save replaces another phone's save, saved `when` (savedWhen; null: a save this page cannot read, of no known time), in the page's dialog (SaveCards.tsx ReplaceQuestion). */
-export function askReplace(when: string | null): Promise<boolean> {
+/**
+ * Asks whether a save replaces another phone's save, saved `when` (savedWhen; null: a save this page cannot read, of no
+ * known time), of version `android` when that is not the visit's (a loaded file's), in the page's dialog (SaveCards.tsx
+ * ReplaceQuestion).
+ */
+export function askReplace(when: string | null, android: AndroidVersion | null = null): Promise<boolean> {
 	// One question at a time: one still open is answered no.
 	androidUi.get().replaceAsk?.resolve(false);
-	return new Promise((resolve) => androidUi.set({ replaceAsk: { when, resolve } }));
+	return new Promise((resolve) => androidUi.set({ replaceAsk: { when, android, resolve } }));
 }
 /** The replace question's answer: it closes. */
 export function answerReplace(ok: boolean) {

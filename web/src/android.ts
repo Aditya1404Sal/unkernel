@@ -2519,7 +2519,7 @@ async function loadSaveFile(f: File) {
 	try {
 		const ctx: LoadContext = {
 			builds, phone: (v) => (v === version ? phone : savedPhone(v)), memoryMiB: MEMORY_MIB, releases, fits,
-			replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say,
+			replace: (made, of) => askReplace(made ? savedWhen(new Date(made), new Date()) : null, of === version ? null : of), stage: say,
 		};
 		// A file of another version writes that version's saved phone, so under its lock: another tab may run it.
 		const of = await readFile(f).then((x) => versionOfImage(builds, x.manifest.build), () => null);

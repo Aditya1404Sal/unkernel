@@ -70,6 +70,7 @@ test("same phone re-saves without a question", () => {
 test("askReplace opens the question in the store; answerReplace answers it; a second question answers the first no", async () => {
 	const first = askReplace("today 14:02");
 	assert.equal(androidUi.get().replaceAsk?.when, "today 14:02");
+	assert.equal(androidUi.get().replaceAsk?.android, null, "the visit's own saved phone");
 	const second = askReplace("yesterday 09:00");
 	assert.equal(await first, false);
 	assert.equal(androidUi.get().replaceAsk?.when, "yesterday 09:00");
@@ -77,6 +78,14 @@ test("askReplace opens the question in the store; answerReplace answers it; a se
 	assert.equal(await second, true);
 	assert.equal(androidUi.get().replaceAsk, null);
 	answerReplace(false); // nothing open: nothing happens
+	// A loaded file of another version: the question names that version (SaveCards.tsx: replaceAskOf).
+	const other = askReplace("today 09:00", "16");
+	assert.equal(androidUi.get().replaceAsk?.android, "16");
+	answerReplace(false);
+	assert.equal(await other, false);
+	const cards = readFileSync(new URL("../src/components/android/SaveCards.tsx", import.meta.url), "utf8");
+	assert.match(cards, /title=\{replaceAskOf\(ask\?\.android \?\? null\)\}/);
+	assert.match(androidTs(), /replace: \(made, of\) => askReplace\(made \? savedWhen\(new Date\(made\), new Date\(\)\) : null, of === version \? null : of\)/);
 });
 
 test("savedGpuOf: the capsets a fresh boot's guest got, as gpu.json holds them", () => {

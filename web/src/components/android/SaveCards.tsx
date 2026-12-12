@@ -22,8 +22,8 @@
 // android.ts wires their buttons. The welcome and update cards' Start buttons wait while a file loads.
 import { answerDeleteSave, answerReplace, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import {
-	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, OPEN_LATEST, REPLACE_ASK, REPLACE_LABEL,
-	SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, replaceNote, roomLine, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
+	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, OPEN_LATEST, REPLACE_LABEL,
+	SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, replaceAskOf, replaceNote, roomLine, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
@@ -70,7 +70,7 @@ export function SaveCard() {
 export function ReplaceQuestion() {
 	const ask = useAndroidUi((s) => s.replaceAsk);
 	return (
-		<Alert id="replace-ask" open={!!ask} title={REPLACE_ASK} msg={ask ? replaceNote(ask.when) : undefined} ok={REPLACE_LABEL} cancel={CANCEL_LABEL} danger
+		<Alert id="replace-ask" open={!!ask} title={replaceAskOf(ask?.android ?? null)} msg={ask ? replaceNote(ask.when) : undefined} ok={REPLACE_LABEL} cancel={CANCEL_LABEL} danger
 			onAnswer={answerReplace} />
 	);
 }

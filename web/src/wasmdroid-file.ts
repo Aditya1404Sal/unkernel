@@ -10,7 +10,7 @@
 // own Android version (its build's: versionOfImage), whatever version the visit runs.
 
 import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
-import type { AndroidVersion } from "./android-versions.ts";
+import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { saveChoice, versionOfImage, type PageBuilds, type Release } from "./releases.ts";
 import { isSaved, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
@@ -34,11 +34,16 @@ export const partsOf = (m: SaveManifest) => [{ what: "head", f: m.head as Manife
 /** A file name a saved phone's file has: any case of FILE_EXT at its end. */
 export const isSaveFile = (name: string) => name.toLowerCase().endsWith(FILE_EXT);
 
-/** wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid: the save's day in `tz` (default this browser's), the release as a plain name. */
+/**
+ * wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid: the save's day in `tz` (default this browser's), the release as a plain
+ * name; a save of another version than 17 (its data disk's) has -a<version> after the release, so 17's names stay.
+ */
 export function fileName(m: SaveManifest, tz?: string): string {
 	const made = new Date(m.made);
 	const day = Number.isNaN(made.getTime()) ? "undated" : dayOf(made, tz);
-	return `wasmdroid-${m.release.replace(/[^\w.-]+/g, "-").slice(0, 32)}-${day}${FILE_EXT}`;
+	const v = ANDROID_VERSIONS.find((x) => VERSIONS[x].disk.name === m.data.name && VERSIONS[x].disk.version === m.data.version);
+	const of = v && v !== DEFAULT_ANDROID ? `-a${v}` : "";
+	return `wasmdroid-${m.release.replace(/[^\w.-]+/g, "-").slice(0, 32)}${of}-${day}${FILE_EXT}`;
 }
 
 /**
@@ -168,7 +173,8 @@ export interface LoadContext {
 	memoryMiB: number;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
-	replace: (made: string | null) => Promise<boolean>;
+	/** The replace question, with the version whose saved phone it replaces (the file's). */
+	replace: (made: string | null, android: AndroidVersion) => Promise<boolean>;
 	stage?: (what: string) => void;
 }
 
@@ -187,7 +193,7 @@ export class OnRelease extends Error {
  * phoneId and made), else the replace question's answer (`replace`, with when the browser's save was made; null for
  * one this page cannot read and whose time it cannot read either). Writes nothing.
  */
-export async function askToReplace(m: SaveManifest, replace: LoadContext["replace"], phone: Pick<PhoneSlot, "read">, root?: FileSystemDirectoryHandle): Promise<boolean> {
+export async function askToReplace(m: SaveManifest, replace: (made: string | null) => Promise<boolean>, phone: Pick<PhoneSlot, "read">, root?: FileSystemDirectoryHandle): Promise<boolean> {
 	const saved = await phone.read(root);
 	if (!saved || (isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made)) return true;
 	return replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null);
@@ -226,7 +232,7 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
 	}
 	const phone = ctx.phone(android);
-	if (!(await askToReplace(m, ctx.replace, phone, seams.root))) return "cancelled";
+	if (!(await askToReplace(m, (made) => ctx.replace(made, android), phone, seams.root))) return "cancelled";
 	stage("writing it into this browser");
 	const save = await phone.begin(seams.root);
 	try {

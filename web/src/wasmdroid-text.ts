@@ -158,6 +158,8 @@ export const SAVED_TITLE = "Saved in this browser";
 export const NOT_NOW = "Not now";
 /** The question before a save that replaces another phone's save (with replaceNote), and its button. */
 export const REPLACE_ASK = "Replace your saved phone?";
+/** REPLACE_ASK naming version `v` (a loaded file's, when it is not the visit's); null: REPLACE_ASK. */
+export const replaceAskOf = (v: AndroidVersion | null) => (v ? `Replace your Android ${v} saved phone?` : REPLACE_ASK);
 /** `when` the saved phone was made (savedWhen); null: a saved phone this page cannot read, with no time it can read. */
 export const replaceNote = (when: string | null) => (when ? `The phone saved ${when} is replaced by this one.` : "The saved phone this page cannot read is replaced by this one.");
 export const REPLACE_LABEL = "Replace";

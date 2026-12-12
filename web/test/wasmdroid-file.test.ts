@@ -129,6 +129,11 @@ test("name", () => {
 	assert.match(fileName(saveManifest({ release: "v7", made: "2026-12-09T10:42:00Z" })), /^wasmdroid-v7-2026-12-0[89]\.wasmdroid$/);
 	// A release of a loaded file names nothing but a plain name.
 	assert.equal(fileName(saveManifest({ release: "../v 8/x", made: "2026-12-09T10:42:00Z" }), "UTC"), "wasmdroid-..-v-8-x-2026-12-09.wasmdroid");
+	// Another version's save says its version after the release (its data disk's); 17's names stay as they were.
+	assert.equal(fileName(saveManifest({ release: "v10", made: "2026-12-13T10:42:00Z", data: D16 }), "UTC"), "wasmdroid-v10-a16-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest({ release: "v10", made: "2026-12-13T10:42:00Z", data: { ...D16, name: "android15" } }), "UTC"), "wasmdroid-v10-a15-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest({ release: "v10", made: "2026-12-13T10:42:00Z" }), "UTC"), "wasmdroid-v10-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest({ release: "v10", made: "2026-12-13T10:42:00Z", data: { ...D16, version: "gpu2" } }), "UTC"), "wasmdroid-v10-2026-12-13.wasmdroid", "a disk of no version: no tag");
 	assert.equal(isSaveFile("wasmdroid-v7-2026-12-09.wasmdroid"), true);
 	assert.equal(isSaveFile("Phone.WASMDROID"), true);
 	assert.equal(isSaveFile("app.apk"), false);
@@ -366,9 +371,9 @@ test("its replace question is about 16's saved phone", async () => {
 	await s.commit(old.m);
 	const b = fakeSave({ phoneId: "B", build: B16, data: D16 });
 	const f = await fileOfSave(b.m, b.part);
-	const asked: Array<string | null> = [];
-	assert.equal(await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async (made) => (asked.push(made), false) }, { root }), "cancelled");
-	assert.deepEqual(asked, ["2026-12-05T08:00:00Z"], "16's save, not 17's");
+	const asked: string[] = [];
+	assert.equal(await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async (made, v) => (asked.push(`${made} ${v}`), false) }, { root }), "cancelled");
+	assert.deepEqual(asked, ["2026-12-05T08:00:00Z 16"], "16's save, not 17's, and the question knows it is 16's");
 	assert.equal((await savedIn(root, "16")).manifest.phoneId, "C");
 	const yes = await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root });
 	assert.equal(yes !== "cancelled" && yes.android, "16");
