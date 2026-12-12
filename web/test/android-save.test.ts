@@ -277,12 +277,14 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
 });
 
-test("savePhone's onProgress: the share of its bytes made at each whole percent, the memory in use by its pieces, then the data disk", async () => {
-	const told: Array<number | null> = [];
-	await savePhone(machine().vm, GPU, context(), {}, { ...seams(fakeOpfs().root), onProgress: (f) => void told.push(f) });
+test("savePhone's onProgress: 0 from its start, then the share of its bytes made at each whole percent, the memory in use by its pieces, then the data disk", async () => {
+	const told: Array<number | null> = [], stages: string[] = [];
+	const ctx = { ...context({ stages }), stage: (w: string) => void (stages.push(w), told.length || told.push(-1)) };
+	await savePhone(machine().vm, GPU, ctx, {}, { ...seams(fakeOpfs().root), onProgress: (f) => void told.push(f) });
+	assert.equal(told.shift(), 0, "0 before its first stage: no lit field before the pieces");
 	// 2 MiB less 24 free pages of memory in use, and the data disk's 3-block image (DISK_IMAGE): the 4 pieces weigh 99 %.
 	const memory = (2 << 20) - 24 * PAGE, all = memory + DISK_IMAGE;
-	assert.deepEqual(told, [0, ...[1, 2, 3, 4].map((n) => Math.floor(((memory * n) / 4 / all) * 100) / 100), 1]);
+	assert.deepEqual(told, [...[1, 2, 3, 4].map((n) => Math.floor(((memory * n) / 4 / all) * 100) / 100), 1]);
 });
 
 test("savePhone refuses with the room line before anything is written, and the phone goes on", async () => {

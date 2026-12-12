@@ -764,9 +764,9 @@ test("apkProgress: bytes sent give the fraction; null while Android installs; re
 	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null }, "sent: Android installs");
 	uiApkBusy(false, "Install APK");
 	assert.equal(androidUi.get().apkBusy, null, "a failed (or ended) install puts the tile back");
-	// A save's progress starts with no number and goes with the save.
+	// A save's progress starts at 0 (the fill grows from the left from the press) and goes with the save.
 	uiSaving(true);
-	assert.equal(androidUi.get().saveProgress, null);
+	assert.equal(androidUi.get().saveProgress, 0);
 	uiSaveProgress(0.6);
 	assert.equal(androidUi.get().saveProgress, 0.6);
 	uiSaving(false);

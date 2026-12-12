@@ -339,6 +339,13 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	const t0 = performance.now();
 	const since = () => Math.round(performance.now() - t0);
 	if (!vm.gl?.gpu?.snapshots) throw new Error("this session is not a GPU snapshot session (?snapshots=0)");
+	// Progress over the save's bytes: the memory in use (by the pieces made), then the data disk (as its gzip reads it); 0 from the start.
+	let memoryBytes = 0, diskBytes = 0, told = -1;
+	const progressAt = (bytes: number) => {
+		const pct = Math.min(100, Math.floor((bytes / Math.max(1, memoryBytes + diskBytes)) * 100));
+		if (pct !== told) seams.onProgress?.((told = pct) / 100);
+	};
+	progressAt(0);
 	ctx.stage("reading Android's night mode (the look the snapshot is saved in)");
 	const { scheme, why: unread } = await readScheme(vm);
 	facts.scheme = scheme ?? unread;
@@ -355,12 +362,6 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	let save: SaveWriter | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
 	let point: { build: string; cpus: number; memoryMiB: number; disk: ReturnType<typeof dataDiskOf>; made: string } | undefined;
 	let holding: Promise<SnapshotHoldDecision> | undefined;
-	// Progress over the save's bytes: the memory in use (by the pieces made), then the data disk (as its gzip reads it).
-	let memoryBytes = 0, diskBytes = 0, told = -1;
-	const progressAt = (bytes: number) => {
-		const pct = Math.min(100, Math.floor((bytes / Math.max(1, memoryBytes + diskBytes)) * 100));
-		if (pct !== told) seams.onProgress?.((told = pct) / 100);
-	};
 	// The guest waits here while its memory, read in place, becomes the save's pieces.
 	const hold = async (snap: KernelSnapshot, signal: AbortSignal): Promise<SnapshotHoldDecision> => {
 		const t = performance.now();
@@ -385,7 +386,6 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 			const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency), made: SaveManifest["pieces"] = [];
 			ctx.stage(`compressing the memory (${MiB(inUse)} MiB in use) in ${ranges.length} pieces on ${workers} workers`);
 			[memoryBytes, diskBytes] = [inUse, dataRawBytes(blocks)];
-			progressAt(0);
 			await packPieces(snap.memory, snap.freePages ?? null, ranges, {
 				workers, signal,
 				...(seams.spawn ? { spawn: seams.spawn } : {}),

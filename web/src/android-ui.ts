@@ -208,7 +208,7 @@ export interface AndroidUi {
 	 * touchable.
 	 */
 	pieces: { got: number; total: number; done: boolean; network?: true } | null;
-	/** Save my phone is offered (a snapshot session runs: uiCanSave), a save of it runs (uiSaving), and the share of its bytes made. */
+	/** Save my phone is offered (a snapshot session runs: uiCanSave), a save of it runs (uiSaving), and the share of its bytes made (0 from its start). */
 	canSave: boolean;
 	saving: boolean;
 	saveProgress: number | null;
@@ -410,7 +410,7 @@ export const uiEnded = () => androidUi.set({ ended: true });
 export const uiCpus = (n: number) => androidUi.set({ cpus: n });
 export const uiApkBusy = (busy: boolean, label: string, progress: number | null = null) => androidUi.set({ apkBusy: busy ? { label, progress } : null });
 export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
-export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgress: null });
+export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgress: saving ? 0 : null });
 export const uiSaveProgress = (saveProgress: number | null) => androidUi.set({ saveProgress });
 /** A busy tile's label over its starfield (Starfield.tsx): its words, and the share done as a whole percentage, or null for none. */
 export type BusyLabel = { text: string; pct: string | null };
@@ -418,7 +418,7 @@ const busyLabel = (text: string, progress: number | null): BusyLabel =>
 	({ text, pct: progress === null ? null : `${Math.min(100, Math.max(0, Math.floor(progress * 100 + 1e-9)))}%` });
 /** Install APK's label while an install runs ("Installing… 40%", no number while Android installs), else null: its own. */
 export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
-/** Save my phone's label while a save runs ("Saving… 60%", no number before its first bytes), else null: its own. */
+/** Save my phone's label while a save runs ("Saving… 60%"), else null: its own. */
 export const saveLabel = (saving: boolean, progress: number | null) => (saving ? busyLabel(SAVING_LABEL, progress) : null);
 export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
