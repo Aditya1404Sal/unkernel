@@ -5,7 +5,8 @@
 //   node --test web/test/wasmdroid-report.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, isBrave, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
+import { readFileSync } from "node:fs";
+import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, inFrame, isBrave, pageHeaders, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
 
 const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
 
@@ -97,4 +98,68 @@ test("isBrave: navigator.brave, or the renderer string Brave gives with Shields 
 test("reportText: the relay line says whose relay, never an address", () => {
 	const text = reportText({ what: "x", page: "https://wasmdroid.dev/", ua: "UA", screen: "1x1@1", time: "t", set: "/lineage/v6/1080/set.json", relay: "own (a server)" });
 	assert.match(text, /\nset: \/lineage\/v6\/1080\/set\.json\nrelay: own \(a server\)\n/);
+});
+
+const iso: ReportFacts = { what: "w", page: "https://wasmdroid.dev/", secure: true, isolated: false, framed: false, headers: "coop same-origin, coep require-corp", ua: "UA", screen: "1x1@1", time: "t" };
+
+test("reportText: the four page facts come right after page", () => {
+	const lines = reportText(iso).split("\n");
+	assert.deepEqual(lines.map((l) => l.slice(0, l.indexOf(":"))), ["what", "page", "secure", "isolated", "framed", "headers", "browser", "screen", "time"]);
+	for (const l of ["secure: true", "isolated: false", "framed: false", "headers: coop same-origin, coep require-corp"]) assert.ok(lines.includes(l), l);
+});
+
+test("reportText: the four facts survive the cut", () => {
+	const text = reportText({ ...iso, ua: "x".repeat(5000) });
+	for (const l of ["secure: true", "isolated: false", "framed: false", "headers: coop same-origin, coep require-corp"]) assert.ok(text.split("\n").includes(l), l);
+});
+
+test("reportLinks: the mail text carries the four facts", () => {
+	const { mailto, gmail } = reportLinks(iso, "a@b.c");
+	const bodies = [new URL(mailto).searchParams.get("body"), new URL(gmail).searchParams.get("body")];
+	for (const b of bodies) {
+		assert.match(b!, /isolated: false/);
+		assert.match(b!, /headers: coop same-origin, coep require-corp/);
+	}
+});
+
+test("inFrame: top is self or not", () => {
+	const w = { self: {}, top: null as unknown };
+	w.top = w.self;
+	assert.equal(inFrame(w), false);
+	assert.equal(inFrame({ self: {}, top: {} }), true);
+	assert.equal(inFrame({ self: {}, top: null }), true);
+});
+
+test("pageHeaders: both headers", async () => {
+	const calls: [string, RequestInit][] = [];
+	const get = async (u: string, i: RequestInit) => {
+		calls.push([u, i]);
+		return new Response(null, { status: 200, headers: { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" } });
+	};
+	assert.equal(await pageHeaders(get, "https://x/p"), "coop same-origin, coep require-corp");
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0]?.[0], "https://x/p");
+	assert.equal(calls[0]?.[1].method, "HEAD");
+	assert.equal(calls[0]?.[1].cache, "no-store");
+});
+
+test("pageHeaders: a missing header is none, another status is named", async () => {
+	const get = async () => new Response(null, { status: 404, headers: { "Cross-Origin-Opener-Policy": "same-origin" } });
+	assert.equal(await pageHeaders(get, "https://x/p"), "coop same-origin, coep none (HTTP 404)");
+});
+
+test("pageHeaders: a failed request", async () => {
+	assert.equal(await pageHeaders(async () => { throw new TypeError("Failed to fetch"); }, "https://x/p"), "unknown (Failed to fetch)");
+});
+
+test("pageHeaders: no answer", async () => {
+	const t = Date.now();
+	assert.equal(await pageHeaders(() => new Promise<Response>(() => {}), "https://x/p", 20), "unknown (no answer in 20 ms)");
+	assert.ok(Date.now() - t < 1000);
+});
+
+test("android.ts gives every report the page facts", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	for (const s of ["secure: isSecureContext", "isolated: crossOriginIsolated", "framed: inFrame(window)", "pageHeaders(", "PAGE.origin + PAGE.pathname"]) assert.ok(src.includes(s), s);
+	assert.equal(/reportFacts\([^,()]*(\([^()]*\))?[^,()]*\)/.test(src.replace(/function reportFacts\([^)]*\)/, "")), false);
 });

@@ -4247,7 +4247,11 @@ to turn them off for the site) and no download; the result is `facts.gpuCheck` a
 visit that cannot run (the `gpu`, `failed`, `captcha-failed` and `unsupported`
 circles, the "Android did not start" card) gets two links to a ready report to
 `SITE.contact` (`wasmdroid-report.ts` `reportLinks`: `mailto:` and Gmail's
-compose page; the page sends nothing). A start that never finished (a tab that
+compose page; the page sends nothing of the report). The report's four facts after
+`page:` are `secure`, `isolated`, `framed` and `headers`; a page cannot read its own
+response headers, so `pageHeaders` asks the page's own URL (origin and path) once with
+HEAD (at most 3 s, reused) and says `coop <v|none>, coep <v|none>`, the status unless
+2xx, or `unknown (<why>)`. A start that never finished (a tab that
 crashed) leaves `localStorage` `wasmdroid.starting`, written at Start and
 removed when the phone is touchable or the start fails; the next visit, if the
 mark is under 24 h old, shows `LAST_STOPPED` with the same links.

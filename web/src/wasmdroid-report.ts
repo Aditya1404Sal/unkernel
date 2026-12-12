@@ -57,6 +57,11 @@ export function capsetDiffs(id: 1 | 2, saved: Uint8Array, here: Uint8Array, max 
 export type ReportFacts = {
 	what: string;
 	page: string;
+	secure?: boolean;
+	isolated?: boolean;
+	framed?: boolean;
+	/** `pageHeaders`' answer: the page's COOP and COEP headers, or why they are unknown. */
+	headers?: string;
 	kernel?: string;
 	renderer?: string;
 	set?: string;
@@ -78,6 +83,10 @@ export function reportText(f: ReportFacts): string {
 	const lines: [string, string | undefined][] = [
 		["what", f.what],
 		["page", f.page],
+		["secure", f.secure?.toString()],
+		["isolated", f.isolated?.toString()],
+		["framed", f.framed?.toString()],
+		["headers", f.headers],
 		["kernel", f.kernel],
 		["renderer", f.renderer],
 		["set", f.set],
@@ -92,6 +101,33 @@ export function reportText(f: ReportFacts): string {
 	];
 	const text = lines.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join("\n");
 	return text.length <= MAX_BODY ? text : text.slice(0, MAX_BODY - 1) + "…";
+}
+
+/** True when the page sits in a frame (its top window is not itself). */
+export function inFrame(w: { self: unknown; top: unknown }): boolean {
+	return w.top !== w.self;
+}
+
+/** The page's COOP and COEP headers, from one HEAD of its URL; resolves within `ms` whatever `get` does and never rejects. */
+export function pageHeaders(get: (url: string, init: RequestInit) => Promise<Response>, url: string, ms = 3000): Promise<string> {
+	return new Promise<string>((resolve) => {
+		const timer = setTimeout(() => resolve(`unknown (no answer in ${ms} ms)`), ms);
+		const done = (v: string) => {
+			clearTimeout(timer);
+			resolve(v);
+		};
+		try {
+			get(url, { method: "HEAD", cache: "no-store", credentials: "same-origin" }).then(
+				(r) => {
+					const h = (n: string) => r.headers.get(n) ?? "none";
+					done(`coop ${h("Cross-Origin-Opener-Policy")}, coep ${h("Cross-Origin-Embedder-Policy")}${r.status >= 200 && r.status < 300 ? "" : ` (HTTP ${r.status})`}`);
+				},
+				(e) => done(`unknown (${e instanceof Error ? e.message : String(e)})`),
+			);
+		} catch (e) {
+			done(`unknown (${e instanceof Error ? e.message : String(e)})`);
+		}
+	});
 }
 
 /** A mailto link and a Gmail compose link to `to` with the report filled in; the page sends nothing itself. */

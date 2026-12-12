@@ -179,7 +179,7 @@ import {
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
-import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
+import { START_MARK, gpuOk, inFrame, isBrave, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, SETS_URL, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
@@ -1216,23 +1216,31 @@ const getItem = (item: StoreItem, signal: AbortSignal, cache?: RequestCache) =>
 /** The set this visit restores (for the report), once main() knows it. */
 let reportSet: string | undefined;
 /** What a report says about this visit: the page, the build, the relay (whose, never its address), the GPU check, the browser and the machine. */
-function reportFacts(what: string): ReportFacts {
+function reportFacts(what: string, headers: string): ReportFacts {
 	const gpu = facts.gpuCheck as GpuCheck | null | undefined;
 	const mem = (navigator as { deviceMemory?: number }).deviceMemory;
 	return {
-		what: hideRelay(what, relay.use, location.host), page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
+		what: hideRelay(what, relay.use, location.host), page: PAGE.origin + PAGE.pathname,
+		secure: isSecureContext, isolated: crossOriginIsolated, framed: inFrame(window), headers, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
 		relay: relayReport(relay.use), gpu,
 		ua: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: mem,
 		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
 	};
 }
+let headersSeen: Promise<string> | undefined;
+/** The page's COOP and COEP headers, asked once per visit (one HEAD, at most 3 s) and reused. */
+function seenHeaders(): Promise<string> {
+	return (headersSeen ??= pageHeaders((u, i) => fetch(u, i), PAGE.origin + PAGE.pathname));
+}
 /** A visit that cannot run: the report to the site's contact as two links (the mail app, Gmail), `what` saying why. */
 function report(what: string) {
-	try {
-		uiReport(reportLinks(reportFacts(what), SITE.contact));
-	} catch (e) {
-		status("stage", `the report links could not be made: ${firstLine(e)}`);
-	}
+	void seenHeaders().then((h) => {
+		try {
+			uiReport(reportLinks(reportFacts(what, h), SITE.contact));
+		} catch (e) {
+			status("stage", `the report links could not be made: ${firstLine(e)}`);
+		}
+	});
 }
 /** The mark of a start that has not finished: written at Start, removed when the phone is touchable or the start fails. Storage that throws is ignored. */
 function startMark(on: boolean) {
@@ -1639,7 +1647,8 @@ async function main() {
 		const last = staleStart(localStorage.getItem(START_MARK), Date.now());
 		if (last) {
 			startMark(false);
-			uiLastStopped(reportLinks(reportFacts(`last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`), SITE.contact));
+			const what = `last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`;
+			void seenHeaders().then((h) => uiLastStopped(reportLinks(reportFacts(what, h), SITE.contact)));
 		}
 	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
