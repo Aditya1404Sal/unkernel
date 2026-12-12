@@ -170,7 +170,7 @@ The image is jqssun's
 `UTM-VM-lineage-23.2-20261019-jqssun-virtio_arm64only.zip` pinned by its
 SHA-256, `171c0d215899d68f070fd45aea05ddb25737cf4ff16a25468e7cafbc65f4d8c9`,
 changed by the recipe at
-[guest/distro/android at commit d37b036](https://github.com/Aditya1404Sal/unkernel/tree/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android):
+[guest/distro/android at commit c320818](https://github.com/Aditya1404Sal/unkernel/tree/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android):
 `pins.sh` and `versions/16/version.sh` name its inputs.
 
 Its GPL and LGPL parts include:

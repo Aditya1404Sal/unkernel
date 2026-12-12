@@ -1072,7 +1072,7 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux"));
 	assert.ok(!androidPart.includes("tree/wasmdroid/v3"));
 	assert.ok(!androidPart.includes("the owner's"));
-	assert.ok(partOf("16", "### Android 17 (").includes("https://github.com/Aditya1404Sal/unkernel/tree/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android"));
+	assert.ok(partOf("16", "### Android 17 (").includes("https://github.com/Aditya1404Sal/unkernel/tree/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android"));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
 	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore and oj-libjdwp from AOSP at its tag `android-17.0.0_r1`"));
