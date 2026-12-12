@@ -125,6 +125,8 @@ export function deletedText(o?: { stays: readonly AndroidVersion[]; skipped: rea
 }
 /** What the circle says after Delete download, when the browser's saved phone stays. */
 export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays in this browser.";
+/** What it says after Delete download of version `v` with no saved phone of it, on a page that serves more than one version. */
+export const deletedDownload = (v: AndroidVersion) => `Deleted Android ${v}'s download. Other Android versions' files stay.`;
 export const RESTART_LABEL = "Restart Android";
 export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
 /** RESTART_NOTE when the browser has a saved phone: the reload offers it again, and never picks for the visitor. */
@@ -405,7 +407,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "gpu": return { title: c.brave ? BRAVE_TEXT : GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
-		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : deletedText(c.others), sub: "" };
+		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : c.download ? deletedDownload(c.download) : deletedText(c.others), sub: "" };
 	}
 }
 

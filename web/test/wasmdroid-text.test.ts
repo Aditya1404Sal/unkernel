@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceAskOf, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -193,6 +193,14 @@ test("circleWords: the full Delete says what stays of the other versions: their 
 	assert.equal(deletedText(), DELETED_TEXT);
 	// Delete download's circle is unchanged.
 	assert.deepEqual(circleWords({ kind: "deleted", saved: true, others: { stays: ["16"], skipped: [] } }, now).title, "Deleted the download. Your saved phone stays in this browser.");
+});
+
+test("circleWords: Delete download with no saved phone, on a page of more than one version, says the other versions' files stay", () => {
+	assert.deepEqual(circleWords({ kind: "deleted", download: "17" }, now), { title: "Deleted Android 17's download. Other Android versions' files stay.", sub: "" });
+	assert.equal(deletedDownload("16"), "Deleted Android 16's download. Other Android versions' files stay.");
+	// Its saved phone staying keeps DELETED_SAVE_KEPT; a page of 17 alone sends no version and keeps DELETED_TEXT.
+	assert.equal(circleWords({ kind: "deleted", saved: true, download: "17" }, now).title, DELETED_SAVE_KEPT);
+	assert.equal(circleWords({ kind: "deleted" }, now).title, DELETED_TEXT);
 });
 
 test("circleWords: deleted says nothing is kept", () => {

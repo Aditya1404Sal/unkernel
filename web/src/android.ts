@@ -1655,8 +1655,10 @@ async function main() {
 		if (out.kind === "deleted") {
 			setKept(null);
 			const leftWords = [...left.stays.map((v) => `Android ${v}'s saved phone stays`), ...left.skipped.map((v) => `Android ${v}'s files stay (another tab runs it)`)];
-			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}`);
-			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}), ...(leftWords.length ? { others: left } : {}) });
+			// Delete download touches this version only: on a page of more than one, the others' files stay (17 alone: as before).
+			const onlyThis = !all && !stays && pageVersions.length > 1;
+			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}${onlyThis ? "; other versions' files stay" : ""}`);
+			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}), ...(leftWords.length ? { others: left } : {}), ...(onlyThis ? { download: version } : {}) });
 		}
 		again();
 		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
