@@ -145,6 +145,13 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
 });
 
+test("the bezel: dark in the light theme, silver in the dark theme, none in full screen", () => {
+	assert.equal(decls(".android-frame").background, "#161616");
+	assert.match(decls(':root[data-theme="dark"] .android-frame').background ?? "", /^linear-gradient\(145deg, #f1f3f5 0%/);
+	// Full screen's rule has two ids, so it wins over the dark theme's.
+	assert.equal(decls("#android #left:fullscreen .android-frame").background, "none");
+});
+
 test("the legal footer: in the column's flow, but under the column and out of the flow on a stacked page while the phone runs", () => {
 	// The running stage keeps what the slim row alone leaves (ROW_H, EDGE_ROW_H); the page scrolls down to the footer.
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] #android-column').position, "relative");

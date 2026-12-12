@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The phone on its stage (#left, the green area): Android's screen (.android-screen: the canvas #fb that
-// android.ts paints and takes input on, and in the landing the circle, Circle.tsx) in a dark bezel (.android-frame).
+// android.ts paints and takes input on, and in the landing the circle, Circle.tsx) in a bezel (.android-frame; silver in the dark theme).
 // In both phases the screen is as large as the stage leaves it, at the chosen screen size's own ratio and drawn at most
 // at its native size (scaled down, never up, so it stays sharp; android.css, from #left's --pw, --ph and --native): on a
 // wide page nothing jumps at Start; a stacked one draws the running phone larger (narrower edges, edge to edge below

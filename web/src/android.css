@@ -59,6 +59,11 @@
 	border-radius: 24px; background: #161616;
 	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 40px -10px rgb(0 0 0 / 80%);
 }
+/* In the dark theme the bezel is silver, so a dark phone screen stands out from the dark stage. */
+:root[data-theme="dark"] .android-frame {
+	background: linear-gradient(145deg, #f1f3f5 0%, #b9bfc6 38%, #e3e6ea 62%, #9aa1a9 100%);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 55%), 0 0 0 1px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 80%);
+}
 .android-screen {
 	position: relative; display: grid; place-items: center; overflow: hidden; container-type: inline-size;
 	border-radius: 18px; background: #000;
