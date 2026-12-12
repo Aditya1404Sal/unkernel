@@ -361,14 +361,24 @@ const V9_NEWS = "A new phone image: less to download before Start and when you s
 /** v10's entry: the Android switch. */
 const V10_NEWS = "Choose your Android, 16 or 17, before Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.";
 
-test("WHATS_NEW: v10's entry is first, its date unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-13", lines: [V10_NEWS] });
+/** v10.1's entry: Android 15, the ocean night wallpaper, the state dot and the progress of the saves. */
+const V10_1_NEWS = [
+	"Android 15 joins 16 and 17. Choose it before Start.",
+	"Android 17's dark look has a new wallpaper, ocean night.",
+	"A dot at the phone's top left shows when Android is starting, still getting the rest in the background, or fully ready.",
+	"Install APK, Save my phone and Save and switch show their progress, and Save and switch gets the other version ready while it saves.",
+];
+
+test("WHATS_NEW: v10.1's entry is first, v10's second, their dates unique", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-14", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-13", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
 	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-14", lines: V10_1_NEWS },
 		{ date: "2026-12-13", lines: [V10_NEWS] },
 		{ date: "2026-12-12", lines: [V9_NEWS] },
 		{ date: "2026-12-11", lines: [

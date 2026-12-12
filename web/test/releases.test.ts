@@ -249,7 +249,7 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 
 test("RELEASE_CHANGES: what v10 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
-		"Choose Android 16 or 17 before Start.",
+		"Choose Android 15, 16 or 17 before Start.",
 		"Each Android version keeps its own saved phone in this browser.",
 	]);
 });

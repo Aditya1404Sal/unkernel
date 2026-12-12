@@ -18,7 +18,7 @@ export const RELEASE = "v10";
 
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
-	"Choose Android 16 or 17 before Start.",
+	"Choose Android 15, 16 or 17 before Start.",
 	"Each Android version keeps its own saved phone in this browser.",
 ];
 

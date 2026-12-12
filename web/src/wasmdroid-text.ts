@@ -478,6 +478,12 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-14", lines: [
+		"Android 15 joins 16 and 17. Choose it before Start.",
+		"Android 17's dark look has a new wallpaper, ocean night.",
+		"A dot at the phone's top left shows when Android is starting, still getting the rest in the background, or fully ready.",
+		"Install APK, Save my phone and Save and switch show their progress, and Save and switch gets the other version ready while it saves.",
+	] },
 	{ date: "2026-12-13", lines: [
 		"Choose your Android, 16 or 17, before Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.",
 	] },
