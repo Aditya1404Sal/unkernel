@@ -12,7 +12,8 @@
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
 // - the settings (.cc-settings, one item of the wide grid): the group Phone, a card of rows, a label and its control at
-//   the end each: CPUs, #cpus, a native select that android-cpus.ts fills and listens to (its options, value and
+//   the end each: on a page that serves more than one version, Android (AndroidSwitch.tsx: a pick asks first,
+//   AndroidQuestion.tsx, then reloads the page on that version); CPUs, #cpus, a native select that android-cpus.ts fills and listens to (its options, value and
 //   disabled are android.ts's: React renders it once, disabled, and never writes it again); while the phone runs,
 //   Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Theme, Auto, Dark or Light, the
 //   page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three radio inputs
@@ -40,6 +41,7 @@ import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
 } from "../../wasmdroid-text.ts";
+import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RelayRow } from "./RelayRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
@@ -96,6 +98,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const phase = useAndroidUi((s) => s.phase);
 	const has1440 = useAndroidUi((s) => s.has1440);
 	const screen = phase === "phone" && has1440;
+	const versionRow = useAndroidUi((s) => s.phase === "phone" && s.versions.length > 1);
 	const kept = useAndroidUi((s) => s.kept);
 	const confirm = useAndroidUi((s) => s.confirmDelete === "settings");
 	const noStorage = useAndroidUi((s) => s.noStorage);
@@ -130,6 +133,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<div className="cc-settings">
 				<h3 className="cc-group">{PHONE_LABEL}</h3>
 				<div className="cc-card">
+					{versionRow && <div className="cc-card-row"><span>Android</span><AndroidSwitch running /></div>}
 					<div className="cc-card-row">
 						<label htmlFor="cpus">CPUs</label>
 						<select id="cpus" className="field h-7 px-2" disabled />

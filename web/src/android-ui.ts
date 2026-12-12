@@ -16,13 +16,17 @@
 // close are the page's (openPortal, closePortal), and its controls call files-flow.ts through filesApi().
 // The root terminal's state (term) is its session's (android-term.ts termSession, through uiTerm); the components reach
 // the session through termApi, and setLayout tells it of a change of layout.
+// The visit's Android version and the versions the page serves (android, versions) are android.ts's to set (uiAndroid);
+// the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
+// runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire.
 import { useSyncExternalStore } from "react";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
-import type { AndroidVersion } from "./android-versions.ts";
-import type { Release, SaveChoice } from "./releases.ts";
+import { CPUS_KEY } from "./android-manifest.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, type AndroidVersion } from "./android-versions.ts";
+import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
@@ -30,7 +34,7 @@ import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
-import { LOCAL_RUN, localRelayHost } from "./wasmdroid.ts";
+import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
 /**
  * The browser's saved phone, once read (PhoneSlot.read): when it was made (ISO), its size in bytes, its CPUs and screen,
@@ -247,6 +251,12 @@ export interface AndroidUi {
 	filesSaving: string | null;
 	/** The root terminal (TermUi). */
 	term: TermUi;
+	/** The visit's Android version, the versions the page serves (ascending), and the landing's Screen note for them (setNote; null: none). */
+	android: AndroidVersion;
+	versions: readonly AndroidVersion[];
+	freshNote: string | null;
+	/** The version question (AndroidQuestion.tsx) while it is open: the version picked while a phone runs. */
+	androidAsk: AndroidVersion | null;
 }
 
 export const androidUi = createStore<AndroidUi>({
@@ -258,6 +268,7 @@ export const androidUi = createStore<AndroidUi>({
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
+	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, androidAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -390,17 +401,54 @@ export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ s
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
+/** A share's card that still sends (not sent, not ended), and a receive that still runs (not ended). */
+const sends = (share: ShareUi | null) => !!share && share.stage !== "sent" && share.stage !== "ended";
+const arrives = (receive: ReceiveUi | null) => !!receive && receive.stage !== "ended";
 /** A save runs, a file loads, or a share is received: what writes the saved phone, which a reload or the machine's end would cut short. */
 export const writesSaved = () => {
 	const { saving, loading, receive } = androidUi.get();
-	return saving || loading || (!!receive && receive.stage !== "ended");
+	return saving || loading || arrives(receive);
 };
 /** A share sends the phone (its save, waiting, the words or the parts): Restart and a reload wait; Off never does. */
-export const shareRuns = () => {
-	const { share } = androidUi.get();
-	return !!share && share.stage !== "sent" && share.stage !== "ended";
-};
+export const shareRuns = () => sends(androidUi.get().share);
 export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
+/** The visit's version, the served versions and the Screen note (android.ts, once). */
+export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote">) => androidUi.set(a);
+/** The Android switch is off while a share is pending (shareRuns) or one arrives. */
+export const switchOff = (s: AndroidUi) => sends(s.share) || arrives(s.receive);
+/**
+ * Picks Android `v` for this browser: unless it is the visit's or a write of the saved phone runs (`writing`), it is
+ * stored, 15 and 16 at their saved phone's screen and CPUs (1440p, 4), and `href` reloads with android=v, the rest kept.
+ */
+export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "setItem">; reload: (href: string) => void; href: string; writing: () => boolean }): boolean {
+	if (v === androidUi.get().android || seams.writing()) return false;
+	try {
+		seams.local.setItem(ANDROID_KEY, v);
+		if (v !== DEFAULT_ANDROID) {
+			seams.local.setItem(RES_KEY, "1440");
+			seams.local.setItem(CPUS_KEY, "4");
+		}
+	} catch {
+		// Not kept: ?android= still runs the version, at the stored (or default) screen and CPUs.
+	}
+	const u = new URL(seams.href);
+	seams.reload(releaseHref(u.pathname, u.search, v));
+	return true;
+}
+/** A pick on this page: held as reloadWith holds a reload (SAVE_HOLDS, SHARE_HOLDS). */
+export function switchAndroid(v: AndroidVersion) {
+	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
+	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
+	// Storage is touched inside the pick's try: a browser that refuses it throws on reading localStorage too.
+	pickAndroid(v, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, writing: writesSaved });
+}
+/** The switch's pick: the version question first while a phone runs (an ended session has none to lose), else the pick. */
+export function chooseAndroid(v: AndroidVersion) {
+	const s = androidUi.get();
+	if (v === s.android) return;
+	if (s.phase === "phone" && !s.ended) return androidUi.set({ androidAsk: v });
+	switchAndroid(v);
+}
 export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });

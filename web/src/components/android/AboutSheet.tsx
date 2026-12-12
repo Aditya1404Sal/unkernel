@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
-// "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its six apps and microG with their licences
+// "sheet"; a bottom sheet below 640 px, android.css): what runs here (the visit's Android version), how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
 // needs (WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
@@ -9,8 +9,9 @@
 // More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef } from "react";
 import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
+import { VERSIONS } from "../../android-versions.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
-import { FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, internetLines } from "../../wasmdroid-text.ts";
+import { FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -27,6 +28,7 @@ export function AboutSheet() {
 	const open = useAndroidUi((s) => s.sheet === "about");
 	const at = useAndroidUi((s) => s.aboutAt);
 	const use = useAndroidUi(relayUseOf);
+	const android = useAndroidUi((s) => s.android);
 	const close = () => androidUi.set({ sheet: null, aboutAt: null });
 	const was = useRef(open);
 	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at
@@ -43,7 +45,7 @@ export function AboutSheet() {
 	return (
 		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" className="android-sheet">
 			<AlertContent id="about" icon="mark" title="About wasmdroid"
-				msg="LineageOS 24 (Android 17) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab."
+				msg={aboutText(android)}
 				actions={<AlertButton kind="primary" onClick={close}>Close</AlertButton>}>
 				<div className="android-sheet-body">
 					<h3>Using the phone</h3>
@@ -92,7 +94,7 @@ export function AboutSheet() {
 						{SITE.source.map((l) => (
 							<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
 						))}
-						<li>Android is LineageOS 24, from <a href={SITE.lineage.build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
+						<li>Android is LineageOS {VERSIONS[android].lineage}, from <a href={VERSIONS[android].build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
 						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>, and where the Android image's source is. Android's own parts keep their own licences.</li>
 						<li>Legal: <a href={SITE.legal} target="_blank" rel="noopener">{LEGAL_LINK}</a>, with the disclaimers, the notice address and what the page does with your data.</li>
 						<li>Contact: <a href={`mailto:${SITE.contact}`} target="_blank" rel="noopener">{SITE.contact}</a>.</li>

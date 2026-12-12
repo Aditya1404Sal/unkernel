@@ -6,8 +6,8 @@
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
-// visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a save that replaces
-// another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
+// visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a switch of the
+// Android version (AndroidQuestion.tsx), of a save that replaces another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
@@ -20,6 +20,7 @@ import { RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, lowMemoryText, relayDo
 import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
+import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { WhatsNewSheet } from "./WhatsNewSheet.tsx";
 import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
@@ -63,6 +64,7 @@ export function Page() {
 			<Toast />
 			<CpuQuestion />
 			<RestartQuestion />
+			<AndroidQuestion />
 			<HelpTip />
 			<ReplaceQuestion />
 			<ShareQuestion />

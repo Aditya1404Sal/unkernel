@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -40,6 +40,8 @@ import {
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
 import { hasNews } from "../src/wasmdroid-news.ts";
+import { SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, aboutText, freshBootNote, setNote, switchAsk, versionNote } from "../src/wasmdroid-text.ts";
+import { FRESH_BOOT_MIN, VERSIONS } from "../src/android-versions.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -90,8 +92,8 @@ test("circleWords: resting shows the time the limit lifts in the zone asked for"
 
 test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(HEADLINE, "Android, running entirely in your browser.");
-	assert.equal(LEAD, "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
-	assert.deepEqual(HOW, ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
+	assert.equal(leadText("17"), "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
+	assert.deepEqual(howSteps("17"), ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
 	assert.equal(REQS, "Chrome or Edge on a computer, or Chrome on an Android phone");
 	assert.equal(FOOT, "built on unkernel · open source");
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
@@ -857,7 +859,7 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.ok(details.replace(/\s+/g, " ").includes("A link may name only this page's own server or one on this computer, and your private relay, chosen under Internet in the settings, wins over it."));
 });
 
-test("the settings' Phone group: CPUs, Screen and Theme in one card, one note under it", () => {
+test("the settings' Phone group: Android (where more than one version is served), CPUs, Screen and Theme in one card, one note under it", () => {
 	assert.equal(PHONE_LABEL, "Phone");
 	assert.equal(phoneRestartNote(true), "Changing CPUs or Screen restarts Android.");
 	assert.equal(phoneRestartNote(false), "Changing CPUs restarts Android.");
@@ -868,7 +870,9 @@ test("the settings' Phone group: CPUs, Screen and Theme in one card, one note un
 	assert.match(settings, /<h3 className="cc-group">\{PHONE_LABEL\}<\/h3>\s*<div className="cc-card">/);
 	const card = settings.slice(settings.indexOf('<div className="cc-card">'), settings.indexOf('<p className="android-pop-note cc-card-note">'));
 	for (const c of ['<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", 'id="look-label"']) assert.ok(card.includes(c), c);
-	assert.equal(card.match(/className="cc-card-row"/g)?.length, 3);
+	assert.equal(card.match(/className="cc-card-row"/g)?.length, 4);
+	assert.match(pop, /const versionRow = useAndroidUi\(\(s\) => s\.phase === "phone" && s\.versions\.length > 1\);/);
+	assert.match(settings, /<div className="cc-card">\s*\{versionRow && <div className="cc-card-row"><span>Android<\/span><AndroidSwitch running \/><\/div>\}/);
 	assert.equal(card.match(/android-pop-note/g), null, "no row has a note of its own");
 	assert.match(pop, /const screen = phase === "phone" && has1440;/);
 	assert.match(settings, /\{screen && <div className="cc-card-row"><span>Screen<\/span><ResSwitch running \/><\/div>\}/);
@@ -1011,4 +1015,59 @@ test("the About sheet's Aurora note says unofficial and links Legal", () => {
 test("welcomeFacts names the version", () => {
 	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1440, 2560, "16"), "today 14:02 · 1.2 GB · Android 16 · 4 CPUs · 1440x2560");
 	assert.match(welcomeFacts("yesterday 09:00", 1, 4, 1440, 2560, "15"), / · Android 15 · /);
+});
+
+test("the note of each version", () => {
+	assert.equal(versionNote(VERSIONS["15"]), "LineageOS 22.2 · security patches from October 2025");
+	assert.equal(versionNote(VERSIONS["16"]), "LineageOS 23.2 · security patches from October 2026");
+	assert.equal(versionNote(VERSIONS["17"]), "LineageOS 24 · security patches from November 2026");
+});
+
+test("the sign-in note", () => {
+	assert.equal(versionNote({ lineage: "23.2", patch: "October 2026", signIn: false }), "LineageOS 23.2 · security patches from October 2026 · Google sign-in does not work on this version");
+	assert.doesNotMatch(versionNote({ lineage: "23.2", patch: "October 2026", signIn: true }), /sign-in/);
+});
+
+test("LEAD and HOW name the version", () => {
+	for (const v of ["15", "16"] as const) {
+		assert.equal(leadText(v), `A real Android ${v} phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.`);
+		assert.deepEqual(howSteps(v), ["Your browser", "Linux in WebAssembly", `Android ${v}`, "your screen"]);
+	}
+	// 17's are the words of the page before the switch.
+	assert.equal(leadText("17"), "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
+	assert.deepEqual(howSteps("17"), ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
+	assert.equal(ANDROID_VERSION, "17 · LineageOS 24");
+});
+
+test("the Screen note, with and without minutes, at 4 and 8 CPUs", () => {
+	assert.equal(freshBootNote(4, 3), "Saved phone at 1440p. 1080p boots fresh (about 3 min).");
+	assert.equal(freshBootNote(4, undefined), "Saved phone at 1440p. 1080p boots fresh.");
+	assert.equal(freshBootNote(8, 3), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh (about 3 min).");
+	assert.equal(freshBootNote(8, undefined), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh.");
+	// Shown where the version has no set of every screen size at the count (defaultRestore): 15 and 16, not 17.
+	for (const v of ["15", "16"] as const) {
+		assert.equal(setNote(v, 4), freshBootNote(4, FRESH_BOOT_MIN[v]), v);
+		assert.equal(setNote(v, 8), freshBootNote(8, FRESH_BOOT_MIN[v]), v);
+	}
+	assert.equal(setNote("17", 4), null);
+	assert.equal(setNote("17", 8), null);
+});
+
+test("the question's copy", () => {
+	assert.equal(switchAsk("16"), "Switch to Android 16?");
+	assert.equal(switchAsk("15"), "Switch to Android 15?");
+	assert.equal(SWITCH_NOTE, "This phone stops. Save it first to continue it later: changes you did not save are gone.");
+	assert.equal(SAVE_AND_SWITCH, "Save and switch");
+	assert.equal(SWITCH_LABEL, "Switch");
+	assert.equal(CANCEL_LABEL, "Cancel");
+});
+
+test("About names the visit's version; 17's words are the page's before the switch", () => {
+	assert.equal(aboutText("17"), "LineageOS 24 (Android 17) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.");
+	assert.equal(aboutText("16"), "LineageOS 23.2 (Android 16) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.");
+	assert.equal(aboutText("15"), "LineageOS 22.2 (Android 15) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.");
+	const src = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	assert.match(src, /msg=\{aboutText\(android\)\}/);
+	assert.match(src, /<li>Android is LineageOS \{VERSIONS\[android\]\.lineage\}, from <a href=\{VERSIONS\[android\]\.build\} target="_blank" rel="noopener">jqssun's build for QEMU<\/a>\./);
+	assert.equal(VERSIONS["17"].build, SITE.lineage.build, "17's build link is the page's before the switch");
 });

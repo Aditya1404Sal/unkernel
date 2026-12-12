@@ -2850,9 +2850,16 @@ panel's rows, tiles and settings with their components.
   (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
   (wordmark in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
   through /licenses.md; mascot 55.5 px)
-  with How it works, Source, About and What's new; the headline and the lead; a
+  with How it works, Source, About and What's new; the headline and the lead
+  (`leadText`, and `#how`'s `howSteps`, name the visit's version); a
   hairline; the rows, with uppercase mono labels (Screen: the size
-  switch, `#res-1080` and `#res-1440`; Android: `ANDROID_VERSION`;
+  switch, `#res-1080` and `#res-1440`, and on a version without a set of
+  every size at the visit's CPUs the note of what boots fresh, `setNote`;
+  Android: `ANDROID_VERSION` on a page that serves 17 alone, else the
+  version switch, `AndroidSwitch.tsx`: `#android-15`, `#android-16` and
+  `#android-17` (the served ones, ids written out), `versionNote` under it,
+  off while a share is pending or arriving; a pick reloads with
+  `?android=N`, android-ui.ts `pickAndroid`, 15 and 16 at 1440p and 4 CPUs);
   Download: `downloadRow` of `src/wasmdroid-text.ts`, "N MB before
   Start" from the store's `downloadTotal`, which `visitFor` sets to
   every item the visit fetches before Start, kernel included, or
@@ -2925,7 +2932,11 @@ panel's rows, tiles and settings with their components.
   the three takes no focus, so a focused screen keeps Esc and typing);
   the settings (`.cc-settings`, one item of the grid), two groups under a
   small mono caps title each: Phone, one card of rows, a label and its
-  control at the end: CPUs (`#cpus`, the native select in unkernel's `.field`),
+  control at the end: Android (the version switch, on a page that serves
+  more than one version; a pick asks first, `AndroidQuestion.tsx`
+  `#android-ask`: Save and switch `#android-ask-save`, which saves the
+  phone and then switches, Switch `#android-ask-switch`, Cancel
+  `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Theme (Auto, Dark, Light: three radio
   inputs drawn as a segmented control), with one note under the card

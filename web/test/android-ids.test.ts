@@ -59,6 +59,15 @@ test("the wired ids are each rendered exactly once", () => {
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
+test("the Android switch's items and its question's buttons are each rendered once, their ids written out", () => {
+	// Written out, not android-${v}: a template would make "android-" a prefix and every android-* id pass the check above.
+	for (const id of ["android-15", "android-16", "android-17", "android-ask-save", "android-ask-switch", "android-ask-cancel"])
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	assert.equal(components.join("\n").match(/<Dialog id="android-ask"/g)?.length, 1);
+	assert.ok(taken.has("android-ask-save"), "android.ts wires Save and switch");
+	assert.ok(!prefixes.some((p) => "android-15".startsWith(p)), "no prefix covers the switch's ids");
+});
+
 test("the typed lookups and closest() are collected", () => {
 	for (const id of ["cpus", "save", "row-save", "row-apk", "apkfile", "start", "android-report-open", "continue-saved", "start-new", "delete-saved", "row-download", "saved-download",
 		"room-download", "download-first", "load-file", "loadfile", "continue-old", "start-latest", "delete-gone"]) assert.ok(taken.has(id), id);

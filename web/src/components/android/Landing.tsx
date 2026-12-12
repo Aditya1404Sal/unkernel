@@ -5,13 +5,16 @@
 // (#load-file and its hidden file input #loadfile, both android.ts's; enabled once the visit waits for Start: a button
 // with a hint beside it when the browser holds no saved phone and the page can load a file, else a quiet link) and why
 // the last file was not loaded, with a link to its release's page (#load-release) when another kept release runs it;
-// a hairline; the rows of what Start runs (Screen: the size switch, ResSwitch.tsx; Android: its version; Download:
-// what Start fetches, or that it is kept); the line of how it works (#how, which "How it works" scrolls to); a
-// hairline; the requirements and the credits. Shown only in the landing phase (android.css).
+// a hairline; the rows of what Start runs (Screen: the size switch, ResSwitch.tsx, and on a version without a set of
+// every size the note of what boots fresh; Android: the version switch and its note, AndroidSwitch.tsx, or 17's text
+// on a page that serves 17 alone; Download: what Start fetches, or that it is kept); the line of how it works (#how,
+// which "How it works" scrolls to); a hairline; the requirements and the credits. The lead and the line of how it
+// works name the visit's version. Shown only in the landing phase (android.css).
 import { useAndroidUi } from "../../android-ui.ts";
-import { ANDROID_VERSION, FOOT, HEADLINE, HOW, LEAD, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, openRelease } from "../../wasmdroid-text.ts";
+import { FOOT, HEADLINE, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
+import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { BrandRow } from "./BrandRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 
@@ -24,12 +27,14 @@ export function Landing() {
 	const loadNote = useAndroidUi((s) => s.loadNote);
 	const asButton = useAndroidUi((s) => s.savedPhone === null && s.unreadableSave === null && (s.canLoad || s.loading));
 	const loadRelease = useAndroidUi((s) => s.loadRelease);
+	const android = useAndroidUi((s) => s.android);
+	const freshNote = useAndroidUi((s) => s.freshNote);
 	return (
 		<>
 			<header className="android-landing-head">
 				<BrandRow how />
 				<h1 className="android-headline">{HEADLINE}</h1>
-				<p className="android-lead">{LEAD}</p>
+				<p className="android-lead">{leadText(android)}</p>
 				<div className="android-save-slot">
 					<div className="android-load-row">
 						<button id="load-file" type="button" className={asButton ? "btn btn-sm" : "cc-link"} disabled={!canLoad} aria-busy={loading || undefined} aria-describedby={asButton ? "load-file-hint" : undefined}>
@@ -43,14 +48,16 @@ export function Landing() {
 				</div>
 			</header>
 			<hr className="android-col-rule" />
-			{/* The running phone's switch is in the panel's Phone card: one switch mounted at a time, so its ids stay unique. */}
+			{/* The running phone's switches are in the panel's Phone card: one of each mounted at a time, so their ids stay unique. */}
 			<div className="android-col-rows">
-				{phase === "landing" && has1440 && <div className="cc-set"><span className="cc-label">Screen</span><ResSwitch /></div>}
-				<div className="cc-set"><span className="cc-label">Android</span><span className="android-row-value">{ANDROID_VERSION}</span></div>
+				{phase === "landing" && has1440 && (
+					<div className="cc-set"><span className="cc-label">Screen</span><ResSwitch />{freshNote && <p className="android-pop-note">{freshNote}</p>}</div>
+				)}
+				<div className="cc-set"><span className="cc-label">Android</span><AndroidSwitch /></div>
 				{download && <div className="cc-set"><span className="cc-label">Download</span><span className="android-row-value">{download}</span></div>}
 			</div>
 			<p id="how" className="android-how">
-				{HOW.map((step, i) => <span key={step}>{i > 0 && <i aria-hidden="true">→ </i>}{step}</span>)}
+				{howSteps(android).map((step, i) => <span key={step}>{i > 0 && <i aria-hidden="true">→ </i>}{step}</span>)}
 			</p>
 			<hr className="android-col-rule" />
 			<footer className="android-foot"><span>{REQS}</span><span>{FOOT}</span></footer>

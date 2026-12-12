@@ -3,20 +3,42 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
 // relay's, the root terminal's and What's new's copy, without a DOM.
 
-import type { AndroidVersion } from "./android-versions.ts";
+import type { CpuCount } from "./android-manifest.ts";
+import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
-import type { Circle } from "./wasmdroid-visit.ts";
+import { RES, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
-export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
-/** The line of how it works (#how, in the column), as its steps. */
-export const HOW = ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"] as const;
+/** The landing's lead, for the visit's version. */
+export const leadText = (v: AndroidVersion) =>
+	`A real Android ${v} phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.`;
+/** The line of how it works (#how, in the column), as its steps, for the visit's version. */
+export const howSteps = (v: AndroidVersion) => ["Your browser", "Linux in WebAssembly", `Android ${v}`, "your screen"] as const;
 export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone";
-/** The Android row of the landing's column. */
+/** The Android row of the landing's column when the page serves 17 alone. */
 export const ANDROID_VERSION = "17 · LineageOS 24";
+/** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
+export const versionNote = (f: Pick<VersionFacts, "lineage" | "patch" | "signIn">) =>
+	`LineageOS ${f.lineage} · security patches from ${f.patch}${f.signIn ? "" : " · Google sign-in does not work on this version"}`;
+/** The Screen note of a version whose saved phone is 1440p at 4 CPUs, at the visit's `cpus`; `min`: a fresh boot's minutes, where measured. */
+export const freshBootNote = (cpus: number, min: number | undefined) => {
+	const about = min === undefined ? "" : ` (about ${min} min)`;
+	return cpus === 8 ? `Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh${about}.` : `Saved phone at 1440p. 1080p boots fresh${about}.`;
+};
+/** The landing's Screen note: a version without a set of every screen size at `cpus` (defaultRestore: 15, 16) says what boots fresh; else none. */
+export const setNote = (v: AndroidVersion, cpus: CpuCount): string | null =>
+	(Object.keys(RES) as Res[]).every((r) => defaultRestore(v, r, cpus) !== null) ? null : freshBootNote(cpus, FRESH_BOOT_MIN[v]);
+/** The question a pick of another version asks while a phone runs (AndroidQuestion.tsx), its note and its buttons (and CANCEL_LABEL). */
+export const switchAsk = (v: AndroidVersion) => `Switch to Android ${v}?`;
+export const SWITCH_NOTE = "This phone stops. Save it first to continue it later: changes you did not save are gone.";
+export const SAVE_AND_SWITCH = "Save and switch";
+export const SWITCH_LABEL = "Switch";
+/** About's first line (AboutSheet.tsx), for the visit's version. */
+export const aboutText = (v: AndroidVersion) =>
+	`LineageOS ${VERSIONS[v].lineage} (Android ${v}) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.`;
 export const FOOT = "built on unkernel · open source";
 /** The footer on every page: who wasmdroid is not. */
 export const LEGAL_FOOT = "wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC.";

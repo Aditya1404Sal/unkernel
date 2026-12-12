@@ -80,6 +80,9 @@
 // for that reload only.
 // A file and a share keep their phone's Android version: a loaded file goes into its version's saved phone and is continued
 // on that version's load (?android=); a share link names its version, and a receive refuses another version's phone.
+// The version switch (AndroidSwitch.tsx, on a page that serves more than one version) reloads with ?android=N (android-ui.ts
+// pickAndroid; 15 and 16 at their saved phone's 1440p and 4 CPUs); while a phone runs it asks first (AndroidQuestion.tsx),
+// whose Save and switch saves the phone, then reloads.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -155,7 +158,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -178,7 +181,7 @@ import { ResSwitched, ShareCame, settleVisit, startPhone, type StartChoice } fro
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
-	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
+	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
@@ -272,6 +275,7 @@ const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 /** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
 const visitCounts: CpuCounts = visitCpus(version, cpuWish);
+uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus) });
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1481,6 +1485,8 @@ document.addEventListener("click", (e) => {
 	else if (t?.closest("#receive-download")) answerReceiveRunning("download");
 	else if (t?.closest("#receive-nosave")) answerReceiveRunning("nosave");
 	else if (t?.closest("#receive-cancel-ask")) answerReceiveRunning(null);
+	// The version question's Save and switch (AndroidQuestion.tsx: its Switch and Cancel are the component's).
+	else if (t?.closest("#android-ask-save")) void saveAndSwitch();
 });
 setRes(storedRes());
 let chosen = androidUi.get().res;
@@ -2734,6 +2740,18 @@ async function receiveWhileRunning(secret: string) {
 		if (!phoneSave) status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
 		else if ((await phoneSave("download")) === "saved") return reloadKeepingShare();
 	}
+}
+
+/**
+ * The version question's Save and switch: the question closes, Save my phone runs, and once it saved the page reloads on
+ * the version picked (switchAndroid); a refused save shows why (its status line's toast) and the phone runs on.
+ */
+async function saveAndSwitch() {
+	const v = androidUi.get().androidAsk;
+	androidUi.set({ androidAsk: null });
+	if (!v) return;
+	if (!phoneSave) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
+	if ((await phoneSave("save")) === "saved") switchAndroid(v);
 }
 
 // A share link opened in this tab after its load (the hash changed: no load, so no first script): its secret out of

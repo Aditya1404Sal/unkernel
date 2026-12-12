@@ -25,6 +25,10 @@ import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
+import { chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
+import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
+import { CPUS_KEY } from "../src/android-manifest.ts";
+import { RES_KEY } from "../src/wasmdroid.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -650,4 +654,101 @@ test("openMore opens More's popover as More's button does: Files closes and the 
 	assert.match(row, /const more = \(\) => \(androidUi\.get\(\)\.popover \? androidUi\.set\(\{ popover: false \}\) : openMore\(\)\);/);
 	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
 	for (const s of [row, page]) assert.ok(!/popover: true/.test(s), "no other way to open More's popover");
+});
+
+/** pickAndroid's seams, recording what is stored and reloaded; `writing`: a write of the saved phone runs. */
+function pickSeams(href: string, writing = false) {
+	const stored: string[] = [], reloads: string[] = [];
+	return { stored, reloads, seams: { local: { setItem: (k: string, v: string) => void stored.push(`${k}=${v}`) }, reload: (h: string) => void reloads.push(h), href, writing: () => writing } };
+}
+const ALL: AndroidVersion[] = ["15", "16", "17"];
+
+test("pickAndroid(\"16\") stores 16, 1440 and 4 and reloads with android=16, the other parameters kept", (t) => {
+	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
+	uiAndroid({ android: "17", versions: ALL, freshNote: null });
+	const base = "https://wasmdroid.dev/v10/?wisp=wss://relay.example/w&cpus=8&android=17&start=1";
+	const p = pickSeams(base);
+	assert.equal(pickAndroid("16", p.seams), true);
+	assert.deepEqual(p.stored, [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`]);
+	assert.equal(p.reloads.length, 1);
+	const to = new URL(p.reloads[0]!, base);
+	assert.equal(to.pathname, "/v10/");
+	assert.deepEqual(to.searchParams.getAll("android"), ["16"]);
+	assert.deepEqual([to.searchParams.get("wisp"), to.searchParams.get("cpus"), to.searchParams.get("start")], ["wss://relay.example/w", "8", "1"]);
+	// A plain address gets the one parameter.
+	const plain = pickSeams("https://wasmdroid.dev/v10/");
+	assert.equal(pickAndroid("15", plain.seams), true);
+	assert.equal(new URL(plain.reloads[0]!, base).search, "?android=15");
+});
+
+test("pickAndroid(\"17\") stores 17 and leaves Screen and CPUs", (t) => {
+	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
+	uiAndroid({ android: "16", versions: ALL, freshNote: null });
+	const p = pickSeams("https://wasmdroid.dev/v10/?android=16");
+	assert.equal(pickAndroid("17", p.seams), true);
+	assert.deepEqual(p.stored, [`${ANDROID_KEY}=17`]);
+	assert.equal(new URL(p.reloads[0]!, "https://wasmdroid.dev/").search, "?android=17");
+});
+
+test("a pick while a save writes stores and reloads nothing", (t) => {
+	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
+	uiAndroid({ android: "17", versions: ALL, freshNote: null });
+	const p = pickSeams("https://wasmdroid.dev/v10/", true);
+	assert.equal(pickAndroid("16", p.seams), false);
+	assert.deepEqual([p.stored, p.reloads], [[], []]);
+});
+
+test("picking the current version does nothing", (t) => {
+	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
+	uiAndroid({ android: "16", versions: ALL, freshNote: null });
+	const p = pickSeams("https://wasmdroid.dev/v10/?android=16");
+	assert.equal(pickAndroid("16", p.seams), false);
+	assert.deepEqual([p.stored, p.reloads], [[], []]);
+});
+
+test("chooseAndroid: while a phone runs it asks first; on the landing, or once the session ended, it switches; a write or a share holds it", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const stored: string[] = [], went: string[] = [];
+	stubGlobal(t, "localStorage", { setItem: (k: string, v: string) => stored.push(`${k}=${v}`) });
+	stubGlobal(t, "location", { href: "https://wasmdroid.dev/v10/?cpus=4", assign: (h: string) => went.push(h) });
+	t.after(() => {
+		uiAndroid({ android: "17", versions: ["17"], freshNote: null });
+		androidUi.set({ phase: "landing", ended: false, androidAsk: null, saving: false, share: null, toast: null });
+	});
+	uiAndroid({ android: "17", versions: ALL, freshNote: null });
+	androidUi.set({ phase: "phone", ended: false, androidAsk: null });
+	chooseAndroid("17");
+	assert.equal(androidUi.get().androidAsk, null, "the version that runs asks nothing");
+	chooseAndroid("16");
+	assert.equal(androidUi.get().androidAsk, "16");
+	assert.deepEqual([stored, went], [[], []], "the question first: nothing stored, nothing reloaded");
+	androidUi.set({ androidAsk: null, saving: true });
+	androidUi.set({ phase: "landing" });
+	chooseAndroid("16");
+	assert.deepEqual(androidUi.get().toast, { msg: SAVE_HOLDS, stay: true });
+	androidUi.set({ saving: false, toast: null });
+	uiShare({ stage: "sending", n: 1, total: 2, via: "direct" });
+	chooseAndroid("16");
+	assert.deepEqual(androidUi.get().toast, { msg: SHARE_HOLDS, stay: true });
+	assert.deepEqual([stored, went], [[], []], "held: nothing stored, nothing reloaded");
+	uiShare(null);
+	chooseAndroid("16");
+	assert.deepEqual(stored, [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`]);
+	assert.equal(new URL(went[0]!, "https://wasmdroid.dev/").search, "?cpus=4&android=16");
+	androidUi.set({ phase: "phone", ended: true });
+	chooseAndroid("15");
+	assert.equal(androidUi.get().androidAsk, null, "an ended session has no phone to lose");
+	assert.equal(went.length, 2);
+});
+
+test("switchOff: the switch is off while a share is pending or arriving, on while one has ended", () => {
+	const s = androidUi.get();
+	assert.equal(switchOff({ ...s, share: null, receive: null }), false);
+	for (const share of [{ stage: "saving" }, { stage: "waiting", link: "l", until: 1 }, { stage: "sending", n: 1, total: 2, via: "direct" }] as const)
+		assert.equal(switchOff({ ...s, share, receive: null }), true, share.stage);
+	assert.equal(switchOff({ ...s, share: { stage: "sent", bytes: 1, ms: 1 }, receive: null }), false);
+	assert.equal(switchOff({ ...s, share: { stage: "ended", text: "x" }, receive: null }), false);
+	for (const receive of [{ stage: "joining" }, { stage: "receiving", n: 1, total: 2, via: "relay" }] as const)
+		assert.equal(switchOff({ ...s, share: null, receive }), true, receive.stage);
+	assert.equal(switchOff({ ...s, share: null, receive: { stage: "ended", text: "x" } }), false);
 });
