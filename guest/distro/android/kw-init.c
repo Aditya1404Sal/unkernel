@@ -15,7 +15,7 @@
  *                     cannot run yet): 0 when /system/bin/init is there
  *   kw-init           /etc: the kw layer's hides Android's link to
  *                     /system/etc, so /system/etc is bound on it; /data:
- *                     with the data disk, /data/distros/android/data (made
+ *                     with the data disk, /data/distros/KW_DISTRO/data (made
  *                     0771 system:system) is bound on /data; then the mounts
  *                     and folders of LineageOS's first stage, the root's
  *                     SELinux label, and Android's init
@@ -33,7 +33,11 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-#define DATA "/data/distros/android"
+/* The release's data folder name (build.sh: -DKW_DISTRO="\"$ANDROID_DISTRO\"", 17's "android"). */
+#ifndef KW_DISTRO
+#error "KW_DISTRO, the data folder name as a string, is not defined"
+#endif
+#define DATA "/data/distros/" KW_DISTRO
 #define ROOT_LABEL "u:object_r:rootfs:s0"
 
 static void say(const char *fmt, ...)

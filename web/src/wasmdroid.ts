@@ -15,7 +15,7 @@ export const PAGE_BASE: string = typeof __KW_BASE__ === "string" ? __KW_BASE__ :
 /**
  * The site: its name, contact, the project it is built on, where its source is (the wasmdroid repo, then the owner's
  * unkernel fork, branch wasmdroid/v3), its licences page (the build's licenses.md, in the release's folder) and where LineageOS's source and
- * the build the image starts from are (guest/distro/android/pins.sh).
+ * the build the image starts from are (guest/distro/android/versions/17/version.sh).
  */
 export const SITE = {
 	name: "wasmdroid",

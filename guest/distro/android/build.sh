@@ -1,30 +1,37 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
-# The android image: LineageOS 24.0 (Android 17) as one read-only erofs
-# root, $KW_ANDROID_OUT/android.erofs (default vendor/build/android/). It
+# The android image of release ANDROID_RELEASE (default 17: LineageOS 24.0,
+# Android 17) as one read-only erofs root, $KW_ANDROID_OUT/android.erofs
+# (default vendor/build/android-$ANDROID_RELEASE/). release.sh picks the
+# release: a common core (this file, pins.sh, rootfs/, tools/), the family's
+# part (families/F/family.sh: its trim list and steps) and the version's
+# (versions/R/: version.sh, the lists, apk-edits). It
 # boots only on the kernel's android variant, so it stays out
 # of the distro directory (distros.json, the main page and the web build
 # list what is there) and is built only by name (the file by-name):
 # `guest/build.sh distro android`, on Linux, as root (loop mounts of the
 # input's partitions, SELinux labels).
 #
-#   input            pins.sh: the UTM zip of a LineageOS build for QEMU's
+#   input            version.sh: the UTM zip of a LineageOS build for QEMU's
 #                    virt machine; its disk's logical partitions
 #                    (tools/super.py), copied into one root as Android's
 #                    system-as-root has it: system at /, each other
 #                    partition at its mount point, no lost+found
 #   kw-init          /usr/local/sbin/kw-init, PID 1 before Android's init
-#                    (kw-init.c); /usr/lib/kw-distro "android", /run (the
+#                    (kw-init.c, its data folder ANDROID_DISTRO compiled in);
+#                    /usr/lib/kw-distro ANDROID_DISTRO, /run (the
 #                    base moves its /run there), /usr/lib/kw-image
-#   rootfs/          added as they are (install_tree): zz-kw-android.rc (the
+#   rootfs/          added as they are (install_tree), then the family's and
+#                    the version's rootfs/: zz-kw-android.rc (the
 #                    kw layer's exec service, the boot watcher, the setup
 #                    LineageSetupWizard would do, the looks, early
 #                    properties), the
 #                    apps' permissions and app-ops, Fennec as the browser,
 #                    no Bluetooth features, a /data-less fstab
 #   left out         LineageSetupWizard (provision.sh sets what it would),
-#                    the apps, APEXes, font and files of ANDROID_TRIM
+#                    the apps, APEXes, font and files of the trim list
+#                    (FAMILY_TRIM less version.sh's TRIM_DROP, then TRIM_ADD)
 #                    (duplicates of kept apps, for hardware the guest does
 #                    not have, what a phone in a browser does not use, or
 #                    what nothing on it loads), what else names them
@@ -70,8 +77,8 @@
 # Then one tar of the root (sorted, every file's time ANDROID_EPOCH, numeric
 # owners, every xattr) and mkfs.erofs from it (zstd level 22, 128 KiB
 # clusters, fragments; tools/erofs-utils.sh's build), checked by fsck.erofs
-# and an extraction compared with the root. The files that restore-files and
-# then warm-files list (one path of the image per line, no leading slash, # starts a
+# and an extraction compared with the root. The files that the version's
+# restore-files and then warm-files list (one path of the image per line, no leading slash, # starts a
 # comment; both empty at first) come first in the image, as lib/image.sh's
 # distro_erofs lays out a boot set and a warm set, and its distro header
 # (distro_hint) in the first 1024 bytes says where the restore set's data
@@ -98,10 +105,11 @@
 #                           password (none when unset); a release passes the
 #                           maintainer's. Unset: a local test key, made once
 #                           as $KW_BUILD/android-test-key.p12
-#   KW_ANDROID_OUT=DIR      the output folder (default $KW_BUILD/android); its
+#   ANDROID_RELEASE=R       the release, versions/R/ (default 17)
+#   KW_ANDROID_OUT=DIR      the output folder (default $KW_BUILD/android-R); its
 #                           work/ folder holds the stage while it builds
 #   KW_ANDROID_TRIM="P..."  the stage paths to leave out instead of
-#                           ANDROID_TRIM (set and empty: none), for a bisect;
+#                           the trim list (set and empty: none), for a bisect;
 #                           the sounds but the defaults go either way
 #   KW_ANDROID_APEX_KEEP="LINES"  the lines instead of ANDROID_APEX_KEEP, for
 #                           a bisect (virt.apex's stays: its lz4 payload does
@@ -122,12 +130,11 @@ set -euo pipefail
 
 . "$(dirname "$0")/../../lib/env.sh"   # root, build, guest, dl, zig, cc_guest, fetch_verified
 . "$guest/lib/stage.sh"                # install_tree
-. "$guest/distro/android/pins.sh"      # ANDROID_*
 here="$guest/distro/android"
 tools="$here/tools"
+. "$here/release.sh"                   # die, ANDROID_*, trim, apex_keep, rootfs_trees, ver_dir, family_*
 umask 022
 
-die() { echo "android: $*" >&2; exit 1; }
 say() { echo "== android: $* (+$((SECONDS - t0)) s)"; }
 t0=$SECONDS
 
@@ -140,123 +147,10 @@ done
 [ -n "${KW_ANDROID_INPUTS:-}" ] || command -v curl >/dev/null || die "needs curl to fetch the inputs (or KW_ANDROID_INPUTS)"
 tar --version 2>/dev/null | grep -q 'GNU tar' || die "needs GNU tar (--sort, --pax-option)"
 
-# The stage paths the image leaves out: duplicates of kept apps, apps and
-# APEXes for hardware the guest does not have (Twelve: no music on the phone;
-# Camelot: Fennec opens PDFs), and what a phone in a browser does not use:
-# phone and SIM, printing, backup and transfer, work profiles and system
-# updates, dreams and pickers, the serif CJK font (the sans one stays),
-# neuralnetworks (no jar; nothing links or maps its libneuralnetworks.so),
-# cameraserver and the external camera and Bluetooth HALs (no camera, no
-# Bluetooth: each with its program, .rc, VINTF fragment and the libraries
-# only it links; zz-kw-android.rc sets config.disable_cameraservice, so
-# nothing looks for the camera service); and files nothing on the phone
-# loads: the Vulkan drivers but virtio's (ro.hardware.vulkan), the kernel
-# modules (the kernel takes none: the vendor's module loader is
-# /system/bin/true), vim's runtime files, the boot animation
-# (debug.sf.nobootanimation), the asan and hwasan runtimes and simpleperf
-# (ubsan stays: libinput, libjxl and libstagefright_wfd link it).
-# None is on a class path: an APEX with a jar there is on ANDROID_APEX_KEEP.
-# compos stays: its service-compos.jar is on SYSTEMSERVERCLASSPATH.
-ANDROID_TRIM="
-	product/app/Aperture product/app/ApertureLensLauncher
-	product/app/Recorder
-	product/app/Jelly
-	product/app/Etar product/app/Twelve product/app/Camelot
-	product/app/ExactCalculator
-	system_ext/priv-app/Seedvault system_ext/priv-app/Updater system_ext/priv-app/EmergencyInfo
-	system_ext/priv-app/QuickAccessWallet product/app/PhotoTable system/app/EasterEgg system/priv-app/DeviceAsWebcam
-	system_ext/apex/com.android.hardware.biometrics.fingerprint.virtual.apex
-	vendor/apex/com.android.hardware.wpa_supplicant.mainline_common.apex
-	vendor/apex/com.android.hardware.drm.clearkey.apex vendor/apex/com.android.hardware.cas.apex
-	system/apex/com.android.apex.cts.shim.apex
-	product/etc/permissions/android.software.freeform_window_management.xml
-	product/etc/permissions/device_virt-android.software.freeform_window_management.xml
-	system/priv-app/TeleService system/priv-app/TelephonyProvider system/priv-app/MmsService system/app/SimAppDialog
-	system/priv-app/TelecomShim system/priv-app/BlockedNumberProvider system_ext/app/WAPPushManager
-	system/app/PrintSpooler system/priv-app/BuiltInPrintService system/app/PrintRecommendationService
-	system/priv-app/BackupRestoreConfirmation system/priv-app/LocalTransport system/priv-app/SharedStorageBackup
-	system/app/WallpaperBackup system_ext/app/LocalContactsBackup
-	system/app/CameraExtensionsProxy system/app/SecureElement system/app/BluetoothMidiService system/priv-app/MtpService
-	system/priv-app/DeviceDiagnostics system_ext/priv-app/AudioFX
-	system/priv-app/ManagedProvisioning system/priv-app/DynamicSystemInstallationService system/priv-app/PrivateSpace
-	system/app/CompanionDeviceManager
-	system/app/BasicDreams system/priv-app/LiveWallpapersPicker system_ext/priv-app/AvatarPicker system/priv-app/EyeDropper
-	product/app/Canvas
-	system/apex/com.android.neuralnetworks.apex
-	system/fonts/NotoSerifCJK-Regular.ttc
-	system/bin/cameraserver system/etc/init/cameraserver.rc system/etc/vintf/manifest/manifest_android.frameworks.cameraservice.service.xml
-	vendor/bin/hw/android.hardware.camera.provider-V1-external-service
-	vendor/etc/init/android.hardware.camera.provider-V1-external-service.rc
-	vendor/etc/vintf/manifest/manifest_mainline_common_external-camera-provider-hal.xml
-	vendor/etc/external_camera_config.xml vendor/lib64/android.hardware.camera.provider-V1-external-impl.so
-	vendor/lib64/camera.device-external-impl.so vendor/lib64/android.hardware.camera.provider-V1-ndk.so
-	vendor/lib64/android.hardware.camera.device-V1-ndk.so vendor/lib64/android.hardware.camera.common-V1-ndk.so
-	vendor/lib64/android.hardware.camera.metadata-V1-ndk.so
-	vendor/bin/hw/android.hardware.bluetooth-service.default vendor/etc/init/bluetooth-service-default.rc
-	vendor/etc/vintf/manifest/bluetooth-service-default.xml vendor/lib64/android.hardware.bluetooth-V1-ndk.so
-	vendor/lib64/hw/vulkan.lvp_mesa3d.so vendor/lib64/hw/vulkan.pastel.so
-	vendor_dlkm/lib/modules system_ext/usr/share/vim product/media/bootanimation.zip
-	system/lib64/libclang_rt.asan-aarch64-android.so system/lib64/bootstrap/libclang_rt.hwasan-aarch64-android.so
-	system/bin/simpleperf"
-# The APEXes that keep only part of their payload, one a line: the stage path,
-# then fnmatch patterns on the payload's paths (its links stay). Each keeps
-# $JARS: its manifest, the jars and etc/classpaths (derive_classpath, the
-# boot class path or system_server), its aconfig flag files; what else goes
-# names its packages (trim.py). Two with jars there stay whole: npumanager
-# (the rest is the JNI library service-npumanager loads, with the libraries it
-# links) and healthfitness (its HealthConnectController defines the health
-# permissions the platform's split permissions name: without it system_server
-# stops at its start, "Unknown implicit permission").
-#   virt.apex: the app that defines the AVF permissions, the preinstall list
-#     (trim.py drops the left-out apps' entries), the library its manifest
-#     provides (libavf) and the JNI libraries framework-virtualization.jar
-#     loads with the two they link, and virtualizationservice with its .rc:
-#     the APEX's VirtualizationSystemService, which system_server starts
-#     whatever the device's features, waits after each uninstall for
-#     android.system.virtualizationmaintenance, a lazy service only that .rc
-#     declares. Out: virtmgr, crosvm and the other programs, their .rc and
-#     VINTF files, the microdroid images and firmware, VmTerminalApp and
-#     EmptyPayloadApp. There is no hypervisor (ro.boot.hypervisor.* unset),
-#     so AVF reports no VM capability either way.
-#   adservices: SdkSandbox and its preinstall entry (PackageManager stops
-#     the boot unless there is one SDK sandbox package), etc/sdkinfo.pb
-#     (derive_sdk's extension versions). Out: AdServicesApk and the two JNI
-#     libraries only it loads.
-#   ondevicepersonalization: out its two apps and the JNI libraries they load.
-#   rkpd: out rkpdapp.
-#   uwb: out service-uwb's JNI library with the three it links (no UWB
-#     hardware: nothing loads it), and ServiceUwbResources.
-#   nfcservices: its boot image profile. Out: the NFC app, its JNI library
-#     and its libnfc-nci.conf (no NFC hardware).
-#   devicelock: out DeviceLockController and the XML that declares the
-#     device_lock feature with its permissions, so system_server no longer
-#     starts DeviceLockService (service-devicelock) for it.
-JARS="apex_manifest.pb javalib/*.jar etc/classpaths/* etc/aconfig_flags.pb etc/flag.* etc/package.map"
-ANDROID_APEX_KEEP="
-	system/apex/com.android.virt.apex $JARS app/android.system.virtualmachine.res@*/* etc/sysconfig/*.xml lib64/libavf.so \
-		lib64/libvirtualizationservice_jni.so lib64/libvirtualmachine_jni.so lib64/android.system.virtualization*-ndk.so \
-		bin/virtualizationservice etc/virtualizationservice.rc
-	system/apex/com.android.adservices.apex $JARS etc/sdkinfo.pb app/SdkSandbox@*/* \
-		etc/sysconfig/preinstalled-packages-com.android.sdksandbox.xml
-	system/apex/com.android.ondevicepersonalization.apex $JARS etc/sdkinfo.pb
-	system/apex/com.android.rkpd.apex $JARS
-	system/apex/com.android.uwb.apex $JARS
-	system/apex/com.android.nfcservices.apex $JARS etc/boot-image.prof
-	system/apex/com.android.devicelock.apex $JARS etc/sdkinfo.pb"
-PARTS="system system_ext product vendor odm vendor_dlkm system_dlkm"
-TETHERING=system/apex/com.android.tethering.apex
 KW_EROFS_COMPRESS="${KW_EROFS_COMPRESS:-zstd,level=22}"
 KW_EROFS_OPTS="${KW_EROFS_OPTS:--C131072 -Efragments}"
 
-set -f                                  # words, not patterns
-read -r -a trim <<<"$(echo ${KW_ANDROID_TRIM-$ANDROID_TRIM})"
-set +f
-[ "${#trim[@]}" = 0 ] || trim=("${trim[@]%/}")
-mapfile -t apex_keep < <(sed -e 's/^[[:space:]]*//' -e '/^$/d' <<<"${KW_ANDROID_APEX_KEEP-$ANDROID_APEX_KEEP}")
-printf '%s\n' "${apex_keep[@]}" | grep -q '^system/apex/com\.android\.virt\.apex[[:space:]]' ||
-	die "ANDROID_APEX_KEEP has no virt.apex line: its lz4 payload does not mount"
-
-out="$(realpath -m "${KW_ANDROID_OUT:-$build/android}")"
+out="$(realpath -m "${KW_ANDROID_OUT:-$build/android-$ANDROID_RELEASE}")"
 work="$out/work"
 S="$work/stage"
 img="$out/android.erofs"
@@ -387,54 +281,20 @@ else
 	unset KW_ANDROID_KEY_PASS
 fi
 
-# 2. The zip's disk, checked.
-say "2 disk"
-unmount_all
-rm -rf "${work:?}"
-[ -d "$out" ] || { mkdir -p "$out"; owned "$out"; }
-mkdir -p "$work/lp" "$work/bin"
-python3 -I -c 'import shutil, sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z, z.open(sys.argv[2]) as s, open(sys.argv[3], "wb") as o:
-    shutil.copyfileobj(s, o, 1 << 20)' "$zip" "$ANDROID_MEMBER" "$work/disk.qcow2"
-[ "$(stat -c %s "$work/disk.qcow2")" = "$ANDROID_MEMBER_SIZE" ] || die "$ANDROID_MEMBER: not $ANDROID_MEMBER_SIZE B"
-echo "$ANDROID_MEMBER_SHA256  $work/disk.qcow2" | sha256sum -c --status || die "$ANDROID_MEMBER: not the pinned disk ($ANDROID_MEMBER_SHA256)"
-
-# 3. Its logical partitions.
-say "3 partitions"
-# shellcheck disable=SC2086
-python3 -I "$tools/super.py" "$work/disk.qcow2" "$work/lp" $PARTS
-rm -f "$work/disk.qcow2"
-
-# 4. The partitions, read only, copied into the stage.
-say "4 stage"
-for p in $PARTS; do mount_ro "$work/lp/$p.img" "$work/mnt/$p"; done
-mkdir "$S"
-cp -a "$work/mnt/system/." "$S/"
-# the system image's fallback links in the mount points (odm/etc -> /vendor/odm/etc, ...) go: the partitions are there
-for p in $PARTS; do
-	[ "$p" = system ] && continue
-	find "$S/$p" -mindepth 1 -delete
-	cp -a "$work/mnt/$p/." "$S/$p/"
-done
-unmount_all
-rm -rf "$work/lp"
-removed=()
-while IFS= read -r d; do
-	removed+=("${d#"$S"}")
-	rm -rf "$d"
-done < <(find "$S" -mindepth 1 -maxdepth 2 -type d -name lost+found | LC_ALL=C sort)
-[ "${#removed[@]}" -gt 0 ] || die "no lost+found in the stage"
+# 2-4. The zip's disk, its logical partitions, copied into the stage (the family's).
+family_input
 
 # 5. PID 1 and the image's own files.
 say "5 kw-init and rootfs"
-"${cc_guest[@]}" -Wall -Wextra -o "$work/kw-init" "$here/kw-init.c"
+"${cc_guest[@]}" -Wall -Wextra -DKW_DISTRO="\"$ANDROID_DISTRO\"" -o "$work/kw-init" "$here/kw-init.c"
 # the folders this adds (labelled in step 11; the input's keep their labels)
-mapfile -t newdirs < <(cd "$here/rootfs" && { printf '%s\n' usr usr/lib usr/local usr/local/sbin; find . -mindepth 1 -type d -printf '%P\n'; } |
+mapfile -t newdirs < <({ printf '%s\n' usr usr/lib usr/local usr/local/sbin
+	for t in "${rootfs_trees[@]}"; do (cd "$t" && find . -mindepth 1 -type d -printf '%P\n'); done; } |
 	LC_ALL=C sort -u | while IFS= read -r d; do [ -e "$S/$d" ] || echo "/$d"; done)
 install -D -m 0755 -o 0 -g 0 "$work/kw-init" "$S/usr/local/sbin/kw-init"
 mkdir -p "$S/usr/lib" "$S/run"
-echo android > "$S/usr/lib/kw-distro"
-install_tree "$here/rootfs" "$S"
+echo "$ANDROID_DISTRO" > "$S/usr/lib/kw-distro"
+for t in "${rootfs_trees[@]}"; do install_tree "$t" "$S"; done
 
 # 6. What the image leaves out, each one there: LineageSetupWizard, the trims,
 # the sounds but the defaults and each ANDROID_APEX_KEEP payload but what its
@@ -447,13 +307,7 @@ install_tree "$here/rootfs" "$S"
 # Before they go, trim.py takes their packages (an APEX's payload, mounted
 # here, and the cuts hold APKs too) and removes what else names one.
 say "6 removals"
-capex=()
-for d in system/apex system_ext/apex product/apex vendor/apex; do
-	[ -d "$S/$d" ] || continue
-	python3 -I "$tools/apex.py" expand "$S/$d" > "$work/capex.txt"
-	while IFS= read -r c; do capex+=("/$d/$c"); done < "$work/capex.txt"
-done
-echo "capex expanded: ${#capex[@]}"
+family_capex
 # The ringtones, notification sounds and alarms but the one default of each
 # that ro.config.ringtone, ro.config.notification_sound and
 # ro.config.alarm_alert name, as init reads them (a later file wins).
@@ -486,7 +340,7 @@ for i in "${!apex_keep[@]}"; do
 	read -r -a w <<<"${apex_keep[$i]}"
 	a=${w[0]} K="$work/apex-keep/$i"
 	[ -f "$S/$a" ] || die "ANDROID_APEX_KEEP: no /$a"
-	case " ${gone[*]} " in *" $a "*) die "/$a is on ANDROID_TRIM and ANDROID_APEX_KEEP" ;; esac
+	case " ${gone[*]} " in *" $a "*) die "/$a is on the trim list and ANDROID_APEX_KEEP" ;; esac
 	mkdir -p "$K"
 	python3 -I "$tools/apex.py" fs "$S/$a" "$K/fs.img"
 	mount_ro "$K/fs.img" "$work/mnt/keep-$i"
@@ -520,40 +374,11 @@ for t in "${gone[@]}"; do
 	removed+=("/$t")
 done
 
-# 7. Each ANDROID_APEX_KEEP APEX keeps the rest of its payload (its jars are
-# on a class path), made from step 6's tar with trim.py's XML edits, as zstd
-# erofs with a UUID of its contents and the image's time.
-say "7 APEXes"
-for i in "${!apex_keep[@]}"; do
-	read -r a _ <<<"${apex_keep[$i]}"
-	K="$work/apex-keep/$i" b=${a##*/}
-	python3 -I "$tools/apex.py" edit "$K/fs.tar" "$K/xml"
-	"$erofs/mkfs.erofs" --quiet --tar=f -U "$(uuid_of "android/${b#com.android.}/$(sha256sum < "$K/fs.tar" | cut -d' ' -f1)")" \
-		-T "$ANDROID_EPOCH" --mkfs-time -zzstd,level=9 -C65536 "$K/new.img" "$K/fs.tar"
-	python3 -I "$tools/apex.py" put "$S/$a" "$K/new.img"
-done
+# 7. Each ANDROID_APEX_KEEP APEX keeps the rest of its payload (the family's).
+family_apex_put
 
-# 8. The binary patches (each checks its input's sha256 and bytes).
-say "8 binary patches"
-cp "$S/system/bin/init" "$work/bin/init"
-cp "$S/system/lib64/libmeminfo.so" "$work/bin/libmeminfo.so"
-cp "$S/system/lib64/libandroid_runtime.so" "$work/bin/libandroid_runtime.so"
-python3 -I "$tools/apex.py" fs "$S/$TETHERING" "$work/tethering.img"
-mount_ro "$work/tethering.img" "$work/apex-mnt/tethering"
-cp "$work/apex-mnt/tethering/bin/netbpfload" "$work/bin/netbpfload"
-unmount_all
-rm -f "$work/tethering.img"
-python3 -I "$tools/patch-bins.py" init "$work/bin/init" "$work/bin/init.patched"
-python3 -I "$tools/patch-bins.py" netbpfload "$work/bin/netbpfload" "$work/bin/netbpfload.patched"
-python3 -I "$tools/patch-bins.py" libmeminfo "$work/bin/libmeminfo.so" "$work/bin/libmeminfo.so.patched"
-python3 -I "$tools/patch-bins.py" libandroid_runtime "$work/bin/libandroid_runtime.so" "$work/bin/libandroid_runtime.so.patched"
-install -m 0755 -o 0 -g 2000 "$work/bin/init.patched" "$S/system/bin/init"
-# written into the image's file, which keeps its mode, owner and SELinux label
-cat "$work/bin/libmeminfo.so.patched" > "$S/system/lib64/libmeminfo.so"
-cat "$work/bin/libandroid_runtime.so.patched" > "$S/system/lib64/libandroid_runtime.so"
-# bound over the tethering APEX's at post-fs-data (zz-kw-android.rc)
-install -m 0755 -o 0 -g 0 "$work/bin/netbpfload.patched" "$S/usr/lib/kw-android/netbpfload"
-patches=$(python3 -I "$tools/patch-bins.py" --list init netbpfload libmeminfo libandroid_runtime)
+# 8. The binary patches (the family's).
+family_patches
 
 # 9. The preinstalled apps, system apps the platform scans at every boot. A
 # system app's libraries are never extracted (PackageManager takes them from
@@ -622,7 +447,7 @@ done
 
 # 10. The APKs the image ships changed, signed with the key.
 say "10 APK edits"
-python3 -I "$tools/apk.py" apply "$S" "$here/apk-edits" "$key" "$work/trim.json" "$work/apk.json"
+python3 -I "$tools/apk.py" apply "$S" "$ver_dir/apk-edits" "$key" "$work/trim.json" "$work/apk.json"
 
 # 11. The looks (rootfs/usr/lib/kw-android/look.sh). Light: a gradient made by
 # code. Dark: AOSP's default wallpaper (framework-res's sw720dp one, which
@@ -651,27 +476,8 @@ looklabels=(/product/media/wallpaper /product/media/wallpaper/kw-light.png /prod
 python3 -I -c 'import hashlib, json, sys; s = sys.argv[2]; json.dump({p: hashlib.sha256(open(s + p, "rb").read()).hexdigest() for p in sys.argv[3:]}, open(sys.argv[1], "w"), indent=1)' \
 	"$work/looks.json" "$S" "${looklabels[@]:1}"
 
-# 12. SELinux labels of the files and folders the build put in (the policy
-# is loaded: init's selinux_setup); the rest keep the input's. Their owner is
-# root, their modes 0644 and 0755 (umask, install_tree). /usr holds the
-# image's kw files (kw-init, kw-distro, kw-image, kw-android), /usr/local is
-# the image's alone in the overlay root.
-say "12 labels"
-mapfile -t added < <(cd "$here/rootfs" && find . -type f ! -name '*.license' -printf '/%P\n' | LC_ALL=C sort)
-python3 -I - "$S" "${added[@]}" "${newdirs[@]}" -- "${applabels[@]}" "${looklabels[@]}" <<'EOF'
-import os, sys
-s = sys.argv[1]
-sep = sys.argv.index("--")
-added, apps = sys.argv[2:sep], sys.argv[sep + 1:]
-L = {p: "vendor_configs_file" if p.startswith("/vendor/") else "system_file" for p in added}
-L.update({p: "system_file" for p in apps})
-L.update({"/system/bin/init": "init_exec", "/usr/lib/kw-android/netbpfload": "bpfloader_exec",
-          "/system/etc/cgroups.json": "system_file"})
-L.update({p: "system_file" for p in ("/usr/lib/kw-distro", "/usr/local/sbin/kw-init")})
-for p, t in sorted(L.items()):
-    os.setxattr(s + p, "security.selinux", f"u:object_r:{t}:s0\0".encode())
-print("labelled", len(L), "paths")
-EOF
+# 12. SELinux labels of what the build put in (the family's).
+family_labels
 
 # 13. cgroups.json: every v1 controller optional, as memory already is.
 say "13 cgroups.json"
@@ -702,8 +508,8 @@ rm -f "$img" "$img.tmp" "$img.sha256" "$out/android.id" "$out/image.json"
 unset KW_DISTRO_TRACE KW_DISTRO_HINT
 export KW_DISTRO_OUT="$work/layout" KW_DISTRO_DIR="$work/layout/lists"
 mkdir -p "$KW_DISTRO_DIR"
-cp "$here/restore-files" "$KW_DISTRO_DIR/boot-files"
-cp "$here/warm-files" "$KW_DISTRO_DIR/warm-files"
+cp "$ver_dir/restore-files" "$KW_DISTRO_DIR/boot-files"
+cp "$ver_dir/warm-files" "$KW_DISTRO_DIR/warm-files"
 . "$guest/lib/image.sh"
 KW_BOOT_FILES=
 KW_EROFS_OPTS="$KW_EROFS_OPTS --workers=${JOBS:-$(nproc)}" distro_erofs android "$work/android.tar" "$uuid" "$ANDROID_EPOCH" "$erofs"

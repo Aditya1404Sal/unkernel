@@ -3183,7 +3183,7 @@ panel's rows, tiles and settings with their components.
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
   (default `vendor/build-android/bundle/unkernel.wasm`), the image
-  `KW_ANDROID_DISTRO` (default `vendor/build/android/android.erofs`, its
+  `KW_ANDROID_DISTRO` (default `vendor/build/android-17/android.erofs`, its
   id from `android.id` beside it) and the page's GL renderer, which must
   be local files (`KW_GL=<dir>`, or `vendor/build/gl-wasm/` with a local
   kernel): the page compares the renderer by SHA-256, and a release's

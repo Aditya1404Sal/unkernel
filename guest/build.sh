@@ -77,7 +77,10 @@ distro)
 index) index ;;
 list)
 	for n in $(distros); do
-		v=$(N=$(echo "$n" | tr a-z A-Z); . "$guest/distro/$n/pins.sh"; eval echo "\${${N}_VERSION:-?}")
+		# a distro with release.sh (android) has its version in the release's pins
+		v=$(N=$(echo "$n" | tr a-z A-Z) d="$guest/distro/$n"
+			if [ -f "$d/release.sh" ]; then . "$d/release.sh"; else . "$d/pins.sh"; fi
+			eval echo "\${${N}_VERSION:-?}")
 		echo "$n $v$(by_name "$n" && echo " (by name)")"
 	done
 	;;

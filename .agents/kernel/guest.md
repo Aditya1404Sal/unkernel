@@ -508,7 +508,9 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   guest/README.md, The android image): LineageOS 24.0 (Android 17, the
   jqssun virtio build for QEMU's virt machine, pinned by its UTM zip) for
   the kernel's android variant and the android page, in
-  `$KW_BUILD/android/`. The build runs as root on Linux: the zip's qcow2
+  `$KW_BUILD/android-17/` (`ANDROID_RELEASE`, default 17: `release.sh`
+  takes the common core, `families/lineage/` and `versions/17/`). The build
+  runs as root on Linux: the zip's qcow2
   disk, its GPT's super partition, the logical partitions
   (`tools/super.py`), loop-mounted read only and copied into one root as
   system-as-root has it (system at `/`, each other partition at its mount
@@ -537,9 +539,9 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   no camera service, so nothing retries it); the vendor's module loader
   replaced by `/system/bin/true` (no modules); `nonencrypted` triggered
   (no fstab entry for `/data`); the patched netbpfload bound over the
-  tethering APEX's. Left out: LineageSetupWizard, `ANDROID_TRIM` in
-  build.sh (duplicate apps, apps and APEXes for hardware the guest lacks,
-  and what a phone in a browser does not use: phone and SIM, printing,
+  tethering APEX's. Left out: LineageSetupWizard, `FAMILY_TRIM` in
+  `families/lineage/family.sh` with the version's deltas (duplicate apps,
+  apps and APEXes for hardware the guest lacks, and what a phone in a browser does not use: phone and SIM, printing,
   backup, work profiles and system updates, dreams and pickers, the serif
   CJK font, the neuralnetworks APEX, cameraserver and the camera and
   Bluetooth HALs; and what nothing on the phone loads: the lavapipe and

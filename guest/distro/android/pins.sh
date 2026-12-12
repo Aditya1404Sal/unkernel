@@ -1,22 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
-# Pinned inputs of the android image (build.sh), sourced.
-#
-# LineageOS 24.0 (Android 17), the build of 2026-11-29 for QEMU's arm64 virt
-# machine (lineage_virtio_arm64only, a user build with test keys) from
-# github.com/jqssun/android-lineage-qemu, release v2026.11.29: its UTM
-# virtual machine, a zip whose member ANDROID_MEMBER is the disk (qcow2: a
-# GPT with the super partition). ANDROID_EPOCH: 2026-11-29T00:00:00Z, every
-# file's time and the image's build time.
-ANDROID_VERSION=24.0-20261129
-ANDROID_ZIP_NAME=UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip
-ANDROID_URL="https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/$ANDROID_ZIP_NAME"
-ANDROID_SIZE=1122574226
-ANDROID_SHA256=a3f70a6fb2b354fe15a18daeaaeae55617d0436c5e4a1e40b710adf51fcc2480
-ANDROID_MEMBER=LineageOS_on_arm64.utm/Data/vda.qcow2
-ANDROID_MEMBER_SIZE=2230714368
-ANDROID_MEMBER_SHA256=f65e2a3b878b211d6dacec4a18398cc791d8a411c9a82446c9a61f6f9c3627ef
-ANDROID_EPOCH=1795910400
+# The pins every android release shares (release.sh sources them first): the
+# preinstalled apps and microG. Each release's image pins: versions/R/version.sh.
 
 # The preinstalled apps: F-Droid's builds as $ANDROID_APPS_URL/FILE serves
 # them, each "FILE SHA256" (sources linked from f-droid.org/packages/PACKAGE).

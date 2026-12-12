@@ -10,7 +10,7 @@
 //   UNKERNEL_TEST_DISTRO_FORMAT=ext4 ...    # the .ext4 images (default: .erofs if the kernel has erofs, else .ext4)
 //   UNKERNEL_TEST_DISTRO_DIR=dir ...        # where the images are (default vendor/build/distro; KW_DISTRO_OUT of a build)
 //   UNKERNEL_TEST_ANDROID_KERNEL=path ...   # the android variant's bundle (default vendor/build-android/bundle/unkernel.wasm)
-//   UNKERNEL_TEST_ANDROID_DISTRO=path ...   # the android image (default vendor/build/android/android.erofs)
+//   UNKERNEL_TEST_ANDROID_DISTRO=path ...   # the android image (default vendor/build/android-17/android.erofs)
 //
 // Skips what is not built (kernel/build.sh base, kernel/build.sh distro; the
 // android variant and image: .agents/kernel/config.md and guest/README.md).
@@ -69,7 +69,7 @@ async function dataDisk(name: string, template = bundled?.datadisk): Promise<str
 // the base's user, shims and safe mode, are not its), so its row boots it as the android page does and waits for
 // Android's sys.boot_completed. Set up here: an await after the first test is registered lets the runner end first.
 const androidKernelFile = path.resolve(process.env.UNKERNEL_TEST_ANDROID_KERNEL ?? path.join(root, "vendor/build-android/bundle/unkernel.wasm"));
-const androidImageFile = path.resolve(process.env.UNKERNEL_TEST_ANDROID_DISTRO ?? path.join(root, "vendor/build/android/android.erofs"));
+const androidImageFile = path.resolve(process.env.UNKERNEL_TEST_ANDROID_DISTRO ?? path.join(root, "vendor/build/android-17/android.erofs"));
 const androidBytes = existsSync(androidKernelFile) ? readFileSync(androidKernelFile) : undefined;
 /** A kernel's own .config, which the android variant carries (IKCONFIG: gzip between IKCFG_ST and IKCFG_ED). */
 function kernelConfig(b: Buffer): string {

@@ -72,7 +72,7 @@ test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Andr
 	assert.equal(phoneDoor(true, new URLSearchParams("iphone=0")), false);
 	assert.equal(phoneDoor(false, new URLSearchParams("iphone=1")), false, "the live site has no door");
 });
-test("SITE: the licences page and the source of the Android image (guest/distro/android/pins.sh)", () => {
+test("SITE: the licences page and the source of the Android image (guest/distro/android/versions/17/version.sh)", () => {
 	// The release's own licences page: a build for /v7/ links /v7/licenses.md, from / as from /v7/.
 	assert.equal(PAGE_BASE, "/", "a build without KW_BASE (and the tests) is at the site's root");
 	assert.equal(SITE.licenses, "/licenses.md");

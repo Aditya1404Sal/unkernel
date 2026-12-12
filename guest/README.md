@@ -16,7 +16,7 @@ guest/build.sh base                  # vendor/build/initramfs/base.cpio (+ base-
 guest/build.sh distro [NAME...]      # vendor/build/distro/NAME.{erofs,ext4,id}; default: all but by-name ones; then index
 guest/build.sh index                 # vendor/build/distro/distros.json for the images there
 guest/build.sh list                  # the distros and their versions
-sudo env ZIG=$(command -v zig) guest/build.sh distro android   # vendor/build/android/android.erofs (by name only; Linux, root)
+sudo env ZIG=$(command -v zig) guest/build.sh distro android   # vendor/build/android-17/android.erofs (by name only; Linux, root)
 kernel/build.sh base                 # base, then the bundle vendor/build/bundle/unkernel.wasm
 kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 ```
@@ -32,7 +32,7 @@ kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 | `src/` | the guest programs in the base's kw layer: `kwtty`, `kw9p`, `kwvsock`, `kwshm`, `kwwasi`, `kwcmd`, `kwhotplug`, linked as one program with `kwbox.c` (`/usr/bin/kwbox`: `kwbox TOOL ARGS`); `glimmer`, which every distro image gets (`install_common`, `lib/stage.sh`); `src/test/`: `kwtest`, `kwbench`, `abitest` (base-test.cpio) |
 | `base/` | `build.sh`, `pins.sh` (static busybox), `initramfs/` (the cpio root: `/init`, the base shell), `rootfs/` (the kw layer, `/kw/layer`: on top of every distro's root; `build.sh` adds guest Vulkan's ICD to it from `vk/icd/build.sh`: `/usr/lib/kw/libvulkan_kw.so` and `/usr/share/vulkan/icd.d/kw_icd.json`) |
 | `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image); Debian: `tools/` (apt-lz4); `by-name`: built only when named (android) |
-| `distro/android/` | the LineageOS image (below): `kw-init.c` (its PID 1), `apk-edits` (the APKs it changes and signs again), `tools/`: `super.py` (a qcow2 disk's logical partitions), `apex.py` (APEX payloads), `trim.py` (what names a left-out package), `patch-bins.py`, `apk.py` (APK edits, APK Signature Scheme v2/v3 with openssl), `arsc.py` (resources.arsc edits), `tree-id.py` (the image id), `wallpaper.py` (the looks' wallpapers), `rro.py` (an overlay from `overlays/`); `overlays/` (DeskClock's), `src/` (the wallpaper setter of `rootfs/usr/lib/kw-android/kw-wallpaper.dex`) |
+| `distro/android/` | the LineageOS image (below): `release.sh` (the release it builds: `pins.sh`, then `versions/R/version.sh`, then `families/F/family.sh`), `families/lineage/` (the family's trim list, steps and `rootfs/`), `families/redroid/` (an empty slot), `versions/17/` (`version.sh`: the image pins, the data folder name, the SDK, the trim deltas, the APEX lines, the patch targets; `apk-edits`: the APKs it changes and signs again; `restore-files`, `warm-files`), `kw-init.c` (its PID 1), `tools/`: `super.py` (a qcow2 disk's logical partitions), `apex.py` (APEX payloads), `trim.py` (what names a left-out package), `patch-bins.py`, `apk.py` (APK edits, APK Signature Scheme v2/v3 with openssl), `arsc.py` (resources.arsc edits), `tree-id.py` (the image id), `wallpaper.py` (the looks' wallpapers), `rro.py` (an overlay from `overlays/`); `overlays/` (DeskClock's), `src/` (the wallpaper setter of `rootfs/usr/lib/kw-android/kw-wallpaper.dex`) |
 
 `distros.json` (written by `guest/build.sh distro` and `index`, and
 refreshed by `kernel/build.sh base`, `kernel`, `smp`, `lower` and
@@ -107,7 +107,7 @@ copied to `web/kernel/`), `KW_DISTRO_OUT` (images and staging trees),
 (boot the image here and record `distro/NAME/boot-files` again: what a
 boot reads, laid out first in the erofs image; and `warm-files`, where the
 distro has a warm set), `KW_PREFETCH_WHOLE_MAX`; for android
-`KW_ANDROID_INPUTS`, `KW_ANDROID_KEY`, `KW_ANDROID_KEY_PASS`,
+`ANDROID_RELEASE`, `KW_ANDROID_INPUTS`, `KW_ANDROID_KEY`, `KW_ANDROID_KEY_PASS`,
 `KW_ANDROID_OUT`, `KW_ANDROID_TRIM`, `KW_ANDROID_APEX_KEEP`, `KW_ANDROID_PREOPT`, `KW_ANDROID_KEEP`, `KW_ANDROID_TRACE` and `JOBS` (below).
 A build beside the main outputs:
 
@@ -121,14 +121,21 @@ UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm t
 
 ## The android image
 
-`distro/android/` builds LineageOS 24.0 (Android 17), the 2026-11-29 build
+`distro/android/` builds a release, `ANDROID_RELEASE` (default 17):
+LineageOS 24.0 (Android 17), the 2026-11-29 build
 for QEMU's arm64 virt machine of github.com/jqssun/android-lineage-qemu
-(pinned in `pins.sh`: its UTM zip, 1.1 GB, and the seven preinstalled
-apps from F-Droid), as one erofs root that the base mounts like any image.
+(pinned in `versions/17/version.sh`: its UTM zip, 1.1 GB; and in `pins.sh`
+the seven preinstalled apps from F-Droid, which every release shares), as
+one erofs root that the base mounts like any image. `release.sh` puts a
+release together from the common core (`build.sh`, `pins.sh`, `rootfs/`,
+`tools/`), its family's part (`families/lineage/family.sh`: the trim list
+`FAMILY_TRIM` and the LineageOS steps; `families/lineage/rootfs/`) and its
+version's (`versions/R/`); `bash guest/distro/android/release.sh --print`
+lists what it takes.
 It boots only on the kernel's android variant and in the android page, so
 it is built only by name (the file `by-name`: not by `guest/build.sh
 distro` alone, `kernel/build.sh all` or a release) and goes to its own
-folder, `$KW_BUILD/android/` (`KW_ANDROID_OUT`), where no `distros.json`,
+folder, `$KW_BUILD/android-<release>/` (`KW_ANDROID_OUT`), where no `distros.json`,
 main page or web build looks: `android.erofs`, `android.erofs.sha256`,
 `android.id` and `image.json` (the id, sizes, inputs, what the build
 changed, the signing certificate's SHA-256). It needs Linux and root (loop
@@ -139,7 +146,7 @@ for the fetch:
 
 ```sh
 sudo env ZIG=$(command -v zig) guest/build.sh distro android                  # fetches the inputs into vendor/downloads
-sudo env ZIG=... KW_ANDROID_INPUTS=DIR guest/build.sh distro android          # the inputs (pins.sh's names) from DIR, never fetched
+sudo env ZIG=... KW_ANDROID_INPUTS=DIR guest/build.sh distro android          # the inputs (pins.sh's and version.sh's names) from DIR, never fetched
 read -rs KW_ANDROID_KEY_PASS; export KW_ANDROID_KEY_PASS                      # a release key's password, on no command line
 sudo --preserve-env=KW_ANDROID_KEY_PASS env ZIG=... KW_ANDROID_KEY=release.p12 guest/build.sh distro android
 ```
@@ -163,7 +170,7 @@ is `android-<version>-<16 hex digits>` of the root's contents
 builds with the same inputs and key give the same bytes and id; another
 key gives another id. `KW_ANDROID_TRIM` replaces the list of left-out
 paths (for a bisect), `KW_ANDROID_APEX_KEEP` the lines of the APEXes the
-build cuts down (`ANDROID_APEX_KEEP` in `build.sh`: an APEX, then patterns of
+build cuts down (`ANDROID_APEX_KEEP` in `version.sh`: an APEX, then patterns of
 the payload paths it keeps; for a bisect, and virt.apex's line must stay, since
 its lz4 payload does not mount), `KW_ANDROID_PREOPT=DIR` copies every file under DIR into
 the root at the same path (the apps' compiled code a first boot of the image
@@ -175,8 +182,8 @@ its compression (default `zstd,level=22` and `-C131072 -Efragments`).
 
 The files a restore of the phone reads are laid out first, so that the
 android page can fetch the front of the image once before it starts, as
-`lib/image.sh` does for a boot set. `distro/android/restore-files` names
-them and `distro/android/warm-files` the files read soon after, in the
+`lib/image.sh` does for a boot set. `distro/android/versions/R/restore-files` names
+them and `versions/R/warm-files` the files read soon after, in the
 format of `boot-files` and `warm-files` in the other distros: one path of
 the image per line, relative with no leading slash, empty lines and `#` comment
 lines allowed, in the order they are first read; a path that is not a file

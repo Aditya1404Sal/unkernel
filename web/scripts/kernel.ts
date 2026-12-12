@@ -103,7 +103,7 @@
 //                             KW_BUILD=vendor/build-android
 //                             KW_EXTRA_CONFIG=android.config kernel/build.sh)
 //   KW_ANDROID_DISTRO=<file>  its LineageOS image (default
-//                             vendor/build/android/android.erofs: sudo
+//                             vendor/build/android-17/android.erofs: sudo
 //                             guest/build.sh distro android)
 //   KW_ANDROID_KERNEL_URL, KW_ANDROID_DISTRO_URL  a build's: where the
 //                             deployment serves those two files (absolute, or
@@ -741,7 +741,7 @@ export function androidFiles(): { kernel: string; distro: string } {
 	const env = (k: string) => process.env[k] ? path.resolve(process.env[k]!) : undefined;
 	return {
 		kernel: env("KW_ANDROID_KERNEL") ?? `${ROOT}vendor/build-android/bundle/unkernel.wasm`,
-		distro: env("KW_ANDROID_DISTRO") ?? `${ROOT}vendor/build/android/android.erofs`,
+		distro: env("KW_ANDROID_DISTRO") ?? `${ROOT}vendor/build/android-17/android.erofs`,
 	};
 }
 
