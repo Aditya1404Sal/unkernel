@@ -145,9 +145,11 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
 });
 
-test("the bezel: dark in the light theme, silver in the dark theme, none in full screen", () => {
+test("the bezel: dark in the light theme, a thinner soft silver in the dark theme, none in full screen", () => {
 	assert.equal(decls(".android-frame").background, "#161616");
-	assert.match(decls(':root[data-theme="dark"] .android-frame').background ?? "", /^linear-gradient\(145deg, #f1f3f5 0%/);
+	const dark = decls(':root[data-theme="dark"] .android-frame');
+	assert.equal(dark["--bezel"], "4px");
+	assert.match(dark.background ?? "", /^linear-gradient\(145deg, #c3c8ce 0%/);
 	// Full screen's rule has two ids, so it wins over the dark theme's.
 	assert.equal(decls("#android #left:fullscreen .android-frame").background, "none");
 });
