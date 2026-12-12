@@ -255,6 +255,13 @@ export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHa
 	return false;
 }
 
+/** The versions of `among` but `v` whose saved phone this browser keeps, one this page reads or not (as otherSaves), ascending. */
+export async function savesOf(v: AndroidVersion, among: readonly AndroidVersion[], o: { root?: FileSystemDirectoryHandle } = {}): Promise<AndroidVersion[]> {
+	const out: AndroidVersion[] = [];
+	for (const x of ANDROID_VERSIONS) if (x !== v && among.includes(x) && (await savedPhone(x).read(o.root)) !== null) out.push(x);
+	return out;
+}
+
 /** Settles once every saved-phone task this tab has started (withLock) has settled: the lock may go after it. */
 export async function savedIdle(): Promise<void> {
 	for (let q = queue; ; q = queue) {

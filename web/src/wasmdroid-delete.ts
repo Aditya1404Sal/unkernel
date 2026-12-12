@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // What wasmdroid's Delete and Start-again do around a reload: the flag the next load takes, what that load starts
-// with it (autoStart), the outcome of a delete, and the removal of what the page keeps in the browser for a version.
+// with it (autoStart), the outcome of a delete, and the removal of what the page keeps in the browser for a version
+// (and, with the full Delete, of the page's other versions' downloads and data disks).
 
-import { savedPhone } from "./saved-phone.ts";
+import { savedPhone, savesOf } from "./saved-phone.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
-import { resetDataDisk } from "../../js/web/disk.ts";
+import { dataDiskInfo, resetDataDisk } from "../../js/web/disk.ts";
 import { CPUS_KEY, type Disk } from "./android-manifest.ts";
-import { ANDROID_KEY, VERSIONS, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
 import { START_MARK } from "./wasmdroid-report.ts";
@@ -110,4 +111,46 @@ export async function deleteStored(local: Pick<Storage, "removeItem">, o: { save
 			// a refused removal leaves that key
 		}
 	}
+}
+
+/** What the full Delete leaves of the other versions: their saved phones (`stays`), and the served ones another tab runs (`skipped`: all their files stay). */
+export interface OthersLeft { stays: AndroidVersion[]; skipped: AndroidVersion[] }
+
+/** deleteOthers' lock: runs `f` under version `o`'s one-tab lock (lockOf) when no tab holds it, else gives false; with no Web Locks (`locks` undefined), at once. */
+export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => async (o: AndroidVersion, f: () => Promise<void>): Promise<boolean> => {
+	if (!locks) {
+		await f();
+		return true;
+	}
+	return locks.request(lockOf(o), { ifAvailable: true }, async (l) => {
+		if (!l) return false;
+		await f();
+		return true;
+	});
+};
+
+/** A data disk reset where the browser keeps one (dataDiskInfo creates nothing), so a version never run gets no store. */
+async function resetKept(d: Disk): Promise<void> {
+	if ((await dataDiskInfo({ ...d })).exists) await resetDataDisk({ ...d });
+}
+
+/**
+ * The full Delete's part for the page's other served versions (`served`; `v`, the visit's, is deleteStored's): each
+ * one's downloads and data disk go under its own lock (`lock` gives false, and that version is skipped, when another
+ * tab runs it); every saved phone stays. A page that serves one version does nothing more. `seams`: for the tests.
+ */
+export async function deleteOthers(v: AndroidVersion, served: readonly AndroidVersion[], lock: (o: AndroidVersion, f: () => Promise<void>) => Promise<boolean>,
+	seams: { root?: FileSystemDirectoryHandle; resetDisk?: (d: Disk) => Promise<void> } = {}): Promise<OthersLeft> {
+	const left: OthersLeft = { stays: [], skipped: [] };
+	if (served.length < 2) return left;
+	for (const o of served) {
+		if (o === v) continue;
+		const done = await lock(o, async () => {
+			await deleteAll(o, seams.root);
+			await (seams.resetDisk ?? resetKept)({ ...VERSIONS[o].disk });
+		});
+		if (!done) left.skipped.push(o);
+	}
+	left.stays = (await savesOf(v, ANDROID_VERSIONS, { root: seams.root })).filter((o) => !left.skipped.includes(o));
+	return left;
 }

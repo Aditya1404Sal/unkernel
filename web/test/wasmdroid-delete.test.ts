@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The flag a reload carries, what a load starts with it (autoStart), and the outcome rules of wasmdroid's delete
-// (src/wasmdroid-delete.ts).
+// (src/wasmdroid-delete.ts), the full Delete's part for the page's other versions (deleteOthers) too.
 //
 //   node --test web/test/wasmdroid-delete.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Disk } from "../src/android-manifest.ts";
 import { ANDROID_KEY } from "../src/android-versions.ts";
-import { CHOICE_KEYS, clearedKeys, deleteStored, forgetChoices, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
+import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { START_MARK } from "../src/wasmdroid-report.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
@@ -161,4 +161,78 @@ test("Delete on 17 never touches wasmdroid-saved-15", async () => {
 	assert.deepEqual([...(b.tree.get("wasmdroid-saved-15") as Map<string, unknown>).keys()], ["x.bin"]);
 	assert.deepEqual(b.reset, [{ name: "android", version: "gpu1" }]);
 	assert.deepEqual([...b.local.m.keys()].sort(), [...CHOICE_KEYS, "other"].sort(), "another version's saved phone keeps the choices");
+});
+
+/** A Web Locks manager where the locks named in `busy` are another tab's; `asked` records each lock asked for. */
+function locksWith(busy: readonly string[]) {
+	const asked: string[] = [];
+	const locks = {
+		request: async (name: string, o: { ifAvailable?: boolean }, cb: (l: { name: string } | null) => Promise<boolean>) => {
+			asked.push(`${name}${o.ifAvailable ? " ifAvailable" : ""}`);
+			return cb(busy.includes(name) ? null : { name });
+		},
+	} as unknown as Pick<LockManager, "request">;
+	return { asked, locks };
+}
+/** A saved phone's folder by hand: a pointer to a slot it lacks, which reads as a saved phone this page cannot read. */
+const savedByHand = () => new Map([["current", new TextEncoder().encode("a")]]);
+
+test("full Delete on a page of 16 and 17: 16's downloads and data disk go too, under 16's lock, and nothing stays", async () => {
+	const b = browser();
+	for (const dir of ["wasmdroid-saved-16", "wasmdroid-saved-15", "wasmdroid-15"]) b.tree.delete(dir);
+	const l = locksWith([]);
+	await deleteStored(b.local, { saved: true, android: "17", othersSaved: false }, b.seams);
+	assert.deepEqual(await deleteOthers("17", ["16", "17"], lockIfFree(l.locks), b.seams), { stays: [], skipped: [] });
+	assert.deepEqual([...b.tree.keys()], []);
+	assert.deepEqual(b.reset, [{ name: "android", version: "gpu1" }, { name: "android16", version: "gpu1" }]);
+	assert.deepEqual(l.asked, ["kwdisk:android16 ifAvailable"]);
+	// From 16's page the same: 17's downloads and data disk go, under kwdisk:android.
+	const c = browser();
+	for (const dir of ["wasmdroid-saved", "wasmdroid-saved-15", "wasmdroid-15"]) c.tree.delete(dir);
+	const m = locksWith([]);
+	assert.deepEqual(await deleteOthers("16", ["16", "17"], lockIfFree(m.locks), c.seams), { stays: [], skipped: [] });
+	assert.deepEqual([...c.tree.keys()].sort(), ["wasmdroid-16", "wasmdroid-saved-16"], "16's own are deleteStored's");
+	assert.deepEqual(c.reset, [{ name: "android", version: "gpu1" }]);
+	assert.deepEqual(m.asked, ["kwdisk:android ifAvailable"]);
+});
+
+test("full Delete: another version's saved phone stays and is named; its downloads and data disk go", async () => {
+	const b = browser();
+	b.tree.set("wasmdroid-saved-16", savedByHand());
+	b.tree.set("wasmdroid-saved-15", savedByHand());
+	await deleteStored(b.local, { saved: true, android: "17", othersSaved: true }, b.seams);
+	assert.deepEqual(await deleteOthers("17", ["16", "17"], lockIfFree(locksWith([]).locks), b.seams), { stays: ["15", "16"], skipped: [] });
+	assert.deepEqual([...b.tree.keys()].sort(), ["wasmdroid-15", "wasmdroid-saved-15", "wasmdroid-saved-16"], "15 is not served: its downloads are not this page's");
+	assert.deepEqual([...(b.tree.get("wasmdroid-saved-16") as Map<string, unknown>).keys()], ["current"]);
+	assert.deepEqual(b.reset, [{ name: "android", version: "gpu1" }, { name: "android16", version: "gpu1" }]);
+	assert.deepEqual([...b.local.m.keys()].sort(), [...CHOICE_KEYS, "other"].sort(), "a saved phone that stays keeps the choices");
+});
+
+test("full Delete: a version another tab runs is skipped, all its files stay, and the others still go", async () => {
+	const b = browser();
+	b.tree.set("wasmdroid-saved-16", savedByHand());
+	const l = locksWith(["kwdisk:android16"]);
+	assert.deepEqual(await deleteOthers("17", ["15", "16", "17"], lockIfFree(l.locks), b.seams), { stays: [], skipped: ["16"] });
+	assert.deepEqual([...b.tree.keys()].sort(), ["wasmdroid", "wasmdroid-16", "wasmdroid-saved", "wasmdroid-saved-15", "wasmdroid-saved-16"]);
+	assert.deepEqual(b.reset, [{ name: "android15", version: "gpu1" }], "16's data disk stays");
+	assert.deepEqual(l.asked, ["kwdisk:android15 ifAvailable", "kwdisk:android16 ifAvailable"]);
+});
+
+test("full Delete on a page of 17 alone: nothing more, even with 16's files in the browser (17's page as before)", async () => {
+	const b = browser();
+	b.tree.set("wasmdroid-saved-16", savedByHand());
+	const never = async () => assert.fail("a lock was asked for");
+	assert.deepEqual(await deleteOthers("17", ["17"], never, b.seams), { stays: [], skipped: [] });
+	assert.equal(b.tree.size, 6);
+	assert.deepEqual(b.reset, []);
+});
+
+test("lockIfFree: without Web Locks it runs at once", async () => {
+	let ran = 0;
+	assert.equal(await lockIfFree(undefined)("16", async () => void ran++), true);
+	assert.equal(ran, 1);
+	const l = locksWith(["kwdisk:android16"]);
+	assert.equal(await lockIfFree(l.locks)("16", async () => void ran++), false);
+	assert.equal(await lockIfFree(l.locks)("17", async () => void ran++), true);
+	assert.equal(ran, 2);
 });

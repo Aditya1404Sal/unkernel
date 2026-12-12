@@ -184,7 +184,7 @@ import {
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
-import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
+import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, forgetChoices, lockIfFree, reloadFor, takeNext, type OthersLeft } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
@@ -1608,11 +1608,21 @@ async function main() {
 			again();
 			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
 		}
-		// Another version's saved phone keeps the visitor's choices (that version's files are never touched).
+		// Another version's saved phone keeps the visitor's choices (no other version's saved phone is touched).
 		const othersSaved = await otherSaves(version);
 		const removal = await phone.withLock(() => deleteStored(localStorage, { saved: all, android: version, othersSaved }), holds)
 			.then((r) => (r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
-		const out = deletePathOutcome("held", removal);
+		let out = deletePathOutcome("held", removal);
+		// The full Delete also removes the other served versions' downloads and data disks, each under its own lock (one
+		// another tab runs is skipped); their saved phones stay, and the circle says what stays.
+		let left: OthersLeft = { stays: [], skipped: [] };
+		if (all && out.kind === "deleted") {
+			try {
+				left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));
+			} catch (e) {
+				out = { kind: "failed", why: firstLine(e) };
+			}
+		}
 		// A saved phone that stays (Delete download): the circle says so.
 		const kept = !all && out.kind === "deleted" ? await phone.withLock(() => phone.read(), holds) : null;
 		const stays = kept !== null && kept !== "other-tab";
@@ -1627,8 +1637,9 @@ async function main() {
 		}
 		if (out.kind === "deleted") {
 			setKept(null);
-			status("stage", all ? "deleted what wasmdroid kept in this browser" : `deleted the download${stays ? "; the saved phone stays" : ""}`);
-			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}) });
+			const leftWords = [...left.stays.map((v) => `Android ${v}'s saved phone stays`), ...left.skipped.map((v) => `Android ${v}'s files stay (another tab runs it)`)];
+			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}`);
+			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}), ...(leftWords.length ? { others: left } : {}) });
 		}
 		again();
 		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);

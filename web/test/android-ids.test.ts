@@ -180,6 +180,11 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.match(branch.slice(at, ui), /isSaved\(kept\)/);
 	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved\)\)/);
 	assert.match(branch, /if \(!all && out\.kind === "deleted" && kept === null && !othersSaved\) forgetChoices\(/);
+	// The full Delete only: the other served versions, each under its own lock, before this version's lock goes.
+	const others = branch.indexOf("left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));");
+	assert.ok(others > 0 && others < branch.indexOf("releaseLock();") && others < circle, "deleteOthers before the lock goes and the circle");
+	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tleft = await deleteOthers\(/);
+	assert.match(branch, /setCircle\(\{ kind: "deleted", \.\.\.\(stays \? \{ saved: true \} : \{\}\), \.\.\.\(leftWords\.length \? \{ others: left \} : \{\}\) \}\)/);
 	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
 	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");

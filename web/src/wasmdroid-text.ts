@@ -107,6 +107,19 @@ export const CANCEL_LABEL = "Cancel";
 export const DOWNLOAD_AGAIN = "Download again";
 export const deleteAsk = (bytes: number) => `Delete ${MB(bytes)} MB? Your next visit downloads it again.`;
 export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
+/** Versions in words: "16", "15 and 16", "15, 16 and 17". */
+const versionsWords = (vs: readonly AndroidVersion[]) => (vs.length < 2 ? vs.join("") : `${vs.slice(0, -1).join(", ")} and ${vs.at(-1)}`);
+/**
+ * What the circle says after the full Delete: DELETED_TEXT, or what stays of the other versions (deleteOthers): their
+ * saved phones, and the files of those another tab runs.
+ */
+export function deletedText(o?: { stays: readonly AndroidVersion[]; skipped: readonly AndroidVersion[] }): string {
+	if (!o || (!o.stays.length && !o.skipped.length)) return DELETED_TEXT;
+	const out = ["Deleted."];
+	if (o.stays.length) out.push(`Your Android ${versionsWords(o.stays)} saved ${o.stays.length === 1 ? "phone stays" : "phones stay"}.`);
+	if (o.skipped.length) out.push(o.skipped.length === 1 ? `Android ${o.skipped[0]} is open in another tab, so its files stay.` : `Android ${versionsWords(o.skipped)} are open in other tabs, so their files stay.`);
+	return out.join(" ");
+}
 /** What the circle says after Delete download, when the browser's saved phone stays. */
 export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays in this browser.";
 export const RESTART_LABEL = "Restart Android";
@@ -387,7 +400,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "gpu": return { title: c.brave ? BRAVE_TEXT : GPU_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
-		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : DELETED_TEXT, sub: "" };
+		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : deletedText(c.others), sub: "" };
 	}
 }
 
