@@ -191,7 +191,10 @@ class Versions(unittest.TestCase):
             with self.subTest(rel=rel):
                 rc = os.path.join(VERSIONS, rel, "rootfs", "system", "etc", "init", f"zz-kw-android-{rel}.rc")
                 s = rc_sections(rc)
-                self.assertEqual(s[0], ("on early-init", ["setprop ro.opengles.version 196608"]))
+                early = ["setprop ro.opengles.version 196608"]
+                if rel == "16":
+                    early.append("exec_start system_aconfigd_platform_init")
+                self.assertEqual(s[0], ("on early-init", early))
                 services = [x for x in s if x[0].startswith("service ")]
                 if rel == "16":
                     self.assertEqual(services, [])
