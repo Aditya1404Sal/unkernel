@@ -27,7 +27,18 @@ export const REPORT_PROBLEM_LABEL = "Report a problem";
 export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
 export const BRAVE_TEXT = "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.";
-export const LAST_STOPPED = "Your last visit stopped while Android was starting.";
+/** The landing's notice after a start that never finished: the device ran out of memory. */
+export const lastStoppedText = (mobile: boolean): string =>
+	mobile
+		? "Your last visit stopped while Android was starting: your phone ran out of memory. Close other apps and tabs, then try again, or use a computer."
+		: "Your last visit stopped while Android was starting: this computer ran out of memory. Close other apps and tabs, then try again.";
+/** The warning before Start on a device with 2 GB of memory or less (navigator.deviceMemory); null otherwise. */
+export const lowMemoryText = (memory: number | undefined, mobile: boolean): string | null => {
+	if (memory === undefined || !Number.isFinite(memory) || memory <= 0 || memory > 2) return null;
+	return mobile
+		? "Your phone has 2 GB of memory or less, so Android may run out of memory while it starts. Close other apps and tabs before Start, or use a computer."
+		: "This computer has 2 GB of memory or less, so Android may run out of memory while it starts. Close other apps and tabs before Start.";
+};
 /** What the circle says in an app's built-in browser. */
 export const INAPP_TEXT = "This app's built-in browser cannot run wasmdroid. Open wasmdroid.dev in Chrome.";
 export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.";

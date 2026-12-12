@@ -14,7 +14,8 @@ import { nativeSize } from "../../android-layout.ts";
 import { androidUi, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
 import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
-import { LAST_STOPPED, RELAY_NOT_KEPT, USE_OURS_LABEL, relayDownText } from "../../wasmdroid-text.ts";
+import { isMobile } from "../../../../js/web/memory.ts";
+import { RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, lowMemoryText, relayDownText } from "../../wasmdroid-text.ts";
 import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
@@ -29,6 +30,8 @@ import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion, ReplaceQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
+
+const MOBILE = isMobile();
 
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
@@ -99,6 +102,8 @@ function Notes() {
 	const fresh = useAndroidUi((s) => s.fresh);
 	const saved = useAndroidUi((s) => s.saved);
 	const lastStopped = useAndroidUi((s) => (s.phase === "landing" ? s.lastStopped : null));
+	const landing = useAndroidUi((s) => s.phase === "landing");
+	const lowMemory = landing && !lastStopped ? lowMemoryText((navigator as Navigator & { deviceMemory?: number }).deviceMemory, MOBILE) : null;
 	const error = useAndroidUi((s) => s.error);
 	const report = useAndroidUi((s) => s.report);
 	const use = useAndroidUi(relayUseOf);
@@ -127,7 +132,8 @@ function Notes() {
 					<p className="android-note-hint">To restore it, put the three files in one folder on a site that serves this page, then open this page with <span className="whitespace-nowrap">?restore=</span> and the URL of manifest.json.</p>
 				</>}
 			</section>
-			{lastStopped && <p className="android-last-stopped">{LAST_STOPPED} <ReportLinks links={lastStopped} /></p>}
+			{lastStopped && <p className="android-last-stopped">{lastStoppedText(MOBILE)} <ReportLinks links={lastStopped} /></p>}
+			{lowMemory && <p id="low-memory" className="android-note" data-tone="warn">{lowMemory}</p>}
 		</div>
 	);
 }

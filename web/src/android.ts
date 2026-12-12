@@ -2906,6 +2906,9 @@ addEventListener("beforeunload", (e) => {
 	e.returnValue = "";
 });
 
+// A reload or a closed tab during Start is not a stop for memory; a kill or crash fires no pagehide.
+addEventListener("pagehide", () => startMark(false));
+
 uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);

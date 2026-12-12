@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, LAST_STOPPED, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, HOW, INAPP_TEXT, LEAD, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, downloadRow } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -19,7 +19,7 @@ import {
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
-import { checkingText, localInternetText } from "../src/wasmdroid-text.ts";
+import { checkingText, lastStoppedText, localInternetText, lowMemoryText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { FILES_CANCEL_HINT, LEGAL_FOOT } from "../src/wasmdroid-text.ts";
 import { SITE } from "../src/wasmdroid.ts";
@@ -129,7 +129,38 @@ test("the report words", () => {
 	assert.equal(REPORT_LABEL, "Email us the report");
 	assert.equal(GMAIL_LABEL, "open in Gmail");
 	assert.equal(GPU_TEXT, "This device's GPU cannot run wasmdroid yet.");
-	assert.equal(LAST_STOPPED, "Your last visit stopped while Android was starting.");
+});
+
+const STOP_PHONE = "Your last visit stopped while Android was starting: your phone ran out of memory. Close other apps and tabs, then try again, or use a computer.";
+const STOP_PC = "Your last visit stopped while Android was starting: this computer ran out of memory. Close other apps and tabs, then try again.";
+const LOW_PHONE = "Your phone has 2 GB of memory or less, so Android may run out of memory while it starts. Close other apps and tabs before Start, or use a computer.";
+const LOW_PC = "This computer has 2 GB of memory or less, so Android may run out of memory while it starts. Close other apps and tabs before Start.";
+
+test("lastStoppedText: the phone ran out of memory, plainly", () => {
+	assert.equal(lastStoppedText(true), STOP_PHONE);
+	assert.equal(lastStoppedText(false), STOP_PC);
+});
+
+test("lowMemoryText: 2 GB or less warns", () => {
+	for (const m of [0.25, 0.5, 1, 2]) {
+		assert.equal(lowMemoryText(m, true), LOW_PHONE);
+		assert.equal(lowMemoryText(m, false), LOW_PC);
+	}
+	for (const m of [undefined, 0, -1, NaN, 2.5, 4, 8]) assert.equal(lowMemoryText(m, true), null);
+});
+
+test("the landing shows the memory texts", () => {
+	const src = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
+	assert.match(src, /android-last-stopped[^\n]*lastStoppedText\(MOBILE\)/);
+	assert.match(src, /id="low-memory"/);
+	assert.match(src, /lowMemoryText\(/);
+	assert.match(src, /!lastStopped/);
+	assert.ok(!src.includes("LAST_STOPPED"));
+});
+
+test("a reload during Start leaves no start mark", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /addEventListener\("pagehide", \(\) => startMark\(false\)\)/);
 });
 
 test("circleWords: deleted says nothing is kept", () => {

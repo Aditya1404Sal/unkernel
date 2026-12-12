@@ -4254,7 +4254,11 @@ HEAD (at most 3 s, reused) and says `coop <v|none>, coep <v|none>`, the status u
 2xx, or `unknown (<why>)`. A start that never finished (a tab that
 crashed) leaves `localStorage` `wasmdroid.starting`, written at Start and
 removed when the phone is touchable or the start fails; the next visit, if the
-mark is under 24 h old, shows `LAST_STOPPED` with the same links.
+mark is under 24 h old, shows `lastStoppedText(MOBILE)` (the phone or computer ran out of
+memory) with the same links. A `pagehide` listener clears the mark, so a reload or a closed tab
+during Start is no stop; a kill or crash fires none. While the landing shows no such notice,
+`lowMemoryText(navigator.deviceMemory, MOBILE)` warns (`#low-memory`) when the device reports
+0 < memory <= 2 GB.
 
 The page keeps in the browser: the OPFS folders `wasmdroid` (the downloaded
 files) and `wasmdroid-saved` (the saved phone), the IndexedDB data disk
