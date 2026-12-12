@@ -998,16 +998,35 @@ const versionParts = [
 ] as const;
 const partOf = (v: string, next: string) => androidPart.slice(androidPart.indexOf(`### Android ${v} (`), androidPart.indexOf(next));
 
-test("THIRD-PARTY.md: each image's list of sources we keep has its 46 sources, each with a licence and a revision", () => {
+test("THIRD-PARTY.md: each image's list of sources we keep has its 47 sources, each with a licence and a revision", () => {
 	for (const { v, next, tag, aosp, linux } of versionParts) {
 		const part = partOf(v, next);
 		const list = part.slice(part.indexOf(`#### The list of sources we keep for Android ${v}`));
 		const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
-		assert.equal(rows.length, 46, v);
+		assert.equal(rows.length, 47, v);
 		for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
 		for (const name of ["bash", "libnl", linux, "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(name)), `${v}: ${name}`);
 		assert.equal(rows.filter((r) => r.includes(tag)).length, aosp, `${v}: the AOSP projects at the manifest's tag`);
 	}
+});
+
+test("THIRD-PARTY.md: microG's Cronet is in both images' parts and lists, at Chromium's tag 102.0.5005.125", () => {
+	const row = "| microG's Cronet 102.0.5005.125 (GmsCore's `libcronet.102.0.5005.125.so`): Chromium's `prtime` and `url_parse` | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later | chromium.googlesource.com/chromium/src, its folders `base/third_party/nspr` and `url/third_party/mozilla` | 102.0.5005.125 (c77ce0c0fc9e) |";
+	for (const { v, next } of versionParts) {
+		const part = partOf(v, next), flat = part.replace(/\s+/g, " ");
+		assert.ok(part.split("\n").includes(row), v);
+		assert.ok(flat.includes("In microG's GmsCore (`/product/priv-app/com.google.android.gms`): Chromium's `prtime` and `url_parse` in its Cronet, `libcronet.102.0.5005.125.so` (MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later)."), v);
+	}
+	const flat17 = partOf("17", "### Fennec F-Droid").replace(/\s+/g, " ");
+	assert.ok(flat17.includes("[Chromium's source at the release tag `102.0.5005.125`](https://chromium.googlesource.com/chromium/src/+/c77ce0c0fc9ea1554d15ff6c72a7670268b128e4)"));
+	assert.ok(partOf("16", "### Android 17 (").replace(/\s+/g, " ").includes("The F-Droid apps, Fennec F-Droid and microG's Cronet: the same versions and source as Android 17's, below."));
+});
+
+test("THIRD-PARTY.md: Fennec's part links each image's apk-edits, 16's at d37b036 and 17's at 814c65a", () => {
+	const fennec = androidPart.slice(androidPart.indexOf("### Fennec F-Droid"));
+	assert.ok(fennec.includes("[Android 16's](https://github.com/Aditya1404Sal/unkernel/blob/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android/versions/16/apk-edits)"));
+	assert.ok(fennec.includes("[Android 17's](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits)"));
+	assert.ok(fennec.replace(/\s+/g, " ").includes("Fennec F-Droid 160.0.1 (MPL-2.0), in both images, is F-Droid's build with its APK changed by the recipe's `apk-edits`, the same line in both"));
 });
 
 test("THIRD-PARTY.md: each image's part names its zip's pinned SHA-256", () => {

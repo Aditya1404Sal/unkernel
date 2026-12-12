@@ -194,6 +194,10 @@ Its GPL and LGPL parts include:
   Latvian, Russian and Swedish hyphenation patterns (LGPL-2.1, MPL).
 - In Fennec F-Droid: `libmozavcodec.so` and `libmozavutil.so` (FFmpeg) and
   `liblgpllibs.so` (LGPL).
+- In microG's GmsCore (`/product/priv-app/com.google.android.gms`):
+  Chromium's `prtime` and `url_parse` in its Cronet,
+  `libcronet.102.0.5005.125.so` (MPL-1.1, GPL-2.0-or-later or
+  LGPL-2.1-or-later).
 - In LineageOS's Android System WebView (`/product/app/webview`, Chromium
   155.0.8059.39): FFmpeg (LGPL-2.1) and Blink's LGPL files (LGPL-2.0,
   LGPL-2.1), built into `libwebviewchromium.so`.
@@ -231,8 +235,8 @@ Where their exact source is:
 - jqssun's changes to it: `build.sh` and `common.sh` at the tag
   [v2026.10.18](https://github.com/jqssun/android-lineage-qemu/tree/v2026.10.18)
   (this release has no `patches/`).
-- The F-Droid apps and Fennec F-Droid: the same versions and source as
-  Android 17's, below.
+- The F-Droid apps, Fennec F-Droid and microG's Cronet: the same
+  versions and source as Android 17's, below.
 
 The list of sources we keep, below, gives the exact revision of each.
 
@@ -293,6 +297,7 @@ manifest's tag; F-Droid's are its source tarball of each version.
 | Firefox: Fennec's `libmozavcodec` and `libmozavutil` (FFmpeg), `liblgpllibs`; the rest of Firefox | LGPL-2.1; LGPL; MPL-2.0 | github.com/mozilla-firefox/firefox | FIREFOX-ANDROID_160_0_1_RELEASE (58fed86b1b68) |
 | Android System WebView 155.0.8059.39: LineageOS's build changes | (build input) | github.com/LineageOS/android_external_chromium-webview_patches | 3847f83c25fa |
 | Android System WebView: Chromium, with FFmpeg and Blink's LGPL files, and its `android_webview` folder | LGPL-2.1; LGPL-2.0; BSD-3-Clause | Chromium's source release and chromium.googlesource.com/chromium/src | 155.0.8059.39 (3ff7ac5a9224) |
+| microG's Cronet 102.0.5005.125 (GmsCore's `libcronet.102.0.5005.125.so`): Chromium's `prtime` and `url_parse` | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later | chromium.googlesource.com/chromium/src, its folders `base/third_party/nspr` and `url/third_party/mozilla` | 102.0.5005.125 (c77ce0c0fc9e) |
 
 ### Android 17 (LineageOS 24.0)
 
@@ -324,6 +329,10 @@ Its GPL and LGPL parts include:
   hyphenation patterns (LGPL-2.1, MPL).
 - In Fennec F-Droid: `libmozavcodec.so` and `libmozavutil.so` (FFmpeg) and
   `liblgpllibs.so` (LGPL).
+- In microG's GmsCore (`/product/priv-app/com.google.android.gms`):
+  Chromium's `prtime` and `url_parse` in its Cronet,
+  `libcronet.102.0.5005.125.so` (MPL-1.1, GPL-2.0-or-later or
+  LGPL-2.1-or-later).
 - In LineageOS's Android System WebView (`/product/app/webview`, Chromium
   158.0.8127.92): FFmpeg (LGPL-2.1) and Blink's LGPL files (LGPL-2.0,
   LGPL-2.1), built into `libwebviewchromium.so`.
@@ -364,6 +373,12 @@ Where their exact source is:
   when F-Droid moves a version to its archive, the same file is under
   <https://f-droid.org/archive/>.
 - Fennec F-Droid: below.
+- microG's Cronet (Cronet 102.0.5005.125): its two folders,
+  `base/third_party/nspr` and `url/third_party/mozilla`, from
+  [Chromium's source at the release tag `102.0.5005.125`](https://chromium.googlesource.com/chromium/src/+/c77ce0c0fc9ea1554d15ff6c72a7670268b128e4)
+  (commit c77ce0c0). They are under the Mozilla Public License 1.1 or, at
+  your choice, the GPL or the LGPL; the rest of Cronet is BSD-3-Clause and
+  other permissive licenses.
 
 The list of sources we keep, below, gives the exact revision of each.
 
@@ -424,13 +439,15 @@ each version.
 | Firefox: Fennec's `libmozavcodec` and `libmozavutil` (FFmpeg), `liblgpllibs`; the rest of Firefox | LGPL-2.1; LGPL; MPL-2.0 | github.com/mozilla-firefox/firefox | FIREFOX-ANDROID_160_0_1_RELEASE (58fed86b1b68) |
 | Android System WebView 158.0.8127.92: LineageOS's build changes | (build input) | github.com/LineageOS/android_external_chromium-webview_patches | 15818b5da0a9 |
 | Android System WebView: Chromium, with FFmpeg and Blink's LGPL files, and its `android_webview` folder | LGPL-2.1; LGPL-2.0; BSD-3-Clause | Chromium's source release and chromium.googlesource.com/chromium/src | 158.0.8127.92 (aa8057651dc3) |
+| microG's Cronet 102.0.5005.125 (GmsCore's `libcronet.102.0.5005.125.so`): Chromium's `prtime` and `url_parse` | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later | chromium.googlesource.com/chromium/src, its folders `base/third_party/nspr` and `url/third_party/mozilla` | 102.0.5005.125 (c77ce0c0fc9e) |
 
 ### Fennec F-Droid
 
 Fennec F-Droid 160.0.1 (MPL-2.0), in both images, is F-Droid's build
-with its APK changed by the recipe's
-[apk-edits](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits)
-(`tools/apk.py`): its `classes*.dex` stored instead of compressed, its
+with its APK changed by the recipe's `apk-edits`, the same line in both
+([Android 16's](https://github.com/Aditya1404Sal/unkernel/blob/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android/versions/16/apk-edits),
+[Android 17's](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits);
+`tools/apk.py`): its `classes*.dex` stored instead of compressed, its
 `lib/` folder taken out (`build.sh` puts its 64-bit ARM libraries, byte for
 byte, in the app's `lib/arm64` folder), F-Droid's v1 signature files left
 out, and the APK signed again with wasmdroid's key. No file of its source
