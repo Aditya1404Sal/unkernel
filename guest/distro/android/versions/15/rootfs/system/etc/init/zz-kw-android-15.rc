@@ -14,12 +14,5 @@ on early-init
 on post-fs-data
     setprop sys.use_memfd true
 
-# The kernel has no modules: the vendor's module loader, vendor.dlkm_loader, aborts. Its init.virt.rc, which init.rc
-# imports, is parsed before this file, so this definition replaces it (override).
-service vendor.dlkm_loader /system/bin/true
-    override
-    seclabel u:r:toolbox:s0
-    class main
-    user root
-    disabled
-    oneshot
+# No vendor.dlkm_loader here: init refuses a system .rc's override of a vendor service, and 15's loader (init.virt.rc)
+# finds no modules and exits 0.

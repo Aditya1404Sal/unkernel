@@ -186,7 +186,7 @@ class Versions(unittest.TestCase):
                     want.append(" ".join([a] + [p for p in pats if p not in gone]))
                 self.assertEqual(values(printed(self, rel), "apex_keep"), want)
 
-    def test_the_rc_snippets_set_ro_opengles_version_196608_at_early_init_15s_overrides_vendor_dlkm_loader(self):
+    def test_the_rc_snippets_set_ro_opengles_version_196608_at_early_init_and_no_service(self):
         for rel in WANT:
             with self.subTest(rel=rel):
                 rc = os.path.join(VERSIONS, rel, "rootfs", "system", "etc", "init", f"zz-kw-android-{rel}.rc")
@@ -197,16 +197,13 @@ class Versions(unittest.TestCase):
                 else:
                     early.append("setprop persist.sys.fuse.passthrough.enable false")
                 self.assertEqual(s[0], ("on early-init", early))
-                services = [x for x in s if x[0].startswith("service ")]
-                if rel == "16":
-                    self.assertEqual(services, [])
-                else:
-                    self.assertEqual(services, [("service vendor.dlkm_loader /system/bin/true",
-                                                 ["override", "seclabel u:r:toolbox:s0", "class main", "user root",
-                                                  "disabled", "oneshot"])])
+                # init refuses a system .rc's override of a vendor service (15's vendor.dlkm_loader runs as it is)
+                self.assertEqual([x for x in s if x[0].startswith("service ")], [])
+                if rel == "15":
                     # 15's init.rc sets sys.use_memfd false at post-fs-data
-                    self.assertIn(("on post-fs-data", ["setprop sys.use_memfd true"]), s)
-                self.assertEqual(len(s), 1 + len(services) + (rel == "15"))
+                    self.assertEqual(s[1:], [("on post-fs-data", ["setprop sys.use_memfd true"])])
+                else:
+                    self.assertEqual(len(s), 1)
 
     def test_the_versions_rootfs_files_have_a_header_install_tree_strips(self):
         # all with comment syntax: no .license files
@@ -296,10 +293,12 @@ class Versions(unittest.TestCase):
 
     @unittest.skipUnless(os.path.isdir(os.path.join(IMAGES, "x15", "tree")) and
                          os.path.isdir(os.path.join(IMAGES, "x16", "tree")), "no images folder (xN/tree/)")
-    def test_each_vendor_module_loader_is_replaced(self):
-        # 15's: in init.virt.rc, which init.rc imports, so parsed before /system/etc/init (override)
+    def test_16s_vendor_module_loader_is_replaced_15s_is_left(self):
+        # 15's: in init.virt.rc, a vendor file, which a system .rc cannot override; it finds no modules and exits 0
         virt = lines(os.path.join(IMAGES, "x15", "tree", "vendor", "etc", "etc", "init", "hw", "init.virt.rc"))
         self.assertIn("service vendor.dlkm_loader /vendor/bin/dlkm_loader", virt)
+        own = rc_sections(os.path.join(VERSIONS, "15", "rootfs", "system", "etc", "init", "zz-kw-android-15.rc"))
+        self.assertFalse([h for h, body in own if "dlkm_loader" in " ".join([h] + body)])
         # 16's: in /vendor/etc/init, parsed after the family's .rc, which defines it
         mainline = lines(os.path.join(IMAGES, "x16", "tree", "vendor", "etc", "etc", "init",
                                       "dlkm_loader_mainline.rc"))
