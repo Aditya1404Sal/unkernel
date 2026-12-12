@@ -159,7 +159,7 @@ import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -350,16 +350,17 @@ const holds = () => holdsLock;
 let loadOpen = false;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
-// Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
+// Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", and its
+// starfield, the page's: how much of the app was sent).
 /** The latest stats of the data disk's overlay (at most about 500 ms old); zeroed blocks count too, so this errs on the early side. */
 const filesDataBlocks = (v: KernelHandle) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks;
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
 	zone: $("android"), input: apkFile, status, log: (m) => log(m), explain: () => uiApkPanel(true),
-	setBusy: (busy, label) => {
+	setBusy: (busy, label, progress) => {
 		apkButton.disabled = busy;
-		uiApkBusy(busy, label);
+		uiApkBusy(busy, label, progress);
 	},
 	busy: () => {
 		const save = saveState();
@@ -2448,7 +2449,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f);
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: uiSaveProgress });
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -2479,7 +2480,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
 						...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
-					}, f);
+					}, f, { onProgress: uiSaveProgress });
 					mark(`phone_saved_${n}`);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
 					status("save", `saved in this browser in ${said(m)}`);

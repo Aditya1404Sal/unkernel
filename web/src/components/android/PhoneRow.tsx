@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): first
 // the phone's state dot (StageDot.tsx; shown only while a narrow phone runs edge to edge, in the stage corner's place), Back,
-// Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
+// Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm; a starfield while it installs) with "?" (Will my app work?, on a stacked page only: the
 // wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker; below 640 px its icon only), Terminal (#row-term: the root terminal, the panel over the column on a wide page, the line
 // console's sheet on a stacked one; off until a shell can start: termOff; below 640 px its icon only), Theme (a moon on the dark theme, a sun on the light; below 640 px its icon only), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
 // on a stacked page. android.ts wires #row-back, #row-home, #row-apps, #row-apk
@@ -15,12 +15,13 @@
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import {
-	androidUi, closePortal, filesApi, filesOff, filesPicked, hideTerm, openMore, openPortal, pageTheme, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiApkPanel, uiFiles,
-	useAndroidUi,
+	androidUi, apkLabel, closePortal, filesApi, filesOff, filesPicked, hideTerm, openMore, openPortal, pageTheme, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiApkPanel,
+	uiFiles, useAndroidUi,
 } from "../../android-ui.ts";
 import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, TERM_LABEL, TERM_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, PromptIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
 import { StageDot } from "./StageDot.tsx";
+import { StarLabel, Starfield } from "./Starfield.tsx";
 
 /** Theme: the other of dark and light (the panel's Theme row has Auto too). */
 const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "dark");
@@ -71,6 +72,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
 
 export function PhoneRow() {
 	const apkBusy = useAndroidUi((s) => s.apkBusy);
+	const apk = apkLabel(apkBusy);
 	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const theme = useAndroidUi((s) => s.theme);
@@ -88,7 +90,8 @@ export function PhoneRow() {
 				onMouseDown={keepFocus}><BackIcon size={16} />Back<kbd className="cc-kbd" aria-hidden="true">Esc</kbd></button>
 			<button id="row-home" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><HomeIcon size={16} />Home</button>
 			<button id="row-apps" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><GridIcon size={16} />Apps</button>
-			<button id="row-apk" type="button" className={`${B} cc-tile`} data-help={INSTALL_APK_TIP}><PlusIcon size={16} />{apkBusy ?? "Install APK"}</button>
+			<button id="row-apk" type="button" className={`${B} cc-tile`} data-help={INSTALL_APK_TIP} aria-busy={apkBusy ? true : undefined}>
+				{apkBusy && <Starfield value={apkBusy.progress} />}<PlusIcon size={16} />{apk ? <StarLabel label={apk} /> : "Install APK"}</button>
 			<button type="button" className={`${B} cc-apk-q`} aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 				onClick={() => uiApkPanel(!apkPanel)}>?</button>
 			<button id="row-addfiles" type="button" className={`${B} cc-tile`} data-help={ADD_FILES_TIP} disabled={off} aria-busy={sending || undefined} data-on={portal !== "closed" || undefined}

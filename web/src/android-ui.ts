@@ -6,8 +6,9 @@
 // #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save,
 // #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at first) and never
 // writes those properties again, so a render never undoes a write of android.ts. Save my phone (#row-save) is the
-// store's: shown with canSave, disabled once the session ended. A share's cards (share, receive) and its questions are
-// android.ts's to set, and their buttons its to wire; a share that sends holds a reload (reloadWith: SHARE_HOLDS).
+// store's: shown with canSave, disabled once the session ended and while a save runs. A share's cards (share, receive)
+// and its questions are android.ts's to set, and their buttons its to wire; a share that sends holds a reload
+// (reloadWith: SHARE_HOLDS).
 // The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
 // android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
@@ -32,7 +33,7 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
-import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
+import { SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
@@ -137,8 +138,8 @@ export interface AndroidUi {
 	/** The settings popover is open, and its Advanced part. */
 	popover: boolean;
 	advanced: boolean;
-	/** The Install APK button's label while an install runs, else null. */
-	apkBusy: string | null;
+	/** Install APK's label and progress while an install runs (the share of its bytes sent; null while none are), else null. */
+	apkBusy: { label: string; progress: number | null } | null;
 	/** Why Android does not run on this visit: a card among the notices (Page.tsx Notes). */
 	error: { title: string; msg: string } | null;
 	/** A Save's files, as links to download (again). */
@@ -207,9 +208,10 @@ export interface AndroidUi {
 	 * touchable.
 	 */
 	pieces: { got: number; total: number; done: boolean; network?: true } | null;
-	/** Save my phone is offered (a snapshot session runs: uiCanSave), and a save of it runs (uiSaving). */
+	/** Save my phone is offered (a snapshot session runs: uiCanSave), a save of it runs (uiSaving), and the share of its bytes made. */
 	canSave: boolean;
 	saving: boolean;
+	saveProgress: number | null;
 	/** The card after a save (SaveCards.tsx): the save's size in bytes and when it was made (ISO); null: none, or Not now. */
 	savedCard: { bytes: number; made: string } | null;
 	/** A save refused for want of room: the browser's free bytes and the bytes it needs (roomLine), until the next save. */
@@ -276,7 +278,7 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false,
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
-	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
@@ -406,9 +408,18 @@ export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { w
 export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: files });
 export const uiEnded = () => androidUi.set({ ended: true });
 export const uiCpus = (n: number) => androidUi.set({ cpus: n });
-export const uiApkBusy = (busy: boolean, label: string) => androidUi.set({ apkBusy: busy ? label : null });
+export const uiApkBusy = (busy: boolean, label: string, progress: number | null = null) => androidUi.set({ apkBusy: busy ? { label, progress } : null });
 export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
-export const uiSaving = (saving: boolean) => androidUi.set({ saving });
+export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgress: null });
+export const uiSaveProgress = (saveProgress: number | null) => androidUi.set({ saveProgress });
+/** A busy tile's label over its starfield (Starfield.tsx): its words, and the share done as a whole percentage, or null for none. */
+export type BusyLabel = { text: string; pct: string | null };
+const busyLabel = (text: string, progress: number | null): BusyLabel =>
+	({ text, pct: progress === null ? null : `${Math.min(100, Math.max(0, Math.floor(progress * 100 + 1e-9)))}%` });
+/** Install APK's label while an install runs ("Installing… 40%", no number while Android installs), else null: its own. */
+export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
+/** Save my phone's label while a save runs ("Saving… 60%", no number before its first bytes), else null: its own. */
+export const saveLabel = (saving: boolean, progress: number | null) => (saving ? busyLabel(SAVING_LABEL, progress) : null);
 export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });

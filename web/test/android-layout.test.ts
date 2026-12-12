@@ -350,3 +350,20 @@ test("the terminal follows the page's theme: the dark palette by default, the li
 	assert.match(css, /@media \(pointer: coarse\) \{\s*\.term-key \{ height: 40px;/);
 	assert.match(css, /@supports \(-webkit-touch-callout: none\) \{ #term-panel textarea \{ font-size: 16px !important; \} \}/);
 });
+
+test("the starfield: a --color-ok fill, its stars still under reduced motion, and a busy Install APK or Save my phone not dimmed", () => {
+	assert.match(decls(".cc-starfill").background ?? "", /var\(--color-ok\)/);
+	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-starfill {"));
+	assert.ok(at > 0, "the starfield's reduced-motion block");
+	assert.equal(decls(".cc-star, .cc-star::before, .cc-staredge", at).animation, "none", "the stars stop");
+	const block = css.slice(at, css.indexOf("\n}", at));
+	assert.ok(!/\.cc-starfill[^{]*\{[^}]*(width|display|opacity)/.test(block), "the fill stays");
+	// Over .android-key:disabled's dim and .btn-primary's white or black: one look for both tiles while busy.
+	const busy = decls('#android :is(#row-apk, #row-save)[aria-busy="true"]');
+	assert.equal(busy.opacity, "1");
+	assert.match(busy.background ?? "", /var\(--color-ok\)/);
+	assert.equal(busy.color, "var(--color-fg)");
+	const source = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
+	assert.match(source("PhoneRow.tsx"), /id="row-apk"[^>]*aria-busy=\{apkBusy \? true : undefined\}/);
+	assert.match(source("SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\} aria-busy=\{saving \|\| undefined\}/);
+});

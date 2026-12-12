@@ -7,8 +7,8 @@
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
 // - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
-//   android.ts's), which saves the phone into this browser while it runs on, and Download (#row-download, beside it:
-//   the same save, then its download as one file); each tile's title says what it does;
+//   android.ts's; a starfield while a save runs), which saves the phone into this browser while it runs on, and
+//   Download (#row-download, beside it: the same save, then its download as one file); each tile's title says what it does;
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
 // - the settings (.cc-settings, one item of the wide grid): the group Phone, a card of rows, a label and its control at
@@ -32,7 +32,7 @@
 // from it).
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
-import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, pageTheme, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
@@ -47,6 +47,7 @@ import { RelayRow } from "./RelayRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { SaveCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
+import { StarLabel, Starfield } from "./Starfield.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
@@ -107,6 +108,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const report = useAndroidUi((s) => s.report);
 	const canSave = useAndroidUi((s) => s.canSave);
 	const saving = useAndroidUi((s) => s.saving);
+	const saveProgress = useAndroidUi((s) => s.saveProgress);
+	const save = saveLabel(saving, saveProgress);
 	const ended = useAndroidUi((s) => s.ended);
 	const note = useAndroidUi((s) => restartNote(!!s.savedPhone || !!s.unreadableSave));
 	return (
@@ -116,7 +119,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
-				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
+				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended || saving} aria-busy={saving || undefined}>
+					{saving && <Starfield value={saveProgress} />}<DiskIcon size={16} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
 				{!LOCAL_RUN && (
 					<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}

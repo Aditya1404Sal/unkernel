@@ -304,8 +304,19 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
  */
 export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
 
-/** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece. */
-export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => Promise<StorageEstimate>; spawn?: () => Worker; cores?: number; quiet?: QuietLimits; pieceChunks?: number }
+/** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece;
+ * for the page: onProgress, the share of the save's bytes made (0 to 1) at each whole percent. */
+export interface SaveSeams {
+	root?: FileSystemDirectoryHandle; estimate?: () => Promise<StorageEstimate>; spawn?: () => Worker; cores?: number; quiet?: QuietLimits; pieceChunks?: number;
+	onProgress?: (fraction: number | null) => void;
+}
+
+/** gzipBlob's gzip of `parts`, with `onBytes` told the bytes it has read so far. */
+function gzipCounted(parts: BlobPart[], onBytes: (n: number) => void): Promise<Blob> {
+	let n = 0;
+	const count = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({ transform(c, ctl) { onBytes((n += c.length)); ctl.enqueue(c); } });
+	return new Response(new Blob(parts).stream().pipeThrough(count).pipeThrough(new CompressionStream("gzip"))).blob();
+}
 
 /**
  * Save my phone: the session into the browser's saved phone (saved-phone.ts), and the phone runs on. As
@@ -344,6 +355,12 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	let save: SaveWriter | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
 	let point: { build: string; cpus: number; memoryMiB: number; disk: ReturnType<typeof dataDiskOf>; made: string } | undefined;
 	let holding: Promise<SnapshotHoldDecision> | undefined;
+	// Progress over the save's bytes: the memory in use (by the pieces made), then the data disk (as its gzip reads it).
+	let memoryBytes = 0, diskBytes = 0, told = -1;
+	const progressAt = (bytes: number) => {
+		const pct = Math.min(100, Math.floor((bytes / Math.max(1, memoryBytes + diskBytes)) * 100));
+		if (pct !== told) seams.onProgress?.((told = pct) / 100);
+	};
 	// The guest waits here while its memory, read in place, becomes the save's pieces.
 	const hold = async (snap: KernelSnapshot, signal: AbortSignal): Promise<SnapshotHoldDecision> => {
 		const t = performance.now();
@@ -367,10 +384,15 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 			await save.put(HEAD_FILE, gz);
 			const workers = poolSize(seams.cores ?? navigator.hardwareConcurrency), made: SaveManifest["pieces"] = [];
 			ctx.stage(`compressing the memory (${MiB(inUse)} MiB in use) in ${ranges.length} pieces on ${workers} workers`);
+			[memoryBytes, diskBytes] = [inUse, dataRawBytes(blocks)];
+			progressAt(0);
 			await packPieces(snap.memory, snap.freePages ?? null, ranges, {
 				workers, signal,
 				...(seams.spawn ? { spawn: seams.spawn } : {}),
-				progress: (n, total) => ctx.stage(`compressing the memory: piece ${n} of ${total} on ${workers} workers`),
+				progress: (n, total) => {
+					ctx.stage(`compressing the memory: piece ${n} of ${total} on ${workers} workers`);
+					progressAt((memoryBytes * n) / total);
+				},
 				put: async (p) => {
 					const file = pieceFile(p.index);
 					await save!.put(file, p.gz);
@@ -416,7 +438,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 		if (!save || !head || !point) throw new Error("the snapshot ended before its pieces were made");
 		let t = performance.now();
 		ctx.stage("the phone runs on; compressing its data disk");
-		const data = await gzipBlob(parts);
+		const data = await gzipCounted(parts, (n) => progressAt(memoryBytes + n));
 		parts = [];
 		const dataFile = { file: DATA_FILE, size: data.size, sha256: await sha256Hex(data), name: ctx.disk.name, version: ctx.disk.version, uid: point.disk.uid, gen: point.disk.gen, diskSize: point.disk.size, blocks };
 		await save.put(DATA_FILE, data);

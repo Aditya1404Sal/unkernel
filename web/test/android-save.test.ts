@@ -3,7 +3,7 @@
 // Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker; Share's too), when a save asks before it
 // replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
-// paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
+// paused memory in place, the phone going on, its progress, the files and the manifest in the browser's folder, the room refusal
 // that writes nothing, and a failed save that leaves the previous one. And Continue (android-gpu.ts continuePhone): the
 // saved machine back from the browser's pieces, the refusals before anything runs, and a failure that keeps the save. And a
 // save into Blobs (wasmdroid-file.ts blobSave: the room line's copy), loaded as a file into another browser and continued.
@@ -275,6 +275,14 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back, its free pages zero");
 	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, DISK_IMAGE);
 	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
+});
+
+test("savePhone's onProgress: the share of its bytes made at each whole percent, the memory in use by its pieces, then the data disk", async () => {
+	const told: Array<number | null> = [];
+	await savePhone(machine().vm, GPU, context(), {}, { ...seams(fakeOpfs().root), onProgress: (f) => void told.push(f) });
+	// 2 MiB less 24 free pages of memory in use, and the data disk's 3-block image (DISK_IMAGE): the 4 pieces weigh 99 %.
+	const memory = (2 << 20) - 24 * PAGE, all = memory + DISK_IMAGE;
+	assert.deepEqual(told, [0, ...[1, 2, 3, 4].map((n) => Math.floor(((memory * n) / 4 / all) * 100) / 100), 1]);
 });
 
 test("savePhone refuses with the room line before anything is written, and the phone goes on", async () => {

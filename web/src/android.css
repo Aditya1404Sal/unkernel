@@ -548,6 +548,53 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-key { gap: 6px; }
 .android-key:disabled { opacity: .38; cursor: default; }
 .android-cc[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #row-addfiles, #row-getfiles, #row-files, #row-term, #sync, #stop) { opacity: .38; }
+/* Install APK and Save my phone while busy (aria-busy): the starfield under the icon and the label, the tile not dimmed
+   and Save without its primary white or black (mockup v10.1 item 2 A). */
+#android :is(#row-apk, #row-save) { position: relative; isolation: isolate; }
+#android :is(#row-apk, #row-save) > .cc-starfield { z-index: -1; }
+#android :is(#row-apk, #row-save)[aria-busy="true"] {
+	border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); background: color-mix(in srgb, var(--color-ok) 7%, var(--color-bg));
+	color: var(--color-fg); opacity: 1; cursor: default; text-shadow: 0 1px 2px color-mix(in srgb, var(--color-bg) 85%, transparent);
+}
+.cc-starlabel { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.cc-pct { font: 600 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+/* The starfield (Starfield.tsx): a fill to --p (0 to 100) with its stars clipped to it (each <i> drifts, its ::before
+   twinkles) and a glowing leading edge; data-wait: lit across, the edge sweeping; data-done: full and still. */
+.cc-starfield { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; animation: cc-star-in .3s ease-out both; }
+.cc-starfill {
+	position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 1%); transition: width .25s linear;
+	background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 8%, transparent), color-mix(in srgb, var(--color-ok) 34%, transparent));
+}
+:root[data-theme="light"] .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 12%, transparent), color-mix(in srgb, var(--color-ok) 36%, transparent)); }
+.cc-stars { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--p) * 1%) 0 0); transition: clip-path .25s linear; }
+:root[data-theme="light"] .cc-stars { filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--color-ok) 90%, transparent)); }
+.cc-star { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); animation: cc-star-drift var(--dt) linear var(--dd) infinite; }
+.cc-star::before {
+	content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: .85;
+	background: radial-gradient(circle, #fff 0 28%, color-mix(in srgb, var(--color-ok) 50%, #fff) 44%, transparent 70%);
+	animation: cc-star-twinkle var(--t) ease-in-out var(--d) infinite;
+}
+.cc-star-sp { filter: drop-shadow(0 0 2px var(--color-ok)); }
+.cc-star-sp::before { border-radius: 0; background: #fff; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+.cc-staredge {
+	position: absolute; top: 0; bottom: 0; left: calc(var(--p) * 1%); width: 2px; translate: -1px 0; transition: left .25s linear;
+	background: color-mix(in srgb, var(--color-ok) 55%, #fff); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--color-ok) 70%, transparent);
+	animation: cc-star-pulse 1.4s ease-in-out infinite;
+}
+.cc-starfield[data-wait] .cc-staredge { animation: cc-star-sweep 1.8s ease-in-out infinite; }
+.cc-starfield[data-done] .cc-staredge { opacity: 0; }
+.cc-starfield[data-done] .cc-star, .cc-starfield[data-done] .cc-star::before { animation: none; }
+@keyframes cc-star-in { from { opacity: 0; } }
+@keyframes cc-star-twinkle { 0%, 100% { opacity: .2; scale: .5; } 50% { opacity: 1; scale: 1; } }
+@keyframes cc-star-drift { 0% { translate: -10px 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: 22px 0; opacity: 0; } }
+@keyframes cc-star-pulse { 50% { opacity: .5; } }
+@keyframes cc-star-sweep { from { left: 0%; } to { left: 100%; } }
+/* Reduced motion: the stars stand still and the fill stays; a field with no number has no edge to sweep. */
+@media (prefers-reduced-motion: reduce) {
+	.cc-starfill, .cc-stars, .cc-staredge { transition: none; }
+	.cc-star, .cc-star::before, .cc-staredge { animation: none; }
+	.cc-starfield[data-wait] .cc-staredge { display: none; }
+}
 #android[data-layout="stack"] :is(#row-addfiles, #row-getfiles) { display: none; }
 /* Add files while the portal shows: lit. */
 #row-addfiles[data-on] { background: #164e63; color: #cffafe; border-color: #0e7490; box-shadow: 0 0 12px rgb(34 211 238 / 45%); }

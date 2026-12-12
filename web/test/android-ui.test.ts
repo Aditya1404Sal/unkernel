@@ -7,7 +7,8 @@
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), the files
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
-// relayPending, relayUseOf) and About at an element (openAboutAt), with Node's mock timers for the clock (and the
+// relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
+// uiSaveProgress, apkLabel, saveLabel), with Node's mock timers for the clock (and the
 // frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
@@ -26,6 +27,7 @@ import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartN
 import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
+import { apkLabel, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
 import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
 import { CPUS_KEY } from "../src/android-manifest.ts";
 import { RES_KEY } from "../src/wasmdroid.ts";
@@ -751,4 +753,34 @@ test("switchOff: the switch is off while a share is pending or arriving, on whil
 	for (const receive of [{ stage: "joining" }, { stage: "receiving", n: 1, total: 2, via: "relay" }] as const)
 		assert.equal(switchOff({ ...s, share: null, receive }), true, receive.stage);
 	assert.equal(switchOff({ ...s, share: null, receive: { stage: "ended", text: "x" } }), false);
+});
+
+test("apkProgress: bytes sent give the fraction; null while Android installs; reset on failure", () => {
+	uiApkBusy(true, "Installing…");
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null }, "no bytes sent yet");
+	uiApkBusy(true, "Installing…", 0.4);
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: 0.4 });
+	uiApkBusy(true, "Installing…", null);
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null }, "sent: Android installs");
+	uiApkBusy(false, "Install APK");
+	assert.equal(androidUi.get().apkBusy, null, "a failed (or ended) install puts the tile back");
+	// A save's progress starts with no number and goes with the save.
+	uiSaving(true);
+	assert.equal(androidUi.get().saveProgress, null);
+	uiSaveProgress(0.6);
+	assert.equal(androidUi.get().saveProgress, 0.6);
+	uiSaving(false);
+	assert.equal(androidUi.get().saveProgress, null);
+});
+
+test('the tile label reads "Installing… 40%" and "Saving… 60%"', () => {
+	const words = (l: ReturnType<typeof apkLabel>) => l && [l.text, l.pct].filter(Boolean).join(" ");
+	assert.equal(words(apkLabel({ label: "Installing…", progress: 0.4 })), "Installing… 40%");
+	assert.equal(words(apkLabel({ label: "Installing…", progress: null })), "Installing…", "no number while Android installs");
+	assert.equal(words(apkLabel({ label: "Installing…", progress: 0.29 })), "Installing… 29%", "whole percents, rounded down");
+	assert.equal(words(apkLabel({ label: "Installing…", progress: 1 })), "Installing… 100%");
+	assert.equal(apkLabel(null), null, "idle: the tile's own label");
+	assert.equal(words(saveLabel(true, 0.6)), "Saving… 60%");
+	assert.equal(words(saveLabel(true, null)), "Saving…");
+	assert.equal(saveLabel(false, 0.6), null);
 });

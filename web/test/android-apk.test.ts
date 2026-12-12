@@ -69,7 +69,7 @@ test("androidReason: the text in Failure [...], brackets inside it kept; else th
 	assert.equal(androidReason("  Error: Unknown option: -Q\n"), "Error: Unknown option: -Q", "no Failure [...]: the output");
 });
 
-/** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK; `busy` what setBusy was told. */
+/** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK; `busy` what setBusy was told, `shares` its progress. */
 function page(busy?: () => string | undefined, dataBlocks?: () => number | undefined) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const statuses: Array<[string, string]> = [];
@@ -78,16 +78,17 @@ function page(busy?: () => string | undefined, dataBlocks?: () => number | undef
 	const input = { files: null as unknown, value: "", click: () => {}, addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
 	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
 	const told: Array<[boolean, string]> = [];
+	const shares: Array<number | null | undefined> = [];
 	const explained = { n: 0 };
 	const apk = apkInstall({
-		zone: zone as unknown as HTMLElement, setBusy: (b, label) => void told.push([b, label]), input: input as unknown as HTMLInputElement,
+		zone: zone as unknown as HTMLElement, setBusy: (b, label, share) => void (told.push([b, label]), shares.push(share)), input: input as unknown as HTMLInputElement,
 		status: (k, v) => void (v === null ? cleared.push(k) : statuses.push([k, v])), log: () => {}, busy, explain: () => void explained.n++, dataBlocks,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
 		change!();
 	};
-	return { apk, statuses, cleared, pick, busy: told, explained };
+	return { apk, statuses, cleared, pick, busy: told, shares, explained };
 }
 const apkFile = (name: string) => new File([new Uint8Array(4096)], name);
 
@@ -207,6 +208,19 @@ test("the status lines of real runs give the page's toasts: an app opened, a fai
 	f.pick(apkFile("Etar.apk"));
 	await new Promise((r) => setTimeout(r, 10));
 	assert.deepEqual(toasts(f.statuses), [{ msg: "The APK did not install: cmd package list packages -f: no list here", stay: true }]);
+});
+
+test("setBusy's progress: the share of the file's bytes sent, null while Android installs, then the tile goes back", async () => {
+	let lists = 0;
+	const { vm } = fakeVm((_cmd, args) => (args.join(" ") === "package list packages -f" ? done(lists++ ? "package:/data/app/~~A1==/a.b-B2==/base.apk=a.b" : "") : done("No activity found\n")));
+	(vm as unknown as { spawn: unknown }).spawn = installs();
+	const p = page();
+	p.apk.ready(vm);
+	p.pick(apkFile("Etar.apk"));
+	await new Promise((r) => setTimeout(r, 50));
+	assert.equal(p.apk.runs[0]!.result, "no-icon", JSON.stringify(p.apk.runs[0]));
+	assert.deepEqual(p.shares, [null, 1, null, undefined], "no number before the send, its bytes while it runs, none while Android installs");
+	assert.deepEqual(p.busy.at(-1), [false, "Install APK"]);
 });
 
 const SPLIT = "This file is not a complete, signed APK. If it came out of a bundle, install the whole bundle file (.apks, .xapk or .apkm).";

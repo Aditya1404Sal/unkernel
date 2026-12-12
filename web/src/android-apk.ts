@@ -28,10 +28,10 @@
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
 // start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
 // never navigates away from the running Android to show the file. The page is told when an install
-// starts and ends (`setBusy`, for its Install APK button), and wires that button's click to the
-// file input. installing() names the file of the install that runs, which the page's change of
-// CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped or picked alone
-// is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone, android-drop.ts.
+// starts and ends, and the share of its bytes sent (`setBusy`, for its Install APK button), and wires
+// that button's click to the file input. installing() names the file of the install that runs, which
+// the page's change of CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped
+// or picked alone is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone, android-drop.ts.
 // An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
 // ahead; the status line `apk room` says so before the install starts (after the free-space check), with both sizes
 // (`ApkRun.saveRoom`), and is removed when the file is refused or the install fails before it ended.
@@ -77,8 +77,8 @@ export interface ApkRun {
 interface Options {
 	/** Where a drop installs (the phone column). */
 	zone: HTMLElement;
-	/** An install runs (busy, "Installing…") or ended (not busy, "Install APK"): the Install APK button's state and label. */
-	setBusy: (busy: boolean, label: string) => void;
+	/** An install runs (busy, "Installing…", the share of its bytes sent, null while none are) or ended (not busy, "Install APK"). */
+	setBusy: (busy: boolean, label: string, progress?: number | null) => void;
 	/** The file input a pick comes from (its change event). */
 	input: HTMLInputElement;
 	/** A status line set (null: removed). */
@@ -253,9 +253,10 @@ export async function cleanup(v: KernelHandle, what: string, cmd: string, args: 
  * Copies an .xapk's game data, as root, through a root-only staging folder (OBB_STAGE): each file is written there (dd,
  * counted against the entry's size), given to the app's uid, then renamed into OBB_ROOT/<pkg> with `mv -T`, which never
  * follows a link at the target. No root call opens or changes a path the app can change. Any failure removes the stage,
- * the files moved and the folder this call made, and throws the reason. `say` gets the progress line without the file's head.
+ * the files moved and the folder this call made, and throws the reason. `say` gets the progress line without the file's
+ * head, and while bytes go the game data's bytes sent so far.
  */
-export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
+export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string, sent?: number) => void, limitMs = IDLE_MS): Promise<void> {
 	const dir = `${OBB_ROOT}/${pkg}`;
 	let running: Subprocess | undefined;
 	const w = idleWatch(limitMs, () => running?.kill("KILL"));
@@ -267,7 +268,7 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 		return x;
 	};
 	const moved: string[] = [];
-	let made = false;
+	let made = false, before = 0;
 	try {
 		w.arm();
 		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
@@ -286,7 +287,7 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			err.catch(() => {});
 			let sent = 0;
 			let shown = 0;
-			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`);
+			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`, before + sent);
 			line();
 			try {
 				sent = await w.guard(pipeCounted(stream, p.stdin, g.entry.size, (n) => {
@@ -312,6 +313,7 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			}
 			if (sent !== g.entry.size) throw new Error(`${g.name}: ${sent} of ${g.entry.size} bytes written`);
 			line();
+			before += sent;
 		}
 		const staged = game.map((g) => `${OBB_STAGE}/${g.name}`);
 		await sh("chmod", ["660", ...staged]);
@@ -348,11 +350,12 @@ const sessionReason = (reason: string) =>
 
 /**
  * Installs a bundle's parts in one Android install session; resolves to the commit's output. `say` gets the progress
- * line without the file's head. Android's install-write answers Success with the declared size even when fewer bytes
- * came, so the page counts what it sends and abandons the session when a part's count is not its size.
+ * line without the file's head, and while bytes go the parts' bytes sent so far. Android's install-write answers Success
+ * with the declared size even when fewer bytes came, so the page counts what it sends and abandons the session when a
+ * part's count is not its size.
  */
-export async function installSession(v: KernelHandle, file: Blob, plan: BundlePlan, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<string> {
-	let running: Subprocess | undefined;
+export async function installSession(v: KernelHandle, file: Blob, plan: BundlePlan, r: ApkRun, say: (m: string, sent?: number) => void, limitMs = IDLE_MS): Promise<string> {
+	let running: Subprocess | undefined, before = 0;
 	const w = idleWatch(limitMs, () => running?.kill("KILL"));
 	const since = () => `${s(performance.now() - r.at)} s`;
 	const outText = (x: ExecResult) => `${x.stdout}${x.stderr}`.trim();
@@ -372,7 +375,7 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		err.catch(() => {});
 		let sent = 0;
 		const head = `part ${i + 1} of ${plan.parts.length} (${part.file}): sending `;
-		const line = () => say(`${head}${MiB(sent)} of ${MiB(entry.size)} MiB to Android (${since()})`);
+		const line = () => say(`${head}${MiB(sent)} of ${MiB(entry.size)} MiB to Android (${since()})`, before + sent);
 		line();
 		let shown = performance.now();
 		// EPIPE: Android stopped reading (it refused the part), and its answer says why. Any other error is the
@@ -398,6 +401,7 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		if (end.type !== "exit" || end.code !== 0 || !/^Success/m.test(stdout))
 			throw new Error(answer ? sessionReason(androidReason(answer)) : `cmd package install-write ended: ${JSON.stringify(end)}`);
 		if (sent !== entry.size) throw new Error(`the file is damaged: ${part.file} holds ${sent} bytes, and its directory says ${entry.size}`);
+		before += sent;
 	};
 	let id: string | undefined;
 	let committed = false;
@@ -435,7 +439,15 @@ export function apkInstall(o: Options) {
 	let neverWhy: string | undefined;
 
 	const since = (r: ApkRun) => `${s(performance.now() - r.at)} s`;
-	const show = (r: ApkRun, m: string) => o.status("apk", `${r.file} (${size(r.size)}): ${m}`);
+	/** The progress last told to setBusy: the share of the install's bytes sent, null while none are. */
+	let told: number | null = null;
+	/** The status line; for the install that runs, its progress too (`share`: none sent, the default, as while Android installs). */
+	const show = (r: ApkRun, m: string, share: number | null = null) => {
+		o.status("apk", `${r.file} (${size(r.size)}): ${m}`);
+		if (r !== current || share === told) return;
+		told = share;
+		o.setBusy(true, "Installing…", share);
+	};
 
 	async function send(v: KernelHandle, file: File, r: ApkRun): Promise<string> {
 		r.sending = Math.round(performance.now());
@@ -454,7 +466,7 @@ export function apkInstall(o: Options) {
 					const now = performance.now();
 					if (now - shown > 250) {
 						shown = now;
-						show(r, `sending ${MiB(sent)} of ${MiB(file.size)} MiB to Android (${since(r)})`);
+						show(r, `sending ${MiB(sent)} of ${MiB(file.size)} MiB to Android (${since(r)})`, sent / file.size);
 					}
 					ctl.enqueue(c);
 				},
@@ -503,7 +515,8 @@ export function apkInstall(o: Options) {
 		}
 		const v = vm;
 		current = r;
-		o.setBusy(true, "Installing…");
+		told = null;
+		o.setBusy(true, "Installing…", null);
 		try {
 			show(r, `reading the installed packages (${since(r)})`);
 			// What the file is comes from its zip directory. A .apk the reader cannot read goes the plain way (Android answers).
@@ -543,7 +556,10 @@ export function apkInstall(o: Options) {
 				}
 			}
 			const before = await codePaths(v);
-			if (plan) r.android = await installSession(v, file, plan, r, (m) => show(r, m));
+			// The bar goes over all the bytes the install sends: the parts, then any game data after Android installed them.
+			const total = plan ? plan.partBytes + plan.gameBytes : file.size;
+			const share = (sent: number | undefined) => (sent === undefined || !total ? null : sent / total);
+			if (plan) r.android = await installSession(v, file, plan, r, (m, sent) => show(r, m, share(sent)));
 			else await send(v, file, r);
 			r.installed = Math.round(performance.now());
 			const after = await codePaths(v);
@@ -555,7 +571,7 @@ export function apkInstall(o: Options) {
 			if (plan?.game.length) {
 				if (pkg !== plan.pkg) throw new Error(`installed ${pkg}, but its game data was not copied: the bundle's manifest.json names ${plan.pkg}, and Android installed ${pkg}`);
 				try {
-					await writeGameData(v, file, plan.game, pkg, r, (m) => show(r, m));
+					await writeGameData(v, file, plan.game, pkg, r, (m, sent) => show(r, m, share(sent === undefined ? undefined : plan.partBytes + sent)));
 				} catch (e) {
 					throw new Error(`installed ${pkg}, but its game data was not copied: ${(e as Error).message}`);
 				}
