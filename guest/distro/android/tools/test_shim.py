@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Aditya Salunkhe
 # release.sh, the android build's choice of release: 17's print equals testdata/release-17.txt (the inputs, lists and
-# rootfs files of the build before the split), bad names and deltas stop it, the bisect switches still replace the
+# rootfs files of the build before the split, plus its dark wallpaper, ocean night), bad names and deltas stop it, the bisect switches still replace the
 # lists, only version.sh picks the wallpapers, kw-init's data folder is a compile-time define, and the redroid family
 # is an empty slot. Runs release.sh with /bin/bash (macOS's 3.2 included).
 #
@@ -57,10 +57,14 @@ class Shim(unittest.TestCase):
             self.assertIn(w, r.stderr)
 
     def test_17_is_v9(self):
+        """Everything but the wallpaper pair is v9's; 17's dark wallpaper is ocean night (light stays dawn)."""
         r = run(["release.sh", "--print"])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "")
         self.assertEqual(r.stdout, self.golden)
+        self.assertIn("wall_light=dawn\nwall_dark=ocean-night\n", self.golden)
+        v9 = [l for l in self.golden.splitlines() if not l.startswith("wall_")]
+        self.assertEqual([l for l in r.stdout.splitlines() if not l.startswith("wall_")], v9)
 
     def test_17_named(self):
         r = run([RELEASE, "--print"], cwd="/", ANDROID_RELEASE="17")
@@ -104,19 +108,18 @@ class Shim(unittest.TestCase):
         self.assertEqual(r.stdout.splitlines(), want)
 
     def test_wallpapers_only_from_version_sh(self):
-        """A version that sets one prints both after epoch (unset: dawn, crop); 17 sets none, and the caller's
-        environment picks none."""
-        want = self.golden.replace("epoch=1795910400\n", "epoch=1795910400\nwall_light=dawn\nwall_dark=ocean-night\n")
-        want = want.replace("release=17\n", "release=t\n")
-        r = run(["release.sh", "--print"], KW_ANDROID_VERSIONS=self.fixture(["ANDROID_WALL_DARK=ocean-night"]),
-                ANDROID_RELEASE="t", ANDROID_WALL_LIGHT="teal-day")
+        """A version that sets one prints both after epoch (unset: dawn, crop); 17 sets its dark one, and the
+        caller's environment picks none."""
+        want = self.golden.replace("wall_light=dawn\n", "wall_light=teal-day\n").replace("release=17\n", "release=t\n")
+        r = run(["release.sh", "--print"], KW_ANDROID_VERSIONS=self.fixture(["ANDROID_WALL_LIGHT=teal-day"]),
+                ANDROID_RELEASE="t", ANDROID_WALL_LIGHT="ember-day")
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual(r.stdout, want)
         r = run(["release.sh", "--print"], ANDROID_WALL_LIGHT="teal-day", ANDROID_WALL_DARK="teal-night")
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual(r.stdout, self.golden)
         r = run(["-c", '. ./release.sh; echo "$ANDROID_WALL_LIGHT $ANDROID_WALL_DARK"'], ANDROID_WALL_DARK="teal-night")
-        self.assertEqual((r.returncode, r.stderr, r.stdout), (0, "", "dawn crop\n"))
+        self.assertEqual((r.returncode, r.stderr, r.stdout), (0, "", "dawn ocean-night\n"))
 
     def test_bisect_switches(self):
         """KW_ANDROID_TRIM and KW_ANDROID_APEX_KEEP replace the lists (no delta checks); virt.apex's line must stay."""

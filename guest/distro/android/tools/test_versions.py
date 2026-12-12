@@ -167,6 +167,12 @@ class Versions(unittest.TestCase):
                     with open(os.path.join(VERSIONS, rel, name), "rb") as f:
                         self.assertIn(f"{name} {sha(f.read())}", values(out, "list"))
 
+    def test_17_dark_wallpaper_is_ocean_night(self):
+        """17 sets only its dark key: release.sh prints the pair with the light one at its default, dawn."""
+        out = printed(self, "17")
+        self.assertEqual(values(out, "wall_dark"), ["ocean-night"])
+        self.assertEqual(values(out, "wall_light"), ["dawn"])
+
     def test_15s_trim_adds_its_moved_apps_and_wifi_daemons(self):
         add = sourced(self, "15", "echo $TRIM_ADD")
         self.assertEqual(add, VULKAN + [

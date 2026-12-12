@@ -4,6 +4,8 @@
 # name, the SDK, the deltas to the family's trim list, the APEX lines and the
 # binaries patch-bins.py patches.
 ANDROID_FAMILY=lineage
+# The dark wallpaper is ocean night; the light one stays the default, dawn.
+ANDROID_WALL_DARK=ocean-night
 
 # LineageOS 24.0 (Android 17), the build of 2026-11-29 for QEMU's arm64 virt
 # machine (lineage_virtio_arm64only, a user build with test keys) from
