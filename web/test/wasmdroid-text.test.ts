@@ -937,6 +937,10 @@ test("legal.html carries every source link of SITE and the licences page", () =>
 	assert.ok(!/href="\/[^"]*"/.test(legalPage), "no root-absolute link");
 });
 
+test("legal.html links the jqssun build of each shipped Android version", () => {
+	for (const v of ["16", "17"] as const) assert.ok(legalPage.includes(`href="${VERSIONS[v].build}"`), v);
+});
+
 /** legal.html's words, without tags and with spaces made single. */
 const legalText = legalPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 
