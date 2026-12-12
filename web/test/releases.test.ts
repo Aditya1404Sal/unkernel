@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The site's releases (src/releases.ts): what a visit does with a saved phone (saveChoice: its build and its memory),
-// the releases list as the page reads it (parseReleases, fetchReleases), and the build facts a release names
-// (servedBuild, RELEASE_MEMORY_MIB).
+// The site's releases (src/releases.ts): what a visit does with a saved phone (saveChoice: its build, its Android version
+// and its memory), the releases list as the page reads it (parseReleases, fetchReleases: images per version), and the
+// build facts a release names (servedBuild, pageBuilds, releaseBuilds, RELEASE_MEMORY_MIB).
 //
 //   node --test web/test/releases.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { memoryRefusal, saveBuildMismatch, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, parseReleases, releaseHref, releaseName, saveChoice, servedBuild, type Release } from "../src/releases.ts";
+import { memoryRefusal, saveBuildMismatch, type AndroidPage, type Served } from "../src/android-manifest.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -26,20 +26,22 @@ function served(): Served {
 const MIB = 64;
 const OLD_BUILD = { kernel: "0badc0ffee00", image: sha("b"), virgl: sha("3"), glue: sha("4") };
 const release = (id: string, build: Release["build"], over: Partial<Release> = {}): Release =>
-	({ id, path: `/${id}/`, date: "2026-12-09", build, memoryMiB: MIB, changes: [`${id} changes.`], ...over });
+	({ id, path: `/${id}/`, date: "2026-12-09", build, images: {}, memoryMiB: MIB, changes: [`${id} changes.`], ...over });
+/** The builds of a page that serves 17 alone, as `s`. */
+const only17 = (s: Served): PageBuilds => ({ "17": servedBuild(s) });
 
 test("saveChoice", () => {
 	const s = served();
 	const v6 = release("v6", OLD_BUILD), v7 = release("v7", servedBuild(s));
 	// This page's build continues, whatever release the save names (a page-only fix keeps the build).
-	for (const id of ["v7", "v6"]) assert.deepEqual(saveChoice(saveManifest({ release: id }), s, [v6, v7], MIB), { kind: "continue" }, id);
-	assert.deepEqual(saveChoice(saveManifest({ release: "v6" }), s, [], MIB), { kind: "continue" }, "no list needed");
+	for (const id of ["v7", "v6"]) assert.deepEqual(saveChoice(saveManifest({ release: id }), only17(s), [v6, v7], MIB), { kind: "continue", android: "17" }, id);
+	assert.deepEqual(saveChoice(saveManifest({ release: "v6" }), only17(s), [], MIB), { kind: "continue", android: "17" }, "no list needed");
 	// Another build that a kept release runs: the update card, with that release and the latest (the list's last).
 	const other = saveManifest({ release: "v6", build: OLD_BUILD });
-	assert.deepEqual(saveChoice(other, s, [v6, v7], MIB), { kind: "update", old: v6, latest: v7 });
+	assert.deepEqual(saveChoice(other, only17(s), [v6, v7], MIB), { kind: "update", old: v6, latest: v7, android: "17" });
 	// Another build that no kept release runs: gone, with the save's release id.
-	assert.deepEqual(saveChoice(other, s, [v7], MIB), { kind: "gone", old: "v6" });
-	assert.deepEqual(saveChoice(other, s, [], MIB), { kind: "gone", old: "v6" });
+	assert.deepEqual(saveChoice(other, only17(s), [v7], MIB), { kind: "gone", old: "v6" });
+	assert.deepEqual(saveChoice(other, only17(s), [], MIB), { kind: "gone", old: "v6" });
 });
 
 test("saveChoice: a build counts only when all four facts match, and the save's own release wins among kept ones of its build", () => {
@@ -47,15 +49,15 @@ test("saveChoice: a build counts only when all four facts match, and the save's 
 	for (const k of ["kernel", "image", "virgl", "glue"] as const) {
 		const build = { ...servedBuild(s), [k]: k === "kernel" ? "1234" : sha("5") };
 		const m = saveManifest({ release: "v7", build });
-		assert.deepEqual(saveChoice(m, s, [v7], MIB), { kind: "gone", old: "v7" }, k);
+		assert.deepEqual(saveChoice(m, only17(s), [v7], MIB), { kind: "gone", old: "v7" }, k);
 	}
 	// Two kept releases of the same build (a page release): the save's own, else the newest of them.
 	const a = release("v8", OLD_BUILD), b = release("v9", OLD_BUILD), v10 = release("v10", servedBuild(s));
-	assert.deepEqual(saveChoice(saveManifest({ release: "v8", build: OLD_BUILD }), s, [a, b, v10], MIB), { kind: "update", old: a, latest: v10 });
-	assert.deepEqual(saveChoice(saveManifest({ release: "v1", build: OLD_BUILD }), s, [a, b, v10], MIB), { kind: "update", old: b, latest: v10 });
+	assert.deepEqual(saveChoice(saveManifest({ release: "v8", build: OLD_BUILD }), only17(s), [a, b, v10], MIB), { kind: "update", old: a, latest: v10, android: "17" });
+	assert.deepEqual(saveChoice(saveManifest({ release: "v1", build: OLD_BUILD }), only17(s), [a, b, v10], MIB), { kind: "update", old: b, latest: v10, android: "17" });
 	// On an older page, a save of the newest release: it is both the old and the latest.
-	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: servedBuild(s) }), { ...s, kernel: { ...s.kernel, buildId: "77" } }, [v7, v10], MIB),
-		{ kind: "update", old: v10, latest: v10 });
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: servedBuild(s) }), only17({ ...s, kernel: { ...s.kernel, buildId: "77" } }), [v7, v10], MIB),
+		{ kind: "update", old: v10, latest: v10, android: "17" });
 });
 
 test("saveChoice agrees with the page's gates (saveBuildMismatch, then memoryRefusal), and servedBuild is what a save records", () => {
@@ -65,7 +67,7 @@ test("saveChoice agrees with the page's gates (saveBuildMismatch, then memoryRef
 	for (const build of [saveManifest().build, OLD_BUILD, { ...OLD_BUILD, kernel: "6d76af28e3c0" }]) {
 		for (const memoryMiB of [MIB, 2048]) {
 			const m = saveManifest({ build, memoryMiB });
-			assert.equal(saveChoice(m, s, [], MIB).kind === "continue", (saveBuildMismatch(m, s) ?? memoryRefusal(m, MIB)) === null, JSON.stringify({ build, memoryMiB }));
+			assert.equal(saveChoice(m, only17(s), [], MIB).kind === "continue", (saveBuildMismatch(m, s) ?? memoryRefusal(m, MIB)) === null, JSON.stringify({ build, memoryMiB }));
 		}
 	}
 });
@@ -74,8 +76,8 @@ test("saveChoice: same build and memory → continue", () => {
 	const s = served();
 	for (const mib of [MIB, 1536, 2048]) {
 		const m = saveManifest({ release: "v7", memoryMiB: mib });
-		assert.deepEqual(saveChoice(m, s, [release("v7", servedBuild(s), { memoryMiB: mib })], mib), { kind: "continue" }, String(mib));
-		assert.deepEqual(saveChoice(m, s, [], mib), { kind: "continue" }, `${mib}: no list needed`);
+		assert.deepEqual(saveChoice(m, only17(s), [release("v7", servedBuild(s), { memoryMiB: mib })], mib), { kind: "continue", android: "17" }, String(mib));
+		assert.deepEqual(saveChoice(m, only17(s), [], mib), { kind: "continue", android: "17" }, `${mib}: no list needed`);
 	}
 });
 
@@ -84,19 +86,69 @@ test("saveChoice: same build, other memory → update to the kept release of tha
 	const v7 = release("v7", servedBuild(s), { memoryMiB: 2048 }), v9 = release("v9", servedBuild(s), { memoryMiB: 1536 });
 	// A 2048 MiB save on a 1536 MiB page of the same build: the update card to v7, never continue.
 	const old = saveManifest({ release: "v7", memoryMiB: 2048 });
-	assert.deepEqual(saveChoice(old, s, [v7, v9], 1536), { kind: "update", old: v7, latest: v9 });
+	assert.deepEqual(saveChoice(old, only17(s), [v7, v9], 1536), { kind: "update", old: v7, latest: v9, android: "17" });
 	// The release it names does not win against its memory.
-	assert.deepEqual(saveChoice(saveManifest({ release: "v9", memoryMiB: 2048 }), s, [v7, v9], 1536), { kind: "update", old: v7, latest: v9 });
+	assert.deepEqual(saveChoice(saveManifest({ release: "v9", memoryMiB: 2048 }), only17(s), [v7, v9], 1536), { kind: "update", old: v7, latest: v9, android: "17" });
 	// No kept release of its build and memory: gone.
-	assert.deepEqual(saveChoice(old, s, [v9], 1536), { kind: "gone", old: "v7" });
-	assert.deepEqual(saveChoice(old, s, [release("v8", OLD_BUILD, { memoryMiB: 2048 }), v9], 1536), { kind: "gone", old: "v7" });
+	assert.deepEqual(saveChoice(old, only17(s), [v9], 1536), { kind: "gone", old: "v7" });
+	assert.deepEqual(saveChoice(old, only17(s), [release("v8", OLD_BUILD, { memoryMiB: 2048 }), v9], 1536), { kind: "gone", old: "v7" });
 	// On v7's page (2048 MiB) the same save continues.
-	assert.deepEqual(saveChoice(old, s, [v7, v9], 2048), { kind: "continue" });
+	assert.deepEqual(saveChoice(old, only17(s), [v7, v9], 2048), { kind: "continue", android: "17" });
+});
+
+/** v10's page: 17's build (v9's) and 16's, which differs from it by the image alone. */
+const B17 = { kernel: "6d76af28e3c0", image: sha("a"), virgl: sha("1"), glue: sha("2") };
+const B16 = { ...B17, image: sha("6") };
+const v10Builds: PageBuilds = { "17": B17, "16": B16 };
+
+test("saveChoice: a 16 save on a page serving 16 → continue 16", () => {
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B16 }), v10Builds, [], MIB), { kind: "continue", android: "16" });
+	// Its memory still counts.
+	const v10 = release("v10", B17, { images: { "16": B16.image }, memoryMiB: 2048 });
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B16, memoryMiB: 2048 }), v10Builds, [v10], MIB),
+		{ kind: "update", old: v10, latest: v10, android: "16" });
+});
+
+test("saveChoice: a v9 save on v10's builds (same 17 build) → continue 17", () => {
+	assert.deepEqual(saveManifest().build, B17);
+	assert.deepEqual(saveChoice(saveManifest({ release: "v9" }), v10Builds, [], MIB), { kind: "continue", android: "17" });
+});
+
+test("saveChoice: a 16 save of a kept release's images → update, android 16", () => {
+	const v10 = release("v10", B17, { images: { "16": B16.image } });
+	const N17 = { ...B17, kernel: "0123abcd" }, v11 = release("v11", N17, { images: { "16": sha("8") } });
+	const builds: PageBuilds = { "17": N17, "16": { ...N17, image: sha("8") } };
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B16 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "16" });
+	// The same save names a release that no longer runs it: the newest kept one that does.
+	assert.deepEqual(saveChoice(saveManifest({ release: "v11", build: B16 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "16" });
+	// v10's 17 save is 17's there.
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B17 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "17" });
+});
+
+test("saveChoice: a save of nothing kept → gone", () => {
+	const v10 = release("v10", B17, { images: { "16": B16.image } });
+	const m = saveManifest({ release: "v10", build: { ...B16, image: sha("9") } });
+	assert.deepEqual(saveChoice(m, v10Builds, [v10], MIB), { kind: "gone", old: "v10" });
+	// A 16 image on a release's 17 build of another kernel is no build it runs.
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: { ...B16, kernel: "77" } }), v10Builds, [v10], MIB), { kind: "gone", old: "v10" });
+});
+
+test("pageBuilds, releaseBuilds and versionOfImage: 17's build, and each other version's with its own image", () => {
+	const s = served();
+	const p: AndroidPage = { ...s, versions: { "16": { ...s.distro, sha256: sha("5"), imageSha256: sha("6") } } };
+	assert.deepEqual(pageBuilds({ ...s, versions: {} }), { "17": servedBuild(s) });
+	assert.deepEqual(pageBuilds(p), { "17": B17, "16": B16 }, "the image the guest sees, not the served file");
+	assert.deepEqual(releaseBuilds(release("v9", B17)), { "17": B17 });
+	assert.deepEqual(releaseBuilds(release("v10", B17, { images: { "16": B16.image, "15": sha("7") } })), { "17": B17, "16": B16, "15": { ...B17, image: sha("7") } });
+	assert.equal(versionOfImage(v10Builds, B16), "16");
+	assert.equal(versionOfImage(v10Builds, B17), "17");
+	assert.equal(versionOfImage(v10Builds, { ...B16, glue: sha("3") }), null);
+	assert.equal(versionOfImage({}, B17), null);
 });
 
 test("saveChoice: a gone save's release id is shown cleaned (a loaded file's is untrusted)", () => {
 	const m = (r: string) => saveManifest({ release: r, build: OLD_BUILD });
-	assert.deepEqual(saveChoice(m("<b>v5</b>"), served(), [], MIB), { kind: "gone", old: "bv5b" });
+	assert.deepEqual(saveChoice(m("<b>v5</b>"), only17(served()), [], MIB), { kind: "gone", old: "bv5b" });
 	assert.equal(releaseName("v6"), "v6");
 	assert.equal(releaseName("7.0.0-rc_1"), "7.0.0-rc_1");
 	assert.equal(releaseName("x".repeat(40)), "x".repeat(32));
@@ -121,6 +173,33 @@ test("parseReleases: the site's list, latest last; a list or entry out of shape 
 		["an id twice", [v7, v7]],
 	];
 	for (const [what, list] of bad) assert.throws(() => parseReleases(list), /the releases list/, what);
+});
+
+test("parseReleases reads images: the image of each version served beside 17", () => {
+	const v10 = release("v10", OLD_BUILD, { images: { "16": sha("6"), "15": sha("7") } });
+	assert.deepEqual(parseReleases([v10]), [v10]);
+	assert.deepEqual(parseReleases([release("v10", OLD_BUILD, { images: { "16": sha("6") } })])[0]!.images, { "16": sha("6") });
+});
+
+test("parseReleases: no images → {}", () => {
+	const { images: _, ...v9 } = release("v9", OLD_BUILD);
+	assert.deepEqual(parseReleases([v9]), [{ ...v9, images: {} }]);
+});
+
+test("parseReleases refuses images of 17 or another key, or one that is not a SHA-256", () => {
+	const v10 = release("v10", OLD_BUILD);
+	const bad: [string, unknown][] = [
+		["17's", { "17": sha("6") }],
+		["14's", { "14": sha("6") }],
+		["a word key", { android16: sha("6") }],
+		["not a SHA-256", { "16": "x" }],
+		["upper case", { "16": sha("A") }],
+		["a number", { "16": 16 }],
+		["a list", [sha("6")]],
+		["null", null],
+		["a string", sha("6")],
+	];
+	for (const [what, images] of bad) assert.throws(() => parseReleases([{ ...v10, images }]), /^Error: the releases list is refused: v10 /, what);
 });
 
 test("parseReleases: a kept entry without memoryMiB reads 2048", () => {
@@ -155,10 +234,14 @@ test("this page is release v9, of 2048 MiB phones", () => {
 	assert.equal(RELEASE_MEMORY_MIB, 2048);
 });
 
-test("releaseHref: a release's page keeps the visit's query, never a bare question mark", () => {
-	assert.equal(releaseHref("/v6/", ""), "/v6/");
-	assert.equal(releaseHref("/v6/", "?"), "/v6/");
-	assert.equal(releaseHref("/v6/", "?gpu=0&cpus=4"), "/v6/?gpu=0&cpus=4");
+test("releaseHref: a release's page keeps the visit's query and names the android version", () => {
+	assert.equal(releaseHref("/v6/", "", "17"), "/v6/?android=17");
+	assert.equal(releaseHref("/v6/", "?", "17"), "/v6/?android=17");
+	assert.equal(releaseHref("/v6/", "?gpu=0&cpus=4", "17"), "/v6/?gpu=0&cpus=4&android=17");
+	assert.equal(releaseHref("/v10/", "?cpus=8", "16"), "/v10/?cpus=8&android=16");
+	// The version given replaces the visit's; the other parameters are kept as written.
+	assert.equal(releaseHref("/v10/", "?android=15&wisp=wss://relay.example/&android=17", "16"), "/v10/?wisp=wss://relay.example/&android=16");
+	assert.equal(releaseHref("/v10/", "?%61ndroid=15&x=%2F", "16"), "/v10/?x=%2F&android=16");
 });
 
 test("RELEASE_CHANGES: what v9 brings, in plain words", () => {

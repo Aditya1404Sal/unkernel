@@ -45,13 +45,16 @@ declare module "virtual:unkernel-kernel" {
 /**
  * The android page's kernel, image and GL renderer files (vite.config.ts,
  * web/scripts/kernel.ts androidSource()): URLs relative to the page, and what
- * the page checks of them; null, and why, when the page has no Android.
+ * the page checks of them, and the image of each version served beside 17;
+ * null, and why, when the page has no Android.
  */
 declare module "virtual:unkernel-android" {
+	type Distro = { url: string; size: number; sha256: string; imageSha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	export const android: {
 		kernel: { url: string; size: number; sha256: string; buildId: string };
-		distro: { url: string; size: number; sha256: string; imageSha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
+		distro: Distro;
 		gl: { virgl: { file: string; size: number; sha256: string }; glue: { file: string; sha256: string } };
+		versions: Partial<Record<"15" | "16", Distro>>;
 	} | null;
 	export const androidWhy: string;
 }

@@ -3199,6 +3199,17 @@ panel's rows, tiles and settings with their components.
   `KW_ANDROID_DISTRO_URL` (absolute, or relative to the page; the image
   with Range requests, one strong ETag and CORP, as `/distros/` files
   have). A build without both has no Android.
+- **Android 15 and 16** (`src/android-versions.ts`: each version's
+  LineageOS, its browser names and its site paths; 17 keeps v9's) are
+  served beside 17 by their images alone, with 17's kernel and renderer
+  (`AndroidPage.versions`; `servedFor`, `servedVersions` in
+  `src/android-manifest.ts`). A build takes `KW_ANDROID_DISTRO_15` and
+  `KW_ANDROID_DISTRO_16` with `KW_ANDROID_DISTRO_URL_15` and
+  `KW_ANDROID_DISTRO_URL_16` (`versionFiles()`, `androidVersions()`;
+  a file without its URL, a URL without its file, or a file that is not
+  there fails the build). The dev server also serves the local build's,
+  `vendor/build/android-<v>/android.erofs` when it is there (never in a
+  build), at `/distros/android-15.erofs` and `/distros/android-16.erofs`.
 - **A remapped image** (`servedImage()` in `web/scripts/kernel.ts`): with
   `<image>.remap.json` (`{ chunkSize, served, front, apps, imageSha256 }`,
   `guest/tools/image-remap.py`) beside the served file, the front is
@@ -4220,10 +4231,15 @@ URLs are absolute, so the site's `/` is a copy of the latest release's
 page) and with `KW_ANDROID_KERNEL_URL=/<id>/_android/unkernel.wasm`. A
 build of the android page writes `android-release.json` beside it (the
 release, its path, `servedBuild`: the kernel build id, the image the
-guest sees, the renderer's SHA-256s, and `memoryMiB`), from which the
+guest sees, the renderer's SHA-256s, `images`: the image the guest sees
+of each version served beside 17, and `memoryMiB`), from which the
 deploy's assembly writes the site's `/releases.json` (kept releases, latest
-last; an entry without `memoryMiB`, v7's, reads 2048); the sets stay at
-`/lineage/`. A release is one phone build and memory and stays runnable: a
+last; an entry without `memoryMiB`, v7's, reads 2048; one without `images`
+serves 17 alone; a kept release may gain a version's image, never change
+or lose one); the sets stay at
+`/lineage/`. A release is one phone build per version (`releaseBuilds`,
+`pageBuilds`; a save's version is the one whose build it is,
+`versionOfImage`) and one memory, and stays runnable: a
 saved phone of another build or memory (`saveChoice`: the welcome card and
 Load from file compare both, `saveBuildMismatch` then `memoryRefusal`) gets
 the update card when a kept release of its build and memory runs it (Continue on it opens that release's page with Next
@@ -4231,7 +4247,8 @@ the update card when a kept release of its build and memory runs it (Continue on
 and a loaded file of another kept release's build links to that release's
 page (`OnRelease`). On an older release's page, a save of the newest one is
 named as newer (`newerLine`) rather than as news. Going to another
-release's page keeps this page's query (`releaseHref`). The card waits for
+release's page keeps this page's query and names the version it opens
+(`releaseHref`: `android=`). The card waits for
 `/releases.json` beside the human check, not before it.
 
 A visit that restores a set checks the GPU before the big download

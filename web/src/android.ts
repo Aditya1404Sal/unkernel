@@ -165,7 +165,8 @@ import {
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
-import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
+import { RELEASE, fetchReleases, releaseHref, saveChoice, servedBuild, type Release, type SaveChoice } from "./releases.ts";
+import { DEFAULT_ANDROID } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
@@ -1481,7 +1482,7 @@ async function deleteSavePressed() {
 /** Goes to another release's page (`path`, on this site), whose load does `next` at once; without session storage it just goes there, where its card waits. */
 function toRelease(next: "continue" | "start", path: string) {
 	status("saved phone", `to ${path} (${next})`);
-	const go = () => location.assign(releaseHref(path, location.search));
+	const go = () => location.assign(releaseHref(path, location.search, DEFAULT_ANDROID));
 	try {
 		if (reloadFor(next, sessionStorage, localStorage, go)) return;
 	} catch { /* no storage: the plain visit */ }
@@ -1538,7 +1539,7 @@ async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promis
  */
 async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> {
 	try {
-		const c = saveChoice(m, s, await releases(), MEMORY_MIB);
+		const c = saveChoice(m, { [DEFAULT_ANDROID]: servedBuild(s) }, await releases(), MEMORY_MIB);
 		status("saved phone", c.kind === "update" ? `of ${c.old.id}'s build: the update card offers it there (latest ${c.latest.id})` : c.kind === "gone" ? `of ${c.old}, which no kept release runs` : "of this page's build");
 		return c;
 	} catch (e) {

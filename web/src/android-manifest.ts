@@ -29,6 +29,7 @@ import { GpuRestoreError } from "../../js/core/snapshot.ts";
 import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import { ANDROID_VERSIONS, DEFAULT_ANDROID, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
 import { RELEASE_MEMORY_MIB } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
@@ -90,6 +91,19 @@ export interface Served {
 	distro: { url: string; size: number; sha256: string; imageSha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	gl: { virgl: ManifestFile; glue: { file: string; sha256: string } };
 }
+
+/** What the page is given (virtual:unkernel-android): 17's files as Served, and the image of each version it serves beside 17. */
+export type AndroidPage = Served & { versions: Partial<Record<OtherVersion, Served["distro"]>> };
+
+/** The page's files for version `v`: its image with the page's kernel and renderer. Throws for a version not served. */
+export function servedFor(page: AndroidPage, v: AndroidVersion): Served {
+	const distro = v === DEFAULT_ANDROID ? page.distro : page.versions[v];
+	if (!distro) throw new Error(`this page does not serve Android ${v}`);
+	return { kernel: page.kernel, distro, gl: page.gl };
+}
+
+/** The versions the page serves, ascending; 17 always. */
+export const servedVersions = (page: AndroidPage): AndroidVersion[] => ANDROID_VERSIONS.filter((v) => v === DEFAULT_ANDROID || !!page.versions[v]);
 
 /** A snapshot's gpu part: the session's renderer and GLES line, the renderer module it ran, the timings, the display. */
 export interface GpuManifestPart {

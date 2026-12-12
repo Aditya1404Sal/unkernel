@@ -236,8 +236,8 @@ test("a file of another build: that release's page when a kept release runs it, 
 	const build = { kernel: "0badc0de", image: "b".repeat(64), virgl: "3".repeat(64), glue: "4".repeat(64) };
 	const other = fakeSave({ phoneId: "C", release: "v7", build });
 	const f = await fileOfSave(other.m, other.part);
-	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, memoryMiB: MIB, changes: ["Saves."] };
-	const v8: Release = { id: "v8", path: "/v8/", date: "2027-01-10", build: { kernel: SERVED.kernel.buildId, image: "a".repeat(64), virgl: "1".repeat(64), glue: "2".repeat(64) }, memoryMiB: MIB, changes: ["Newer."] };
+	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, images: {}, memoryMiB: MIB, changes: ["Saves."] };
+	const v8: Release = { id: "v8", path: "/v8/", date: "2027-01-10", build: { kernel: SERVED.kernel.buildId, image: "a".repeat(64), virgl: "1".repeat(64), glue: "2".repeat(64) }, images: {}, memoryMiB: MIB, changes: ["Newer."] };
 	const stages: string[] = [];
 	let asked = 0, fitted = 0, lists = 0;
 	const ctx = (releases?: () => Promise<Release[]>) => ({
@@ -273,8 +273,8 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	const old = fakeSave({ phoneId: "C", release: "v7", memoryMiB: 2048, pieces });
 	const f = await fileOfSave(old.m, old.part);
 	const build = { kernel: SERVED.kernel.buildId, image: "a".repeat(64), virgl: "1".repeat(64), glue: "2".repeat(64) };
-	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, memoryMiB: 2048, changes: ["Saves."] };
-	const v9: Release = { id: "v9", path: "/v9/", date: "2026-12-12", build, memoryMiB: 1536, changes: ["Lighter."] };
+	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, images: {}, memoryMiB: 2048, changes: ["Saves."] };
+	const v9: Release = { id: "v9", path: "/v9/", date: "2026-12-12", build, images: {}, memoryMiB: 1536, changes: ["Lighter."] };
 	const page = (releases?: () => Promise<Release[]>) => ({
 		served: SERVED, memoryMiB: 1536, releases, fits: async () => assert.fail("fits ran"), replace: async () => assert.fail("asked"),
 	});

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The image facts the page serves from a distro header (scripts/kernel.ts imageParts): the restore part
-// [0, prefetch) with its SHA-256, and the pieces after it.
+// [0, prefetch) with its SHA-256, and the pieces after it. And the images of the Android versions served beside 17
+// (versionFiles, androidVersions): what a build's environment names, and what the dev server finds.
 //
 //   node --test web/test/wasmdroid-kernel.test.ts
 import test from "node:test";
@@ -10,7 +11,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PIECE_BYTES, REMAP_CHUNK_BYTES, imageParts, servedImage } from "../scripts/kernel.ts";
+import { PIECE_BYTES, REMAP_CHUNK_BYTES, androidVersions, imageParts, servedImage, versionFiles } from "../scripts/kernel.ts";
 
 const SIZE = 64 * 1024;
 
@@ -159,4 +160,70 @@ test("servedImage refuses a remap json whose chunk is not the page's or whose fr
 test("servedImage refuses trace mode beside a remap json: a trace of a remapped file would record served chunks as the guest's", async () => {
 	const order = [3, 2, 1, 0], json = { chunkSize: CS, served: order, front: CS, apps: 0, imageSha256: guestSha(servedBytes(), order) };
 	await assert.rejects(served(json, true), /remap\.json: trace mode \(KW_SITE_TRACE=1\) beside a chunk map/);
+});
+
+/** androidVersions(env, dev) with an Android 16 image (and android.id) in a folder of its own; `env` gets its path. */
+async function withImage<T>(fn: (file: string, img: Buffer) => Promise<T>): Promise<T> {
+	const dir = await mkdtemp(path.join(tmpdir(), "wd-kernel-"));
+	try {
+		const file = path.join(dir, "android.erofs"), img = image(136, 8192, 32768);
+		await writeFile(file, img);
+		await writeFile(path.join(dir, "android.id"), "android-16-test\n");
+		return await fn(file, img);
+	} finally {
+		await rm(dir, { recursive: true });
+	}
+}
+
+test("androidVersions: a 16 file without its URL fails the build, and a URL without its file", async () => {
+	await withImage(async (file) => {
+		await assert.rejects(androidVersions({ KW_ANDROID_DISTRO_16: file }, false), /KW_ANDROID_DISTRO_16 without KW_ANDROID_DISTRO_URL_16/);
+		await assert.rejects(androidVersions({ KW_ANDROID_DISTRO_URL_16: "/files/distros/android-16.erofs" }, false), /KW_ANDROID_DISTRO_URL_16 without KW_ANDROID_DISTRO_16/);
+		await assert.rejects(androidVersions({ KW_ANDROID_DISTRO_16: `${file}.gone`, KW_ANDROID_DISTRO_URL_16: "/x.erofs" }, false), /KW_ANDROID_DISTRO_16=.*android\.erofs\.gone: no such file/);
+		assert.throws(() => versionFiles({ KW_ANDROID_DISTRO_URL_15: "/x.erofs" }, false), /KW_ANDROID_DISTRO_URL_15 without KW_ANDROID_DISTRO_15/);
+	});
+});
+
+test("androidVersions: with both, versions[\"16\"] has the file's sha256 and the URL", async () => {
+	await withImage(async (file, img) => {
+		const url = "/files/distros/android-16.erofs";
+		const v = await androidVersions({ KW_ANDROID_DISTRO_16: file, KW_ANDROID_DISTRO_URL_16: url }, false);
+		assert.deepEqual(Object.keys(v), ["16"]);
+		const d = v["16"]!;
+		assert.equal(d.url, url);
+		assert.equal(d.sha256, sha(img));
+		assert.equal(d.imageSha256, sha(img), "no remap json: the file is the image");
+		assert.equal(d.size, SIZE);
+		assert.equal(d.imageId, "android-16-test");
+		assert.deepEqual(d.front, { bytes: 8192, sha256: sha(img.subarray(0, 8192)) });
+		assert.equal(d.remap, null);
+		assert.equal(d.trace, false);
+	});
+});
+
+test("androidVersions: neither → no versions", async () => {
+	assert.deepEqual(await androidVersions({}, false), {});
+	assert.deepEqual(versionFiles({}, false), {});
+	assert.deepEqual(versionFiles({ KW_ANDROID_DISTRO_16: "", KW_ANDROID_DISTRO_URL_16: "" }, false), {}, "empty is unset");
+});
+
+test("versionFiles: the local build's images count on the dev server only, at the dev server's own URLs", () => {
+	const dev = versionFiles({}, true);
+	assert.deepEqual(Object.keys(dev), ["15", "16"]);
+	for (const v of ["15", "16"] as const) {
+		assert.match(dev[v]!.file, new RegExp(`/vendor/build/android-${v}/android\\.erofs$`));
+		assert.equal(dev[v]!.url, `/distros/android-${v}.erofs`);
+	}
+	// A build never reads the dev default, and needs no URL for a version it does not serve.
+	assert.deepEqual(versionFiles({ KW_ANDROID_DISTRO_URL: "/files/distros/android.erofs" }, false), {});
+	// On the dev server a given file wins, at the dev URL; one not there is not served.
+	assert.equal(versionFiles({ KW_ANDROID_DISTRO_16: "/tmp/x/android.erofs", KW_ANDROID_DISTRO_URL_16: "/elsewhere.erofs" }, true)["16"]?.url, "/distros/android-16.erofs");
+});
+
+test("androidVersions on the dev server: an image that is not there is not served", async () => {
+	await withImage(async (file) => {
+		const v = await androidVersions({ KW_ANDROID_DISTRO_16: file, KW_ANDROID_DISTRO_15: `${file}.gone` }, true);
+		assert.deepEqual(Object.keys(v), ["16"]);
+		assert.equal(v["16"]!.url, "/distros/android-16.erofs");
+	});
 });

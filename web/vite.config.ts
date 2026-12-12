@@ -45,12 +45,16 @@
 // page never lists them, and a build copies neither (the image is almost 900
 // MB): it is told where a deployment serves them (KW_ANDROID_KERNEL_URL,
 // KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
+// Android 15 and 16 are served beside 17 by their images alone
+// (KW_ANDROID_DISTRO_15/16, KW_ANDROID_DISTRO_URL_15/16; the dev server's
+// /distros/android-15.erofs and /distros/android-16.erofs).
 // A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
 // test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts). A local run (KW_WASMDROID_LOCAL=1) needs no key.
 // KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
 // each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
-// beside it: its release (RELEASE, RELEASE_CHANGES), that path, the build a save of it records (servedBuild) and its
-// phones' memory (RELEASE_MEMORY_MIB), from which the site's releases.json is assembled.
+// beside it: its release (RELEASE, RELEASE_CHANGES), that path, the build a save of it records (servedBuild), the image
+// of each version it serves beside 17 (images) and its phones' memory (RELEASE_MEMORY_MIB), from which the site's
+// releases.json is assembled.
 //
 // A local wland build (.agents/web.md, Wayland desktop): KW_WLAND_PKG=<dir>
 // (a copy of a wland checkout's package.json, LICENSE, README.md and dist/)
@@ -78,7 +82,7 @@ import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
 import { localBuildFor } from "./scripts/local-build.ts";
-import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, type AndroidPage } from "./scripts/kernel.ts";
+import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, versionFiles, type AndroidPage } from "./scripts/kernel.ts";
 import { RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
 import { IMMUTABLE } from "./server/range.ts";
@@ -253,7 +257,8 @@ export default defineConfig({
 				// after the server started: its next load reads them again.
 				void Promise.all([androidSource(true), pageSource(true)]).then(([a, s]) => {
 					console.log(`[kernel] ${describeAndroid(a)}`);
-					const watched = [a.files.kernel, a.files.distro, ...(s.gl ? [s.gl.mjs, s.gl.wasm] : [])];
+					const versions = Object.values(versionFiles(process.env, true)).map((f) => f.file);
+					const watched = [a.files.kernel, a.files.distro, ...versions, ...(s.gl ? [s.gl.mjs, s.gl.wasm] : [])];
 					server.watcher.add(watched);
 					const onFile = (file: string) => {
 						if (!watched.includes(file)) return;
@@ -275,7 +280,8 @@ export default defineConfig({
 			generateBundle() {
 				const page = androidBuilt.get(this.environment.name);
 				if (!page) return;
-				const release = { id: RELEASE, path: base, build: servedBuild(page), memoryMiB: RELEASE_MEMORY_MIB, changes: RELEASE_CHANGES };
+				const images = Object.fromEntries(Object.entries(page.versions).map(([v, d]) => [v, d.imageSha256]));
+				const release = { id: RELEASE, path: base, build: servedBuild(page), images, memoryMiB: RELEASE_MEMORY_MIB, changes: RELEASE_CHANGES };
 				this.emitFile({ type: "asset", fileName: "android-release.json", source: `${JSON.stringify(release, null, "\t")}\n` });
 			},
 		},
@@ -440,14 +446,18 @@ async function vercelImmutable(file: string): Promise<void> {
  * The dev server's android page files (scripts/kernel.ts androidFiles()):
  * /_android/unkernel.wasm, the android variant's bundle, revalidated, and
  * /distros/android.erofs, the LineageOS image, as /distros/ images are
- * answered. A 404 while a file is not there.
+ * answered, as are /distros/android-15.erofs and /distros/android-16.erofs
+ * (versionFiles()). A 404 while a file is not there.
  */
 function serveAndroid(req: IncomingMessage, res: ServerResponse, next: () => void): void {
 	const url = (req.url ?? "").split("?")[0]!;
-	if (url !== ANDROID_KERNEL_PATH && url !== ANDROID_DISTRO_PATH) return next();
+	const version = Object.entries(versionFiles(process.env, true)).find(([, f]) => f.url === url);
+	if (url !== ANDROID_KERNEL_PATH && url !== ANDROID_DISTRO_PATH && !version) return next();
 	const files = androidFiles();
 	// The 404 names the file as serveGl's does, not where the dev server looked for it.
 	const name = path.basename(url);
+	// range.ts reads a dash in an image's name as a content hash: a version's image goes as android<v>.erofs.
+	if (version) return sendImage(req, res, version[1].file, `android${version[0]}.erofs`, `no ${name} on this dev server (Android ${version[0]}'s image: KW_ANDROID_DISTRO_${version[0]})`);
 	if (url === ANDROID_DISTRO_PATH) return sendImage(req, res, files.distro, name, `no ${name} on this dev server (the LineageOS image: KW_ANDROID_DISTRO)`);
 	sendRevalidated(req, res, files.kernel, `no ${name} on this dev server (the kernel's android variant: KW_ANDROID_KERNEL)`).catch(failed(res));
 }

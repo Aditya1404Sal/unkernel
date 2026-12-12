@@ -9,7 +9,8 @@
 // share's save, replaces the browser's saved phone only by askToReplace's rule.
 
 import { NotRestored, checkSaveManifest, memoryRefusal, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
-import { saveChoice, type Release } from "./releases.ts";
+import { DEFAULT_ANDROID } from "./android-versions.ts";
+import { saveChoice, servedBuild, type Release } from "./releases.ts";
 import { beginSave, isSaved, readSaved, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
@@ -206,7 +207,7 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 	const other = saveBuildMismatch(m, ctx.served) ?? memoryRefusal(m, ctx.memoryMiB);
 	if (other) {
 		const list = await ctx.releases?.().catch(() => null);
-		const c = list ? saveChoice(m, ctx.served, list, ctx.memoryMiB) : null;
+		const c = list ? saveChoice(m, { [DEFAULT_ANDROID]: servedBuild(ctx.served) }, list, ctx.memoryMiB) : null;
 		throw c?.kind === "update" ? new OnRelease(c.old) : c?.kind === "gone" ? new NotRestored("mismatch", fileGone(c.old)) : other;
 	}
 	await ctx.fits?.(m);

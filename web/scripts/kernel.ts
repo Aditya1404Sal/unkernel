@@ -110,6 +110,12 @@
 //                             relative to the page; with Range requests and
 //                             CORP for the image, as /distros/ files are);
 //                             without both, the built page has no Android
+//   KW_ANDROID_DISTRO_15, KW_ANDROID_DISTRO_16 (with KW_ANDROID_DISTRO_URL_15,
+//                             KW_ANDROID_DISTRO_URL_16 in a build)  the images
+//                             of Android 15 and 16, served beside 17's
+//                             (androidVersions(); the dev server's default:
+//                             vendor/build/android-<v>/android.erofs, when
+//                             there, at /distros/android-<v>.erofs)
 // A local build whose ABI is not this checkout's only gets a warning.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -118,6 +124,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { frontBytesOf } from "../src/wasmdroid-visit.ts";
 import { lookRangesFor } from "../src/android-look-ranges.ts";
+import { ANDROID_VERSIONS, DEFAULT_ANDROID, type OtherVersion } from "../src/android-versions.ts";
 import { checkChunkMap } from "../../js/core/remap.ts";
 import { smpKernelFromBundle, withoutSmpPatch } from "../../js/core/kpatch.ts";
 
@@ -627,7 +634,14 @@ export interface AndroidPage {
 	distro: { url: string; size: number; sha256: string; imageSha256: string; imageId: string | null; front: { bytes: number; sha256: string } | null; pieces: Array<{ offset: number; bytes: number; sha256: string }>; remap: { chunkSize: number; served: number[] } | null; trace: boolean };
 	/** The page's GL renderer (pageSource()'s), by file. */
 	gl: { virgl: { file: "virgl.wasm"; size: number; sha256: string }; glue: { file: "virgl.mjs"; sha256: string } };
+	/** The image of each version served beside 17 (androidVersions()), read as `distro` is. */
+	versions: Partial<Record<OtherVersion, AndroidPage["distro"]>>;
 }
+
+/** The versions that may be served beside 17. */
+const OTHER_VERSIONS = ANDROID_VERSIONS.filter((v): v is OtherVersion => v !== DEFAULT_ANDROID);
+/** The dev server's URL of a version's image beside 17's (vite.config.ts serveAndroid()). */
+export const androidVersionPath = (v: OtherVersion) => `/distros/android-${v}.erofs`;
 
 /** The size of one piece of the image after its front. */
 export const PIECE_BYTES = 8 * 1024 * 1024;
@@ -745,6 +759,43 @@ export function androidFiles(): { kernel: string; distro: string } {
 	};
 }
 
+/**
+ * The image and URL of each version served beside 17: in a build KW_ANDROID_DISTRO_<v> with KW_ANDROID_DISTRO_URL_<v>
+ * (one without the other fails); on the dev server that file, else the local build's, at androidVersionPath().
+ */
+export function versionFiles(env: Record<string, string | undefined>, dev: boolean): Partial<Record<OtherVersion, { file: string; url: string }>> {
+	const out: Partial<Record<OtherVersion, { file: string; url: string }>> = {};
+	for (const v of OTHER_VERSIONS) {
+		const given = env[`KW_ANDROID_DISTRO_${v}`];
+		const file = given ? path.resolve(given) : dev ? `${ROOT}vendor/build/android-${v}/android.erofs` : "";
+		const url = dev ? androidVersionPath(v) : env[`KW_ANDROID_DISTRO_URL_${v}`] ?? "";
+		if (file && !url) throw new Error(`KW_ANDROID_DISTRO_${v} without KW_ANDROID_DISTRO_URL_${v}: give the URL a deployment serves Android ${v}'s image at`);
+		if (url && !file) throw new Error(`KW_ANDROID_DISTRO_URL_${v} without KW_ANDROID_DISTRO_${v}: give Android ${v}'s image`);
+		if (file) out[v] = { file, url };
+	}
+	return out;
+}
+
+/** The images of versionFiles() as the page checks them; one that is not there fails a build and is not served in dev. */
+export async function androidVersions(env: Record<string, string | undefined>, dev: boolean): Promise<AndroidPage["versions"]> {
+	const out: AndroidPage["versions"] = {};
+	for (const [v, f] of Object.entries(versionFiles(env, dev)) as Array<[OtherVersion, { file: string; url: string }]>) {
+		if (await isFile(f.file)) out[v] = await pageDistro(f.file, f.url, env.KW_SITE_TRACE === "1");
+		else if (!dev) throw new Error(`KW_ANDROID_DISTRO_${v}=${rel(f.file)}: no such file (Android ${v}'s image)`);
+	}
+	return out;
+}
+
+/** An image as the page checks it (AndroidPage.distro): its parts, its id from android.id beside it, its SHA-256s. */
+async function pageDistro(file: string, url: string, trace: boolean): Promise<AndroidPage["distro"]> {
+	const { imageSha256, ...parts } = await servedImage(file, { trace });
+	const id = await readFile(path.join(path.dirname(file), "android.id"), "utf8").then((t) => t.trim(), () => "");
+	const sha = await fileSha256(file);
+	// The look prefetch (src/android-look-prefetch.ts) has ranges only for images with a file in src/look-ranges/.
+	if (!lookRangesFor(sha)) log(`the served image ${rel(file)} (sha256 ${sha.slice(0, 16)}) has no look ranges in src/look-ranges/: its first look switches read on demand`);
+	return { url, size: (await stat(file)).size, sha256: sha, imageSha256: imageSha256 ?? sha, imageId: /^android-[\w.-]+$/.test(id) ? id : null, ...parts, trace };
+}
+
 /** A bundle's kernel build id: the #id of its banner, "" without one. */
 export const kernelBuildId = (bytes: Uint8Array) =>
 	/Linux version [^\0\n]*?\) #([0-9a-f]+) /.exec(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1"))?.[1] ?? "";
@@ -757,6 +808,8 @@ export const kernelBuildId = (bytes: Uint8Array) =>
 export async function androidSource(dev: boolean): Promise<{ page: AndroidPage | null; why: string; files: { kernel: string; distro: string } }> {
 	const files = androidFiles();
 	const none = (why: string) => ({ page: null, why, files });
+	// Before anything else: a build with a version's image and no URL, or a URL and no image, fails.
+	versionFiles(process.env, dev);
 	if (!(await isFile(files.kernel))) {
 		return none(`no ${rel(files.kernel)} (the kernel's android variant: KW_EXTRA_CONFIG=android.config kernel/build.sh with KW_BUILD=vendor/build-android, ` +
 			"or KW_ANDROID_KERNEL=<file>)");
@@ -776,17 +829,14 @@ export async function androidSource(dev: boolean): Promise<{ page: AndroidPage |
 	if (!buildId) throw new Error(`${rel(files.kernel)}: its banner has no build id (#<id>)`);
 	const trace = process.env.KW_SITE_TRACE === "1";
 	if (trace) log("trace mode: the android page has no front, no pieces and no read-ahead (KW_SITE_TRACE=1)");
-	const { imageSha256, ...parts } = await servedImage(files.distro, { trace });
-	const id = await readFile(path.join(path.dirname(files.distro), "android.id"), "utf8").then((t) => t.trim(), () => "");
+	const distro = await pageDistro(files.distro, urls.distro, trace);
 	const [wasm, mjs] = await Promise.all([readFile(s.gl.wasm), readFile(s.gl.mjs)]);
-	const distroSha = await fileSha256(files.distro);
-	// The look prefetch (src/android-look-prefetch.ts) has ranges only for images with a file in src/look-ranges/.
-	if (!lookRangesFor(distroSha)) log(`the served image (sha256 ${distroSha.slice(0, 16)}) has no look ranges in src/look-ranges/: its first look switches read on demand`);
 	return {
 		page: {
 			kernel: { url: urls.kernel, size: bytes.length, sha256: sha256(bytes), buildId },
-			distro: { url: urls.distro, size: (await stat(files.distro)).size, sha256: distroSha, imageSha256: imageSha256 ?? distroSha, imageId: /^android-[\w.-]+$/.test(id) ? id : null, ...parts, trace },
+			distro,
 			gl: { virgl: { file: "virgl.wasm", size: wasm.length, sha256: sha256(wasm) }, glue: { file: "virgl.mjs", sha256: sha256(mjs) } },
+			versions: await androidVersions(process.env, dev),
 		},
 		why: "",
 		files,
@@ -796,7 +846,8 @@ export async function androidSource(dev: boolean): Promise<{ page: AndroidPage |
 /** androidSource()'s answer for a log line. */
 export const describeAndroid = (a: Awaited<ReturnType<typeof androidSource>>) => a.page
 	? `android page: kernel #${a.page.kernel.buildId} ${a.page.kernel.url} <- ${rel(a.files.kernel)}, image ${a.page.distro.imageId ?? "(no android.id)"} ` +
-		`${mib(a.page.distro.size)} ${a.page.distro.url} <- ${rel(a.files.distro)}`
+		`${mib(a.page.distro.size)} ${a.page.distro.url} <- ${rel(a.files.distro)}` +
+		Object.entries(a.page.versions).map(([v, d]) => `; Android ${v}: image ${d.imageId ?? "(no android.id)"} ${mib(d.size)} ${d.url}`).join("")
 	: `android page: none (${a.why})`;
 
 // ---------------------------------------------------------------------------
