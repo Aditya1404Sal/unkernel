@@ -127,7 +127,7 @@ function useEachSecond(on: boolean) {
 }
 
 /**
- * The state line: stateLine's facts only (the state itself is the stage's corner dot, StageDot.tsx); its uptime counts
+ * The state line: its facts (stateLine; the state itself is the stage's corner dot, StageDot.tsx); its uptime counts
  * while the line is in view (the panel, or the open sheet).
  */
 function StateLine() {
@@ -138,6 +138,6 @@ function StateLine() {
 	const runningSince = useAndroidUi((s) => s.runningSince);
 	const shown = useAndroidUi((s) => s.phase === "phone" && (s.layout === "wide" || s.popover));
 	useEachSecond(shown && runningSince !== null && !ended);
-	const { facts } = stateLine({ cpus, ran, ended, net, runningSince }, performance.now());
+	const facts = stateLine({ cpus, ran, ended, net, runningSince }, performance.now());
 	return <p className="cc-state">{facts.length > 0 && <span className="cc-facts">{facts.join(" · ")}</span>}</p>;
 }

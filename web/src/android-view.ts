@@ -22,19 +22,17 @@ export function uptimeText(ms: number): string {
 }
 
 /**
- * The running panel's state line at `now` (performance.now()): Ended (off) once the session ended; Running (ok) once
- * the phone is touchable (`runningSince`); else Starting (warn). Its facts, each only when known: the CPU count, the
- * screen size it runs at, internet on or off, and the uptime while it runs.
+ * The running panel's state line at `now` (performance.now()): its facts, each only when known: the CPU count, the
+ * screen size it runs at, internet on or off, and the uptime while it runs (touchable, `runningSince`, and not ended).
+ * The state itself is the corner dot's (stageDot).
  */
-export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number): { tone: "ok" | "warn" | "off"; name: "Running" | "Starting" | "Ended"; facts: string[] } {
+export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number): string[] {
 	const facts: string[] = [];
 	if (ui.cpus) facts.push(`${ui.cpus} CPUs`);
 	if (ui.ran) facts.push(ui.ran);
 	if (ui.net) facts.push(`internet ${ui.net}`);
-	if (ui.ended) return { tone: "off", name: "Ended", facts };
-	if (ui.runningSince === null) return { tone: "warn", name: "Starting", facts };
-	facts.push(uptimeText(now - ui.runningSince));
-	return { tone: "ok", name: "Running", facts };
+	if (!ui.ended && ui.runningSince !== null) facts.push(uptimeText(now - ui.runningSince));
+	return facts;
 }
 
 /** The corner dot's words while the rest of Android comes in, and once none of it is left. */

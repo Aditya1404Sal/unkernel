@@ -56,15 +56,13 @@ class Shim(unittest.TestCase):
         for w in words:
             self.assertIn(w, r.stderr)
 
-    def test_17_is_v9(self):
-        """Everything but the wallpaper pair is v9's; 17's dark wallpaper is ocean night (light stays dawn)."""
+    def test_default_prints_17_with_ocean_night(self):
+        """Without ANDROID_RELEASE the print is 17's golden; its dark wallpaper is ocean night (light stays dawn)."""
         r = run(["release.sh", "--print"])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "")
         self.assertEqual(r.stdout, self.golden)
         self.assertIn("wall_light=dawn\nwall_dark=ocean-night\n", self.golden)
-        v9 = [l for l in self.golden.splitlines() if not l.startswith("wall_")]
-        self.assertEqual([l for l in r.stdout.splitlines() if not l.startswith("wall_")], v9)
 
     def test_17_named(self):
         r = run([RELEASE, "--print"], cwd="/", ANDROID_RELEASE="17")

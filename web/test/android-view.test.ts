@@ -124,17 +124,14 @@ test("uptimeText: minutes and seconds under an hour, hours and minutes from an h
 	assert.equal(uptimeText(-20), "0m 00s", "a clock that went back");
 });
 
-test("stateLine: Running with its facts in order; internet only when known; Starting without uptime; Ended", () => {
+test("stateLine: its facts in order; internet only when known; the uptime only while it runs", () => {
 	const ui = { cpus: 4, ran: "1080", ended: false, net: "on", runningSince: 0 } as const;
-	assert.deepEqual(stateLine(ui, 724000), { tone: "ok", name: "Running", facts: ["4 CPUs", "1080", "internet on", "12m 04s"] });
-	assert.deepEqual(stateLine({ ...ui, net: null }, 724000), { tone: "ok", name: "Running", facts: ["4 CPUs", "1080", "12m 04s"] });
-	assert.deepEqual(stateLine({ ...ui, net: "off" }, 724000).facts, ["4 CPUs", "1080", "internet off", "12m 04s"]);
-	const starting = stateLine({ ...ui, runningSince: null }, 724000);
-	assert.deepEqual([starting.name, starting.tone], ["Starting", "warn"]);
-	assert.deepEqual(starting.facts, ["4 CPUs", "1080", "internet on"], "no uptime");
-	const ended = stateLine({ ...ui, ended: true }, 724000);
-	assert.deepEqual([ended.name, ended.tone], ["Ended", "off"]);
-	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), { tone: "warn", name: "Starting", facts: [] }, "nothing known yet");
+	assert.deepEqual(stateLine(ui, 724000), ["4 CPUs", "1080", "internet on", "12m 04s"]);
+	assert.deepEqual(stateLine({ ...ui, net: null }, 724000), ["4 CPUs", "1080", "12m 04s"]);
+	assert.deepEqual(stateLine({ ...ui, net: "off" }, 724000), ["4 CPUs", "1080", "internet off", "12m 04s"]);
+	assert.deepEqual(stateLine({ ...ui, runningSince: null }, 724000), ["4 CPUs", "1080", "internet on"], "starting: no uptime");
+	assert.deepEqual(stateLine({ ...ui, ended: true }, 724000), ["4 CPUs", "1080", "internet on"], "ended: no uptime");
+	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), [], "nothing known yet");
 });
 
 const DOT = { ended: false, runningSince: null, circle: { kind: "starting" }, downloadTotal: 300e6, pieces: null } as const;
