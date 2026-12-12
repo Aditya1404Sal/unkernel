@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The set worker (android-set-restore.ts starts it): a module worker that rebuilds a held set into a switch's
-// temporary file in the store's OPFS folder (a FileSystemSyncAccessHandle, which only a dedicated worker has) and
+// temporary file in the visit's store folder (each job names it; a FileSystemSyncAccessHandle, which only a dedicated worker has) and
 // decodes a set or a switch diff into the new phone's memory, shared with the page (set-decode.ts). One zstd decoder.
 import type { KwpsetHead } from "../../js/core/kwpset.ts";
 import { ZstdDecoder } from "../../js/core/zstd.ts";
 import { rebuildTo, restoreInto, setDecodeError, SetDecodeError, type SyncFile } from "./set-decode.ts";
-import { STORE_DIR, removeQuietly } from "./wasmdroid-store.ts";
+import { removeQuietly } from "./wasmdroid-store.ts";
 
 /**
  * A job: "rebuild" full set `base` into temporary file `temp`; "restore" `set` into `memory`, a switch diff reading
  * `temp` (rebuilt from the full set of sha256 `fromSha256`); "drop" `temp`; "abort" stops job `id`, which answers.
+ * `dir` is the temporary file's folder: the visit's store folder (wasmdroid-store.ts openStore).
  */
 export type SetJob =
-	| { op: "rebuild"; id: number; base: Blob; temp: string }
-	| { op: "restore"; id: number; set: Blob; temp: string | null; fromSha256: string | null; memory: SharedArrayBuffer }
-	| { op: "drop"; id: number; temp: string }
+	| { op: "rebuild"; id: number; base: Blob; dir: string; temp: string }
+	| { op: "restore"; id: number; set: Blob; dir: string; temp: string | null; fromSha256: string | null; memory: SharedArrayBuffer }
+	| { op: "drop"; id: number; dir: string; temp: string }
 	| { op: "abort"; id: number };
 
 export interface SetRebuilt { id: number; ok: true; pages: number; ms: number }
@@ -41,9 +42,9 @@ interface SyncAccessHandle {
 }
 type SyncFileHandle = FileSystemFileHandle & { createSyncAccessHandle(): Promise<SyncAccessHandle> };
 
-/** The store's folder under `root` (default the OPFS root), its files opened with sync access handles. */
-export async function opfsTemps(root?: FileSystemDirectoryHandle): Promise<TempFolder> {
-	const dir = await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(STORE_DIR, { create: true });
+/** Store folder `name` under `root` (default the OPFS root), its files opened with sync access handles. */
+export async function opfsTemps(name: string, root?: FileSystemDirectoryHandle): Promise<TempFolder> {
+	const dir = await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true });
 	return {
 		async open(name, create) {
 			const h = await ((await dir.getFileHandle(name, { create })) as SyncFileHandle).createSyncAccessHandle();
@@ -72,8 +73,13 @@ function closeQuietly(f: SyncFile | undefined): void {
  * The worker's handler: each job but "abort" gets one `reply`, a failure too (its SetDecodeError's kind and message).
  * The temporary file goes after a failed rebuild and after every restore that read it.
  */
-export function setJobs(o: { folder: () => Promise<TempFolder>; zstd: () => Promise<ZstdDecoder>; reply: (r: SetReply, transfer: Transferable[]) => void }): (job: SetJob) => void {
-	const folder = once(o.folder), zstd = once(o.zstd);
+export function setJobs(o: { folder: (dir: string) => Promise<TempFolder>; zstd: () => Promise<ZstdDecoder>; reply: (r: SetReply, transfer: Transferable[]) => void }): (job: SetJob) => void {
+	const folders = new Map<string, () => Promise<TempFolder>>(), zstd = once(o.zstd);
+	const folder = (dir: string) => {
+		let f = folders.get(dir);
+		if (!f) folders.set(dir, (f = once(() => o.folder(dir))));
+		return f();
+	};
 	const running = new Map<number, AbortController>();
 	const open = async (dir: TempFolder, name: string, create: boolean) => {
 		try {
@@ -84,12 +90,12 @@ export function setJobs(o: { folder: () => Promise<TempFolder>; zstd: () => Prom
 	};
 	const run = async (job: Exclude<SetJob, { op: "abort" }>, signal: AbortSignal): Promise<[SetReply, Transferable[]]> => {
 		if (job.op === "drop") {
-			await (await folder()).remove(job.temp);
+			await (await folder(job.dir)).remove(job.temp);
 			return [{ id: job.id, ok: true }, []];
 		}
 		const z = await zstd();
 		if (job.op === "rebuild") {
-			const dir = await folder();
+			const dir = await folder(job.dir);
 			let out: SyncFile | undefined;
 			try {
 				out = await open(dir, job.temp, true);
@@ -106,7 +112,7 @@ export function setJobs(o: { folder: () => Promise<TempFolder>; zstd: () => Prom
 		let r: Awaited<ReturnType<typeof restoreInto>>;
 		if (job.temp === null) r = await restoreInto(job.set, null, memory, z, signal);
 		else {
-			const dir = await folder();
+			const dir = await folder(job.dir);
 			let file: SyncFile | undefined;
 			try {
 				file = await open(dir, job.temp, false);
@@ -135,6 +141,6 @@ if (typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope ===
 		postMessage(msg: SetReply, transfer: Transferable[]): void;
 		addEventListener(type: "message", fn: (e: MessageEvent<SetJob>) => void): void;
 	};
-	const take = setJobs({ folder: () => opfsTemps(), zstd: () => ZstdDecoder.create(), reply: (r, transfer) => scope.postMessage(r, transfer) });
+	const take = setJobs({ folder: (dir) => opfsTemps(dir), zstd: () => ZstdDecoder.create(), reply: (r, transfer) => scope.postMessage(r, transfer) });
 	scope.addEventListener("message", (e) => take(e.data));
 }

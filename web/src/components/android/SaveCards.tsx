@@ -83,7 +83,7 @@ export function WelcomeCard() {
 	return (
 		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
 			<h2 id="welcome-title" className="android-note-title">{WELCOME_TITLE}</h2>
-			<p className="cc-facts">{welcomeFacts(savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height)}</p>
+			<p className="cc-facts">{welcomeFacts(savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android)}</p>
 			{saved.slower && <p>{saved.slower}</p>}
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
 			<p>{WELCOME_ASK}</p>

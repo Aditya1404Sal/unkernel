@@ -5,10 +5,13 @@
 //   node --test web/test/saved-phone.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NoStore, beginSave, deleteSaved, readSaved, roomFor, savedFile, savedIdle, withSavedLock } from "../src/saved-phone.ts";
+import { NoStore, otherSaves, roomFor, savedIdle, savedPhone, type Saved } from "../src/saved-phone.ts";
 import { deleteAll } from "../src/wasmdroid-store.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest, savedIn } from "./save-manifest.ts";
+
+// Android 17's saved phone: today's folder and lock.
+const { read: readSaved, begin: beginSave, file: savedFile, remove: deleteSaved, withLock: withSavedLock } = savedPhone("17");
 
 /** Replaces navigator.locks for one test. */
 function withLocks(t: { after(fn: () => void): void }, locks: object) {
@@ -149,7 +152,7 @@ test("Delete download keeps the save", async () => {
 	const { root, tree } = fakeOpfs();
 	tree.set("wasmdroid", new Map([["kernel.bin", bytes(3, 1)]]));
 	await save(root, "A");
-	await deleteAll(root, 0);
+	await deleteAll("17", root, 0);
 	assert.equal(tree.has("wasmdroid"), false);
 	assert.equal((await savedIn(root)).manifest.phoneId, "A");
 });
@@ -190,4 +193,65 @@ test("room needs 10 % more than the save", async () => {
 	assert.equal((await roomFor(545, est)).ok, true);
 	assert.deepEqual(await roomFor(1, async () => { throw new Error("no"); }), { ok: false, free: 0 });
 	assert.deepEqual(await roomFor(1, async () => ({ usage: 1 })), { ok: false, free: 0 });
+});
+
+/** A save of version 16's (its data disk kwdisk:android16-gpu1), committed through `begin`. */
+async function save16(begin: (root: FileSystemDirectoryHandle) => ReturnType<typeof beginSave>, root: FileSystemDirectoryHandle, phoneId: string) {
+	const s = await begin(root);
+	const m = saveManifest({ phoneId, data: { ...saveManifest().data, name: "android16" } });
+	for (const [name, n] of [["head.bin", 10], ["p0.bin", 20], ["p1.bin", 30], ["data.bin", 40]] as const) await s.put(name, bytes(n, 1));
+	await s.commit(m);
+	return m;
+}
+
+test("a save committed in 16's folder is not 17's", async () => {
+	const { root, tree } = fakeOpfs();
+	await save16(savedPhone("16").begin, root, "S");
+	assert.equal(await savedPhone("17").read(root), null);
+	assert.equal(((await savedPhone("16").read(root)) as Saved).manifest.phoneId, "S");
+	assert.deepEqual([...tree.keys()], ["wasmdroid-saved-16"]);
+	await savedPhone("17").remove(root);
+	assert.equal(((await savedPhone("16").read(root)) as Saved).manifest.phoneId, "S", "17's Delete save leaves 16's");
+});
+
+test("17's folder is wasmdroid-saved and its lock kwdisk:android", async (t) => {
+	const p = savedPhone("17");
+	assert.deepEqual([p.dir, p.lock], ["wasmdroid-saved", "kwdisk:android"]);
+	assert.deepEqual([savedPhone("16").dir, savedPhone("16").lock], ["wasmdroid-saved-16", "kwdisk:android16"]);
+	assert.deepEqual([savedPhone("15").dir, savedPhone("15").lock], ["wasmdroid-saved-15", "kwdisk:android15"]);
+	const { root, tree } = fakeOpfs();
+	await save(root, "A");
+	assert.deepEqual([...tree.keys()], ["wasmdroid-saved"]);
+	const asked: string[] = [];
+	withLocks(t, { request: async (n: string, _o: object, cb: (l: object | null) => unknown) => (asked.push(n), cb({})) });
+	await p.withLock(async () => 1, () => false);
+	await savedPhone("16").withLock(async () => 1, () => false);
+	assert.deepEqual(asked, ["kwdisk:android", "kwdisk:android16"]);
+});
+
+test("a version's folder holds only its own data disk's saves", async () => {
+	const { root, tree } = fakeOpfs();
+	// 17's manifest (kwdisk:android) is refused by 16's commit, and nothing becomes 16's save.
+	const s = await savedPhone("16").begin(root);
+	for (const [name, n] of [["head.bin", 10], ["p0.bin", 20], ["p1.bin", 30], ["data.bin", 40]] as const) await s.put(name, bytes(n, 1));
+	await assert.rejects(s.commit(saveManifest({ phoneId: "A" })), /data disk is kwdisk:android-gpu1, not Android 16's kwdisk:android16-gpu1/);
+	assert.equal(await savedPhone("16").read(root), null);
+	// One put there by hand is a save 16 cannot read, as 17 cannot read 16's.
+	await save16(savedPhone("16").begin, root, "S");
+	tree.set("wasmdroid-saved", tree.get("wasmdroid-saved-16")!);
+	const r = await savedPhone("17").read(root);
+	assert.ok(r && "unreadable" in r && /kwdisk:android16-gpu1, not Android 17's kwdisk:android-gpu1/.test(r.unreadable), JSON.stringify(r));
+});
+
+test("otherSaves: a saved phone of another version counts, readable or not; the version's own does not", async () => {
+	const { root, tree } = fakeOpfs();
+	assert.equal(await otherSaves("17", root), false);
+	await save(root, "A");
+	assert.equal(await otherSaves("17", root), false, "17's own");
+	assert.equal(await otherSaves("16", root), true);
+	await save16(savedPhone("16").begin, root, "S");
+	(tree.get("wasmdroid-saved-16") as Map<string, unknown>).set("current", new TextEncoder().encode("c"));
+	await savedPhone("17").remove(root);
+	assert.equal(await otherSaves("17", root), true, "16's, which no page reads");
+	assert.equal(await otherSaves("15", root), true);
 });

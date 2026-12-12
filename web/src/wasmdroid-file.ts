@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// One .wasmdroid file: a saved phone (the browser's, saved-phone.ts savedFile, or one kept in Blobs: blobSave, for a
+// One .wasmdroid file: a saved phone (the browser's, saved-phone.ts PhoneSlot.file, or one kept in Blobs: blobSave, for a
 // browser with no room) as one file to download, and such a file, untrusted, read back into the browser's saved phone
 // (loadFile). Its layout: FILE_MAGIC, the manifest's length (a u32, little-endian, at most 1 MiB), the manifest (a
 // SaveManifest as JSON whose head, pieces and data each carry `offset`: bytes from the file's start), then the files:
@@ -11,7 +11,7 @@
 import { NotRestored, checkSaveManifest, memoryRefusal, saveBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest, type Served } from "./android-manifest.ts";
 import { DEFAULT_ANDROID } from "./android-versions.ts";
 import { saveChoice, servedBuild, type Release } from "./releases.ts";
-import { beginSave, isSaved, readSaved, type SaveWriter, type Saved } from "./saved-phone.ts";
+import { isSaved, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
 export const FILE_MAGIC = "WASMDROID SAVE 1\n";
@@ -127,7 +127,7 @@ export async function readFile(f: Blob): Promise<{ manifest: SaveManifest; part(
 }
 
 /**
- * A save kept in Blobs, with beginSave's put, commit and abort (savePhone writes through it): for a download when the
+ * A save kept in Blobs, with PhoneSlot.begin's put, commit and abort (savePhone writes through it): for a download when the
  * browser has no room. file() gives the committed save as one file.
  */
 export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
@@ -158,10 +158,12 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
  * memory is another release's), the site's kept releases (for a file of another build or memory: releases.ts
  * fetchReleases), whether it can run the save (`fits`: rejects when this computer or page cannot, as a continue would:
  * its CPUs, its memory, its screen, this device's GPU), the replace question (with when the browser's saved phone was
- * made; null for one this page cannot read and whose time it cannot read either), and its stages.
+ * made; null for one this page cannot read and whose time it cannot read either), and its stages. `phone`: the
+ * visit's version's saved phone, which the file replaces.
  */
 export interface LoadContext {
 	served: Served;
+	phone: PhoneSlot;
 	memoryMiB: number;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
@@ -180,12 +182,12 @@ export class OnRelease extends Error {
 }
 
 /**
- * Whether save `m` may become the browser's saved phone: true when the browser holds no save or this same save (its
+ * Whether save `m` may become `phone`'s saved phone: true when it holds no save or this same save (its
  * phoneId and made), else the replace question's answer (`replace`, with when the browser's save was made; null for
  * one this page cannot read and whose time it cannot read either). Writes nothing.
  */
-export async function askToReplace(m: SaveManifest, replace: LoadContext["replace"], root?: FileSystemDirectoryHandle): Promise<boolean> {
-	const saved = await readSaved(root);
+export async function askToReplace(m: SaveManifest, replace: LoadContext["replace"], phone: Pick<PhoneSlot, "read">, root?: FileSystemDirectoryHandle): Promise<boolean> {
+	const saved = await phone.read(root);
 	if (!saved || (isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made)) return true;
 	return replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null);
 }
@@ -196,8 +198,8 @@ export async function askToReplace(m: SaveManifest, replace: LoadContext["replac
  * release runs says so, and without the releases list the build's or memory's own refusal stands), whether the page
  * can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then the replace
  * question when askToReplace asks it (the browser holds another phone's save, another save of it, or one this page
- * cannot read); then the parts are written beside the saved phone and committed (beginSave). Any refusal or failure
- * leaves the saved phone as it was. Resolves to the new saved phone (readSaved's), or "cancelled" at the question. The
+ * cannot read); then the parts are written beside the saved phone and committed (ctx.phone.begin). Any refusal or failure
+ * leaves the saved phone as it was. Resolves to the new saved phone (ctx.phone.read's), or "cancelled" at the question. The
  * caller holds the lock.
  */
 export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<Saved | "cancelled"> {
@@ -217,9 +219,9 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		const got = await sha256Hex(part(p.file));
 		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
 	}
-	if (!(await askToReplace(m, ctx.replace, seams.root))) return "cancelled";
+	if (!(await askToReplace(m, ctx.replace, ctx.phone, seams.root))) return "cancelled";
 	stage("writing it into this browser");
-	const save = await beginSave(seams.root);
+	const save = await ctx.phone.begin(seams.root);
 	try {
 		for (const { f: p } of parts) await save.put(p.file, part(p.file));
 		await save.commit(m);
@@ -227,7 +229,7 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		await save.abort().catch(() => {});
 		throw e;
 	}
-	const loaded = await readSaved(seams.root);
+	const loaded = await ctx.phone.read(seams.root);
 	if (!isSaved(loaded)) throw new Error("the loaded phone could not be read back from this browser");
 	return loaded;
 }

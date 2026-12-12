@@ -29,14 +29,15 @@ import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
 	GUEST_MEMORY_MIB, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, memoryRefusal, saveBuildMismatch,
-	CPU_COUNTS, CPUS_KEY, GPU_DATA, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
-	cpusMismatch, cpusOffered, fetchManifest, fetchOk, lookLine, manifestUrlOf,
+	CPU_COUNTS, CPUS_KEY, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
+	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
 	savedSnapshotMismatch, schemeRefusal, screenCheck,
 	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
 } from "../src/android-manifest.ts";
+import { VERSIONS } from "../src/android-versions.ts";
 import { RELEASE_MEMORY_MIB } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -77,11 +78,13 @@ function snapshot(): Manifest {
 }
 
 const AT = new URL("http://127.0.0.1:8080/s/manifest.json");
+/** Android 17's data disk, a 17 visit's. */
+const D17 = VERSIONS["17"].disk;
 const KINDS = ["manifest", "mismatch", "gpu-restore", "allocation", "failed"] as const;
 
 /** A manifest refused by planOf as `kind`, with its message. */
 function refused(m: Manifest, url: URL, message: RegExp, kind: NotRestored["kind"] = "manifest", net = true) {
-	assert.throws(() => planOf(m, url, PAGE, served(), net), (e: unknown) => e instanceof NotRestored && e.kind === kind && message.test(e.message));
+	assert.throws(() => planOf(m, url, PAGE, served(), net, D17), (e: unknown) => e instanceof NotRestored && e.kind === kind && message.test(e.message));
 }
 
 test("android page without WebGL2 shows the message", () => {
@@ -117,7 +120,7 @@ test("refuses a manifest of another build before downloading", async () => {
 	}) as typeof fetch;
 	try {
 		const m = snapshot();
-		const ok = planOf(m, AT, PAGE, served(), true);
+		const ok = planOf(m, AT, PAGE, served(), true, D17);
 		assert.equal(ok.snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz");
 		assert.equal(ok.dataUrl.href, "http://127.0.0.1:8080/s/data.kwsparse.gz");
 		const cases: Array<[string, Manifest, boolean, RegExp]> = [
@@ -136,7 +139,7 @@ test("refuses a manifest of another build before downloading", async () => {
 		];
 		for (const [what, bad, net, message] of cases) {
 			let plan: unknown;
-			assert.throws(() => { plan = planOf(bad, AT, PAGE, served(), net); }, (e: unknown) => {
+			assert.throws(() => { plan = planOf(bad, AT, PAGE, served(), net, D17); }, (e: unknown) => {
 				assert.ok(e instanceof NotRestored, what);
 				assert.equal(e.kind, "mismatch", what);
 				assert.match(e.message, message, what);
@@ -156,9 +159,9 @@ test("planOf matches a snapshot to the image the guest sees (imageSha256), not t
 	const remapped: Served = { ...s, distro: { ...s.distro, sha256: sha("4"), remap: { chunkSize: 262144, served: [1, 0] } } };
 	const m = snapshot();
 	assert.equal(m.distro.sha256, image);
-	assert.equal(planOf(m, AT, PAGE, remapped, true).snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz", "the served file's own sha256 differs");
+	assert.equal(planOf(m, AT, PAGE, remapped, true, D17).snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz", "the served file's own sha256 differs");
 	for (const [what, other] of [["another image", sha("7")], ["the served file, not the image", sha("4")]] as const)
-		assert.throws(() => planOf({ ...m, distro: { ...m.distro, sha256: other } }, AT, PAGE, remapped, true), (e: unknown) =>
+		assert.throws(() => planOf({ ...m, distro: { ...m.distro, sha256: other } }, AT, PAGE, remapped, true, D17), (e: unknown) =>
 			e instanceof NotRestored && e.kind === "mismatch" && e.message === `the snapshot was taken on the image ${other.slice(0, 12)}…, this page serves ${image.slice(0, 12)}…`, what);
 });
 
@@ -170,14 +173,14 @@ test("buildIdOf: the build id of a kernel banner (a snapshot's fingerprint), UP 
 });
 
 test("planOf: the snapshot and the data disk beside the manifest, on GPU mode's data disk; the kernel and the image are the page's own", () => {
-	const p = planOf(snapshot(), AT, PAGE, served(), true);
-	assert.equal(p.disk, GPU_DATA);
+	const p = planOf(snapshot(), AT, PAGE, served(), true, D17);
+	assert.equal(p.disk, D17);
 	assert.deepEqual(Object.keys(p).sort(), ["dataUrl", "disk", "m", "snapshotUrl"]);
 	const sub = { ...snapshot(), snapshot: { ...snapshot().snapshot, file: "a/home.kwsnap.gz" } };
-	assert.equal(planOf(sub, AT, PAGE, served(), true).snapshotUrl.href, "http://127.0.0.1:8080/s/a/home.kwsnap.gz", "a name in a folder beside it");
+	assert.equal(planOf(sub, AT, PAGE, served(), true, D17).snapshotUrl.href, "http://127.0.0.1:8080/s/a/home.kwsnap.gz", "a name in a folder beside it");
 	// The manifest's kernel and image entries say what it was saved on; neither is fetched, so their names are free.
 	const elsewhere = { ...snapshot(), kernel: { ...snapshot().kernel!, file: "https://evil.example/k.wasm" }, distro: { ...snapshot().distro, file: "../x.erofs" } };
-	assert.equal(planOf(elsewhere, AT, PAGE, served(), true).snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz");
+	assert.equal(planOf(elsewhere, AT, PAGE, served(), true, D17).snapshotUrl.href, "http://127.0.0.1:8080/s/home.kwsnap.gz");
 });
 
 test("planOf refuses the files a manifest may not name", () => {
@@ -216,15 +219,15 @@ test("planOf: a manifest of another format, or whose machine is no machine, is r
 		refused({ ...snapshot(), format }, AT, /^the manifest's format is .*, not "unkernel-android-snapshot 1": this page restores only its own Save's$/);
 	for (const [cpus, memoryMiB] of [[0, 2048], [-4, 2048], [2.5, 2048], ["4", 2048], [4, 0], [4, "2048"], [4, 1e300], [4, undefined]])
 		refused({ ...snapshot(), cpus: cpus as number, memoryMiB: memoryMiB as number }, AT, /^the manifest's machine is no machine \(cpus .*, memoryMiB .*\)$/);
-	assert.ok(planOf({ ...snapshot(), cpus: 1, memoryMiB: 512 }, AT, PAGE, served(), true), "any whole numbers: the page's counts are restoreManifest's rule");
+	assert.ok(planOf({ ...snapshot(), cpus: 1, memoryMiB: 512 }, AT, PAGE, served(), true, D17), "any whole numbers: the page's counts are restoreManifest's rule");
 });
 
 test("planOf takes encoding kwpset", () => {
 	const m: Manifest = { ...snapshot(), snapshot: { file: "full.kwpset", encoding: "kwpset", size: 195000000, rawSize: 1635871423, sha256: sha("4") } };
-	const p = planOf(m, AT, PAGE, served(), true);
+	const p = planOf(m, AT, PAGE, served(), true, D17);
 	assert.equal(p.snapshotUrl.href, "http://127.0.0.1:8080/s/full.kwpset");
 	assert.equal(p.m.snapshot.encoding, "kwpset");
-	for (const encoding of ["gzip", "none"] as const) assert.ok(planOf({ ...snapshot(), snapshot: { ...snapshot().snapshot, encoding } }, AT, PAGE, served(), true), encoding);
+	for (const encoding of ["gzip", "none"] as const) assert.ok(planOf({ ...snapshot(), snapshot: { ...snapshot().snapshot, encoding } }, AT, PAGE, served(), true, D17), encoding);
 	// A set file is matched to its entry in the sets index by its SHA-256: a kwpset manifest without one is refused.
 	for (const sha256 of [undefined, "", sha("A"), "x"])
 		refused({ ...m, snapshot: { ...m.snapshot, sha256 } }, AT, /^the manifest gives no SHA-256 for its snapshot$/);
@@ -315,7 +318,7 @@ test("a set picks dark for a dark visitor and light for a light one", async (t) 
 		assert.equal(r.set?.look, look, who);
 		assert.equal(r.set?.fallback, false, who);
 		assert.equal(nightToSet(want, r.night), null, `${who}: Android has the visitor's look already, so no switch after the restore`);
-		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL(`/s/${look}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
+		assert.equal(planOf(r.m, r.url, page, served(), true, D17).snapshotUrl.href, new URL(`/s/${look}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
 		assert.deepEqual(seen, ["/s/set.json", `/s/${look}/manifest.json`], `${who}: the set and one entry`);
 	}
 });
@@ -332,7 +335,7 @@ test("a plain manifest is restored as before", async (t) => {
 		assert.equal(r.night, null, "a plain manifest does not say which look it was saved in");
 		assert.equal(r.set, undefined);
 		assert.deepEqual(seen, ["/s/manifest.json"], "the manifest alone");
-		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL("/s/home.kwsnap.gz", base).href);
+		assert.equal(planOf(r.m, r.url, page, served(), true, D17).snapshotUrl.href, new URL("/s/home.kwsnap.gz", base).href);
 		assert.deepEqual(nightToSet(want, r.night), want, "Android's night mode is set for the visitor after the restore, as before");
 	}
 	await assert.rejects(restoreManifest(new URL("/moved.json", base), page, DARK), (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && /redirects elsewhere/.test(e.message));
@@ -388,7 +391,7 @@ test("a set whose entries are of another build is refused before any download", 
 		seen.length = 0;
 		const r = await restoreManifest(new URL("/s/set.json", base), page, want);
 		let plan: unknown;
-		assert.throws(() => { plan = planOf(r.m, r.url, page, served(), true); }, (e: unknown) => {
+		assert.throws(() => { plan = planOf(r.m, r.url, page, served(), true, D17); }, (e: unknown) => {
 			assert.ok(e instanceof NotRestored, look);
 			assert.equal(e.kind, "mismatch", look);
 			assert.match(e.message, message, look);
@@ -432,7 +435,7 @@ test("a snapshot saved dark restores for a light visitor with a switch", async (
 	const page = new URL("/android.html", base);
 	const r = await restoreManifest(new URL("/s/manifest.json", base), page, LIGHT);
 	assert.equal(r.night, "yes");
-	assert.equal(planOf(r.m, r.url, page, served(), true).m.scheme, "dark", "the look is no build fact: the plan takes it");
+	assert.equal(planOf(r.m, r.url, page, served(), true, D17).m.scheme, "dark", "the look is no build fact: the plan takes it");
 	const n = nightToSet(LIGHT, r.night);
 	assert.deepEqual(n, LIGHT);
 	const { vm, calls } = fakeVm(() => ({ stdout: "Night mode: no\n" }));
@@ -689,7 +692,7 @@ test("a version 2 set restores the chosen count's snapshot in the visitor's look
 		assert.equal(r.m.cpus, cpus, `${who}: a snapshot of that count`);
 		assert.equal(r.set?.fallback, false, who);
 		assert.deepEqual(seen, ["/s/set.json", `/s/${folder}/manifest.json`], `${who}: the set and one entry`);
-		assert.equal(planOf(r.m, r.url, page, served(), true).snapshotUrl.href, new URL(`/s/${folder}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
+		assert.equal(planOf(r.m, r.url, page, served(), true, D17).snapshotUrl.href, new URL(`/s/${folder}/home.kwsnap.gz`, base).href, `${who}: the files beside the entry`);
 	}
 	// No wish passed (no ?cpus=, no stored choice, no core count): 4.
 	assert.deepEqual((await restoreManifest(new URL("/s/set.json", base), page, DARK)).cpus, { cpus: 4, why: null, offered: [4] });
@@ -1240,7 +1243,7 @@ test("saveGpuSnapshot: a Save before the look service has put the night mode's l
 	let woke = 0;
 	const ctx = (look: ReturnType<typeof lookLine>) => {
 		const s = served();
-		return { kernel: { file: "unkernel.wasm", ...s.kernel }, distro: { file: "android.erofs", ...s.distro }, gl: s.gl, screen: { width: 720, height: 1280, dpi: 320 }, homeMs: 52000, look: () => look, stage: () => {},
+		return { kernel: { file: "unkernel.wasm", ...s.kernel }, distro: { file: "android.erofs", ...s.distro }, gl: s.gl, disk: D17, screen: { width: 720, height: 1280, dpi: 320 }, homeMs: 52000, look: () => look, stage: () => {},
 			wakeLook: async () => void woke++ };
 	};
 	const gpu = { renderer: "", guestGles: "", profile: 1 as const };
@@ -1313,7 +1316,7 @@ test("gpuManifestPart: a snapshot's gpu part names the scanout display and the r
 	const timings = { homeMs: 57200, saveMs: 14000 };
 	const part = gpuManifestPart(facts, served().gl, timings);
 	assert.deepEqual(part, { profile: 1, renderer: facts.renderer, guestGles: facts.guestGles, virgl: served().gl.virgl, glue: served().gl.glue, timings, display: "scanout" });
-	assert.deepEqual(planOf({ ...snapshot(), gpu: part }, AT, PAGE, served(), true).m.gpu, part, "this page's own Save restores here");
+	assert.deepEqual(planOf({ ...snapshot(), gpu: part }, AT, PAGE, served(), true, D17).m.gpu, part, "this page's own Save restores here");
 });
 
 test("screenCheck: a restored machine passes with no renderer errors and a new picture after the scanout wake; errors or no picture fail it", () => {
@@ -1551,11 +1554,11 @@ test("quietForSnapshot: a screen that does not hold still, or a renderer that ne
 test("planOf: a manifest saved for another screen than this visit's is refused in plain words", () => {
 	const m = { ...snapshot(), display: { width: 1440, height: 2560, dpi: 640 } } as Manifest;
 	const screen = { width: 1080, height: 1920 };
-	assert.throws(() => planOf(m, AT, PAGE, served(), true, screen), (e: unknown) => e instanceof NotRestored && e.kind === "manifest"
+	assert.throws(() => planOf(m, AT, PAGE, served(), true, D17, screen), (e: unknown) => e instanceof NotRestored && e.kind === "manifest"
 		&& /^this snapshot is for a 1440x2560 screen, and this visit is 1080x1920: choose that size, or use a snapshot of 1080x1920$/.test(e.message));
-	assert.ok(planOf({ ...m, display: { width: 1080, height: 1920, dpi: 480 } } as Manifest, AT, PAGE, served(), true, screen));
-	assert.ok(planOf(m, AT, PAGE, served(), true));   // no screen given: nothing to compare
-	assert.ok(planOf(snapshot(), AT, PAGE, served(), true, screen));   // an older manifest names no display
+	assert.ok(planOf({ ...m, display: { width: 1080, height: 1920, dpi: 480 } } as Manifest, AT, PAGE, served(), true, D17, screen));
+	assert.ok(planOf(m, AT, PAGE, served(), true, D17));   // no screen given: nothing to compare
+	assert.ok(planOf(snapshot(), AT, PAGE, served(), true, D17, screen));   // an older manifest names no display
 });
 
 // ---- the saved phone's manifest (format 2) ----
@@ -1632,11 +1635,37 @@ test("checkSaveManifest caps the head: its raw size at 512 MiB, its size at 256 
 	const big = clone(); big.head.size = 256 * 1048576 + 1; big.bytes = big.head.size + 20 + 30 + 40; saveRefused(big, /its head is over 256 MiB/);
 });
 
-test("checkSaveManifest refuses a data disk that is not GPU_DATA and a gpu part that is not profile 1 / scanout", () => {
+test("checkSaveManifest refuses a data disk that is no version's and a gpu part that is not profile 1 / scanout", () => {
 	const d = clone(); d.data.name = "persistent"; saveRefused(d, /data disk/);
 	const v = clone(); v.data.version = "gpu2"; saveRefused(v, /data disk/);
 	const p = clone(); p.gpu.profile = 2; saveRefused(p, /gpu part/);
 	const s = clone(); s.gpu.display = "readback"; saveRefused(s, /gpu part/);
+});
+
+test("checkSaveManifest takes kwdisk:android16-gpu1 and refuses kwdisk:other-gpu1", () => {
+	for (const name of ["android15", "android16", "android"]) { const d = clone(); d.data.name = name; assert.equal(checkSaveManifest(d).data.name, name); }
+	const other = clone(); other.data.name = "other";
+	saveRefused(other, /^the saved phone's manifest is refused: its data disk is kwdisk:other-gpu1, not one of Android's \(kwdisk:android15-gpu1, kwdisk:android16-gpu1 or kwdisk:android-gpu1\)$/);
+	const v = clone(); v.data.name = "android16"; v.data.version = "gpu2"; saveRefused(v, /its data disk is kwdisk:android16-gpu2, not one of Android's/);
+});
+
+test("diskMismatch: kwdisk:android on 16 is refused", () => {
+	const m = saveManifest();
+	const e = diskMismatch(m, "16");
+	assert.ok(e instanceof NotRestored && e.kind === "manifest");
+	assert.equal(e.message, "the saved phone's data disk is kwdisk:android-gpu1, not Android 16's kwdisk:android16-gpu1");
+	assert.equal(diskMismatch(m, "17"), null);
+	assert.equal(diskMismatch({ data: { name: "android16", version: "gpu1" } }, "16"), null);
+	assert.ok(diskMismatch({ data: { name: "android16", version: "gpu1" } }, "17") instanceof NotRestored);
+	assert.ok(diskMismatch({ data: { name: "android15", version: "gpu1" } }, "16") instanceof NotRestored);
+});
+
+test("planOf refuses a set manifest of another version's disk", () => {
+	const m16 = { ...snapshot(), data: { ...snapshot().data, name: "android16" } };
+	assert.throws(() => planOf(snapshot(), AT, PAGE, served(), true, VERSIONS["16"].disk), (e: unknown) => e instanceof NotRestored && e.kind === "manifest"
+		&& e.message === "the manifest names data disk kwdisk:android-gpu1: a snapshot of this page's is on kwdisk:android16-gpu1");
+	assert.equal(planOf(m16, AT, PAGE, served(), true, VERSIONS["16"].disk).disk, VERSIONS["16"].disk);
+	assert.throws(() => planOf(m16, AT, PAGE, served(), true, D17), /names data disk kwdisk:android16-gpu1: a snapshot of this page's is on kwdisk:android-gpu1$/);
 });
 
 test("checkSaveManifest caps a loaded file's machine: its memory at SAVE_MEMORY_MAX_MIB, its screen and its density", () => {

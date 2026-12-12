@@ -62,7 +62,7 @@ class FakeWorker {
 	constructor(env: Env) {
 		this.#env = env;
 		this.#take = setJobs({
-			folder: () => opfsTemps(env.opfs.root),
+			folder: (dir) => opfsTemps(dir, env.opfs.root),
 			zstd,
 			reply: (r, transfer) => {
 				if (this.terminated) return;
@@ -89,8 +89,8 @@ class FakeWorker {
 
 interface Env { opfs: ReturnType<typeof fakeOpfs>; posted: SetJob[]; log: string[]; workers: FakeWorker[]; onJob?: (job: SetJob) => void }
 
-/** A SetRestorer on in-process workers, what they were sent, and its status lines. */
-function restorer(file: (item: StoreItem) => Promise<Blob | null> = async () => assert.fail("no stored file asked for")) {
+/** A SetRestorer on in-process workers over store folder `dir` (17's by default), what they were sent, and its status lines. */
+function restorer(file: (item: StoreItem) => Promise<Blob | null> = async () => assert.fail("no stored file asked for"), dir = "wasmdroid") {
 	const env: Env = { opfs: fakeOpfs(), posted: [], log: [], workers: [] };
 	const lines: string[] = [];
 	const r = new SetRestorer({
@@ -101,8 +101,9 @@ function restorer(file: (item: StoreItem) => Promise<Blob | null> = async () => 
 		},
 		say: (line) => lines.push(line),
 		file,
+		dir,
 	});
-	const stored = () => [...((env.opfs.tree.get("wasmdroid") as Map<string, Uint8Array> | undefined)?.keys() ?? [])];
+	const stored = () => [...((env.opfs.tree.get(dir) as Map<string, Uint8Array> | undefined)?.keys() ?? [])];
 	return { r, env, lines, stored };
 }
 
@@ -259,4 +260,17 @@ test("drop removes a rebuilt temporary file, and a later restore of its plan reb
 	await dropped;
 	assert.deepEqual(ops(env).slice(5), ["rebuild", "abort", "drop"]);
 	assert.deepEqual(stored(), []);
+});
+
+test("a 16 switch temp goes into wasmdroid-16", async () => {
+	const { r, env, stored } = restorer(undefined, "wasmdroid-16"), plan = await diffPlan(), temp = fileNameOf(plan.temp), signal = new AbortController().signal;
+	await r.rebuild(blob(A), temp, signal);
+	assert.deepEqual(stored(), [temp]);
+	assert.equal(env.opfs.tree.has("wasmdroid"), false, "17's store folder is not touched");
+	assertIs(await r.restore({ set: blob(AB), plan, memoryBytes: 16 << 20, signal }), await decoded("b"), "b");
+	assert.deepEqual(env.posted.map((j) => [j.op, "dir" in j ? j.dir : null]), [["rebuild", "wasmdroid-16"], ["restore", "wasmdroid-16"]]);
+	assert.deepEqual(stored(), [], "the restore's read removed it");
+	await r.drop(temp);
+	assert.deepEqual(env.posted.at(-1), { op: "drop", id: 3, dir: "wasmdroid-16", temp });
+	assert.equal(env.opfs.tree.has("wasmdroid"), false);
 });

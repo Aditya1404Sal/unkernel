@@ -29,8 +29,8 @@ function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 	});
 }
 
-/** `worker` starts a set worker (spawnSetWorker); `say` takes progress lines; `file` is the store's (Store.file). */
-export interface SetRestorerOptions { worker: () => Worker; say: (line: string) => void; file: (item: StoreItem) => Promise<Blob | null> }
+/** `worker` starts a set worker (spawnSetWorker); `say` takes progress lines; `file` is the store's (Store.file); `dir` its OPFS folder, where the temporary files go. */
+export interface SetRestorerOptions { worker: () => Worker; say: (line: string) => void; file: (item: StoreItem) => Promise<Blob | null>; dir: string }
 
 export class SetRestorer {
 	readonly #o: SetRestorerOptions;
@@ -55,7 +55,7 @@ export class SetRestorer {
 		if (had) return untilAborted(had.result, signal);
 		const stop = new AbortController(), both = AbortSignal.any([signal, stop.signal]);
 		this.#o.say(`rebuilding the held set this switch starts from (${MiB(base.size)} MiB)`);
-		const result = this.#onTemp(temp, () => this.#post<SetRebuilt>((id) => ({ op: "rebuild", id, base, temp }), both)).then((r) => {
+		const result = this.#onTemp(temp, () => this.#post<SetRebuilt>((id) => ({ op: "rebuild", id, base, dir: this.#o.dir, temp }), both)).then((r) => {
 			this.#o.say(`rebuilt the held set: ${r.pages} pages in ${secs(r.ms)} s`);
 			return { pages: r.pages, ms: r.ms };
 		});
@@ -90,7 +90,7 @@ export class SetRestorer {
 			if (typeof SharedArrayBuffer !== "function" || !(memory.buffer instanceof SharedArrayBuffer))
 				throw new SetDecodeError("storage", "the phone's memory cannot be shared with the set worker (no SharedArrayBuffer here)");
 			const job = (id: number): SetJob => ({
-				op: "restore", id, set: o.set, temp, fromSha256: plan.kind === "diff" ? plan.base.sha256 : null, memory: memory.buffer as SharedArrayBuffer,
+				op: "restore", id, set: o.set, dir: this.#o.dir, temp, fromSha256: plan.kind === "diff" ? plan.base.sha256 : null, memory: memory.buffer as SharedArrayBuffer,
 			});
 			// The worker removes the temporary file once a restore has read it.
 			const r = temp
@@ -111,7 +111,7 @@ export class SetRestorer {
 		this.#rebuilds.delete(temp);
 		had?.stop.abort(new DOMException("its temporary file was dropped", "AbortError"));
 		try {
-			await this.#onTemp(temp, () => this.#post((id) => ({ op: "drop", id, temp })));
+			await this.#onTemp(temp, () => this.#post((id) => ({ op: "drop", id, dir: this.#o.dir, temp })));
 		} finally {
 			this.#idle();
 		}

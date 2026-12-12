@@ -192,7 +192,7 @@ test("circleWords: with a saved phone to continue, the ring reads Continue", () 
 
 test("the welcome card's, the delete confirms' and the other tab's words are the copy's", () => {
 	assert.equal(WELCOME_TITLE, "Welcome back. Your phone is saved in this browser.");
-	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1080, 1920), "today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
+	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
 	assert.equal(WELCOME_ASK, "Continue where you left off?");
 	assert.equal(CONTINUE_LABEL, "Continue my phone");
 	assert.equal(START_NEW_LABEL, "Start a new phone");
@@ -566,7 +566,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 		assert.ok(rest.includes("location.reload()") || lines[i + 1]!.includes("location.reload()"), `line ${i + 1}: keepForReload right before location.reload()`);
 	}
 	// The share is its own saved-phone task after the save's, never one inside the other.
-	assert.ok(src.includes("withSavedLock(() => sendSaved("));
+	assert.ok(src.includes("phone.withLock(() => sendSaved("));
 	assert.equal(src.split("sendSaved(").length - 1, 2, "its definition and that call");
 	assert.ok(src.includes("function sendSaved("));
 	const run = src.indexOf("const run = async", src.indexOf("function phoneSaves("));
@@ -1006,4 +1006,9 @@ test("the About sheet's Aurora note says unofficial and links Legal", () => {
 	assert.ok(src.includes("an unofficial Google Play client, not made or endorsed by Google; using it may break Google Play's terms (see Legal)"));
 	assert.ok(!src.includes("sign in with your Google account\""));
 	assert.ok(src.includes("href={SITE.legal}"));
+});
+
+test("welcomeFacts names the version", () => {
+	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1440, 2560, "16"), "today 14:02 · 1.2 GB · Android 16 · 4 CPUs · 1440x2560");
+	assert.match(welcomeFacts("yesterday 09:00", 1, 4, 1440, 2560, "15"), / · Android 15 · /);
 });

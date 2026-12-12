@@ -29,7 +29,7 @@ import { GpuRestoreError } from "../../js/core/snapshot.ts";
 import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
-import { ANDROID_VERSIONS, DEFAULT_ANDROID, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
+import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
 import { RELEASE_MEMORY_MIB } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
@@ -200,7 +200,7 @@ const DPI_MIN = 120, DPI_MAX = 960;
 
 /**
  * The manifest of a saved phone (SAVE_FORMAT), from a file or the store: its rules as planned()'s (plain file names,
- * a SHA-256 for every file, the data disk GPU_DATA, a LineageOS GPU snapshot), its machine (at most SAVE_MEMORY_MAX_MIB,
+ * a SHA-256 for every file, the data disk of one of the versions: diskMismatch says whose, a LineageOS GPU snapshot), its machine (at most SAVE_MEMORY_MAX_MIB,
  * a screen of at most 8192 pixels a side and a density from 120 to 960), its head (at most 256 MiB, unpacking to at
  * most 512 MiB), its data disk (a hex uid, a generation, a size in whole blocks of at most 16 GiB, at most as many
  * blocks as that, an image of at most DATA_RAW_MAX, a file at most a little over it) and its pieces: in order from
@@ -237,8 +237,8 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (o.head.size > PIECE_MAX) bad("its head is over 256 MiB");
 	file("data disk", o.data);
 	const d = o.data;
-	if (d.name !== GPU_DATA.name || d.version !== GPU_DATA.version)
-		bad(`its data disk is kwdisk:${String(d.name)}-${String(d.version)}, not kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);
+	if (!ANDROID_VERSIONS.some((v) => sameDisk(d, VERSIONS[v].disk)))
+		bad(`its data disk is ${diskName(d)}, not one of Android's (${ANDROID_DISKS})`);
 	if (typeof d.uid !== "string" || !/^[0-9a-f]{1,64}$/.test(d.uid) || !size(d.gen)) bad("its data disk has no uid or generation");
 	if (!whole(d.diskSize) || d.diskSize % 4096 || d.diskSize > DATA_DISK_MAX) bad(`its data disk's size ${JSON.stringify(d.diskSize)} is not whole blocks of at most 16 GiB`);
 	if (!size(d.blocks) || d.blocks * 4096 > d.diskSize) bad(`its data disk holds ${JSON.stringify(d.blocks)} blocks, more than its size has`);
@@ -283,10 +283,18 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 export type Scheme = "dark" | "light";
 
 export type Disk = { readonly name: string; readonly version: string };
-/** The data disk of every boot and restore (IndexedDB store kwdisk:android-gpu1), new at each fresh boot. */
-export const GPU_DATA = { name: "android", version: "gpu1" } as const;
+/** A data disk's IndexedDB store, as a message names it (kwdisk:android-gpu1). */
+const diskName = (d: { name?: unknown; version?: unknown }) => `kwdisk:${String(d.name)}-${String(d.version)}`;
+const sameDisk = (d: { name?: unknown; version?: unknown }, to: Disk) => d.name === to.name && d.version === to.version;
+const ANDROID_DISKS = ANDROID_VERSIONS.map((v) => diskName(VERSIONS[v].disk)).join(", ").replace(/, ([^,]*)$/, " or $1");
 
-/** What the page restores: the manifest, the URLs of its files (checked: planOf), and the data disk it seeds. */
+/** A saved phone whose data disk is not version `v`'s ("manifest"), else null: a version runs on its own disk only. */
+export function diskMismatch(m: { data: { name: string; version: string } }, v: AndroidVersion): NotRestored | null {
+	const disk = VERSIONS[v].disk;
+	return sameDisk(m.data, disk) ? null : new NotRestored("manifest", `the saved phone's data disk is ${diskName(m.data)}, not Android ${v}'s ${diskName(disk)}`);
+}
+
+/** What the page restores: the manifest, the URLs of its files (checked: planOf), and the data disk it seeds (the visit's). */
 export interface Plan { m: Manifest; snapshotUrl: URL; dataUrl: URL; disk: Disk }
 
 /**
@@ -720,12 +728,13 @@ export function buildIdOf(banner: string): string {
 /**
  * The restore's plan, all before any download: the manifest's snapshot and data disk as URLs (planned), and the
  * refusals of a snapshot that cannot restore on this page ("mismatch", not tried again: buildMismatch,
- * networkMismatch). `net`: this page has a network (?wisp=). `screen`: the visit's size; a manifest that names another is refused.
+ * networkMismatch). `net`: this page has a network (?wisp=). `disk`: the visit's data disk, which the manifest must name.
+ * `screen`: the visit's size; a manifest that names another is refused.
  */
-export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: boolean, screen?: { width: number; height: number }): Plan {
+export function planOf(m: Manifest, url: URL, page: URL, served: Served, net: boolean, disk: Disk, screen?: { width: number; height: number }): Plan {
 	let p: Plan;
 	try {
-		p = planned(m, url, page);
+		p = planned(m, url, page, disk);
 	} catch (e) {
 		if (e instanceof NotRestored) throw e;
 		throw new NotRestored("manifest", `the manifest is not one of this page's (${firstLine(e)})`, e);
@@ -747,11 +756,11 @@ export const isPlainName = (f: unknown): f is string => typeof f === "string" &&
  * names (letters, digits, `._-`, `/` between names; no segment starting with a dot) that resolve under the manifest's
  * own folder (`url`, where it was served from) on `page`'s origin, so a manifest never sends the page elsewhere; its
  * snapshot is gzip, none or kwpset (a kwpset one with its SHA-256, which its sets index entry must name); the data disk
- * needs a SHA-256 (checked before use: shaMismatch) and is always GPU_DATA, so a manifest never picks another store,
+ * needs a SHA-256 (checked before use: shaMismatch) and is always the visit's (`disk`), so a manifest never picks another store,
  * such as the user's persistent disk. It is a LineageOS GPU snapshot (capset profile 1, the scanout display)
  * with the build facts buildMismatch compares: a kernel build id, the image's and the renderer's SHA-256s.
  */
-function planned(m: Manifest, url: URL, page: URL): Plan {
+function planned(m: Manifest, url: URL, page: URL, disk: Disk): Plan {
 	const format = formatRefusal(m);
 	if (format) throw format;
 	const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
@@ -768,15 +777,14 @@ function planned(m: Manifest, url: URL, page: URL): Plan {
 	const hex = (what: string, h: unknown) => {
 		if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) throw new NotRestored("manifest", `the manifest gives no SHA-256 for its ${what}`);
 	};
-	const p: Plan = { m, snapshotUrl: name("snapshot", m.snapshot?.file), dataUrl: name("data disk", m.data?.file), disk: GPU_DATA };
+	const p: Plan = { m, snapshotUrl: name("snapshot", m.snapshot?.file), dataUrl: name("data disk", m.data?.file), disk };
 	const enc: unknown = m.snapshot.encoding;
 	if (!ENCODINGS.some((e) => e === enc))
 		throw new NotRestored("manifest", `the manifest's snapshot encoding ${JSON.stringify(enc)} is not one this page restores (${ENCODINGS.slice(0, -1).join(", ")} or ${ENCODINGS.at(-1)})`);
 	if (enc === "kwpset") hex("snapshot", m.snapshot.sha256);
 	hex("data disk", m.data.sha256);
-	const { name: n, version: v } = m.data;
-	if (n !== GPU_DATA.name || v !== GPU_DATA.version)
-		throw new NotRestored("manifest", `the manifest names data disk kwdisk:${String(n)}-${String(v)}: a snapshot of this page's is on kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`);
+	if (!sameDisk(m.data, disk))
+		throw new NotRestored("manifest", `the manifest names data disk ${diskName(m.data)}: a snapshot of this page's is on ${diskName(disk)}`);
 	const g: Partial<GpuManifestPart> | undefined = m.gpu;
 	if (g?.display !== "scanout" || g.profile !== 1)
 		throw new NotRestored("manifest", `the manifest's gpu part is not a LineageOS snapshot's (display ${JSON.stringify(g?.display)}, capset profile ${g?.profile}): this page restores only its own Save's`);

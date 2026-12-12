@@ -5,7 +5,8 @@
 
 import { createHash } from "node:crypto";
 import type { SaveManifest } from "../src/android-manifest.ts";
-import { isSaved, readSaved, type Saved } from "../src/saved-phone.ts";
+import type { AndroidVersion } from "../src/android-versions.ts";
+import { isSaved, savedPhone, type Saved } from "../src/saved-phone.ts";
 
 const sha = (c: string) => c.repeat(64);
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -62,9 +63,9 @@ export function saveManifest(over: Partial<SaveManifest> = {}): SaveManifest {
 	};
 }
 
-/** The saved phone in `root` (readSaved), which must be one this page reads. */
-export async function savedIn(root: FileSystemDirectoryHandle): Promise<Saved> {
-	const s = await readSaved(root);
+/** Version `v`'s saved phone in `root` (17's by default), which must be one this page reads. */
+export async function savedIn(root: FileSystemDirectoryHandle, v: AndroidVersion = "17"): Promise<Saved> {
+	const s = await savedPhone(v).read(root);
 	if (!isSaved(s)) throw new Error(`no saved phone this page reads: ${JSON.stringify(s)}`);
 	return s;
 }

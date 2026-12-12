@@ -3,6 +3,7 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
 // relay's, the root terminal's and What's new's copy, without a DOM.
 
+import type { AndroidVersion } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
@@ -186,9 +187,9 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 
 /** The welcome card (SaveCards.tsx WelcomeCard): a visit that finds a saved phone this page continues. */
 export const WELCOME_TITLE = "Welcome back. Your phone is saved in this browser.";
-/** The welcome card's facts: when the phone was saved (savedWhen), its size, Android's version, its CPUs and screen. */
-export const welcomeFacts = (when: string, bytes: number, cpus: number, width: number, height: number) =>
-	`${when} · ${sizeText(bytes)} · Android 17 · ${cpus} CPUs · ${width}x${height}`;
+/** The welcome card's facts: when the phone was saved (savedWhen), its size, its Android version, its CPUs and screen. */
+export const welcomeFacts = (when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion) =>
+	`${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs · ${width}x${height}`;
 export const WELCOME_ASK = "Continue where you left off?";
 export const CONTINUE_LABEL = "Continue my phone";
 export const START_NEW_LABEL = "Start a new phone";

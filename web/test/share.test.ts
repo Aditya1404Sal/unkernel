@@ -9,7 +9,7 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { NotRestored, type SaveManifest } from "../src/android-manifest.ts";
-import { beginSave, readSaved } from "../src/saved-phone.ts";
+import { savedPhone } from "../src/saved-phone.ts";
 import { secretOf, shareKeys, usedRooms } from "../src/share-key.ts";
 import { BACK_WAITS, PING_MS } from "../src/share-signal.ts";
 import { CHUNK_MAX } from "../src/share-wire.ts";
@@ -21,6 +21,8 @@ import { EARLY_CAND, fakeRtc, type FakeRtcOptions } from "./fake-rtc.ts";
 import { fakeSave, savedIn } from "./save-manifest.ts";
 
 const PAGE = new URL("https://wasmdroid.dev/v7/");
+/** Android 17's saved phone, the one a receive writes here. */
+const { begin: beginSave, read: readSaved } = savedPhone("17");
 const ROOMY = async () => ({ quota: 2 ** 40, usage: 0 });
 const MOCK = { apis: ["setTimeout", "setInterval", "Date"] } as const;
 

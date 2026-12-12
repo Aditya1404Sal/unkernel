@@ -16,7 +16,7 @@
 // the stored files, the data disk, the page's keys and the saved phone, and stops there, and Advanced's Delete download
 // to one that removes the files, the data disk and the start mark and keeps the saved phone, the Theme, CPUs and screen: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
 // the session, and presses Start by itself unless ?start=0). A visit that finds a saved phone of this page's build
-// (saved-phone.ts readSaved, under the one-tab lock; saveBuildMismatch) shows the welcome card and the Start ring reads
+// (saved-phone.ts, the version's saved phone, under the one-tab lock; saveBuildMismatch) shows the welcome card and the Start ring reads
 // Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
 // (continueTo: its CPUs and screen, its GPU check, continuePhone, then the restore's wake and checks as a set's), Start
 // a new phone starts as Start does and keeps the save, Delete save removes it after a question. A Continue that fails
@@ -68,7 +68,7 @@
 // that save as one .wasmdroid file (wasmdroid-file.ts fileOfSave, of the stored files); the saved card's Download a copy
 // and Delete's Download a copy first download the saved phone as it is; a browser with too little room for a save makes
 // it into Blobs instead, for the download only (the room line's Download a copy). Whatever reads or writes the saved
-// phone does so under the one-tab lock (withSavedLock): another tab's says so and changes nothing. Advanced's Save
+// phone does so under the one-tab lock (phone.withLock): another tab's says so and changes nothing. Advanced's Save
 // snapshot saves the machine and ends the session: the page downloads home.kwsnap.gz, data.kwsparse.gz and
 // manifest.json (android-gpu.ts), which names that look.
 // Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; browser
@@ -159,14 +159,14 @@ import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
-	CPU_COUNTS, CPUS_KEY, GPU_DATA, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
-	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch,
+	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
+	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, servedBuild, type Release, type SaveChoice } from "./releases.ts";
-import { DEFAULT_ANDROID } from "./android-versions.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, lockOf, versionOf } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
@@ -182,7 +182,7 @@ import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, re
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
+import { isSaved, isUnreadable, otherSaves, replaceNeeded, savedIdle, savedPhone, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, SETS_URL, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -199,8 +199,28 @@ const withLimitHint = (text: string) => {
 	const hint = limitHintIn(text, PAGE);
 	return hint ? `${text} ${hint}` : text;
 };
-/** What the page serves; the renderer's URL is the page's GL renderer (null: none, and so no Android). */
-const served: Served | null = android && glUrl ? android : null;
+/**
+ * The Android version this load runs (versionOf: ?android=, a share link's 17, the stored choice, else 17), chosen once:
+ * every per-version name below is its (served, the data disk, the saved phone, the store, the one-tab lock).
+ */
+const visitVersion = versionOf({
+	param: q.get("android"), share: shareSecret !== null, served: android ? servedVersions(android) : [DEFAULT_ANDROID],
+	stored: (() => { try { return localStorage.getItem(ANDROID_KEY); } catch { return null; } })(),
+});
+const version = visitVersion.v;
+if (visitVersion.store) {
+	try {
+		localStorage.setItem(ANDROID_KEY, version);
+	} catch {
+		// Not kept: the next visit without ?android= runs its default.
+	}
+}
+/** What the page serves for the version; the renderer's URL is the page's GL renderer (null: none, and so no Android). */
+const served: Served | null = android && glUrl ? servedFor(android, version) : null;
+/** The version's data disk, saved phone (its folder and lock) and name. */
+const disk = VERSIONS[version].disk;
+const phone = savedPhone(version);
+const LINEAGE = `LineageOS ${VERSIONS[version].lineage} (Android ${version})`;
 const unserved = android ? "this page has no GL renderer (virgl.mjs and virgl.wasm: gl/wasm/build.sh, or KW_GL=<dir>)" : androidWhy;
 const gpuSnapshots = q.get("snapshots") !== "0";
 const soundParam = q.get("sound") !== "0";
@@ -259,6 +279,7 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
 facts.relay = relayFact(relay.use);
+if (visitVersion.why) status("version", `Android ${version} runs: ${visitVersion.why}`);
 if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your private relay is chosen in the settings");
 /**
  * A status line set (null: removed), a typed relay's address hidden: `state`, for the page (the top bar, Details:
@@ -292,7 +313,7 @@ let releaseList: Promise<Release[]> | null = null;
 const releases = () => (releaseList ??= fetchReleases().catch((e: unknown) => { releaseList = null; throw e; }));
 /** The site's GPU facts (gpu.json), read once for the visit's GPU check and kept for a set restore's first save (phoneGpuFacts). */
 const siteGpu = keptRead(() => readSavedGpu());
-/** This tab holds the phone's one-tab lock (oneTab, kwdisk:android): the saved phone's reads and writes (withSavedLock) run at once then. */
+/** This tab holds the version's one-tab lock (oneTab, lockOf): the saved phone's reads and writes (phone.withLock) run at once then. */
 let holdsLock = false;
 const holds = () => holdsLock;
 /** A file may load (loadSaveFile): main() has read the saved phone under the lock, and the visit goes on to Start. */
@@ -761,7 +782,7 @@ interface SetVisit {
 }
 
 /** The set worker's page side (a switch's rebuild, every kwpset restore), its lines on the status line `set`. */
-const restorer = new SetRestorer({ worker: spawnSetWorker, say: setLine, file: (i) => vstore.file(i) });
+const restorer = new SetRestorer({ worker: spawnSetWorker, say: setLine, file: (i) => vstore.file(i), dir: VERSIONS[version].storeDir });
 
 /** A line of a set's plan, rebuild or restore: the status line `set` and the host log. */
 function setLine(line: string) {
@@ -1000,7 +1021,7 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 		memoryMiB: restore ? restore.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
-		disks: [{ kind: "data", template: "bundled", ...GPU_DATA }],
+		disks: [{ kind: "data", template: "bundled", ...disk }],
 		...(net ? { net } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
 		display: { width: W, height: H, dpi: DPI },
@@ -1024,7 +1045,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	// A failed restore's line gives way to the boot's (or goes), and its counts to the boot's.
 	status("cpus", bootCpus.why);
 	cpusShown(bootCpus);
-	uiWhat(`LineageOS 24 (Android 17) booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
+	uiWhat(`${LINEAGE} booting on a fresh data disk (the status line home screen shows when its home screen is up; ` +
 		`Mesa's virgl driver on this browser's WebGL2, the screen drawn from the GPU's scanout${session})${instead ? `, instead of the restore: ${instead}` : ""}`);
 	// The image is read lazily, so one served cut short would show only as the guest's read errors: its size first.
 	const distroUrl = new URL(s.distro.url, PAGE);
@@ -1032,8 +1053,8 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	const length = head?.ok ? head.headers.get("content-length") : null;
 	const cut = sizeMismatch("image", distroUrl, length === null ? null : Number(length), s.distro.size);
 	if (cut) throw cut;
-	await resetDataDisk(GPU_DATA);
-	status("stage", `booting: ${bootCpus.cpus} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (kwdisk:${GPU_DATA.name}-${GPU_DATA.version})`);
+	await resetDataDisk(disk);
+	status("stage", `booting: ${bootCpus.cpus} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (kwdisk:${disk.name}-${disk.version})`);
 	return create(s);
 }
 
@@ -1047,7 +1068,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 async function restoreFrom(s: Served, p: Plan, set: SetVisit | undefined, again = ""): Promise<WorkerKernel> {
 	const { m } = p;
 	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
-	uiWhat("A pre-booted LineageOS 24 (Android 17) at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)");
+	uiWhat(`A pre-booted ${LINEAGE} at its home screen, restored with no boot (Mesa's virgl driver on this browser's WebGL2)`);
 	say(`saved on ${m.gpu.renderer || "an unnamed WebGL2"}, of this page's kernel, image and renderer: ${set ? "restoring" : "downloading"} (${secs()} s)`);
 	const what = set ? `set ${set.id} (${set.plan.kind === "diff" ? "a switch diff" : "full"}) ${MiB(set.plan.set.bytes)} MiB` : `snapshot ${MiB(m.snapshot.size)} MiB`;
 	status("stage", `restoring${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB, ${what}, data ${MiB(m.data.size)} MiB`);
@@ -1069,18 +1090,19 @@ async function restoreFrom(s: Served, p: Plan, set: SetVisit | undefined, again 
 async function continueSaved(s: Served, saved: Saved, again = ""): Promise<WorkerKernel> {
 	const m = saved.manifest;
 	const say = (x: string) => status("snapshot", again ? `${again}: ${x}` : x);
-	uiWhat("Your saved LineageOS 24 (Android 17) phone, continued from this browser with no boot (Mesa's virgl driver on this browser's WebGL2)");
+	uiWhat(`Your saved ${LINEAGE} phone, continued from this browser with no boot (Mesa's virgl driver on this browser's WebGL2)`);
 	status("stage", `continuing the saved phone${again ? ", second try" : ""}: ${m.cpus} CPUs, ${m.memoryMiB} MiB in ${m.pieces.length} pieces, ${MiB(m.bytes)} MiB in this browser`);
 	// The kernel is read and checked while the pieces unpack.
 	void kernelBytes(s).catch(() => {});
-	const vm = await withSavedLock(() => continuePhone(saved, {
+	const vm = await phone.withLock(() => continuePhone(saved, {
+		phone,
 		net: !!net,
 		gpu: () => gpuCheckOf(offeredGpu ??= checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null), "the saved phone"),
 		seed: async (bytes, d) => {
-			const res = await importDataDisk(bytes, { ...GPU_DATA, size: d.diskSize, uid: d.uid, gen: d.gen, log });
+			const res = await importDataDisk(bytes, { ...disk, size: d.diskSize, uid: d.uid, gen: d.gen, log });
 			mark("data_seeded");
 			facts.data = { bytes: bytes.length, blocks: res.blocks, uid: res.uid };
-			status("data disk", `kwdisk:${GPU_DATA.name}-${GPU_DATA.version}: ${res.blocks} blocks (${MiB(res.blocks * 4096)} MiB) from the saved phone's ${MiB(bytes.length)} MiB (${secs()} s)`);
+			status("data disk", `kwdisk:${disk.name}-${disk.version}: ${res.blocks} blocks (${MiB(res.blocks * 4096)} MiB) from the saved phone's ${MiB(bytes.length)} MiB (${secs()} s)`);
 		},
 		start: (snap) => {
 			mark("continue_unpacked");
@@ -1093,7 +1115,7 @@ async function continueSaved(s: Served, saved: Saved, again = ""): Promise<Worke
 }
 
 /**
- * One tab at a time owns the Android data disk (the Web Lock kwdisk:android), until this page's machine ends:
+ * One tab at a time owns the version's data disk (its Web Lock, lockOf), until this page's machine ends:
  * resolves to the lock's release. It asks up to five times, 250 ms apart, so that a reload does not depend on the
  * old document's lock being gone first; a request the browser rejects fails the page with its reason.
  */
@@ -1102,12 +1124,12 @@ async function oneTab(): Promise<() => void> {
 	for (let tries = 1; ; tries++) {
 		let release = () => {};
 		const held = await new Promise<boolean>((resolve, reject) => {
-			navigator.locks.request("kwdisk:android", { ifAvailable: true }, (l) => {
+			navigator.locks.request(lockOf(version), { ifAvailable: true }, (l) => {
 				resolve(!!l);
 				return l ? new Promise<void>((r) => { release = r; }) : undefined;
 			}).catch(reject);
 		}).catch((e: unknown) => {
-			throw new Error(`the one-tab lock (Web Locks, kwdisk:android) was refused: ${firstLine(e)}`, { cause: e });
+			throw new Error(`the one-tab lock (Web Locks, ${lockOf(version)}) was refused: ${firstLine(e)}`, { cause: e });
 		});
 		if (held) return release;
 		if (tries >= 5) throw new Error("another tab runs Android (its data disk is in use)");
@@ -1144,7 +1166,7 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	apk.never(why);
 	files.never(why);
 	term.never(why);
-	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card on the page says why)");
+	uiWhat(`${LINEAGE}, not started on this visit (the card on the page says why)`);
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 }
@@ -1325,7 +1347,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			status("cpus", r.cpus.why);
 			cpusShown(r.cpus);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
-			const p = planOf(r.m, r.url, PAGE, s, !!net, RES[res]);
+			const p = planOf(r.m, r.url, PAGE, s, !!net, disk, RES[res]);
 			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
 			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, signal) : undefined;
 			const pp = sv ? undefined : plainPlan(r.m, r.url);
@@ -1464,7 +1486,7 @@ androidUi.subscribe(() => {
 async function deleteSavePressed() {
 	const sends = shareRuns();
 	if (!sends && !(await askDeleteSave())) return;
-	const why = sends ? SHARE_RUNS : await withSavedLock(() => deleteSaved(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
+	const why = sends ? SHARE_RUNS : await phone.withLock(() => phone.remove(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
 	if (why) {
 		status("saved phone", `not deleted: ${why}`);
 		const old = androidUi.get().oldSave;
@@ -1482,7 +1504,7 @@ async function deleteSavePressed() {
 /** Goes to another release's page (`path`, on this site), whose load does `next` at once; without session storage it just goes there, where its card waits. */
 function toRelease(next: "continue" | "start", path: string) {
 	status("saved phone", `to ${path} (${next})`);
-	const go = () => location.assign(releaseHref(path, location.search, DEFAULT_ANDROID));
+	const go = () => location.assign(releaseHref(path, location.search, version));
 	try {
 		if (reloadFor(next, sessionStorage, localStorage, go)) return;
 	} catch { /* no storage: the plain visit */ }
@@ -1539,7 +1561,7 @@ async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promis
  */
 async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> {
 	try {
-		const c = saveChoice(m, { [DEFAULT_ANDROID]: servedBuild(s) }, await releases(), MEMORY_MIB);
+		const c = saveChoice(m, { [version]: servedBuild(s) }, await releases(), MEMORY_MIB);
 		status("saved phone", c.kind === "update" ? `of ${c.old.id}'s build: the update card offers it there (latest ${c.latest.id})` : c.kind === "gone" ? `of ${c.old}, which no kept release runs` : "of this page's build");
 		return c;
 	} catch (e) {
@@ -1565,19 +1587,21 @@ async function main() {
 			again();
 			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
 		}
-		const removal = await withSavedLock(() => deleteStored(localStorage, { saved: all }), holds)
+		// Another version's saved phone keeps the visitor's choices (that version's files are never touched).
+		const othersSaved = await otherSaves(version);
+		const removal = await phone.withLock(() => deleteStored(localStorage, { saved: all, android: version, othersSaved }), holds)
 			.then((r) => (r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
 		const out = deletePathOutcome("held", removal);
 		// A saved phone that stays (Delete download): the circle says so.
-		const kept = !all && out.kind === "deleted" ? await withSavedLock(() => readSaved(), holds) : null;
+		const kept = !all && out.kind === "deleted" ? await phone.withLock(() => phone.read(), holds) : null;
 		const stays = kept !== null && kept !== "other-tab";
 		releaseLock();
-		// No saved phone left: nothing stays, so the picks go too (the circle says so).
-		if (!all && out.kind === "deleted" && kept === null) forgetChoices(localStorage);
+		// No saved phone left of any version: nothing stays, so the picks go too (the circle says so).
+		if (!all && out.kind === "deleted" && kept === null && !othersSaved) forgetChoices(localStorage);
 		if (stays && isSaved(kept)) {
 			// The deleted page offers no Continue (Download again reloads), so `mine` and `slower` are the next load's.
 			const m = kept.manifest;
-			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: false, slower: null });
+			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: false, slower: null });
 			facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: false };
 		}
 		if (out.kind === "deleted") {
@@ -1659,12 +1683,12 @@ async function main() {
 			});
 		}
 	} catch { /* no storage: no notice */ }
-	vstore = await openStore();
+	vstore = await openStore(version);
 	// The browser's saved phone, read now that this tab holds the phone's lock. One of this page's build and memory is
 	// offered on the welcome card (unless the load starts a new phone by itself: autoStart; Next "continue" continues it
 	// at once), its GPU check run beside the visit; one of another build or memory is kept (Delete's question names it),
 	// and the update or gone card says which kept release runs it (choiceOf).
-	const found = await withSavedLock(() => readSaved(), holds);
+	const found = await phone.withLock(() => phone.read(), holds);
 	if (found === "other-tab") status("saved phone", OTHER_TAB_SAVED);
 	if (isUnreadable(found)) unreadableFound(found);
 	const saved = isSaved(found) ? found : null;
@@ -1673,7 +1697,7 @@ async function main() {
 	const how = autoStart(next, q, !!saved && !other);
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
-		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
+		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
 		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
 		facts.saved = savedRecord;
 		// Its release may run it: the store keeps its set until the card is answered (a new phone here ends that too).
@@ -1778,7 +1802,7 @@ function unreadableFound(u: Unreadable) {
 	uiUnreadable({ release: u.release ?? null, made: u.made ?? null });
 }
 
-/** When the browser's saved phone (readSaved's) was made, for the replace question; null when there is none to name. */
+/** When the browser's saved phone (phone.read's) was made, for the replace question; null when there is none to name. */
 function savedWhenOf(saved: Saved | Unreadable): string | null {
 	const made = isSaved(saved) ? saved.manifest.made : saved.made;
 	return made ? savedWhen(new Date(made), new Date()) : null;
@@ -2131,7 +2155,7 @@ function offerFiles(files: Array<{ name: string; blob: Blob }>) {
 const saveContext = (s: Served): GpuSaveContext => ({
 	kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
 	distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
-	gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
+	gl: s.gl, disk, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
 	wakeLook: () => (nightVm ? lookWake(nightVm) : Promise.resolve()),
 	stage: (w) => status("save", `${w} (${secs()} s)`),
 });
@@ -2252,7 +2276,7 @@ function keepCopy(link: { name: string; url: string; bytes: number } | null) {
 
 /** The browser's saved phone (in `slot`) as one .wasmdroid file, downloaded; its parts are the stored files, not read into memory. */
 async function downloadOf(saved: Saved) {
-	downloadBlob(await fileOfSave(saved.manifest, (name) => savedFile(saved.slot, name)), fileName(saved.manifest));
+	downloadBlob(await fileOfSave(saved.manifest, (name) => phone.file(saved.slot, name)), fileName(saved.manifest));
 }
 
 /**
@@ -2261,8 +2285,8 @@ async function downloadOf(saved: Saved) {
  * goes on the status line `download`.
  */
 async function downloadSaved(made?: string) {
-	const why = await withSavedLock(async () => {
-		const saved = await readSaved();
+	const why = await phone.withLock(async () => {
+		const saved = await phone.read();
 		if (!saved) return NO_SAVED_PHONE;
 		if (!isSaved(saved)) return SAVED_UNREADABLE;
 		if (made !== undefined && saved.manifest.made !== made) return SAVED_CHANGED;
@@ -2338,7 +2362,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn, beforeSnapshot }, f);
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f);
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -2349,8 +2373,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				};
 			} else {
 				// The saved phone is read and written under the phone's lock (this tab's while its phone runs).
-				const done = await withSavedLock(async () => {
-					const saved = await readSaved();
+				const done = await phone.withLock(async () => {
+					const saved = await phone.read();
 					// Another phone's save, or one this page cannot read, is replaced only after the question.
 					const replaces = isSaved(saved) ? replaceNeeded(saved.manifest, phoneId) : isUnreadable(saved);
 					if (saved && replaces && !(await askReplace(savedWhenOf(saved)))) {
@@ -2368,17 +2392,17 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
-						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
+						...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
 					}, f);
 					mark(`phone_saved_${n}`);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
 					status("save", `saved in this browser in ${said(m)}`);
 					uiSavedCard({ bytes: m.bytes, made: m.made });
 					// The browser's saved phone is this one now (Restart's note and Delete name it).
-					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: null });
+					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: true, slower: null });
 					uiUnreadable(null);
 					if (kind === "download") download = () => downloadSaved(m.made);
-					if (sf) share = () => withSavedLock(() => sendSaved(m.made, sf), holds);
+					if (sf) share = () => phone.withLock(() => sendSaved(m.made, sf), holds);
 				}, holds);
 				if (done === "other-tab") throw new Error(OTHER_TAB_SAVED);
 			}
@@ -2440,7 +2464,7 @@ async function loadSaveFile(f: File) {
 	let gpu: Promise<GpuCheck | null> | undefined;
 	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
 	try {
-		const r = await withSavedLock(() => loadFile(f, { served, memoryMiB: MEMORY_MIB, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
+		const r = await phone.withLock(() => loadFile(f, { served, phone, memoryMiB: MEMORY_MIB, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		if (r === "cancelled") {
 			facts.load = { outcome: "cancelled", file: f.name };
@@ -2483,7 +2507,7 @@ function offerLoaded(r: Saved, gpu: Promise<GpuCheck | null> | undefined): boole
 	uiOldSave(null);
 	uiUnreadable(null);
 	offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
-	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
+	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 	uiWelcome({ note: null });
 	const landing = androidUi.get().phase === "landing";
 	if (landing) choose("continue");
@@ -2522,7 +2546,7 @@ function sharedEnd(f: ShareFacts, r: SendOutcome | GetOutcome | { kind: "ended";
 
 /** Share sends the saved phone its save made (`made`), as a saved-phone task: the tab keeps the lock until the share ends, machine or not. */
 async function sendSaved(made: string, f: ShareFacts): Promise<void> {
-	const saved = await readSaved();
+	const saved = await phone.read();
 	if (!isSaved(saved) || saved.manifest.made !== made) {
 		sharedEnd(f, { kind: "ended", why: "saved-changed" });
 		return uiShare({ stage: "ended", text: SHARE_SAVED_CHANGED });
@@ -2530,7 +2554,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 	// Someone opened the link: an expiry after that is Send not pressed.
 	let joined = false;
 	const s = shareSend({
-		env: browserEnv, page: PAGE, base: PAGE_BASE, manifest: saved.manifest, part: (n) => savedFile(saved.slot, n),
+		env: browserEnv, page: PAGE, base: PAGE_BASE, manifest: saved.manifest, part: (n) => phone.file(saved.slot, n),
 		ui: (st) => {
 			if (st.stage !== "waiting") joined = true;
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
@@ -2587,7 +2611,7 @@ function startReceive(): boolean {
 	uiUnreadable(null);
 	uiLoad({ canLoad: false });
 	let gpu: Promise<GpuCheck | null> | undefined;
-	const got = withSavedLock(async () => {
+	const got = phone.withLock(async () => {
 		const r = shareReceive({
 			env: browserEnv, page: PAGE, secret,
 			check: async (m) => {
@@ -2595,8 +2619,8 @@ function startReceive(): boolean {
 				if (e) throw e;
 				await fitsHere(m, say, (g) => { gpu = g; });
 			},
-			replace: (m) => askToReplace(m, (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null)),
-			writer: () => beginSave(),
+			replace: (m) => askToReplace(m, (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), phone),
+			writer: () => phone.begin(),
 			// A link works once in this browser: the room ids of links it opened, a day each.
 			used: usedRooms({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }),
 			ui: (st) => {
@@ -2610,7 +2634,7 @@ function startReceive(): boolean {
 		const out = await r.done.finally(() => { receiving = null; });
 		// A replace question still open was this receive's: it goes with it.
 		answerReplace(false);
-		return { out, saved: out.kind === "received" ? await readSaved() : null };
+		return { out, saved: out.kind === "received" ? await phone.read() : null };
 	}, holds);
 	// The receive's end, which startPhone awaits before any visit: true once its phone is offered (and Continue pressed).
 	// It always settles: a throw in its last step (store writes) still gives what it brought.

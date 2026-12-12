@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The files wasmdroid downloads before Start (kernel, snapshot set or switch diff, data disk, the image's front), kept in
-// the browser's OPFS for the next visit. A file appears under its final name only after its SHA-256 matched, so a
+// the browser's OPFS for the next visit, in each Android version's own folder (VERSIONS' storeDir). A file appears under its final name only after its SHA-256 matched, so a
 // partial download is never trusted. Where OPFS is refused (a private window, an insecure context) the files
 // live in memory for this visit.
 
 import { opfsBlocker } from "../../js/web/opfs.ts";
+import { VERSIONS, type AndroidVersion } from "./android-versions.ts";
 
 export interface StoreItem {
 	key: string;
@@ -33,8 +34,6 @@ export interface Store {
 	prune(keep: readonly StoreItem[]): Promise<void>;
 }
 
-/** The store's OPFS folder (the set worker keeps a switch's temporary file there too). */
-export const STORE_DIR = "wasmdroid";
 const TMP = ".tmp";
 
 export function fileNameOf(item: StoreItem): string {
@@ -118,7 +117,8 @@ export async function removeQuietly(dir: FileSystemDirectoryHandle, name: string
 	}
 }
 
-function opfsStore(dir: FileSystemDirectoryHandle): Store {
+/** The store over OPFS folder `dir`, named `name` under the root. */
+function opfsStore(dir: FileSystemDirectoryHandle, name: string): Store {
 	const sizeOf = async (name: string) => {
 		try {
 			return (await (await dir.getFileHandle(name)).getFile()).size;
@@ -175,7 +175,7 @@ function opfsStore(dir: FileSystemDirectoryHandle): Store {
 		async remove(item) {
 			await removeQuietly(dir, fileNameOf(item));
 		},
-		opfsPath: (item) => `${STORE_DIR}/${fileNameOf(item)}`,
+		opfsPath: (item) => `${name}/${fileNameOf(item)}`,
 		async prune(keep) {
 			const names = new Set(keep.map(fileNameOf));
 			const stored: string[] = [];
@@ -185,11 +185,12 @@ function opfsStore(dir: FileSystemDirectoryHandle): Store {
 	};
 }
 
-/** The store over OPFS directory "wasmdroid" (under `root`, default the OPFS root), else memoryStore(). */
-export async function openStore(root?: FileSystemDirectoryHandle): Promise<Store> {
+/** Version `v`'s store over its OPFS folder (under `root`, default the OPFS root; 17's is "wasmdroid"), else memoryStore(). The set worker keeps a switch's temporary file there too. */
+export async function openStore(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Store> {
+	const name = VERSIONS[v].storeDir;
 	try {
 		if (!root && opfsBlocker()) return memoryStore();
-		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(STORE_DIR, { create: true }));
+		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }), name);
 	} catch {
 		return memoryStore();
 	}
@@ -204,13 +205,14 @@ export async function askPersist(): Promise<boolean> {
 	}
 }
 
-/** Removes the OPFS folder "wasmdroid" (under `root`) with its files; resolves to the bytes they held, 0 where there is none. */
-export async function deleteAll(root?: FileSystemDirectoryHandle, pauseMs = 400): Promise<number> {
+/** Removes version `v`'s store folder (under `root`) with its files; resolves to the bytes they held, 0 where there is none. */
+export async function deleteAll(v: AndroidVersion, root?: FileSystemDirectoryHandle, pauseMs = 400): Promise<number> {
+	const name = VERSIONS[v].storeDir;
 	if (!root && opfsBlocker()) return 0;
 	const top = root ?? await navigator.storage.getDirectory();
 	let dir: FileSystemDirectoryHandle;
 	try {
-		dir = await top.getDirectoryHandle(STORE_DIR);
+		dir = await top.getDirectoryHandle(name);
 	} catch (e) {
 		if (isNotFound(e)) return 0;
 		throw e;
@@ -226,7 +228,7 @@ export async function deleteAll(root?: FileSystemDirectoryHandle, pauseMs = 400)
 	// Handles of a just-closed page's workers can refuse the removal for a moment: retry, 5 tries in all.
 	for (let tries = 1; ; tries++) {
 		try {
-			await top.removeEntry(STORE_DIR, { recursive: true });
+			await top.removeEntry(name, { recursive: true });
 			return bytes;
 		} catch (e) {
 			if (isNotFound(e) || tries >= 5) throw e;

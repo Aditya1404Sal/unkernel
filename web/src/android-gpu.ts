@@ -19,13 +19,13 @@ import { encodeSnapshot, newSnapshotMemory, type KernelSnapshot, type SnapshotHo
 import { decodeHead, headParts, pieceRanges, snapshotOf } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
-	DATA_RAW_MAX, GPU_DATA, HEAD_RAW_MAX, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, dataRawBytes, quietForSnapshot, readScheme,
+	DATA_RAW_MAX, HEAD_RAW_MAX, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, dataRawBytes, quietForSnapshot, readScheme,
 	savedSnapshotMismatch, schemeRefusal, sha256Hex, short, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme,
-	type Served,
+	type Disk, type Served,
 } from "./android-manifest.ts";
 import { DamagedPiece, packPieces, poolSize, unpackPieces } from "./save-pool.ts";
 import { gunzipAtMost } from "./save-pool-worker.ts";
-import { NoStore, beginSave, roomFor, savedFile, type SaveWriter } from "./saved-phone.ts";
+import { NoStore, roomFor, type PhoneSlot, type SaveWriter } from "./saved-phone.ts";
 import { gpuOk, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 import { roomLine, saveDataTooBig, saveGpuTooBig } from "./wasmdroid-text.ts";
 
@@ -103,6 +103,8 @@ export interface GpuSaveContext {
 	kernel: ManifestFile;
 	distro: ManifestFile;
 	gl: Served["gl"];
+	/** The visit's data disk (its version's), which the snapshot holds and the manifest names. */
+	disk: Disk;
 	screen: { width: number; height: number; dpi: number };
 	homeMs: number;
 	/** What the image's look service reported last (lookLine), when the save reads the night mode. */
@@ -157,9 +159,9 @@ function gzipBytes(parts: Uint8Array[], onBytes: (n: number) => void = () => {})
 	return new Response(src.pipeThrough(new CompressionStream("gzip"))).blob();
 }
 
-/** The data disk's record in a snapshot (store kwdisk:android-gpu1): its uid and size from the store's identity. */
-function dataDiskOf(snap: KernelSnapshot): { uid: string; gen: number; size: number } {
-	const name = `kwdisk:${GPU_DATA.name}-${GPU_DATA.version}`;
+/** Data disk `disk`'s record in a snapshot (store kwdisk:<name>-<version>): its uid and size from the store's identity. */
+function dataDiskOf(snap: KernelSnapshot, disk: Disk): { uid: string; gen: number; size: number } {
+	const name = `kwdisk:${disk.name}-${disk.version}`;
 	const d = snap.disks.find((x) => x.name === name);
 	const m = d && / size=(\d+) bs=4096 uid=([0-9a-f]+)$/.exec(d.identity);
 	if (!d || !m) throw new Error(`the snapshot has no data disk ${name} with a uid (${JSON.stringify(snap.disks.map((x) => x.identity))})`);
@@ -202,7 +204,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	ctx.stage("parking the guest and copying its memory");
 	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
 	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
-		const disk = dataDiskOf(snap);
+		const disk = dataDiskOf(snap, ctx.disk);
 		let t = performance.now();
 		ctx.stage(`encoding the snapshot (${MiB(snap.memory.byteLength - (snap.freeBytes ?? 0))} MiB in use)`);
 		let raw: Uint8Array<ArrayBuffer> | null = encodeSnapshot(snap) as Uint8Array<ArrayBuffer>;
@@ -235,7 +237,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 			network: net ? { mac: [...net.mac], wispNames: (net.backend as { names?: unknown[] } | undefined)?.names?.length ?? 0 } : null,
 			kernel: ctx.kernel,
 			snapshot: { file: "home.kwsnap.gz", encoding: "gzip", size: snapshot.size, rawSize, sha256: snapSha },
-			data: { file: "data.kwsparse.gz", size: data.size, sha256: dataSha, name: GPU_DATA.name, version: GPU_DATA.version, uid: disk.uid, gen: disk.gen, diskSize: disk.size, blocks },
+			data: { file: "data.kwsparse.gz", size: data.size, sha256: dataSha, name: ctx.disk.name, version: ctx.disk.version, uid: disk.uid, gen: disk.gen, diskSize: disk.size, blocks },
 			distro: ctx.distro,
 			gpu: gpuManifestPart(gpu, ctx.gl, { homeMs: Math.round(ctx.homeMs), saveMs: Math.round(since()) }),
 		};
@@ -252,7 +254,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				ctx.stage(`copied ${MiB(snap.memory.byteLength)} MiB (${MiB(snap.freeBytes ?? 0)} MiB free left out); exporting the data disk`);
 				const t = performance.now();
-				dataDiskOf(snap);
+				dataDiskOf(snap, ctx.disk);
 				({ parts, blocks } = await vm.exportDisk(0));
 				facts.exportMs = Math.round(performance.now() - t);
 			},
@@ -297,9 +299,10 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
  * What savePhone needs besides saveGpuSnapshot's: the page's release, the phone's id, the GPU facts the session's guest
  * saw (gpuSaved), the size of the browser's saved phone if there is one (the room a new save needs; without one, a third
  * of the memory in use), `goesOn`, called once the guest runs again, and `into`: where the files go instead of the
- * browser's saved phone (wasmdroid-file.ts blobSave, for a download; the browser's room is not asked then).
+ * browser's saved phone (wasmdroid-file.ts blobSave, for a download; the browser's room is not asked then). `phone`:
+ * the visit's version's saved phone, which the save goes into otherwise.
  */
-export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
+export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
 
 /** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece. */
 export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => Promise<StorageEstimate>; spawn?: () => Worker; cores?: number; quiet?: QuietLimits; pieceChunks?: number }
@@ -311,7 +314,7 @@ export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => 
  * then a snapshot with `commit` (the data disk exported at its point) and `hold`, in place (inPlace, dropCaches): the
  * memory is the parked kernel's own, read without a copy while the guest waits. The hold refuses a head over
  * HEAD_RAW_MAX (the GPU's state) or a data disk over DATA_RAW_MAX in plain words, checks the browser's room (roomFor;
- * too little throws NoRoom before anything is written), begins the save beside the saved one (beginSave), puts the head
+ * too little throws NoRoom before anything is written), begins the save beside the saved one (ctx.phone.begin), puts the head
  * (gzipped from its parts: the GPU's state is not copied) and the memory's pieces, each made on the pool of workers
  * (packPieces, poolSize of this computer's cores) and put as it is done, and answers "continue": the guest waits only
  * while the pieces are made. A machine that ends meanwhile (the hold's signal) stops the pool, and nothing goes on
@@ -357,8 +360,8 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				const room = await roomFor(guess, seams.estimate);
 				if (!room.ok) throw new NoRoom(room.free, need);
 			}
-			point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap), made: new Date().toISOString() };
-			save = await (ctx.into ? ctx.into() : beginSave(seams.root));
+			point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap, ctx.disk), made: new Date().toISOString() };
+			save = await (ctx.into ? ctx.into() : ctx.phone.begin(seams.root));
 			const gz = await gzipBytes(headRaw);
 			head = { file: HEAD_FILE, size: gz.size, sha256: await sha256Hex(gz), rawSize: headBytes };
 			await save.put(HEAD_FILE, gz);
@@ -392,7 +395,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				facts.pointMs = since() - schemeMs - shellMs - quietMs;
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				const t = performance.now();
-				dataDiskOf(snap);
+				dataDiskOf(snap, ctx.disk);
 				({ parts, blocks } = await vm.exportDisk(0));
 				facts.exportMs = Math.round(performance.now() - t);
 			},
@@ -415,7 +418,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 		ctx.stage("the phone runs on; compressing its data disk");
 		const data = await gzipBlob(parts);
 		parts = [];
-		const dataFile = { file: DATA_FILE, size: data.size, sha256: await sha256Hex(data), name: GPU_DATA.name, version: GPU_DATA.version, uid: point.disk.uid, gen: point.disk.gen, diskSize: point.disk.size, blocks };
+		const dataFile = { file: DATA_FILE, size: data.size, sha256: await sha256Hex(data), name: ctx.disk.name, version: ctx.disk.version, uid: point.disk.uid, gen: point.disk.gen, diskSize: point.disk.size, blocks };
 		await save.put(DATA_FILE, data);
 		facts.dataMs = Math.round(performance.now() - t);
 		t = performance.now();
@@ -445,8 +448,10 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	return manifest;
 }
 
-/** What continuePhone needs of the page: its network, the GPU check, the data disk's seed and the machine's start; `stage` says each step. */
+/** What continuePhone needs of the page: the version's saved phone, its network, the GPU check, the data disk's seed and the machine's start; `stage` says each step. */
 export interface ContinueContext<T> {
+	/** The visit's version's saved phone, which holds the save's files. */
+	phone: Pick<PhoneSlot, "file">;
 	/** This page has a network (?wisp=): the saved snapshot must have a network device exactly then. */
 	net: boolean;
 	/** This device's GPU against the save's GPU facts (checkGpuAgainst's answer; null: not checked). */
@@ -496,7 +501,7 @@ export function gpuRefusal(gpu: GpuCheck | null): NotRestored | null {
 }
 
 /**
- * Continue my phone: the browser's saved phone (`saved`, readSaved's) started again. This device's GPU must cover the
+ * Continue my phone: the browser's saved phone (`saved`, ctx.phone's read) started again. This device's GPU must cover the
  * save's GPU facts (ctx.gpu; refused, "mismatch", when it does not); the head (its SHA-256, then gunzipped to its raw
  * size) must be the manifest's machine, of this page's network (savedSnapshotMismatch), all before the memory is
  * allocated: a shared one of the save's size (newSnapshotMemory, shared at every size, so the pool's workers and then
@@ -508,7 +513,7 @@ export function gpuRefusal(gpu: GpuCheck | null): NotRestored | null {
  */
 export async function continuePhone<T>(saved: { manifest: SaveManifest; slot: "a" | "b" }, ctx: ContinueContext<T>, seams: ContinueSeams = {}): Promise<T> {
 	const m = saved.manifest;
-	const file = (name: string) => savedFile(saved.slot, name, seams.root);
+	const file = (name: string) => ctx.phone.file(saved.slot, name, seams.root);
 	ctx.stage("checking this device's GPU against the saved phone's");
 	const refused = gpuRefusal(await ctx.gpu());
 	if (refused) throw refused;

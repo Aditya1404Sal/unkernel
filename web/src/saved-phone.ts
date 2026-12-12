@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The one saved phone, in the browser's OPFS folder "wasmdroid-saved" (a sibling of wasmdroid-store.ts's "wasmdroid",
-// so Delete download never touches it). Two slots, a/ and b/, each holding a save's files and its manifest.json; the
-// pointer file `current` (text a or b) names the slot that is the save and is written last. A new save goes into the
-// other slot, so until its commit the old one is whole, and a tab that closes in the middle leaves the old save. A
-// pointer whose save this page cannot read (another format, a newer release's rules, damage) is a save all the same:
-// readSaved says so (Unreadable), and nothing replaces it without the replace question. A tab reads and writes the saved
-// phone one task at a time (withSavedLock).
+// Each Android version's one saved phone (savedPhone), in its own OPFS folder (VERSIONS' savedDir: a sibling of
+// wasmdroid-store.ts's folders, so Delete download never touches it), holding saves of its own data disk only. Two slots,
+// a/ and b/, each holding a save's files and its manifest.json; the pointer file `current` (text a or b) names the
+// slot that is the save and is written last. A new save goes into the other slot, so until its commit the old one is
+// whole, and a tab that closes in the middle leaves the old save. A pointer whose save this page cannot read (another
+// format, a newer release's rules, damage) is a save all the same: read() says so (Unreadable), and nothing replaces it
+// without the replace question. A tab reads and writes saved phones one task at a time (withLock).
 
-import { checkSaveManifest, type SaveManifest } from "./android-manifest.ts";
+import { checkSaveManifest, diskMismatch, type SaveManifest } from "./android-manifest.ts";
 import { isPlainName } from "./android-manifest.ts";
+import { ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { releaseName } from "./releases.ts";
 import { opfsBlocker } from "../../js/web/opfs.ts";
 
-const DIR = "wasmdroid-saved";
 const CURRENT = "current";
 const MANIFEST = "manifest.json";
-export const PHONE_LOCK = "kwdisk:android";
 
-type Slot = "a" | "b";
+export type Slot = "a" | "b";
 type ListableDir = FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
 
 const isNotFound = (e: unknown) => (e as Error)?.name === "NotFoundError";
@@ -31,7 +30,8 @@ export class NoStore extends Error {
 	}
 }
 
-async function top(root?: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle> {
+/** Folder `dir` under `root` (default the OPFS root), made where `create`. */
+async function top(dir: string, root?: FileSystemDirectoryHandle, create = true): Promise<FileSystemDirectoryHandle> {
 	const blocked = root ? null : opfsBlocker();
 	if (blocked) throw new NoStore(blocked);
 	let base: FileSystemDirectoryHandle;
@@ -40,7 +40,15 @@ async function top(root?: FileSystemDirectoryHandle): Promise<FileSystemDirector
 	} catch (e) {
 		throw new NoStore((e as Error)?.message ?? String(e));
 	}
-	return base.getDirectoryHandle(DIR, { create: true });
+	return base.getDirectoryHandle(dir, { create });
+}
+
+/** `m` checked as a saved phone's manifest (checkSaveManifest) of version `v`'s data disk; throws NotRestored. */
+function checkedFor(m: unknown, v: AndroidVersion): SaveManifest {
+	const checked = checkSaveManifest(m);
+	const other = diskMismatch(checked, v);
+	if (other) throw other;
+	return checked;
 }
 
 async function readText(dir: FileSystemDirectoryHandle, name: string): Promise<string | null> {
@@ -93,9 +101,9 @@ export interface Saved { manifest: SaveManifest; slot: Slot }
  */
 export interface Unreadable { unreadable: string; release?: string; made?: string; bytes?: number }
 
-/** Whether readSaved found a saved phone this page reads. */
+/** Whether a read (PhoneSlot.read) found a saved phone this page reads. */
 export const isSaved = (x: Saved | Unreadable | null | "other-tab"): x is Saved => typeof x === "object" && x !== null && "manifest" in x;
-/** Whether readSaved found a saved phone this page cannot read. */
+/** Whether a read (PhoneSlot.read) found a saved phone this page cannot read. */
 export const isUnreadable = (x: Saved | Unreadable | null | "other-tab"): x is Unreadable => typeof x === "object" && x !== null && "unreadable" in x;
 
 /** What can be read of manifest `m` that this page refuses: its release (as the page shows it), time and size. */
@@ -110,14 +118,15 @@ function factsOf(m: unknown): Omit<Unreadable, "unreadable"> {
 }
 
 /**
- * The browser's saved phone: null when there is none (no pointer, or a browser that keeps no files), Unreadable when
- * the pointer names a save this page cannot read (its slot's manifest refused, or a file it names missing or of
- * another size; the other slot is never tried: it may be half written), else the save.
+ * Version `v`'s saved phone, in folder `name`: null when there is none (no pointer, or a browser that keeps no files),
+ * Unreadable when the pointer names a save this page cannot read (its slot's manifest refused, another version's data
+ * disk too, or a file it names missing or of another size; the other slot is never tried: it may be half written), else the save.
  */
-export async function readSaved(root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null> {
+async function readIn(name: string, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null> {
 	let dir: FileSystemDirectoryHandle;
 	try {
-		dir = await top(root);
+		// A read makes no folder: another version's is only looked at (otherSaves).
+		dir = await top(name, root, false);
 	} catch {
 		return null;
 	}
@@ -132,7 +141,7 @@ export async function readSaved(root?: FileSystemDirectoryHandle): Promise<Saved
 		if (text === null) return { unreadable: "its manifest is missing" };
 		const json: unknown = JSON.parse(text);
 		facts = factsOf(json);
-		const manifest = checkSaveManifest(json);
+		const manifest = checkedFor(json, v);
 		return (await whole(s, manifest)) ? { manifest, slot } : { unreadable: "a file its manifest names is missing or of another size", ...facts };
 	} catch (e) {
 		return { unreadable: String((e as Error)?.message ?? e).split("\n")[0]!, ...facts };
@@ -142,9 +151,9 @@ export async function readSaved(root?: FileSystemDirectoryHandle): Promise<Saved
 /** A save being written: its files put, then the manifest committed (the save complete), or abort() (nothing kept). */
 export interface SaveWriter { put(name: string, bytes: Uint8Array | Blob): Promise<void>; commit(m: SaveManifest): Promise<void>; abort(): Promise<void> }
 
-/** Starts a save in the slot `current` does not name, after emptying it; commit() makes it the save, abort() empties it. */
-export async function beginSave(root?: FileSystemDirectoryHandle): Promise<SaveWriter> {
-	const dir = await top(root);
+/** Starts a save in folder `name`'s slot `current` does not name, after emptying it; commit() makes it the save (of version `v`'s disk), abort() empties it. */
+async function beginIn(name: string, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<SaveWriter> {
+	const dir = await top(name, root);
 	const was = (await readText(dir, CURRENT))?.trim();
 	const slot: Slot = was === "a" ? "b" : "a";
 	const old: Slot = slot === "a" ? "b" : "a";
@@ -156,7 +165,7 @@ export async function beginSave(root?: FileSystemDirectoryHandle): Promise<SaveW
 			await write(into, name, bytes);
 		},
 		async commit(m) {
-			const checked = checkSaveManifest(m);
+			const checked = checkedFor(m, v);
 			if (!(await whole(into, checked))) throw new Error("the save is incomplete: a file its manifest names is missing or of another size");
 			await write(into, MANIFEST, JSON.stringify(checked));
 			await write(dir, CURRENT, slot);
@@ -168,17 +177,12 @@ export async function beginSave(root?: FileSystemDirectoryHandle): Promise<SaveW
 	};
 }
 
-/** The file `name` of the save in `slot`. */
-export async function savedFile(slot: Slot, name: string, root?: FileSystemDirectoryHandle): Promise<File> {
-	return (await (await (await top(root)).getDirectoryHandle(slot)).getFileHandle(name)).getFile();
-}
-
-/** Removes the saved phone, both slots and the pointer. */
-export async function deleteSaved(root?: FileSystemDirectoryHandle): Promise<void> {
+/** Removes folder `name` (a saved phone: both slots and the pointer); nothing when there is none. */
+async function removeDir(name: string, root?: FileSystemDirectoryHandle): Promise<void> {
 	if (!root && opfsBlocker()) return;
 	const base = root ?? await navigator.storage.getDirectory();
 	try {
-		await base.removeEntry(DIR, { recursive: true });
+		await base.removeEntry(name, { recursive: true });
 	} catch (e) {
 		if (!isNotFound(e)) throw e;
 	}
@@ -199,26 +203,59 @@ export async function roomFor(bytes: number, est: () => Promise<StorageEstimate>
 	}
 }
 
-/** The tab's saved-phone tasks (withSavedLock), one after another: the last one's end. */
+/** The tab's saved-phone tasks (withLock), one after another: the last one's end. */
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * Runs `fn` once this tab's saved-phone tasks before it have settled (one at a time per tab: a save never writes beside a
- * loaded file's writes), while this tab holds the phone's one-tab lock (android.ts oneTab()): at once when `holds()`
- * says it does (Web Locks are not re-entrant), else under the same lock taken with ifAvailable. "other-tab" when another
- * tab has it. `fn` must not call withSavedLock itself (it would wait for its own end).
+ * loaded file's writes), while this tab holds one-tab lock `lock` (android.ts oneTab()): at once when `holds()` says it
+ * does (Web Locks are not re-entrant), else under the same lock taken with ifAvailable. "other-tab" when another tab has
+ * it. `fn` must not call withLock itself (it would wait for its own end).
  */
-export function withSavedLock<T>(fn: () => Promise<T>, holds: () => boolean): Promise<T | "other-tab"> {
+function withLockOf<T>(lock: string, fn: () => Promise<T>, holds: () => boolean): Promise<T | "other-tab"> {
 	const run = (): Promise<T | "other-tab"> => {
 		if (holds() || !navigator.locks) return fn();
-		return navigator.locks.request(PHONE_LOCK, { ifAvailable: true }, (l) => (l ? fn() : "other-tab"));
+		return navigator.locks.request(lock, { ifAvailable: true }, (l) => (l ? fn() : "other-tab"));
 	};
 	const task = queue.then(run, run);
 	queue = task.catch(() => {});
 	return task;
 }
 
-/** Settles once every saved-phone task this tab has started (withSavedLock) has settled: the lock may go after it. */
+/**
+ * An Android version's saved phone: its OPFS folder (`dir`) and one-tab lock (`lock`, lockOf), with the save's read, a
+ * new save (begin), a file of the save, its removal and a task under the lock. Methods need no `this`.
+ */
+export interface PhoneSlot {
+	readonly dir: string;
+	readonly lock: string;
+	read(root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null>;
+	begin(root?: FileSystemDirectoryHandle): Promise<SaveWriter>;
+	file(slot: Slot, name: string, root?: FileSystemDirectoryHandle): Promise<File>;
+	remove(root?: FileSystemDirectoryHandle): Promise<void>;
+	withLock<T>(fn: () => Promise<T>, holds: () => boolean): Promise<T | "other-tab">;
+}
+
+/** Version `v`'s saved phone: 17's is the folder and lock of every save before versions (wasmdroid-saved, kwdisk:android). */
+export function savedPhone(v: AndroidVersion): PhoneSlot {
+	const dir = VERSIONS[v].savedDir, lock = lockOf(v);
+	return {
+		dir, lock,
+		read: (root) => readIn(dir, v, root),
+		begin: (root) => beginIn(dir, v, root),
+		file: async (slot, name, root) => (await (await (await top(dir, root)).getDirectoryHandle(slot)).getFileHandle(name)).getFile(),
+		remove: (root) => removeDir(dir, root),
+		withLock: (fn, holds) => withLockOf(lock, fn, holds),
+	};
+}
+
+/** Whether a version other than `v` has a saved phone in this browser, one this page reads or not. */
+export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<boolean> {
+	for (const o of ANDROID_VERSIONS) if (o !== v && (await savedPhone(o).read(root)) !== null) return true;
+	return false;
+}
+
+/** Settles once every saved-phone task this tab has started (withLock) has settled: the lock may go after it. */
 export async function savedIdle(): Promise<void> {
 	for (let q = queue; ; q = queue) {
 		await q;

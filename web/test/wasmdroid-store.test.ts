@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { deleteAll, fileNameOf, memoryStore, openStore, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
+import { fakeOpfs } from "./fake-opfs.ts";
 
 const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
 
@@ -54,7 +55,7 @@ function fakeDir(files: Files = new Map(), { withMove = true } = {}) {
 	return { files, dir: dir() };
 }
 
-/** The root that openStore() opens "wasmdroid" in. */
+/** The root that openStore("17") opens "wasmdroid" in. */
 function fakeRoot(inner: FileSystemDirectoryHandle): FileSystemDirectoryHandle {
 	return { async getDirectoryHandle(name: string) { assert.equal(name, "wasmdroid"); return inner; } } as unknown as FileSystemDirectoryHandle;
 }
@@ -67,8 +68,8 @@ async function stores(): Promise<{ name: string; store: Store; files?: Files }[]
 	const { files, dir } = fakeDir();
 	const nomove = fakeDir(new Map(), { withMove: false });
 	return [
-		{ name: "opfs", store: await openStore(fakeRoot(dir)), files },
-		{ name: "opfs without move()", store: await openStore(fakeRoot(nomove.dir)), files: nomove.files },
+		{ name: "opfs", store: await openStore("17", fakeRoot(dir)), files },
+		{ name: "opfs without move()", store: await openStore("17", fakeRoot(nomove.dir)), files: nomove.files },
 		{ name: "memory", store: memoryStore() },
 	];
 }
@@ -137,7 +138,7 @@ test("a failing body leaves no file", async () => {
 test("a partial file under the final name is not trusted", async () => {
 	const d = data(400, 11), item = itemOf("front", d);
 	const { dir } = fakeDir(new Map([[fileNameOf(item), d.subarray(0, 399)]]));
-	const store = await openStore(fakeRoot(dir));
+	const store = await openStore("17", fakeRoot(dir));
 	assert.equal(await store.has(item), false);
 	assert.equal(await store.response(item), null);
 });
@@ -190,7 +191,7 @@ test("opfsPath is wasmdroid/<file> on OPFS and null in memory", async () => {
 
 test("openStore falls back to memory when the directory is refused", async () => {
 	const root = { async getDirectoryHandle() { throw new Error("denied"); } } as unknown as FileSystemDirectoryHandle;
-	const store = await openStore(root);
+	const store = await openStore("17", root);
 	assert.equal(store.persistent, false);
 	assert.equal(store.opfsPath(itemOf("a", data(1, 1))), null);
 });
@@ -216,13 +217,13 @@ function deletableRoot(inner: FileSystemDirectoryHandle | null, removeError?: un
 test("deleteAll: removes the wasmdroid folder with every file in it, .tmp too, and gives their bytes", async () => {
 	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)], ["b-4567.bin.tmp", new Uint8Array(2)]]));
 	const { root, removed } = deletableRoot(dir);
-	assert.equal(await deleteAll(root), 5);
+	assert.equal(await deleteAll("17", root), 5);
 	assert.deepEqual(removed, [["wasmdroid", { recursive: true }]]);
 });
 
 test("deleteAll: no wasmdroid folder gives 0 and removes nothing", async () => {
 	const { root, removed, asked } = deletableRoot(null);
-	assert.equal(await deleteAll(root), 0);
+	assert.equal(await deleteAll("17", root), 0);
 	assert.equal(removed.length, 0);
 	assert.ok(asked.every((o) => !(o as { create?: boolean } | undefined)?.create));
 });
@@ -230,19 +231,43 @@ test("deleteAll: no wasmdroid folder gives 0 and removes nothing", async () => {
 test("deleteAll: a refused removal rejects", async () => {
 	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
 	const { root } = deletableRoot(dir, { name: "NoModificationAllowedError" });
-	await assert.rejects(deleteAll(root, 0), { name: "NoModificationAllowedError" });
+	await assert.rejects(deleteAll("17", root, 0), { name: "NoModificationAllowedError" });
 });
 
 test("deleteAll: a removal refused every time is tried 5 times, then rejects", async () => {
 	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
 	const { root, removed } = deletableRoot(dir, { name: "InvalidModificationError" });
-	await assert.rejects(deleteAll(root, 0), { name: "InvalidModificationError" });
+	await assert.rejects(deleteAll("17", root, 0), { name: "InvalidModificationError" });
 	assert.equal(removed.length, 5);
 });
 
 test("deleteAll: a removal refused twice and then allowed succeeds on the third try", async () => {
 	const { dir } = fakeDir(new Map([["a-0123.bin", new Uint8Array(3)]]));
 	const { root, removed } = deletableRoot(dir, { name: "NoModificationAllowedError" }, 2);
-	assert.equal(await deleteAll(root, 0), 3);
+	assert.equal(await deleteAll("17", root, 0), 3);
 	assert.equal(removed.length, 3);
+});
+
+test("16's store prunes only wasmdroid-16", async () => {
+	const { root, tree } = fakeOpfs();
+	tree.set("wasmdroid", new Map([["kernel-17.bin", new Uint8Array(3)]]));
+	tree.set("wasmdroid-16", new Map([["old.bin", new Uint8Array(2)]]));
+	const store = await openStore("16", root);
+	const d = data(100, 1), item = itemOf("kernel", d);
+	await store.put(item, stream(d), () => {});
+	assert.equal(store.opfsPath(item), `wasmdroid-16/${fileNameOf(item)}`);
+	await store.prune([item]);
+	assert.deepEqual([...(tree.get("wasmdroid-16") as Map<string, unknown>).keys()], [fileNameOf(item)]);
+	assert.deepEqual([...(tree.get("wasmdroid") as Map<string, unknown>).keys()], ["kernel-17.bin"]);
+});
+
+test("deleteAll(\"16\") leaves wasmdroid's files", async () => {
+	const { root, tree } = fakeOpfs();
+	tree.set("wasmdroid", new Map([["kernel-17.bin", new Uint8Array(3)]]));
+	tree.set("wasmdroid-16", new Map([["kernel-16.bin", new Uint8Array(2)]]));
+	assert.equal(await deleteAll("16", root, 0), 2);
+	assert.deepEqual([...tree.keys()], ["wasmdroid"]);
+	assert.equal(await deleteAll("15", root, 0), 0, "15 has no folder");
+	assert.equal(await deleteAll("17", root, 0), 3);
+	assert.deepEqual([...tree.keys()], []);
 });

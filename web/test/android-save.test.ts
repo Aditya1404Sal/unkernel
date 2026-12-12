@@ -22,7 +22,8 @@ import { saveBlocker } from "../src/android-cpus.ts";
 import { NoRoom, continuePhone, saveGpuSnapshot, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
-import { replaceNeeded } from "../src/saved-phone.ts";
+import { VERSIONS } from "../src/android-versions.ts";
+import { replaceNeeded, savedPhone } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
@@ -195,6 +196,7 @@ function context(o: { phoneId?: string; previousBytes?: number; events?: string[
 		kernel: { file: "unkernel.wasm", size: 5, sha256: "f".repeat(64) },
 		distro: { file: "android.erofs", size: 6, sha256: "a".repeat(64) },
 		gl: { virgl: { file: "virgl.wasm", size: 7, sha256: "1".repeat(64) }, glue: { file: "virgl.mjs", sha256: "2".repeat(64) } },
+		disk: VERSIONS["17"].disk, phone: savedPhone("17"),
 		screen: { width: 1080, height: 2400, dpi: 420 }, homeMs: 55000, look: () => LOOK,
 		stage: (w: string) => void o.stages?.push(w),
 		release: "v7", phoneId: o.phoneId ?? "phone-1", gpuSaved: SAVED_GPU,
@@ -397,6 +399,7 @@ test("cores note", () => {
 function continuing(gpu: GpuCheck | null = null) {
 	const got: { seeded?: { bytes: Uint8Array; data: SaveManifest["data"] }; snap?: KernelSnapshot; stages: string[] } = { stages: [] };
 	const ctx = {
+		phone: savedPhone("17"),
 		net: true,
 		gpu: async () => gpu,
 		seed: async (bytes: Uint8Array, data: SaveManifest["data"]) => void (got.seeded = { bytes, data }),
@@ -508,7 +511,7 @@ test("a downloaded copy loads into another browser and continues there", async (
 		distro: { url: "/distros/android.erofs", size: c.distro.size, sha256: c.distro.sha256, imageSha256: c.distro.sha256, imageId: null, front: null, pieces: [], remap: null, trace: false },
 		gl: c.gl,
 	};
-	const saved = await loadFile(await copy.file(), { served, memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
+	const saved = await loadFile(await copy.file(), { served, phone: savedPhone("17"), memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
 	assert.ok(saved !== "cancelled");
 	assert.deepEqual(saved.manifest, m);
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });

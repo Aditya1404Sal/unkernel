@@ -21,6 +21,7 @@ import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
+import type { AndroidVersion } from "./android-versions.ts";
 import type { Release, SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
@@ -32,11 +33,11 @@ import type { Circle, Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, localRelayHost } from "./wasmdroid.ts";
 
 /**
- * The browser's saved phone, once read (readSaved): when it was made (ISO), its size in bytes, its CPUs and screen;
- * `mine`: this page continues it (its build is this page's); `slower`: the cores line (coresNote) when this computer
- * has fewer cores than its CPUs.
+ * The browser's saved phone, once read (PhoneSlot.read): when it was made (ISO), its size in bytes, its CPUs and screen,
+ * its Android version (the visit's); `mine`: this page continues it (its build is this page's); `slower`: the cores line
+ * (coresNote) when this computer has fewer cores than its CPUs.
  */
-export type SavedPhone = { made: string; bytes: number; cpus: number; width: number; height: number; mine: boolean; slower: string | null };
+export type SavedPhone = { made: string; bytes: number; cpus: number; width: number; height: number; android: AndroidVersion; mine: boolean; slower: string | null };
 
 /**
  * A toast: it goes after TOAST_MS; `stay`: an end or a refusal to read, until a press on the phone (uiPhonePress),

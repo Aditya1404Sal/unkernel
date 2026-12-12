@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // What wasmdroid's Delete and Start-again do around a reload: the flag the next load takes, what that load starts
-// with it (autoStart), the outcome of a delete, and the removal of what the page keeps in the browser.
+// with it (autoStart), the outcome of a delete, and the removal of what the page keeps in the browser for a version.
 
-import { deleteSaved } from "./saved-phone.ts";
+import { savedPhone } from "./saved-phone.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
 import { resetDataDisk } from "../../js/web/disk.ts";
-import { CPUS_KEY, GPU_DATA } from "./android-manifest.ts";
+import { CPUS_KEY, type Disk } from "./android-manifest.ts";
+import { ANDROID_KEY, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
 import { START_MARK } from "./wasmdroid-report.ts";
@@ -64,8 +65,8 @@ export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: 
 	return true;
 }
 
-/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news and the relay. Delete download keeps them while a saved phone stays. */
-export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY];
+/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay and the Android version. Delete download keeps them while a saved phone stays. */
+export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY];
 
 /** The localStorage keys a delete clears: the choices and the start mark, or with Delete download the start mark only. */
 export function clearedKeys(saved: boolean): readonly string[] {
@@ -93,14 +94,15 @@ export function deletePathOutcome(lock: "held" | "refused", removal: { ok: true 
 }
 
 /**
- * Removes the stored files, the data disk and the start mark, and with `saved` the browser's saved phone and the
- * visitor's choices (Delete download keeps the Theme, CPUs, screen, read news and relay), the saved phone first;
- * rejects where any of them cannot go. The caller holds the phone's lock (withSavedLock).
+ * Removes version `android`'s stored files, data disk and start mark, with `saved` its saved phone first and, unless another
+ * version keeps one (`othersSaved`), the choices; other versions' files stay. The caller holds its lock. `seams`: for the tests.
  */
-export async function deleteStored(local: Pick<Storage, "removeItem">, { saved = false } = {}): Promise<void> {
-	if (saved) await deleteSaved();
-	await deleteAll();
-	await resetDataDisk({ ...GPU_DATA });
+export async function deleteStored(local: Pick<Storage, "removeItem">, o: { saved: boolean; android: AndroidVersion; othersSaved: boolean },
+	seams: { root?: FileSystemDirectoryHandle; resetDisk?: (d: Disk) => Promise<void> } = {}): Promise<void> {
+	if (o.saved) await savedPhone(o.android).remove(seams.root);
+	await deleteAll(o.android, seams.root);
+	await (seams.resetDisk ?? resetDataDisk)({ ...VERSIONS[o.android].disk });
+	const saved = o.saved && !o.othersSaved;
 	for (const k of clearedKeys(saved)) {
 		try {
 			local.removeItem(k);
