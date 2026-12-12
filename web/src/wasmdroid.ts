@@ -62,9 +62,14 @@ export function localRelayHost(builtIn: readonly string[], pageHost: string): st
 	}
 }
 
-/** Whether a phone or tablet is refused before any request: one that is not Android (`ua`, the user agent; an iPhone or iPad does not run it yet), unless `door` (phoneDoor). */
-export function phoneRefused(mobile: boolean, ua: string, door: boolean): boolean {
-	return mobile && !/Android/i.test(ua) && !door;
+/**
+ * Whether a phone or tablet is refused before any request: a real iPhone or iPad (`ua`, the user agent, plus
+ * `maxTouchPoints` since iPadOS's Safari says Macintosh, which tells it apart from a desktop Mac or a touch-only
+ * Linux device) does not run it yet, unless `door` (phoneDoor).
+ */
+export function phoneRefused(ua: string, maxTouchPoints: number, door: boolean): boolean {
+	const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1);
+	return ios && !door;
 }
 
 /** Whether `ua` is an app's built-in browser (Android WebView, Instagram, X, Facebook, Line, Snapchat, LinkedIn), which is not cross-origin isolated. */

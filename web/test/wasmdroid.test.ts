@@ -52,17 +52,21 @@ test("SITE: the name, the contact and the source links", () => {
 	for (const l of SITE.source.slice(2)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v3/);
 	assert.ok(SITE.source.every((l) => !l.href.includes("wasmdroid/v2")));
 });
-test("phoneRefused: an Android phone is let through and an iPhone or iPad is refused, unless the test site's door (phoneDoor) is open", () => {
+test("phoneRefused: only a real iPhone or iPad is refused, unless the test site's door (phoneDoor) is open", () => {
 	const android = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
 	const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 	const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
 	const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
-	assert.equal(phoneRefused(true, android, false), false);
-	assert.equal(phoneRefused(true, iphone, false), true);
-	assert.equal(phoneRefused(true, ipad, false), true); // iPadOS says Macintosh; isMobile() sees its touch screen
-	assert.equal(phoneRefused(true, iphone, true), false);
-	assert.equal(phoneRefused(false, mac, false), false);
-	assert.equal(phoneRefused(false, mac, true), false);
+	// A touch-only Linux device: no "Android", no "Macintosh" either, just a coarse pointer (issue #3).
+	const linuxTouch = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.36 Safari/537.36";
+	assert.equal(phoneRefused(android, 5, false), false);
+	assert.equal(phoneRefused(iphone, 5, false), true);
+	assert.equal(phoneRefused(ipad, 5, false), true); // iPadOS says Macintosh; its touch points tell it apart from a desktop Mac
+	assert.equal(phoneRefused(ipad, 1, false), false, "a single touch point is not enough to call it an iPad");
+	assert.equal(phoneRefused(iphone, 5, true), false);
+	assert.equal(phoneRefused(mac, 0, false), false);
+	assert.equal(phoneRefused(mac, 0, true), false);
+	assert.equal(phoneRefused(linuxTouch, 5, false), false, "a touch-only Linux device is not iOS and should not get the iPhone/iPad card");
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
 test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Android through", () => {
