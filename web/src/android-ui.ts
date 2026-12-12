@@ -416,10 +416,12 @@ export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
 export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote">) => androidUi.set(a);
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */
 export const switchOff = (s: AndroidUi) => sends(s.share) || arrives(s.receive);
+/** What a version switch's link leaves out: a CPU count the other version may have no set of, and a start or restore the visitor did not press. */
+export const SWITCH_DROPS: readonly string[] = ["cpus", "fresh", "start", "restore"];
 /**
  * Picks Android `v` for this browser: unless it is the visit's or a write of the saved phone runs (`writing`), it is
  * stored, a version with one set at that set's screen and CPUs (oneSet: 15's and 16's 1440p, 4), and `href` reloads
- * with android=v, the rest kept.
+ * with android=v, the rest kept but SWITCH_DROPS.
  */
 export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "setItem">; reload: (href: string) => void; href: string; writing: () => boolean }): boolean {
 	if (v === androidUi.get().android || seams.writing()) return false;
@@ -434,7 +436,7 @@ export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "se
 		// Not kept: ?android= still runs the version, at the stored (or default) screen and CPUs.
 	}
 	const u = new URL(seams.href);
-	seams.reload(releaseHref(u.pathname, u.search, v));
+	seams.reload(releaseHref(u.pathname, u.search, v, SWITCH_DROPS));
 	return true;
 }
 /** A pick on this page: held as reloadWith holds a reload (SAVE_HOLDS, SHARE_HOLDS). */

@@ -25,7 +25,7 @@ import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
-import { chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
+import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
 import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
 import { CPUS_KEY } from "../src/android-manifest.ts";
 import { RES_KEY } from "../src/wasmdroid.ts";
@@ -663,18 +663,18 @@ function pickSeams(href: string, writing = false) {
 }
 const ALL: AndroidVersion[] = ["15", "16", "17"];
 
-test("pickAndroid(\"16\") stores 16, 1440 and 4 and reloads with android=16, the other parameters kept", (t) => {
+test("pickAndroid(\"16\") stores 16, 1440 and 4 and reloads with android=16, without cpus, fresh, start and restore, the other parameters kept", (t) => {
 	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
 	uiAndroid({ android: "17", versions: ALL, freshNote: null });
-	const base = "https://wasmdroid.dev/v10/?wisp=wss://relay.example/w&cpus=8&android=17&start=1";
+	const base = "https://wasmdroid.dev/v10/?wisp=wss://relay.example/w&cpus=8&android=17&start=1&gpu=0&fresh=1&restore=/lineage/v9/1080/set.json&sound=0";
 	const p = pickSeams(base);
 	assert.equal(pickAndroid("16", p.seams), true);
 	assert.deepEqual(p.stored, [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`]);
 	assert.equal(p.reloads.length, 1);
 	const to = new URL(p.reloads[0]!, base);
 	assert.equal(to.pathname, "/v10/");
-	assert.deepEqual(to.searchParams.getAll("android"), ["16"]);
-	assert.deepEqual([to.searchParams.get("wisp"), to.searchParams.get("cpus"), to.searchParams.get("start")], ["wss://relay.example/w", "8", "1"]);
+	assert.equal(to.search, "?wisp=wss://relay.example/w&gpu=0&sound=0&android=16");
+	for (const k of SWITCH_DROPS) assert.equal(to.searchParams.has(k), false, k);
 	// A plain address gets the one parameter.
 	const plain = pickSeams("https://wasmdroid.dev/v10/");
 	assert.equal(pickAndroid("15", plain.seams), true);
@@ -734,7 +734,7 @@ test("chooseAndroid: while a phone runs it asks first; on the landing, or once t
 	uiShare(null);
 	chooseAndroid("16");
 	assert.deepEqual(stored, [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`]);
-	assert.equal(new URL(went[0]!, "https://wasmdroid.dev/").search, "?cpus=4&android=16");
+	assert.equal(new URL(went[0]!, "https://wasmdroid.dev/").search, "?android=16", "the visit's ?cpus= is left out");
 	androidUi.set({ phase: "phone", ended: true });
 	chooseAndroid("15");
 	assert.equal(androidUi.get().androidAsk, null, "an ended session has no phone to lose");

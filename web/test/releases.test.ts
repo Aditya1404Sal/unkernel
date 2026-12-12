@@ -242,6 +242,9 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 	// The version given replaces the visit's; the other parameters are kept as written.
 	assert.equal(releaseHref("/v10/", "?android=15&wisp=wss://relay.example/&android=17", "16"), "/v10/?wisp=wss://relay.example/&android=16");
 	assert.equal(releaseHref("/v10/", "?%61ndroid=15&x=%2F", "16"), "/v10/?x=%2F&android=16");
+	// The parameters `drop` names go, written in any form; the others stay as written.
+	assert.equal(releaseHref("/v10/", "?cpus=8&wisp=wss://relay.example/&fresh=1&%73tart=1&restore=/x.json&gpu=0", "16", ["cpus", "fresh", "start", "restore"]), "/v10/?wisp=wss://relay.example/&gpu=0&android=16");
+	assert.equal(releaseHref("/v10/", "?cpus=8", "17", []), "/v10/?cpus=8&android=17");
 });
 
 test("RELEASE_CHANGES: what v10 brings, in plain words", () => {

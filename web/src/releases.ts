@@ -104,10 +104,13 @@ export function saveChoice(m: SaveManifest, builds: PageBuilds, releases: Releas
 
 /**
  * Another release's page (`path`, /<id>/) with this visit's query (`search`, location.search: ?wisp=, ?cpus= and the
- * like, kept as written) and `android=` set to the version it opens.
+ * like, kept as written, but for the parameters `drop` names) and `android=` set to the version it opens.
  */
-export function releaseHref(path: string, search: string, android: AndroidVersion): string {
-	const kept = search.replace(/^\?/, "").split("&").filter((p) => p && !new URLSearchParams(p).has("android"));
+export function releaseHref(path: string, search: string, android: AndroidVersion, drop: readonly string[] = []): string {
+	const kept = search.replace(/^\?/, "").split("&").filter((p) => {
+		const q = new URLSearchParams(p);
+		return p && !q.has("android") && !drop.some((k) => q.has(k));
+	});
 	return `${path}?${[...kept, `android=${android}`].join("&")}`;
 }
 
