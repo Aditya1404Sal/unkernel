@@ -468,7 +468,7 @@ export type NewsEntry = { readonly date: string; readonly lines: readonly string
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2026-12-13", lines: [
-		"Choose your Android: 16 or 17, with the switch above Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.",
+		"Choose your Android, 16 or 17, before Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.",
 	] },
 	{ date: "2026-12-12", lines: [
 		"A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.",

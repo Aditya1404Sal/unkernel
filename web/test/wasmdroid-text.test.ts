@@ -359,7 +359,7 @@ test("the theme switch is called Theme", () => {
 /** v9's entry: the new phone image. */
 const V9_NEWS = "A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.";
 /** v10's entry: the Android switch. */
-const V10_NEWS = "Choose your Android: 16 or 17, with the switch above Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.";
+const V10_NEWS = "Choose your Android, 16 or 17, before Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.";
 
 test("WHATS_NEW: v10's entry is first, its date unique", () => {
 	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-13", lines: [V10_NEWS] });
