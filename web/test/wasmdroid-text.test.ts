@@ -330,15 +330,18 @@ test("the theme switch is called Theme", () => {
 
 /** v9's entry: the new phone image. */
 const V9_NEWS = "A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.";
+/** v10's entry: the Android switch. */
+const V10_NEWS = "Choose your Android: 16 or 17, with the switch above Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.";
 
-test("WHATS_NEW: v9's entry is first, its date unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-12", lines: [V9_NEWS] });
+test("WHATS_NEW: v10's entry is first, its date unique", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-13", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
-	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V9_NEWS)).length, 1);
+	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-13", lines: [V10_NEWS] },
 		{ date: "2026-12-12", lines: [V9_NEWS] },
 		{ date: "2026-12-11", lines: [
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",

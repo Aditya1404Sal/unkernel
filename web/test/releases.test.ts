@@ -229,8 +229,8 @@ test("fetchReleases: /releases.json, not cached by the browser; a failed or wron
 	await assert.rejects(fetchReleases(async () => { throw new TypeError("Failed to fetch"); }), /Failed to fetch/);
 });
 
-test("this page is release v9, of 2048 MiB phones", () => {
-	assert.equal(RELEASE, "v9");
+test("this page is release v10, of 2048 MiB phones", () => {
+	assert.equal(RELEASE, "v10");
 	assert.equal(RELEASE_MEMORY_MIB, 2048);
 });
 
@@ -244,10 +244,9 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 	assert.equal(releaseHref("/v10/", "?%61ndroid=15&x=%2F", "16"), "/v10/?x=%2F&android=16");
 });
 
-test("RELEASE_CHANGES: what v9 brings, in plain words", () => {
+test("RELEASE_CHANGES: what v10 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
-		"A smaller download before your phone starts.",
-		"Switching CPUs or screen size downloads much less, and nothing for one this browser already has.",
-		"A lighter phone when it is idle.",
+		"Choose Android 16 or 17 before Start.",
+		"Each Android version keeps its own saved phone in this browser.",
 	]);
 });
