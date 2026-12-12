@@ -525,6 +525,17 @@ export function cpusChosen(param: string | null, stored: string | null, offered:
 }
 
 /**
+ * A visit's CPU count and the counts it offers, decided before any fetch (the count picks the version's set or a fresh
+ * boot: defaultRestore). 17's are its sets' counts, as its restore reads them; 15's and 16's are a fresh boot's
+ * (CPU_COUNTS), so a count they have no set of boots fresh.
+ */
+export function visitCpus(v: AndroidVersion, w: CpuWish): CpuCounts {
+	const counts = v === DEFAULT_ANDROID ? CPU_COUNTS.filter((n) => VERSIONS[v].saved.some((id) => id.endsWith(`-${n}`))) : CPU_COUNTS;
+	const offered = cpusOffered(counts, w.cores);
+	return { ...cpusChosen(w.param, w.stored, offered, w.cores), offered };
+}
+
+/**
  * The CPU count of a plain manifest's restore: its own, since the link names one snapshot (not capped at the cores);
  * one of CPU_COUNTS, else refused. `why` names a wish (`w`: ?cpus=, else the stored choice) for another count, which
  * has no snapshot here.

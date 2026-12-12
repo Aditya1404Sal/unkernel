@@ -1,23 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What a wasmdroid visit does before Start, without a DOM: the resolutions, what is downloaded into the browser, when
-// the store may prune (the old-save hold), the time the daily limit lifts, and how a server answer reads.
+// What a wasmdroid visit does before Start, without a DOM: the resolutions, the set a visit of each Android version
+// restores (defaultRestore), what is downloaded into the browser, when the store may prune (the old-save hold), the
+// time the daily limit lifts, and how a server answer reads.
 
 import { readDistroHeader } from "../../js/core/block.ts";
-import type { Served } from "./android-manifest.ts";
-import type { SetPlan } from "./android-sets.ts";
+import type { CpuCount, Served } from "./android-manifest.ts";
+import type { SetId, SetPlan } from "./android-sets.ts";
+import { VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import type { StoreItem } from "./wasmdroid-store.ts";
 
 export type Res = "1080" | "1440";
 
-/** The two screen sizes and the set of snapshots each one is restored from. */
-export const RES: Record<Res, { width: number; height: number; dpi: number; set: string }> = {
-	"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v9/1080/set.json" },
-	"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v9/1440/set.json" },
+/** The two screen sizes (each version's sets of them: VERSIONS[v].set). */
+export const RES: Record<Res, { width: number; height: number; dpi: number }> = {
+	"1080": { width: 1080, height: 1920, dpi: 480 },
+	"1440": { width: 1440, height: 2560, dpi: 640 },
 };
 
-/** The release's sets index (android-sets.ts parseSets). */
-export const SETS_URL = "/lineage/v9/sets.json";
+/**
+ * The set a visit restores when its link names none: version `v`'s set of the screen size `res` when the version has
+ * one at `cpus` (VERSIONS[v].saved), else null (a fresh boot).
+ */
+export function defaultRestore(v: AndroidVersion, res: Res, cpus: CpuCount): string | null {
+	// setIdOf's id: importing android-sets.ts here would close a cycle through wasmdroid.ts.
+	const id: SetId = `${res}-${cpus}`;
+	return VERSIONS[v].saved.includes(id) ? VERSIONS[v].set[res] : null;
+}
 
 /** The screen size of a display (a saved phone's), by its width and height; null for one the site does not run. */
 export const resOfDisplay = (d: { width: number; height: number }): Res | null =>

@@ -4,7 +4,8 @@
 // change loads (cpusLink: ?cpus=N, with ?restore= and the other parameters kept), the question (answered later: Restart
 // or Cancel), the stored choice (a write the browser refuses changes nothing), and a change refused while the page is
 // busy (cpusBusy: a Save runs, or an APK install runs, as apkInstall reports it) and taken after a Save ended the
-// session, against fake page elements; the toasts the page shows for the lines written (android-view.ts toastFor).
+// session, against fake page elements; the toasts the page shows for the lines written (android-view.ts toastFor); and
+// a visit's counts per Android version (android-manifest.ts visitCpus), which pick its set or a fresh boot.
 //
 //   node --test web/test/android-cpus.test.ts
 import test from "node:test";
@@ -12,8 +13,10 @@ import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { apkInstall } from "../src/android-apk.ts";
 import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus, saveBlocker } from "../src/android-cpus.ts";
+import { CPU_COUNTS, cpusChosen, cpusOffered, visitCpus, type CpuWish } from "../src/android-manifest.ts";
 import { toastFor } from "../src/android-view.ts";
 import { FILES_RUN, SHARE_RUNS } from "../src/wasmdroid-text.ts";
+import { defaultRestore } from "../src/wasmdroid-visit.ts";
 
 const PAGE = "http://127.0.0.1:8491/android.html?restore=/lineage/set.json&wisp=ws://127.0.0.1:8492/&cpus=4#log";
 /** The line a dropped APK gets while a Save runs (SAVE_RUNS), which a change of CPUs gets too. */
@@ -254,4 +257,30 @@ test("cpusBusy and saveBlocker: a file transfer holds a CPU change and a save", 
 	assert.equal(cpusBusy("running", undefined, false, FILES_RUN), SAVE_RUNS, "a running save first");
 	assert.equal(cpusBusy("none", undefined, true, FILES_RUN), SHARE_RUNS, "a share before a transfer");
 	assert.equal(cpusBusy("none", undefined, false, undefined), undefined);
+});
+
+const wish = (param: string | null, cores: number | undefined, stored: string | null = null): CpuWish => ({ param, stored, cores });
+
+test("visitCpus: 16 with ?cpus=8 on 8 cores → 8, a fresh boot", () => {
+	const c = visitCpus("16", wish("8", 8));
+	assert.deepEqual(c, { cpus: 8, why: null, offered: [4, 8] });
+	assert.equal(defaultRestore("16", "1440", c.cpus), null);
+	assert.deepEqual(visitCpus("15", wish(null, 8, "8")), { cpus: 8, why: null, offered: [4, 8] }, "15's stored 8 too");
+});
+
+test("visitCpus: 16 with ?cpus=8 on 4 cores → 4, the set", () => {
+	const c = visitCpus("16", wish("8", 4));
+	assert.deepEqual(c, { cpus: 4, why: "?cpus=8: 8 CPUs are more than this machine's 4 cores, so 4 CPUs", offered: [4] });
+	assert.equal(defaultRestore("16", "1440", c.cpus), "/lineage/v10/16/1440/set.json");
+});
+
+test("visitCpus: 17 keeps today's counts", () => {
+	assert.deepEqual(visitCpus("17", wish(null, 8)), { cpus: 4, why: null, offered: [4, 8] });
+	assert.deepEqual(visitCpus("17", wish("8", 8)), { cpus: 8, why: null, offered: [4, 8] });
+	assert.deepEqual(visitCpus("17", wish("8", 4)), { cpus: 4, why: "?cpus=8: 8 CPUs are more than this machine's 4 cores, so 4 CPUs", offered: [4] });
+	// Today's: cpusChosen over cpusOffered of its sets' counts, 4 and 8 (CPU_COUNTS), as a fresh boot's and a restore's are.
+	for (const w of [wish(null, 16, "8"), wish("16", 16), wish("abc", 8), wish("8", undefined), wish(null, 2), wish("4", 8, "8")]) {
+		const offered = cpusOffered(CPU_COUNTS, w.cores);
+		assert.deepEqual(visitCpus("17", w), { ...cpusChosen(w.param, w.stored, offered, w.cores), offered }, JSON.stringify(w));
+	}
 });

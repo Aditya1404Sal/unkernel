@@ -4,7 +4,9 @@
 // pressed by itself (siteStart), the boot-fresh link (freshHref), the Worker's routes (isWorkerRoute), and the hint a
 // failed download of them gets (limitHintFor): the Worker is on a free plan and stops at its daily limit.
 
-import { RES, type Res } from "./wasmdroid-visit.ts";
+import type { CpuCount } from "./android-manifest.ts";
+import type { AndroidVersion } from "./android-versions.ts";
+import { defaultRestore, type Res } from "./wasmdroid-visit.ts";
 
 /** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
 export const RES_KEY = "wasmdroid.res";
@@ -93,15 +95,13 @@ export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 	return testSite && search.get("iphone") === "1";
 }
 
-/** The snapshot set a visit restores when the link names none, per screen size (on this site's origin). */
-export const DEFAULT_SET: Record<Res, string> = { "1080": RES["1080"].set, "1440": RES["1440"].set };
-
 /**
- * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 (a fresh boot), else the default
- * set of the screen size `res`; `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
+ * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 (a fresh boot), else version `v`'s
+ * set of the screen size `res` at `cpus` CPUs, or nothing where it has none (defaultRestore, on this site's origin);
+ * `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
  */
-export function siteStart(q: URLSearchParams, res: Res = "1080"): { restore: string | null; auto: boolean } {
-	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : DEFAULT_SET[res]);
+export function siteStart(q: URLSearchParams, res: Res, v: AndroidVersion, cpus: CpuCount): { restore: string | null; auto: boolean } {
+	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : defaultRestore(v, res, cpus));
 	return { restore, auto: q.get("start") === "1" };
 }
 

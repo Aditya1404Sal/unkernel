@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Unit tests for the wasmdroid visit plan (src/wasmdroid-visit.ts): the resolutions, the image's front, what a visit
-// downloads, the old-save hold on the store's prune, the daily-limit time and how a server answer reads.
+// Unit tests for the wasmdroid visit plan (src/wasmdroid-visit.ts): the resolutions, each version's set a visit
+// restores (and its gpu.json), the image's front, what a visit downloads, the old-save hold on the store's prune, the
+// daily-limit time and how a server answer reads.
 //
 //   node --test web/test/wasmdroid-visit.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Manifest, Served } from "../src/android-manifest.ts";
 import { plainPlan, type SetPlan } from "../src/android-sets.ts";
+import { savedGpuUrl } from "../src/wasmdroid-gpu-check.ts";
 import type { StoreItem } from "../src/wasmdroid-store.ts";
 import {
-	RES, SETS_URL, answerKind, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, restingUntil, totalBytes, visitItems,
+	RES, answerKind, defaultRestore, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, restingUntil, totalBytes, visitItems,
 	type OldHold,
 } from "../src/wasmdroid-visit.ts";
 
@@ -51,12 +53,35 @@ test("resOf: only \"1440\" picks 1440", () => {
 	assert.equal(resOf("1080"), "1080");
 	assert.equal(resOf("4k"), "1080");
 });
-test("RES values", () => {
+test("RES: the two screen sizes only", () => {
 	assert.deepEqual(RES, {
-		"1080": { width: 1080, height: 1920, dpi: 480, set: "/lineage/v9/1080/set.json" },
-		"1440": { width: 1440, height: 2560, dpi: 640, set: "/lineage/v9/1440/set.json" },
+		"1080": { width: 1080, height: 1920, dpi: 480 },
+		"1440": { width: 1440, height: 2560, dpi: 640 },
 	});
-	assert.equal(SETS_URL, "/lineage/v9/sets.json");
+});
+test("defaultRestore: 17 at each of its four sets → v9's URLs", () => {
+	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v9/1080/set.json");
+	assert.equal(defaultRestore("17", "1080", 8), "/lineage/v9/1080/set.json");
+	assert.equal(defaultRestore("17", "1440", 4), "/lineage/v9/1440/set.json");
+	assert.equal(defaultRestore("17", "1440", 8), "/lineage/v9/1440/set.json");
+});
+test("defaultRestore: 16 at 1440/4 → /lineage/v10/16/1440/set.json (15 at its own)", () => {
+	assert.equal(defaultRestore("16", "1440", 4), "/lineage/v10/16/1440/set.json");
+	assert.equal(defaultRestore("15", "1440", 4), "/lineage/v10/15/1440/set.json");
+});
+test("defaultRestore: 16 at 1080/4 → null (a fresh boot)", () => {
+	assert.equal(defaultRestore("16", "1080", 4), null);
+	assert.equal(defaultRestore("15", "1080", 4), null);
+});
+test("defaultRestore: 16 at 1440/8 → null (a fresh boot), and at 1080/8", () => {
+	assert.equal(defaultRestore("16", "1440", 8), null);
+	assert.equal(defaultRestore("16", "1080", 8), null);
+	assert.equal(defaultRestore("15", "1440", 8), null);
+});
+test("savedGpuUrl: each version's gpu.json, 17's at v9's path", () => {
+	assert.equal(savedGpuUrl("17"), "/lineage/v9/gpu.json");
+	assert.equal(savedGpuUrl("16"), "/lineage/v10/16/gpu.json");
+	assert.equal(savedGpuUrl("15"), "/lineage/v10/15/gpu.json");
 });
 test("frontBytesOf: the prefetch, else 0", () => {
 	assert.equal(frontBytesOf(header(136, 5000000, 1000, 4000), 5000000), 1000);

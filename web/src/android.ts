@@ -30,7 +30,8 @@
 // page, with Next "continue": that page continues it at once) and Start a new phone on the latest (here, or on its page
 // with Next "start"); when none does, the gone card says so and offers Delete save. A loaded file of another kept
 // release's build is not loaded here: the save slot links to that release's page, which loads it.
-// No ?restore= restores the site's set of the chosen screen size, RES[res].set (wasmdroid.ts DEFAULT_SET; ?fresh=1:
+// No ?restore= restores the version's set of the chosen screen size at the visit's CPU count (wasmdroid-visit.ts
+// defaultRestore, the count from visitCpus before any fetch; 15 and 16 boot fresh where they have no set; ?fresh=1:
 // boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
@@ -163,7 +164,7 @@ import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
-	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
+	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
@@ -181,11 +182,11 @@ import {
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
-import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
+import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, isUnreadable, otherSaves, replaceNeeded, savedIdle, savedPhone, type Saved, type Unreadable } from "./saved-phone.ts";
-import { RES, SETS_URL, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
+import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
 
@@ -269,6 +270,8 @@ const cpuWish: CpuWish = { param: q.get("cpus"), stored: storedCpus(() => localS
 /** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow. */
 const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
+/** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
+const visitCounts: CpuCounts = visitCpus(version, cpuWish);
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -317,8 +320,8 @@ let offeredGpu: Promise<GpuCheck | null> | null = null;
 /** The site's releases list (releases.ts fetchReleases), read once it is needed (a save or a file of another build); a failed read is tried again next time. */
 let releaseList: Promise<Release[]> | null = null;
 const releases = () => (releaseList ??= fetchReleases().catch((e: unknown) => { releaseList = null; throw e; }));
-/** The site's GPU facts (gpu.json), read once for the visit's GPU check and kept for a set restore's first save (phoneGpuFacts). */
-const siteGpu = keptRead(() => readSavedGpu());
+/** The version's GPU facts (its gpu.json), read once for the visit's GPU check and kept for a set restore's first save (phoneGpuFacts). */
+const siteGpu = keptRead(() => readSavedGpu(savedGpuUrl(version)));
 /** This tab holds the version's one-tab lock (oneTab, lockOf): the saved phone's reads and writes (phone.withLock) run at once then. */
 let holdsLock = false;
 const holds = () => holdsLock;
@@ -821,7 +824,7 @@ function setFull(v: SetVisit, why: string) {
 
 /** The visit's set of a kwpset manifest `r`: its sets index's entry, which must be `r`'s files, and planSet's plan. */
 async function setVisitFor(r: Restore, res: Res, signal: AbortSignal): Promise<SetVisit> {
-	const url = new URL(SETS_URL, PAGE);
+	const url = new URL(VERSIONS[version].sets, PAGE);
 	status("snapshot", `fetching the sets index ${url.pathname} (${secs()} s)`);
 	const got = await fetchManifest(url);
 	signal.throwIfAborted();
@@ -1306,12 +1309,13 @@ function onResChosen(res: Res) {
 	resWake?.();
 }
 
-/** Whether the site has the 1440p set (the screen switch shows then), asked once: at a load, a visit or a running phone. */
+/** Whether the site has the version's 1440p set (the screen switch shows then), asked once: at a load, a visit or a running phone. */
 let probed1440 = false;
 function probe1440(): void {
-	if (probed1440) return;
+	const set1440 = VERSIONS[version].set["1440"];
+	if (probed1440 || !set1440) return;
 	probed1440 = true;
-	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
+	void fetch(set1440).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
 		.then(setHas1440, () => {});
 }
 
@@ -1334,7 +1338,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	// partial files) before this visit downloads.
 	await tempDrop;
 	await holdPrune;
-	const site = siteStart(q, res);
+	const site = siteStart(q, res, version, visitCounts.cpus);
 	const start = startOf(site.restore, "", s, "", PAGE);
 	let items: StoreItem[] = [kernelItem(s, PAGE)];
 	let plan: Plan | undefined, set: SetVisit | undefined, plain: SetPlan | undefined, saved: Restore["night"] = null, fallback: NotRestored | undefined;
@@ -1350,8 +1354,10 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			});
 			signal.throwIfAborted();
 			mark("manifest");
-			status("cpus", r.cpus.why);
-			cpusShown(r.cpus);
+			// 15 and 16 offer a fresh boot's counts beside their own set's; a link's and 17's are the set's.
+			const counts = version !== DEFAULT_ANDROID && q.get("restore") === null ? { ...r.cpus, offered: visitCounts.offered } : r.cpus;
+			status("cpus", counts.why);
+			cpusShown(counts);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			const p = planOf(r.m, r.url, PAGE, s, !!net, disk, RES[res]);
 			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
@@ -1652,7 +1658,7 @@ async function main() {
 	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
 	// the shared phone's own check decides.
 	const shareAtLoad = !!shareSecret;
-	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
+	reportSet = siteStart(q, androidUi.get().res, version, visitCounts.cpus).restore ?? undefined;
 	const gpuCheck = reportSet && !shareAtLoad ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);

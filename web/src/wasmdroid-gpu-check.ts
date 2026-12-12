@@ -7,10 +7,11 @@
 // (savedGpuOf).
 
 import type { GpuInit } from "../../js/core/gl-gpu.ts";
+import { VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { capsetDiffs, coversOutcome, parseSavedGpu, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 
-/** Where the site publishes the saved GPU facts (the literal path, so the site assembly copies the file). */
-export const SAVED_GPU_URL = "/lineage/v9/gpu.json";
+/** Where the site publishes the GPU facts version `v`'s sets were saved with (its gpu.json). */
+export const savedGpuUrl = (v: AndroidVersion): string => VERSIONS[v].gpu;
 
 type Gpu = {
 	PROFILE_WEBGL2_V1: number;
@@ -64,8 +65,8 @@ export function keptRead<T>(read: () => Promise<T | null>): () => Promise<T | nu
 	}));
 }
 
-/** The GPU facts the site's phones were saved with (gpu.json), or null when it is missing or unreadable. */
-export async function readSavedGpu(savedUrl: string = SAVED_GPU_URL): Promise<SavedGpu | null> {
+/** The GPU facts a version's sets were saved with (its gpu.json, savedGpuUrl), or null when it is missing or unreadable. */
+export async function readSavedGpu(savedUrl: string): Promise<SavedGpu | null> {
 	try {
 		const res = await fetch(savedUrl, { signal: AbortSignal.timeout(10000) });
 		return res.ok ? parseSavedGpu(await res.json()) : null;
@@ -75,7 +76,7 @@ export async function readSavedGpu(savedUrl: string = SAVED_GPU_URL): Promise<Sa
 }
 
 /** The check's result, or null when gpu.json is missing or unreadable (the visit then goes on without a check). */
-export async function checkGpu(moduleUrl: URL, savedUrl: string = SAVED_GPU_URL): Promise<GpuCheck | null> {
+export async function checkGpu(moduleUrl: URL, savedUrl: string): Promise<GpuCheck | null> {
 	const saved = await readSavedGpu(savedUrl);
 	return saved ? checkGpuAgainst(moduleUrl, saved) : null;
 }

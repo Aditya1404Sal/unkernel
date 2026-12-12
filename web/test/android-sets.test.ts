@@ -74,6 +74,17 @@ test("parseSets reads the index", () => {
 	]);
 });
 
+test("a sets index with only 1440-4 parses", () => {
+	// 15's and 16's sets index: one set, no diffs.
+	const at = new URL("https://wasmdroid.dev/lineage/v10/16/sets.json");
+	const all = index({});
+	const one = parseSets({ ...all, sets: { "1440-4": all.sets["1440-4"] } }, at, PAGE);
+	assert.deepEqual([...one.sets.keys()], ["1440-4"]);
+	assert.deepEqual(one.diffs, []);
+	assert.equal(one.sets.get("1440-4")!.manifest.href, "https://wasmdroid.dev/lineage/v10/16/1440/light/manifest.json");
+	assert.equal(one.sets.get("1440-4")!.full.url, "https://wasmdroid.dev/lineage/v10/16/1440/light/full.kwpset");
+});
+
 test("parseSets refuses another format", () => {
 	refused(parsedWith((j) => { j.format = "unkernel-android-snapshot-sets 2"; }), /format/);
 	refused(() => parseSets(null, SETS, PAGE), /format/);

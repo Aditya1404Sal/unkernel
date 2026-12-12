@@ -3747,8 +3747,13 @@ panel's rows, tiles and settings with their components.
 ### The wasmdroid build
 
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
-visit with no `?restore=` restores the set of the chosen screen size
-(`DEFAULT_SET`: `/lineage/v9/1080/set.json` or `/lineage/v9/1440/set.json`,
+visit with no `?restore=` restores its Android version's set of the chosen
+screen size at the visit's CPU count (`defaultRestore`, `VERSIONS[v].set`:
+17's `/lineage/v9/1080/set.json` or `/lineage/v9/1440/set.json` at 4 or 8
+CPUs; 15's and 16's only at 1440 with 4, and a fresh boot at 1080 or 8 CPUs;
+the count comes from `visitCpus` before any fetch: over 17's sets' counts,
+and over a fresh boot's for 15 and 16, which their CPUs selector also offers
+after their set's restore;
 `localStorage` `wasmdroid.res`; a release whose kernel, renderer or image
 changes has a folder of its own, so the live site's set stays whole while
 the next one is uploaded) on the page's own origin (`?fresh=1`
@@ -3791,7 +3796,8 @@ is saved into, and a checkout without them boots fresh (the set's JSON is a 404)
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
-KWPSET1 files listed in its sets index, `SETS_URL` (`/lineage/v9/sets.json`,
+KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
+(17's `/lineage/v9/sets.json`, 15's and 16's with one set, `1440-4`;
 `parseSets`): per set (`setIdOf`: `1080-4`, `1080-8`, `1440-4`, `1440-8`)
 its manifest, its full file with its page count and its data disk, and the
 switch diffs between sets. Every name is plain and under the index's folder
@@ -4255,7 +4261,8 @@ A visit that restores a set checks the GPU before the big download
 (`wasmdroid-gpu-check.ts`: `readSavedGpu`, read once for the visit and
 kept for a first save's GPU facts, `keptRead`; then `checkGpuAgainst`,
 started while the human check runs;
-`?fresh=1` skips it): the set's `/lineage/v9/gpu.json` (untracked, like the
+`?fresh=1` and a fresh boot of 15 or 16 skip it): the version's gpu.json
+(`savedGpuUrl`: 17's `/lineage/v9/gpu.json`; untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
 device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,

@@ -1,13 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The landing's way to Start (src/wasmdroid-start.ts) on a model of the page: a share link's receive comes before the
-// set's visit, a visit that stands at Start is stopped by nothing, and android.ts wires it (read as text).
+// set's visit, a visit that stands at Start is stopped by nothing, what each Android version's visit restores
+// (src/wasmdroid.ts siteStart), and android.ts wires it (read as text).
 //
 //   node --test web/test/wasmdroid-start.test.ts
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { ANDROID_VERSIONS, VERSIONS } from "../src/android-versions.ts";
+import { siteStart } from "../src/wasmdroid.ts";
 import { ResSwitched, ShareCame, settleVisit, startPhone, type SettleSteps, type StartChoice, type StartSteps } from "../src/wasmdroid-start.ts";
+
+const params = (s: string) => new URLSearchParams(s);
+
+test("siteStart: ?fresh=1 → null for every version", () => {
+	for (const v of ANDROID_VERSIONS) {
+		// Without it, the version's own 1440/4 set restores.
+		assert.equal(siteStart(params(""), "1440", v, 4).restore, VERSIONS[v].set["1440"], v);
+		for (const res of ["1080", "1440"] as const) {
+			for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("fresh=1&start=1"), res, v, cpus), { restore: null, auto: true }, `${v} ${res}/${cpus}`);
+		}
+	}
+});
+test("siteStart: ?restore= wins for 16", () => {
+	assert.equal(siteStart(params(""), "1440", "16", 4).restore, "/lineage/v10/16/1440/set.json", "16's own set without it");
+	for (const res of ["1080", "1440"] as const) {
+		for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("restore=/x/manifest.json"), res, "16", cpus), { restore: "/x/manifest.json", auto: false });
+	}
+	assert.equal(siteStart(params("restore=/x/manifest.json&fresh=1"), "1440", "16", 4).restore, "/x/manifest.json");
+});
+test("siteStart: 16 at 1080 → a fresh boot", () => {
+	assert.deepEqual(siteStart(params(""), "1080", "16", 4), { restore: null, auto: false });
+	assert.deepEqual(siteStart(params("start=1"), "1080", "16", 8), { restore: null, auto: true });
+	assert.equal(siteStart(params(""), "1440", "16", 8).restore, null, "8 CPUs boot fresh too");
+});
 
 /** What a visit of the set asks of the site: its set, snapshot, data disk and the image's front. */
 const SET = ["/lineage/v6/1080/set.json", "/lineage/v6/1080/home.kwsnap.gz", "/lineage/v6/1080/data.kwsparse.gz", "/files/distros/front bytes=0-128974847"];
@@ -392,7 +419,7 @@ test("android.ts: a load with a share link asks nothing of /lineage/ before its 
 	const probeLines = lines.filter((l) => l.includes("probe1440("));
 	assert.ok(probeLines.length > 0 && probeLines.every((l) => l.includes("if (!shareAtLoad) probe1440();")), "no 1440p probe at a share load");
 	const probe = fn("function probe1440(");
-	assert.ok(once(src, 'fetch(RES["1440"].set)') && probe.includes('fetch(RES["1440"].set)'), "the 1440p probe only in probe1440");
+	assert.ok(once(src, "fetch(set1440)") && probe.includes("fetch(set1440)") && probe.includes('VERSIONS[version].set["1440"]'), "the version's 1440p probe only in probe1440");
 	assert.ok(visit.includes("probe1440();"), "a visit probes");
 	assert.ok(fn("function running(").includes("probe1440();"), "the running phone probes");
 	const start = main.indexOf("startPhone(");
@@ -450,6 +477,16 @@ test("android.ts: a share load that gets its phone asks to keep the browser's st
 	assert.ok(at >= 0);
 	const received = recv.slice(at, recv.indexOf("return null;", at));
 	assert.ok(received.includes("void askPersist().then((on) => (facts.persist = on));"));
+});
+
+test("android.ts: a visit restores its version's own set at the count decided before any fetch, with its version's sets index and gpu.json", () => {
+	assert.ok(once(src, "visitCpus(version, cpuWish)"), "the visit's count, decided once");
+	assert.ok(visit.includes("siteStart(q, res, version, visitCounts.cpus)"), "the visit's set");
+	assert.ok(main.includes("siteStart(q, androidUi.get().res, version, visitCounts.cpus)"), "the GPU check's set");
+	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
+	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
+	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");
+	assert.ok(!src.includes("/lineage/v9/"), "no path of 17's in the page");
 });
 
 test("android.ts: only a visit sets what is kept, the image's front and the pieces, so a share visit shows no Delete download and fetches no front or pieces", () => {
