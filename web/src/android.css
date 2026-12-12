@@ -282,6 +282,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
    on the column's box: the column is at its top when one opens (PhoneRow.tsx) and does not scroll while it shows. */
 #android-column:has(#term-panel:not([data-hidden])) { overflow: hidden; }
 #android[data-layout="wide"] :is(.android-col-landing, .android-col-panel) { margin-block: auto; }
+/* A card above the landing (receive, welcome, update, unreadable) puts the landing at the column's top, not its middle. */
+#android[data-layout="wide"] .android-col-landing:has(> .android-welcome) { margin-top: 0; }
 #android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
 
 /* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows

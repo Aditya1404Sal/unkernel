@@ -167,6 +167,11 @@ test("the bezel: dark in the light theme, a thinner soft silver in the dark them
 	assert.equal(decls("#android #left:fullscreen .android-frame").background, "none");
 });
 
+test("the landing starts at the top when a card shows above it (wide)", () => {
+	assert.equal(decls('#android[data-layout="wide"] .android-col-landing:has(> .android-welcome)')["margin-top"], "0");
+	assert.equal(decls('#android[data-layout="wide"] :is(.android-col-landing, .android-col-panel)')["margin-block"], "auto");
+});
+
 test("the legal footer: in the column's flow, but under the column and out of the flow on a stacked page while the phone runs", () => {
 	// The running stage keeps what the slim row alone leaves (ROW_H, EDGE_ROW_H); the page scrolls down to the footer.
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] #android-column').position, "relative");
