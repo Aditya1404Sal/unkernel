@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# Android 16's part of the image's init (zz-kw-android.rc is the family's).
+
+# GLES 3.0, what the host's renderer gives (WebGL2): set before the vendor's init.virtio.rc sets 3.2 on a later
+# property trigger, which then does nothing (ro.).
+on early-init
+    setprop ro.opengles.version 196608

@@ -3,7 +3,8 @@
 # look.sh's loop (the service kwlook) in /bin/sh (and dash, when there is one) on a folder of its own (KW_LOOK_ROOT),
 # with stand-ins on PATH, the only programs it finds, that log their calls: an idle round runs `cmd uimode night`
 # alone and waits 20 s, which a USR1 cuts short; a changed night mode applies the other look and logs its line; a
-# restarted SystemUI is looked up once.
+# restarted SystemUI is looked up once. Each test runs the common look.sh and Android 15's copy, which differs only
+# in leaving out the icon shape.
 #
 #   python3 -I guest/distro/android/tools/test_look.py
 import os
@@ -17,9 +18,13 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOOK = os.path.normpath(os.path.join(HERE, "..", "rootfs", "usr", "lib", "kw-android", "look.sh"))
+LOOK_15 = os.path.normpath(os.path.join(HERE, "..", "versions", "15", "rootfs", "usr", "lib", "kw-android", "look.sh"))
+COPIES = [("common", LOOK), ("15", LOOK_15)]
+GRID = "content update --uri content://com.android.launcher3.grid_control"
 SHELLS = [s for s in ("/bin/sh", "/bin/dash") if os.path.exists(s)]
 REAL = {n: shutil.which(n) for n in ("cat", "cut", "date", "grep", "head", "mkdir", "rm", "sed", "sleep")}
 IDLE = ["cmd uimode night", "sleep 20"]
+RUNS = [(sh, name, script) for sh in SHELLS for name, script in COPIES]
 
 
 def stat(pid, start):
@@ -33,7 +38,7 @@ class Guest:
     answers; the lock screen is off, so SystemUI is never killed). `sleep`: fake (the 20 s wait returns at once, and
     blocks for good at the `rounds`-th), scaled (N s take N/100 s, the same block) or real."""
 
-    def __init__(self, test, shell, night, look="light", sleep="fake", rounds=3, restart_at=0):
+    def __init__(self, test, shell, night, look="light", sleep="fake", rounds=3, restart_at=0, script=LOOK):
         d = self.dir = tempfile.mkdtemp(prefix="look-")
         test.addCleanup(shutil.rmtree, d, True)
         self.root, self.log = f"{d}/root", f"{d}/calls.log"
@@ -83,7 +88,7 @@ exit 0""")
         self.out = open(f"{d}/out", "w")
         test.addCleanup(self.out.close)
         env = {"PATH": b, "KW_LOOK_ROOT": self.root}
-        self.p = subprocess.Popen([shell, LOOK], env=env, stdin=subprocess.DEVNULL, stdout=self.out,
+        self.p = subprocess.Popen([shell, script], env=env, stdin=subprocess.DEVNULL, stdout=self.out,
                                   stderr=subprocess.STDOUT, start_new_session=True)
         test.addCleanup(self.stop)
 
@@ -135,9 +140,9 @@ exit 0""")
 
 class Look(unittest.TestCase):
     def test_an_idle_round_runs_cmd_uimode_night_and_nothing_else(self):
-        for sh in SHELLS:
-            with self.subTest(sh):
-                g = Guest(self, sh, night="no")
+        for sh, name, script in RUNS:
+            with self.subTest(sh=sh, copy=name):
+                g = Guest(self, sh, night="no", script=script)
                 self.assertTrue(g.until(lambda: g.calls().count("sleep 20") == 3), g.calls())
                 # its start looks SystemUI up; then each round asks for the night mode and waits
                 self.assertEqual(g.calls(), ["pidof com.android.systemui"] + IDLE * 3)
@@ -145,9 +150,9 @@ class Look(unittest.TestCase):
                 self.assertEqual((g.kmsg(), g.said()), ([], ""))
 
     def test_usr1_ends_the_wait_within_1_s(self):
-        for sh in SHELLS:
-            with self.subTest(sh):
-                g = Guest(self, sh, night="no", sleep="real")
+        for sh, name, script in RUNS:
+            with self.subTest(sh=sh, copy=name):
+                g = Guest(self, sh, night="no", sleep="real", script=script)
                 self.assertTrue(g.until(lambda: g.calls().count("sleep 20") == 1), g.calls())
                 time.sleep(0.3)                 # in its wait
                 t0 = time.monotonic()
@@ -160,9 +165,9 @@ class Look(unittest.TestCase):
                 self.assertEqual(g.said(), "")
 
     def test_a_changed_night_mode_applies_the_other_look_and_logs_kwlook_dark_set_in_n_s(self):
-        for sh in SHELLS:
-            with self.subTest(sh):
-                g = Guest(self, sh, night="yes", rounds=2)
+        for sh, name, script in RUNS:
+            with self.subTest(sh=sh, copy=name):
+                g = Guest(self, sh, night="yes", rounds=2, script=script)
                 self.assertTrue(g.until(lambda: g.calls().count("sleep 20") == 2), g.calls())
                 k = g.kmsg()
                 self.assertEqual(len(k), 2, k)
@@ -171,11 +176,12 @@ class Look(unittest.TestCase):
                 self.assertEqual(g.state("look"), "dark\n")
                 c = g.calls()
                 first = c.index("sleep 20")
-                grid = "content update --uri content://com.android.launcher3.grid_control"
                 for want in ("start kwwall_dark", "sleep 6", "locksettings get-disabled",
-                             f"{grid}/icon_themed --bind boolean_value:b:true",
-                             f"{grid}/shape --bind shape_key:s:circle"):
+                             f"{GRID}/icon_themed --bind boolean_value:b:true"):
                     self.assertIn(want, c[:first])
+                shapes = [x for x in c if x.startswith(f"{GRID}/shape ")]
+                # 15's launcher has no shape setting: its copy never sets one
+                self.assertEqual(shapes, [f"{GRID}/shape --bind shape_key:s:circle"] if name == "common" else [])
                 theme = r'settings put secure theme_customization_overlay_packages \{.*"EXPRESSIVE".*\}'
                 self.assertTrue(any(re.fullmatch(theme, x) for x in c[:first]), c[:first])
                 # SystemUI started in the light look; with no lock screen it stays; the next round is idle
@@ -184,10 +190,10 @@ class Look(unittest.TestCase):
                 self.assertEqual(g.said(), "")
 
     def test_three_idle_rounds_wait_60_s_in_all(self):
-        for sh in SHELLS:
-            with self.subTest(sh):
+        for sh, name, script in RUNS:
+            with self.subTest(sh=sh, copy=name):
                 t0 = time.monotonic()
-                g = Guest(self, sh, night="no", sleep="scaled", rounds=4)
+                g = Guest(self, sh, night="no", sleep="scaled", rounds=4, script=script)
                 self.assertTrue(g.until(lambda: g.calls().count("cmd uimode night") == 4), g.calls())
                 took = time.monotonic() - t0
                 waits = [int(x.split()[1]) for x in g.calls() if x.startswith("sleep ")][:3]
@@ -196,14 +202,28 @@ class Look(unittest.TestCase):
                 self.assertGreaterEqual(took, 0.6, "the loop waits for each sleep (scaled 1:100)")
 
     def test_a_restarted_systemui_is_looked_up_once(self):
-        for sh in SHELLS:
-            with self.subTest(sh):
-                g = Guest(self, sh, night="no", rounds=3, restart_at=2)
+        for sh, name, script in RUNS:
+            with self.subTest(sh=sh, copy=name):
+                g = Guest(self, sh, night="no", rounds=3, restart_at=2, script=script)
                 self.assertTrue(g.until(lambda: g.calls().count("sleep 20") == 3), g.calls())
                 self.assertEqual(g.calls(), ["pidof com.android.systemui", "cmd uimode night", "sleep 20",
                                              "cmd uimode night", "pidof com.android.systemui", "sleep 20"] + IDLE)
                 self.assertEqual(g.state("ui"), "5151 888 light\n")
                 self.assertEqual((g.kmsg(), g.said()), ([], ""))
+
+    def test_15s_copy_differs_from_the_common_one_only_in_the_shape_lines(self):
+        with open(LOOK) as f:
+            common = f.read().splitlines()
+        with open(LOOK_15) as f:
+            v15 = f.read().splitlines()
+        # one comment line says why; the rest is the common one without its shape update and shape choices
+        added = [l for l in v15 if l not in common]
+        self.assertEqual(len([l for l in added if l.lstrip().startswith("#")]), 1, added)
+        why = next(l for l in added if l.lstrip().startswith("#"))
+        want = [re.sub(r" shape=[a-z]+", "", l) for l in common if "$U/shape" not in l]
+        self.assertNotEqual(want, common)
+        self.assertEqual([l for l in v15 if l != why], want)
+        self.assertEqual([l for l in v15 if "shape" in l and not l.lstrip().startswith("#")], [])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# The APKs the android image ships changed (build.sh, tools/apk.py apply),
+# each signed again with KW_ANDROID_KEY but a keep line's (its own signing
+# block stays): PackageManager reads a system partition app's certificates
+# with no former signer to match on a first boot, WebViewUpdateService takes
+# a system app as a provider whoever signed it, and an overlay preinstalled
+# on /product may overlay any value its target declares in no <overlayable>
+# (the product partition's policy, which needs no signature), as these
+# values are.
+#
+#   PATH ORIGINAL EDITED SCHEMES TOKEN...
+#
+# ORIGINAL and EDITED: SHA-256 of the input's file and of the unsigned edit
+# (apk.py edit, or apk.py keep, prints it). SCHEMES: v2, v3 or v2,v3, or
+# keep (the v1 files and the signing block stay). Tokens: a PREFIX takes its
+# entries out, +GLOB stores deflated entries, arsc:EDIT changes
+# resources.arsc (tools/arsc.py), when:PACKAGE applies the line only when
+# the image leaves PACKAGE out.
+#
+# Android 16's: 17's lines (versions/17/apk-edits) on 16's APKs, which
+# also carry a v1 signature: its files (META-INF/CERT.SF, CERT.RSA and
+# MANIFEST.MF) out, so the new signature is the only one.
+#
+# The kept overlays whose values name a package the image leaves out, less
+# those values: a dropped value falls back to the target's own ("" for
+# calendar_component_name, com.android.localtransport/.LocalTransport for
+# def_backup_transport, what an image without Seedvault has), and
+# config_pluginAllowlist keeps its other two items. Settings' also hides the
+# entries of two left-out apps, "Safety & emergency" (EmergencyInfo) and
+# System > "System updates" (Updater), and gives System's then empty "Update
+# device" category an empty title, so it draws no heading.
+product/overlay/SettingsProvider__lineage_virtio_arm64only__auto_generated_rro_product.apk 3e47921301b5f2f347e709883a830d37faa69975dbff0eda1255ff402e398f19 533647f93555a4e0076f07bf2f7ce9bc6057258184b593106b25f2f6e9b8866d v2,v3 when:com.stevesoltys.seedvault arsc:drop:string/def_backup_transport META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/SystemUI__lineage_virtio_arm64only__auto_generated_rro_product.apk 5bd36e297c95c2dd92eafb974e370e17dd783090132b7956adfde16744c64220 8548522b1e6b9effe39dce569915a11e0f53e01256e8ac5075c1cf5890065948 v2,v3 when:org.lineageos.etar when:com.android.systemui.plugin.globalactions.wallet arsc:drop:string/calendar_component_name arsc:drop-item:array/config_pluginAllowlist=com.android.systemui.plugin.globalactions.wallet META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/DeviceDiagnostics__lineage_virtio_arm64only__auto_generated_rro_product.apk 7d4086e1bf475945a9cc9ffbd16e955ddfae615bd435264041c968f85b5d7f17 e01d05ee1534da1241a479620ce2cbc49fd5efaee325b312d3d2857827407c53 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/IntentResolver__lineage_virtio_arm64only__auto_generated_rro_product.apk e8b0fd35ef5ea59cccfa5dc3038bce1c89cad5ed0f3da16f94d82c5bdd0222d3 358cd8848d4818ccaa891fc53ba600cee939549232773500af51790b2d05073f v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/Launcher3QuickStep__lineage_virtio_arm64only__auto_generated_rro_product.apk d40141f40f099e58c7a6ddaa16d1a5c3679c5be5c47658c61b67f02668eb166e 3db39b2b97e3f4ecaa93e2a11926fe814539f839522a3d66db4051cd9b1d3707 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/LineageParts__lineage_virtio_arm64only__auto_generated_rro_product.apk 94d592bd982da645af69146e8dc5f15751f7b496864cff18c384d213a404c3a4 5bf052af8bf7594fde168b764d0cbc0ef3890de3317dd48d4fe1b21c2fcc41a8 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/Settings__lineage_virtio_arm64only__auto_generated_rro_product.apk b36b5f3d52b6c995472cbcc7e0c21cb0b1f8f229b3a996c9887b07e0939bcd8d 320d5f9fde31ea688c7208ad5e3d6e2046cacafc889020d12e18320e33a60986 v2,v3 when:org.lineageos.etar when:com.android.emergency when:org.lineageos.updater arsc:drop:string/calendar_component_name arsc:set:bool/config_show_emergency_settings=false arsc:set:bool/config_show_system_update_settings=false arsc:set:string/update_device_category_title= META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/StorageManager__lineage_virtio_arm64only__auto_generated_rro_product.apk 0fb751f7d2ae8c8a98e823f78ac76229b095ce74ac29cbe62cb7defc6c85a055 2b40f89520db7bc6860bbf59d40179e07b2d088e450ad0c7d81d52fcff7d39bb v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+product/overlay/TeleService__lineage_virtio_arm64only__auto_generated_rro_product.apk 90d74ba04ac7b6c1d91262df650108d710c5d73341d681b6ea729ebd7300c34c e1c079db81d5d8945136080026546407605aa47dcf220f0d5c9f4d1e597965c4 v2,v3 when:org.lineageos.etar arsc:drop:string/calendar_component_name META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+# Lineage's framework overlay (16's has no theming_defaults, which 17's line
+# sets): desktop windowing off, config_isDesktopModeSupported and
+# config_canInternalDisplayHostDesktops false, with the two freeform feature
+# XMLs left out (the family's trim list); either alone crash-loops SystemUI.
+product/overlay/framework-res__lineage_virtio_arm64only__auto_generated_rro_product.apk 02f71281594fbe6511791747bc7d7b968a6590eea2de9186fb49b4e713e085a1 98035892747a5b6774e04c3d2565fb9ea8a2379a3d14ab217bbdc025a2741a01 v2,v3 arsc:set:bool/config_isDesktopModeSupported=false arsc:set:bool/config_canInternalDisplayHostDesktops=false META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+# WebView without its 32-bit libraries: the guest is arm64 only (no 32-bit
+# zygote), so nothing loads them; its dex, 64-bit libraries and resources
+# stay byte for byte (its preopted odex and vdex name the dex's CRC).
+product/app/webview/webview.apk 1c9526d8a62ead12a38021c1fac22234f350e2d0810ce73f0721a33ac95d210e 848f0be9e56883b58cb4d6bbdf00a22380f8f8918b5a5877f5dcd942c2319cbc v3 lib/armeabi-v7a/ META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+# Fennec: its classes*.dex stored and aligned, so ART reads them in place
+# instead of writing a 32 MB copy to /data/dalvik-cache on every fresh data
+# disk; its lib/ out (build.sh extracts the libraries into the app's
+# lib/arm64, and nothing reads the APK's copies); F-Droid's v1 signature
+# files out (Android checks v2 and v3 alone for this minSdk 26 app).
+product/app/org.mozilla.fennec_fdroid/org.mozilla.fennec_fdroid.apk 657e5cdc11fae8e14676a4f96c82f665bac792f6f989e2838700e7356656e0d8 54cb970a6b6aa97bc01e359d5fdfc7c6a566f9ca7874e8c40ada3d55835416a1 v2,v3 lib/ META-INF/D0EF7A98.SF META-INF/D0EF7A98.RSA META-INF/MANIFEST.MF +classes*.dex
+# LatinIME with English suggestions only: the main dictionaries but en,
+# en_US, en_GB and en_AU out (51 MB stored; another language's keyboard then
+# has no suggestions); its dex stays byte for byte (its odex names the dex's
+# CRC).
+product/app/LatinIME/LatinIME.apk 34c6d5739b6c0c8195284a320138038b22fc765ec9cbeaff4ef245aa481ec7b3 b0e98d172389a6babf40c45105123a70c5bfa4ba6130db7150b7230e9f4c1510 v2,v3 res/raw/main_bg.dict res/raw/main_cs.dict res/raw/main_da.dict res/raw/main_de.dict res/raw/main_el.dict res/raw/main_es.dict res/raw/main_fi.dict res/raw/main_fr.dict res/raw/main_hr.dict res/raw/main_hu.dict res/raw/main_it.dict res/raw/main_iw.dict res/raw/main_ka.dict res/raw/main_lb.dict res/raw/main_lt.dict res/raw/main_lv.dict res/raw/main_nb.dict res/raw/main_nl.dict res/raw/main_pl.dict res/raw/main_pt_br.dict res/raw/main_pt_pt.dict res/raw/main_ro.dict res/raw/main_ru.dict res/raw/main_sl.dict res/raw/main_sr.dict res/raw/main_sv.dict res/raw/main_tr.dict res/raw/main_uk.dict META-INF/CERT.SF META-INF/CERT.RSA META-INF/MANIFEST.MF
+# microG without its x86, x86_64 and 32-bit ARM libraries (67 MB stored; the
+# arm64 ones are extracted into its lib/arm64). It is never signed again
+# (signature spoofing checks its certificate): keep puts its own signing
+# block back, whose digests then no longer match; PackageManager reads a
+# system partition app's certificate without checking them, which a boot
+# of the image must show.
+product/priv-app/com.google.android.gms/com.google.android.gms.apk 1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382 0cb7b8f95cb98ee1dc0829d158fbe046ae9016b30ec5e5720cd51cbca6581cbe keep lib/x86/ lib/x86_64/ lib/armeabi-v7a/
