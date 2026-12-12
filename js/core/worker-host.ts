@@ -1215,6 +1215,16 @@ export class WorkerKernel implements KernelHandle {
 	}
 
 	/**
+	 * Fetch [start, end) of the running distro image (offsets in the served file) into its disk's chunk cache before the
+	 * guest reads it (HttpBase.fetchRange): chunks in its local front, cached or on their way are left out. Resolves to
+	 * the bytes it brought (0: none was missing); rejects if the request failed, the kernel has exited or has no HTTP
+	 * distro image.
+	 */
+	async fetchRange(start: number, end: number): Promise<number> {
+		return Number(await this.#diskMsg((id) => ({ t: "fetch-range", id, disk: "distro", start, end })));
+	}
+
+	/**
 	 * Stop disk `index` (a CowDisk with a store, or an OpfsDisk) saving: the
 	 * worker detaches it, waits for the save in flight and closes its store,
 	 * so this thread may then replace or clear the store (the guest's later

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The rule that picks the android page's layout: the phone beside a column ("wide") or above it ("stack").
 // All sizes are CSS px; pure functions, no DOM. android.css draws with these numbers (android-layout.test.ts reads it).
+// And where the files portal sits on the stage (portalPlace).
 export type Size = { w: number; h: number };
 
 /**
@@ -51,4 +52,16 @@ export function chooseLayout(win: Size, screen: Size): { layout: "wide" | "stack
 		if (widePhoneHeight(win, screen, column) >= stacked) return { layout: "wide", column };
 	}
 	return { layout: "stack", column: 0 };
+}
+
+/** The files portal's full width (its height is 150 at this width), and the room right of the phone it needs. */
+export const PORTAL_SIZE = 104, PORTAL_EDGE_BELOW = 80, PORTAL_LABEL_FROM = 120;
+/**
+ * Where the files portal goes for `room`, the CSS px from the phone frame's right edge to the stage's: wide, centred in
+ * that room at min(104, room − 24) px wide, its label under it from 120 px of room; stacked, or a wide room under 80 px,
+ * at the screen's right edge (`edge`) at full size and without a label.
+ */
+export function portalPlace(room: number, layout: "wide" | "stack"): { size: number; edge: boolean; label: boolean } {
+	if (layout === "stack" || room < PORTAL_EDGE_BELOW) return { size: PORTAL_SIZE, edge: true, label: false };
+	return { size: Math.min(PORTAL_SIZE, room - 24), edge: false, label: room >= PORTAL_LABEL_FROM };
 }

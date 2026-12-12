@@ -1173,3 +1173,74 @@ test("HttpBase extendFront: a last segment may end at the image size when that i
 		await s.close();
 	}
 });
+
+// HttpBase.fetchRange: a range fetched into the chunk cache ahead of the guest's reads (the android page's look switch).
+test("HttpBase fetchRange: one request for the range's chunks, which later reads find with no request", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, readAhead: false });
+		const before = s.ranges.length;
+		assert.equal(await b.fetchRange(2 * MiB, 3 * MiB), MiB);
+		assert.deepEqual(s.ranges.slice(before), [[2 * MiB, 3 * MiB]]);
+		assert.deepEqual(await b.read(2 * MiB + 100, 4096), s.img.subarray(2 * MiB + 100, 2 * MiB + 4196));
+		assert.deepEqual(await b.read(3 * MiB - 4096, 4096), s.img.subarray(3 * MiB - 4096, 3 * MiB));
+		assert.equal(s.ranges.length, before + 1);
+		assert.equal(b.stats.lazyRequests, 0);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase fetchRange: chunks in the front, in a front extended since, or cached are not fetched again", async () => {
+	const s = await rangeServer(8 * MiB);
+	try {
+		const b = await HttpBase.open(s.url, { front: frontOf(s.img, 2 * MiB).front, readAhead: false });
+		const copy = s.img.slice(2 * MiB, 3 * MiB);
+		assert.equal(b.extendFront({ bytes: MiB, read: async (o, n) => copy.slice(o, o + n) }, 2 * MiB), true);
+		assert.deepEqual(await b.read(3 * MiB, 4096), s.img.subarray(3 * MiB, 3 * MiB + 4096));   // chunk at 3 MiB: cached
+		const before = s.ranges.length;
+		assert.equal(await b.fetchRange(0, 3 * MiB + CS), 0);
+		assert.equal(s.ranges.length, before);
+		// From the front's end: the cached chunk at its start is left out of the request.
+		assert.equal(await b.fetchRange(MiB, 4 * MiB), MiB - CS);
+		assert.deepEqual(s.ranges.slice(before), [[3 * MiB + CS, 4 * MiB]]);
+		assert.equal(await b.fetchRange(3 * MiB, 4 * MiB), 0);
+		assert.equal(s.ranges.length, before + 1);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase fetchRange: a read of a chunk on its way waits for it and makes no request of its own", async () => {
+	const gate = deferred();
+	const s = await rangeServer(8 * MiB, { hold: (start) => (start === 2 * MiB ? gate.promise : undefined) });
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, readAhead: false });
+		const ahead = b.fetchRange(2 * MiB, 3 * MiB);
+		for (let i = 0; i < 200 && !s.ranges.some(([a]) => a === 2 * MiB); i++) await new Promise((r) => setTimeout(r, 10));
+		const before = s.ranges.length;
+		const r = b.read(2 * MiB + 2 * CS, 4096);
+		assert.ok(r instanceof Promise);
+		gate.resolve();
+		assert.deepEqual(await r, s.img.subarray(2 * MiB + 2 * CS, 2 * MiB + 2 * CS + 4096));
+		assert.equal(await ahead, MiB);
+		assert.equal(s.ranges.length, before);
+		assert.equal(b.stats.lazyRequests, 0);
+	} finally {
+		gate.resolve();
+		await s.close();
+	}
+});
+
+test("HttpBase fetchRange: a failed fetch rejects and leaves its chunks to lazy reads", async () => {
+	const s = await rangeServer(8 * MiB, { fail: (a, e) => e - a > CS });
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, readAhead: false });
+		await assert.rejects(b.fetchRange(2 * MiB, 3 * MiB), /HTTP 500/);
+		assert.equal(b.pending.size, 0);
+		assert.deepEqual(await b.read(2 * MiB + CS, 4096), s.img.subarray(2 * MiB + CS, 2 * MiB + CS + 4096));
+		assert.equal(b.stats.lazyRequests, 1);
+	} finally {
+		await s.close();
+	}
+});

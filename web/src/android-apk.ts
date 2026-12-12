@@ -2,12 +2,24 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page's APK install: a file dropped on the phone (the screen and its buttons) or picked
 // with "Install APK" is installed into the running Android and opened, through the guest's tty server
-// (kwbox tty: vm.spawn and vm.exec, as root):
+// (kwbox tty: vm.spawn and vm.exec, as root). What the file is comes from its content (a zip's directory,
+// zip-read.ts, android-bundle.ts): an .apk goes in as one file (step 2), a bundle (.apks, .xapk, .apkm) goes in
+// as one install session (installSession) with the parts for 64-bit ARM; a file the page cannot use is refused
+// before anything is sent. A .apk the zip reader cannot read installs as it always did (Android answers):
 //   1. the code path of every package (cmd package list packages -f), to tell afterwards which
 //      package the install made or replaced: every install gets a new code path, an update too;
 //   2. cmd package install -g -S <size>, the file on its stdin as a stream: File.stream() piped
 //      into the program's stdin, paced by the guest's vsock credit, so the page holds a chunk or
 //      two of the file, never all of it;
+//      A bundle: cmd package install-create, one install-write per part (the part's bytes, read from the
+//      zip and inflated, on stdin) and install-commit; the page counts the bytes it sends for each part,
+//      because Android answers Success with the declared size even when fewer came, and any failure before
+//      the commit ends the session with install-abandon. One idle limit (IDLE_MS) covers the session: it
+//      is re-armed by every chunk sent and every answer, and its end kills the running write.
+//      An .xapk's game data (OBB files) is copied after the commit, as root, through a root-only staging folder
+//      (writeGameData): one dd per file into the stage, held to the entry's size, then each file is renamed into the
+//      app's OBB folder, so no root call touches a path the app can change. A failure removes the stage and the files
+//      moved, and leaves the app installed.
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
@@ -19,11 +31,19 @@
 // starts and ends (`setBusy`, for its Install APK button), and wires that button's click to the
 // file input. installing() names the file of the install that runs, which the page's change of
 // CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped or picked alone
-// is no APK: it goes to the page's load (`saveFile`).
+// is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone, android-drop.ts.
+// An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
+// ahead; the status line `apk room` says so before the install starts (after the free-space check), with both sizes
+// (`ApkRun.saveRoom`), and is removed when the file is refused or the install fails before it ended.
 // Every attempt is recorded in `runs` (times in ms on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
-import type { Subprocess } from "../../js/core/tty.ts";
+import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
+import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, REFUSE_UNKNOWN, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
+import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
+import { dragWatch, dropItems, splitDrop } from "./android-drop.ts";
+import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
+import { NOT_ZIP, ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
 
 export interface ApkRun {
 	file: string;
@@ -40,6 +60,13 @@ export interface ApkRun {
 	/** The package the install made or replaced, and its launcher activity. */
 	pkg?: string;
 	activity?: string;
+	/** What the file is, by its content; for a bundle: the parts sent and the other-CPU parts left out (file names), and the game data bytes. */
+	format?: FileKind;
+	parts?: string[];
+	left?: string[];
+	gameBytes?: number;
+	/** The save image's size after the install (bytes), when it passes what a save holds. */
+	saveRoom?: number;
 	/** What Android printed: install, then start-activity. */
 	android?: string;
 	launch?: string;
@@ -54,7 +81,8 @@ interface Options {
 	setBusy: (busy: boolean, label: string) => void;
 	/** The file input a pick comes from (its change event). */
 	input: HTMLInputElement;
-	status: (key: string, value: string) => void;
+	/** A status line set (null: removed). */
+	status: (key: string, value: string | null) => void;
 	log: (m: string) => void;
 	/** Why no install may start now (a Save runs), with what to do instead; undefined when one may. */
 	busy?: () => string | undefined;
@@ -62,10 +90,23 @@ interface Options {
 	explain?: () => void;
 	/** Where one saved phone's file (a .wasmdroid, dropped or picked alone) goes instead of an install: the page's load. */
 	saveFile?: (f: File) => void;
+	/** The data disk's changed blocks now, or undefined when not known: an install that would pass the save limit says so. */
+	dataBlocks?: (vm: KernelHandle) => number | undefined;
+	/** Where a file drag is over the page (null: none); the files portal's invitation. */
+	drag?: (over: "portal" | "page" | null) => void;
+	/** Whether a drop's target is the files portal. */
+	onPortal?: (target: EventTarget | null) => boolean;
+	/** The files a drop sends into the phone instead of an install (the folders counted, and refused). Set: drops anywhere on the page route. */
+	files?: (files: File[], folders: number, onPortal: boolean) => void;
 }
+
+/** The save image's bytes (android-manifest.ts dataRawBytes) after `bytes` more are written onto `blocks` changed blocks. */
+export const saveRoomAfter = (blocks: number, bytes: number) => dataRawBytes(blocks + Math.ceil(bytes / 4096));
 
 const INSTALL_TIMEOUT_MS = 600_000;
 const EXEC_TIMEOUT_MS = 120_000;
+/** A bundle's install session may go this long with no chunk sent and no answer from Android. */
+export const IDLE_MS = 600_000;
 const MiB = (n: number) => (n / 1048576).toFixed(1);
 const size = (n: number) => (n < 1048576 ? `${Math.ceil(n / 1024)} KiB` : `${MiB(n)} MiB`);
 const s = (ms: number) => (Math.max(0, ms) / 1000).toFixed(1);
@@ -83,7 +124,7 @@ export async function codePaths(vm: KernelHandle): Promise<Map<string, string>> 
 	return m;
 }
 
-async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
+export async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
 	const reader = stream.getReader();
 	const dec = new TextDecoder();
 	let t = "";
@@ -100,7 +141,7 @@ export function androidReason(out: string): string {
 	return (f ? f[1]! : out).trim();
 }
 
-const BUNDLE = "This file is not a complete, signed APK. Split bundles (.apks, .xapk, .aab) do not work.";
+const BUNDLE = "This file is not a complete, signed APK. If it came out of a bundle, install the whole bundle file (.apks, .xapk or .apkm).";
 
 /** One plain sentence for Android's reason (androidReason's text). */
 export function plainReason(reason: string): string {
@@ -117,9 +158,273 @@ export function plainReason(reason: string): string {
 	}
 }
 
-/** The refusal for a split bundle, by file name (checked before any install), else null. */
-export function bundleRefusal(fileName: string): string | null {
-	return /\.(apks|xapk|aab)$/i.test(fileName) ? BUNDLE : null;
+export class Idle extends Error {}
+
+/** The free bytes of the data disk: `df -k /data`'s data line, its Available field (4th) times 1024. */
+export async function freeBytes(v: KernelHandle): Promise<number> {
+	const x = await v.exec("df", ["-k", "/data"], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
+	// The mount point column is not /data on this Android, so only the number fields are read.
+	const f = x.stdout.trim().split("\n").at(-1)?.trim().split(/\s+/) ?? [];
+	const n = f.length >= 4 && /^\d+$/.test(f[3]!) && /^\d+$/.test(f[1]!) ? Number(f[3]) : NaN;
+	if (x.exitCode !== 0 || !Number.isFinite(n)) throw new Error(`df -k /data: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
+	return n * 1024;
+}
+
+/** Where an app's game data goes: the data disk's own path (the guest's /storage bind mounts are not used), written as root. */
+export const OBB_ROOT = "/data/media/0/Android/obb";
+export const OBB_USER = 0;
+/** The root-only folder a copy is staged in (/data/local/tmp is not writable by apps). */
+export const OBB_STAGE = "/data/local/tmp/wasmdroid-obb";
+/** The group Android gives an app's OBB folder (ext_obb_rw). */
+const OBB_GROUP = 1079;
+
+/** A streamed entry held more bytes than its directory says. */
+export class TooLong extends Error {}
+
+/** The idle limit of a copy or a session: `arm()` after every chunk and answer; at `limitMs` of none, `signal` aborts, `guard` rejects with Idle and `onIdle` runs. */
+export function idleWatch(limitMs: number, onIdle: () => void) {
+	const ctl = new AbortController();
+	const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new Idle())));
+	aborted.catch(() => {});
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return {
+		signal: ctl.signal,
+		guard: <T>(p: Promise<T>) => Promise.race([p, aborted]),
+		arm() {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				ctl.abort();
+				onIdle();
+			}, limitMs);
+		},
+		stop() {
+			clearTimeout(timer);
+		},
+	};
+}
+
+/**
+ * Pipes `src` into `dst`, counting the bytes (`tick` gets the count so far). Resolves with the bytes sent; EPIPE (the
+ * reader stopped, its own answer says why) resolves too. More than `size` bytes rejects with TooLong and ends the pipe;
+ * any other error rejects with the bytes sent so far in its message.
+ */
+export async function pipeCounted(src: ReadableStream<Uint8Array>, dst: WritableStream<Uint8Array>, size: number, tick: (sent: number) => void): Promise<number> {
+	let sent = 0;
+	const counted = src.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(c, ctl) {
+			sent += c.length;
+			if (sent > size) return ctl.error(new TooLong());
+			tick(sent);
+			ctl.enqueue(c);
+		},
+	}));
+	try {
+		await counted.pipeTo(dst);
+	} catch (e) {
+		if (e instanceof TooLong) throw e;
+		if ((e as { code?: unknown }).code !== "EPIPE") throw new Error(`after ${MiB(sent)} MiB: ${(e as Error).message}`);
+	}
+	return sent;
+}
+
+/** An entry's stream; a damaged zip says which file. */
+async function openEntry(file: Blob, entry: ZipEntry, name: string): Promise<ReadableStream<Uint8Array>> {
+	try {
+		return await zipEntryStream(file, entry);
+	} catch (e) {
+		if (e instanceof ZipDamaged) throw new Error(`the file is damaged: ${name}: ${e.message}`);
+		throw e;
+	}
+}
+
+const tooLong = (name: string, size: number) => new Error(`the file is damaged: ${name} holds more than the ${size} bytes its directory says`);
+
+/** Runs a cleanup call; what failed (it rejected or answered a nonzero exit code) is returned as `; also: could not ...`, else "". */
+export async function cleanup(v: KernelHandle, what: string, cmd: string, args: string[], opt: { user?: number } = {}): Promise<string> {
+	try {
+		const x = await v.exec(cmd, args, { ...opt, signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
+		return x.exitCode === 0 ? "" : `; also: could not ${what}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`;
+	} catch (a) {
+		return `; also: could not ${what}: ${(a as Error).message}`;
+	}
+}
+
+/**
+ * Copies an .xapk's game data, as root, through a root-only staging folder (OBB_STAGE): each file is written there (dd,
+ * counted against the entry's size), given to the app's uid, then renamed into OBB_ROOT/<pkg> with `mv -T`, which never
+ * follows a link at the target. No root call opens or changes a path the app can change. Any failure removes the stage,
+ * the files moved and the folder this call made, and throws the reason. `say` gets the progress line without the file's head.
+ */
+export async function writeGameData(v: KernelHandle, file: Blob, game: readonly GameFile[], pkg: string, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<void> {
+	const dir = `${OBB_ROOT}/${pkg}`;
+	let running: Subprocess | undefined;
+	const w = idleWatch(limitMs, () => running?.kill("KILL"));
+	const as = { user: OBB_USER, signal: w.signal };
+	const sh = async (cmd: string, args: string[]) => {
+		const x = await w.guard(v.exec(cmd, args, as));
+		w.arm();
+		if (x.exitCode !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${`${x.stdout}${x.stderr}`.trim() || `exit ${x.exitCode}`}`);
+		return x;
+	};
+	const moved: string[] = [];
+	let made = false;
+	try {
+		w.arm();
+		const listed = await sh("cmd", ["package", "list", "packages", "-U", pkg]);
+		const uid = new RegExp(`^package:${pkg.replace(/\./g, "\\.")} uid:(\\d+)\\s*$`, "m").exec(listed.stdout)?.[1];
+		if (!uid) throw new Error(`Android gave no user id for ${pkg}: ${listed.stdout.trim()}`);
+		await sh("rm", ["-rf", OBB_STAGE]);
+		await sh("mkdir", ["-m", "700", OBB_STAGE]);
+		for (const [i, g] of game.entries()) {
+			const path = `${OBB_STAGE}/${g.name}`;
+			r.sending ??= Math.round(performance.now());
+			const stream = await w.guard(openEntry(file, g.entry, g.name));
+			const p = running = await w.guard(v.spawn("dd", [`of=${path}`, "bs=1048576"], { pty: false, user: OBB_USER }));
+			w.arm();
+			const out = readText(p.stdout), err = readText(p.stderr);
+			out.catch(() => {});
+			err.catch(() => {});
+			let sent = 0;
+			let shown = 0;
+			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`);
+			line();
+			try {
+				sent = await w.guard(pipeCounted(stream, p.stdin, g.entry.size, (n) => {
+					sent = n;
+					w.arm();
+					const now = performance.now();
+					if (now - shown > 250) {
+						shown = now;
+						line();
+					}
+				}));
+			} catch (e) {
+				throw e instanceof TooLong ? tooLong(g.name, g.entry.size) : e instanceof Idle ? e : new Error(`${g.name}: the browser could not read it ${(e as Error).message}`);
+			}
+			const [, stderr] = await w.guard(Promise.all([out, err]));
+			const end = await w.guard(p.ended);
+			w.arm();
+			running = undefined;
+			if (end.type !== "exit" || end.code !== 0) {
+				const lines = stderr.trim().split("\n").map((l) => l.trim());
+				const why = lines.filter((l) => l.startsWith("dd:")).join("; ") || lines.join(" ").trim();
+				throw new Error(`${g.name}: ${why || (end.type === "exit" ? `exit ${end.code}` : JSON.stringify(end))}`);
+			}
+			if (sent !== g.entry.size) throw new Error(`${g.name}: ${sent} of ${g.entry.size} bytes written`);
+			line();
+		}
+		const staged = game.map((g) => `${OBB_STAGE}/${g.name}`);
+		await sh("chmod", ["660", ...staged]);
+		await sh("chown", [`${uid}:${OBB_GROUP}`, ...staged]);
+		made = (await w.guard(v.exec("test", ["-d", dir], as))).exitCode !== 0;
+		if (made) {
+			// The folder may have appeared since the test: then it is the app's, as an existing one.
+			made = (await w.guard(v.exec("mkdir", ["-m", "2770", dir], as))).exitCode === 0;
+			if (made) await sh("chown", ["-h", `${uid}:${OBB_GROUP}`, dir]);
+		}
+		if (!made && (await w.guard(v.exec("test", ["-L", dir], as))).exitCode === 0) throw new Error(`the game data folder ${dir} is a link`);
+		for (const g of game) {
+			await sh("mv", ["-T", `${OBB_STAGE}/${g.name}`, `${dir}/${g.name}`]);
+			moved.push(`${dir}/${g.name}`);
+		}
+		await sh("rm", ["-rf", OBB_STAGE]);
+	} catch (e) {
+		w.stop();
+		if (!(e instanceof Idle)) running?.kill("KILL"); // an idle end killed it already
+		const root = { user: OBB_USER };
+		let also = await cleanup(v, "remove the staging folder", "rm", ["-rf", OBB_STAGE], root);
+		if (moved.length) also += await cleanup(v, "remove the game data", "rm", ["-f", ...moved], root);
+		if (made) also += await cleanup(v, `remove the folder ${dir}`, "rmdir", [dir], root);
+		const message = e instanceof Idle ? `no progress from Android for ${limitMs / 1000} s; the copy was stopped` : (e as Error).message;
+		throw also || e instanceof Idle ? new Error(message + also) : e;
+	} finally {
+		w.stop();
+	}
+}
+
+/** One plain sentence for Android's reason in a bundle's session: a part that does not parse is a part, not "the file". */
+const sessionReason = (reason: string) =>
+	/^INSTALL_PARSE_FAILED_/.test(reason.trim()) ? "A part of this bundle is not a complete, signed APK." : plainReason(reason);
+
+/**
+ * Installs a bundle's parts in one Android install session; resolves to the commit's output. `say` gets the progress
+ * line without the file's head. Android's install-write answers Success with the declared size even when fewer bytes
+ * came, so the page counts what it sends and abandons the session when a part's count is not its size.
+ */
+export async function installSession(v: KernelHandle, file: Blob, plan: BundlePlan, r: ApkRun, say: (m: string) => void, limitMs = IDLE_MS): Promise<string> {
+	let running: Subprocess | undefined;
+	const w = idleWatch(limitMs, () => running?.kill("KILL"));
+	const since = () => `${s(performance.now() - r.at)} s`;
+	const outText = (x: ExecResult) => `${x.stdout}${x.stderr}`.trim();
+	const run = async (args: string[]) => {
+		const x = await w.guard(v.exec("cmd", ["package", ...args], { signal: w.signal }));
+		w.arm();
+		return x;
+	};
+	const writePart = async (id: string, i: number, part: BundlePlan["parts"][number]) => {
+		const entry: ZipEntry = part.entry;
+		r.sending ??= Math.round(performance.now());
+		const stream = await w.guard(openEntry(file, entry, part.file));
+		const p = running = await w.guard(v.spawn("cmd", ["package", "install-write", "-S", String(entry.size), id, part.name, "-"], { pty: false }));
+		w.arm();
+		const out = readText(p.stdout), err = readText(p.stderr);
+		out.catch(() => {});
+		err.catch(() => {});
+		let sent = 0;
+		const head = `part ${i + 1} of ${plan.parts.length} (${part.file}): sending `;
+		const line = () => say(`${head}${MiB(sent)} of ${MiB(entry.size)} MiB to Android (${since()})`);
+		line();
+		let shown = performance.now();
+		// EPIPE: Android stopped reading (it refused the part), and its answer says why. Any other error is the
+		// browser's: the part could not be read.
+		try {
+			sent = await w.guard(pipeCounted(stream, p.stdin, entry.size, (n) => {
+				sent = n;
+				w.arm();
+				const now = performance.now();
+				if (now - shown > 250) {
+					shown = now;
+					line();
+				}
+			}));
+		} catch (e) {
+			throw e instanceof TooLong ? tooLong(part.file, entry.size) : e instanceof Idle ? e : new Error(`the browser could not read ${part.file} ${(e as Error).message}`);
+		}
+		const [stdout, stderr] = await w.guard(Promise.all([out, err]));
+		const end = await w.guard(p.ended);
+		w.arm();
+		running = undefined;
+		const answer = `${stdout}${stderr}`.trim();
+		if (end.type !== "exit" || end.code !== 0 || !/^Success/m.test(stdout))
+			throw new Error(answer ? sessionReason(androidReason(answer)) : `cmd package install-write ended: ${JSON.stringify(end)}`);
+		if (sent !== entry.size) throw new Error(`the file is damaged: ${part.file} holds ${sent} bytes, and its directory says ${entry.size}`);
+	};
+	let id: string | undefined;
+	let committed = false;
+	try {
+		w.arm();
+		const created = await run(["install-create", "-r", "-g", "-S", String(plan.partBytes)]);
+		const made = outText(created);
+		if (created.exitCode !== 0) throw new Error(sessionReason(androidReason(made)));
+		id = /Success: created install session \[(\d+)\]/.exec(created.stdout)?.[1];
+		if (!id) throw new Error(`Android gave no install session: ${made}`);
+		for (const [i, part] of plan.parts.entries()) await writePart(id, i, part);
+		r.sent = Math.round(performance.now());
+		say(`sent ${plan.parts.length} part${plan.parts.length === 1 ? "" : "s"} in ${s(r.sent - r.sending!)} s; installing (${since()})`);
+		committed = true;
+		const done = await run(["install-commit", id]);
+		const text = outText(done);
+		if (done.exitCode !== 0 || !/^Success/m.test(done.stdout)) throw new Error(sessionReason(androidReason(text)));
+		return text;
+	} catch (e) {
+		w.stop();
+		if (!(e instanceof Idle)) running?.kill("KILL");
+		const also = id && !committed ? await cleanup(v, `end install session ${id}`, "cmd", ["package", "install-abandon", id]) : "";
+		const message = e instanceof Idle ? `no progress from Android for ${limitMs / 1000} s; the install was stopped` : (e as Error).message;
+		throw also || e instanceof Idle ? new Error(message + also) : e;
+	} finally {
+		w.stop();
+	}
 }
 
 export function apkInstall(o: Options) {
@@ -186,12 +491,6 @@ export function apkInstall(o: Options) {
 	async function install(file: File, via: ApkRun["via"]) {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
-		const bundle = bundleRefusal(file.name);
-		if (bundle) {
-			refuse(r, `${bundle} See "Will my app work?"`);
-			o.explain?.();
-			return;
-		}
 		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`);
 		const busy = o.busy?.();
 		if (busy) return refuse(r, busy);
@@ -207,8 +506,45 @@ export function apkInstall(o: Options) {
 		o.setBusy(true, "Installing…");
 		try {
 			show(r, `reading the installed packages (${since(r)})`);
+			// What the file is comes from its zip directory. A .apk the reader cannot read goes the plain way (Android answers).
+			let entries: ZipEntry[] | undefined;
+			try {
+				entries = await zipDirectory(file);
+			} catch (e) {
+				if (!(e instanceof ZipDamaged)) throw e;
+				if (!/\.apk$/i.test(file.name)) {
+					// A file that is no zip and names no bundle is no app file at all.
+					if (e.message === NOT_ZIP && !/\.(apks|xapk|apkm)$/i.test(file.name)) throw new Refusal(REFUSE_UNKNOWN);
+					throw new Refusal(damaged(e.message));
+				}
+			}
+			const kind = entries ? kindOf(entries.map((x) => x.name)) : "apk";
+			r.format = kind;
+			const plan = kind === "apk" ? undefined : await bundlePlan(file, entries!, kind);
+			if (plan) {
+				r.parts = plan.parts.map((x) => x.file);
+				r.left = [...plan.left];
+				o.log(`[apk] ${r.file}: ${kind}, ${plan.parts.length} parts, left out: ${plan.left.join(", ") || "none"}`);
+			}
+			if (plan?.game.length) {
+				const need = plan.partBytes + plan.gameBytes, free = await freeBytes(v);
+				if (need > free) throw new Refusal(gameNoRoom(need, free));
+			}
+			// The install goes on either way; the visitor is told when the phone can no longer be saved.
+			const blocks = o.dataBlocks?.(v);
+			if (blocks !== undefined) {
+				const after = saveRoomAfter(blocks, plan ? plan.partBytes + plan.gameBytes : file.size);
+				if (after > DATA_RAW_MAX) {
+					r.saveRoom = after;
+					// A phone already over the limit cannot be saved by removing this app.
+					const text = saveRoomLost(after, DATA_RAW_MAX, saveRoomAfter(blocks, 0) <= DATA_RAW_MAX);
+					o.status("apk room", text);
+					o.log(`[apk] ${r.file}: ${text}`);
+				}
+			}
 			const before = await codePaths(v);
-			await send(v, file, r);
+			if (plan) r.android = await installSession(v, file, plan, r, (m) => show(r, m));
+			else await send(v, file, r);
 			r.installed = Math.round(performance.now());
 			const after = await codePaths(v);
 			const changed = [...after].filter(([pkg, path]) => before.get(pkg) !== path).map(([pkg]) => pkg);
@@ -216,6 +552,15 @@ export function apkInstall(o: Options) {
 			if (changed.length > 1) o.log(`[apk] ${r.file}: more than one package changed: ${changed.join(", ")}`);
 			const pkg = r.pkg = changed[0]!;
 			if (!/^[\w.]+$/.test(pkg)) throw new Error(`an unexpected package name: ${JSON.stringify(pkg)}`);
+			if (plan?.game.length) {
+				if (pkg !== plan.pkg) throw new Error(`installed ${pkg}, but its game data was not copied: the bundle's manifest.json names ${plan.pkg}, and Android installed ${pkg}`);
+				try {
+					await writeGameData(v, file, plan.game, pkg, r, (m) => show(r, m));
+				} catch (e) {
+					throw new Error(`installed ${pkg}, but its game data was not copied: ${(e as Error).message}`);
+				}
+				r.gameBytes = plan.gameBytes;
+			}
 			show(r, `installed ${pkg} in ${s(r.installed - r.at)} s; looking for its launcher activity (${since(r)})`);
 			const ra = await v.exec("cmd", ["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
 				"-c", "android.intent.category.LAUNCHER", pkg], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
@@ -242,6 +587,17 @@ export function apkInstall(o: Options) {
 				`installed at ${s(r.installed - r.at)} s${state ? `, ${state.toLowerCase()} start` : ""})`;
 			show(r, r.message);
 		} catch (e) {
+			// The line says what the install does to the save; one that did not happen leaves no line.
+			if (!r.installed && r.saveRoom !== undefined) {
+				o.status("apk room", null);
+				r.saveRoom = undefined;
+			}
+			if (e instanceof Refusal) {
+				o.status("apk", null);
+				refuse(r, `${e.message} See "Will my app work?"`);
+				o.explain?.();
+				return;
+			}
 			r.result = "failed";
 			r.message = `failed after ${since(r)}: ${(e as Error).message}`;
 			show(r, r.message);
@@ -253,7 +609,7 @@ export function apkInstall(o: Options) {
 		}
 	}
 
-	function take(files: FileList | null | undefined, via: ApkRun["via"]) {
+	function take(files: ArrayLike<File> | null | undefined, via: ApkRun["via"]) {
 		if (!files?.length) return;
 		if (files.length === 1 && o.saveFile && isSaveFile(files[0]!.name)) return o.saveFile(files[0]!);
 		if (files.length > 1) {
@@ -263,23 +619,41 @@ export function apkInstall(o: Options) {
 		void install(files[0]!, via);
 	}
 
-	// Files only; a drop outside the zone does nothing (and does not open the file in the tab).
+	// Files only; a drop outside the zone does nothing (and does not open the file in the tab). With `files` set, the
+	// whole page takes a drop (the portal may sit outside the zone) and routes it by file kind.
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 	const inZone = (e: DragEvent) => e.target instanceof Node && o.zone.contains(e.target);
+	const portal = (e: DragEvent) => !!o.onPortal?.(e.target);
+	const where = (e: DragEvent) => (portal(e) ? "portal" : "page");
+	const watch = o.drag && dragWatch(o.drag);
+	document.addEventListener("dragenter", (e) => {
+		if (hasFiles(e)) watch?.enter(where(e));
+	});
 	document.addEventListener("dragover", (e) => {
 		if (!hasFiles(e)) return;
 		e.preventDefault();
-		e.dataTransfer!.dropEffect = inZone(e) ? "copy" : "none";
+		const accepts = o.files ? true : inZone(e);
+		e.dataTransfer!.dropEffect = accepts ? "copy" : "none";
 		o.zone.classList.toggle("drop", inZone(e));
+		watch?.over(where(e));
 	});
 	document.addEventListener("dragleave", (e) => {
+		watch?.leave();
 		if (!e.relatedTarget || !(e.relatedTarget instanceof Node) || !o.zone.contains(e.relatedTarget)) o.zone.classList.remove("drop");
 	});
 	document.addEventListener("drop", (e) => {
 		if (!hasFiles(e)) return;
 		e.preventDefault();
 		o.zone.classList.remove("drop");
-		if (inZone(e)) take(e.dataTransfer?.files, "drop");
+		watch?.dropped();
+		if (!o.files) {
+			if (inZone(e)) take(e.dataTransfer?.files, "drop");
+			return;
+		}
+		const onPortal = portal(e);
+		const { app, other, folders } = splitDrop(dropItems(e.dataTransfer!), onPortal);
+		if (app.length) take(app, "drop");
+		if (other.length || folders) o.files(other, folders, onPortal);
 	});
 	o.input.addEventListener("change", () => {
 		take(o.input.files, "button");

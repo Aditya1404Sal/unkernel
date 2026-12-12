@@ -44,8 +44,8 @@ test("every id the scripts and tests take is rendered", () => {
 	assert.deepEqual(missing, [], `taken: ${[...taken].sort().join(" ")}\nrendered: ${[...rendered].sort().join(" ")} ${prefixes.join("* ")}*`);
 });
 
-test("the prefixed ids are res- and look-", () => {
-	assert.deepEqual([...new Set(prefixes)].sort(), ["look-", "res-"]);
+test("the prefixed ids are files-tab-, res-, look- and relay-os-", () => {
+	assert.deepEqual([...new Set(prefixes)].sort(), ["files-tab-", "look-", "relay-os-", "res-"]);
 });
 
 test("the wired ids are each rendered exactly once", () => {
@@ -53,7 +53,9 @@ test("the wired ids are each rendered exactly once", () => {
 		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
 		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "replace-ask", "saved-card", "save-room",
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
-		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file"];
+		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
+		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-down", "relay-ours", "about-relay", "relay-run", "relay-link", "relay-use-mine",
+		"relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
@@ -101,6 +103,20 @@ test("the tiles carry their hover help as data-help, not a title, and the page m
 	assert.ok(!row.includes("pick an APK, or drop one"));
 	assert.equal(component("Page.tsx").match(/<HelpTip \/>/g)?.length, 1);
 	assert.match(component("HelpTip.tsx"), /createPortal\(/);
+});
+
+test("Share's tile has the Beta badge beside its label, out of its name, and the hint first in its hover help and as its description", () => {
+	const tile = /<button id="row-share"[^>]*>[\s\S]*?<\/button>/.exec(component("SettingsPopover.tsx"))?.[0] ?? "";
+	assert.match(tile, /data-help=\{`\$\{SHARE_BETA_HINT\} \$\{SHARE_TIP\}`\}/);
+	assert.match(tile, /aria-description=\{SHARE_BETA_HINT\}/);
+	assert.ok(!/\btitle=/.test(tile), "the hover help is data-help, not a title");
+	assert.match(tile, /<span className="cc-tile-name">\{SHARE_LABEL\}<span className="cc-beta" aria-hidden="true">\{SHARE_BETA_LABEL\}<\/span><\/span>/);
+	const css = readFileSync(`${web}src/android.css`, "utf8");
+	assert.match(css, /\n\.cc-tile-name \{[^}]*white-space: nowrap/);
+	assert.match(css, /\n\.cc-beta \{[^}]*var\(--color-accent\)/);
+	// The stacked row has no width to spare (390 px fits all three tiles by 2 px): there the badge takes none.
+	assert.match(css, /\n#android\[data-layout="stack"\] #row-share \{ position: relative; \}/);
+	assert.match(css, /\n#android\[data-layout="stack"\] \.cc-beta \{[^}]*position: absolute/);
 });
 
 test("the theme switch is Theme with a sun or a moon, and no visible text says Look", () => {
@@ -158,4 +174,38 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
 	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
+});
+
+test("Files' controls follow filesOff: the tiles, the tabs, Save and Save all; a pick goes through filesPicked; Esc on the open portal gives the focus to Add files", () => {
+	const row = component("PhoneRow.tsx"), panel = component("FilesPanel.tsx"), portal = component("FilesPortal.tsx");
+	assert.match(row, /const off = useAndroidUi\(filesOff\);/);
+	assert.match(row, /onChange=\{picked\}/);
+	assert.match(row, /filesPicked\(files\)/);
+	assert.ok(!row.includes("uiFiles({ filesOpen: false });\n\tif (files.length)"), "the pick does not close the wide panel itself");
+	assert.match(panel, /const off = useAndroidUi\(filesOff\);/);
+	assert.match(panel, /id=\{`files-tab-\$\{t\}`\}[^>]*disabled=\{off\}/);
+	assert.match(panel, /className="btn btn-sm files-save" disabled=\{busy \|\| off\}/);
+	assert.match(panel, /id="files-save-all"[^>]*disabled=\{!ok \|\| ok\.files\.length === 0 \|\| busy \|\| off\}/);
+	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-addfiles"\)\?\.focus\(\);/);
+});
+
+test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alone there, as in the Get files panel", () => {
+	const portal = component("FilesPortal.tsx");
+	const at = portal.indexOf("function escElsewhere(");
+	const esc = portal.slice(at, portal.indexOf("\n}\n", at));
+	assert.match(esc, /el\.closest\("#files-panel, #term-panel"\)/);
+	assert.match(component("TermPanel.tsx"), /<section id="term-panel"/);
+	// A click on the panel's head or note (no control there) focuses the panel, not the page's body, so closest() finds it.
+	assert.match(component("TermPanel.tsx"), /<section id="term-panel"[^>]*\btabIndex=\{-1\}/);
+	assert.match(readFileSync(`${web}src/android.css`, "utf8"), /#term-panel:focus \{ outline: none; \}/);
+});
+
+test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
+	for (const id of ["row-addfiles", "row-getfiles", "row-files", "filesinput", "files-panel", "files-sheet", "files-add", "files-save-all"])
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	const row = component("PhoneRow.tsx");
+	assert.match(row, /id="row-addfiles"[^>]*data-help=\{ADD_FILES_TIP\}/);
+	assert.match(row, /id="row-getfiles"[^>]*data-help=\{GET_FILES_TIP\}/);
+	assert.match(row, /id="filesinput"[^>]*type="file"[^>]*multiple/);
+	assert.ok(!/id="filesinput"[^>]*accept=/.test(row));
 });

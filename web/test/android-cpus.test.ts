@@ -11,8 +11,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { apkInstall } from "../src/android-apk.ts";
-import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus } from "../src/android-cpus.ts";
+import { cpusBusy, cpusConfirmText, cpusLink, cpusSelect, percpuStatus, saveBlocker } from "../src/android-cpus.ts";
 import { toastFor } from "../src/android-view.ts";
+import { FILES_RUN, SHARE_RUNS } from "../src/wasmdroid-text.ts";
 
 const PAGE = "http://127.0.0.1:8491/android.html?restore=/lineage/set.json&wisp=ws://127.0.0.1:8492/&cpus=4#log";
 /** The line a dropped APK gets while a Save runs (SAVE_RUNS), which a change of CPUs gets too. */
@@ -193,6 +194,11 @@ test("cpusBusy: refused while a Save runs or an APK install runs; taken when no 
 	assert.equal(cpusBusy("none", undefined), undefined, "no Save clicked, or one refused: the session goes on");
 	assert.equal(cpusBusy("saved", undefined), undefined, "the machine has stopped: the change reloads at the new count");
 	assert.equal(cpusBusy("saved", "Etar.apk"), "an APK install runs (Etar.apk); try again when it is done");
+	assert.equal(cpusBusy("none", undefined, true), SHARE_RUNS, "a share sends the phone");
+	assert.equal(cpusBusy("saved", undefined, true), SHARE_RUNS, "a share goes on after the machine ended");
+	assert.equal(cpusBusy("running", undefined, true), SAVE_RUNS, "a Save is named first");
+	assert.equal(cpusBusy("none", undefined, false), undefined);
+	assert.deepEqual(toastFor("cpus refused", `8 CPUs: refused, ${SHARE_RUNS} (at 12.0 s)`), { msg: "8 CPUs: refused, a share is sending your phone; try again when it is done" }, "its toast");
 });
 
 test("after a Save ended the session, a change asks once and loads the page at the new count", async () => {
@@ -240,4 +246,12 @@ test("cpusConfirmText: the restart sentence, and after a Save a warning that the
 	const plain = "Android restarts from its home screen with 8 CPUs.";
 	assert.equal(cpusConfirmText(8, false), plain);
 	assert.equal(cpusConfirmText(8, true), `${plain} The download links of the Save on this page go away with the restart: download any file that did not download first.`);
+});
+
+test("cpusBusy and saveBlocker: a file transfer holds a CPU change and a save", () => {
+	assert.equal(cpusBusy("none", undefined, false, FILES_RUN), FILES_RUN);
+	assert.equal(saveBlocker({ home: true, fingerDown: false, saving: false, transfer: FILES_RUN }), FILES_RUN);
+	assert.equal(cpusBusy("running", undefined, false, FILES_RUN), SAVE_RUNS, "a running save first");
+	assert.equal(cpusBusy("none", undefined, true, FILES_RUN), SHARE_RUNS, "a share before a transfer");
+	assert.equal(cpusBusy("none", undefined, false, undefined), undefined);
 });

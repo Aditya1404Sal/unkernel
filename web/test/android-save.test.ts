@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker), when a save asks before it
+// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker; Share's too), when a save asks before it
 // replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
 // paused memory in place, the phone going on, the files and the manifest in the browser's folder, the room refusal
@@ -12,20 +12,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { kwsparseHeader } from "../../js/core/kwsparse.ts";
 import { newSnapshotMemory, type KernelSnapshot, type SnapshotOptions } from "../../js/core/snapshot.ts";
 import { decodeHead, decodePieceInto } from "../../js/core/snapshot-pieces.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { saveBlocker } from "../src/android-cpus.ts";
-import { NoRoom, continuePhone, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
+import { NoRoom, continuePhone, saveGpuSnapshot, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { replaceNeeded } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
-import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, coresNote, roomLine } from "../src/wasmdroid-text.ts";
+import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, SHARE_RUNS, coresNote, roomLine } from "../src/wasmdroid-text.ts";
 import { blobSave, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest, savedIn } from "./save-manifest.ts";
@@ -51,6 +52,11 @@ test("save refusals", () => {
 	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: true }), SAVE_RUNNING);
 	assert.equal(saveBlocker({ home: false, installing: "x.apk", fingerDown: true, saving: false }), SAVE_NOT_HOME);
 	assert.equal(saveBlocker({ ...clear, lookWaits: "" }), undefined, "an empty wait is none");
+	// A share that sends the phone refuses Save and Share; a save that runs still answers first.
+	assert.equal(saveBlocker({ home: true, fingerDown: false, saving: false, sharing: true }), SHARE_RUNS);
+	assert.equal(saveBlocker({ ...clear, saving: true, sharing: true }), SAVE_RUNNING);
+	assert.equal(saveBlocker({ ...clear, home: false, sharing: true }), SHARE_RUNS, "before the home screen too");
+	assert.equal(saveBlocker({ ...clear, sharing: false }), undefined);
 });
 
 test("same phone re-saves without a question", () => {
@@ -299,12 +305,85 @@ test("a failed save leaves the previous save whole, and the phone goes on", asyn
 	assert.deepEqual((await savedIn(root)).manifest, first);
 });
 
-test("savePhone refuses a look not in place before the pause", async () => {
+test("savePhone refuses a look not in place before the pause, having woken the look service when the read disagrees", async () => {
 	const { root } = fakeOpfs();
 	const { vm, ran } = machine();
-	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen };
-	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
+	const order: string[] = [];
+	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen, wakeLook: async () => void order.push("wake") };
+	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)).catch((e: unknown) => { order.push("refused"); throw e; }),
+		/^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
 	assert.equal(ran.opts, undefined, "no snapshot");
+	assert.deepEqual(order, ["wake", "refused"], "the wake before the refusal");
+	// A wake that fails changes nothing of the refusal.
+	const failing = { ...ctx, wakeLook: () => Promise.reject(new Error("no answer")) };
+	await assert.rejects(savePhone(machine().vm, GPU, failing, {}, seams(root)), /^Error: Android's night mode is yes, but the image's look service reported the light look in place/);
+});
+
+test("savePhone ends the terminal's shell after the look check and before the snapshot (Review Focus 1, 2)", async () => {
+	const events: string[] = [], { root } = fakeOpfs(), { vm, ran } = machine({ events });
+	const ctx = {
+		...context(), beforeSnapshot: async () => {
+			events.push("shell ended");
+			assert.equal(ran.opts, undefined, "before the snapshot");
+			assert.deepEqual(ran.execs, ["cmd uimode night"], "after the look was read, before the quiet's wake");
+		},
+	};
+	await savePhone(vm, GPU, ctx, {}, seams(root));
+	assert.equal(events[0], "shell ended");
+	assert.equal(events.filter((e) => e === "shell ended").length, 1);
+});
+
+test("a save refused by its look check leaves the shell alone", async () => {
+	const { root } = fakeOpfs();
+	const events: string[] = [], { vm, ran } = machine({ events });
+	const ctx = { ...context(), look: () => ({ look: "light", applied: true }) as LookSeen, beforeSnapshot: async () => void events.push("shell ended") };
+	await assert.rejects(savePhone(vm, GPU, ctx, {}, seams(root)), /the light look in place/);
+	await assert.rejects(saveGpuSnapshot(vm, GPU, ctx), /the light look in place/);
+	assert.deepEqual(events, [], "the shell runs on");
+	assert.equal(ran.opts, undefined, "no snapshot");
+});
+
+test("saveGpuSnapshot ends the shell before its snapshot", async () => {
+	const events: string[] = [], { vm } = machine({ events });
+	(vm as unknown as { snapshot: () => Promise<never> }).snapshot = async () => {
+		events.push("snapshot");
+		throw new Error("stop here");
+	};
+	const ctx = { ...context(), beforeSnapshot: async () => void events.push("shell ended") };
+	await assert.rejects(saveGpuSnapshot(vm, GPU, ctx), /stop here/);
+	assert.deepEqual(events, ["shell ended", "snapshot"]);
+});
+
+/** android.ts as text, comments dropped (a comment may name a call). */
+const androidTs = () => readFileSync(new URL("../src/android.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+test("every save in android.ts ends the terminal's shell first: each savePhone( and saveGpuSnapshot( call passes beforeSnapshot", () => {
+	const src = androidTs();
+	const calls = [...src.matchAll(/\b(savePhone|saveGpuSnapshot)\(/g)].map((m) => {
+		// The call's arguments, to its closing parenthesis.
+		let depth = 0, i = m.index + m[0].length - 1;
+		for (; i < src.length; i++) {
+			if (src[i] === "(") depth++;
+			else if (src[i] === ")" && --depth === 0) break;
+		}
+		return [m[1], src.slice(m.index, i + 1)] as const;
+	});
+	assert.deepEqual(calls.map(([name]) => name), ["saveGpuSnapshot", "savePhone", "savePhone"], "Save snapshot; the copy; Save my phone, Download and Share");
+	for (const [name, args] of calls) assert.match(args, /\bbeforeSnapshot\b/, `${name}: ${args.slice(0, 120)}`);
+});
+
+test("Advanced's Save snapshot leaves no machine to the terminal from its hook on, and gives it back after a refusal", () => {
+	const src = androidTs();
+	const button = src.slice(src.indexOf("function saveButton("), src.indexOf("let phoneSaveCount"));
+	assert.ok(button.length > 0);
+	// The shell's end starts, and in the same task the tile and New shell go off (machineEnded), not once END_SH returned:
+	// no shell can start while END_SH runs or in the quiet before the snapshot.
+	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = term\.end\("off"\);\n\s*term\.machineEnded\(\);\n\s*return done;\n\s*\};/);
+	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), beforeSnapshot \}, f\)/);
+	assert.ok(!button.includes(".then(() => term.machineEnded())"), "machineEnded is not left until END_SH returned");
+	// A refused save: the phone runs on, and New shell works again.
+	const refused = button.slice(button.indexOf("} catch (e) {"));
+	assert.match(refused, /if \(!ended\) term\.ready\(vm\);/);
 });
 
 test("cores note", () => {

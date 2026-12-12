@@ -107,21 +107,38 @@ export interface GpuSaveContext {
 	homeMs: number;
 	/** What the image's look service reported last (lookLine), when the save reads the night mode. */
 	look: () => LookSeen | null;
+	/**
+	 * The look service woken (android-look-loop.ts wakeLookLoop), when the night mode the save reads is not the look it
+	 * reported or applies: its next check is the switch itself, not up to 20 s away. Before the refusal; its failure is ignored.
+	 */
+	wakeLook?: () => Promise<unknown>;
 	/** Each stage of the save, for the status line. */
 	stage: (what: string) => void;
+	/**
+	 * Awaited once the look check passed (a refused save leaves it alone) and before the quiet: the page ends the root
+	 * terminal's shell there (android-term.ts end, within END_MS), so neither it nor a process of its session is in the
+	 * snapshot.
+	 */
+	beforeSnapshot?: () => Promise<void>;
 }
 
 /**
  * What saveGpuSnapshot() and savePhone() measured (ms since the click, or of a stage; bytes), and the look they read
- * (`scheme`: the manifest's, or why it has none). savePhone's: `piecesMs` (the hold: the head and the pieces),
- * `continueMs` (when the phone went on), `pausedMs` (how long it waited), `dataMs`, `commitMs`, `pieces`, `wake` (why
- * the wake after the pause failed, "" when it ran).
+ * (`scheme`: the manifest's, or why it has none); `shellMs`, the wait for beforeSnapshot (the terminal's shell).
+ * savePhone's: `piecesMs` (the hold: the head and the pieces), `continueMs` (when the phone went on), `pausedMs` (how
+ * long it waited), `dataMs`, `commitMs`, `pieces`, `wake` (why the wake after the pause failed, "" when it ran).
  */
 export interface GpuSaveFacts {
-	scheme?: string; schemeMs?: number;
+	scheme?: string; schemeMs?: number; shellMs?: number;
 	quietMs?: number; pointMs?: number; exportMs?: number; encodeMs?: number; gzipMs?: number; hashMs?: number; totalMs?: number;
 	piecesMs?: number; continueMs?: number; pausedMs?: number; dataMs?: number; commitMs?: number; pieces?: number; wake?: string;
 	rawBytes?: number; snapshotBytes?: number; dataBytes?: number; memoryBytes?: number; freeBytes?: number; blobBytes?: number;
+}
+
+/** A save's refusal for a look not in place (schemeRefusal's `why`): the look service woken first when the night mode read is not its look. */
+async function refuseLook(ctx: GpuSaveContext, scheme: Scheme | null, why: string): Promise<never> {
+	if (scheme && ctx.look()?.look !== scheme) await ctx.wakeLook?.().catch(() => {});
+	throw new Error(why);
 }
 
 /** gzip (CompressionStream) of large ArrayBuffer-backed arrays, one after another, read in 4 MiB views: no second copy of them. */
@@ -156,7 +173,8 @@ export function gpuManifestPart(facts: AndroidGpuFacts, gl: Served["gl"], timing
 
 /**
  * Save this session, for a restore elsewhere: the look Android is in (readScheme, the manifest's `scheme`; refused
- * while the look service has not put it in place: schemeRefusal), then quietForSnapshot(), then a snapshot with
+ * while the look service has not put it in place: schemeRefusal), then ctx.beforeSnapshot (the terminal's shell ends),
+ * then quietForSnapshot(), then a snapshot with
  * `commit` and `hold` (dropCaches), so the guest stays at its consistent point until every file is made. The commit
  * exports the data disk (its content at that point); the hold encodes the snapshot, gzips both (CompressionStream),
  * hashes them (SHA-256) and builds the manifest, then stops the machine. A refusal at the point, a failed export, or a
@@ -175,10 +193,12 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	facts.scheme = scheme ?? unread;
 	facts.schemeMs = Math.round(since());
 	const early = schemeRefusal({ scheme }, ctx.look());
-	if (early) throw new Error(early);
+	if (early) await refuseLook(ctx, scheme, early);
+	await ctx.beforeSnapshot?.();
+	facts.shellMs = Math.round(since() - facts.schemeMs);
 	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
 	const undo = await quietForSnapshot(vm);
-	facts.quietMs = Math.round(since() - facts.schemeMs);
+	facts.quietMs = Math.round(since() - facts.schemeMs - facts.shellMs);
 	ctx.stage("parking the guest and copying its memory");
 	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
 	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
@@ -228,7 +248,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 			commitTimeoutMs: 60000,
 			// At the snapshot point: the data disk as the snapshot has it (nothing runs until the hold decides).
 			commit: async (snap) => {
-				facts.pointMs = Math.round(since() - facts.schemeMs! - facts.quietMs!);
+				facts.pointMs = Math.round(since() - facts.schemeMs! - facts.shellMs! - facts.quietMs!);
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				ctx.stage(`copied ${MiB(snap.memory.byteLength)} MiB (${MiB(snap.freeBytes ?? 0)} MiB free left out); exporting the data disk`);
 				const t = performance.now();
@@ -286,7 +306,8 @@ export interface SaveSeams { root?: FileSystemDirectoryHandle; estimate?: () => 
 
 /**
  * Save my phone: the session into the browser's saved phone (saved-phone.ts), and the phone runs on. As
- * saveGpuSnapshot: the look Android is in (readScheme; refused until the look service has it in place), quietForSnapshot(),
+ * saveGpuSnapshot: the look Android is in (readScheme; refused until the look service has it in place), ctx.beforeSnapshot
+ * (the terminal's shell ends), quietForSnapshot(),
  * then a snapshot with `commit` (the data disk exported at its point) and `hold`, in place (inPlace, dropCaches): the
  * memory is the parked kernel's own, read without a copy while the guest waits. The hold refuses a head over
  * HEAD_RAW_MAX (the GPU's state) or a data disk over DATA_RAW_MAX in plain words, checks the browser's room (roomFor;
@@ -309,10 +330,12 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	facts.scheme = scheme ?? unread;
 	const schemeMs = (facts.schemeMs = since());
 	const early = schemeRefusal({ scheme }, ctx.look());
-	if (early) throw new Error(early);
+	if (early) await refuseLook(ctx, scheme, early);
+	await ctx.beforeSnapshot?.();
+	const shellMs = (facts.shellMs = since() - schemeMs);
 	ctx.stage("quieting Android: waiting for the renderer and the scanout to idle");
 	const undo = await quietForSnapshot(vm, seams.quiet);
-	const quietMs = (facts.quietMs = since() - schemeMs);
+	const quietMs = (facts.quietMs = since() - schemeMs - shellMs);
 	ctx.stage("pausing the phone and exporting its data disk");
 	let parts: BlobPart[] = [], blocks = 0, failed: unknown, need = 0;
 	let save: SaveWriter | undefined, head: SaveManifest["head"] | undefined, pieces: SaveManifest["pieces"] = [];
@@ -366,7 +389,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 			commitTimeoutMs: 60000,
 			// At the snapshot point: the data disk as the snapshot has it (a copy, which stays right after the guest goes on).
 			commit: async (snap) => {
-				facts.pointMs = since() - schemeMs - quietMs;
+				facts.pointMs = since() - schemeMs - shellMs - quietMs;
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				const t = performance.now();
 				dataDiskOf(snap);
@@ -381,7 +404,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 	// A machine that ended during the hold settles the snapshot at once; the hold (its pool stopped by the signal) ends after.
 	await holding;
 	// The guest runs again: after the hold's "continue", or a snapshot that gave up.
-	facts.pausedMs = (facts.continueMs ?? since()) - schemeMs - quietMs;
+	facts.pausedMs = (facts.continueMs ?? since()) - schemeMs - shellMs - quietMs;
 	ctx.goesOn?.();
 	const woke = undo().then(() => "", (u: unknown) => String((u as Error)?.message ?? u));
 	let manifest: SaveManifest;

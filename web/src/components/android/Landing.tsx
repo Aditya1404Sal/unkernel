@@ -43,7 +43,7 @@ export function Landing() {
 				</div>
 			</header>
 			<hr className="android-col-rule" />
-			{/* The running phone's switch is in the panel's settings rows: one switch mounted at a time, so its ids stay unique. */}
+			{/* The running phone's switch is in the panel's Phone card: one switch mounted at a time, so its ids stay unique. */}
 			<div className="android-col-rows">
 				{phase === "landing" && has1440 && <div className="cc-set"><span className="cc-label">Screen</span><ResSwitch /></div>}
 				<div className="cc-set"><span className="cc-label">Android</span><span className="android-row-value">{ANDROID_VERSION}</span></div>

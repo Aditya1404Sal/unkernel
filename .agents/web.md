@@ -52,7 +52,16 @@ their top):
   update check), `profile.ts` (`/profile.html`), `android-main.tsx`,
   `android-ui.ts`, `android.css`, `android.ts`,
   `android-manifest.ts`, `android-gpu.ts`, `android-input.ts`,
-  `android-apk.ts`, `android-cpus.ts`, `android-theme.ts` and
+  `android-term.ts` and `android-wterm.ts` (the root terminal),
+  `android-apk.ts`, `zip-read.ts` (the zip reader for app bundles: directory
+  and one entry at a time through Blob.slice), `android-bundle.ts` (the bundle
+  reader: the format by content, the parts for 64-bit ARM, the refusals), `share-key.ts` (a share link's secret and
+  what it derives by HKDF: the room id, the MACs, the check words), `share-words.ts` (the 256 check words),
+  `share-signal.ts` (a share's room client: its messages, the socket's ping and way back, the SDP rules),
+  `share-wire.ts` (a share's transfer over the data channel: its messages, the parts with back-pressure, each
+  part's checks), `share.ts` (a share's two sessions: the order over the room, the checks, Send, the transfer and its
+  resume), `sha256-stream.ts` (SHA-256 fed piece by piece),
+  `android-cpus.ts`, `android-theme.ts` and
   `android-view.ts` (`/android.html`: The android page, below).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
@@ -2732,6 +2741,18 @@ WebGL2, and Android's composer page-flips on the virtio-gpu scanout,
 which the page draws as the renderer presents it (gl.md, LineageOS on the
 android page). It is a page of its own, not the desktop's and not listed
 on it, in unkernel.dev's look (`style.css`; the theme, below).
+Its first script, before every other and anything of another origin,
+takes a share link's secret out of the address bar (`#get=`) and hops:
+it puts the secret in `sessionStorage` `wasmdroid.share-get`, stops the
+load (`window.stop()`, so nothing else runs) and loads the same URL
+without the fragment (`location.replace`), because the browser keeps the
+opening URL where any script of the page can read it (the navigation
+timing entry's `name`, `navigation.activation.entry.url`); storage that
+refuses the write means no hop. Across the hop or the page's own reload
+it takes the secret out of that key (removed at once), and keeps it in
+its closure until
+`src/android.ts` takes it once (`share-key.ts` `takeShareSecret`), the
+first statement of its module, before `main()` loads the human check.
 `android.html` has two module scripts, which the browser downloads at
 once and runs in their order: `src/android-main.tsx` renders the page
 (`src/components/android/`, `src/android.css`), then `src/android.ts`
@@ -2750,11 +2771,25 @@ rules without a DOM
 wake), which `web/test/android-manifest.test.ts` runs in Node;
 `src/android-gpu.ts` the GPU mode (LineageOS's command line, the GL
 options, the scanout's painter, Save); `src/android-input.ts` the touch
-input's rules (`web/test/android-input.test.ts`); `src/android-apk.ts`
-the APK install (`web/test/android-apk.test.ts`); `src/android-cpus.ts`
+input's rules (`web/test/android-input.test.ts`); `src/android-term.ts`
+the root terminal without a DOM (its guest scripts, the line console's
+parser, the key bar's bytes and the session, `termSession`;
+`web/test/android-term.test.ts`); `src/android-wterm.ts` the panel's
+terminal, the only module that imports wterm (`@wterm/dom`), loaded with
+`import()` (its import guard in `web/test/android-term.test.ts`);
+`src/android-apk.ts`
+the APK install (`web/test/android-apk.test.ts`); `src/android-files.ts`
+the guest side of the files portal (send, list, read, index; `web/test/android-files.test.ts`),
+`src/android-drop.ts` the drop's routing (`web/test/android-drop.test.ts`),
+`src/files-flow.ts` its transfers (`web/test/files-flow.test.ts`) and
+`src/zip-write.ts` the stored zip of Get files (`web/test/zip-write.test.ts`);
+`src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
 theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
+`src/android-look-loop.ts` the image's look service on a 20 s check and
+its wake (`web/test/android-look-loop.test.ts`);
+`src/android-idle.ts` the idle phone's tweaks (`web/test/android-idle.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: an
 event's toast, the lines as text, and the running panel's state line
 and its internet (`stateLine()`, `uptimeText()`, `netOfLog()`;
@@ -2854,19 +2889,53 @@ panel's rows, tiles and settings with their components.
   the phone turns touchable, null again when the machine ends or the
   start fails, which also marks the session ended: Ended, not
   Starting, beside the "Android did not start" card); a 2 by 2 grid of
-  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Full
+  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Add
+  files `#row-addfiles` (wide only: it opens the portal; its file input
+  is `#filesinput`), Get files `#row-getfiles` (wide: it opens the panel
+  `#files-panel` over the column; stacked, Files `#row-files` after "?"
+  opens the sheet `#files-sheet`; all three are disabled until the phone
+  runs and after the session ended), Full
   screen `#row-full`, Theme `#row-look` (dark or light) and Restart
   Android `#restart` (it asks first, as a change of the CPUs does: the
   dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
-  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc); the rows Back `#row-back` (its key, Esc, at the
+  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc), and
+  under them Terminal `#row-term`, a full-width tile of its own (Terminal,
+  below); the rows Back `#row-back` (its key, Esc, at the
   row's end, `aria-keyshortcuts`: Android takes Esc on the focused
   screen as Back), Home `#row-home` and Apps `#row-apps` (a click on
   the three takes no focus, so a focused screen keeps Esc and typing);
-  the settings rows, an uppercase mono
-  label each: CPUs (`#cpus`, the native select in unkernel's `.field`),
+  the settings (`.cc-settings`, one item of the grid), two groups under a
+  small mono caps title each: Phone, one card of rows, a label and its
+  control at the end: CPUs (`#cpus`, the native select in unkernel's `.field`),
   Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Theme (Auto, Dark, Light: three radio
-  inputs drawn as a segmented control); the links Will my app work?
+  inputs drawn as a segmented control), with one note under the card
+  (`phoneRestartNote`: changing CPUs or Screen restarts Android); and
+  Internet (`RelayRow.tsx`, `.cc-relay`): `#relay`, a radiogroup of two
+  tiles (`role="radio"` buttons stretched over their tile: arrows move,
+  Space or Enter choose), wasmdroid's relay `#relay-tile-ours` (Finland:
+  encrypted, no record, up to 3 MB/s), which stores at once, and Private
+  relay `#relay-tile-own` (no speed cap; its Set up button `#relay-cautious`
+  opens the relay guide), which shows `#relay-url` (with `RELAY_LOCAL`
+  filled in) and `#relay-use`; those store a typed address only through
+  `chooseOwnRelay` (a refusal is `#relay-refusal`). Both tiles always show;
+  while Private relay is picked or stored, wasmdroid's tile drops its line.
+  The relay guide is `RelaySheet.tsx` (`#relay-guide`,
+  `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, the command with
+  Copy, then `#relay-use-mine`, which stores the script's address and restarts Android with it; on
+  the test site its commands name the test site's own scripts); the tiles and the field
+  show what a restart runs (`relayRow()`: a link's relay as Private relay with its address, else
+  the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
+  while what the group shows is not the relay in use, a banner in the
+  warning tint says "Restart Android to switch to your relay" (or to
+  wasmdroid's relay; for a private relay on this computer, also to allow
+  local network access when the browser asks), with `#relay-restart`
+  (Restart's question) and `#relay-later` (`RELAY_PENDING` as one line
+  instead, until what the group shows changes); `#relay-note` names the
+  relay in use; a local build shows the note only); a private relay
+  that does not answer (`relayDown`) shows `#relay-down` over the column with
+  `#relay-ours`, which forgets the choice, takes `?wisp=` off the address and asks Restart's
+  question; the links Will my app work?
   (`#apk-panel`, shown under the tiles), Details, Report a problem
   (`#android-report-open`: the report's two links, which `src/android.ts`
   makes at each click, with that moment's time and window; after a
@@ -2880,10 +2949,13 @@ panel's rows, tiles and settings with their components.
   the buttons of the settings' part and Off are touch-sized (`--hit`,
   40 px); the tiles keep 64 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Theme, Full
-  screen, Off and More `#settings`), and the rest of the
+  APK, "?" for Will my app work? (stacked only: one tap), Files
+  `#row-files`, Terminal, Theme (these three show their icons only
+  below 640 px, each name its button's `aria-label`, so the row keeps
+  two lines at 390 px),
+  Full screen, Off and More `#settings`), and the rest of the
   panel (`#android-settings`: the brand row, the state line, Restart,
-  the settings rows, the links and Advanced) as the popover More opens
+  the settings, the links and Advanced) as the popover More opens
   over the row, a sheet along the bottom edge below 640 px; Will my app
   work? opens over the row too, and takes the focus unless the screen
   has it. The boxes of the two groups,
@@ -2902,6 +2974,118 @@ panel's rows, tiles and settings with their components.
   to More) or a press outside closes it (a press on the phone that
   closes it does not reach Android); it stays mounted while closed, so
   its controls exist from the first paint.
+- **Terminal** (`src/android-term.ts`, `src/android-wterm.ts`,
+  `PhoneRow.tsx` `#row-term`, `TermPanel.tsx`, `TermKeys.tsx`,
+  `TermSheet.tsx`; the store's `term`): a root shell in the phone through
+  kwtty (`vm.spawn` and `vm.exec` with `user: 0`), one session per page,
+  in the shape of the layout. Wide: a pty in the column's panel
+  (`#term-panel`), drawn by wterm in `#term-host` (12 px on 14 px rows,
+  the grid fit to the panel, `xterm-256color`, the colours of
+  `style.css`'s two terminal palettes by the page's theme), with the key
+  bar under it while the shell runs (Esc, Tab, Ctrl latched for one key,
+  ^C, the arrows, `|`, `/`, `-`, `~`); Esc goes to the shell, Close is a
+  button.
+  Stacked (every stacked page, 640 px and wider too): the line console's
+  sheet (`#term-sheet`, along the bottom edge below 640 px, a centred
+  560 px card from 640 px, on the on-screen keyboard: `useKeyboardInset`
+  sets `--kb-inset` and `--vvh`), its output as lines, a prompt and one
+  input line (`#term-input`, 16 px on touch so nothing zooms), Stop while
+  a command runs, New shell once the shell ended. A layout change hides
+  the terminal and ends a session of the other shape (its note says so);
+  one of the new layout's shape stays. Both show the guard note
+  (`TERM_NOTE`) at the top; no command is filtered. The tile is off
+  until the exec path serves (where Install APK's turns on), after the
+  machine ended and while a save runs (`termOff`); it starts a shell
+  when none ran yet; after an end (a save, a share, the layout, Stop,
+  Off, the shell's own) it shows the end's line and New shell, and only
+  New shell starts the next. A phone replaced by another machine (a
+  restore: `term.ready()` with a new machine) leaves no end line: the
+  tile starts a fresh shell at `/`, as after a reload. Close (or the tile) only hides it: the shell
+  runs on and its output is still read. The
+  column's one-overlay rule (wide): the terminal's panel and the Get
+  files panel (`#files-panel`) are overlays of the column (absolute,
+  inset 0, opaque), the Control Center under them inert (`Column.tsx`
+  `covered`); at most one shows: Terminal closes Files (`showTerm`) and
+  Get files hides the terminal (`uiFiles`). The terminal's panel scrolls
+  the column to its top when it opens, the column does not scroll while
+  it shows, and a hidden panel stays laid out (`visibility: hidden`), so
+  wterm keeps its grid. The one-sheet rule (stacked): More's popover,
+  the Files sheet (`#files-sheet`) and the terminal's sheet show one at
+  a time, opening one closes the others (`openMore`, used by More and
+  by a share's joined step; `uiFiles`; `showTerm`); the terminal's sheet
+  only hides, its shell runs on.
+  The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
+  `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`
+  and `TERM`, then root's (`HOME=/`, `USER=root`, `HISTFILE` empty: no
+  history file); the pty's prompt `root@wasmdroid:/ #` (`PS1`, with
+  `ENV=/dev/null`: no mkshrc), the console's `TERM=dumb`; the shell
+  starts in `/`. Without zygote64's environment, or with one over 48 KiB
+  (`ENV_MAX`: kwtty's OPEN holds 64 KiB), kwtty's own plus ours, and one
+  gray line says so. The line protocol: the console runs one
+  `sh -c LINE_SH` on pipes; each line goes as `<id> <line>` (one line;
+  the id is a random nonce and a count), is checked in a child shell
+  (`-n`: a typo cannot end the loop), runs with stdin from `/dev/null`
+  and stderr into stdout, and a marker line `\036<id> <status> <folder>\036`
+  ends it (the prompt's folder; printed with `command -p printf`, so a
+  command that changes `PATH` or defines a `printf` function keeps the
+  markers); one command at a time. Its output (`ConsoleFeed`) is plain
+  text: escape sequences dropped (an unterminated OSC ends at a line's
+  end or a marker), a lone CR ends a line, at most 1000 lines of at most
+  2000 characters, into the store at most once a frame; each stream
+  holds back its own unfinished escape or marker, and only stdout ends
+  a command (the shell's own stderr never does). Stop sends SIGINT to the shell's process
+  group (`STOP_SH`; the shell traps it and lives on); a second Stop 2 s
+  or more after it (`STOP_KILL_MS`) sends SIGKILL to the other
+  processes of the shell's session (`pgrep -s`: the guest's toybox
+  `pgrep -g` matches nothing), and a third 2 s or more after the KILL ends the shell
+  ("Stop ended the shell.", then New shell): a command whose marker
+  never comes (`exec >/dev/null`, a process in a session of its own)
+  cannot hold the console. Once the command ends, a Stop still on its way is aborted
+  (it does not reach the next command), and "Stopped." shows only for a
+  status above 128. The end before a snapshot: every save (Save my phone,
+  Download, the room line's copy, Share, Advanced's Save snapshot)
+  awaits `GpuSaveContext.beforeSnapshot` after its look check and
+  before the quiet (the save's facts: `shellMs`); the page's `term.end()` closes
+  the connection (kwtty hangs the session up), then runs `END_SH` as
+  root: it waits up to 1 s for the shell, then kills every process left
+  in its session (each pid `pgrep -s` lists: the guest's toybox `pkill
+  -s` with no pattern kills nothing), within `END_MS` (3 s) whatever the
+  guest does (`term`'s `endMs` says how long). A save refused before it
+  (a blocker, the replace question's No, the look) leaves the shell
+  running. Advanced's Save snapshot, which does not set the store's
+  `saving`, ends the shell with Off's note and, in the same task, takes
+  the terminal's machine away (`machineEnded`, while `END_SH` runs), so
+  neither the tile nor New shell starts one from its hook on; a refused
+  one gives it back (`ready`). A shell that exits on its own gets `END_SH` too before its end
+  shows (a `cmd &`, then `exit`, leaves no job into a later save), and a
+  save meanwhile waits for it. A session that ended with no `END_SH`
+  that answered (its connection lost, a failure after its spawn, an
+  `END_SH` past `END_MS`) is kept, and the next `term.end()` sweeps it:
+  `END_SH` for its pid beside that end's own, within `END_MS`, once
+  one answers (a new machine drops the old one's). Off and Stop end the session with the
+  machine (`machineEnded`: no `END_SH`, no wait), as the machine's own
+  end does; no spawn is detachable and nothing attaches, so a restore
+  (Continue, Load, a received phone), Restart or a reload starts with
+  none. The lazy chunk: `@wterm/dom` and its CSS are imported by
+  `src/android-wterm.ts` alone, which `src/android.ts` loads with
+  `import()` on the first wide open (the session's sink), so the landing
+  and a stacked page load no wterm byte; the page never imports
+  `wterms.ts`, `termtabs.ts`, `keys.ts`, `ui.ts` or `kw.ts` (they pull in
+  the desktop). Never recorded: what is typed and printed stays in the
+  terminal (wterm's screen, the console's lines in the store): it is in
+  no status line (`term`: `opening`, `open: pid N`, `ended: <why>`,
+  `failed: <why>`, and `unavailable: <why>` on a visit that cannot run,
+  only once the terminal was opened: a visit that never opens it has
+  no `term` line), log line, toast, report,
+  `facts` or `window.android` entry (`term` holds the sessions' shape,
+  times, end, whether Android's environment came and `endMs`). The
+  promise is narrow: the shell, its processes, its history and its
+  screen are not saved; a save or share keeps the phone's memory as it
+  is, like everything typed into any app (bytes the kernel already
+  freed, its tty and vsock buffers or zram, can hold some). It covers
+  what is typed and printed, not a command's effects: the files a
+  command writes, Android's logcat lines and the kernel's messages it
+  causes are the phone's, saved and shared as any app's.
 - **Toasts and sheets**: events show as a toast (`#toast`, `toastFor()`,
   in the status lines' words without their times: for example "Installed
   and opened: <package>", each stage of a Save, "Saving: compressing the
@@ -2910,7 +3094,7 @@ panel's rows, tiles and settings with their components.
   of an APK install or of a Save, a Save's refusal and the per-CPU
   memory failure stay 15 s, or until a press on the phone; others go
   after 6 s. Once the session ends (a Save, Off, Stop or a failure),
-  Back, Home, Apps and Install APK dim, and Sync disk and Stop in
+  Back, Home, Apps, Install APK and Terminal dim, and Sync disk and Stop in
   Advanced. About (`#about`) is a sheet for visitors (how to use the
   phone, the six apps and microG with their licences and F-Droid pages, APKs,
   what it needs), with no URL options or numbers; Details (`#details`)
@@ -2961,13 +3145,16 @@ panel's rows, tiles and settings with their components.
   radio group stays as the settings row LOOK, under Screen, so no choice
   is lost; Restart `#restart` is a tile, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
-  `marks`, `facts`, `taps`, `apk`, `error`) and `globalThis.vm`; `#fb`, a
+  `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no
+  typed or printed text, `error`) and `globalThis.vm`; `#fb`, a
   2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
   border or padding of its own; `#left`; `#log`, one element whose text
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
-  `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`;
+  `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`; the files
+  portal's `#files-portal`, `#row-addfiles`, `#row-getfiles`,
+  `#row-files` and `#filesinput`;
   `#row-home`, shown in both layouts while the phone runs (the restore
   check clicks it). Save sits under Advanced: on a stacked page a tool
   opens `#settings`, then `#advanced`, each when its `aria-expanded`
@@ -3051,8 +3238,38 @@ panel's rows, tiles and settings with their components.
   press, right click, wheel step, key or Back and Home button reaches
   Android.
 - **Network**: Wisp, the SDK's NetStack in the worker, without the
-  main page's `fetch()` routes: `?wisp=URL[,URL...]`, else the build's
-  `KW_WISP` servers, `?wisp=0` none.
+  main page's `fetch()` routes. The relay is decided once at load
+  (`wasmdroid-relay.ts` `relayFor()`): `?wisp=0` none; a local build
+  its own relay (`KW_WISP`, `?wisp=` by today's rule) and never a typed
+  one; else the person's private relay, typed under Internet in the
+  settings (localStorage `wasmdroid.relay`, read with `readRelay()`;
+  wasmdroid's where storage throws), as the only server: a `?wisp=`
+  that names any server is not used then (the status line `relay`
+  says so), except a link whose servers are all on this computer (the
+  relay script's printed link), which is the relay for that visit and
+  is not saved; else `?wisp=URL[,URL...]` from the page's own host or a
+  loopback host (any host on a test or dev build: `wispServersFor()`),
+  else the build's `KW_WISP` servers (a link that names the page's own
+  host is wasmdroid's relay, whatever else it names). No fallback: a typed relay that
+  does not answer leaves the phone without internet until the person
+  chooses again and Android restarts. A typed relay's address shows
+  only in the page's UI: `log()` and `status()` pass every line through
+  `hideRelay()` (the SDK's `[net] wisp connected: <url>` and a
+  WebSocket error's message too; the whole address with its path and
+  query, and a bare name that is a word of the label or the page's own
+  host only after ws:// or wss://), the status line `network` names it
+  by `relayLabel()` ("your private relay on this computer", "... on a
+  server"), `facts.relay` (every relay) and a typed relay's
+  `facts.wisp` hold `relayFact()` (kind, loopback, typed; `facts.wisp`
+  with the handshake time), `window.android.error` is hidden too, and
+  a report's `what` is hidden and its `relay` line is `relayReport()`
+  ("own (a server)", ...). A link's relay and ours keep their address in those
+  lines and `facts.wisp.url`. The store holds the relay in use, the
+  stored choice and what `relayFor()` took besides it (`uiRelay()`;
+  `uiRelayStored()` for another tab's choice, `uiRelayChosen()` for one
+  made on the page, which takes `?wisp=` off the address;
+  `relayPending()`: what the Internet group shows is not the relay in
+  use, so it applies when Android restarts; `relayUseOf()`).
 - **Night mode** (`nightOf()`, `nightToSet()`, `setNight()`,
   `NightMode`): `?dark=1` or `?dark=0`, else the theme the page shows
   (`watchTheme()`: unkernel.dev's `kw.theme`, Settings' Theme, Auto
@@ -3068,15 +3285,247 @@ panel's rows, tiles and settings with their components.
   image). A theme change while a Save runs waits for its end. The look
   service's console lines (`lookLine()`: `unkwatch: look <look>`, the
   look in place at its start; `kwlook: <look>`, a switch begun; `kwlook:
-  <look> set in N s`, done) give the status line `look applied`.
+  <look> set in N s`, done) give the status line `look applied`, and go
+  through `NightMode.seen()`: a switch the service began (its bare
+  `kwlook: <look>` line; a first look's lines and a failed switch's are
+  no begin) with no command of the page running or asked since is
+  Android's own (a theme set inside Android, `cmd uimode night`), so
+  once its look is in place the
+  page takes it as Android's mode (a Save no longer waits for the look
+  of the page's older one). The page sends nothing then; its theme goes
+  at its next ask (a theme change or a wake). An ask while such a switch
+  runs, or the first ask after one was taken, sends the page's theme
+  even if Android seems to have it: the switch's line may show a mode
+  read before the page's last command, and a pending switch is leaving
+  the mode the page knew. A command for the mode Android has costs one
+  exec, not a look switch.
+- **The look service's check** (`src/android-look-loop.ts`): the
+  image's kwlook checks the night mode every 2 s. Before the first night
+  mode of a machine (after a boot completes, after a restore's wake: a
+  set's, a Continue, a Load), `startLookLoop()` puts it on a 20 s
+  check: a sed of look.sh into root's `/data/local/tmp/kw/look20.sh`
+  (0700) with two lines changed (the loop's USR1 trap, and `sleep 2`
+  made a 20 s wait that USR1 cuts short), bound over
+  `/usr/lib/kw-android/look.sh` (`mount --bind`: the exec path, init and
+  kwlook share one mount namespace), then `setprop ctl.restart kwlook`,
+  so init keeps owning the one loop. Each step runs only when missing:
+  look.sh that shows the copy is bound already, and a kwlook whose
+  `/proc/PID/status` SigCgt has USR1 (bit 9; `init.svc_debug_pid.kwlook`)
+  runs the 20 s loop. A kwlook not running yet (a fresh boot: provision.sh
+  starts it later) is left to start on the copy; a look.sh without
+  exactly one `while :; do` and one tab-indented `sleep 2` (the image
+  changed) gets no copy, nor does a sed that fails or a copy without as
+  many lines as look.sh. After each night mode the page sets
+  (`nightThenWake()`, in the night chain), `wakeLookLoop()` sends USR1 to
+  a kwlook that traps it (the 2 s loop would end on it), and again
+  0.3 s later, for a wake that lands between the loop's `$woke` test and
+  its `wait`. The page's switch applies as fast as before; one from
+  Android's quick settings within about 20 s. A Save whose night mode is
+  not the look the service reported wakes it before the refusal
+  (`GpuSaveContext.wakeLook`), so the wait is the switch itself. The
+  bind lives in the running machine: a save keeps it, a reboot drops it.
+  A saved phone keeps its copy for good: a later release whose wait line
+  differs finds look.sh bound to this copy, which has no `sleep 2` line
+  to change (exit 3), and leaves that phone on this loop. Outcomes go to
+  the host log and `facts.lookLoop`; a failure leaves the 2 s check.
+  Counting the loops in a guest (`ps` is not used there): each pid of
+  `pidof sh` whose `/proc/PID/cmdline` is `/system/bin/sh
+  /usr/lib/kw-android/look.sh` and whose PPid is 1 (a forked subshell
+  has the same cmdline and the loop's pid as its PPid).
+- **The look prefetch** (`src/android-look-prefetch.ts`): a phone's first
+  switch to a look reads about 90-110 MiB of the image its snapshot never
+  touched (240-300 ranges past the front of the served file, nearly all
+  in look.sh's `wall()`), one or two at a time on demand; at the live
+  site's ~0.4 s per request that held Save refused for about a minute
+  (measured 2026-12-11 with a local server adding 400 ms a request: the
+  switch's look set in 62 s, `wall()` 52 s). A list starts only on a
+  real switch: `applyNight()`'s ask that sends a mode other than the one
+  the page knew (`asked(a, was)`, `was` = `night.android` before the
+  ask: a Theme press, a wake whose visitor's look is not the set's, a
+  change held by a Save; a mode not known, a fresh boot's or a manifest's
+  with none, starts nothing), or the look service's bare begin line
+  `kwlook: dark|light` (`begun()`, `LookSeen.begin`: a theme set inside
+  Android; not a fresh boot's `, the first look` lines, not a failed
+  switch's). Once per look and machine, that look's ranges go into the
+  image disk's chunk cache (`WorkerKernel.fetchRange()`,
+  `HttpBase.fetchRange()`: where the guest's reads look before they make
+  a request), in the order the guest first read them, both looks sharing
+  8 lanes (4 when the page's navigation is HTTP/1.1, `lanesFor()`:
+  Chrome's six connections a host keep two for the guest's own reads;
+  `facts.lookLanes`). Chunks in the front (the stored pieces), cached or
+  on their way are skipped (the range "needed no request"), so a list may
+  hold more than a given phone needs at no cost but bytes. A look's
+  front list (`LookList.front`: its switch's reads inside the image
+  front, `frontBytes`) is spread over its list in proportion
+  (`withFront()`): a visit with a set has its front stored before
+  Android starts, so the disk answers those ranges with no request; a
+  received phone (a share opened with no download) has none, and its
+  first switch read 85-121 front ranges (32-42 MiB) on demand. A look's
+  ranges stop at its `set in` line (`placed()`: the rest are not needed,
+  and a Save, allowed from that line, waits for none), at the machine's
+  end or when another machine runs; a failed range is skipped, and a
+  refusal (403, 429) or 16 failures in a row stop the rest (Android reads
+  them on demand; twice the lanes, so one dropped connection, which fails
+  every range in flight at once, does not). The ranges are data, one file per served image
+  (`src/look-ranges/android-<sha prefix>.ts`, listed in
+  `src/android-look-ranges.ts`, found by `Served.distro.sha256`; an image
+  without one has no prefetch: the build logs it, and the status line
+  says so at a switch). They are made by `ranges.mjs` (kept with the
+  dark-look runs) from request logs of guest runs (serve-local's
+  `READ_LOG`, or peer-net's `net.jsonl`) and each switch's window (press
+  to its `set in` line): the on-demand reads past the front, in 256 KiB
+  chunks, merged into runs of 4 MiB at most; with `nofront` (a received
+  phone's record), its reads inside the front make the front list
+  (`frontonly`: only those). A list is `partial` until a
+  switch to its look was recorded with its reads cold (nothing stored
+  past the front) on a build with no prefetch (its own requests would
+  enter the list); the status line and `facts.lookPrefetch` say so. Each
+  look's list holds only its own switches' reads. The first image's dark
+  list is complete: a received phone with no front read 440 chunks in its
+  switch, every chunk of the three light-set switches (351-354 each) and
+  80 more, mostly at 123-172 MiB, which those had stored. Its light list
+  is complete too: a received dark phone's switch to light read 350
+  chunks past the front, 300 of them dark-list chunks. Its front lists
+  come from received phones' switches: dark 58 ranges (42.0 MiB), light
+  50 ranges (32.0 MiB). Status line `look prefetch` (both looks'
+  states), `facts.lookPrefetch`.
+- **The idle phone** (`src/android-idle.ts`): once per wake (a boot's
+  completion; a restore's wake: a set's, a Continue, a Load, a received
+  phone), `tweak()` runs `wakeTweaks()`: the look service's start, then
+  the night mode; and `setScales()` at once, which for
+  `window_animation_scale`, `transition_animation_scale` and
+  `animator_duration_scale` runs `settings get global`, then `settings
+  put global <name> 0.5` only when the answer is `null`, `1.0` or `1`.
+  The page closes no app (a test pins that no android module holds `am
+  kill`, `kill -9`, `kill-all` or `wait-for-broadcast-idle`): the apps
+  the wake's clock step starts stay cached. On a guest (2026-12-11),
+  closing them set off Android's low-memory report (`am_low_memory`,
+  `onLowMemory` and a GC every 5 s in every app) and its critical memory
+  state at each wake, and freed no browser memory: the tab keeps the
+  pages the guest gave back. Save snapshot and Save my phone (a
+  Download's and a Share's too) wait for the tweaks to end
+  (`waitForTweaks()`, `WakeWait`) before the night chain, the status
+  line `save` saying `SAVE_WAITS_WAKE` ("waiting for the phone to finish
+  starting") meanwhile. A restore's wait begins before its wake, so a
+  Save pressed before the wake's callback waits too; the wake's own end
+  without its tweaks, or 60 s, ends it. Each command is an
+  `execWithin()` of 10 s; a failure is a host-log line (`the idle phone:
+  ...`), never thrown, never retried.
 - **Sound**: kwsnd's card, played through the page's Web Audio from the
   first tap, click or key on the page (`?sound=0`: no card).
 - **An APK** dropped on the screen or picked with Install APK is
-  installed (`cmd package install -g -S SIZE`, the file on its stdin,
-  through the exec path) and opened, one at a time and none while a
-  Save runs; it lasts until the page is reloaded. Install APK's tile
-  shows a bar while it runs, and the toast says how it ended
-  ("Installed and opened: <package>").
+  installed and opened, one at a time and none while a Save runs; it
+  lasts until the page is reloaded. The file is told by its content
+  (its zip directory, `zip-read.ts`, `android-bundle.ts`), not its
+  extension: an .apk goes in as before (`cmd package install -g -S
+  SIZE`, the file on its stdin, through the exec path; an .apk the zip
+  reader cannot read goes the same way); a bundle (.apks, .xapk,
+  .apkm) goes in as one install session (`installSession`:
+  `install-create`, one `install-write` per part, its bytes read from
+  the zip and inflated on stdin, `install-commit`), with the parts for
+  64-bit ARM only (splits for other CPUs are left out and recorded in
+  `ApkRun.left`; the base is never taken for one; bundletool's
+  `--mode=universal` set, `toc.pb` plus `universal.apk`, installs
+  `universal.apk` alone). A file that is no zip and has no bundle name
+  is refused as unknown. The page counts the bytes it sends for each part,
+  because Android answers Success with the declared size even when
+  fewer came; a failure before the commit ends the session with
+  `install-abandon`, and one idle limit (`IDLE_MS`, 600 s without a
+  chunk or an answer) kills a stuck write. An .xapk's game data (its
+  `Android/obb/` files) is copied after the commit (`writeGameData`),
+  once `freeBytes` (`df -k /data`, the Available field) has shown room
+  for the parts and the data: as root (the guest's tty server runs only
+  root), UID first (`cmd package list packages -U PKG`), then through a
+  root-only stage (`OBB_STAGE`, /data/local/tmp/wasmdroid-obb, `mkdir -m
+  700`): one `dd` per file into the stage, held to the entry's size
+  (more bytes stop the stream and fail the install as damaged), `chmod
+  660` and `chown UID:1079` on the staged files; the app's folder
+  (`mkdir -m 2770` and `chown -h UID:1079` when it is not there; one
+  that is a link is refused, an existing one is left as it is, the app
+  owns it); then `mv -T` renames each file into it (never following a
+  link at the target), so no root call opens or changes a path the app
+  can change. Only `Android/obb/PKG/<name>` entries are game data, each
+  name once. When the
+  package Android installed is not the one manifest.json names, nothing
+  is written. A failure removes the stage, the files moved and the folder
+  this install made, keeps the app
+  installed, and the message names the package (a cleanup call that
+  fails is added to it, here and for `install-abandon`); uninstalling the app removes its OBB folder. A file the page cannot use
+  (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
+  is refused before anything is sent, with the "Will my app work?"
+  panel opened. Install APK's tile shows a bar while it runs, and the
+  toast says how it ended ("Installed and opened: <package>"). When the
+  data disk's changed blocks (`dataBlocks`, the worker's `overlayBlocks`)
+  plus the install's bytes (a plain .apk, or a bundle's parts and game
+  data) would pass `DATA_RAW_MAX` (`saveRoomAfter`), the install goes on
+  and the status line `apk room` says, once the free-space check passed
+  and before the install starts, with both sizes (`saveRoomLost`), that
+  the phone can no longer be saved (without "Remove the app to save
+  again." when the phone was over already); a refusal or an install that
+  fails before it ended removes the line; its toast
+  stays, `ApkRun.saveRoom` records the size, and removing the app frees
+  the room again (the data disk is mounted with discard, measured).
+  The words are in `wasmdroid-text.ts`: the Will my app work? panel's
+  lines (`APK_WORKS`: single .apk files, app bundles .apks, .xapk and
+  .apkm with only the 64-bit ARM parts installed, microG apps;
+  `APK_DOES_NOT`: Aurora's anonymous login, Play Integrity, .aab files,
+  several files at once, new Vulkan or GL ES, camera and calls, 32-bit
+  apps, a save past `DATA_RAW_MAX`), Install APK's tip
+  (`INSTALL_APK_TIP`), and What's new; the picker (`#apkfile`) accepts
+  `.apk,.apks,.xapk,.apkm` and the types
+  `application/vnd.android.package-archive`, `application/zip` and
+  `application/octet-stream`, because a browser may grey out an
+  extension it has no type for (pinned in `wasmdroid-text.test.ts`).
+- **Files** (`src/files-flow.ts`, the guest side `src/android-files.ts`):
+  the portal `#files-portal` beside the phone (`FilesPortal.tsx`) takes
+  files into the phone's Download folder, and Get files saves the phone's
+  files to the computer. A drop on the phone sends its app files to the
+  APK install and the others to the flow (`splitDrop`, `android-drop.ts`;
+  a folder is refused, `FOLDER_REFUSED`); a drop on the portal sends all
+  of them, and so does the picker (`#filesinput`). A file drag opens the
+  portal while the phone runs on a wide page and no save runs
+  (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
+  as a fallback). A file goes in as `File.stream()`, piped and counted,
+  never whole in page memory, through a temp name and a rename to a free
+  `NAME (1).EXT` in Download, as the user `shell` (uid 2000), never root
+  (kwtty finds it in a copy of `/etc/passwd` with its entry added, staged
+  in root's `/data/local/kw` and bound over it once per machine); the same
+  rule binds the other direction: only regular files, read as that user,
+  so no root call opens or changes a path an app can change. Each landed
+  file is queued for Android's index (MediaStore `scan_file` as root, with
+  the environment of the zygote64 under init): one scan at a time, files
+  that waited together in one scan of Download, a failed scan (an error,
+  or an answer whose STREAM is null: nothing listed) tried once more, and
+  a file it still did not take named in the status line
+  `files index` (its toast stays). Until the queue is empty a save of the
+  phone (Save my phone, a share's, Save snapshot) is refused
+  (`indexing()`, `FILES_INDEXING`), so a saved phone never keeps a file
+  the Files app and Gallery do not show; the HUD's tap waits at most
+  3 s for it (`OPEN_WAIT_MS`). Get files lists a tab (Download, Camera,
+  Pictures, Documents, Music, Movies; up to 3 subfolders deep, no dot
+  files, the newest 500; a subfolder find cannot read is left out and
+  logged) and Save saves one file, Save all a stored zip (no zip64; at
+  most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries): the listed
+  sizes are checked first and the read stops once it passes the cap (a
+  file that grew since the list), and a path that is no plain file now is
+  refused before any read. A Save's Blob URL lives until the next Save
+  starts. The phone's room is checked first (`freeBytes` less
+  `FILES_MARGIN`, 256 MiB), and the data disk's Save limit
+  (`saveRoomAfter` over `DATA_RAW_MAX`) sets the status line `files room`
+  and lets the files go (its toast stays). The move (`MOVE`: suck, ring,
+  beam, close) and the HUD (over the phone for files in, over the stage
+  for files out; its tap opens Download) run on the store (`portal`,
+  `hud`, `files*`); with `prefers-reduced-motion` they only fade. A click
+  on the sending portal cancels (`FILES_CANCEL_HINT`); a file whose last
+  byte went before the cancel still lands and is counted. One transfer
+  runs at a time, in either direction (`transferring()`): it holds back a
+  Save, Save all, Save my phone, a share and a change of CPUs, and is
+  refused while a Save runs and after the session ended; Files' tabs and
+  Save buttons are off then too (`filesOff`). The status line `files`
+  carries its progress and end (toasts only for a failure, a Save's
+  failure and a refusal); `window.android.files` lists the runs. Files
+  that went in stay only if the phone is saved (`FILES_KEEP`, toasted
+  once, not over the `files room` toast).
 - **Save** (Save snapshot in Settings > Advanced; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
@@ -3310,19 +3759,24 @@ the first failure or refusal stops the rest (`facts.visit.pieces`: total,
 stored, fetched, stopped; marks `pieces_start`, `pieces_stored`). The build takes the human
 check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
-`KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`). The snapshot sets the
+`KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`); a local run
+(`KW_WASMDROID_LOCAL=1`) needs no key. The snapshot sets the
 page restores (`web/public/lineage/v6/<size>/set.json` and the folders beside
 it) are untracked: they come from the snapshot sets a release is saved
 into, and a checkout without them boots fresh (the set's JSON is a 404).
+A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
+
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
-says "wasmdroid", About has the credit, the phone's internet (`INTERNET_TEXT`),
+says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
 page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it) and the contact. The set and the image come
 through a Worker on a free plan
 that stops at a daily limit: a failure that names `/lineage/` or
 `/files/` gets `DAILY_LIMIT_HINT` (`limitHintFor`, `limitHintIn`) on the
 status line `snapshot` and on the "Android did not start" card.
+
+A local run starts its session without the human check: `sessionTokens(LOCAL_RUN, ...)` hands out `LOCAL_SESSION_TOKEN` for the first session and every renewal, and never makes the Turnstile widget (the circle says `checkingText`, "Getting ready…"; the failure paths keep their words). About's internet paragraph is `internetLines(relayUseOf(s))` (a local build's names the relay's host, `localRelayHost`), and Share is not rendered (`#row-share` and `SHARE_ABOUT` only when `!LOCAL_RUN`; android.ts wires the button only then).
 
 Save my phone (`android-gpu.ts` `savePhone`, the tiles `#row-save` and
 `#row-download`; only at the home screen, `saveBlocker`): the look Android
@@ -3356,13 +3810,14 @@ the renderer process afterwards (not the pool's: its workers end with it).
 With a raw buffer per piece (the same Mac, the same day, saves of 442 MB)
 it rose 1.5-2.1 GiB.
 
-While a save runs or a file loads into the saved phone (`writesSaved`),
-Off, Stop, Restart Android, a screen change and Delete download wait with
-`SAVE_HOLDS`, a CPU change is refused (`cpusBusy`), and the browser asks before the
-tab is closed or reloaded (`beforeunload`). The one-tab lock
+While a save runs, a file loads or a share is received into the saved
+phone (`writesSaved`), Off, Stop, Restart Android, a screen change and
+Delete download wait with `SAVE_HOLDS`, a CPU change is refused
+(`cpusBusy`), and the browser asks before the tab is closed or reloaded
+(`beforeunload`; also while a share sends, below). The one-tab lock
 (`kwdisk:android`) is released only after the machine has ended and the
-saved phone is no longer written (`savedIdle`); a tab reads and writes its
-saved phone one task at a time (`withSavedLock`).
+saved phone is no longer written or sent (`savedIdle`); a tab reads and
+writes its saved phone one task at a time (`withSavedLock`).
 
 The saved phone (`saved-phone.ts`) is the OPFS folder `wasmdroid-saved`,
 beside `wasmdroid` (so Delete download never touches it): two slots, `a/`
@@ -3395,7 +3850,9 @@ It is named `wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid`. Load from file
 and manifest into memory, refuses one of another build (a kept release's
 page is linked), one whose machine or GPU this device cannot run, and one
 whose parts do not match their SHA-256s, asks before it replaces the
-browser's saved phone, and writes it into the other slot.
+browser's saved phone (`askToReplace`, also a share's rule: no question for
+no save or the same save, its phoneId and made), and writes it into the
+other slot.
 
 Continue (`continuePhone`, the welcome card's Continue my phone, the
 Start ring's Continue): the manifest checks, the GPU check against the
@@ -3407,6 +3864,242 @@ the pool (each SHA-256 checked), and the data disk gunzipped to exactly
 the image its blocks make (`dataRawBytes`), which seeds the data disk. A
 stored file that is not its manifest's is refused as the manifest's, and
 is not tried a second time.
+
+A share's room client (`src/share-signal.ts`; the Worker's
+`/share/<room>?side=send|get`, `ws:` or `wss:` as the page): `roomLink`
+is up at the room's first message (`open` for send, `joined` for get,
+`rejoined` after a drop), not at the socket's open, because the room
+accepts and then closes a refused connect (`SignalRefused`: 4404 gone,
+4409 taken, any other code unreachable). It takes the side's token out
+of `open` (send) or `joined` (get) before anything else sees the message
+and keeps it in its closure only. Each message is checked as the room
+sends it and rebuilt from its own fields (`parseRoomMsg`; one that does
+not parse is `end broken`; a refusal's reason loses its control
+characters and is cut to 300 characters). The link sends `{"t":"ping"}`
+every 30 s (`PING_MS`: Cloudflare closes an idle socket, and the room's
+auto-response answers without waking it); a ping still without its pong
+at the next one closes the socket 4001 (a black-holed path keeps a
+socket open), and so does a socket with no first message in 60 s. A
+close the page did not ask for (not `close()`, not after an `end`) comes
+back with `back=1&token=<the side's token>` after 1, 2, 4, 8 and 16 s
+(`BACK_WAITS`, 5 tries): control messages sent meanwhile go after
+`rejoined` in their order, `sdp` and `cand` are dropped (a fresh offer
+follows); a 4404 or 4409 there ends gone or taken, five failed tries
+unreachable. The SDP rules, for an SDP sent and one applied alike:
+`sdpWithoutAddresses` drops the `a=candidate` and `a=end-of-candidates`
+lines and makes every `c=` line `c=IN IP4 0.0.0.0` and every `m=` port 9
+(0 stays 0); `sdpFingerprint` is the SDP's one sha-256 fingerprint, or
+null for none, for two values or for any other hash on any line.
+
+A share's transfer (`src/share-wire.ts`) runs over one data channel. Its
+text messages (`parseWire`: at most `MANIFEST_MAX` + 1024 characters, each
+rebuilt from its own fields) are the sender's `manifest {m}` and `part {i,
+size}` and the receiver's `ready {from}`, `at {n}` and `done {}`; a part's
+bytes follow its `part` as binary messages of `CHUNK_MAX` (64 KiB, or the
+channel's smaller max message size). The sender (`sendParts`) reads each
+part through `Blob.stream()`, and while more than `HIGH_WATER` (4 MiB) is
+queued it waits for `bufferedamountlow` at `LOW_WATER` (1 MiB); it stops
+on its signal or the channel's close. The receiver (`PartReceiver`) takes
+one message after another: a part must be the one due and of its
+manifest's size, and its bytes no more than that; they go into a streaming
+SHA-256 (`src/sha256-stream.ts`: WebCrypto hashes only whole buffers, and
+a data disk part may be near 1 GiB) and into a list folded into one Blob
+every `FOLD` (16 MiB) bytes, so a part is never held whole in the JS heap.
+At its size its SHA-256 is checked (loadFile's words) and only then is it
+put. Its refusals are the manifest's (a message that is neither a part
+nor its bytes is a plain failure), and the receiver stays refused. A
+resume sends `ready {from}` with the first part not yet whole, and a part
+begun again starts over. Progress comes from the data path (`sendParts`'
+`sent`, the receiver's `bytes`), never from a timer.
+
+Share (`src/share.ts`: `shareSend`, `shareReceive`, `browserEnv`) puts
+the two together. The sender makes a new secret and its link (the page's
+origin and release path, the secret in `#get=`), opens the room as send
+and shows the link for `SHARE_JOIN_MS` (10 minutes, the room's join
+window); the receiver's page derives the same room from the link and
+joins as get. Both made their certificate first (ECDSA P-256, one for the
+whole share; its sha-256 fingerprint read from an offer of a peer that
+needs no ICE server). What passes the room, in order: get's `commit` (the
+MAC of `commit\n<its fingerprint>`); send's `hello` (its fingerprint and
+its MAC), which get checks; get's `hello`, whose MAC send checks and whose
+fingerprint must be the committed one; both show the two check words of
+the two fingerprints. Then the sender's peer (its data channel `phone`,
+ordered) and its offer, and the receiver's answer: each without any
+network address (`sdpWithoutAddresses`, also when applied) and with the
+MAC of its whole text (an answer's also names the offer it answers, by its
+SHA-256, so an answer to an earlier offer that crosses a resume's new one
+is dropped, not applied); the side that takes one checks the MAC and that
+its one fingerprint, sha-256, is the other's hello's. A failed check sends
+`cancel {why: "unverified"}`, and both end unverified with nothing
+approved. Send (`approve()`) is the only `approve`: until it, and on the
+receiver until `approved`, each side holds its ICE candidates and drops
+any the room passes, and the sender holds the checked answer (its peer has
+no remote description, so no DTLS with anyone) and applies it at Send. A
+data channel that opens or a channel message before Send (on the
+receiver: a channel before `approved`) ends the share unverified, nothing
+sent. After it the candidates go (`cand`, after the offer
+or the answer they belong to), the connection opens (browser to browser,
+no relay), and the transfer runs: the manifest (its JSON within
+the connection's max message size, else broken), the receiver's checks
+(checkSaveManifest, whether this page runs it, `roomFor` with 10 % more:
+`receiveNoRoom`; a refusal goes to the sender as `refuse {why}` before any
+part), its replace question (No: `cancel`, ended `mine`, nothing written),
+`ready {from}`, the parts written as they come, `at {n}` (and the card) at
+most every 250 ms and after each part, and after the commit `done` on the
+channel and to the room. Both sides tell the room `progress {n}` (each its
+bytes moved over every connection, so never down) every `PROGRESS_STEP`
+(16 MiB) or, once `PROGRESS_MS` (10 s) passed, at the next chunk; the
+receiver also at each `ready`, after each part and at once after its room
+link is back. The room keeps a top per side and waits 60 s again when
+either rises, so a receiver whose room socket went quiet cannot stall a
+moving share. Progress comes only from the data path, so a hidden tab
+whose timers the browser throttles goes on. The limits: no channel within
+`NO_PATH_MS` (30 s) of Send ends no-path; from the first `ready` on, no
+byte for `PAGE_STALL_MS` (60 s, checked against the clock when its timer
+fires) ends stalled; the room ends a share not approved within 10
+minutes, and any share after 3 hours. Once the last byte is in, the
+receiver sends `at {n: total}` and `progress {n, all: true}` and the
+sender `progress {all}` when it reads that `at`: the last part's write and
+the commit then run with no clock on either page or in the room (the room
+still ends it 60 s after the receiver's socket goes), and a resume starts
+the clocks again. A sender whose channel is lost in that tail ends stalled
+unless a channel opens within `PAGE_STALL_MS` of the first loss (a later
+loss or a failed new peer does not restart that wait; an open channel
+stops it; a receiver still writing opens one, and its write is not
+timed). A receiver whose channel is lost in the tail before it took
+every byte gets the stall clock back once its running write ends. A side that ends broken sends `cancel {why: "broken"}`,
+so the other side's card says the pages did not agree. Reconnects: the
+room link comes back by itself (above); the sender counts the receiver
+there from its `joined`, `back` or commit (a `joined` sent while the
+sender's socket was down is lost), and after its own `rejoined` or the
+receiver's `back` it sends its offer and candidates again until a
+channel opens; the receiver answers that same offer with the same answer
+and candidates. A connection lost after Send (the channel's close, `failed`,
+`disconnected` for 5 s, or `drop()`) gets a new peer with the same
+certificate: the sender offers at once when the receiver is there, the
+receiver drops what the old channel still held, checks the manifest again
+(the same made, phoneId and bytes, else broken) and sends `ready` with the
+first part not yet whole (the outcome's `resumes`). A room link lost for
+good (gone, taken, unreachable) ends the share with that why unless parts
+are moving: they finish, and a later resume ends with it. After its end a
+session keeps its room link up for the room's own end, 2 minutes at most,
+so a `cancel` or `done` sent while it was down still goes after
+`rejoined` (the receiver sends `done` again after one), and a received
+share's peer closes only once the channel holds nothing more (its `done`;
+2 s at most). The room sends a `refuse` or `cancel` queued for a side
+whose socket was down to that side's next `back=1` within 60 s of its
+end, then the end. A link works once by the receiving page's rule: it
+keeps the room ids (never the secrets) of links it opened in localStorage
+`wasmdroid.share-used` for 24 hours (`usedRooms`) and refuses a used one
+(`used`: "This link was used already. Ask for a new one.") before the room
+hears of it. The room itself keeps nothing: an id no longer in memory
+opens a new room, and a deploy or a restart loses the live rooms (both
+pages then end gone).
+
+Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
+wires their buttons by id, the components give ids and no handlers; Esc
+on the running-phone question is its Dialog's Cancel). The
+tile `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) is the third in
+`.cc-save` (three columns on a wide page). Before the save card, the
+sender's card `#share-card` (store `share`: saving; waiting with the link
+in `#share-link`, `#share-copy` and the time left, redrawn each second;
+joined, with Cancel; the two words in `.cc-words` with `#share-send`,
+disabled until `ready`; sending with its progress (`SHARE_VIA_DIRECT`); sent; ended, with
+`#share-download` when `copy` is set); the save card shows nothing while
+it is there. `ShareQuestion` (`#share-ask`, danger) asks before the save
+and the link; `askShare`/`answerShare`. At the top of the landing's
+column, `ReceiveCard` (`#receive-card`, store `receive`: joining, the
+words, receiving, ended; `#receive-cancel` until it ends); the circle's
+Start waits while it runs, and `writesSaved()` holds Restart and a reload
+(SAVE_HOLDS) for it too. `ReceiveRunningQuestion` (`#receive-running`:
+`#receive-download`, `#receive-nosave`, `#receive-cancel-ask`; Esc is
+cancel) is `askReceiveRunning`/`answerReceiveRunning`. `shareRuns()` is
+true while a share saves, waits, shows words or sends; a share never holds
+Off. About has `SHARE_ABOUT` after the internet paragraph. What's new: a
+release's share lines go on top of its entry (the same day: first in that
+entry), and `RELEASE_CHANGES` gets one line for it. The texts, with
+`shareEndText(side, why, note, joined)` for every end, are in
+`wasmdroid-text.ts`: an expiry after someone opened the link says Send was
+not pressed, and on the sender's side a receiver's "this browser" is
+"their browser".
+
+While a share is received, the phone's screen shows the shared phone, not
+the circle's own state (`src/shared-circle.ts` `sharedCircle`, words
+`sharedCircleWords`): joining and the words turn the ring with `Shared
+phone` in it, and receiving fills it with the share's bytes. Start,
+Delete, Download again, Boot fresh, Retry and the report links are not
+drawn meanwhile. When the share ends, with its phone or without, the
+circle's own state is back (with the phone in: its download ring while
+the page's own download runs, then the phone starts).
+
+The page's wiring of a share (`src/android.ts`). Share asks first
+(`askShare`: No saves nothing), then saves the phone as Save my phone does
+(`run("share")`: the same refusals and replace question, and `SHARE_RUNS`
+while a share sends; the card's saving state once they have passed). A
+save that ends saved is followed by the share as the saved phone's next
+task (`withSavedLock`), queued after the save's own, never inside it: it
+reads the saved phone (another `made` than the save's ends the card with
+`SHARE_SAVED_CHANGED`) and sends it (`shareSend`: the link at
+`PAGE_BASE`, so it names the sender's release; the parts read from the
+stored files) until the share ends. The tab so keeps the saved-phone
+queue, and with it the one-tab lock, for the whole share, also when the
+machine ends first: Off is never held by a share. A save that does not
+end saved takes the card away, its refusal shown as Save's. Someone
+opening the link gives the toast `SHARE_JOINED` and opens the popover on
+a stacked page; the card's buttons are matched by id (Send, Cancel, Copy
+link: `LINK_COPIED`, or the link selected in its field; Download a copy
+after no-path; Close). While a share sends, Save and Share are refused,
+Delete save and Load from file refuse at once (`SHARE_RUNS`), a change of
+CPUs is refused (`cpusBusy`: `SHARE_RUNS`), Restart and a reload wait
+(`reloadWith`: `SHARE_HOLDS`), and the browser asks before the tab goes.
+There is no relay: a share goes browser to browser only. The room's
+`joined` and `rejoined` give both sides one ICE list, Cloudflare's STUN
+(`stun:stun.cloudflare.com:3478`, no username or credential; serve-local
+gives none, so local pages stay offline), and a pair without a direct
+path ends no-path (`NO_PATH`), the sender's card offering Download a copy.
+
+A link opened in a new tab is received after the session (a dev server:
+at once), with no download of the set beside it, as one saved-phone
+task, the way a file loads: its build (`saveBuildMismatch`) and
+`fitsHere` (CPUs, screen, memory, this device's GPU) checked, the replace
+question (`askToReplace`), the parts into the other slot (`beginSave`).
+While it runs the welcome, update, gone and unreadable cards and Load
+from file wait, Start waits, and nothing presses Start by itself.
+`startPhone` (`wasmdroid-start.ts`) awaits the receive's end
+(`shareEnd`) before any visit: the phone it wrote is continued at once;
+a receive that brings no phone, or a Continue that fails, downloads the
+set as a plain visit does. A load with a link runs no GPU check of the
+set (the shared phone's own check decides), and the 1440p probe waits
+for a visit or the running phone; a link opened during the visit stops
+it (`ShareCame`). A load that would press Start by itself (`?start=1`,
+Restart without a save, a CPU or screen change, a dev server) drops that
+press once a link stopped its visit: after a receive that brings no
+phone, the visit waits for Start. `kept` stays null, so no Delete
+download or Download row, unless the fallback visit runs. The secret
+goes once the room answered, or with gone or taken. Received, the phone
+is offered (`offerLoaded`, which also presses Continue for a link opened
+at Start) and continued once; this side's Cancel or No brings the cards
+back with nothing changed; any other end shows its
+`shareEndText("get", …)`, and a replace question still open closes with
+it.
+When another tab holds the one-tab lock, the
+circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
+the reload (`keepForReload`, right before `location.reload()`). A link
+opened in a tab that has the page already comes as a `hashchange`: the
+hash is cleared at once; while a file loads or a receive runs it is
+refused (the toast `RECEIVE_WAITS`, the new secret dropped); on the
+landing the receive starts (after the session); after the phone ended
+the page reloads with it; where a phone runs, `askReceiveRunning` asks
+first: Download a copy first saves and downloads it, then reloads with
+the secret kept (a refused save shows its reason and the question comes
+again); Don't save reloads; Cancel drops the link. A link opened by navigation
+(another path, so no `hashchange`) is a new load: the browser asks only
+while a save or a receive writes the saved phone or a share sends it, and
+a phone that only runs ends without a question, as on any navigation.
+`facts.share` is one object per share (its side, stage, words, path,
+bytes, time, resumes, outcome and why; never its link or secret),
+rewritten at each state and at the end; `page.share.drop()` drops its
+connection for a check.
 
 Releases (`src/releases.ts`): the page is one release (`RELEASE`, its
 `RELEASE_CHANGES`), built for its own folder with `KW_BASE=/<id>/`
@@ -3505,17 +4198,42 @@ script.
 `open.test.ts`, `autosuspend.test.ts`, `android-manifest.test.ts`,
 `android-input.test.ts`, `android-apk.test.ts`,
 `android-cpus.test.ts`, `android-theme.test.ts`,
-`android-view.test.ts` and `android-ui.test.ts` are no browser tests:
+`android-look-loop.test.ts`, `android-idle.test.ts`,
+`android-view.test.ts`, `android-ui.test.ts`, `zip-read.test.ts`, `android-bundle.test.ts`, `share-key.test.ts`,
+`share-signal.test.ts`, `share-wire.test.ts`, `sha256-stream.test.ts` and `share.test.ts` are no browser tests:
 plain unit tests of `src/open.ts`, `src/autosuspend.ts` and the android
 page's rules (`src/android-manifest.ts`, the parts of
 `src/android-gpu.ts` that need no browser, `src/android-input.ts`,
-`src/android-apk.ts`, `src/android-cpus.ts`, `src/android-theme.ts`,
-`src/android-view.ts` and the store, `src/android-ui.ts`): `node --test
+`src/android-apk.ts`, `src/android-files.ts`, `src/android-drop.ts`, `src/files-flow.ts`, `src/zip-write.ts`,
+`src/android-cpus.ts`, `src/android-theme.ts`,
+the look service's start and wake, `src/android-look-loop.ts`, run in a
+real shell on a folder of their own with stand-ins for getprop, setprop,
+mount and sleep, and the copy's two changed lines run as a loop of
+their own, the idle phone's tweaks, `src/android-idle.ts`, with source
+checks of `src/android.ts`'s wake wiring,
+`src/android-view.ts` and the store, `src/android-ui.ts`, the zip
+reader `src/zip-read.ts`, the bundle reader `src/android-bundle.ts`, and a
+share's keys and check words, `src/share-key.ts` and `src/share-words.ts`,
+with `android.html`'s first script run in a `node:vm` context, and its room
+client and SDP rules, `src/share-signal.ts`, on a fake WebSocket with
+node:test's mock timers, its transfer, `src/share-wire.ts` and
+`src/sha256-stream.ts`, on a fake data channel pair,
+`test/fake-channel.ts`, and its two sessions, `src/share.ts`, on a fake
+WebRTC and room, `test/fake-rtc.ts`, which can play the attacker, drop or
+black-hole a socket, never connect, or connect before Send without any
+candidate; the share texts in
+`test/wasmdroid-text.test.ts` with source checks of `src/android.ts`'s share wiring, and the share
+question, a receive's hold on the saved phone and a share's hold on a reload in
+`test/android-ui.test.ts`): `node --test
 web/test/open.test.ts web/test/autosuspend.test.ts
 web/test/android-manifest.test.ts web/test/android-input.test.ts
 web/test/android-apk.test.ts web/test/android-cpus.test.ts
 web/test/android-theme.test.ts web/test/android-view.test.ts
-web/test/android-ui.test.ts`.
+web/test/android-look-loop.test.ts web/test/android-idle.test.ts
+web/test/android-ui.test.ts web/test/zip-read.test.ts
+web/test/android-bundle.test.ts web/test/share-key.test.ts
+web/test/share-signal.test.ts web/test/share-wire.test.ts
+web/test/sha256-stream.test.ts web/test/share.test.ts`.
 
 ## Engines
 
@@ -3543,3 +4261,18 @@ web/test/android-ui.test.ts`.
   Collecting freed modules). On an iPhone the JIT row of System's Environment
   should show `collected` keeping up with `freed`, uncollected modules in
   the hundreds, and `refused` 0. Not yet measured on a phone.
+
+## The relay scripts (the wasmdroid repo's `relay/`)
+
+The scripts the relay guide's commands run (`relay.sh` for macOS and Linux, `relay.ps1` for Windows) and the
+program they run, `wasmdroid-relay`, live in the wasmdroid repo's `relay/`, not in this tree; the site's assembly
+puts the scripts at its root (`/relay.sh`, `/relay.ps1`, text/plain) and the programs under `/relay/`
+(`wasmdroid-relay-<os>-<arch>`, `.exe` on Windows). Each script fetches this computer's program into
+`~/.wasmdroid-relay` when that folder does not hold it with the SHA-256 the script pins, checks it and runs it: no
+Python. The program (Go, Wisp v1 as `js/core/net-wisp.ts` speaks it, TCP and UDP) listens on 127.0.0.1 only, port
+6001 (`WASMDROID_RELAY_PORT`), takes a WebSocket only with the Origin `https://wasmdroid.dev`
+(`WASMDROID_RELAY_ORIGIN` for the test site) and refuses this computer, its networks and the special ranges after the
+name lookup. Once it listens it prints `RELAY_SCRIPT_SAYS` (the link
+`https://wasmdroid.dev/?wisp=ws://127.0.0.1:6001/`), and "The relay stopped." on Ctrl+C. `RELAY_LOCAL` is that
+address; `relay/scripts.test.mjs` there checks the scripts against `RELAY_SCRIPT_SAYS` and `relayCommand` (read from
+`web/src/wasmdroid-text.ts`), and `web/test/wasmdroid-relay-script.test.ts` here the link and the commands.

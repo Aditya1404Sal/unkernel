@@ -20,6 +20,10 @@
 // KW_WISP=<url>[,<url>...]: the page's default Wisp servers (__KW_WISP__,
 // src/net.ts) instead of the project's, which refuses other origins; a
 // relative URL (/wisp/) is on the page's own origin.
+// KW_WASMDROID_LOCAL: unset or 0 = the live page, 1 = wasmdroid's local run (__KW_WASMDROID_LOCAL__,
+// scripts/local-build.ts), any other value stops the build. A local run fails unless KW_WISP names only relays
+// on this computer, is not the test site, needs no Turnstile key, and its Will my app work? list leaves out
+// Aurora's anonymous login.
 //
 // The guest GL renderer (virgl.mjs and virgl.wasm, only with the page's GL
 // option) and the Vulkan translator (kwvk-naga.wasm, only with the Vulkan
@@ -42,7 +46,7 @@
 // MB): it is told where a deployment serves them (KW_ANDROID_KERNEL_URL,
 // KW_ANDROID_DISTRO_URL), else its android page says it has no Android.
 // A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
-// test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts).
+// test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts). A local run (KW_WASMDROID_LOCAL=1) needs no key.
 // KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
 // each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
 // beside it: its release (RELEASE, RELEASE_CHANGES), that path and the build a save of it records (servedBuild), from
@@ -73,6 +77,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
+import { localBuildFor } from "./scripts/local-build.ts";
 import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, type AndroidPage } from "./scripts/kernel.ts";
 import { RELEASE, RELEASE_CHANGES, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
@@ -229,9 +234,10 @@ export default defineConfig({
 			async config(_, { command }) {
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
-				const turnstile = turnstileKeyFor(process.env, command === "serve", android);
+				const wasmdroidLocal = localBuildFor(process.env);
+				const turnstile = turnstileKeyFor(process.env, command === "serve", android, wasmdroidLocal);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_BASE__: JSON.stringify(base) } };
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{

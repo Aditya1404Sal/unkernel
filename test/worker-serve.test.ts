@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The kernel worker's messages that need no booted kernel (js/core/worker-serve.ts), through a fake port: the
-// extend-front request of a worker with no HTTP image, and the questions a worker asks its owner about a refused
+// extend-front and fetch-range requests of a worker with no HTTP image, and the questions a worker asks its owner about a refused
 // range (refusalBridge: "renew-session" out, "renew-session-result" back).
 //
 //   node --test test/worker-serve.test.ts
@@ -22,6 +22,16 @@ test("extend-front with no kernel answers disk-result with the reason", () => {
 	p.send({ t: "extend-front", id: 7, disk: "distro", opfs: "x/y", offset: 0, bytes: 1 });
 	return new Promise<void>((done) => setImmediate(() => {
 		assert.deepEqual(p.sent.filter((m) => m.t !== "ready"), [{ t: "disk-result", id: 7, ok: false, error: "the kernel has no HTTP distro image" }]);
+		done();
+	}));
+});
+
+test("fetch-range with no kernel answers disk-result with the reason", () => {
+	const p = fakePort();
+	serveKernel(p.port, { openFront: async () => null });
+	p.send({ t: "fetch-range", id: 8, disk: "distro", start: 0, end: 262144 });
+	return new Promise<void>((done) => setImmediate(() => {
+		assert.deepEqual(p.sent.filter((m) => m.t !== "ready"), [{ t: "disk-result", id: 8, ok: false, error: "the kernel has no HTTP distro image" }]);
 		done();
 	}));
 });

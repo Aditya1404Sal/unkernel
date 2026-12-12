@@ -3,14 +3,14 @@
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
 // "sheet"; a bottom sheet below 640 px, android.css): what runs here, how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs), the phone's internet (INTERNET_TEXT), and the credit, source links, where
+// needs (WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef } from "react";
-import { androidUi, useAndroidUi } from "../../android-ui.ts";
-import { SITE } from "../../wasmdroid.ts";
-import { INTERNET_TEXT } from "../../wasmdroid-text.ts";
+import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
+import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
+import { FILES_ABOUT, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
@@ -25,14 +25,21 @@ const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> =
 
 export function AboutSheet() {
 	const open = useAndroidUi((s) => s.sheet === "about");
-	const close = () => androidUi.set({ sheet: null });
+	const at = useAndroidUi((s) => s.aboutAt);
+	const use = useAndroidUi(relayUseOf);
+	const close = () => androidUi.set({ sheet: null, aboutAt: null });
 	const was = useRef(open);
-	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at Close.
+	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at
+	// Close, or at the element it was opened at (openAboutAt).
 	useEffect(() => {
-		if (open) document.getElementById("about")!.scrollTop = 0;
+		if (open) {
+			const el = at ? document.getElementById(at) : null;
+			if (el) el.scrollIntoView({ block: "start" });
+			else document.getElementById("about")!.scrollTop = 0;
+		}
 		if (was.current && !open) document.getElementById("settings")?.focus();
 		was.current = open;
-	}, [open]);
+	}, [open, at]);
 	return (
 		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" className="android-sheet">
 			<AlertContent id="about" icon="mark" title="About wasmdroid"
@@ -61,11 +68,19 @@ export function AboutSheet() {
 					</ul>
 					<h3>Your own apps</h3>
 					<ul>
-						<li>Drop an APK file on the phone, or pick one with Install APK. Android installs it and opens it.</li>
+						<li>Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.</li>
 						<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
 					</ul>
+					<h3>Your files</h3>
+					{FILES_ABOUT.map((t) => <p key={t}>{t}</p>)}
 					<h3>Internet</h3>
-					<p>{INTERNET_TEXT}</p>
+					{internetLines(use).map((line) => <p key={line}>{line}</p>)}
+					{!LOCAL_RUN && (
+						<p id="about-relay">
+							<button type="button" className="android-sheet-link" onClick={openRelayGuide}>{use.kind === "own" ? RELAY_HOWTO_LINK : RELAY_CAUTIOUS}</button>
+						</p>
+					)}
+					{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}
 					<h3>What it needs</h3>
 					<ul>
 						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>

@@ -1487,6 +1487,20 @@ export class HttpBase implements DiskBase {
 		return true;
 	}
 
+	/**
+	 * Fetch [start, end) of the image into the chunk cache before the guest reads it: the chunks after the local front
+	 * that are neither cached nor on their way, from the first such chunk to the last, in one streamed request
+	 * (#stream: a read of one of them waits only for its bytes; a failure leaves them to lazy reads). Resolves to the
+	 * bytes it brought (0: none was missing, and no request was made); rejects when the request fails.
+	 */
+	async fetchRange(start: number, end: number): Promise<number> {
+		const from = Math.max(start, this.#frontChunks * this.chunkSize), to = Math.min(end, this.size);
+		if (from >= to) return 0;
+		let got = 0;
+		await this.#stream(from, to, this.#seen, "range", (k) => { got += k; });
+		return got;
+	}
+
 	/** Keep chunk c (the last one padded, so block reads are uniform). */
 	#put(c: number, data: Uint8Array): void {
 		if (data.length < this.chunkSize) {

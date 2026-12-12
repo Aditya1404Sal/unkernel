@@ -6,7 +6,8 @@
 // which takes the focus unless the screen has it (the sheet whose link opened it has just closed).
 import { useEffect, useRef } from "react";
 import { uiApkPanel, useAndroidUi } from "../../android-ui.ts";
-import { APK_DOES_NOT, APK_WORKS } from "../../wasmdroid-text.ts";
+import { APK_WORKS, apkDoesNot } from "../../wasmdroid-text.ts";
+import { LOCAL_RUN } from "../../wasmdroid.ts";
 
 export function ApkPanel() {
 	const open = useAndroidUi((s) => s.apkPanel);
@@ -23,7 +24,7 @@ export function ApkPanel() {
 			<h3>Works</h3>
 			<ul>{APK_WORKS.map((t) => <li key={t}>{t}</li>)}</ul>
 			<h3>Does not work</h3>
-			<ul>{APK_DOES_NOT.map((t) => <li key={t}>{t}</li>)}</ul>
+			<ul>{apkDoesNot(LOCAL_RUN).map((t) => <li key={t}>{t}</li>)}</ul>
 			<button type="button" className="btn btn-sm" onClick={() => uiApkPanel(false)}>Close</button>
 		</div>
 	);

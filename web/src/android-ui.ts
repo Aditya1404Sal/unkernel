@@ -3,22 +3,33 @@
 // The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
 // the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
 // marks, facts: window.android) and the DOM properties it sets by id (.disabled of #row-back, #row-home, #row-apps,
-// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save): React
-// renders those elements once (#cpus disabled and #save hidden at first) and never writes those properties again, so a
-// render never undoes a write of android.ts. Save my phone (#row-save) is the store's: shown with canSave, disabled once the session ended.
+// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save,
+// #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at first) and never
+// writes those properties again, so a render never undoes a write of android.ts. Save my phone (#row-save) is the
+// store's: shown with canSave, disabled once the session ended. A share's cards (share, receive) and its questions are
+// android.ts's to set, and their buttons its to wire; a share that sends holds a reload (reloadWith: SHARE_HOLDS).
 // The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
 // android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
 // #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
+// The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer; the portal's idle open and
+// close are the page's (openPortal, closePortal), and its controls call files-flow.ts through filesApi().
+// The root terminal's state (term) is its session's (android-term.ts termSession, through uiTerm); the components reach
+// the session through termApi, and setLayout tells it of a change of layout.
 import { useSyncExternalStore } from "react";
+import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
+import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import type { Release, SaveChoice } from "./releases.ts";
+import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
-import { SAVE_HOLDS, WHATS_NEW, type Kept } from "./wasmdroid-text.ts";
+import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
+import { SAVE_HOLDS, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
+import { LOCAL_RUN, localRelayHost } from "./wasmdroid.ts";
 
 /**
  * The browser's saved phone, once read (readSaved): when it was made (ISO), its size in bytes, its CPUs and screen;
@@ -36,13 +47,86 @@ export type Toast = { msg: string; stay?: true; progress?: true };
 /** A report as the two links that open the visitor's mail app, or Gmail, with its text filled in. */
 export type ReportLinks = { mailto: string; gmail: string };
 
+/** The root terminal's two shapes (android-term.ts): a pty in the panel on wide pages, the line console on stacked ones. */
+export type TermShape = "pty" | "line";
+/** A line of the line console: a command as typed (after its prompt), the shell's output, or the page's own note. */
+export type ConsoleLine = { readonly id: number; readonly kind: "cmd" | "out" | "note"; readonly text: string };
+/** The root terminal as the page shows it: its session's state (termSession keeps it) and whether it shows. */
+export interface TermUi {
+	/** A machine runs that a shell can start in (termSession's ready). */
+	ready: boolean;
+	/** The panel or the sheet shows (showTerm, hideTerm). */
+	shown: boolean;
+	/** The shape of the session, once one started. */
+	shape: TermShape | null;
+	state: "none" | "opening" | "open" | "ended";
+	/** Why the session ended or did not start (termEndText, termFailed), else null. */
+	note: string | null;
+	/** The console: a command runs (Stop shows), and the shell's folder (its prompt's). */
+	running: boolean;
+	cwd: string;
+	/** The console's lines (ConsoleFeed), at most once a frame. */
+	lines: readonly ConsoleLine[];
+	/** Ctrl is latched for the next key or typed character. */
+	ctrl: boolean;
+}
+/** No terminal yet. */
+export const TERM_NONE: TermUi = { ready: false, shown: false, shape: null, state: "none", note: null, running: false, cwd: "/", lines: [], ctrl: false };
+
+/** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
+export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
+/** The receiver's card: the share's own states, or its end. */
+export type ReceiveUi = GetState | { stage: "ended"; text: string };
+
+/**
+ * The files portal: closed; open and idle (by the Add files tile, or by a file drag over the page; `over`: the drag is
+ * on the portal); files going in (the move's step, and the card of the i-th file of n: its name, size and the bytes
+ * sent of it; `ring`: the progress ring shows) or a Save going out (its step and the name it is saved under). A
+ * transfer runs exactly while the portal is `in` or `out` (files-flow.ts transferring()).
+ */
+export type PortalUi =
+	| { kind: "closed" }
+	| { kind: "open"; by: "tile" | "drag"; over: boolean }
+	| { kind: "in"; step: "suck" | "send" | "beam" | "close"; name: string; size: number; i: number; n: number; got: number; ring: boolean }
+	| { kind: "out"; step: "read" | "fly" | "close"; name: string };
+/** The message after a transfer: hudText's words, on the phone's screen or over the stage, its step, and an id for each new one. */
+export type HudUi = { title: string; line: string; tap: boolean; tone: "ok" | "warn"; where: "phone" | "stage"; step: "open" | "show" | "end"; id: number };
+/**
+ * One tab's files: being read, the answer (newest first; `more`: older files left out; `room`: the bytes files can
+ * still take, the phone's free room less FILES_MARGIN, null when unknown; `guestNow`: the guest's clock in seconds;
+ * `at`: Date.now() of the answer), or why it could not be read.
+ */
+export type FilesListUi =
+	| { tab: FilesTab; state: "reading" }
+	| { tab: FilesTab; state: "ok"; files: readonly SharedFile[]; more: number; room: number | null; guestNow: number; at: number }
+	| { tab: FilesTab; state: "error"; why: string };
+/** What the files portal's controls call (files-flow.ts filesFlow; android.ts sets it with setFilesApi). */
+export interface FilesApi {
+	/** Files into the phone's Download folder (`folders`: folders dropped with them, refused). */
+	take(files: readonly File[], folders: number, via: "drop" | "portal" | "pick"): void;
+	/** Ends the files going in; the ones landed stay. */
+	cancel(): void;
+	/** Reads a tab's files into filesList. */
+	list(tab: FilesTab): void;
+	/** Saves one listed file to the computer. */
+	save(f: SharedFile): void;
+	/** Saves the open tab's listed files as one .zip. */
+	saveAll(): void;
+	/** The HUD's tap: Download opens on the phone, then the HUD goes. */
+	openDownloads(): void;
+}
+
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
 	status: Record<string, string>;
 	/** The toast (uiToast). */
 	toast: Toast | null;
 	/** The sheet open over the page, if any. */
-	sheet: "about" | "details" | "whatsnew" | null;
+	sheet: "about" | "details" | "whatsnew" | "relay" | null;
+	/** The element About opens at (the relay guide's way back), else null: About opens at its top. */
+	aboutAt: string | null;
+	/** The relay guide was opened from About: its Close goes back there (openRelayGuide). */
+	relayBack: boolean;
 	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** The settings popover is open, and its Advanced part. */
@@ -99,6 +183,12 @@ export interface AndroidUi {
 	copyText: string | null;
 	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while none answers; null: unknown (also once its connection closed). */
 	net: "on" | "off" | null;
+	/**
+	 * The relay (uiRelay, at load): the one in use (wasmdroid-relay.ts relayFor), the choice stored now (uiRelayStored,
+	 * uiRelayChosen) and what relayFor took besides it (at.param: the address's ?wisp=, null once a choice made here
+	 * took it off); null until android.ts has read it.
+	 */
+	relay: { use: RelayUse; stored: RelayChoice; at: RelayAt } | null;
 	/** performance.now() when the phone became touchable; null before that and once it stopped (setRunningSince). */
 	runningSince: number | null;
 	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
@@ -135,15 +225,36 @@ export interface AndroidUi {
 	loading: boolean;
 	loadNote: string | null;
 	loadRelease: Pick<Release, "id" | "path"> | null;
+	/** The sender's share card and the receiver's card (null: none). */
+	share: ShareUi | null;
+	receive: ReceiveUi | null;
+	/** The question before a share (askShare), and the receiver's question about the running phone (askReceiveRunning), while open. */
+	shareAsk: { resolve(ok: boolean): void } | null;
+	receiveAsk: { resolve(a: "download" | "nosave" | null): void } | null;
+	/** The files portal (PortalUi) and the message after a transfer (HudUi), else null. */
+	portal: PortalUi;
+	hud: HudUi | null;
+	/** The Files panel or sheet is open, on this tab, with this list (null: not read yet). */
+	filesOpen: boolean;
+	filesTab: FilesTab;
+	filesList: FilesListUi | null;
+	/** Add files' label while files go in ("Sending 42%"), else null. */
+	filesTile: string | null;
+	/** The path a Save reads now (Save all: each in turn), else null. */
+	filesSaving: string | null;
+	/** The root terminal (TermUi). */
+	term: TermUi;
 }
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
-	copyText: null, layout: "stack", column: 0, net: null, runningSince: null, downloadTotal: null,
+	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
+	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
+	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -195,22 +306,60 @@ export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /**
  * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. A
- * wide page has no popover (its panel shows all), so one left open closes.
+ * wide page has no popover (its panel shows all), so one left open closes; a page that turns stacked closes an idle
+ * portal (a transfer's stays). A change of layout hides the terminal (each layout has its own) in the same change,
+ * then tells its session (layoutChanged).
  */
 export function setLayout(win: Size, screen: Size) {
 	const { layout, column } = chooseLayout(win, screen);
 	const now = androidUi.get();
-	if (now.layout !== layout || now.column !== column) androidUi.set({ layout, column, ...(layout === "wide" ? { popover: false } : {}) });
+	if (now.layout === layout && now.column === column) return;
+	const crossed = now.layout !== layout;
+	const idle = layout === "stack" && now.layout === "wide" && now.portal.kind === "open";
+	androidUi.set({
+		layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}),
+		...(crossed && now.term.shown ? { term: { ...now.term, shown: false } } : {}),
+	});
+	if (crossed) termApi()?.layoutChanged(layout);
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
+/** The visit's relay, the choice read at load and what relayFor took besides it (android.ts, once). */
+export const uiRelay = (use: RelayUse, choice: RelayChoice, at: RelayAt) => androidUi.set({ relay: { use, stored: choice, at } });
+/** A choice another tab stored; nothing before android.ts read the relay. */
+export const uiRelayStored = (stored: RelayChoice) => androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored } } : {}));
+/** A choice made on this page (the Internet group, the no-answer notice): ?wisp= leaves the address, so Restart runs the choice. */
+export function uiRelayChosen(stored: RelayChoice) {
+	if (new URL(location.href).searchParams.has("wisp")) history.replaceState(history.state, "", withoutWisp(location.href));
+	androidUi.set((s) => (s.relay ? { relay: { ...s.relay, stored, at: { ...s.relay.at, param: null } } } : {}));
+}
+/** What the Internet group shows is not the relay in use: it applies when Android restarts. */
+export const relayPending = (s: AndroidUi): boolean => !!s.relay && relayRow(s.relay.use, s.relay.stored, s.relay.at).pending;
+/** The relay in use; before android.ts set it, a local build's own relay, else wasmdroid's. */
+export const relayUseOf = (s: AndroidUi): RelayUse => s.relay?.use ?? beforeRelay();
+const OURS_USE: RelayUse = { kind: "ours" };
+let localUse: RelayUse | null = null;
+/** The relay before android.ts set one; the same object each time, so a component selecting it does not re-render forever. */
+function beforeRelay(): RelayUse {
+	if (!LOCAL_RUN) return OURS_USE;
+	const host = localRelayHost(__KW_WISP__, location.host);
+	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
+	return localUse;
+}
+/** Opens the relay guide (RelaySheet.tsx), closing the popover; opened from About, its Close goes back to About. */
+export const openRelayGuide = () => androidUi.set({ popover: false, sheet: "relay", relayBack: androidUi.get().sheet === "about" });
+/** Closes the relay guide: back to About at its relay line when About opened it. */
+export const closeRelayGuide = () =>
+	androidUi.set(androidUi.get().relayBack ? { sheet: "about", aboutAt: "about-relay", relayBack: false } : { sheet: null, relayBack: false });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 /**
  * Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE
- * instead. While a save runs or a file loads into the browser it reloads nothing: the toast says to wait (SAVE_HOLDS).
+ * instead. While a save runs, a file loads or a share is received into the browser it reloads nothing: the toast says
+ * to wait (SAVE_HOLDS); while a share sends the phone (shareRuns), SHARE_HOLDS.
  */
 export function reloadWith(next: Next) {
 	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
+	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
 	let ok: boolean;
 	try {
 		ok = reloadFor(next, sessionStorage, localStorage, () => location.reload());
@@ -237,11 +386,81 @@ export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ s
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
-/** A save runs, or a file loads into the browser: what writes the saved phone, which a reload or the machine's end would cut short. */
-export const writesSaved = () => androidUi.get().saving || androidUi.get().loading;
+/** A save runs, a file loads, or a share is received: what writes the saved phone, which a reload or the machine's end would cut short. */
+export const writesSaved = () => {
+	const { saving, loading, receive } = androidUi.get();
+	return saving || loading || (!!receive && receive.stage !== "ended");
+};
+/** A share sends the phone (its save, waiting, the words or the parts): Restart and a reload wait; Off never does. */
+export const shareRuns = () => {
+	const { share } = androidUi.get();
+	return !!share && share.stage !== "sent" && share.stage !== "ended";
+};
+export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
+export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
+
+const CLOSED: PortalUi = { kind: "closed" };
+export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
+export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
+/** The Files fields; opening Files closes More's popover and hides the terminal (its shell runs on): one at a time. */
+export const uiFiles = (f: Partial<Pick<AndroidUi, "filesOpen" | "filesTab" | "filesList" | "filesTile" | "filesSaving">>) =>
+	androidUi.set((s) => (f.filesOpen ? { ...f, popover: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) } : f));
+/**
+ * Opens the idle portal: by the tile, or by a file drag (`over`: the drag is on the portal). One a drag opened becomes
+ * the tile's when the tile opens it too. A transfer's portal is left as it is.
+ */
+export function openPortal(by: "tile" | "drag", over = false) {
+	const p = androidUi.get().portal;
+	if (p.kind === "closed") return uiPortal({ kind: "open", by, over });
+	if (p.kind !== "open") return;
+	const next = by === "tile" ? "tile" : p.by;
+	if (next !== p.by || over !== p.over) uiPortal({ kind: "open", by: next, over });
+}
+/** Closes the idle portal; with "drag" (the drag left the page) only one a drag opened, else it is no longer under the drag. Never a transfer's. */
+export function closePortal(by?: "tile" | "drag") {
+	const p = androidUi.get().portal;
+	if (p.kind !== "open") return;
+	if (by !== "drag" || p.by === "drag") return uiPortal(CLOSED);
+	if (p.over) uiPortal({ ...p, over: false });
+}
+let files: FilesApi | null = null;
+export const setFilesApi = (api: FilesApi) => {
+	files = api;
+};
+/** The files portal's controller, once android.ts made it. */
+export const filesApi = () => files;
+/** Files' controls (the tiles, the tabs, Save and Save all) are off: no phone runs, the session ended, or a save runs. */
+export const filesOff = (s: AndroidUi) => s.runningSince === null || s.ended || s.saving;
+/** Files chosen with the portal's picker go in; a stacked page's Files sheet closes (the wide page's panel stays). */
+export function filesPicked(chosen: readonly File[]) {
+	if (androidUi.get().layout === "stack") uiFiles({ filesOpen: false });
+	if (chosen.length) files?.take(chosen, 0, "pick");
+}
+
+/** Changes the terminal's state (termSession's `ui`). */
+export const uiTerm = (t: Partial<TermUi>) => androidUi.set((s) => ({ term: { ...s.term, ...t } }));
+/** The terminal's shape on a layout: the panel's pty on a wide page, the line console on a stacked one. */
+export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout === "wide" ? "pty" : "line");
+/**
+ * Opening the terminal starts a shell: none ran yet, or one of the other layout's shape opens or runs. After an end it
+ * starts none: the panel or the sheet shows why it ended, and New shell starts the next.
+ */
+export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || (t.state !== "ended" && t.shape !== termShapeFor(layout));
+/** Shows the terminal; More's popover and Files close (one at a time). */
+export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false, filesOpen: false }));
+/** Hides the terminal; its session goes on. */
+export const hideTerm = () => uiTerm({ shown: false });
+/** Opens More's popover (its button, a share's joined step): Files closes and the terminal hides (one at a time). */
+export const openMore = () => androidUi.set((s) => ({ popover: true, filesOpen: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) }));
+/** No shell can start now: no exec path, no running phone, the phone's session ended, or a save runs. */
+export const termOff = (s: AndroidUi) => !s.term.ready || s.runningSince === null || s.ended || s.saving;
+let termApiNow: TermApi | null = null;
+/** The terminal's session (android.ts makes it), which the components and setLayout call; null: none. */
+export const setTermApi = (api: TermApi | null) => void (termApiNow = api);
+export const termApi = () => termApiNow;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;
@@ -301,6 +520,32 @@ export function answerDeleteSave(ok: boolean) {
 	if (!ask) return;
 	androidUi.set({ deleteSaveAsk: null });
 	ask.resolve(ok);
+}
+
+/** Asks whether the phone is shared (ShareCards.tsx ShareQuestion); a question still open is answered no. */
+export function askShare(): Promise<boolean> {
+	androidUi.get().shareAsk?.resolve(false);
+	return new Promise((resolve) => androidUi.set({ shareAsk: { resolve } }));
+}
+/** The share question's answer: it closes. */
+export function answerShare(ok: boolean) {
+	const ask = androidUi.get().shareAsk;
+	if (!ask) return;
+	androidUi.set({ shareAsk: null });
+	ask.resolve(ok);
+}
+
+/** Asks what becomes of the running phone when a shared one arrives (ShareCards.tsx ReceiveRunningQuestion); null: cancel. One still open is answered null. */
+export function askReceiveRunning(): Promise<"download" | "nosave" | null> {
+	androidUi.get().receiveAsk?.resolve(null);
+	return new Promise((resolve) => androidUi.set({ receiveAsk: { resolve } }));
+}
+/** The running-phone question's answer: it closes. */
+export function answerReceiveRunning(a: "download" | "nosave" | null) {
+	const ask = androidUi.get().receiveAsk;
+	if (!ask) return;
+	androidUi.set({ receiveAsk: null });
+	ask.resolve(a);
 }
 
 let machineRan = false;

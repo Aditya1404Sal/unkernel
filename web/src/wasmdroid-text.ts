@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's and
-// What's new's copy, without a DOM.
+// wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
+// relay's, the root terminal's and What's new's copy, without a DOM.
 
+import type { SharedCircle } from "./shared-circle.ts";
+import type { EndWhy, Side } from "./share-signal.ts";
+import type { RelayUse } from "./wasmdroid-relay.ts";
 import type { Circle } from "./wasmdroid-visit.ts";
+import { LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
 export const LEAD = "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.";
@@ -27,20 +31,32 @@ export const PHONES_TEXT = "wasmdroid does not run on iPhone or iPad yet. Open w
 /** What About says about the phone's internet (its Wisp server). */
 export const INTERNET_TEXT = "The phone's internet goes through wasmdroid's server in Finland. Each visitor gets up to 3 MB/s.";
 
+/** What About says about a local run's internet: its relay is on the person's own computer (`host`). */
+export const localInternetText = (host: string): string => `The phone's internet goes through your own connection: the relay at ${host} runs on this computer, with no speed cap.`;
+
+/** The circle's title while the session starts: the human check on the site, nothing of the kind on a local run. */
+export const checkingText = (local: boolean): string => (local ? "Getting ready…" : "Checking you're human…");
+
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [
 	"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
+	"App bundles: .apks (from SAI or bundletool), .xapk with its game data, and .apkm. Only the parts for 64-bit ARM are installed.",
 	"Many apps that use Google Play services, through microG. Sign in with your Google account in Android's settings.",
 ] as const;
 export const APK_DOES_NOT = [
 	// Aurora's token dispenser answers 403 to the Wisp server's address (measured 2026-12-09).
 	"Aurora Store's anonymous login: Aurora's server refuses wasmdroid's network. Sign in with your Google account instead.",
 	"Apps that need Google Play Integrity, such as many banking apps.",
-	"Split bundles (.apks, .xapk, .aab).",
+	".aab files: an upload format for app stores, not for phones.",
+	"Several files at once, such as a base.apk with its split_*.apk files. Install the bundle file they came in.",
 	"Games that need Vulkan or OpenGL ES newer than 3.0.",
 	"Camera, GPS, calls and SMS.",
 	"32-bit-only apps (the kernel has no AArch32).",
+	"Saving a phone with more than 1.1 GB of new apps and data, such as one with a big game. Remove the game to save again.",
 ] as const;
+
+/** "Does not work" for a build: a local run's phone uses the person's own connection, where Aurora's anonymous login works, so its item is left out. */
+export const apkDoesNot = (local: boolean): readonly string[] => (local ? APK_DOES_NOT.slice(1) : APK_DOES_NOT);
 
 /** What a visit's download is kept as: `bytes` is what is stored; `memory`: the browser refused storage, so it is kept for this visit only. */
 export type Kept = { bytes: number; memory?: boolean };
@@ -98,6 +114,8 @@ export const savedFacts = (bytes: number, made: Date, tz?: string) => `${sizeTex
 /** The browser's free room and the room a save needs, when it has too little (`free`, `need`: bytes). */
 export const roomLine = (free: number, need: number) =>
 	`This browser keeps too little for a save (${sizeText(free)} free, ${sizeText(need)} needed). Download a copy instead.`;
+/** Why a receiver refuses a shared phone before any part: too little room (`free`, `need`: bytes; the refusal's note). */
+export const receiveNoRoom = (free: number, need: number) => `this browser keeps too little for it (${sizeText(free)} free, ${sizeText(need)} needed)`;
 
 /** The running panel's second save tile (a save, then its download), the saved card's question and button, and the line under them. */
 export const DOWNLOAD_LABEL = "Download";
@@ -120,11 +138,15 @@ export const screenNote = (size: string, hasSave: boolean) =>
 /** Hover help of Save my phone (#row-save). */
 /** The switch of dark and light: its tile, and the settings row. */
 export const THEME_LABEL = "Theme";
+/** The settings' Phone group (SettingsPopover.tsx): its title, and the one note under its card. */
+export const PHONE_LABEL = "Phone";
+/** The note under the Phone card; `screen`: the card has the Screen row. */
+export const phoneRestartNote = (screen: boolean) => (screen ? "Changing CPUs or Screen restarts Android." : "Changing CPUs restarts Android.");
 export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
 /** Hover help of Install APK (#row-apk). */
-export const INSTALL_APK_TIP = "Installs one .apk file, built for 64-bit ARM (arm64-v8a) or with no native code. Split bundles (.apks, .xapk, .aab) do not work. Pick a file, or drop it anywhere on the page.";
+export const INSTALL_APK_TIP = "Installs one app file: an .apk built for 64-bit ARM (arm64-v8a) or with no native code, or an app bundle (.apks, .xapk or .apkm). Pick a file, or drop it anywhere on the page.";
 /** A file that was not loaded (`why`: its refusal, a sentence's own end dropped); the browser's saved phone is unchanged. */
 export const fileRefused = (why: string) => `This file was not loaded: ${why.replace(/\.$/, "")}.`;
 /** Why a .wasmdroid file dropped or picked while a phone runs, or before the visit can start one, is not loaded. */
@@ -207,13 +229,102 @@ export const fileGone = (old: string) => `its phone is on ${old}, which this sit
 /** Why a save is refused (android-cpus.ts saveBlocker); an APK install's is cpusBusy's. */
 export const SAVE_NOT_HOME = "Android is not at the home screen yet; try again when it is";
 export const SAVE_RUNNING = "a save runs; try again when it is done";
+/** A Save's stage while it waits for the wake's tweaks to end (android.ts waitForTweaks; the toast "Saving: …"). */
+export const SAVE_WAITS_WAKE = "waiting for the phone to finish starting";
 /** Why Off, Stop, Restart, a screen change or Delete download waits: a save runs (or a file loads into the browser). */
 export const SAVE_HOLDS = "A save runs. Off, Restart and a reload wait until it is done.";
+/** Share: the tile, its question and warning, the sender's card and the receiver's, and why a share ends. */
+export const SHARE_LABEL = "Share";
+export const SHARE_TIP = "Sends a copy of this phone to someone on a call with you. They go on with it in their own browser.";
+/** Share is beta for now: the tile's badge, and its hint (the tile's description, first in its hover help). */
+export const SHARE_BETA_LABEL = "Beta";
+export const SHARE_BETA_HINT = "Experimental: Share is still a work in progress, so expect some bugs.";
+export const SHARE_ASK = "Share your phone?";
+export const SHARE_WARNING = "They get everything in this phone: your accounts, logins, messages and 2FA codes. Some apps may sign one of the two phones out. Each of you sees the other's internet address. Share only with someone you trust.";
+export const SHARE_OK = "Save and make a link";
+export const SHARE_TITLE = "Share your phone";
+export const SHARE_SAVING = "Saving your phone for the share…";
+export const SHARE_LINK_NOTE = "Send this link to the person on your call. It works once, for 10 minutes.";
+export const COPY_LINK_LABEL = "Copy link";
+export const LINK_COPIED = "Link copied.";
+/** The sender's wait for the link to be opened: `ms` left, as m:ss. */
+export const shareLeft = (ms: number) => {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	return `Waiting for them to open it · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+};
+export const SHARE_JOINED = "Someone opened your link.";
+export const SHARE_COMPARE = "Read these words to them. Press Send only if their screen shows the same words.";
+export const SEND_LABEL = "Send";
+export const CLOSE_LABEL = "Close";
+export const checkWordsText = (w: readonly [string, string]) => `${w[0]} · ${w[1]}`;
+export const shareProgress = (n: number, total: number) => `Sending your phone: ${MB(n)} of ${MB(total)} MB`;
+export const receiveProgress = (n: number, total: number) => `Receiving the phone: ${MB(n)} of ${MB(total)} MB`;
+export const SHARE_VIA_DIRECT = "Straight to their browser.";
+/** A duration: seconds under a minute, else minutes and seconds. */
+export const durText = (ms: number) => {
+	const s = Math.round(ms / 1000);
+	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+export const shareSentText = (bytes: number, ms: number) => `Sent ${sizeText(bytes)} in ${durText(ms)}. They now have their own copy of your phone.`;
+export const RECEIVE_TITLE = "Someone is sharing a phone with you";
+export const RECEIVE_JOINING = "Connecting to the sender…";
+export const RECEIVE_COMPARE = "Read these words to the sender. They press Send when their screen shows the same words.";
+export const RECEIVE_RUNNING_ASK = "This ends your running phone. Save it first?";
+export const RECEIVE_RUNNING_NOTE = "This browser keeps one saved phone, and the shared phone takes its place. To keep yours, download a copy first.";
+export const RECEIVE_NO_SAVE = "Don't save";
+/** The design's S6 question, asked where the phone runs. */
+export const RECEIVE_OTHER_TAB = "Your phone is running in another tab. Save it there if you want to keep it, close that tab, then press Retry.";
+export const SHARE_RUNS = "a share is sending your phone; try again when it is done";
+/** A share link opened in the tab while a phone loads into the browser (a file, or a shared one): the link is dropped. */
+export const RECEIVE_WAITS = "A phone is loading into this browser. Open the link again when it is done.";
+export const SHARE_HOLDS = "A share runs. Restart and a reload wait until it is done or cancelled.";
+/** The share card's end when the saved phone is no longer the one the share's save made. */
+export const SHARE_SAVED_CHANGED = "The share stopped: the saved phone changed before it was sent. Press Share to try again.";
+export const SHARE_ABOUT = "Share sends your phone straight from your browser to theirs, encrypted. wasmdroid keeps nothing of it.";
+const NO_PATH = "Your browsers could not connect directly. Some networks block it, such as phone networks, offices and hotels.";
+const NEW_LINK = "Make a new link to try again.";
+/**
+ * A share's end, for `side` ("send" or "get"); `note`: the refusing side's reason, its final full stop dropped (on the
+ * sender's side its "this browser" is theirs); `joined`: someone opened the sender's link before it expired.
+ */
+export function shareEndText(side: Side, why: EndWhy, note?: string, joined = false): string {
+	const n = (note ?? "").replace(/\.$/, "");
+	const send = side === "send";
+	switch (why) {
+		case "expired":
+			if (send && joined) return "The link expired: Send was not pressed within 10 minutes.";
+			return send ? `No one opened your link within 10 minutes. ${NEW_LINK}` : "The link expired before the sender pressed Send. Ask them for a new link.";
+		case "cancelled": return send ? "They cancelled the share." : "The sender cancelled the share.";
+		case "refused": return send ? `They cannot run this phone: ${n.replace(/^this browser /, "their browser ")}.` : `This browser cannot run the shared phone: ${n}. Nothing was received.`;
+		case "stalled": return `The share stopped: nothing came through for too long. ${NEW_LINK}`;
+		case "too-long": return "The share took over three hours and was stopped.";
+		case "unverified": return `The share stopped: the connection could not be verified. ${NEW_LINK}`;
+		case "broken": return `The share stopped: the two pages did not agree. ${NEW_LINK}`;
+		case "no-path": return send ? `${NO_PATH} Download a copy and send them the file instead.` : `${NO_PATH} Ask the sender for a downloaded copy instead.`;
+		case "gone": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "This link has expired or was used already. Ask the sender for a new link.";
+		case "taken": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "Someone else opened this link first. Tell the sender, and ask for a new link.";
+		case "unreachable": return send ? "Could not reach wasmdroid's share service. Check your connection, then make a new link." : "Could not reach wasmdroid's share service. Check your connection, then open the link again.";
+		case "used": return send ? `The share stopped: the link no longer works. ${NEW_LINK}` : "This link was used already. Ask for a new one.";
+	}
+}
+
 /** A save refused for a GPU state (the head) or a data disk larger than a saved phone may hold (`bytes`, at most `most`). */
 export const saveGpuTooBig = (bytes: number, most: number) => `Android's GPU state is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): close some apps, then try again`;
 export const saveDataTooBig = (bytes: number, most: number) => `the phone's data is too large to save (${sizeText(bytes)}, at most ${sizeText(most)}): remove some apps or files, then try again`;
 export const FINGER_DOWN = "a finger is down on the screen: lift it, then save";
 export const saveLookWaits = (waits: string) => `Android's look is not in place yet (${waits}); try again when it is`;
+
+/** A download's percent: rounded, but 100 only once everything is there. */
+const pct = (got: number, total: number) => (total > 0 ? (got >= total ? 100 : Math.min(99, Math.round((got / total) * 100))) : 0);
+
+/** The circle's words while a shared phone arrives (shared-circle.ts): `title` in the ring, `sub` under it. */
+export function sharedCircleWords(s: SharedCircle): { title: string; sub: string } {
+	switch (s.kind) {
+		case "joining": return { title: "Shared phone", sub: RECEIVE_JOINING };
+		case "words": return { title: "Shared phone", sub: "Check the two words with the sender." };
+		case "receiving": return { title: `${pct(s.n, s.total)}%`, sub: `Shared phone · receiving ${MB(s.n)} of ${MB(s.total)} MB` };
+	}
+}
 
 /**
  * The circle's words: `title` (in the circle, or the sentence for a state that has no circle) and `sub` (under it).
@@ -225,12 +336,8 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 		case "phone": return { title: PHONES_TEXT, sub: "" };
 		case "inapp": return { title: INAPP_TEXT, sub: "" };
 		case "unsupported": return { title: `This browser cannot run wasmdroid: ${c.why}. Use a current Chrome or Edge on a computer, or Chrome on an Android phone.`, sub: "" };
-		case "checking": return { title: "Checking you're human…", sub: "" };
-		case "downloading": {
-			// Rounded, but 100% only once everything is there.
-			const pct = c.total > 0 ? (c.got >= c.total ? 100 : Math.min(99, Math.round((c.got / c.total) * 100))) : 0;
-			return { title: `${pct}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
-		}
+		case "checking": return { title: checkingText(LOCAL_RUN), sub: "" };
+		case "downloading": return { title: `${pct(c.got, c.total)}%`, sub: `Getting your phone · ${MB(c.got)} of ${MB(c.total)} MB` };
 		case "ready":
 			return { title: continues ? CONTINUE_RING : "Start", sub: kept?.memory ? "Downloads again on your next visit" : `Kept in your browser for your next visit${kept ? ` (${MB(kept.bytes)} MB)` : ""}` };
 		case "starting": return { title: "Starting…", sub: "" };
@@ -246,17 +353,82 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 	}
 }
 
+/** The root terminal (android-term.ts): a panel beside the phone on wide pages, a line console in a sheet on stacked ones. */
+export const TERM_LABEL = "Terminal";
+export const TERM_TIP = "A root shell in your phone: look around inside Android and run commands.";
+/** The note at the top of the panel and the sheet. */
+export const TERM_NOTE = "Root shell in your phone. Commands can break it; Restart Android brings back your last save, or a fresh phone.";
+/** The panel shell's PS1, which the guest's sh expands (its folder, or ? when PWD is unset); the console's own prompt at `cwd`. */
+export const TERM_PS1 = "root@wasmdroid:${PWD:-?} # ";
+export const termPrompt = (cwd: string) => `root@wasmdroid:${cwd} #`;
+export const TERM_STARTING = "Starting a root shell in the phone…";
+export const TERM_NEW_LABEL = "New shell";
+export const TERM_STOP_LABEL = "Stop";
+/** The console's line after a command that Stop ended. */
+export const TERM_STOPPED = "Stopped.";
+/** The console's input: its name and its placeholder. */
+export const TERM_INPUT_LABEL = "Command";
+export const TERM_INPUT_HINT = "Type a command, then Enter";
+/** Said once when zygote64's environment could not be read: the shell starts with kwtty's own. */
+export const TERM_NO_ANDROID_ENV = "Android's environment was not found, so some commands may print nothing.";
+export const TERM_NO_SERVER = "The phone's terminal server did not answer within 30 s. Restart Android starts it again.";
+/** A shell that could not start (`why`: the reason, kwtty's prefix dropped). */
+export const termFailed = (why: string) => `Could not start a root shell: ${why}`;
+/**
+ * Why the page ended a shell: a save or a share comes (the shell ends first), the phone goes off, the layout changed, or
+ * Stop was pressed again after its KILL (the console's command never ended).
+ */
+export type TermEndWhy = "save" | "share" | "off" | "layout" | "stop";
+/** How a shell ended: the page's reasons (TermEndWhy), the shell's own exit or signal, or its connection lost. */
+export type TermEnd = { kind: TermEndWhy } | { kind: "exit"; code: number } | { kind: "signal"; signal: number } | { kind: "lost" };
+/** The line the panel or the console shows when the shell ended: what happened, never what a save holds. */
+export function termEndText(e: TermEnd): string {
+	switch (e.kind) {
+		case "save": return "The shell ended before the save.";
+		case "share": return "The shell ended before the share.";
+		case "off": return "The phone is off, and the shell with it.";
+		case "layout": return "The shell ended when the layout changed.";
+		case "stop": return "Stop ended the shell.";
+		case "exit": return e.code === 0 ? "The shell exited." : `The shell exited with status ${e.code}.`;
+		case "signal": return `The shell was killed by signal ${e.signal}.`;
+		case "lost": return "The phone's terminal server closed the shell. If New shell does not start, Restart Android.";
+	}
+}
+/** The panel's key bar: each key's face, and the spoken name of a key whose face is a symbol. */
+export type TermKey = "esc" | "tab" | "ctrl" | "^c" | "left" | "up" | "down" | "right" | "|" | "/" | "-" | "~";
+export const TERM_KEY_LABELS: Record<TermKey, string> = { esc: "Esc", tab: "Tab", ctrl: "Ctrl", "^c": "^C", left: "←", up: "↑", down: "↓", right: "→", "|": "|", "/": "/", "-": "-", "~": "~" };
+export const TERM_KEY_NAMES: Partial<Record<TermKey, string>> = { "^c": "Ctrl-C", left: "Left", up: "Up", down: "Down", right: "Right" };
+export const TERM_KEYS_LABEL = "Extra keys";
+/** What's new's line for the terminal. */
+export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the phone).";
+
 /** One day's changes to wasmdroid.dev (What's new): `date` is ISO (YYYY-MM-DD). */
 export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-11", lines: [
+		"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
+		"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
+		"Internet in the settings and in About says what wasmdroid's relay sees: it passes your encrypted connections on and keeps no record of them.",
+		"Lighter when idle: less CPU, and animations twice as fast.",
+		"The first switch between light and dark is faster.",
+		TERM_NEWS,
+		"The phone's screen shows a shared phone while it arrives.",
+		"A shared phone now opens without downloading a phone first.",
+	] },
+	{ date: "2026-12-10", lines: [
+		"Share your phone with someone on a call: press Share, send them the link, and they go on with your phone in their own browser.",
+		"Before anything is sent, you both see two check words. Read them to each other, then press Send.",
+		"App bundles install too: drop a .apks, .xapk or .apkm file on the phone, or pick it with Install APK.",
+		"Games in .xapk files get their game data.",
+	] },
 	{ date: "2026-12-09", lines: [
 		"Google Play services through microG, and Aurora Store: sign in with your Google account and install apps.",
 		"Save your phone in this browser and continue it later.",
 		"Download your phone as one file and load it on another computer.",
-		"A smaller first download: about 400 MB (it was about 600 MB).",
-		"The phone is ready to touch about 2.6 s after Start (it was about 4 s).",
-		"The phone's internet: up to 3 MB/s (it was 1 MB/s).",
+		"A smaller first download: about 400\u00a0MB (it was about 600\u00a0MB).",
+		"The phone is ready to touch about 2.6\u00a0s after Start (it was about 4\u00a0s).",
+		"The phone's internet: up to 3\u00a0MB/s (it was 1\u00a0MB/s).",
 		"More graphics chips can run it, among them NVIDIA and AMD on Windows.",
 		"A new page: the phone on a stage with its controls beside it, a light or dark Theme, and a mascot.",
 	] },
@@ -276,3 +448,230 @@ export const NEWS_LABEL = "What's new";
 export const NEWS_NEW_LABEL = "What's new, with news you have not read";
 export const NEWS_TITLE = "What's new";
 export const NEWS_LEAD = "What changed on wasmdroid.dev, newest first.";
+
+/** The status line `apk room`: a change leaves the data disk's save image (`bytes`) over what a save holds (`most`); `removable` false: it was over already, so removing the app would not help. `after` names the change ("this install", "these files"). */
+export const saveRoomLost = (bytes: number, most: number, removable = true, after = "this install") =>
+	`After ${after}, this phone can no longer be saved: its new data would be about ${sizeText(bytes)}, and a save holds at most ${sizeText(most)}.${removable ? " Remove the app to save again." : ""}`;
+
+// The files portal: files in and out of the phone (Download, Camera, Pictures, Documents, Music, Movies).
+export const ADD_FILES_LABEL = "Add files";
+export const GET_FILES_LABEL = "Get files";
+export const FILES_LABEL = "Files";
+export const ADD_FILES_TIP = "Puts files from your computer in the phone's Download folder, where its apps find them. Drop them on the portal, or click it to choose.";
+export const GET_FILES_TIP = "Lists the files in the phone's shared folders, and saves one, or a folder's files as one .zip, to your computer.";
+export const FILES_TABS = ["Download", "Camera", "Pictures", "Documents", "Music", "Movies"] as const;
+export type FilesTab = (typeof FILES_TABS)[number];
+export const PORTAL_IDLE = "DROP FILES HERE";
+/** The portal's second line: the second part is underlined. */
+export const PORTAL_CHOOSE = ["or ", "click to choose"] as const;
+
+export const portalSending = (i: number, n: number, name: string, got: number, size: number): [string, string] => [`SENDING ${i} OF ${n}`, `${name} · ${pct(got, size)}%`];
+export const sendingTile = (got: number, total: number) => `Sending ${pct(got, total)}%`;
+
+export type HudFor =
+	| { kind: "in"; names: readonly string[] }
+	| { kind: "out"; name: string }
+	| { kind: "cancelled"; k: number; n: number }
+	| { kind: "failed"; short: string };
+export const HUD_TAP = "TAP TO OPEN";
+/** The HUD after a transfer: its title, its line, whether it offers HUD_TAP, and its tone. */
+export function hudText(h: HudFor): { title: string; line: string; tap: boolean; tone: "ok" | "warn" } {
+	switch (h.kind) {
+		case "in": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.names.length === 1 ? h.names[0] : `${h.names.length} FILES`} → DOWNLOADS`, tap: true, tone: "ok" };
+		case "out": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.name} → YOUR COMPUTER`, tap: false, tone: "ok" };
+		case "cancelled": return { title: "◇ TRANSFER CANCELLED ◇", line: `${h.k} OF ${h.n} FILES IN DOWNLOADS`, tap: false, tone: "ok" };
+		case "failed": return { title: "◇ TRANSFER FAILED ◇", line: h.short, tap: false, tone: "warn" };
+	}
+}
+/** The HUD's one-line reasons for a failed transfer. */
+export const FILES_SHORT = { room: "NOT ENOUGH ROOM IN THE PHONE", read: "A FILE COULD NOT BE READ", idle: "THE PHONE STOPPED ANSWERING", phone: "THE PHONE REFUSED THE FILE", out: "COULD NOT READ IT FROM THE PHONE" } as const;
+
+/** A file's size: B, whole KB, then MB and GB with one decimal. */
+export const fileSizeText = (bytes: number) =>
+	bytes < 1e3 ? `${bytes} B` : bytes < 999.5e3 ? `${Math.round(bytes / 1e3)} KB` : bytes < 999.95e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
+export const filesNoRoom = (free: number, need: number) => `The phone has room for ${fileSizeText(free)}. These files need ${fileSizeText(need)}.`;
+export const FOLDER_REFUSED = "Folders cannot go in yet. Send the files inside it.";
+export const tooBigText = (bytes: number) => `Too big to save from the page: ${fileSizeText(bytes)}. One save can be up to 1 GB.`;
+export const FILES_LEAD = "The phone's shared folders. Save puts a file in your computer's downloads.";
+export const FILES_KEEP = "Files you add stay only if you save your phone.";
+export const roomFree = (free: number) => `Room in the phone: ${fileSizeText(free)} free`;
+export const olderNotListed = (k: number) => (k === 1 ? "1 older file is not listed." : `${k} older files are not listed.`);
+export const FILES_READING = "Reading the phone's files…";
+export const FILES_EMPTY = "No files here yet.";
+export const filesListFailed = (why: string) => `Could not read the phone's files: ${why}`;
+export const SAVE_LABEL = "Save";
+export const SAVING_LABEL = "Saving…";
+export const SAVE_ALL_LABEL = "Save all (.zip)";
+export const ADD_BOX_NOTE = "Choose files to send into the phone";
+export const GET_FILES_HEAD = "GET FILES";
+export const FILES_RUN = "a file transfer runs; try again when it is done";
+/** Why a save of the phone waits after files went in: Android's index has not taken them yet (they would stay hidden in the saved phone). */
+export const FILES_INDEXING = "Android is still listing the files you added; try again in a few seconds";
+/** The status line `files index`: landed files Android's index did not take, so its Files app may not show them. */
+export const filesNotListed = (names: readonly string[]) =>
+	names.length === 1
+		? `Android has not listed ${names[0]} yet: it is in the phone's Download folder, but its Files app may not show it.`
+		: `Android has not listed ${names.length} of the files you added yet: they are in the phone's Download folder, but its Files app may not show them.`;
+export const FILES_NOT_READY = "Android is not ready yet (the restore or boot still runs): try again once the home screen shows";
+/** The sending portal's hint (its title and its description for assistive tech): a click cancels the transfer. */
+export const FILES_CANCEL_HINT = "Click to cancel";
+export const FILES_ENDED = "this session has ended; reload the page to send files";
+export const filesFailed = (why: string, k: number, n: number) => (k > 0 ? `${k} of ${n} files went into Download, then the transfer stopped: ${why}` : `The files did not go in: ${why}`);
+export const saveFailed = (name: string, why: string) => `Could not save ${name}: ${why}`;
+// The guest side's reasons (android-files.ts), which filesFailed and saveFailed carry; the flow's shortReason matches
+// FILES_UNREAD and FILES_IDLE.
+export const FILES_UNREAD = "the browser could not read";
+/** `why`: pipeCounted's "after N MiB: {the browser's message}", or FILE_CHANGED. */
+export const filesUnread = (name: string, why: string) => `${FILES_UNREAD} ${name} ${why}`;
+export const FILE_CHANGED = "(it changed since it was chosen)";
+export const FILES_IDLE = "no progress from the phone";
+export const filesIdle = (ms: number) => `${FILES_IDLE} for ${ms / 1000} s`;
+/** IN_SH's `short N`: the phone got fewer bytes than the file has. */
+export const filesShort = (got: number, size: number) => `the phone got ${got} of ${size} bytes`;
+/** IN_SH's `taken`: the name and its 999 numbered copies are all in Download (STEM and EXT split as the script does). */
+export function filesTaken(name: string): string {
+	const dot = name.lastIndexOf(".");
+	const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+	return `${name} and ${stem} (1)${ext} to ${stem} (999)${ext} are taken in Download`;
+}
+/** Why a listed file cannot be saved now: it went, or a folder took its name. */
+export const FILE_GONE = "it is no longer in the phone, or it is a folder now";
+export const filesUserFailed = (why: string) => `the phone could not be set up for files: ${why}`;
+
+/** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
+export function fileAge(made: Date, now: Date, tz?: string): string {
+	const s = (now.getTime() - made.getTime()) / 1000;
+	if (s < 60) return "just now";
+	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	return savedWhen(made, now, tz);
+}
+
+export type FileTone = "doc" | "image" | "audio" | "video" | "app" | "other";
+const FILE_KINDS: Record<Exclude<FileTone, "other">, readonly string[]> = {
+	doc: ["pdf", "doc", "docx", "odt", "txt", "md", "rtf", "csv", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub"],
+	image: ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg"],
+	audio: ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"],
+	video: ["mp4", "mkv", "webm", "mov", "3gp", "avi"],
+	app: ["apk", "apks", "xapk", "apkm"],
+};
+/** A file's badge: its extension (up to 4 letters or digits) and its kind; FILE for none or a longer one. */
+export function fileBadge(name: string): { text: string; tone: FileTone } {
+	const dot = name.lastIndexOf(".");
+	const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+	if (!/^[a-z0-9]{1,4}$/.test(ext)) return { text: "FILE", tone: "other" };
+	for (const [tone, exts] of Object.entries(FILE_KINDS)) if (exts.includes(ext)) return { text: ext.toUpperCase(), tone: tone as FileTone };
+	return { text: ext.toUpperCase(), tone: "other" };
+}
+
+/** About's "Your files". */
+export const FILES_ABOUT: readonly string[] = [
+	"Add files sends files from your computer into the phone's Download folder, where its apps find them: drop them on the portal beside the phone, or click it to choose. On a narrow window or a phone, Files has Add files.",
+	"Get files lists the files in the phone's shared folders and saves one, or a folder's files as one .zip, to your computer.",
+	FILES_KEEP,
+];
+
+/** Why a typed relay address is refused (checkOwnRelay, chooseOwnRelay), in the order they are checked. */
+export const RELAY_EMPTY = "Enter your relay's address.";
+export const RELAY_NOT_ADDRESS = "This is not an address. A relay's address starts with ws:// or wss://.";
+export const RELAY_SCHEME = "A relay's address starts with ws:// or wss://.";
+export const RELAY_NO_LOGIN = "An address with a name and @ before its host cannot be used.";
+export const RELAY_NO_HASH = "An address with # cannot be used. Remove the # and what follows it.";
+export const RELAY_NEEDS_WSS = "An address that is not on this computer must start with wss://.";
+export const RELAY_NOT_KEPT = "This browser refused to keep the address, so the page cannot use it.";
+
+/** The Internet group (RelayRow.tsx: its two choices, the pending banner), its how-to sheet and the notice for a relay that does not answer. */
+export const RELAY_LABEL = "Internet";
+export const RELAY_OURS = "wasmdroid's relay";
+export const RELAY_OURS_TAG = "Finland";
+export const RELAY_OURS_LINE = "Encrypted, keeps no record. Up to 3 MB/s.";
+export const RELAY_OWN = "Private relay";
+export const RELAY_OWN_TAG = "no speed cap";
+export const RELAY_OWN_LINE = "Runs on your computer.";
+/** The Private relay choice's button (#relay-cautious), which opens the relay guide. */
+export const RELAY_SET_UP = "Set up";
+export const RELAY_URL_LABEL = "Your relay's address";
+/** The local relay's address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
+export const RELAY_LOCAL = "ws://127.0.0.1:6001/";
+export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
+export const RELAY_USE = "Use";
+export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
+/** About's line under RELAY_TRUST_NOTE (#about-relay), which opens the relay guide. */
+export const RELAY_CAUTIOUS = "Extra cautious? Run a private relay with one script.";
+export const ownRelayNote = (host: string): string => `The phone's internet goes through your private relay at ${host}.`;
+/** The pending banner's title, by the relay a restart switches to (`own`: the person's). */
+export const relaySwitchTitle = (own: boolean): string => `Restart Android to switch to ${own ? "your relay" : "wasmdroid's relay"}`;
+/** The banner's line for a private relay on this computer. */
+export const RELAY_ALLOW_LOCAL = "Allow local network access when your browser asks.";
+/** The banner's second button; after it, RELAY_PENDING stands in for the banner. */
+export const RELAY_LATER = "Later";
+export const RELAY_PENDING = "Restart Android to use this relay.";
+export const RELAY_HOWTO_LINK = "How to run a private relay";
+/** The notice for the person's own relay that does not answer; `local`: it runs on this computer. */
+export const relayDownText = (host: string, local: boolean): string =>
+	`Your relay at ${host} does not answer.${local ? " Check that it runs, and if Chrome asks, allow this page to reach devices on your local network." : ""}`;
+export const USE_OURS_LABEL = "Use wasmdroid's relay";
+/** The relay guide (RelaySheet.tsx): its title and lead, the system switch, four numbered steps, then the parts after them. */
+export const RELAY_HOWTO_TITLE = "Run a private relay";
+export const RELAY_GUIDE_LEAD = "The phone's internet then goes through your computer, not through our relay in Finland. Your own connection is the only speed limit.";
+export type RelayOs = "unix" | "windows";
+export const RELAY_OS_LABEL: Record<RelayOs, string> = { unix: "macOS or Linux", windows: "Windows" };
+/** The command that fetches and runs the script from `host` (wasmdroid.dev; the test site names its own copies). */
+export const relayCommand = (os: RelayOs, host: string): string =>
+	os === "windows" ? `irm https://${host}/relay.ps1 | iex` : `curl -fsSL https://${host}/relay.sh | sh`;
+export const relayScriptUrl = (os: RelayOs, host: string): string => `https://${host}/relay.${os === "windows" ? "ps1" : "sh"}`;
+/** The link the script prints (RELAY_SCRIPT_SAYS[1] for wasmdroid.dev). */
+export const relayLink = (host: string): string => `https://${host}/?wisp=${RELAY_LOCAL}`;
+export const RELAY_COPY = "Copy";
+export const RELAY_COPIED = "Copied";
+/** The steps: a title, then what to do (per system for the first). */
+export const RELAY_STEP_TERMINAL = "Open a terminal";
+export const RELAY_TERMINAL: Record<RelayOs, string> = {
+	unix: "On a Mac, open Terminal (in Applications, then Utilities). On Linux, open your terminal.",
+	windows: "Open PowerShell: press the Windows key, type PowerShell and press Enter.",
+};
+export const RELAY_STEP_RUN = "Run this command";
+export const RELAY_RUN_NOTE = "It downloads a small open-source Wisp server into a folder of its own, checks its SHA-256 and starts it. Nothing else to install. To read the script first, open";
+/** Step 3: one button chooses the script's relay and restarts Android with it (RelaySheet.tsx useMine). */
+export const RELAY_STEP_USE = "Ran the command? Leave the rest to us";
+export const RELAY_USE_MINE = "Use my relay";
+export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.`;
+export const RELAY_IN_USE = "Your relay is in use.";
+export const RELAY_STEP_CHECK = "Check that it works";
+export const RELAY_CHECK = `After the restart, Internet in the settings says ${RELAY_OWN}. Open a website in the phone.`;
+export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.";
+/** The closed section for doing step 3 by hand. */
+export const RELAY_HAND_TITLE = "Do it by hand";
+export const RELAY_HAND: readonly string[] = [
+	`In the settings beside the phone, under Internet, choose ${RELAY_OWN}. The address ${RELAY_LOCAL} is filled in: press ${RELAY_USE}, then ${RESTART_LABEL}. If you changed the script's port, enter your address.`,
+	"Or open the link the script prints:",
+];
+export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
+export const RELAY_SERVER = "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as";
+export const RELAY_SERVER_EXAMPLE = "wss://relay.example.com/";
+export const RELAY_SOURCE_LINK = "Inspect the relay's code";
+export const RELAY_SEES_TITLE = "What your relay sees";
+export const RELAY_SEES: readonly string[] = [
+	"Which sites the phone connects to, not what it sends: your sign-ins stay encrypted, as with ours.",
+	"If it allows UDP, the phone's DNS and QUIC traffic go through it too.",
+	"The script's relay listens on this computer only. It refuses connections to this computer and to the private addresses of your network.",
+	"It answers wasmdroid's page only: other sites in your browser cannot use it.",
+];
+/** What the local relay prints once it listens (main.go in the wasmdroid repo's relay/). */
+export const RELAY_SCRIPT_SAYS: readonly string[] = [
+	"Your relay runs on this computer.",
+	`Open this link to use it: https://wasmdroid.dev/?wisp=${RELAY_LOCAL}`,
+	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
+];
+
+/** Where the page says the phone's internet goes (the Internet group's note): what our relay keeps, or whose relay it is. */
+export function relayNote(use: RelayUse): string {
+	if (use.kind === "own") return ownRelayNote(use.host);
+	if (use.kind === "local") return localInternetText(use.host);
+	return RELAY_TRUST_NOTE;
+}
+
+/** About's internet paragraphs: our relay's place and cap with what it keeps, or the person's own or local relay. */
+export function internetLines(use: RelayUse): string[] {
+	return use.kind === "ours" || use.kind === "none" ? [INTERNET_TEXT, RELAY_TRUST_NOTE] : [relayNote(use)];
+}

@@ -93,3 +93,8 @@ test("isBrave: navigator.brave, or the renderer string Brave gives with Shields 
 	assert.equal(isBrave({}, "ANGLE (ARM, Mali-G57 MC2, OpenGL ES 3.2)"), false);
 	assert.equal(isBrave({}, undefined), false);
 });
+
+test("reportText: the relay line says whose relay, never an address", () => {
+	const text = reportText({ what: "x", page: "https://wasmdroid.dev/", ua: "UA", screen: "1x1@1", time: "t", set: "/lineage/v6/1080/set.json", relay: "own (a server)" });
+	assert.match(text, /\nset: \/lineage\/v6\/1080\/set\.json\nrelay: own \(a server\)\n/);
+});

@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { saveBuildMismatch, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, fetchReleases, parseReleases, releaseHref, releaseName, saveChoice, servedBuild, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, fetchReleases, parseReleases, releaseHref, releaseName, saveChoice, servedBuild, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -116,4 +116,13 @@ test("releaseHref: a release's page keeps the visit's query, never a bare questi
 	assert.equal(releaseHref("/v6/", ""), "/v6/");
 	assert.equal(releaseHref("/v6/", "?"), "/v6/");
 	assert.equal(releaseHref("/v6/", "?gpu=0&cpus=4"), "/v6/?gpu=0&cpus=4");
+});
+
+test("RELEASE_CHANGES: what v7 brings, in plain words", () => {
+	assert.deepEqual(RELEASE_CHANGES, [
+		"Save your phone in this browser and continue it later.",
+		"Download your phone as one file and load it on another computer.",
+		"Install app bundles (.apks, .xapk and .apkm files), not only .apk files.",
+		"Share your phone with someone on a call, browser to browser.",
+	]);
 });

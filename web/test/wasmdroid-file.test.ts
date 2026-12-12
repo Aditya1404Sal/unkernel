@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // One .wasmdroid file (src/wasmdroid-file.ts): a save's parts as one file and back (fileOfSave, readFile), the file's
 // refusals (not a wasmdroid file, cut short, a manifest too big or not JSON, parts outside the file or
-// overlapping, a manifest the save's own rules refuse), its name, a save kept in Blobs (blobSave), and a load
-// (loadFile) that replaces the browser's saved phone only once every part's SHA-256 is right, after the replace
-// question when the browser holds another save.
+// overlapping, a manifest the save's own rules refuse), its name, a save kept in Blobs (blobSave), the replace rule
+// (askToReplace), and a load (loadFile) that replaces the browser's saved phone only once every part's SHA-256 is
+// right, after the replace question when the browser holds another save.
 //
 //   node --test web/test/wasmdroid-file.test.ts
 import test from "node:test";
@@ -12,27 +12,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { NotRestored, type SaveManifest, type Served } from "../src/android-manifest.ts";
 import { beginSave, readSaved, savedFile } from "../src/saved-phone.ts";
-import { FILE_MAGIC, OnRelease, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
+import { FILE_MAGIC, OnRelease, askToReplace, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import type { Release } from "../src/releases.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
-import { saveManifest, savedIn } from "./save-manifest.ts";
+import { fakeSave, saveManifest, savedIn } from "./save-manifest.ts";
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-const bytesOf = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) & 255);
 const HEADER = FILE_MAGIC.length + 4;
-
-/** A small save: saveManifest's files (10, 20, 30 and 40 bytes) filled with bytes, their SHA-256s the bytes'. */
-function fakeSave(over: Partial<SaveManifest> = {}) {
-	const base = saveManifest(over);
-	const parts = new Map<string, Uint8Array<ArrayBuffer>>();
-	const fill = <F extends { file: string; size: number; sha256: string }>(f: F, seed: number): F => {
-		const b = bytesOf(f.size, seed);
-		parts.set(f.file, b);
-		return { ...f, sha256: sha256(b) };
-	};
-	const m: SaveManifest = { ...base, head: fill(base.head, 1), pieces: base.pieces.map((p, i) => fill(p, 2 + i)), data: fill(base.data, 9) };
-	return { m, parts, part: async (name: string) => new Blob([parts.get(name)!]) };
-}
 
 /** What this page serves, of the build saveManifest names. */
 const SERVED = {
@@ -297,4 +283,21 @@ test("a saved phone this page cannot read is replaced by a loaded file only afte
 	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", null]);
 	const loaded = await loadFile(fb, { served: SERVED, replace: async () => true }, { root });
 	assert.equal(loaded !== "cancelled" && loaded.manifest.phoneId, "B");
+});
+
+test("askToReplace: no save → true without a question; the same save → true; another → the answer", async () => {
+	const { root } = fakeOpfs();
+	const never = async () => assert.fail("asked");
+	const a = fakeSave({ phoneId: "A" });
+	assert.equal(await askToReplace(a.m, never, root), true, "no save in the browser");
+	await saveInBrowser(root, a);
+	assert.equal(await askToReplace(a.m, never, root), true, "the same save (phoneId and made)");
+	const asked: Array<string | null> = [];
+	const answer = (yes: boolean) => async (made: string | null) => (asked.push(made), yes);
+	// Another phone's save, or another save of the same phone: the question, with when the browser's save was made.
+	assert.equal(await askToReplace(fakeSave({ phoneId: "B" }).m, answer(false), root), false);
+	assert.equal(await askToReplace(fakeSave({ phoneId: "B" }).m, answer(true), root), true);
+	assert.equal(await askToReplace(fakeSave({ phoneId: "A", made: "2026-12-10T08:00:00Z" }).m, answer(false), root), false);
+	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z"]);
+	assert.equal((await savedIn(root)).manifest.phoneId, "A", "the question writes nothing");
 });

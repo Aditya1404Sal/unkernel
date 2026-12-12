@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
-import { COPY_PRIVATE } from "../src/wasmdroid-text.ts";
+import { COPY_PRIVATE, FOLDER_REFUSED, SAVE_WAITS_WAKE, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
 
@@ -28,6 +28,13 @@ test("toastFor apk: the end of an install (opened, no app icon, failed) gives a 
 	]) assert.equal(toastFor("apk", `x.apk (3.0 MiB): ${m}`), null, m);
 	assert.deepEqual(toastFor("apk", "app (1).apk (12 KiB): opened a.b 2.0 s after the pick (sent in 0.1 s, installed at 1.5 s)"),
 		{ msg: "Installed and opened: a.b", stay: true }, "a file name with brackets");
+});
+
+test("toastFor apk: a failure after the app was installed does not say it did not install", () => {
+	assert.deepEqual(toastFor("apk", "g.xapk (9.0 MiB): failed after 3.2 s: installed com.example.game, but its game data was not copied: main.1.x.obb: dd: write error"),
+		{ msg: "Installed com.example.game, but its game data was not copied: main.1.x.obb: dd: write error", stay: true });
+	assert.deepEqual(toastFor("apk", "x.apk (1.0 MiB): failed after 3.2 s: installed a.b, but it did not open: Status: error"),
+		{ msg: "Installed a.b, but it did not open: Status: error", stay: true });
 });
 
 test("toastFor apk: a file dropped before Android is ready, or on a visit where none runs, gives a toast that goes", () => {
@@ -68,6 +75,8 @@ test("toastFor save: each stage of a Save (android-gpu.ts saveGpuSnapshot's, wit
 		["compressing the snapshot: 512.0 of 2048.0 MiB (75.5 s)", "Saving: compressing the snapshot: 512.0 of 2048.0 MiB"],
 		["compressing the data disk (82.0 s)", "Saving: compressing the data disk"],
 		["hashing 267.0 MiB (86.1 s)", "Saving: hashing 267.0 MiB"],
+		// Save my phone's wait for the wake's tweaks (android.ts waitForTweaks).
+		[`${SAVE_WAITS_WAKE} (12.4 s)`, "Saving: waiting for the phone to finish starting"],
 	];
 	for (const [line, msg] of stages) assert.deepEqual(toastFor("save", line), { msg, progress: true }, line);
 });
@@ -134,4 +143,21 @@ test("netOfLog: the Wisp's lines set the phone's internet: connected on, unavail
 	assert.equal(netOfLog("[net] wisp connection closed"), null);
 	assert.equal(netOfLog("[net] the wisp server refused a UDP stream; it may not carry UDP"), undefined);
 	assert.equal(netOfLog("[host] android: the machine has ended"), undefined);
+});
+
+test("toastFor apk room: the line, and it stays", () => {
+	const v = "After this install, this phone can no longer be saved: its new data would be about 1.2 GB, and a save holds at most 1.1 GB. Remove the app to save again.";
+	assert.deepEqual(toastFor("apk room", v), { msg: v, stay: true });
+});
+
+test("toastFor: files' failure and Save's refusal stay, a refusal shows, progress and ends give none; files room stays", () => {
+	assert.deepEqual(toastFor("files", "failed: The files did not go in: No space left on device"), { msg: "The files did not go in: No space left on device", stay: true });
+	assert.deepEqual(toastFor("files", `refused: ${FOLDER_REFUSED}`), { msg: FOLDER_REFUSED });
+	assert.deepEqual(toastFor("files", "refused: a file transfer runs; try again when it is done"), { msg: "A file transfer runs; try again when it is done" });
+	assert.deepEqual(toastFor("files", "not saved: Could not save photo.jpg: No such file"), { msg: "Could not save photo.jpg: No such file", stay: true });
+	assert.equal(toastFor("files", "sending 1 of 3: a.pdf, 1.0 of 2.0 MiB (3.1 s)"), null);
+	assert.equal(toastFor("files", "sent 3 files, 12.0 MiB in 4.1 s: a.pdf, a (1).pdf, song.mp3"), null);
+	assert.equal(toastFor("files", null), null);
+	assert.deepEqual(toastFor("files room", saveRoomLost(1.3e9, 1.2e9, false, "these files")), { msg: saveRoomLost(1.3e9, 1.2e9, false, "these files"), stay: true });
+	assert.deepEqual(toastFor("files index", filesNotListed(["a.pdf"])), { msg: filesNotListed(["a.pdf"]), stay: true });
 });

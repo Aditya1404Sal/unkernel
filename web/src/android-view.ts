@@ -83,13 +83,28 @@ export function toastFor(key: string, value: string | null): ToastSpec | null {
 			if (opened) return { msg: `Installed and opened: ${opened[1]}`, stay: true };
 			const installed = /^installed (\S+) in /.exec(m);
 			if (installed && m.includes("no app icon")) return { msg: `Installed ${installed[1]}; it has no app icon to open`, stay: true };
-			if (m.startsWith("failed after")) return { msg: `The APK did not install: ${m.slice(m.indexOf(": ") + 2)}`, stay: true };
+			if (m.startsWith("failed after")) {
+				const why = m.slice(m.indexOf(": ") + 2);
+				// "installed X, but ...": the app is in, so the toast does not say it did not install.
+				return { msg: why.startsWith("installed ") ? capital(why) : `The APK did not install: ${why}`, stay: true };
+			}
 			if (m.startsWith("Android is not ready") || m.startsWith("no Android runs")) return { msg: capital(m) };
 			return null;
 		}
+		case "apk room":
+			return { msg: plain(value), stay: true };
 		case "apk refused":
 		case "cpus refused":
 			return { msg: plain(value) };
+		case "files room":
+		case "files index":
+			return { msg: plain(value), stay: true };
+		case "files":
+			// Progress and the end of a send give none: the portal and the HUD say them. Failures stay; a refusal shows.
+			if (value.startsWith("failed: ")) return { msg: value.slice("failed: ".length), stay: true };
+			if (value.startsWith("not saved: ")) return { msg: plain(value.slice("not saved: ".length)), stay: true };
+			if (value.startsWith("refused: ")) return { msg: plain(value.slice("refused: ".length)) };
+			return null;
 		case "snapshot":
 			return value.startsWith("not restored") && value.includes(FRESH_INSTEAD) ? { msg: "The saved phone did not restore; Android starts fresh" } : null;
 		case "save":

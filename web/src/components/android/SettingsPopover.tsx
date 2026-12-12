@@ -11,11 +11,14 @@
 //   the same save, then its download as one file); each tile's title says what it does;
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
-// - the settings rows, an uppercase mono label each: CPUs, #cpus, a native select that android-cpus.ts fills and
-//   listens to (its options, value and disabled are android.ts's: React renders it once, disabled, and never writes it
-//   again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Theme, Auto, Dark or
-//   Light, the page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three
-//   radio inputs drawn as a segmented control (android.css .android-seg);
+// - the settings (.cc-settings, one item of the wide grid): the group Phone, a card of rows, a label and its control at
+//   the end each: CPUs, #cpus, a native select that android-cpus.ts fills and listens to (its options, value and
+//   disabled are android.ts's: React renders it once, disabled, and never writes it again); while the phone runs,
+//   Screen (ResSwitch.tsx: a change restarts Android at once, after its question); Theme, Auto, Dark or Light, the
+//   page's theme (android-theme.ts, unkernel.dev's kw.theme), which Android's night mode follows: three radio inputs
+//   drawn as a segmented control (android.css .android-seg); under the card one note, that CPUs and Screen restart
+//   Android; then the group Internet (RelayRow.tsx): the Wisp relay the phone's internet goes through, wasmdroid's or
+//   a private one, as two choices;
 // - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
 //   report's two links, which android.ts makes at each click), Advanced, and Close below 640 px (the sheet covers the
 //   slim row there);
@@ -30,15 +33,18 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
-import { THEME_LABEL } from "../../wasmdroid-text.ts";
-import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon } from "../icons.tsx";
+import { LOCAL_RUN } from "../../wasmdroid.ts";
+import { PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
+import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
 } from "../../wasmdroid-text.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
+import { RelayRow } from "./RelayRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { SaveCard } from "./SaveCards.tsx";
+import { ShareCard } from "./ShareCards.tsx";
 
 const LOOKS: Array<[ThemePref, string]> = [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]];
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
@@ -89,6 +95,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const sheet = (s: "about" | "details") => androidUi.set({ popover: false, sheet: s });
 	const phase = useAndroidUi((s) => s.phase);
 	const has1440 = useAndroidUi((s) => s.has1440);
+	const screen = phase === "phone" && has1440;
 	const kept = useAndroidUi((s) => s.kept);
 	const confirm = useAndroidUi((s) => s.confirmDelete === "settings");
 	const noStorage = useAndroidUi((s) => s.noStorage);
@@ -103,10 +110,15 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover">
 			{children}
+			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
 				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-busy={saving || undefined}><DiskIcon size={16} />{SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
+				{!LOCAL_RUN && (
+					<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
+						disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
+				)}
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">
@@ -115,23 +127,29 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<p className="android-pop-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
 			<hr className="cc-rule cc-rule-2" />
-			<div className="cc-set cc-cpus">
-				<label htmlFor="cpus" className="cc-label">CPUs</label>
-				<select id="cpus" className="field h-7 px-2" disabled />
-				<p className="android-pop-note">A change restarts Android from its home screen.</p>
-			</div>
-			{/* The landing has its own switch: one mounted at a time, so its ids stay unique. */}
-			{phase === "phone" && has1440 && <div className="cc-set cc-screen"><span className="cc-label">Screen</span><ResSwitch running /></div>}
-			<div role="radiogroup" aria-labelledby="look-label" className="cc-set cc-lookset">
-				<span id="look-label" className="cc-label">{THEME_LABEL}</span>
-				<span className="android-seg">
-					{LOOKS.map(([value, label]) => (
-						<label key={value} className="android-seg-item">
-							<input id={`look-${value}`} name="look" type="radio" value={value} checked={look === value} onChange={pick} className="sr-only" />
-							{label}
-						</label>
-					))}
-				</span>
+			<div className="cc-settings">
+				<h3 className="cc-group">{PHONE_LABEL}</h3>
+				<div className="cc-card">
+					<div className="cc-card-row">
+						<label htmlFor="cpus">CPUs</label>
+						<select id="cpus" className="field h-7 px-2" disabled />
+					</div>
+					{/* The landing has its own switch: one mounted at a time, so its ids stay unique. */}
+					{screen && <div className="cc-card-row"><span>Screen</span><ResSwitch running /></div>}
+					<div role="radiogroup" aria-labelledby="look-label" className="cc-card-row">
+						<span id="look-label">{THEME_LABEL}</span>
+						<span className="android-seg">
+							{LOOKS.map(([value, label]) => (
+								<label key={value} className="android-seg-item">
+									<input id={`look-${value}`} name="look" type="radio" value={value} checked={look === value} onChange={pick} className="sr-only" />
+									{label}
+								</label>
+							))}
+						</span>
+					</div>
+				</div>
+				<p className="android-pop-note cc-card-note">{phoneRestartNote(screen)}</p>
+				<RelayRow />
 			</div>
 			<hr className="cc-rule cc-rule-3" />
 			<nav className="cc-links" aria-label="Details and options">

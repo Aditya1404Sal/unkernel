@@ -92,16 +92,16 @@ test("reloadFor: a session storage that refuses the write does not reload", () =
 	assert.equal(reloads, 0);
 });
 
-test("clearedKeys: Delete download keeps the visitor's choices", () => {
+test("clearedKeys: Delete download keeps the visitor's choices, the relay too", () => {
 	assert.deepEqual(clearedKeys(false), ["wasmdroid.starting"]);
 });
 
-test("clearedKeys: the full Delete clears the choices and the start mark", () => {
-	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.starting"]);
+test("clearedKeys: the full Delete clears the choices, the relay too, and the start mark", () => {
+	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.starting"]);
 });
 
-test("CHOICE_KEYS: the screen, the CPUs, the Theme and the read news", () => {
-	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen"]);
+test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news and the relay", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay"]);
 });
 
 test("deletePathOutcome: another tab's lock deletes nothing", () => {
@@ -111,7 +111,7 @@ test("deletePathOutcome: another tab's lock deletes nothing", () => {
 });
 
 test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {
-	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["other", "x"]]));
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["other", "x"]]));
 	forgetChoices(s);
 	assert.deepEqual([...s.m.keys()], ["other"]);
 	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));

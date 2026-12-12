@@ -22,6 +22,7 @@
 // wakeAfterSnapshot; after a restore wakeAfterRestore: SCANOUT_WAKE, then NETWORK_RENEW). And a visit's CPU count
 // (cpusChosen: ?cpus=, the stored choice or 4, lowered to a count cpusOffered gives: one with a snapshot, at most
 // this machine's cores), which a set's restore runs on; a plain manifest's restore runs on its own (plainCpus).
+// Also ZYGOTE_SH, which finds the zygote64 whose environment is Android's (the root terminal's shell takes it).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
 import { GpuRestoreError } from "../../js/core/snapshot.ts";
@@ -932,21 +933,25 @@ export async function setNight(vm: KernelHandle, mode: Night["mode"], ms = NIGHT
 	return `Android's night mode was not set (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})`;
 }
 
-/** What the image's look service reported last (lookLine): a look in place (`applied`), or one being applied. */
-export interface LookSeen { look: Scheme; applied: boolean }
+/**
+ * What the image's look service reported last (lookLine): a look in place (`applied`), or one being applied; `begin`:
+ * the bare first line of a switch (look.sh's look()), not a first look's or a failed switch's.
+ */
+export interface LookSeen { look: Scheme; applied: boolean; begin?: true }
 
 /**
  * A guest console line of the image's look service (provision.sh, look.sh), or null for any other: `unkwatch: look
  * <look>` (the look in place when the service starts) and `kwlook: <look> set in N s` (a switch done) name a look in
- * place; `kwlook: <look>` (a switch begins), or followed by ", " or ": " (a first look, a switch that failed), one not
- * in place yet.
+ * place; `kwlook: <look>` (a switch begins: `begin`), or followed by ", " or ": " (a first look, a switch that failed),
+ * one not in place yet.
  */
 export function lookLine(line: string): LookSeen | null {
 	const l = line.trimEnd();
 	const at = /unkwatch: look (dark|light)$/.exec(l) ?? /kwlook: (dark|light) set in \d+ s$/.exec(l);
 	if (at) return { look: at[1] as Scheme, applied: true };
 	const to = /kwlook: (dark|light)(?:$|[,:] )/.exec(l);
-	return to ? { look: to[1] as Scheme, applied: false } : null;
+	if (!to) return null;
+	return /kwlook: (dark|light)$/.test(l) ? { look: to[1] as Scheme, applied: false, begin: true } : { look: to[1] as Scheme, applied: false };
 }
 
 /**
@@ -978,7 +983,7 @@ export type NightAsk =
 export class NightMode {
 	/**
 	 * Android's night mode as the page knows it: a restored snapshot's (its manifest's scheme), then the mode of the last
-	 * command asked for (null once it failed); null: not known.
+	 * command asked for (null once it failed) or of a look switch Android made itself (seen()); null: not known.
 	 */
 	android: Night["mode"] | null;
 	/** What the image's look service reported last; null before its first line. */
@@ -988,6 +993,12 @@ export class NightMode {
 	#seq = 0;
 	#held = false;
 	#late = false;
+	/** The seq of the last command ended (they end in order): none runs while it is #seq. */
+	#ended = 0;
+	/** The look of a switch begun with no command running and none asked since. */
+	#begun: Scheme | null = null;
+	/** `android` is a switch of Android's own (seen()) taken since the last ask: its line may show an older read. */
+	#adopted = false;
 
 	constructor(send: (mode: Night["mode"]) => Promise<string>, android: Night["mode"] | null = null) {
 		this.#send = send;
@@ -996,8 +1007,9 @@ export class NightMode {
 
 	/**
 	 * The visitor's wish (`want`, nightOf's), now. "held": a Save runs, and the change waits for its end (release());
-	 * "none": the visitor names no scheme; "kept": Android has it already (nightToSet); "sent": the command, queued
-	 * behind those before it, `done` its outcome ("" once set, else why not) and `latest` whether no newer one was asked.
+	 * "none": the visitor names no scheme; "kept": Android has it already (nightToSet; never while Android switches
+	 * itself or once such a switch was taken, as `android` may be stale then); "sent": the command, queued behind those
+	 * before it, `done` its outcome ("" once set, else why not) and `latest` whether no newer one was asked.
 	 */
 	ask(want: Night | null): NightAsk {
 		if (this.#held) {
@@ -1005,17 +1017,38 @@ export class NightMode {
 			return { kind: "held" };
 		}
 		if (!want) return { kind: "none" };
-		const night = nightToSet(want, this.android);
+		const night = nightToSet(want, this.#begun || this.#adopted ? null : this.android);
 		if (!night) return { kind: "kept", night: want };
 		const seq = ++this.#seq;
 		this.android = night.mode;
+		this.#begun = null;
+		this.#adopted = false;
 		const done = this.#chain.then(() => this.#send(night.mode)).catch((e: unknown) => `Android's night mode was not set: ${firstLine(e)}`).then((why) => {
+			this.#ended = seq;
 			// A newer command's mode stands; the last one's failure leaves the mode not known.
 			if (why && seq === this.#seq) this.android = null;
 			return why;
 		});
 		this.#chain = done;
 		return { kind: "sent", night, done, latest: () => seq === this.#seq };
+	}
+
+	/**
+	 * A look-service line (lookLine's) in `look`. A switch begun (its begin line) with no command of the page running or
+	 * asked since is Android's own (a theme set inside Android): once that look is in place, it is `android`. A first
+	 * look's lines and a failed switch's are no begin.
+	 */
+	seen(l: LookSeen): void {
+		if (!l.applied) {
+			if (l.begin) this.#begun = this.#ended === this.#seq ? l.look : null;
+		} else {
+			if (l.look === this.#begun) {
+				this.android = l.look === "dark" ? "yes" : "no";
+				this.#adopted = true;
+			}
+			this.#begun = null;
+		}
+		this.look = l;
 	}
 
 	/**
@@ -1223,3 +1256,18 @@ async function renewNetwork(vm: KernelHandle, ms: number): Promise<string> {
 	}
 	return r.exitCode === 0 ? "" : `Android's network was not renewed (${`${r.stdout}${r.stderr}`.trim() || `exit ${r.exitCode}`})`;
 }
+
+/**
+ * A script's first lines, as root: they set `z` to the one zygote64 whose parent is init and whose owner is root (a child
+ * zygote64 has just forked keeps its name for a moment, and an app may name itself so), else say why on stderr and
+ * exit 1. What follows reads Android's environment from /proc/$z/environ.
+ */
+export const ZYGOTE_SH = `set -f
+z=
+for p in $(pidof zygote64); do
+	case "$p" in *[!0-9]*) continue ;; esac
+	[ "$(stat -c %u /proc/$p 2>/dev/null)" = 0 ] && grep -q '^PPid:[[:space:]]*1$' /proc/$p/status 2>/dev/null || continue
+	[ -z "$z" ] || { echo "more than one zygote64 under init: $z $p" >&2; exit 1; }
+	z=$p
+done
+[ -n "$z" ] || { echo "no zygote64 under init" >&2; exit 1; }`;

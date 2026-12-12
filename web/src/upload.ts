@@ -9,7 +9,7 @@
 // there first, checked for its size and linked to its name (renamed where
 // the file system has no hard links), so a reader never sees a partial file;
 // a failed or cut upload leaves nothing.
-// readPaths() is the way back (wayland/copyout.ts).
+// readPaths() is the way back (wayland/copyout.ts; android-files.ts as the phone's files user).
 // Only types are imported, so Node can run this module as it is.
 import type { KernelHandle } from "./sdk.ts";
 
@@ -126,19 +126,42 @@ export function uriPaths(list: string): string[] {
 	return out;
 }
 
-/** The guest's `paths` as one file for the host: a single file as it is, under its name; a folder or several as a .tar.gz. */
-export async function readPaths(vm: KernelHandle, paths: readonly string[]): Promise<{ name: string; blob: Blob }> {
+/** readPaths with `fileOnly`: the path is no plain file (gone, a folder, or more than one path). */
+export class NotAFile extends Error {}
+
+/**
+ * The guest's `paths` as one file for the host: a single file as it is, under its name; a folder or several as a
+ * .tar.gz. `user` runs the test and the read as that user; `signal` ends the read (its program killed) and rejects
+ * with its reason; `onBytes` gets the bytes read so far; `fileOnly` rejects with NotAFile, before any read, unless
+ * `paths` is one plain file.
+ */
+export async function readPaths(vm: KernelHandle, paths: readonly string[], opts: { user?: string | number; signal?: AbortSignal; onBytes?: (got: number) => void; fileOnly?: boolean } = {}): Promise<{ name: string; blob: Blob }> {
 	const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || "root";
 	const dir = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+	const as = { user: opts.user, signal: opts.signal };
 	const first = paths[0]!;
-	const single = paths.length === 1 && (await vm.exec("test", ["-f", first])).exitCode === 0;
+	const single = paths.length === 1 && (await vm.exec("test", ["-f", first], as)).exitCode === 0;
+	if (opts.fileOnly && !single) throw new NotAFile(`not a plain file: ${paths.join(" ")}`);
 	const same = paths.every((p) => dir(p) === dir(first));
 	const p = single
-		? await vm.spawn("cat", ["--", first], { pty: false })
-		: await vm.spawn("tar", ["-czf", "-", "-C", same ? dir(first) : "/", ...paths.map((f) => `./${same ? f.slice(f.lastIndexOf("/") + 1) : f.slice(1)}`)], { pty: false });
-	p.stdin.close().catch(() => {});
-	const [blob, err] = await Promise.all([new Response(p.stdout).blob(), new Response(p.stderr).text()]);
-	const end = await p.ended;
-	if (end.type !== "exit" || end.code !== 0) throw new Error(err.trim().split("\n")[0] || "the guest's program failed");
-	return { name: single ? base(first) : paths.length === 1 ? `${base(first)}.tar.gz` : "files.tar.gz", blob };
+		? await vm.spawn("cat", ["--", first], { pty: false, ...as })
+		: await vm.spawn("tar", ["-czf", "-", "-C", same ? dir(first) : "/", ...paths.map((f) => `./${same ? f.slice(f.lastIndexOf("/") + 1) : f.slice(1)}`)], { pty: false, ...as });
+	const stop = () => {
+		p.kill("KILL");
+		p.close().catch(() => {});
+	};
+	opts.signal?.addEventListener("abort", stop, { once: true });
+	try {
+		if (opts.signal?.aborted) stop();
+		p.stdin.close().catch(() => {});
+		let got = 0;
+		const out = opts.onBytes ? p.stdout.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { got += c.length; opts.onBytes!(got); ctl.enqueue(c); } })) : p.stdout;
+		const [blob, err] = await Promise.all([new Response(out).blob(), new Response(p.stderr).text()]);
+		const end = await p.ended;
+		opts.signal?.throwIfAborted();
+		if (end.type !== "exit" || end.code !== 0) throw new Error(err.trim().split("\n")[0] || "the guest's program failed");
+		return { name: single ? base(first) : paths.length === 1 ? `${base(first)}.tar.gz` : "files.tar.gz", blob };
+	} finally {
+		opts.signal?.removeEventListener("abort", stop);
+	}
 }

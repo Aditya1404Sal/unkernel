@@ -9,7 +9,7 @@
 // says so (startOf); a page that serves no Android says why.
 //
 // wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
-// (Turnstile, then POST /session: the cookie the big files need) -> the download into the browser's storage (the
+// (Turnstile, then POST /session: the cookie the big files need; a local run posts the local token instead) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
 // by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
 // Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
@@ -55,8 +55,10 @@
 // read).
 // ?snapshots=0 boots without the snapshot session (no Save). ?wisp=URL[,URL...] picks the Wisp servers (the
 // network is the SDK's NetStack in the worker; without it, the build's KW_WISP servers when it has some, else none;
-// ?wisp=0: none). The snapshot keeps the Wisp server's fake addresses (NetBackend.saveState()), so the restored
-// guest's cached DNS answers name the same hosts.
+// ?wisp=0: none). The relay the person typed under Internet in the settings (wasmdroid-relay.ts relayFor) is the only
+// server and wins over ?wisp=, except a link whose servers are all on this computer (for that visit); its address is
+// kept out of the log, the status lines, the facts and the report (hideRelay). The snapshot keeps the Wisp server's
+// fake addresses (NetBackend.saveState()), so the restored guest's cached DNS answers name the same hosts.
 // Save my phone (a snapshot session's, a fresh boot's, a restore's or a continued phone's, from the home screen on, once
 // the image's look service has the look of Android's night mode in place: NightMode.saveWaits) saves the phone into
 // this browser (savePhone: saved-phone.ts) and the phone runs on; a new phone gets a new id (phoneId), a continued one
@@ -67,13 +69,29 @@
 // phone does so under the one-tab lock (withSavedLock): another tab's says so and changes nothing. Advanced's Save
 // snapshot saves the machine and ends the session: the page downloads home.kwsnap.gz, data.kwsparse.gz and
 // manifest.json (android-gpu.ts), which names that look.
+// Share (#row-share, after its warning) saves the phone, then sends that save over a one-time link (share.ts; browser
+// to browser, no relay) while the phone runs on, the tab keeping the saved phone's lock until the share ends. A link opened here
+// (#get=) receives the shared phone, as a loaded file loads, with no download of the set beside it, and continues it
+// once written (once per browser: a used link is refused); a receive that brings no phone, or a Continue that fails,
+// downloads the set as a plain visit does. A tab whose phone runs asks first, then reloads with the link's secret kept
+// for that reload only.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
 // visitor's look: nightToSet) and whenever the shown theme changes (`cmd uimode night`, setNight), one command after
-// another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it.
+// another; a fresh boot also names it on the kernel command line (lineageCmdline), so Android starts in it. The
+// image's look service is put on its 20 s check before the first night mode is set (after a boot completes, after a
+// restore's wake: android-look-loop.ts startLookLoop), and woken after each night mode the page sets (wakeLookLoop).
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
+// The root terminal (Terminal, beside the phone): a root shell in the phone through kwtty (android-term.ts termSession,
+// one session per page), a pty in the column's panel on a wide page (wterm, android-wterm.ts, loaded with import() on
+// the first wide open) and the line console's sheet on a stacked one. Its shell can start once the exec path serves
+// (term.ready, where Install APK's does), not after the machine ended. Every snapshot ends it first, after the save's
+// look check (GpuSaveContext.beforeSnapshot: Save my phone, Download, the room line's copy, Share, Save snapshot), so
+// the shell and the processes of its session are in no save; Off and Stop end it with the machine (machineEnded, no
+// wait), and so does the machine's own end; a restore or a reload starts with none. What is typed and printed goes to
+// the terminal only: window.android.term holds its runs, the status line `term` its states.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
 // and a release of the mouse, a finger or a pen are one finger (android-input.ts), a right click is Back, the wheel
 // scrolls (a short swipe at the pointer; Ctrl and the wheel zoom the page); no pointer lock. Keys go to Android while
@@ -93,7 +111,16 @@
 // welcome card's #continue-saved, #start-new and #delete-saved, the update and gone cards' #continue-old, #start-latest
 // and #delete-gone, and the downloads' #saved-download, #room-download and
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
-// .hidden and #cpus's options.
+// .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
+// with their cards, so a click on the page is matched to them. The terminal's panel mounts its terminal in #term-host
+// (TermPanel.tsx renders it on a wide page) when its first shell opens.
+// Files (files-flow.ts, the portal beside the phone): Add files (a drop on the portal, a click to choose, a file of a
+// drop on the phone that is not an app) sends files into the phone's Download folder, and Files' Get files saves one
+// file, or a tab's as a .zip, to the computer. One transfer runs at a time, in either direction; it holds a Save and a
+// change of CPUs back (files.transferring()), and a running Save or an ended session refuses it (filesFlow's busy).
+// A Save also waits while Android lists the files that went in (files.indexing()): a saved phone would keep them hidden.
+// A file drag opens the portal on a wide page while the phone runs. The status lines `files`, `files room` and
+// `files index` are its.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
 import type { NetSpec } from "../../js/core/devices.ts";
@@ -112,35 +139,50 @@ import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
+import { nightThenWake, startLookLoop, wakeLookLoop } from "./android-look-loop.ts";
+import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
+import { lookRangesFor } from "./android-look-ranges.ts";
+import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
+import { termSession } from "./android-term.ts";
 import {
-	androidUi, askCpus, askDeleteSave, askReplace, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase, setRan, setRes, setRunningSince, uiApkBusy,
-	uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving,
-	uiCopyFile, uiStatus, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved,
+	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
+import { filesFlow } from "./files-flow.ts";
+import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GPU_DATA, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, releaseHref, saveChoice, type Release, type SaveChoice } from "./releases.ts";
-import { wispServersFor } from "./wasmdroid-wisp.ts";
+import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
+import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
-import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, startSession } from "./wasmdroid-session.ts";
+import { ShareCame, startPhone, type StartChoice } from "./wasmdroid-start.ts";
+import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
-	DELETE_OTHER_TAB, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, clock, continueFailed, coresNote,
-	deleteFailed, fileRefused, savedWhen, sizeText,
+	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
+	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
-import { OnRelease, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
+import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, isBrave, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
+import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, answerKind, kernelItem, pieceItems, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
+import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
+import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
+
+// A share link's secret, which android.html's first script took out of the address bar: taken here first, before
+// anything of another origin loads (the human check), and kept in this variable only.
+let shareSecret: string | null = takeShareSecret(globalThis);
 
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
@@ -158,8 +200,21 @@ const soundParam = q.get("sound") !== "0";
 const soundTapParam = q.get("soundtap") === "1";
 const darkParam = q.get("dark");
 const wispParam = q.get("wisp");
-// A ?wisp= server is honoured only from the page's own host or a loopback host (any, on a test or dev build).
-const wispServers = wispServersFor(wispParam, __KW_WISP__, location.host, TEST_SITE || import.meta.env.DEV);
+/** The relay choice stored in this browser; ours on a local build (it never reads one) or where storage throws. */
+const relayChoice = ((): RelayChoice => {
+	if (LOCAL_RUN) return OURS;
+	try {
+		return readRelay(localStorage.getItem(RELAY_KEY));
+	} catch {
+		return OURS;
+	}
+})();
+// A typed relay is the only server, with no fallback; a ?wisp= server is honoured only from the page's own host or a
+// loopback host (any, on a test or dev build).
+const relayAt: RelayAt = { param: wispParam, builtIn: __KW_WISP__, pageHost: location.host, open: TEST_SITE || import.meta.env.DEV, local: LOCAL_RUN };
+const relay = relayFor({ ...relayAt, choice: relayChoice });
+const wispServers = relay.servers;
+uiRelay(relay.use, relayChoice, relayAt);
 // browserNetSpec() of src/net.ts without its fetch() routes, and with no Wisp server of the project's own by default.
 const net: NetSpec | undefined = wispServers.length ? { kind: "net", backend: { kind: "wisp", servers: wispServers } } : undefined;
 // The panel's "internet": off without a Wisp server; with one, on once it answers and off while it is down (probeWisp),
@@ -196,16 +251,19 @@ const page: Record<string, unknown> = { state, marks, facts, taps };
 (globalThis as { android?: unknown }).android = page;
 /** One more entry of the list facts[key]. */
 const record = (key: string, entry: unknown) => ((facts[key] ??= []) as unknown[]).push(entry);
+facts.relay = relayFact(relay.use);
+if (relay.linkIgnored) status("relay", "the link's ?wisp= is not used: your private relay is chosen in the settings");
 /**
- * A status line set (null: removed): `state`, for the page (the top bar, Details: uiStatus, at the next frame), and
- * the toast it gives (toastFor). android-view.ts reads the texts of these lines (the stage, snapshot, save, sync,
- * kernel, apk and refusal lines): a line written in other words changes what the page shows.
+ * A status line set (null: removed), a typed relay's address hidden: `state`, for the page (the top bar, Details:
+ * uiStatus, at the next frame), and the toast it gives (toastFor). android-view.ts reads the texts of these lines (the
+ * stage, snapshot, save, sync, kernel, apk and refusal lines): a line written in other words changes what the page shows.
  */
 function status(k: string, v: string | null) {
-	if (v === null) delete state[k];
-	else state[k] = v;
+	const line = v === null ? null : hideRelay(v, relay.use, location.host);
+	if (line === null) delete state[k];
+	else state[k] = line;
 	uiStatus(state);
-	const t = toastFor(k, v);
+	const t = toastFor(k, line);
 	if (t) uiToast(t);
 }
 function mark(name: string) {
@@ -235,6 +293,8 @@ let loadOpen = false;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
 // Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", the page's).
+/** The latest stats of the data disk's overlay (at most about 500 ms old); zeroed blocks count too, so this errs on the early side. */
+const filesDataBlocks = (v: KernelHandle) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks;
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
 apkButton.addEventListener("click", () => apkFile.click());
 const apk = apkInstall({
@@ -248,8 +308,43 @@ const apk = apkInstall({
 		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;
 	},
 	saveFile: (f) => void loadSaveFile(f),
+	dataBlocks: filesDataBlocks,
+	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
+	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
+	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
+	// A file drag opens the portal while the phone runs on a wide page and no save runs (a drop would be refused then);
+	// it closes when the drag leaves or ends.
+	drag: (over) => {
+		if (!over) return closePortal("drag");
+		const ui = androidUi.get();
+		if (ui.layout === "wide" && ui.runningSince !== null && !ui.ended && !ui.saving) openPortal("drag", over === "portal");
+	},
 });
 page.apk = apk.runs;
+/**
+ * The files portal's transfers (files-flow.ts): files into the phone's Download folder and the phone's files out. A
+ * Save my phone or a snapshot save holds them back (SAVE_RUNS), and so does a session that ended (FILES_ENDED). A
+ * Save's Blob URL is kept until the next Save starts (the flow revokes it then), not for a minute after each.
+ */
+const files = filesFlow({
+	status, log: (m) => log(m), toast: uiToast,
+	busy: () => (androidUi.get().ended || saveState() === "saved" ? FILES_ENDED : phoneSaving || saveState() === "running" ? SAVE_RUNS : undefined),
+	dataBlocks: filesDataBlocks,
+	download: (blob, name) => {
+		const url = downloadBlob(blob, name, true, false);
+		return () => URL.revokeObjectURL(url);
+	},
+	reduced: reducedMotion,
+});
+setFilesApi(files);
+page.files = files.runs;
+// The root terminal (android-term.ts termSession): one session per page, the panel's pty on a wide page (its terminal,
+// android-wterm.ts, loaded on the first wide open) or the line console on a stacked one. Its shell starts once the exec
+// path serves (term.ready, where Install APK's does). What is typed and printed stays in the terminal: window.android
+// gets its runs, the status line `term` its states.
+const term = termSession({ ui: uiTerm, status: (v) => status("term", v), sink: async () => (await import("./android-wterm.ts")).mountTerm(document.getElementById("term-host")!) });
+setTermApi(term);
+page.term = term.runs;
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -260,11 +355,11 @@ loadInput.addEventListener("change", () => {
 });
 // The CPUs selector, wired before the machine runs and filled (cpusShown) as soon as the visit's counts are known: a
 // fresh boot's before it boots, a restore's once its manifest is read (before the download), a fresh boot's again if
-// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save or an APK install runs. The
-// question is the page's dialog (askCpus), for the count the selector shows while it is open.
+// the restore fails. A change reloads at the new count, ?restore= kept; not while a Save, a share or an APK install runs.
+// The question is the page's dialog (askCpus), for the count the selector shows while it is open.
 const cpusEl = $<HTMLSelectElement>("cpus");
 const cpusFill = cpusSelect({
-	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing()),
+	select: cpusEl, status, busy: () => cpusBusy(phoneSaving ? "running" : saveState(), apk.installing(), shareRuns(), files.transferring()),
 	saved: () => saveState() === "saved",
 	confirm: (text) => askCpus(text, Number(cpusEl.value)), store: (n) => localStorage.setItem(CPUS_KEY, String(n)),
 	href: () => location.href, go: (href) => {
@@ -299,7 +394,9 @@ function onOutput(bytes: Uint8Array) {
 	if (lines.length > 400) lines.splice(0, lines.length - 400);
 	scheduleLog();
 }
-const log = (m: string) => {
+// A typed relay's address never reaches the log (the SDK's "[net] wisp connected: <url>" included).
+const log = (raw: string) => {
+	const m = hideRelay(raw, relay.use, location.host);
 	const on = netOfLog(m);
 	if (on !== undefined) {
 		if (on === "on") mark("wisp_connected");
@@ -411,15 +508,79 @@ function soundStatus(sound: SoundSink | boolean, restore: KernelSnapshot | undef
 // NightMode's "none" and setPicked's text for no scheme do not happen on this page.
 const visitorNight = () => nightOf(darkParam, pageTheme.shown() === "dark", pageTheme.pref() !== "auto");
 let nightVm: KernelHandle | null = null;
-/** Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. */
-const night = new NightMode((mode) => setNight(nightVm!, mode));
+/**
+ * Android's night mode as the page knows it, the look service's reports (milestone), and a Save's hold. Each mode set
+ * wakes the look service's 20 s loop (lookWake), so the look follows at once.
+ */
+const night = new NightMode(nightThenWake((mode) => setNight(nightVm!, mode), () => lookWake(nightVm!)));
+/**
+ * The image's look service on its 20 s check (android-look-loop.ts startLookLoop), once per machine before its first
+ * night mode: its outcome in the host log and facts.lookLoop; a failure leaves the service as it was (its 2 s check).
+ */
+async function lookLoop(vm: KernelHandle) {
+	const t = performance.now();
+	const r = await startLookLoop(vm);
+	facts.lookLoop = { ...r, ms: Math.round(performance.now() - t) };
+	log(`[host] android: the look service: ${r.line}`);
+}
+/**
+ * The machine's wake tweaks (tweak), until they have all ended: a Save, a Download and a Share wait for them first
+ * (waitForTweaks). A restore's wait begins before its wake (running), so a Save pressed before the wake's callback
+ * waits too; WAKE_WAIT_CAP_MS bounds a wake that never calls back.
+ */
+const tweaks = new WakeWait();
+const WAKE_WAIT_CAP_MS = 60000;
+/** A save's wait for the wake's tweaks, its status line `save` saying so while it waits. */
+async function waitForTweaks() {
+	if (tweaks.waiting) status("save", `${SAVE_WAITS_WAKE} (${secs()} s)`);
+	await tweaks.done;
+}
+/**
+ * Once per wake (android-idle.ts wakeTweaks): the look service on its 20 s check, then Android's night mode; the
+ * animation scales at once. Outcomes in the host log.
+ */
+function tweak(vm: KernelHandle) {
+	const say = (lines: string[]) => { for (const l of lines) log(`[host] android: the idle phone: ${l}`); };
+	tweaks.run(wakeTweaks({
+		look: () => lookLoop(vm),
+		night: () => applyNight(vm),
+		scales: () => setScales(vm).then(say),
+	}));
+}
+/** The look service's 20 s loop woken after a night mode the page set (wakeLookLoop): its outcome in the host log. */
+async function lookWake(vm: KernelHandle) {
+	log(`[host] android: the look service: ${(await wakeLookLoop(vm)).line}`);
+}
+/**
+ * The running machine's look prefetch (LookPrefetch): each look's switch ranges, at the first switch to it (the page's
+ * send that changes a mode it knew, or the look service's begin line), stopped once the look is in place, when the
+ * machine ends or when another one runs; four lanes over HTTP/1.1, else eight. The status line `look prefetch`,
+ * facts.lookPrefetch and facts.lookLanes.
+ */
+let lookPrefetch: { vm: KernelHandle; p: LookPrefetch; stop: AbortController } | null = null;
+function prefetchFor(vm: WorkerKernel, s: Served) {
+	lookPrefetch?.stop.abort();
+	const stop = new AbortController();
+	void vm.exited.then(() => stop.abort());
+	const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+	const lanes = lanesFor(nav?.nextHopProtocol ?? "");
+	facts.lookLanes = lanes;
+	const p = new LookPrefetch({
+		lists: lookRangesFor(s.distro.sha256), fetch: (start, end) => vm.fetchRange(start, end), signal: stop.signal,
+		status: (line) => status("look prefetch", line), atOnce: lanes,
+	});
+	lookPrefetch = { vm, p, stop };
+}
 /** The night mode asked for, or the look service's report, changed: the Save button's state follows (saveButton). */
 let lookChanged = () => {};
 const lookOf = (n: Night) => (n.mode === "yes" ? "dark" : "light");
 async function applyNight(vm: KernelHandle) {
 	nightVm = vm;
-	const want = visitorNight(), t = performance.now();
+	const want = visitorNight(), t = performance.now(), was = night.android;
 	const a = night.ask(want);
+	// A switch sent from a known mode: its look's image ranges come in before the look service reads them
+	// (android-look-prefetch.ts).
+	if (lookPrefetch?.vm === vm) void lookPrefetch.p.asked(a, was)?.then((o) => record("lookPrefetch", o));
 	lookChanged();
 	if (a.kind === "held") return status("look", "a change of the colour scheme waits for the save to end");
 	if (a.kind === "none") return status("look", "Android's own (this browser names no colour scheme)");
@@ -479,7 +640,11 @@ function milestone(l: string) {
 	// `kwlook: dark set in 9 s` once a look is on (facts.looks).
 	const seen = lookLine(l);
 	if (seen) {
-		night.look = seen;
+		night.seen(seen);
+		// A switch's begin line (Android's own, or the page's just sent: started once): its look's image ranges come too.
+		void lookPrefetch?.p.begun(seen)?.then((o) => record("lookPrefetch", o));
+		// A look in place: the rest of its ranges are not needed.
+		lookPrefetch?.p.placed(seen);
 		const set = /kwlook: (\w+) set in (\d+) s/.exec(l);
 		if (set) {
 			mark("look_set");
@@ -497,31 +662,32 @@ function milestone(l: string) {
 	}
 }
 
-// The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet),
-// the guest's DNS answers and TCP connections (stats, from the worker's NetStack), and once whether
-// Android validated the network (dumpsys connectivity through vm.exec).
+// The network's status line: the Wisp server (a handshake from this page: its first CONTINUE packet; named by
+// `label`, relayLabel's), the guest's DNS answers and TCP connections (stats, from the worker's NetStack), and once
+// whether Android validated the network (dumpsys connectivity through vm.exec).
 const netState = { server: "", android: "", traffic: "" };
 function netStatus() {
 	if (!net) return status("network", "none (no ?wisp=URL, or ?wisp=0)");
 	status("network", [netState.server, netState.android, netState.traffic].filter(Boolean).join("; "));
 }
-function probeWisp(url: string) {
+function probeWisp(url: string, label: string) {
 	const t = performance.now();
-	netState.server = `Wisp ${url}: connecting`;
+	netState.server = `Wisp ${label}: connecting`;
 	netStatus();
 	let ws: WebSocket;
 	try {
 		ws = new WebSocket(url);
 	} catch (e) {
-		netState.server = `Wisp ${url}: DOWN (${(e as Error).message})`;
+		netState.server = `Wisp ${label}: DOWN (${(e as Error).message})`;
 		setNet("off");
 		return netStatus();
 	}
 	ws.binaryType = "arraybuffer";
 	const timer = setTimeout(() => ws.close(), 10000);
 	ws.onmessage = () => {
-		netState.server = `Wisp ${url}: up (${Math.round(performance.now() - t)} ms)`;
-		facts.wisp = { url, handshakeMs: Math.round(performance.now() - t) };
+		const handshakeMs = Math.round(performance.now() - t);
+		netState.server = `Wisp ${label}: up (${handshakeMs} ms)`;
+		facts.wisp = relay.use.kind === "own" && relay.use.typed ? { ...relayFact(relay.use), handshakeMs } : { url, handshakeMs };
 		setNet("on");
 		clearTimeout(timer);
 		ws.close();
@@ -529,7 +695,7 @@ function probeWisp(url: string) {
 	};
 	ws.onclose = () => {
 		if (netState.server.endsWith("connecting")) {
-			netState.server = `Wisp ${url}: DOWN (no answer)`;
+			netState.server = `Wisp ${label}: DOWN (no answer)`;
 			setNet("off");
 			netStatus();
 		}
@@ -802,6 +968,8 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 	const why = kind === "no-webgl2" ? "this browser gives the page no WebGL2" : "this page serves no Android";
 	status("stage", `not started: ${why} (the card on the page says more)`);
 	apk.never(why);
+	files.never(why);
+	term.never(why);
 	uiWhat("LineageOS 24 (Android 17), not started on this visit (the card on the page says why)");
 	uiError(kind === "no-webgl2" ? "This browser has no WebGL2" : "This page serves no Android", text);
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
@@ -818,11 +986,12 @@ function useScreen(res: Res) {
 }
 
 // The visitor's session with the Worker: the human check's token is posted to /session (a cookie the big files need),
-// renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither.
+// renewed before it ends and, in a request that meets its end, once more (fetchGated). A dev server has neither;
+// a local run posts the local token (sessionTokens).
 const SESSION = sessionTiming(Number(q.get("renew")));
 /** When the cookie ends by the wall clock (ms; 0: no session yet). */
 let expiresAt = 0;
-let captcha: ReturnType<typeof captchaIn> | undefined;
+let captcha: ReturnType<typeof sessionTokens> | undefined;
 let renewing: Promise<Answer> | null = null;
 let lastRenew: Answer = "ok";
 /** A new session, one at a time (the downloads that meet the cookie's end share it). */
@@ -873,12 +1042,13 @@ const getItem = (item: StoreItem, signal: AbortSignal, cache?: RequestCache) =>
 
 /** The set this visit restores (for the report), once main() knows it. */
 let reportSet: string | undefined;
-/** What a report says about this visit: the page, the build, the GPU check, the browser and the machine. */
+/** What a report says about this visit: the page, the build, the relay (whose, never its address), the GPU check, the browser and the machine. */
 function reportFacts(what: string): ReportFacts {
 	const gpu = facts.gpuCheck as GpuCheck | null | undefined;
 	const mem = (navigator as { deviceMemory?: number }).deviceMemory;
 	return {
-		what, page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet, gpu,
+		what: hideRelay(what, relay.use, location.host), page: PAGE.origin + PAGE.pathname, kernel: served?.kernel.buildId, renderer: gpu?.build, set: reportSet,
+		relay: relayReport(relay.use), gpu,
 		ua: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: mem,
 		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
 	};
@@ -927,6 +1097,15 @@ function onResChosen(res: Res) {
 	resWake?.();
 }
 
+/** Whether the site has the 1440p set (the screen switch shows then), asked once: at a load, a visit or a running phone. */
+let probed1440 = false;
+function probe1440(): void {
+	if (probed1440) return;
+	probed1440 = true;
+	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
+		.then(setHas1440, () => {});
+}
+
 /**
  * The visit's files at the screen size `res`: the set's manifest and plan (a link or set that is refused leaves a fresh
  * boot, with its reason), then what the circle downloads into the store (visitItems: the kernel, the snapshot, the data
@@ -934,6 +1113,7 @@ function onResChosen(res: Res) {
  * size's files stay in the store. A store that fails to write (a full disk) is replaced by memory for this visit.
  */
 async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
+	probe1440();
 	setCircle({ kind: "downloading", got: 0, total: 0 });
 	// A visit at another screen size fetches other files: the Download row is unknown again until this one knows.
 	setKept(null);
@@ -1010,8 +1190,6 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	return { res, ...(plan ? { plan } : {}), saved, ...(fallback ? { fallback } : {}) };
 }
 
-/** What a press of Start does: continue the browser's saved phone, or start a new phone. */
-type StartChoice = "continue" | "new";
 let choose: (c: StartChoice) => void = () => {};
 let startChoice: Promise<StartChoice> = Promise.resolve("new");
 /** A new press to wait for: at the load, and after a Continue that failed. The first press after it counts. */
@@ -1034,11 +1212,21 @@ document.addEventListener("click", (e) => {
 	else if (t?.closest("#continue-old")) continueOld();
 	else if (t?.closest("#start-latest")) startLatest();
 	else if (t?.closest("#saved-download")) void downloadSaved(androidUi.get().savedCard?.made);
-	else if (t?.closest("#room-download")) phoneSave?.("copy");
+	else if (t?.closest("#room-download")) void phoneSave?.("copy");
 	else if (t?.closest("#download-first")) void downloadSaved();
-	else if (t?.closest("#retry")) location.reload();
+	else if (t?.closest("#retry")) reloadKeepingShare();
 	else if (t?.closest("#copy-link")) void copyLink(PAGE.href, navigator.clipboard).then((ok) => androidUi.set({ copyText: ok ? null : PAGE.href }));
 	else if (t?.closest("#boot-fresh")) location.href = freshHref(PAGE);
+	// The sender's card (ShareCards.tsx), the receiver's, and the question when a link comes to a running phone.
+	else if (t?.closest("#share-send")) sending?.approve();
+	else if (t?.closest("#share-cancel")) sending?.cancel();
+	else if (t?.closest("#share-copy")) copyShareLink();
+	else if (t?.closest("#share-download")) { const s = androidUi.get().share; if (s?.stage === "ended" && s.copy) void downloadSaved(s.copy); }
+	else if (t?.closest("#share-close")) uiShare(null);
+	else if (t?.closest("#receive-cancel")) receiving?.cancel();
+	else if (t?.closest("#receive-download")) answerReceiveRunning("download");
+	else if (t?.closest("#receive-nosave")) answerReceiveRunning("nosave");
+	else if (t?.closest("#receive-cancel-ask")) answerReceiveRunning(null);
 });
 setRes(storedRes());
 let chosen = androidUi.get().res;
@@ -1051,11 +1239,12 @@ androidUi.subscribe(() => {
 
 /**
  * Delete save (the welcome card's, or the gone card's): after its question, the saved phone removed under the phone's
- * lock; the card and the ring's Continue go. Another tab's lock, or a removal that fails, keeps it, the card saying why.
+ * lock; the card and the ring's Continue go. Another tab's lock, a removal that fails or a share that sends keeps it.
  */
 async function deleteSavePressed() {
-	if (!(await askDeleteSave())) return;
-	const why = await withSavedLock(() => deleteSaved(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
+	const sends = shareRuns();
+	if (!sends && !(await askDeleteSave())) return;
+	const why = sends ? SHARE_RUNS : await withSavedLock(() => deleteSaved(), holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : ""), (e: unknown) => deleteFailed(firstLine(e)));
 	if (why) {
 		status("saved phone", `not deleted: ${why}`);
 		const old = androidUi.get().oldSave;
@@ -1094,6 +1283,7 @@ function startLatest() {
 /**
  * Visits until one stands at Start (a switch of the screen size starts the visit again at the new size), and what Start
  * does there; `auto` is pressed by itself there ("new" unless a file loaded meanwhile, "continue" while a save is offered).
+ * A share link's receive that starts during the visit stops it (ShareCame, to startPhone).
  */
 async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
 	for (;;) {
@@ -1104,6 +1294,7 @@ async function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Vis
 			v = await visitFor(s, res, ac.signal);
 		} catch (e) {
 			if (ac.signal.reason instanceof ResSwitched) continue;
+			if (ac.signal.reason instanceof ShareCame) throw ac.signal.reason;
 			throw e;
 		}
 		setCircle({ kind: "ready" });
@@ -1215,9 +1406,11 @@ async function main() {
 	}
 	const s = served!;
 	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
-	// fresh boot saves nothing to compare, so it skips the check.
+	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
+	// the shared phone's own check decides.
+	const shareAtLoad = !!shareSecret;
 	reportSet = siteStart(q, androidUi.get().res).restore ?? undefined;
-	const gpuCheck = reportSet ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
+	const gpuCheck = reportSet && !shareAtLoad ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);
 	// A restore's count is known only once its manifest is read.
@@ -1230,6 +1423,8 @@ async function main() {
 		releaseLock = await takeLock();
 	} catch (e) {
 		status("stage", `not started: ${firstLine(e)}`);
+		// A share link opened beside the tab that runs the phone: that tab may save it first; Retry keeps the link.
+		if (shareSecret) return setCircle({ kind: "failed", text: RECEIVE_OTHER_TAB });
 		const text = `${firstLine(e)}. Close the other tab, then retry.`;
 		report(text);
 		return setCircle({ kind: "failed", text });
@@ -1267,19 +1462,21 @@ async function main() {
 			void choiceOf(m, s).then((c) => {
 				if (!c || c.kind === "continue" || facts.saved !== savedRecord || androidUi.get().phase !== "landing") return;
 				Object.assign(savedRecord, { choice: c.kind, old: c.kind === "update" ? c.old.id : c.old, ...(c.kind === "update" ? { latest: c.latest.id } : {}) });
-				uiOldSave({ choice: c, here: c.kind === "update" && c.latest.id === RELEASE, note: null });
+				const card = { choice: c, here: c.kind === "update" && c.latest.id === RELEASE, note: null };
+				// While a share is received the card waits with the others (heldCards).
+				if (heldCards) heldCards.oldSave = card;
+				else uiOldSave(card);
 			});
 		}
 	}
 	// From here a saved phone's file may load, and its Continue waits for Start as the welcome card's does.
 	loadOpen = true;
 	uiLoad({ canLoad: true });
-	void fetch(RES["1440"].set).then((r) => r.ok && /json/.test(r.headers.get("content-type") ?? ""))
-		.then(setHas1440, () => {});
+	if (!shareAtLoad) probe1440();
 	// The human check, then the session; a dev server fetches directly.
 	if (!DEV) {
 		setCircle({ kind: "checking" });
-		captcha = captchaIn($("ts"), SITE.turnstileKey);
+		captcha = sessionTokens(LOCAL_RUN, () => captchaIn($("ts"), SITE.turnstileKey));
 		let answer: Answer;
 		try {
 			answer = await startSession(await captcha.token());
@@ -1303,37 +1500,37 @@ async function main() {
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
 	}
+	sessionOk();
+	// A share link's phone is received first, with no visit (startPhone awaits its end), so nothing presses Start by
+	// itself then.
+	const receives = startReceive();
 	// A new phone at once ("start", or ?start=1 / Restart without a save; a dev server unless ?start=0); with a saved
 	// phone to offer, the welcome card waits for the visitor, unless Next "continue" pressed Continue already.
-	const auto: StartChoice | null = how === "new" || (how === "none" && DEV && q.get("start") !== "0") ? "new" : how === "continue" ? "continue" : null;
+	const auto: StartChoice | null = receives ? null : how === "new" || (how === "none" && DEV && q.get("start") !== "0") ? "new" : how === "continue" ? "continue" : null;
 	if (gpuCheck) {
 		const gpu = await gpuCheckOf(gpuCheck, "the set");
-		// A saved phone whose own GPU facts this device covers still continues (a new phone falls back to a fresh boot).
-		if (!gpuOk(gpu) && !(offered && offeredGpu && gpuOk(await gpuCheckOf(offeredGpu, "the saved phone")))) {
+		// A saved phone whose own GPU facts this device covers still continues (a new phone falls back to a fresh boot);
+		// with a share to receive, the shared phone's own check decides.
+		if (!gpuOk(gpu) && !receives && !(offered && offeredGpu && gpuOk(await gpuCheckOf(offeredGpu, "the saved phone")))) {
 			report("gpu check");
 			return stopsLanding({ kind: "gpu", ...(isBrave(navigator as { brave?: unknown }, gpu?.renderer) ? { brave: true } : {}) });
 		}
 	}
-	// Start: a new phone restores from the stored files; Continue continues the saved phone, and when that fails the
-	// landing comes back with the welcome card saying why.
-	for (let once = auto; ; once = null) {
-		let picked: { visit: Visit; choice: StartChoice };
-		try {
-			picked = await settle(s, once);
-		} catch (e) {
-			if (e instanceof Refused) {
-				closeLoad();
-				return refuse(e);
-			}
-			throw e;
+	// Start (startPhone); a refused download of the visit stops the landing.
+	try {
+		await startPhone({
+			receipt: () => shareEnd,
+			settle: (a) => settle(s, a),
+			continues: async () => (offered ? continueTo(s, offered, releaseLock) : false),
+			rearm: armStart,
+			fresh: (v) => newPhone(s, v, releaseLock),
+		}, auto);
+	} catch (e) {
+		if (e instanceof Refused) {
+			closeLoad();
+			return refuse(e);
 		}
-		if (picked.choice === "continue") {
-			if (offered && await continueTo(s, offered, releaseLock)) return;
-			// A Continue that failed, or one chosen before its save was deleted: the landing waits for a press again.
-			armStart();
-			continue;
-		}
-		return newPhone(s, picked.visit, releaseLock);
+		throw e;
 	}
 }
 
@@ -1374,7 +1571,7 @@ function enterPhone(res: Res, dpi?: number) {
 	if (dpi) DPI = dpi;
 	if (netProbed) return;
 	netProbed = true;
-	if (net) probeWisp(wispServers[0]!);
+	if (net) probeWisp(wispServers[0]!, relayLabel(relay.use, wispServers[0]!));
 	else netStatus();
 }
 
@@ -1501,8 +1698,8 @@ interface Restored { m: { gpu: GpuManifestPart }; night: Night["mode"] | null; t
 function phoneRuns(vm: WorkerKernel, s: Served, from: Restored | undefined, id: string, releaseLock: () => void) {
 	// A restored snapshot is in the look its manifest names (null: none named, or a fresh boot).
 	night.android = from ? from.night : null;
-	// The machine ended (a save stops it): its data disk is free for another tab, once a save that still writes the
-	// browser's saved phone has committed or given up (savedIdle).
+	// The machine ended (a save stops it): its data disk is free for another tab once no save still writes the browser's
+	// saved phone and no share still sends it (savedIdle: the saved-phone tasks).
 	void vm.exited.then(() => savedIdle()).then(() => {
 		releaseLock();
 		log("[host] android: the machine has ended; another tab may run Android now");
@@ -1545,21 +1742,30 @@ async function fetchPieces(vm: WorkerKernel) {
  * restored, a set's snapshot or the saved phone; its `tries` 2 after a second try); a fresh boot's Save button.
  */
 function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
+	// A received phone's panel needs it for its Screen switch.
+	probe1440();
 	const booted = !from;
 	mark("running");
 	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
+	prefetchFor(vm, s);
 	facts.display = "scanout";
-	// APK installs and the night mode need the exec path, which the guest serves once Android's boot completed (at once
-	// after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => void applyNight(vm));
-	else apk.ready(vm);
+	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
+	// once Android's boot completed (at once after a restore).
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => tweak(vm));
+	else {
+		apk.ready(vm);
+		files.ready(vm);
+		term.ready(vm);
+	}
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);
-		// The panel's state line says Ended; Back, Home, Apps and Install APK dim, as after a Save.
+		// The panel's state line says Ended; Back, Home, Apps, Install APK and Terminal dim, as after a Save; the
+		// terminal's session ended with the machine.
 		setRunningSince(null);
 		uiEnded();
+		term.machineEnded();
 	});
 	paint(vm);
 	inputs(vm);
@@ -1573,7 +1779,10 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	else onHome.push(() => void readGles(vm, gpu));
 	if (from) {
 		const start = screenSample(vm);
-		void wakeRestored(vm, from).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm)).catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
+		// A Save waits from now on, until the wake's tweaks have ended (or the wake ends without them).
+		tweaks.begin(WAKE_WAIT_CAP_MS);
+		void wakeRestored(vm, from).finally(() => tweaks.end()).then(() => checkScreen(vm, start)).then(() => fetchPieces(vm))
+			.catch((e) => log(`[host] android: the start-up chain failed: ${(e as Error)?.message ?? e}`));
 	}
 	// A snapshot session saves from its home screen on: a restored phone is there already, and the look its manifest
 	// names counts as in place (a restored guest prints no look-service line).
@@ -1618,12 +1827,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 
 /**
  * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
- * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then Android's night mode for
- * the visitor (applyNight: none when the snapshot's manifest names their look) and, with a network, the network's
- * renewal (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried
- * three times; a renewal that fails or does not answer is not tried again (facts.networkError): the status line
- * `network` says whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore
- * records `tries`.
+ * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the wake's tweaks
+ * (tweak: the look service on its 20 s check and, after it, Android's night mode for the visitor, applyNight: none when
+ * the snapshot's manifest names their look; the scales); and, with a network, the network's renewal
+ * (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried three times;
+ * a renewal that fails or does not answer is not tried again (facts.networkError): the status line `network` says
+ * whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore records `tries`.
  */
 async function wakeRestored(vm: WorkerKernel, from: Restored) {
 	const { tries } = from;
@@ -1640,7 +1849,7 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 			woke = `${restored}, woken at ${secs()} s`;
 		}
 		status("snapshot", net ? `${woke}; renewing the network` : woke);
-		void applyNight(vm);
+		tweak(vm);
 	});
 	if (!net) return;
 	if (r.network) {
@@ -1687,6 +1896,7 @@ const saveContext = (s: Served): GpuSaveContext => ({
 	kernel: { file: "unkernel.wasm", size: s.kernel.size, sha256: s.kernel.sha256 },
 	distro: { file: "android.erofs", size: s.distro.size, sha256: s.distro.imageSha256 },
 	gl: s.gl, screen: { width: W, height: H, dpi: DPI }, homeMs: marks.home_screen_line ?? 0, look: () => night.look,
+	wakeLook: () => (nightVm ? lookWake(nightVm) : Promise.resolve()),
 	stage: (w) => status("save", `${w} (${secs()} s)`),
 });
 
@@ -1719,7 +1929,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		// A finger held on the screen would be in the snapshot (InputSnapshot), and its release would reach the restored
 		// Android as a tap: no save then, and no new press while one runs (Save my phone's too). A wheel step's swipe ends here.
 		touch.end();
-		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving });
+		const why = saveBlocker({ home: true, fingerDown: touch.fingerDown, saving: touch.saving || phoneSaving, transfer: files.transferring() ?? files.indexing() });
 		if (why) {
 			facts.save = { outcome: "refused", error: why };
 			status("save", `refused: ${why}; the session goes on (${secs()} s)`);
@@ -1731,10 +1941,18 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
 		mark("save_click");
 		try {
-			// The save reads the look from the guest for its manifest: a scheme change waits for its end, and every night
-			// mode command asked for ends first.
+			// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the guest
+			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
+			await waitForTweaks();
 			await night.hold();
-			const r = await saveGpuSnapshot(vm, gpu, saveContext(s), f);
+			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's); from the hook's start the
+			// terminal has no machine (machineEnded, while END_SH runs), so neither the tile nor New shell starts one.
+			const beforeSnapshot = () => {
+				const done = term.end("off");
+				term.machineEnded();
+				return done;
+			};
+			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot }, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
@@ -1748,6 +1966,8 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			log(`[host] android: the save was refused: ${why}`);
 			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
 			touch.saving = false;
+			// The phone runs on: New shell starts a shell again.
+			if (!ended) term.ready(vm);
 			const late = night.release();
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();
@@ -1762,16 +1982,16 @@ let phoneSaveCount = 0;
 let persistAsked = false;
 const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
 
-/** A press of a save: Save my phone ("save"), the Download tile ("download": that save, then its download), the room line's Download a copy ("copy": the save into a file only). */
-type SaveKind = "save" | "download" | "copy";
-/** The running phone's save (phoneSaves), for the room line's Download a copy; null while no phone can save. */
-let phoneSave: ((kind: SaveKind) => void) | null = null;
+/** A press of a save: Save my phone, the Download tile (then its download), the room line's copy (a file only), Share (then the share). */
+type SaveKind = "save" | "download" | "copy" | "share";
+/** The running phone's save (phoneSaves), resolving to its outcome ("saved" when saved); null while no phone can save. */
+let phoneSave: ((kind: SaveKind) => Promise<string>) | null = null;
 
 /**
  * `blob` downloaded as `name` (a Blob URL clicked as an <a download>, revoked a minute later unless `keep`: the caller
- * revokes it); the status line `download` says so. Gives the URL.
+ * revokes it); the status line `download` says so unless `line` is false. Gives the URL.
  */
-function downloadBlob(blob: Blob, name: string, keep = false): string {
+function downloadBlob(blob: Blob, name: string, keep = false, line = true): string {
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement("a");
 	a.href = url;
@@ -1779,7 +1999,8 @@ function downloadBlob(blob: Blob, name: string, keep = false): string {
 	a.click();
 	if (!keep) setTimeout(() => URL.revokeObjectURL(url), 60000);
 	record("downloads", { name, bytes: blob.size, at: Math.round(performance.now()) });
-	status("download", `downloading ${name}, ${sizeText(blob.size)} (${secs()} s)`);
+	// The files portal's downloads give no line: the COPY_PRIVATE toast is about a saved phone.
+	if (line) status("download", `downloading ${name}, ${sizeText(blob.size)} (${secs()} s)`);
 	return url;
 }
 
@@ -1819,14 +2040,15 @@ async function downloadSaved(made?: string) {
 }
 
 /**
- * The running phone's saves: Save my phone (#row-save), the Download tile (#row-download) and the room line's Download a
- * copy (phoneSave "copy"). savePhone() saves the phone while it runs on: into this browser, or for "copy" into Blobs
- * (blobSave), which only the download gets. A press is refused (saveBlocker, nothing written) while a save runs, before
- * the home screen (`home`), while an APK install runs, while the look of Android's night mode is not in place, or with a
- * finger down. A save into the browser over another phone's saved phone asks first (replaceNeeded, askReplace); the same
- * phone re-saves without a question. No input reaches Android from the press until the phone goes on. Its end: the card
- * after the save (its size and time), or for want of room the room line; the Download tile then downloads that save, and
- * a copy downloads its file. A save names the GPU facts the guest saw (phoneGpuFacts: a continued save's, a `restored`
+ * The running phone's saves: Save my phone (#row-save), the Download tile (#row-download), Share (#row-share) and the
+ * room line's Download a copy (phoneSave "copy"). savePhone() saves the phone while it runs on: into this browser, or
+ * for "copy" into Blobs (blobSave), which only the download gets. A press is refused (saveBlocker, nothing written)
+ * while a save runs, while a share sends, before the home screen (`home`), while an APK install runs, while the look of
+ * Android's night mode is not in place, or with a finger down. A save into the browser over another phone's saved phone
+ * asks first (replaceNeeded, askReplace); the same phone re-saves without a question. No input reaches Android from the
+ * press until the phone goes on. Its end: the card after the save (its size and time), or for want of room the room
+ * line; the Download tile then downloads that save, a copy downloads its file, and Share sends that save (sendSaved).
+ * A save names the GPU facts the guest saw (phoneGpuFacts: a continued save's, a `restored`
  * set's gpu.json, or this fresh boot's renderer's), read at the first save, and again after a read that gave none.
  */
 function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Promise<void>, restored: boolean) {
@@ -1841,14 +2063,14 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	let atHome = false;
 	void home.then(() => { atHome = true; });
 	uiCanSave(true);
-	const run = async (kind: SaveKind) => {
+	const run = async (kind: SaveKind): Promise<string> => {
 		// A wheel step's swipe ends here; a finger still down refuses the save.
 		touch.end();
-		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, lookWaits: night.saveWaits() });
+		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits(), transfer: files.transferring() ?? files.indexing() });
 		if (blocked) {
 			record("phoneSaves", { kind, outcome: "refused", error: blocked });
 			status("save", `refused: ${blocked} (${secs()} s)`);
-			return;
+			return "refused";
 		}
 		const n = ++phoneSaveCount, f: GpuSaveFacts = {};
 		keepCopy(null);
@@ -1860,16 +2082,27 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		// The room line stays through a copy (it offers the copy again should this one fail).
 		if (kind !== "copy") uiSaveRoom(null);
 		uiSavedCard(null);
+		// Share's card from here, after the refusal above: a share that runs keeps its own card.
+		const sf = kind === "share" ? shareFacts("send") : null;
+		if (sf) {
+			sharedState(sf, { stage: "saving" });
+			uiShare({ stage: "saving" });
+		}
 		const goesOn = () => { touch.saving = false; };
+		// The terminal's shell ends before the snapshot (after the look check): a share's note says so, else a save's.
+		const beforeSnapshot = () => term.end(kind === "share" ? "share" : "save");
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
+		let share: (() => Promise<void | "other-tab">) | undefined;
 		try {
 			if (kind === "copy") {
 				// The browser keeps too little: the save goes into Blobs and only the download gets it.
 				const copy = blobSave();
 				const gpuSaved = await savedGpu();
+				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
+				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn }, f);
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, into: async () => copy, goesOn, beforeSnapshot }, f);
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -1894,10 +2127,12 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 						void askPersist().then((on) => (facts.persist = on));
 					}
 					const gpuSaved = await savedGpu();
-					// The save reads the look from the guest for its manifest: a scheme change waits for its end.
+					// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the
+					// guest for its manifest: a scheme change waits for its end.
+					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
-						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn,
+						...saveContext(s), release: RELEASE, phoneId, gpuSaved, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
 					}, f);
 					mark(`phone_saved_${n}`);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
@@ -1907,6 +2142,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: null });
 					uiUnreadable(null);
 					if (kind === "download") download = () => downloadSaved(m.made);
+					if (sf) share = () => withSavedLock(() => sendSaved(m.made, sf), holds);
 				}, holds);
 				if (done === "other-tab") throw new Error(OTHER_TAB_SAVED);
 			}
@@ -1925,10 +2161,26 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		}
 		// The save is made and the phone runs; a download that fails leaves it.
 		await download?.().catch((e: unknown) => status("download", `not downloaded: ${firstLine(e)} (${secs()} s)`));
+		// Share's save that did not end saved: the card goes, and its refusal shows as Save's (the status line, the room line).
+		if (sf && !share) {
+			sharedEnd(sf, { kind: "ended", why: "not saved" });
+			uiShare(null);
+		}
+		// The share runs as the saved phone's next task, queued after the save's own: never one inside the other.
+		const shared = await share?.().catch((e: unknown) => `failed: ${firstLine(e)}`);
+		if (sf && shared) {
+			sharedEnd(sf, { kind: "ended", why: shared });
+			uiShare({ stage: "ended", text: shared === "other-tab" ? SHARE_SAVED_CHANGED : shareEndText("send", "broken") });
+		}
+		return String(save.outcome);
 	};
 	$<HTMLButtonElement>("row-save").onclick = () => void run("save");
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
-	phoneSave = (kind) => void run(kind);
+	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
+	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
+		if (await askShare()) void run("share");
+	};
+	phoneSave = (kind) => run(kind);
 }
 
 /**
@@ -1938,28 +2190,19 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
  * question when the browser holds another save) and is continued as Continue my phone continues (the welcome card's
  * choice, at Start). Only on the landing, once main() has read the saved phone; a refusal leaves the saved phone
  * as it was, the save slot and the status line `load` saying why. A file of another kept release's build is that
- * release's page's to load: the save slot links to it (#load-release).
+ * release's page's to load: the save slot links to it (#load-release). Refused while a share sends or is received.
  */
 async function loadSaveFile(f: File) {
 	const say = (x: string) => status("load", `${x} (${secs()} s)`);
+	if (shareRuns()) return say(`refused: ${SHARE_RUNS}`);
 	if (androidUi.get().phase !== "landing") return say(`refused: ${LOAD_NOT_NOW}`);
-	if (!loadOpen || !served) return say(`refused: ${LOAD_NOT_READY}`);
+	if (!loadOpen || !served || receiveRuns) return say(`refused: ${LOAD_NOT_READY}`);
 	if (androidUi.get().loading) return say(`refused: ${LOAD_RUNS}`);
 	const t0 = performance.now();
 	mark("load");
 	uiLoad({ loading: true, loadNote: null, loadRelease: null });
-	// This page must run the file's phone before it may replace the saved one: its CPUs and screen, and this device's
-	// GPU (the check the continue then takes as its own).
 	let gpu: Promise<GpuCheck | null> | undefined;
-	const fits = async (m: SaveManifest) => {
-		savedCpus(m, bootOffered, cpuWish.cores);
-		savedRes(m);
-		const memory = memoryRefusal(m, MEMORY_MIB);
-		if (memory) throw memory;
-		say("checking this device's GPU against the file's");
-		const refused = gpuRefusal(await gpuCheckOf(gpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null), "the file's phone"));
-		if (refused) throw refused;
-	};
+	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
 	try {
 		const r = await withSavedLock(() => loadFile(f, { served, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
@@ -1971,16 +2214,8 @@ async function loadSaveFile(f: File) {
 		mark("loaded");
 		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0) };
 		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, loaded: true };
-		// The browser's saved phone now: the welcome card's (in place of an update or gone card), with its own GPU check.
-		offered = r;
-		uiOldSave(null);
-		uiUnreadable(null);
-		offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
-		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
-		uiWelcome({ note: null });
-		const landing = androidUi.get().phase === "landing";
+		const landing = offerLoaded(r, gpu);
 		say(`loaded ${f.name}, ${sizeText(f.size)}, in ${sec(performance.now() - t0)} s; ${landing ? "continuing it" : "it is the saved phone"}`);
-		if (landing) choose("continue");
 	} catch (e) {
 		const why = firstLine(e);
 		facts.load = { outcome: "refused", file: f.name, why };
@@ -1991,6 +2226,241 @@ async function loadSaveFile(f: File) {
 		uiLoad({ loading: false });
 	}
 }
+
+/** Throws unless this page runs `m`'s phone (CPUs, screen, memory, this GPU); the GPU check goes to `keep` before it is awaited. */
+async function fitsHere(m: SaveManifest, say: (x: string) => void, keep: (gpu: Promise<GpuCheck | null>) => void): Promise<void> {
+	savedCpus(m, bootOffered, cpuWish.cores);
+	savedRes(m);
+	const memory = memoryRefusal(m, MEMORY_MIB);
+	if (memory) throw memory;
+	say("checking this device's GPU against the file's");
+	const gpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
+	keep(gpu);
+	const refused = gpuRefusal(await gpuCheckOf(gpu, "the file's phone"));
+	if (refused) throw refused;
+}
+
+/** A loaded or received phone (`r`) offered on the welcome card with its GPU check, and on the landing continued at once (true). */
+function offerLoaded(r: Saved, gpu: Promise<GpuCheck | null> | undefined): boolean {
+	const m = r.manifest;
+	offered = r;
+	uiOldSave(null);
+	uiUnreadable(null);
+	offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
+	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
+	uiWelcome({ note: null });
+	const landing = androidUi.get().phase === "landing";
+	if (landing) choose("continue");
+	return landing;
+}
+
+/** The share this tab sends and the one it receives, while they run (their buttons, and page.share.drop() for a check). */
+let sending: ReturnType<typeof shareSend> | null = null;
+let receiving: ReturnType<typeof shareReceive> | null = null;
+page.share = { drop: () => (sending ?? receiving)?.drop() };
+
+/** facts.share: the last share's side and the stage it shows, its words, path, bytes moved, time, resumes and outcome; never its link or secret. */
+interface ShareFacts {
+	side: "send" | "get"; stage: string; words: [string, string] | null; via: Via | null; bytes: number; ms: number | null; resumes: number[] | null;
+	outcome: "sent" | "received" | "ended" | null; why: string | null;
+}
+/** A new share's facts, which facts.share holds and its ui states and outcome rewrite in place. */
+function shareFacts(side: ShareFacts["side"]): ShareFacts {
+	const f: ShareFacts = { side, stage: "", words: null, via: null, bytes: 0, ms: null, resumes: null, outcome: null, why: null };
+	facts.share = f;
+	return f;
+}
+/** A ui state a share shows, into its facts: its stage, words, bytes so far and path. */
+function sharedState(f: ShareFacts, st: SendState | GetState | { stage: "saving" }) {
+	f.stage = st.stage;
+	if (st.stage === "words") f.words = [st.words[0], st.words[1]];
+	if (st.stage === "sending" || st.stage === "receiving") Object.assign(f, { bytes: st.n, via: st.via });
+}
+/** A share's outcome (or the page's own end of it, `why`), into its facts and the status line `share`. */
+function sharedEnd(f: ShareFacts, r: SendOutcome | GetOutcome | { kind: "ended"; why: string }) {
+	f.outcome = f.stage = r.kind;
+	if (r.kind === "ended") f.why = r.why;
+	else Object.assign(f, { bytes: r.kind === "sent" ? r.bytes : r.manifest.bytes, ms: r.ms, via: r.via, resumes: [...r.resumes] });
+	status("share", r.kind === "ended" ? `${f.side === "send" ? "the share" : "the receive"} ended: ${r.why} (${secs()} s)` : `${r.kind} ${sizeText(f.bytes)} in ${sec(r.ms)} s (${r.via}${r.resumes.length ? `, resumed at ${r.resumes.join(", ")}` : ""}; ${secs()} s)`);
+}
+
+/** Share sends the saved phone its save made (`made`), as a saved-phone task: the tab keeps the lock until the share ends, machine or not. */
+async function sendSaved(made: string, f: ShareFacts): Promise<void> {
+	const saved = await readSaved();
+	if (!isSaved(saved) || saved.manifest.made !== made) {
+		sharedEnd(f, { kind: "ended", why: "saved-changed" });
+		return uiShare({ stage: "ended", text: SHARE_SAVED_CHANGED });
+	}
+	// Someone opened the link: an expiry after that is Send not pressed.
+	let joined = false;
+	const s = shareSend({
+		env: browserEnv, page: PAGE, base: PAGE_BASE, manifest: saved.manifest, part: (n) => savedFile(saved.slot, n),
+		ui: (st) => {
+			if (st.stage !== "waiting") joined = true;
+			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
+			if (st.stage === "joined" && androidUi.get().share?.stage !== "joined") {
+				uiToast({ msg: SHARE_JOINED, stay: true });
+				if (androidUi.get().layout === "stack") openMore();
+			}
+			sharedState(f, st);
+			uiShare(st);
+		},
+	});
+	sending = s;
+	const r = await s.done.finally(() => { sending = null; });
+	sharedEnd(f, r);
+	if (r.kind === "sent") uiShare({ stage: "sent", bytes: r.bytes, ms: r.ms });
+	// This side's own Cancel: the card goes.
+	else if (r.mine) uiShare(null);
+	else uiShare({ stage: "ended", text: shareEndText("send", r.why, r.note, joined), ...(r.why === "no-path" ? { copy: made } : {}) });
+}
+
+/** Copy link (#share-copy): the waiting card's link to the clipboard, else selected in its field to copy by hand. */
+function copyShareLink() {
+	const st = androidUi.get().share;
+	if (st?.stage !== "waiting") return;
+	void copyLink(st.link, navigator.clipboard).then((ok) => {
+		if (ok) return uiToast({ msg: LINK_COPIED });
+		const field = document.querySelector<HTMLInputElement>("#share-link");
+		field?.focus();
+		field?.select();
+	});
+}
+
+/** Settles once main() has the visit's session (a dev server's at once): a share link's receive starts after it. */
+let sessionOk: () => void = () => {};
+const sessionReady = new Promise<void>((resolve) => { sessionOk = resolve; });
+/** A receive runs (startReceive, until its end). */
+let receiveRuns = false;
+/** The running receive's end (true: it wrote and offered a phone); null when none runs. */
+let shareEnd: Promise<boolean> | null = null;
+/** The landing's saved-phone cards as the visit set them, hidden while a receive runs and back after one that brought no phone. */
+let heldCards: Pick<AndroidUi, "welcome" | "oldSave" | "unreadableSave"> | null = null;
+
+/** The link's phone received in one saved-phone task, checked and written as a loaded file, its end in shareEnd; false when none starts. */
+function startReceive(): boolean {
+	const secret = shareSecret;
+	if (!secret || receiveRuns || !served || !loadOpen || androidUi.get().phase !== "landing") return false;
+	receiveRuns = true;
+	const f = shareFacts("get");
+	const say = (x: string) => status("share", `${x} (${secs()} s)`);
+	const ui = androidUi.get();
+	heldCards = { welcome: ui.welcome, oldSave: ui.oldSave, unreadableSave: ui.unreadableSave };
+	uiWelcome(null);
+	uiOldSave(null);
+	uiUnreadable(null);
+	uiLoad({ canLoad: false });
+	let gpu: Promise<GpuCheck | null> | undefined;
+	const got = withSavedLock(async () => {
+		const r = shareReceive({
+			env: browserEnv, page: PAGE, secret,
+			check: async (m) => {
+				const e = saveBuildMismatch(m, served!);
+				if (e) throw e;
+				await fitsHere(m, say, (g) => { gpu = g; });
+			},
+			replace: (m) => askToReplace(m, (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null)),
+			writer: () => beginSave(),
+			// A link works once in this browser: the room ids of links it opened, a day each.
+			used: usedRooms({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }),
+			ui: (st) => {
+				// The room answered: the link is used, so the secret goes.
+				if (st.stage !== "joining") shareSecret = null;
+				sharedState(f, st);
+				uiReceive(st);
+			},
+		});
+		receiving = r;
+		const out = await r.done.finally(() => { receiving = null; });
+		// A replace question still open was this receive's: it goes with it.
+		answerReplace(false);
+		return { out, saved: out.kind === "received" ? await readSaved() : null };
+	}, holds);
+	// The receive's end, which startPhone awaits before any visit: true once its phone is offered (and Continue pressed).
+	// It always settles: a throw in its last step (store writes) still gives what it brought.
+	let brought = false;
+	shareEnd = got.then((g) => {
+		// Cleared before the offer presses Continue: a Continue that then fails visits, with no second Continue of it.
+		shareEnd = null;
+		if (g === "other-tab") {
+			sharedEnd(f, { kind: "ended", why: "other-tab" });
+			return { stage: "ended", text: RECEIVE_OTHER_TAB } as const;
+		}
+		const { out, saved } = g;
+		sharedEnd(f, out);
+		if (out.kind === "received" && isSaved(saved)) {
+			facts.saved = { made: saved.manifest.made, bytes: saved.manifest.bytes, release: saved.manifest.release, offered: true, received: true };
+			heldCards = null;
+			brought = true;
+			// The browser is asked to keep its storage for the received phone, as a visit asks (a share load runs none).
+			void askPersist().then((on) => (facts.persist = on));
+			offerLoaded(saved, gpu);
+			return null;
+		}
+		if (out.kind === "ended" && (out.why === "gone" || out.why === "taken" || out.why === "used")) shareSecret = null;
+		// This side's Cancel or its No to the replace question: the card goes, the old save stays.
+		if (out.kind === "ended" && out.mine) return null;
+		return { stage: "ended", text: out.kind === "ended" ? shareEndText("get", out.why, out.note) : shareEndText("get", "broken") } as const;
+	}).catch((e: unknown) => {
+		sharedEnd(f, { kind: "ended", why: `failed: ${firstLine(e)}` });
+		return { stage: "ended", text: shareEndText("get", "broken") } as const;
+	}).then((card) => {
+		receiveRuns = false;
+		shareEnd = null;
+		uiReceive(card);
+		uiLoad({ canLoad: loadOpen });
+		if (heldCards) {
+			uiWelcome(heldCards.welcome);
+			uiOldSave(heldCards.oldSave);
+			uiUnreadable(heldCards.unreadableSave);
+			heldCards = null;
+		}
+		return brought;
+	}).catch(() => brought);
+	return true;
+}
+
+/** Reloads, a link's secret kept for the next load's first script only; held as Restart is (SAVE_HOLDS, SHARE_HOLDS). */
+function reloadKeepingShare() {
+	if (writesSaved() || shareRuns()) return uiToast({ msg: writesSaved() ? SAVE_HOLDS : SHARE_HOLDS, stay: true });
+	try { if (shareSecret) keepForReload(sessionStorage, shareSecret); } catch { /* no session storage: the reload loses the link, not itself */ }
+	location.reload();
+}
+
+/**
+ * A link opened where a phone runs: the question first; a copy saved and downloaded (or not), then the reload; Cancel
+ * drops it. A refused save says why (its status line's toast) and the question comes again, the link kept.
+ */
+async function receiveWhileRunning(secret: string) {
+	for (;;) {
+		const a = await askReceiveRunning();
+		// Another link came meanwhile: the question is its own now.
+		if (shareSecret !== secret) return;
+		if (a === null) return void (shareSecret = null);
+		if (a === "nosave") return reloadKeepingShare();
+		// No phone can save yet (it still starts): Android is not at its home screen.
+		if (!phoneSave) status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
+		else if ((await phoneSave("download")) === "saved") return reloadKeepingShare();
+	}
+}
+
+// A share link opened in this tab after its load (the hash changed: no load, so no first script): its secret out of
+// the address bar at once; refused while a phone loads into the browser, received on the landing, a reload with it
+// after the phone ended, or asked about where a phone runs.
+addEventListener("hashchange", () => {
+	const secret = secretOf(location.hash);
+	if (!secret) return;
+	try {
+		history.replaceState(history.state, "", location.pathname + location.search);
+	} catch { /* a browser that refuses a burst of history calls: the address keeps it for now, the page still takes it */ }
+	const ui = androidUi.get();
+	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
+	shareSecret = secret;
+	// On the landing a receive that starts stops the running visit (a download of the set; at Start, nothing to stop).
+	if (ui.phase === "landing") return void sessionReady.then(() => { if (startReceive()) current?.abort(new ShareCame()); });
+	if (ui.ended) return reloadKeepingShare();
+	void receiveWhileRunning(secret);
+});
 
 // One paint per animation frame: the renderer's new present first (scanoutPainter), kwfb's frames until Android's
 // first page flip. A press or a right click on the screen starts a probe: the time until the screen changes (>5% of
@@ -2186,9 +2656,14 @@ function inputs(vm: KernelHandle) {
 	$("row-back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
 	$("row-home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
 	$("row-apps").onclick = () => { if (!touch.saving) void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}); };
-	// Off and Stop wait for a save that runs: the machine's end would cut the save short.
+	// Off and Stop wait for a save that runs: the machine's end would cut the save short. The terminal's session ends
+	// with the machine at once (machineEnded: no END_SH to wait for), so Off is never held by it.
 	const stop = () => {
-		if (!writesSaved()) return void vm.stop({ reason: "stopped from the page" });
+		if (!writesSaved()) {
+			void vm.stop({ reason: "stopped from the page" });
+			term.machineEnded();
+			return;
+		}
 		log(`[host] android: Off or Stop refused: ${SAVE_HOLDS}`);
 		uiToast({ msg: SAVE_HOLDS, stay: true });
 	};
@@ -2197,9 +2672,10 @@ function inputs(vm: KernelHandle) {
 	$("stop").onclick = stop;
 }
 
-// A save, or a loaded file, that still writes the browser's saved phone: the browser asks before the tab goes.
+// A save, a loaded file or a received share that still writes the browser's saved phone, or a share that sends it: the
+// browser asks before the tab goes. A phone that only runs ends without a question, as on any navigation.
 addEventListener("beforeunload", (e) => {
-	if (!writesSaved()) return;
+	if (!writesSaved() && !shareRuns()) return;
 	e.preventDefault();
 	e.returnValue = "";
 });
@@ -2207,7 +2683,7 @@ addEventListener("beforeunload", (e) => {
 uiMachineRan();
 main().catch((e: unknown) => {
 	status("stage", `failed: ${(e as Error).message}`);
-	page.error = String((e as Error)?.stack ?? e);
+	page.error = hideRelay(String((e as Error)?.stack ?? e), relay.use, location.host);
 	startMark(false);
 	// The panel's state line says Ended, not Starting, beside the card.
 	setRunningSince(null);
@@ -2216,6 +2692,8 @@ main().catch((e: unknown) => {
 	uiError("Android did not start", withLimitHint((e as Error)?.message ?? String(e)));
 	// No machine: the buttons that need one do nothing, and a dropped APK says why.
 	apk.never("Android did not start");
+	files.never("Android did not start");
+	term.never("Android did not start");
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

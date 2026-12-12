@@ -60,6 +60,8 @@ export type ReportFacts = {
 	kernel?: string;
 	renderer?: string;
 	set?: string;
+	/** Whose relay the phone's internet goes through (wasmdroid-relay.ts relayReport), never its address. */
+	relay?: string;
 	gpu?: GpuCheck | null;
 	ua: string;
 	cores?: number;
@@ -79,6 +81,7 @@ export function reportText(f: ReportFacts): string {
 		["kernel", f.kernel],
 		["renderer", f.renderer],
 		["set", f.set],
+		["relay", f.relay],
 		["gpu", f.gpu ? (f.gpu.error !== undefined ? `${f.gpu.renderer}; check failed: ${f.gpu.error}` : `${f.gpu.renderer}; covers 1 ${f.gpu.covers?.[1]} 2 ${f.gpu.covers?.[2]}${f.gpu.diffs?.length ? `; ${f.gpu.diffs.join(", ")}` : ""}`) : undefined],
 		["browser", f.ua],
 		["cores", f.cores?.toString()],

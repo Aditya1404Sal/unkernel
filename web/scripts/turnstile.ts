@@ -7,11 +7,11 @@
 /** Cloudflare's always-passing site key (its matching secret accepts any token). */
 export const TURNSTILE_TEST_KEY = "1x00000000000000000000AA";
 
-/** The key for a build: `dev` (the dev server) and a build without the android page (`android` false) take the test key by default. */
-export function turnstileKeyFor(env: Record<string, string | undefined>, dev: boolean, android = true): string {
+/** The key for a build: `dev` (the dev server), a build without the android page (`android` false) and a local run (`local`, which never loads the human check) take the test key by default. */
+export function turnstileKeyFor(env: Record<string, string | undefined>, dev: boolean, android = true, local = false): string {
 	const given = env.KW_TURNSTILE_SITE_KEY?.trim();
 	const testOk = env.KW_TURNSTILE_TEST === "1";
-	if (dev || !android) return given || TURNSTILE_TEST_KEY;
+	if (dev || !android || local) return given || TURNSTILE_TEST_KEY;
 	if (!given) {
 		if (testOk) return TURNSTILE_TEST_KEY;
 		throw new Error("KW_TURNSTILE_SITE_KEY is not set: a production build of the android page needs its Turnstile site key (KW_TURNSTILE_TEST=1 builds with Cloudflare's test key, for a local site)");

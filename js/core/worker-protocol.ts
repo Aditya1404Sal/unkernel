@@ -197,6 +197,11 @@ export type ToWorker =
 	 * `value` true (taken) or false (the file is missing or short, or the disk refused it; the reason is in the log).
 	 */
 	| { t: "extend-front"; id: number; disk: "distro"; opfs: string; offset: number; bytes: number }
+	/**
+	 * Fetch [start, end) of the distro image (served offsets) into its disk's chunk cache before the guest reads it
+	 * (HttpBase.fetchRange). Answered by "disk-result" with `value` the bytes it brought (0: all were here already).
+	 */
+	| { t: "fetch-range"; id: number; disk: "distro"; start: number; end: number }
 	/** The owner's answer to "renew-session" `id`: whether to ask the refused range again. */
 	| { t: "renew-session-result"; id: number; ok: boolean }
 	/** Evdev calls, in order (EVDEV_OP triples). */

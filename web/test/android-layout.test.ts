@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's layout rule (src/android-layout.ts): wide or stacked, and the column width; the
-// running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers.
+// running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
+// the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the settings' Phone card and
+// Internet choices; and the root terminal's sheet and panel (the keyboard, the theme's palettes).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, stackedPhoneHeight, stagePadX, widePhoneHeight,
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize, portalPlace, stackedPhoneHeight,
+	stagePadX, widePhoneHeight,
 } from "../src/android-layout.ts";
+import { MOVE } from "../src/files-flow.ts";
 
 const S = { w: 1080, h: 1920 };
 const S2 = { w: 1440, h: 2560 };
@@ -139,4 +143,168 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-frame', narrow)["--bezel"], "0px");
 	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-cc', narrow).padding, "6px 8px 10px");
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
+});
+
+test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
+	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });
+	assert.deepEqual(portalPlace(100, "wide"), { size: 76, edge: false, label: false });
+	assert.deepEqual(portalPlace(70, "wide"), { size: 104, edge: true, label: false });
+	assert.deepEqual(portalPlace(500, "stack"), { size: 104, edge: true, label: false });
+	// The bounds: the label from 120 px, the edge under 80 px, full size from 128 px.
+	assert.deepEqual(portalPlace(120, "wide"), { size: 96, edge: false, label: true });
+	assert.deepEqual(portalPlace(119.5, "wide"), { size: 95.5, edge: false, label: false });
+	assert.deepEqual(portalPlace(80, "wide"), { size: 56, edge: false, label: false });
+	assert.deepEqual(portalPlace(79.9, "wide"), { size: 104, edge: true, label: false });
+	assert.deepEqual(portalPlace(128, "wide"), { size: 104, edge: false, label: true });
+});
+
+test("android.css times the move with MOVE's numbers", () => {
+	const page = decls("#android");
+	const times: Array<[string, number]> = [
+		["--files-open", MOVE.openMs], ["--files-suck", MOVE.suckMs], ["--files-beam", MOVE.beamMs], ["--files-close", MOVE.closeMs],
+		["--files-hud-open", MOVE.hudOpenMs], ["--files-hud-end", MOVE.hudEndMs], ["--files-fly", MOVE.flyMs], ["--files-fade", MOVE.fadeMs],
+	];
+	for (const [name, ms] of times) assert.equal(page[name], `${ms}ms`, name);
+	// Every step's animation takes its time from those variables; only the endless loops (the spin, the pulse, the
+	// blink of TAP TO OPEN) have their own.
+	const files = [...css.matchAll(/([^{}]*\.files-[^{}]*)\{([^{}]*)\}/g)];
+	assert.ok(files.length > 10, "the .files-* rules");
+	for (const [, sel, body] of files) {
+		for (const m of body!.matchAll(/(?:^|;)\s*animation:\s*([^;]+)/g)) {
+			const a = m[1]!.trim();
+			if (a === "none" || /\binfinite\b/.test(a)) continue;
+			assert.match(a, /var\(--files-(open|suck|beam|close|hud-open|hud-end|fly|fade)\)/, `${sel!.trim()}: ${a}`);
+		}
+	}
+});
+
+test("android.css: the files tiles sit after Install APK in the wide grid; each layout hides the other's buttons", () => {
+	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"apk addfiles" "getfiles full" "look restart"/);
+	assert.equal(decls('#android[data-layout="wide"] #row-addfiles')["grid-area"], "addfiles");
+	assert.equal(decls('#android[data-layout="wide"] #row-getfiles')["grid-area"], "getfiles");
+	assert.match(css, /#android\[data-layout="stack"\] :is\(#row-addfiles, #row-getfiles\) \{ display: none; \}/);
+	assert.match(css, /#android\[data-layout="wide"\] :is\([^)]*#row-files[^)]*\)/);
+	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-addfiles, #row-getfiles, #row-files/);
+	// The Get files panel covers the column, opaque, with its own scroll.
+	const panel = decls("#files-panel");
+	assert.equal(panel.position, "absolute");
+	assert.equal(panel["overflow-y"], "auto");
+});
+
+test("android.css: under reduced motion the portal and the HUD fade, with no move; id rules with !important outrank style.css's global `animation: none !important`", () => {
+	const page = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	assert.match(page, /@media \(prefers-reduced-motion: reduce\) \{ \*, \*::before, \*::after, ::backdrop \{ animation: none !important;/);
+	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf("@keyframes files-fade-out"));
+	assert.ok(at > 0, "the files portal's reduced-motion block");
+	const fade = "files-fade var(--files-fade) both !important", fadeOut = "files-fade-out var(--files-fade) both !important";
+	assert.equal(decls("#files-portal", at).animation, fade);
+	assert.equal(decls('#files-portal[data-step="close"]', at).animation, fadeOut);
+	assert.equal(decls("#files-hud, #files-hud-stage", at).animation, fade);
+	assert.equal(decls('#files-hud[data-step="end"], #files-hud-stage[data-step="end"]', at).animation, fadeOut);
+	assert.equal(decls(".files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly", at).display, "none");
+});
+
+test("android.css: on a stacked page a Save's move plays over the Files sheet, and its portal lets taps through to the sheet", () => {
+	assert.equal(decls('#android[data-layout="stack"] :is(#android-settings, #files-sheet)')["z-index"], "var(--z-menu)");
+	assert.equal(decls('#android[data-layout="stack"] .files-move:has(> #files-portal[data-kind="out"])')["z-index"], "calc(var(--z-menu) + 1)");
+	assert.equal(decls('#android[data-layout="stack"] #files-portal[data-kind="out"]')["pointer-events"], "none");
+	// The move and the sheet share #android's stacking context: the stage makes none (container-type applies no layout
+	// containment), so the move's z-index is compared with the sheet's.
+	const stage = decls("#left");
+	assert.match(stage["container-type"] ?? "", /^(size|inline-size)$/);
+	for (const p of ["z-index", "isolation", "transform", "translate", "scale", "rotate", "filter", "opacity", "contain", "will-change", "backdrop-filter", "mix-blend-mode"]) {
+		assert.equal(stage[p], undefined, `#left ${p}`);
+		assert.equal(decls(".files-move")[p], undefined, `.files-move ${p}`);
+	}
+});
+
+test("the settings are one item of the wide grid: the Phone card's rows, then Internet's choices as tiles", () => {
+	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /<div className="cc-relay">/);
+	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"rule2 rule2" "settings settings" "rule3 rule3"/);
+	assert.equal(decls('#android[data-layout="wide"] .cc-settings')["grid-area"], "settings");
+	// A card row: the label at the start, the control at the end, 12 px between them at least; a hairline between rows.
+	const cardRow = decls(".cc-card-row");
+	assert.equal(cardRow.display, "flex");
+	assert.equal(cardRow["justify-content"], "space-between");
+	assert.equal(cardRow.gap, "12px");
+	assert.equal(decls(".cc-card-row + .cc-card-row")["border-top"], "1px solid var(--color-line)");
+	// A tile: its name shrinks before its tag; the address field shrinks so Use stays in a 340 px sheet.
+	assert.equal(decls(".cc-choice")["grid-template-columns"], "minmax(0, 1fr) auto");
+	assert.equal(decls(".cc-choice-more")["grid-template-columns"], "minmax(0, 1fr) auto");
+	// A press anywhere on a tile is its radio's (stretched over the tile), Set up and the field above it.
+	assert.equal(decls(".cc-choice").position, "relative");
+	assert.equal(decls(".cc-choice-radio::after").position, "absolute");
+	assert.equal(decls(".cc-choice-radio::after").inset, "0");
+	assert.equal(decls(".cc-choice-setup .btn")["z-index"], "1");
+	assert.equal(decls(".cc-choice-more")["z-index"], "1");
+	// The pending banner in the warning tint, in both themes' tokens.
+	const banner = decls(".cc-relay-banner");
+	assert.match(banner.border ?? "", /var\(--color-warn\)/);
+	assert.match(banner.background ?? "", /var\(--color-warn\)/);
+});
+
+test("the Terminal tile is its own row under the tiles, and the column holds the overlay", () => {
+	// Under the last tile row (the files tiles sit between Install APK and Full screen).
+	assert.match(css, /"look restart" "term term" "nostore nostore"/);
+	assert.match(css, /#android\[data-layout="wide"\] #row-term \{[^}]*grid-area: term/);
+	assert.match(css, /#android\[data-layout="wide"\] #android-column \{[^}]*position: relative/);
+	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-term/);
+	// While the panel shows, the column does not scroll: the overlay (inset 0) stays on the column's box.
+	assert.match(css, /#android-column:has\(#term-panel:not\(\[data-hidden\]\)\) \{[^}]*overflow: hidden/);
+	assert.equal(decls('#android[data-layout="wide"] #row-term')["margin-top"], "8px");
+});
+
+test("below 640 px the Terminal tile shows its icon only, so the slim row keeps its two lines at 390 px (F4)", () => {
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	assert.equal(decls('#android[data-layout="stack"] #row-term .cc-term-name', narrow).display, "none");
+	assert.ok(!css.slice(0, narrow).includes("#row-term .cc-term-name"), "the name hides only below 640 px");
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /id="row-term"[^>]*aria-label=\{TERM_LABEL\}/);
+	assert.match(row, /<PromptIcon size=\{16\} \/><span className="cc-term-name">\{TERM_LABEL\}<\/span><\/button>/);
+});
+
+test("below 640 px Files and Theme show their icons only too, so the phone-width row keeps two lines at 390 px (I7)", () => {
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	for (const [id, name] of [["row-files", "cc-files-name"], ["row-look", "cc-look-name"]]) {
+		assert.equal(decls(`#android[data-layout="stack"] #${id} .${name}`, narrow).display, "none", id);
+		assert.ok(!css.slice(0, narrow).includes(`#${id} .${name}`), `${id}'s name hides only below 640 px`);
+	}
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /id="row-files"[^>]*aria-label=\{FILES_LABEL\}/);
+	assert.match(row, /<PortalIcon size=\{16\} \/><span className="cc-files-name">\{FILES_LABEL\}<\/span><\/button>/);
+	assert.match(row, /id="row-look"[^>]*aria-label=\{THEME_LABEL\}/);
+	assert.match(row, /<SunIcon size=\{16\} \/>\}<span className="cc-look-name">\{THEME_LABEL\}<\/span><\/button>/);
+});
+
+test("the console sheet sits on the keyboard and never zooms the page (Review Focus 4)", () => {
+	assert.match(css, /#term-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--kb-inset, 0px\)/s);
+	assert.match(css, /max-height: min\(70dvh, calc\(var\(--vvh, 100dvh\) - 16px\)\)/);
+	assert.match(css, /@media \(pointer: coarse\) \{[^}]*#term-input \{[^}]*font-size: 16px/s);
+	// Mobile-first: the centred variant is under 640 px and up, and the last 639.98 px block is untouched by the sheet.
+	assert.match(css, /@media \(min-width: 640px\) \{[^}]*#term-sheet \{[^}]*left: 50%;[^}]*translate: -50% 0;[^}]*width: min\(560px, 100vw\)/s);
+	// The bottom padding clears the home bar only while no keyboard covers it.
+	assert.match(css, /#term-sheet \{[^}]*padding-bottom: max\(12px, calc\(12px \+ var\(--sb\) - var\(--kb-inset, 0px\)\)\)/s);
+});
+
+test("the terminal follows the page's theme: the dark palette by default, the light one under data-theme light (Review Focus 6)", () => {
+	assert.match(css, /#term-panel \.wterm \{[^}]*--term-bg: #000;[^}]*--term-color-1: #ff6166;/s);
+	assert.match(css, /:root\[data-theme="light"\] #term-panel \.wterm \{[^}]*--term-bg: #ffffff;[^}]*--term-color-1: #de333f;/s);
+	assert.match(css, /#term-panel\[data-hidden\] \{[^}]*visibility: hidden/);
+	// wterm's own box (a padding, a radius, a shadow, no height) reset as style.css does for its terminals, so fit()
+	// measures the panel's box; the palettes are style.css's two, value for value.
+	assert.match(css, /#term-panel \.wterm \{[^}]*width: 100%; height: 100%; padding: 0; border-radius: 0; box-shadow: none;/s);
+	const style = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	const vars = (src: string, sel: string) => {
+		const at = src.indexOf(`\n${sel} {`);
+		assert.ok(at >= 0, sel);
+		return src.slice(src.indexOf("{", at) + 1, src.indexOf("}", at)).match(/--term-[\w-]+: [^;]+;/g);
+	};
+	assert.deepEqual(vars(css, "#term-panel .wterm")?.filter((d) => d !== "--term-font-family: var(--font-mono);"), vars(style, "#workspace .wterm")?.filter((d) => !d.startsWith("--term-font-family")));
+	assert.deepEqual(vars(css, ':root[data-theme="light"] #term-panel .wterm'), vars(style, ':root[data-term-theme="light"] #workspace .wterm'));
+	// The panel sits on a wide touch device's keyboard; its keys are touch-sized there; iOS never zooms into wterm's input.
+	assert.match(css, /#term-panel \{[^}]*position: absolute;[^}]*bottom: var\(--kb-inset, 0px\)/s);
+	assert.match(css, /\n\.term-key \{[^}]*height: 32px;/);
+	assert.match(css, /@media \(pointer: coarse\) \{\s*\.term-key \{ height: 40px;/);
+	assert.match(css, /@supports \(-webkit-touch-callout: none\) \{ #term-panel textarea \{ font-size: 16px !important; \} \}/);
 });
