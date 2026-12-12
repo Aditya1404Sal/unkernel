@@ -141,10 +141,10 @@ out ntfs-3g and the WebView. The list below comes from the notices and
 from the image's files.
 
 wasmdroid.dev's kernel bundle (`/<release>/_android/unkernel.wasm`) is
-built from the same fork, branch
-[`wasmdroid/v3`](https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3):
+built from the same fork, at commit
+[`895a31e`](https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5):
 its `kernel/` folder and
-[`kernel/patches/linux`](https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/v3/kernel/patches/linux),
+[`kernel/patches/linux`](https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux),
 not from pithings/unkernel's.
 
 Its GPL and LGPL parts include:

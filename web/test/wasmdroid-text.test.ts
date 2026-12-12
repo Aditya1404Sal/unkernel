@@ -948,6 +948,8 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.match(thirdParty, /is at <https:\/\/github\.com\/pithings\/unkernel>, unless a section below\nsays otherwise\./);
 	assert.ok(androidPart.includes("wasmdroid.dev's kernel bundle (`/<release>/_android/unkernel.wasm`) is"));
 	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android"));
+	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux"));
+	assert.ok(!androidPart.includes("tree/wasmdroid/v3"));
 	assert.ok(!androidPart.includes("the owner's"));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
