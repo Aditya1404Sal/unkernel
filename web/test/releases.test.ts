@@ -125,6 +125,15 @@ test("saveChoice: a 16 save of a kept release's images → update, android 16", 
 	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B17 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "17" });
 });
 
+test("saveChoice: a 17 save of v9's build gets the update to v9 when the page serves the new 17 build", () => {
+	// v10.1 rebuilt release v10 with a new 17 image: v9 keeps the old 17 build, v10 names the new one.
+	const N17 = { ...B17, image: sha("c") }, builds: PageBuilds = { "17": N17, "16": B16 };
+	const v9 = release("v9", B17), v10 = release("v10", N17, { images: { "16": B16.image } });
+	for (const id of ["v9", "v10"]) assert.deepEqual(saveChoice(saveManifest({ release: id }), builds, [v9, v10], MIB), { kind: "update", old: v9, latest: v10, android: "17" }, id);
+	// A save of the new 17 build continues.
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: N17 }), builds, [v9, v10], MIB), { kind: "continue", android: "17" });
+});
+
 test("saveChoice: a save of nothing kept → gone", () => {
 	const v10 = release("v10", B17, { images: { "16": B16.image } });
 	const m = saveManifest({ release: "v10", build: { ...B16, image: sha("9") } });

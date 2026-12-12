@@ -59,11 +59,11 @@ test("RES: the two screen sizes only", () => {
 		"1440": { width: 1440, height: 2560, dpi: 640 },
 	});
 });
-test("defaultRestore: 17 at each of its four sets → v9's URLs", () => {
-	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v9/1080/set.json");
-	assert.equal(defaultRestore("17", "1080", 8), "/lineage/v9/1080/set.json");
-	assert.equal(defaultRestore("17", "1440", 4), "/lineage/v9/1440/set.json");
-	assert.equal(defaultRestore("17", "1440", 8), "/lineage/v9/1440/set.json");
+test("defaultRestore: 17 at each of its four sets → its URLs under /lineage/v10/17/", () => {
+	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v10/17/1080/set.json");
+	assert.equal(defaultRestore("17", "1080", 8), "/lineage/v10/17/1080/set.json");
+	assert.equal(defaultRestore("17", "1440", 4), "/lineage/v10/17/1440/set.json");
+	assert.equal(defaultRestore("17", "1440", 8), "/lineage/v10/17/1440/set.json");
 });
 test("defaultRestore: 16 at 1440/4 → /lineage/v10/16/1440/set.json (15 at its own)", () => {
 	assert.equal(defaultRestore("16", "1440", 4), "/lineage/v10/16/1440/set.json");
@@ -78,8 +78,8 @@ test("defaultRestore: 16 at 1440/8 → null (a fresh boot), and at 1080/8", () =
 	assert.equal(defaultRestore("16", "1080", 8), null);
 	assert.equal(defaultRestore("15", "1440", 8), null);
 });
-test("savedGpuUrl: each version's gpu.json, 17's at v9's path", () => {
-	assert.equal(savedGpuUrl("17"), "/lineage/v9/gpu.json");
+test("savedGpuUrl: each version's gpu.json", () => {
+	assert.equal(savedGpuUrl("17"), "/lineage/v10/17/gpu.json");
 	assert.equal(savedGpuUrl("16"), "/lineage/v10/16/gpu.json");
 	assert.equal(savedGpuUrl("15"), "/lineage/v10/15/gpu.json");
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Android versions wasmdroid serves: each one's LineageOS, browser names and site paths (17 keeps v9's), and the
+// The Android versions wasmdroid serves: each one's LineageOS, browser names (17 keeps v9's) and site paths, and the
 // version a visit runs (versionOf). Data and pure functions with type imports only, so no import cycle can form.
 
 import type { Disk } from "./android-manifest.ts";
@@ -76,9 +76,9 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		disk: { name: "android", version: "gpu1" },
 		savedDir: "wasmdroid-saved",
 		storeDir: "wasmdroid",
-		sets: "/lineage/v9/sets.json",
-		gpu: "/lineage/v9/gpu.json",
-		set: { "1080": "/lineage/v9/1080/set.json", "1440": "/lineage/v9/1440/set.json" },
+		sets: "/lineage/v10/17/sets.json",
+		gpu: "/lineage/v10/17/gpu.json",
+		set: { "1080": "/lineage/v10/17/1080/set.json", "1440": "/lineage/v10/17/1440/set.json" },
 		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
 		signIn: true,
 	},

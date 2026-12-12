@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The Android versions the page serves (src/android-versions.ts): each version's names in the browser and paths on the
-// site (17 keeps v9's), which version a visit runs (versionOf), the choices a link to a one-set version starts at
+// site (17 keeps v9's names; its sets are v10's), which version a visit runs (versionOf), the choices a link to a one-set version starts at
 // (oneSet, linkChoices), and the page's files per version (android-manifest.ts servedFor, servedVersions).
 //
 //   node --test web/test/android-versions.test.ts
@@ -12,7 +12,7 @@ import { servedFor, servedVersions, type AndroidPage } from "../src/android-mani
 
 const sha = (c: string) => c.repeat(64);
 
-test("17's names are v9's", () => {
+test("17's names are v9's, its sets v10's", () => {
 	assert.deepEqual(ANDROID_VERSIONS, ["15", "16", "17"]);
 	assert.equal(DEFAULT_ANDROID, "17");
 	assert.equal(ANDROID_KEY, "wasmdroid.android");
@@ -23,9 +23,9 @@ test("17's names are v9's", () => {
 		disk: { name: "android", version: "gpu1" },
 		savedDir: "wasmdroid-saved",
 		storeDir: "wasmdroid",
-		sets: "/lineage/v9/sets.json",
-		gpu: "/lineage/v9/gpu.json",
-		set: { 1080: "/lineage/v9/1080/set.json", 1440: "/lineage/v9/1440/set.json" },
+		sets: "/lineage/v10/17/sets.json",
+		gpu: "/lineage/v10/17/gpu.json",
+		set: { 1080: "/lineage/v10/17/1080/set.json", 1440: "/lineage/v10/17/1440/set.json" },
 		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
 		signIn: true,
 	});

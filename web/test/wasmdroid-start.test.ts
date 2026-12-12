@@ -493,7 +493,7 @@ test("android.ts: a visit restores its version's own set at the count decided be
 	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
 	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
 	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");
-	assert.ok(!src.includes("/lineage/v9/"), "no path of 17's in the page");
+	assert.ok(!src.includes("/lineage/v9/") && !src.includes("/lineage/v10/17/"), "no path of 17's in the page");
 });
 
 test("android.ts: only a visit sets what is kept, the image's front and the pieces, so a share visit shows no Delete download and fetches no front or pieces", () => {

@@ -7,7 +7,7 @@
 // starts; its front list holds the reads inside the front, which only a phone with no front stored (a received phone)
 // requests: a disk with its front skips them (HttpBase.fetchRange).
 
-import android520b858574f927b5 from "./look-ranges/android-520b858574f927b5.ts";
+import android5872c7aa99d993ed from "./look-ranges/android-5872c7aa99d993ed.ts";
 import android253a25a21561e086 from "./look-ranges/android-253a25a21561e086.ts";
 import androidfff1f49ee9fff73f from "./look-ranges/android-fff1f49ee9fff73f.ts";
 
@@ -24,7 +24,7 @@ export interface LookList { partial: boolean; ranges: LookRangeList; front?: Loo
 export interface LookRanges { image: string; sha256: string; frontBytes?: number; dark: LookList; light: LookList }
 
 /** Every image's ranges. */
-export const LOOK_RANGES: readonly LookRanges[] = [android520b858574f927b5, android253a25a21561e086, androidfff1f49ee9fff73f];
+export const LOOK_RANGES: readonly LookRanges[] = [android5872c7aa99d993ed, android253a25a21561e086, androidfff1f49ee9fff73f];
 
 /** The ranges of the served file whose SHA-256 is `sha256` (Served.distro.sha256); null when none were made for it. */
 export const lookRangesFor = (sha256: string): LookRanges | null => LOOK_RANGES.find((l) => l.sha256 === sha256) ?? null;
