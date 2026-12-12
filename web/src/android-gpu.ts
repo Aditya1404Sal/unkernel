@@ -304,6 +304,9 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
  */
 export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
 
+/** The bytes a save asks the browser's room for (roomFor adds 10 %): the saved phone's size, else a third of the memory in use. */
+export const saveGuess = (previousBytes: number | undefined, inUse: number) => previousBytes ?? Math.ceil(inUse / 3);
+
 /** savePhone's seams, for the tests: the OPFS root and its estimate, the pool's workers and cores, the quiet's limits, the chunks of a piece;
  * for the page: onProgress, the share of the save's bytes made (0 to 1) at each whole percent. */
 export interface SaveSeams {
@@ -373,7 +376,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 			if (dataRawBytes(blocks) > DATA_RAW_MAX) throw new Error(saveDataTooBig(dataRawBytes(blocks), DATA_RAW_MAX));
 			const inUse = snap.memory.byteLength - (snap.freeBytes ?? 0);
 			if (!ctx.into) {
-				const guess = ctx.previousBytes ?? Math.ceil(inUse / 3);
+				const guess = saveGuess(ctx.previousBytes, inUse);
 				need = Math.ceil(guess * 1.1);
 				const room = await roomFor(guess, seams.estimate);
 				if (!room.ok) throw new NoRoom(room.free, need);

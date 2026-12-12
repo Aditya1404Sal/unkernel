@@ -509,18 +509,21 @@ export interface SwitchSeams {
 	/** The switch (switchAndroid): false when nothing reloads. */
 	go: () => boolean;
 }
-/** The Save and switch that runs (its stop), else null. */
-let switching: AbortController | null = null;
+/** The Save and switch that runs (its stop, and Switch now's stop of its download), else null. */
+let switching: { stop: AbortController; now: () => void } | null = null;
 /**
  * Save and switch from `from` to `to`: the save and the early download start together, the dialog showing both
  * (switchProgress). Once the phone is saved and the download is done, skipped or failed (the next page fetches what is
- * left), the switch. A save that does not end saved stops the download and switches nothing; so does cancelSwitch,
- * whose save goes on to its end.
+ * left), or stopped by switchNow, the switch. A save that does not end saved stops the download and switches nothing;
+ * so does cancelSwitch, whose save goes on to its end.
  */
 export async function switchFlow(from: AndroidVersion, to: AndroidVersion, seams: SwitchSeams): Promise<"switched" | "held" | "unsaved" | "cancelled"> {
-	switching?.abort();
-	const stop = new AbortController();
-	switching = stop;
+	switching?.stop.abort();
+	const stop = new AbortController(), getStop = new AbortController();
+	// The download stops with the whole flow, or alone at Switch now.
+	stop.signal.addEventListener("abort", () => getStop.abort(stop.signal.reason), { once: true });
+	const flow = { stop, now: () => getStop.abort(new Error("switch now")) };
+	switching = flow;
 	let p: SwitchProgress = { from, to, save: { fraction: 0, done: false }, get: { got: 0, total: 0, state: "running" } };
 	const show = (next: Partial<SwitchProgress>) => {
 		if (stop.signal.aborted) return;
@@ -529,12 +532,12 @@ export async function switchFlow(from: AndroidVersion, to: AndroidVersion, seams
 	};
 	const close = () => {
 		stop.abort();
-		if (switching !== stop) return;
+		if (switching !== flow) return;
 		switching = null;
 		androidUi.set({ switchProgress: null });
 	};
 	show({});
-	const got = seams.prefetch(stop.signal, (n, total) => {
+	const got = seams.prefetch(getStop.signal, (n, total) => {
 		// A new figure only: the bytes come a chunk at a time.
 		if (total === p.get.total && n !== total && MB(n) === MB(p.get.got)) return;
 		show({ get: { got: n, total, state: "running" } });
@@ -554,19 +557,25 @@ export async function switchFlow(from: AndroidVersion, to: AndroidVersion, seams
 }
 /** Save and switch's Cancel (or Esc): the dialog closes and the early download stops (what it stored stays); nothing switches. */
 export function cancelSwitch() {
-	const stop = switching;
+	const flow = switching;
 	switching = null;
 	androidUi.set({ switchProgress: null });
-	stop?.abort();
+	flow?.stop.abort();
+}
+/** Save and switch's Switch now, once the phone is saved and the download still runs: the download stops (what it stored stays), then the switch. */
+export function switchNow() {
+	const p = androidUi.get().switchProgress;
+	if (p?.save.done && p.get.state === "running") switching?.now();
 }
 /** A row of Save and switch's dialog: its words, its figure, and its bar (Starfield's value and done), null: an empty bar. */
 export type SwitchRow = { name: string; fig: string; bar: { value: number | null; done: boolean } | null };
-/** The dialog's title (the opening once the save and the download ended) and its two rows. */
-export function switchView(p: SwitchProgress): { title: string; save: SwitchRow; get: SwitchRow } {
+/** The dialog's title (the opening once the save and the download ended), its two rows, and whether Switch now shows. */
+export function switchView(p: SwitchProgress): { title: string; save: SwitchRow; get: SwitchRow; now: boolean } {
 	const { save, get } = p;
 	const pct = busyLabel("", save.fraction).pct ?? "";
 	const mb = `${MB(get.got)} of ${MB(get.total)} MB`;
 	return {
+		now: save.done && get.state === "running",
 		title: save.done && get.state !== "running" ? openingTitle(p.to) : switchingTitle(p.to),
 		save: save.done ? { name: savedRow(p.from), fig: "100%", bar: { value: 1, done: true } } : { name: savingRow(p.from), fig: pct, bar: { value: save.fraction, done: false } },
 		get: get.state === "done" ? { name: readyRow(p.to), fig: mb, bar: { value: 1, done: true } }

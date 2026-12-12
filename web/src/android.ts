@@ -146,7 +146,7 @@ import { isMobile } from "../../js/web/memory.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
-import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
+import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
 import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
@@ -2812,9 +2812,9 @@ async function receiveWhileRunning(secret: string) {
 
 /**
  * The version question's Save and switch: the question closes and its dialog shows Save my phone and, beside it, the
- * download of the picked version's files into its store (switchFlow, prefetchVersion); once saved and that download
- * ended, the page reloads on that version (switchAndroid). A refused save shows why (its status line's toast) and the
- * phone runs on; so does Cancel.
+ * download of the picked version's files into its store (switchFlow, prefetchVersion; skipped without room for the save
+ * and it both); once saved and that download ended, or at Switch now, the page reloads on that version (switchAndroid).
+ * A refused save shows why (its status line's toast) and the phone runs on; so does Cancel.
  */
 async function saveAndSwitch() {
 	const v = androidUi.get().androidAsk;
@@ -2824,11 +2824,13 @@ async function saveAndSwitch() {
 	if (!save) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
 	const locks = navigator.locks, page = android;
 	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores);
+	// The save's own room check (roomFor adds 10 %); with no saved phone, a third of all the memory at most.
+	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, MEMORY_MIB * 1048576) * 1.1);
 	await switchFlow(version, v, {
 		save: (onProgress) => save("save", onProgress),
 		// Without Web Locks another tab's download could not be told apart: the next page fetches its own.
 		prefetch: async (signal, onProgress) => (page && locks
-			? prefetchVersion(v, { page: PAGE, signal, locks, onProgress, served: servedFor(page, v), set, get: getItem, judge: judgeOf })
+			? prefetchVersion(v, { page: PAGE, signal, locks, onProgress, served: servedFor(page, v), set, get: getItem, judge: judgeOf, saveNeed })
 			: "skipped"),
 		go: () => switchAndroid(v),
 	});

@@ -36,10 +36,11 @@ export const switchAsk = (v: AndroidVersion) => `Switch to Android ${v}?`;
 export const SWITCH_NOTE = "This phone stops. Save it first to continue it later: changes you did not save are gone.";
 export const SAVE_AND_SWITCH = "Save and switch";
 export const SWITCH_LABEL = "Switch";
-/** Save and switch's dialog (AndroidQuestion.tsx): its title, then its title once the save and the download ended; its note. */
+/** Save and switch's dialog (AndroidQuestion.tsx): its title, then its title once the save and the download ended; its note; Switch now. */
 export const switchingTitle = (v: AndroidVersion) => `Switching to Android ${v}`;
 export const openingTitle = (v: AndroidVersion) => `Opening Android ${v}…`;
-export const switchingNote = (v: AndroidVersion) => `This phone runs on until it is saved. Then the page opens Android ${v}.`;
+export const switchingNote = (v: AndroidVersion) => `This phone runs on until it is saved. Then the page opens Android ${v} after the download, or at once with Switch now.`;
+export const SWITCH_NOW = "Switch now";
 /** Its two rows' words: the save of version `v`'s phone, and the download of version `v`'s files (until the switch when it did not run). */
 export const savingRow = (v: AndroidVersion) => `Saving your Android ${v} phone…`;
 export const savedRow = (v: AndroidVersion) => `Your Android ${v} phone is saved`;

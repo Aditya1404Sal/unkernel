@@ -41,6 +41,7 @@ import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
 import { hasNews } from "../src/wasmdroid-news.ts";
 import { SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, aboutText, freshBootNote, setNote, switchAsk, versionNote } from "../src/wasmdroid-text.ts";
+import { AFTER_SWITCH, SWITCH_NOW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingNote, switchingTitle } from "../src/wasmdroid-text.ts";
 import { FRESH_BOOT_MIN, VERSIONS } from "../src/android-versions.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
@@ -1164,6 +1165,18 @@ test("the question's copy", () => {
 	assert.equal(SAVE_AND_SWITCH, "Save and switch");
 	assert.equal(SWITCH_LABEL, "Switch");
 	assert.equal(CANCEL_LABEL, "Cancel");
+});
+
+test("Save and switch's dialog: the approved title and rows; the note says the page opens after the download or at Switch now", () => {
+	assert.equal(switchingTitle("16"), "Switching to Android 16");
+	assert.equal(openingTitle("16"), "Opening Android 16…");
+	assert.equal(switchingNote("16"), "This phone runs on until it is saved. Then the page opens Android 16 after the download, or at once with Switch now.");
+	assert.equal(SWITCH_NOW, "Switch now");
+	assert.equal(savingRow("17"), "Saving your Android 17 phone…");
+	assert.equal(savedRow("17"), "Your Android 17 phone is saved");
+	assert.equal(gettingRow("16"), "Getting Android 16 ready…");
+	assert.equal(readyRow("16"), "Android 16 is ready");
+	assert.equal(AFTER_SWITCH, "after the switch");
 });
 
 test("About names the visit's version; 17's words are the page's before the switch", () => {

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Save and switch's early download (src/android-prefetch-version.ts): the picked version's first-visit files (kernel,
-// set, data disk, image front) into its store under its one-tab lock, skipped while another tab holds the lock or where
-// the store would be memory only; an abort stops it and keeps what was stored. And the set that visit restores
-// (switchSet). The store is the real OPFS store over an in-memory root; the sets index is a stubbed fetch.
+// set, data disk, image front) into its store under its one-tab lock, skipped while another tab holds the lock, where
+// the store would be memory only, or without room for the save and it both; an abort stops it and keeps what was
+// stored. And the set that visit restores (switchSet). The store is the real OPFS store over an in-memory root; the
+// sets index is a stubbed fetch.
 //
 //   node --test web/test/android-prefetch-version.test.ts
 import test from "node:test";
@@ -72,7 +73,7 @@ const judge = (r: Response) => (r.ok ? "ok" as const : "failed" as const);
 const never = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
 
 const options = (o: Partial<PrefetchOptions> & Pick<PrefetchOptions, "locks" | "get">): PrefetchOptions =>
-	({ page: PAGE, signal: new AbortController().signal, onProgress: () => {}, served, set: "1440-4", judge, root: fakeOpfs().root, ...o });
+	({ page: PAGE, signal: new AbortController().signal, onProgress: () => {}, served, set: "1440-4", judge, root: fakeOpfs().root, saveNeed: 0, room: async () => 1e12, ...o });
 
 test("prefetchVersion: gets the first visit's files into the version's store under its lock", async (t) => {
 	stubSets(t);
@@ -134,6 +135,22 @@ test("prefetchVersion: a refused file fails it", async (t) => {
 	stubSets(t);
 	const out = await prefetchVersion("16", options({ locks: fakeLocks(), get: async (it) => (it.key === "front" ? new Response("", { status: 500 }) : answer(it)) }));
 	assert.equal(out, "failed");
+});
+
+test("prefetchVersion: skipped without room for the save and the download both; started with room for both", async (t) => {
+	stubSets(t);
+	const asked: string[] = [], { root } = fakeOpfs();
+	const get = async (it: StoreItem) => (asked.push(it.key), answer(it));
+	const SAVE = 1000;
+	assert.equal(await prefetchVersion("16", options({ locks: fakeLocks(), root, get, saveNeed: SAVE, room: async () => SAVE + TOTAL - 1 })), "skipped");
+	assert.deepEqual(asked, [], "nothing fetched: the save keeps its room");
+	assert.equal(await prefetchVersion("16", options({ locks: fakeLocks(), root, get, saveNeed: SAVE, room: async () => null })), "skipped", "no estimate");
+	assert.deepEqual(asked, []);
+	assert.equal(await prefetchVersion("16", options({ locks: fakeLocks(), root, get, saveNeed: SAVE, room: async () => SAVE + TOTAL })), "done");
+	assert.equal(asked.length, 4);
+	// Files stored already need no room.
+	assert.equal(await prefetchVersion("16", options({ locks: fakeLocks(), root, get, saveNeed: SAVE, room: async () => SAVE })), "done");
+	assert.equal(asked.length, 4, "nothing fetched again");
 });
 
 test("switchSet: a version's only set; else the stored Screen and CPUs, as many CPUs as this machine runs", () => {

@@ -4,9 +4,10 @@
 // the page's dialog: Save and switch (#android-ask-save, android.ts's: Save my phone, then the switch once saved),
 // Switch (#android-ask-switch: the switch at once) and Cancel (#android-ask-cancel) or Esc, which keep the phone.
 // Then Save and switch's own dialog (#android-switching, the store's switchProgress): the save's row and the row of the
-// picked version's early download, each with a starfield bar, and Cancel or Esc (cancelSwitch).
-import { androidUi, cancelSwitch, switchAndroid, switchView, useAndroidUi, type SwitchRow } from "../../android-ui.ts";
-import { CANCEL_LABEL, SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, switchAsk, switchingNote } from "../../wasmdroid-text.ts";
+// picked version's early download, each with a starfield bar, and Cancel or Esc (cancelSwitch); once the phone is saved
+// while the download still runs, Switch now (#android-switching-now, switchNow) beside Cancel.
+import { androidUi, cancelSwitch, switchAndroid, switchNow, switchView, useAndroidUi, type SwitchRow } from "../../android-ui.ts";
+import { CANCEL_LABEL, SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, SWITCH_NOW, switchAsk, switchingNote } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 import { Starfield } from "./Starfield.tsx";
 
@@ -38,7 +39,10 @@ function AndroidSwitching() {
 		<Dialog id="android-switching" size="wide" open={!!p} onCancel={cancelSwitch} labelledBy="android-switching-title" describedBy="android-switching-msg">
 			{p && view && (
 				<AlertContent id="android-switching" icon="mark" title={view.title} msg={switchingNote(p.to)}
-					actions={<AlertButton id="android-switching-cancel" title="Cancel (Esc)" autoFocus onClick={cancelSwitch}>{CANCEL_LABEL}</AlertButton>}>
+					actions={<>
+						<AlertButton id="android-switching-cancel" title="Cancel (Esc)" autoFocus onClick={cancelSwitch}>{CANCEL_LABEL}</AlertButton>
+						{view.now && <AlertButton id="android-switching-now" kind="primary" onClick={switchNow}>{SWITCH_NOW}</AlertButton>}
+					</>}>
 					<div className="android-switch-rows">
 						<Row id="android-switching-save" row={view.save} />
 						<Row id="android-switching-get" row={view.get} />

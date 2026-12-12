@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Save and switch's early download, without a DOM: while the running phone saves, the files the picked version's first
 // visit needs (its kernel, set, data disk and image front: visitItems) go into that version's store, under its one-tab
-// lock (lockOf), so the page opened after the switch finds them stored. Another tab that runs that version skips it.
+// lock (lockOf), so the page opened after the switch finds them stored. Another tab that runs that version skips it, and
+// so does a browser without room for the save and this download both.
 
 import { fetchManifest, visitCpus, type Served } from "./android-manifest.ts";
 import { parseSets, planSet, setIdOf, storageRoom, type SetId } from "./android-sets.ts";
@@ -11,7 +12,7 @@ import { downloadItems } from "./wasmdroid-flow.ts";
 import { openStore, type StoreItem } from "./wasmdroid-store.ts";
 import { defaultRestore, kernelItem, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
-/** How the early download ended: all stored, not run (another tab holds the lock, no lasting store), stopped by its signal, or failed. */
+/** How the early download ended: all stored, not run (another tab holds the lock, no lasting store, no room), stopped by its signal, or failed. */
 export type PrefetchOutcome = "done" | "skipped" | "stopped" | "failed";
 
 export interface PrefetchOptions {
@@ -30,6 +31,10 @@ export interface PrefetchOptions {
 	judge: (r: Response, item: StoreItem) => Answer;
 	/** The OPFS root the store opens in; the browser's by default. */
 	root?: FileSystemDirectoryHandle;
+	/** The bytes the running phone's save asks room for: the download runs only where the browser has room for both. */
+	saveNeed: number;
+	/** The browser's free bytes (storageRoom's by default); null: unknown. */
+	room?: () => Promise<number | null>;
 }
 
 /**
@@ -51,13 +56,23 @@ export async function prefetchVersion(v: AndroidVersion, o: PrefetchOptions): Pr
 			const store = await openStore(v, o.root);
 			// A store in memory is gone with this page: the next page fetches its own.
 			if (!store.persistent) return "skipped";
+			// The room left once the save has its own.
+			const left = async () => {
+				const free = await (o.room ?? storageRoom)();
+				return free === null ? null : free - o.saveNeed;
+			};
 			let items: StoreItem[] = [kernelItem(o.served, o.page)];
 			if (o.set) {
 				const got = await fetchManifest(new URL(VERSIONS[v].sets, o.page));
 				o.signal.throwIfAborted();
-				const plan = await planSet(parseSets(got.m, got.url, o.page), o.set, store, storageRoom);
+				const plan = await planSet(parseSets(got.m, got.url, o.page), o.set, store, left);
 				items = visitItems(o.served, plan, o.page);
 			}
+			let missing = 0;
+			for (const it of items) if (!(await store.has(it))) missing += it.bytes;
+			// A save that ran out of room halfway would fail: the next page fetches these instead.
+			const room = await left();
+			if (room === null || room < missing) return "skipped";
 			o.signal.throwIfAborted();
 			const total = totalBytes(items);
 			o.onProgress(0, total);

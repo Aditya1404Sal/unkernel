@@ -8,7 +8,7 @@
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
-// uiSaveProgress, apkLabel, saveLabel), Save and switch (switchFlow, cancelSwitch, switchView), with Node's mock timers
+// uiSaveProgress, apkLabel, saveLabel), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), with Node's mock timers
 // for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
@@ -28,7 +28,7 @@ import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
 import { apkLabel, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
-import { cancelSwitch, switchFlow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
+import { cancelSwitch, switchFlow, switchNow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
 import type { PrefetchOutcome } from "../src/android-prefetch-version.ts";
 import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
 import { CPUS_KEY } from "../src/android-manifest.ts";
@@ -891,6 +891,56 @@ test("switchFlow: cancel lets the save finish and does not switch", async (t) =>
 	assert.equal(await run, "cancelled", "the save ran to its end");
 	assert.deepEqual(f.calls, [], "no switch");
 	assert.equal(progressNow(), null);
+});
+
+test("switchFlow: Switch now, once the phone is saved, stops the early download and switches", async (t) => {
+	t.after(() => cancelSwitch());
+	const { f, seams } = switchSeams();
+	const run = switchFlow("17", "16", seams);
+	f.getProgress(40e6, 300e6);
+	f.saveProgress(0.5);
+	assert.equal(switchView(progressNow()!).now, false, "only Cancel while the save runs");
+	switchNow();
+	assert.equal(f.signal?.aborted, false, "Switch now does nothing before the save is done");
+	f.saveEnd("saved");
+	await settled();
+	let v = switchView(progressNow()!);
+	assert.equal(v.now, true, "the save is done and the download still runs");
+	assert.deepEqual(f.calls, []);
+	switchNow();
+	assert.equal(f.signal?.aborted, true, "the early download stops (what it stored stays)");
+	assert.equal(await run, "switched");
+	assert.deepEqual(f.calls, ["go"]);
+	v = switchView(progressNow()!);
+	assert.equal(v.now, false);
+	assert.equal(v.title, "Opening Android 16…");
+	assert.deepEqual([rowText(v.get), v.get.bar], ["Getting Android 16 ready… after the switch", null]);
+	// A download that ended before the save leaves only Cancel to the end.
+	cancelSwitch();
+	const done = switchSeams();
+	const quick = switchFlow("17", "16", done.seams);
+	done.f.getEnd("done");
+	await settled();
+	assert.equal(switchView(progressNow()!).now, false, "the save still runs");
+	done.f.saveEnd("saved");
+	assert.equal(await quick, "switched");
+	assert.equal(switchView(progressNow()!).now, false);
+});
+
+test("switchFlow: Cancel after the save is done still switches nothing", async (t) => {
+	t.after(() => cancelSwitch());
+	const { f, seams } = switchSeams();
+	const run = switchFlow("17", "16", seams);
+	f.saveEnd("saved");
+	await settled();
+	assert.equal(switchView(progressNow()!).now, true);
+	cancelSwitch();
+	assert.equal(progressNow(), null, "the dialog closes");
+	assert.equal(f.signal?.aborted, true, "the early download stops");
+	assert.equal(await run, "cancelled");
+	assert.deepEqual(f.calls, [], "no switch");
+	switchNow();
+	assert.deepEqual(f.calls, [], "Switch now after Cancel does nothing");
 });
 
 test("switchFlow: a refused save does not switch", async (t) => {
