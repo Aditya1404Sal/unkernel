@@ -109,6 +109,9 @@ export const deleteAsk = (bytes: number) => `Delete ${MB(bytes)} MB? Your next v
 export const DELETED_TEXT = "Deleted. Nothing is kept in this browser.";
 /** Versions in words: "16", "15 and 16", "15, 16 and 17". */
 const versionsWords = (vs: readonly AndroidVersion[]) => (vs.length < 2 ? vs.join("") : `${vs.slice(0, -1).join(", ")} and ${vs.at(-1)}`);
+/** The landing's line when other served versions keep a saved phone (`vs`, ascending): where to continue it. */
+export const otherSavesText = (vs: readonly AndroidVersion[]) =>
+	(vs.length === 1 ? `Your Android ${vs[0]} saved phone is kept: switch to ${vs[0]} to continue it.` : `Your Android ${versionsWords(vs)} saved phones are kept: switch to one to continue it.`);
 /**
  * What the circle says after the full Delete: DELETED_TEXT, or what stays of the other versions (deleteOthers): their
  * saved phones, and the files of those another tab runs.

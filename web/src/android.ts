@@ -158,7 +158,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -188,7 +188,7 @@ import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, for
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { isSaved, isUnreadable, otherSaves, replaceNeeded, savedIdle, savedPhone, type Saved, type Unreadable } from "./saved-phone.ts";
+import { isSaved, isUnreadable, otherSaves, replaceNeeded, savedIdle, savedPhone, savesOf, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -1741,6 +1741,8 @@ async function main() {
 	if (found === "other-tab") status("saved phone", OTHER_TAB_SAVED);
 	if (isUnreadable(found)) unreadableFound(found);
 	const saved = isSaved(found) ? found : null;
+	// Another served version's saved phone: the landing says where it is (a page of 17 alone has none to name).
+	void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});
 	// Another build or memory than this page's: another release's phone (saveChoice).
 	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
 	const how = autoStart(next, q, !!saved && !other);

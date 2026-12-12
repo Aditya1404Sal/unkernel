@@ -6,12 +6,13 @@
 // with a hint beside it when the browser holds no saved phone and the page can load a file, else a quiet link) and why
 // the last file was not loaded, with a link to its release's page (#load-release) when another kept release runs it;
 // a hairline; the rows of what Start runs (Screen: the size switch, ResSwitch.tsx, and on a version without a set of
-// every size the note of what boots fresh; Android: the version switch and its note, AndroidSwitch.tsx, or 17's text
-// on a page that serves 17 alone; Download: what Start fetches, or that it is kept); the line of how it works (#how,
+// every size the note of what boots fresh; Android: the version switch and its note, AndroidSwitch.tsx, with a line
+// when another served version keeps a saved phone, or 17's text on a page that serves 17 alone, where it comes after
+// Screen; Download: what Start fetches, or that it is kept); the line of how it works (#how,
 // which "How it works" scrolls to); a hairline; the requirements and the credits. The lead and the line of how it
 // works name the visit's version. Shown only in the landing phase (android.css).
 import { useAndroidUi } from "../../android-ui.ts";
-import { FOOT, HEADLINE, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease } from "../../wasmdroid-text.ts";
+import { FOOT, HEADLINE, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
@@ -29,6 +30,14 @@ export function Landing() {
 	const loadRelease = useAndroidUi((s) => s.loadRelease);
 	const android = useAndroidUi((s) => s.android);
 	const freshNote = useAndroidUi((s) => s.freshNote);
+	const versions = useAndroidUi((s) => s.versions);
+	const otherSaves = useAndroidUi((s) => s.otherSaves);
+	const screenRow = phase === "landing" && has1440 && (
+		<div className="cc-set"><span className="cc-label">Screen</span><ResSwitch />{freshNote && <p className="android-pop-note">{freshNote}</p>}</div>
+	);
+	const androidRow = (
+		<div className="cc-set"><span className="cc-label">Android</span><AndroidSwitch />{otherSaves.length > 0 && <p className="android-pop-note">{otherSavesText(otherSaves)}</p>}</div>
+	);
 	return (
 		<>
 			<header className="android-landing-head">
@@ -50,10 +59,8 @@ export function Landing() {
 			<hr className="android-col-rule" />
 			{/* The running phone's switches are in the panel's Phone card: one of each mounted at a time, so their ids stay unique. */}
 			<div className="android-col-rows">
-				{phase === "landing" && has1440 && (
-					<div className="cc-set"><span className="cc-label">Screen</span><ResSwitch />{freshNote && <p className="android-pop-note">{freshNote}</p>}</div>
-				)}
-				<div className="cc-set"><span className="cc-label">Android</span><AndroidSwitch /></div>
+				{/* With more than one version the version comes first: it decides which screens have a set. */}
+				{versions.length > 1 ? <>{androidRow}{screenRow}</> : <>{screenRow}{androidRow}</>}
 				{download && <div className="cc-set"><span className="cc-label">Download</span><span className="android-row-value">{download}</span></div>}
 			</div>
 			<p id="how" className="android-how">

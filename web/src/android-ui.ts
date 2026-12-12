@@ -255,6 +255,8 @@ export interface AndroidUi {
 	android: AndroidVersion;
 	versions: readonly AndroidVersion[];
 	freshNote: string | null;
+	/** The other served versions whose saved phone the browser keeps (the landing's line under the Android switch), ascending. */
+	otherSaves: readonly AndroidVersion[];
 	/** The version question (AndroidQuestion.tsx) while it is open: the version picked while a phone runs. */
 	androidAsk: AndroidVersion | null;
 }
@@ -268,7 +270,7 @@ export const androidUi = createStore<AndroidUi>({
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
-	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, androidAsk: null,
+	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -414,6 +416,8 @@ export const shareRuns = () => sends(androidUi.get().share);
 export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
 /** The visit's version, the served versions and the Screen note (android.ts, once). */
 export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote">) => androidUi.set(a);
+/** The other served versions' saved phones (android.ts, once it has read them). */
+export const uiOtherSaves = (otherSaves: readonly AndroidVersion[]) => androidUi.set({ otherSaves });
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */
 export const switchOff = (s: AndroidUi) => sends(s.share) || arrives(s.receive);
 /** What a version switch's link leaves out: a CPU count the other version may have no set of, and a start or restore the visitor did not press. */

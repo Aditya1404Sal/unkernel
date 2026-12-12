@@ -255,10 +255,17 @@ export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHa
 	return false;
 }
 
-/** The versions of `among` but `v` whose saved phone this browser keeps, one this page reads or not (as otherSaves), ascending. */
-export async function savesOf(v: AndroidVersion, among: readonly AndroidVersion[], o: { root?: FileSystemDirectoryHandle } = {}): Promise<AndroidVersion[]> {
+/**
+ * The versions of `among` but `v` whose saved phone this browser keeps, ascending: one this page reads or not (as
+ * otherSaves), or with `readable` only one that reads whole (a version's page can continue it).
+ */
+export async function savesOf(v: AndroidVersion, among: readonly AndroidVersion[], o: { readable?: boolean; root?: FileSystemDirectoryHandle } = {}): Promise<AndroidVersion[]> {
 	const out: AndroidVersion[] = [];
-	for (const x of ANDROID_VERSIONS) if (x !== v && among.includes(x) && (await savedPhone(x).read(o.root)) !== null) out.push(x);
+	for (const x of ANDROID_VERSIONS) {
+		if (x === v || !among.includes(x)) continue;
+		const r = await savedPhone(x).read(o.root);
+		if (r !== null && (!o.readable || isSaved(r))) out.push(x);
+	}
 	return out;
 }
 
