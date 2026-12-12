@@ -194,6 +194,8 @@ class Versions(unittest.TestCase):
                 early = ["setprop ro.opengles.version 196608"]
                 if rel == "16":
                     early.append("exec_start system_aconfigd_platform_init")
+                else:
+                    early.append("setprop persist.sys.fuse.passthrough.enable false")
                 self.assertEqual(s[0], ("on early-init", early))
                 services = [x for x in s if x[0].startswith("service ")]
                 if rel == "16":
