@@ -88,7 +88,7 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 export const lockOf = (v: AndroidVersion) => `kwdisk:${VERSIONS[v].disk.name}`;
 
 /** A fresh boot's minutes per version, where measured (the Screen note says them). */
-export const FRESH_BOOT_MIN: Partial<Record<AndroidVersion, number>> = {};
+export const FRESH_BOOT_MIN: Partial<Record<AndroidVersion, number>> = { "16": 1 };
 
 /** An untrusted version (a query's or storage's) as a message shows it: word characters, dots and dashes, at most 16. */
 const shown = (s: string) => s.replace(/[^\w.-]/g, "").slice(0, 16);

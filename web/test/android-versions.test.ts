@@ -30,7 +30,7 @@ test("17's names are v9's", () => {
 		signIn: true,
 	});
 	assert.equal(lockOf("17"), "kwdisk:android");
-	assert.deepEqual(FRESH_BOOT_MIN, {});
+	assert.equal(FRESH_BOOT_MIN["17"], undefined);
 });
 
 test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p with 4 CPUs", () => {
