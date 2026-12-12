@@ -969,7 +969,7 @@ test("legal.html carries every source link of SITE and the licences page", () =>
 });
 
 test("legal.html links the jqssun build of each shipped Android version", () => {
-	for (const v of ["16", "17"] as const) assert.ok(legalPage.includes(`href="${VERSIONS[v].build}"`), v);
+	for (const v of ["15", "16", "17"] as const) assert.ok(legalPage.includes(`href="${VERSIONS[v].build}"`), v);
 });
 
 /** legal.html's words, without tags and with spaces made single. */
@@ -1008,32 +1008,36 @@ const thirdParty = readFileSync(new URL("../../THIRD-PARTY.md", import.meta.url)
 const androidPart = thirdParty.slice(thirdParty.indexOf("## The Android image (wasmdroid.dev)"), thirdParty.indexOf("## The distro images"));
 
 test("THIRD-PARTY.md: the written offer is per image, three years, the list of sources we keep, by mail, at no charge", () => {
-	const offer = androidPart.slice(androidPart.indexOf("**Written offer.**"), androidPart.indexOf("### Android 16 (")).replace(/\s+/g, " ");
+	const offer = androidPart.slice(androidPart.indexOf("**Written offer.**"), androidPart.indexOf("### Android 15 (")).replace(/\s+/g, " ");
 	assert.ok(offer.includes("For each Android image wasmdroid.dev serves, and for three years from the day the site last serves that image"));
 	assert.ok(offer.includes("that image's list of sources we keep"));
 	assert.ok(offer.includes("[contact@wasmdroid.dev](mailto:contact@wasmdroid.dev)"));
 	assert.ok(offer.includes("at no charge"));
+	assert.ok(offer.includes("LineageOS's public manifest at commit e3c809a4"));
 	assert.ok(offer.includes("LineageOS's public manifest at commit eabe6837"));
 	assert.ok(offer.includes("LineageOS's public manifest at commit 913c6baa"));
 	assert.ok(offer.includes("The kernel bundle is not part of this offer"));
 	assert.ok(!/complete source/i.test(androidPart));
 });
 
-/** Each shipped version's part of the Android section: its heading, the next heading, its AOSP tag and projects, its kernel. */
+/** Each shipped version's part of the Android section: its heading, the next heading, its rows, its AOSP tag and projects, its kernel (15 ships no modules). */
 const versionParts = [
-	{ v: "16", next: "### Android 17 (", tag: "android-16.0.0_r4", aosp: 18, linux: "Linux 6.12.81" },
-	{ v: "17", next: "### Fennec F-Droid", tag: "android-17.0.0_r1", aosp: 16, linux: "Linux 6.18.32" },
+	{ v: "15", next: "### Android 16 (", rows: 46, tag: "android-15.0.0_r32", aosp: 17, linux: "" },
+	{ v: "16", next: "### Android 17 (", rows: 48, tag: "android-16.0.0_r4", aosp: 18, linux: "Linux 6.12.81" },
+	{ v: "17", next: "### Fennec F-Droid", rows: 48, tag: "android-17.0.0_r1", aosp: 16, linux: "Linux 6.18.32" },
 ] as const;
 const partOf = (v: string, next: string) => androidPart.slice(androidPart.indexOf(`### Android ${v} (`), androidPart.indexOf(next));
 
-test("THIRD-PARTY.md: each image's list of sources we keep has its 48 sources, each with a licence and a revision", () => {
-	for (const { v, next, tag, aosp, linux } of versionParts) {
+test("THIRD-PARTY.md: each image's list of sources we keep has its sources, each with a licence and a revision", () => {
+	for (const { v, next, rows: count, tag, aosp, linux } of versionParts) {
 		const part = partOf(v, next);
 		const list = part.slice(part.indexOf(`#### The list of sources we keep for Android ${v}`));
 		const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
-		assert.equal(rows.length, 48, v);
+		assert.equal(rows.length, count, v);
 		for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
-		for (const name of ["bash", "libnl", linux, "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(name)), `${v}: ${name}`);
+		for (const name of ["bash", "libnl", "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(name)), `${v}: ${name}`);
+		assert.equal(rows.some((r) => r.includes("android_kernel_virt_virtio")), linux !== "", `${v}: the kernel row`);
+		if (linux) assert.ok(rows.some((r) => r.includes(linux)), `${v}: ${linux}`);
 		assert.equal(rows.filter((r) => r.includes(tag)).length, aosp, `${v}: the AOSP projects at the manifest's tag`);
 	}
 });
@@ -1047,7 +1051,7 @@ test("THIRD-PARTY.md: microG's Cronet is in both images' parts and lists, at Chr
 	}
 	const flat17 = partOf("17", "### Fennec F-Droid").replace(/\s+/g, " ");
 	assert.ok(flat17.includes("[Chromium's source at the release tag `102.0.5005.125`](https://chromium.googlesource.com/chromium/src/+/c77ce0c0fc9ea1554d15ff6c72a7670268b128e4)"));
-	assert.ok(partOf("16", "### Android 17 (").replace(/\s+/g, " ").includes("The F-Droid apps, Fennec F-Droid and microG's Cronet: the same versions and source as Android 17's, below."));
+	for (const [v, next] of [["15", "### Android 16 ("], ["16", "### Android 17 ("]] as const) assert.ok(partOf(v, next).replace(/\s+/g, " ").includes("The F-Droid apps, Fennec F-Droid and microG's Cronet: the same versions and source as Android 17's, below."), v);
 });
 
 test("THIRD-PARTY.md: JUnit's classes in android.test.base.jar are in each image's part and list, under CPL-1.0", () => {
@@ -1058,11 +1062,12 @@ test("THIRD-PARTY.md: JUnit's classes in android.test.base.jar are in each image
 	}
 });
 
-test("THIRD-PARTY.md: Fennec's part links each image's apk-edits, 16's at d37b036 and 17's at 814c65a", () => {
+test("THIRD-PARTY.md: Fennec's part links each image's apk-edits, 15's at c320818, 16's at d37b036 and 17's at 814c65a", () => {
 	const fennec = androidPart.slice(androidPart.indexOf("### Fennec F-Droid"));
+	assert.ok(fennec.includes("[Android 15's](https://github.com/Aditya1404Sal/unkernel/blob/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android/versions/15/apk-edits)"));
 	assert.ok(fennec.includes("[Android 16's](https://github.com/Aditya1404Sal/unkernel/blob/d37b03661ac5f4d3b523cf55eaaedbf657ac9354/guest/distro/android/versions/16/apk-edits)"));
 	assert.ok(fennec.includes("[Android 17's](https://github.com/Aditya1404Sal/unkernel/blob/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android/apk-edits)"));
-	assert.ok(fennec.replace(/\s+/g, " ").includes("Fennec F-Droid 160.0.1 (MPL-2.0), in both images, is F-Droid's build with its APK changed by the recipe's `apk-edits`, the same line in both"));
+	assert.ok(fennec.replace(/\s+/g, " ").includes("Fennec F-Droid 160.0.1 (MPL-2.0), in all three images, is F-Droid's build with its APK changed by the recipe's `apk-edits`, the same line in all three"));
 });
 
 test("THIRD-PARTY.md: each image's part names its zip's pinned SHA-256", () => {
@@ -1081,10 +1086,15 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.ok(!androidPart.includes("tree/wasmdroid/v3"));
 	assert.ok(!androidPart.includes("the owner's"));
 	assert.ok(partOf("16", "### Android 17 (").includes("https://github.com/Aditya1404Sal/unkernel/tree/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android"));
+	const part15 = partOf("15", "### Android 16 (");
+	assert.ok(part15.includes("https://github.com/Aditya1404Sal/unkernel/tree/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android"));
+	assert.ok(part15.includes("This build has no build attestation: we pin its zip by its SHA-256 (2c25663c…f78) and name the source revisions from its build date."));
 	const flat = androidPart.replace(/\s+/g, " ");
 	assert.ok(flat.includes("on 2026-11-29 at about 03:33 UTC"));
 	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore and oj-libjdwp from AOSP at its tag `android-17.0.0_r1`"));
 	assert.ok(flat.includes("on 2026-10-19 at about 10:29 UTC"));
+	assert.ok(flat.includes("before the build began on 2025-10-11 at 21:51 UTC"));
+	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, SELinux, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore and oj-libjdwp from AOSP at its tag `android-15.0.0_r32`"));
 	assert.ok(flat.includes("iproute2, iptables, libnl, f2fs-tools, SELinux, dnsmasq, erofs-utils, elfutils, ethtool, libfuse, libexif, fec, system/bpfprogs, the hyphenation patterns, Eigen, libcore, oj-libjdwp and Cronet from AOSP at its tag `android-16.0.0_r4`"));
 	assert.ok(flat.includes("holds only that build recipe, not Firefox's source"));
 });
