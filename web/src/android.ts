@@ -172,7 +172,7 @@ import {
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
-import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
@@ -221,6 +221,23 @@ if (visitVersion.store) {
 		localStorage.setItem(ANDROID_KEY, version);
 	} catch {
 		// Not kept: the next visit without ?android= runs its default.
+	}
+}
+// A link to a version with one set (?android=16) in a browser with no Screen or CPU choice starts at that set, as the
+// switch does (pickAndroid): read below as the stored choices.
+const linkSet = (() => {
+	try {
+		return linkChoices(version, visitVersion.store, { res: localStorage.getItem(RES_KEY), cpus: localStorage.getItem(CPUS_KEY) });
+	} catch {
+		return null;
+	}
+})();
+if (linkSet) {
+	try {
+		localStorage.setItem(RES_KEY, linkSet.res);
+		localStorage.setItem(CPUS_KEY, linkSet.cpus);
+	} catch {
+		// Not kept: the visit runs at the default screen and CPUs.
 	}
 }
 /** What the page serves for the version; the renderer's URL is the page's GL renderer (null: none, and so no Android). */

@@ -409,6 +409,13 @@ const visit = between("async function visitFor(", "let choose");
 const recv = between("function startReceive(", "function reloadKeepingShare(");
 const hash = src.slice(src.indexOf('addEventListener("hashchange"'));
 
+test("android.ts: a link's one-set choices are stored before the screen and the CPU wish are read", () => {
+	const at = src.indexOf("linkChoices(version, visitVersion.store, { res: localStorage.getItem(RES_KEY), cpus: localStorage.getItem(CPUS_KEY) })");
+	assert.ok(at > 0 && at > src.indexOf("const visitVersion = versionOf("), "after the version is chosen");
+	assert.ok(at < src.indexOf("const cpuWish: CpuWish") && at < src.indexOf("setRes(storedRes())"), "before the CPU wish and the screen");
+	assert.match(src, /if \(linkSet\) \{\n\ttry \{\n\t\tlocalStorage\.setItem\(RES_KEY, linkSet\.res\);\n\t\tlocalStorage\.setItem\(CPUS_KEY, linkSet\.cpus\);/);
+});
+
 test("android.ts: a load with a share link asks nothing of /lineage/ before its phone", () => {
 	const at = main.indexOf("const shareAtLoad = !!shareSecret;");
 	assert.ok(at >= 0 && at < main.indexOf("siteGpu()"), "shareAtLoad before the set's GPU check");

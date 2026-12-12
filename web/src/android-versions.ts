@@ -84,6 +84,21 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 	},
 };
 
+/** A version's only set as the Screen and CPU choices it starts at (pickAndroid stores them); null for one with more (17). */
+export function oneSet(v: AndroidVersion): { res: Res; cpus: string } | null {
+	const sets = VERSIONS[v].saved;
+	if (sets.length !== 1) return null;
+	const [res, cpus] = sets[0]!.split("-") as [Res, string];
+	return { res, cpus };
+}
+
+/**
+ * The Screen and CPU choices a visit by link (`linked`: a served ?android=) stores before it starts: its version's only
+ * set's (oneSet), where this browser has stored neither choice (`stored`); else null, and the stored or default ones stand.
+ */
+export const linkChoices = (v: AndroidVersion, linked: boolean, stored: { res: string | null; cpus: string | null }) =>
+	(linked && stored.res === null && stored.cpus === null ? oneSet(v) : null);
+
 /** A version's one-tab lock (Web Locks): its data disk's store name, so 17's stays kwdisk:android. */
 export const lockOf = (v: AndroidVersion) => `kwdisk:${VERSIONS[v].disk.name}`;
 

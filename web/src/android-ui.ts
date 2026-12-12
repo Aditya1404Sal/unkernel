@@ -25,7 +25,7 @@ import { chooseLayout, type Size } from "./android-layout.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY } from "./android-manifest.ts";
-import { ANDROID_KEY, DEFAULT_ANDROID, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, oneSet, type AndroidVersion } from "./android-versions.ts";
 import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
@@ -418,15 +418,17 @@ export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote
 export const switchOff = (s: AndroidUi) => sends(s.share) || arrives(s.receive);
 /**
  * Picks Android `v` for this browser: unless it is the visit's or a write of the saved phone runs (`writing`), it is
- * stored, 15 and 16 at their saved phone's screen and CPUs (1440p, 4), and `href` reloads with android=v, the rest kept.
+ * stored, a version with one set at that set's screen and CPUs (oneSet: 15's and 16's 1440p, 4), and `href` reloads
+ * with android=v, the rest kept.
  */
 export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "setItem">; reload: (href: string) => void; href: string; writing: () => boolean }): boolean {
 	if (v === androidUi.get().android || seams.writing()) return false;
 	try {
 		seams.local.setItem(ANDROID_KEY, v);
-		if (v !== DEFAULT_ANDROID) {
-			seams.local.setItem(RES_KEY, "1440");
-			seams.local.setItem(CPUS_KEY, "4");
+		const set = oneSet(v);
+		if (set) {
+			seams.local.setItem(RES_KEY, set.res);
+			seams.local.setItem(CPUS_KEY, set.cpus);
 		}
 	} catch {
 		// Not kept: ?android= still runs the version, at the stored (or default) screen and CPUs.

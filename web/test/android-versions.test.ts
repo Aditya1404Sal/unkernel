@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The Android versions the page serves (src/android-versions.ts): each version's names in the browser and paths on the
-// site (17 keeps v9's), which version a visit runs (versionOf), and the page's files per version (android-manifest.ts
-// servedFor, servedVersions).
+// site (17 keeps v9's), which version a visit runs (versionOf), the choices a link to a one-set version starts at
+// (oneSet, linkChoices), and the page's files per version (android-manifest.ts servedFor, servedVersions).
 //
 //   node --test web/test/android-versions.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANDROID_KEY, ANDROID_VERSIONS, DEFAULT_ANDROID, FRESH_BOOT_MIN, VERSIONS, lockOf, versionOf, type AndroidVersion } from "../src/android-versions.ts";
+import { ANDROID_KEY, ANDROID_VERSIONS, DEFAULT_ANDROID, FRESH_BOOT_MIN, VERSIONS, linkChoices, lockOf, oneSet, versionOf, type AndroidVersion } from "../src/android-versions.ts";
 import { servedFor, servedVersions, type AndroidPage } from "../src/android-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -131,6 +131,22 @@ test("versionOf: nothing → 17", () => {
 	assert.deepEqual(v({}), { v: "17", why: null, store: false });
 	assert.deepEqual(versionOf({ param: null, stored: null, share: false, served: ONLY_17 }), { v: "17", why: null, store: false });
 	assert.deepEqual(v({ param: "", stored: "" }), { v: "17", why: null, store: false }, "an empty ?android= is none");
+});
+
+test("oneSet: 15's and 16's only set is 1440p with 4 CPUs; 17 has more", () => {
+	assert.deepEqual(oneSet("16"), { res: "1440", cpus: "4" });
+	assert.deepEqual(oneSet("15"), { res: "1440", cpus: "4" });
+	assert.equal(oneSet("17"), null);
+});
+
+test("linkChoices: a link to 16 in a browser with no Screen or CPU choice starts at 16's set; any stored choice stands", () => {
+	const none = { res: null, cpus: null };
+	assert.deepEqual(linkChoices("16", true, none), { res: "1440", cpus: "4" });
+	assert.deepEqual(linkChoices("15", true, none), { res: "1440", cpus: "4" });
+	assert.equal(linkChoices("16", true, { res: "1080", cpus: null }), null, "a stored screen");
+	assert.equal(linkChoices("16", true, { res: null, cpus: "8" }), null, "a stored CPU count");
+	assert.equal(linkChoices("16", false, none), null, "no link: the stored version");
+	assert.equal(linkChoices("17", true, none), null, "17's sets cover every choice");
 });
 
 /** A page as the virtual module gives it: 17's files and 16's image. */
