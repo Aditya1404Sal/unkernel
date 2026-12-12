@@ -458,6 +458,14 @@ function formatError(message: string): Error {
 	return e;
 }
 
+/**
+ * Does IndexedDB keep this data disk's database at all, whatever it holds (a reset cut off after its marker
+ * included)? Nothing is opened or created; undefined where the browser cannot tell (no indexedDB.databases()).
+ */
+export function dataDiskStored({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION }: DataDiskNameOptions = {}): Promise<boolean | undefined> {
+	return idbHas(dataDiskStore(0, { name, version }).store.name);
+}
+
 /** Does IndexedDB have this database? undefined where it cannot tell (no indexedDB.databases()). */
 async function idbHas(dbName: string): Promise<boolean | undefined> {
 	if (typeof indexedDB === "undefined") return false;

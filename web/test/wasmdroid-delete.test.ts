@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Disk } from "../src/android-manifest.ts";
 import { ANDROID_KEY } from "../src/android-versions.ts";
-import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, takeNext, type Next } from "../src/wasmdroid-delete.ts";
+import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { START_MARK } from "../src/wasmdroid-report.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
@@ -235,4 +235,39 @@ test("lockIfFree: without Web Locks it runs at once", async () => {
 	assert.equal(await lockIfFree(l.locks)("16", async () => void ran++), false);
 	assert.equal(await lockIfFree(l.locks)("17", async () => void ran++), true);
 	assert.equal(ran, 2);
+});
+
+/** IndexedDB as resetKept sees it, until the test ends: `dbs` the databases it lists, null for a browser that cannot list them; undefined: no IndexedDB. */
+function indexedDbStub(t: { after(fn: () => void): void }) {
+	const was = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+	const g = globalThis as { indexedDB?: unknown };
+	t.after(() => (was ? Object.defineProperty(globalThis, "indexedDB", was) : delete g.indexedDB));
+	return (dbs: string[] | null | undefined) => {
+		if (dbs === undefined) return void delete g.indexedDB;
+		const idb = dbs === null ? {} : { databases: async () => dbs.map((name) => ({ name, version: 1 })) };
+		Object.defineProperty(globalThis, "indexedDB", { value: idb, configurable: true, writable: true });
+	};
+}
+
+test("resetKept: another version's data disk is reset whenever its database is kept, even one whose reset was cut off", async (t) => {
+	const d16 = { name: "android16", version: "gpu1" };
+	const reset: Disk[] = [];
+	const record = async (d: Disk) => void reset.push({ ...d });
+	const withIndexedDb = indexedDbStub(t);
+	// The database is listed: reset, whatever its meta says (dataDiskInfo's exists is false once a reset's marker is in).
+	withIndexedDb(["kwdisk:android-gpu1", "kwdisk:android16-gpu1"]);
+	await resetKept(d16, record);
+	assert.deepEqual(reset, [d16]);
+	// Not listed: a version never run here gets no database.
+	withIndexedDb(["kwdisk:android-gpu1"]);
+	await resetKept(d16, record);
+	assert.deepEqual(reset, [d16]);
+	// A browser that cannot list them: reset, to be sure nothing stays.
+	withIndexedDb(null);
+	await resetKept(d16, record);
+	assert.deepEqual(reset, [d16, d16]);
+	// No IndexedDB at all: nothing to reset.
+	withIndexedDb(undefined);
+	await resetKept(d16, record);
+	assert.equal(reset.length, 2);
 });

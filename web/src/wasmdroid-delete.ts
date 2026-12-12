@@ -6,7 +6,7 @@
 
 import { savedPhone, savesOf } from "./saved-phone.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
-import { dataDiskInfo, resetDataDisk } from "../../js/web/disk.ts";
+import { dataDiskStored, resetDataDisk } from "../../js/web/disk.ts";
 import { CPUS_KEY, type Disk } from "./android-manifest.ts";
 import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
@@ -129,9 +129,12 @@ export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => a
 	});
 };
 
-/** A data disk reset where the browser keeps one (dataDiskInfo creates nothing), so a version never run gets no store. */
-async function resetKept(d: Disk): Promise<void> {
-	if ((await dataDiskInfo({ ...d })).exists) await resetDataDisk({ ...d });
+/**
+ * A data disk reset (`reset`, for the tests) wherever its database is kept or may be (dataDiskStored: not false), a
+ * reset cut off after its marker too; a version never run gets no new database.
+ */
+export async function resetKept(d: Disk, reset: (d: Disk) => Promise<void> = resetDataDisk): Promise<void> {
+	if ((await dataDiskStored({ ...d })) !== false) await reset({ ...d });
 }
 
 /**
