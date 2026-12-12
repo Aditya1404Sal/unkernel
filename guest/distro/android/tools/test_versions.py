@@ -202,7 +202,9 @@ class Versions(unittest.TestCase):
                     self.assertEqual(services, [("service vendor.dlkm_loader /system/bin/true",
                                                  ["override", "seclabel u:r:toolbox:s0", "class main", "user root",
                                                   "disabled", "oneshot"])])
-                self.assertEqual(len(s), 1 + len(services))
+                    # 15's init.rc sets sys.use_memfd false at post-fs-data
+                    self.assertIn(("on post-fs-data", ["setprop sys.use_memfd true"]), s)
+                self.assertEqual(len(s), 1 + len(services) + (rel == "15"))
 
     def test_the_versions_rootfs_files_have_a_header_install_tree_strips(self):
         # all with comment syntax: no .license files

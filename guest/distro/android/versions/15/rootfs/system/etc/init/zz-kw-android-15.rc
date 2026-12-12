@@ -7,6 +7,11 @@
 on early-init
     setprop ro.opengles.version 196608
 
+# 15's init.rc turns memfd off at post-fs-data and the kernel has no ashmem device: on again (this action runs after
+# init.rc's), or system_server stops at its first shared memory.
+on post-fs-data
+    setprop sys.use_memfd true
+
 # The kernel has no modules: the vendor's module loader, vendor.dlkm_loader, aborts. Its init.virt.rc, which init.rc
 # imports, is parsed before this file, so this definition replaces it (override).
 service vendor.dlkm_loader /system/bin/true
