@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the android page's view functions (src/android-view.ts): the toast an event gives (toastFor), the
 // Details text (statusLines), from the values android.ts and android-apk.ts write; and the running panel's state line
-// (stateLine, uptimeText) from the store's fields, and its internet from the Wisp client's lines (netOfLog).
+// (stateLine, uptimeText) and the stage's corner dot (stageDot) from the store's fields, and its internet from the
+// Wisp client's lines (netOfLog).
 //
 //   node --test web/test/android-view.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { netOfLog, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
+import { netOfLog, stageDot, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
 import { COPY_PRIVATE, FOLDER_REFUSED, SAVE_WAITS_WAKE, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
 
 const BOOTED = "booting, running (4 CPUs, shared) at 40.2 s";
@@ -134,6 +135,41 @@ test("stateLine: Running with its facts in order; internet only when known; Star
 	const ended = stateLine({ ...ui, ended: true }, 724000);
 	assert.deepEqual([ended.name, ended.tone], ["Ended", "off"]);
 	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), { tone: "warn", name: "Starting", facts: [] }, "nothing known yet");
+});
+
+const DOT = { ended: false, runningSince: null, circle: { kind: "starting" }, downloadTotal: 300e6, pieces: null } as const;
+
+test("stageDot: starting shows the start bytes", () => {
+	assert.deepEqual(stageDot({ ...DOT, circle: { kind: "downloading", got: 120e6, total: 300e6 } }),
+		{ state: "starting", tone: "warn", fill: null, text: "Starting: getting Android (120 of 300 MB)" });
+	assert.equal(stageDot(DOT).text, "Starting: getting Android (300 of 300 MB)", "after Start the start bytes are all here");
+	assert.equal(stageDot({ ...DOT, downloadTotal: null }).text, "Starting: getting Android", "no total known");
+});
+
+test("stageDot: filling while pieces come", () => {
+	const d = stageDot({ ...DOT, runningSince: 5, pieces: { got: 312e6, total: 702e6, done: false } });
+	assert.deepEqual([d.state, d.tone, d.text], ["filling", "ok", "Running. Getting the rest of Android in the background: 312 of 702 MB"]);
+	assert.ok(Math.abs(d.fill! - 0.444) < 0.001, `fill ${d.fill}`);
+	const unplanned = stageDot({ ...DOT, runningSince: 5 });
+	assert.deepEqual([unplanned.state, unplanned.fill, unplanned.text], ["filling", 0, "Running. Getting the rest of Android in the background"], "pieces not planned yet");
+});
+
+test("stageDot: ready at once when no piece is left", () => {
+	assert.deepEqual(stageDot({ ...DOT, runningSince: 5, pieces: { got: 0, total: 0, done: true } }),
+		{ state: "ready", tone: "ok", fill: null, text: "Running and fully ready: this phone needs nothing more from the network" });
+	assert.equal(stageDot({ ...DOT, runningSince: 5, pieces: { got: 702e6, total: 702e6, done: true } }).state, "ready", "after the last piece");
+});
+
+test("stageDot: a stopped download stays filling", () => {
+	const d = stageDot({ ...DOT, runningSince: 5, pieces: { got: 100e6, total: 702e6, done: false } });
+	assert.deepEqual([d.state, d.text], ["filling", "Running. Getting the rest of Android in the background: 100 of 702 MB"]);
+});
+
+test("stageDot: ended wins", () => {
+	const ended = { state: "ended", tone: "off", fill: null, text: "Ended" };
+	assert.deepEqual(stageDot({ ...DOT, ended: true }), ended);
+	assert.deepEqual(stageDot({ ...DOT, ended: true, runningSince: 5, pieces: { got: 100e6, total: 702e6, done: false } }), ended);
+	assert.deepEqual(stageDot({ ...DOT, ended: true, runningSince: 5, pieces: { got: 0, total: 0, done: true } }), ended);
 });
 
 test("netOfLog: the Wisp's lines set the phone's internet: connected on, unavailable off, closed unknown; others leave it", () => {

@@ -200,6 +200,11 @@ export interface AndroidUi {
 	runningSince: number | null;
 	/** Bytes this visit downloads before Start, kernel included (setDownloadTotal); null until android.ts knows them. */
 	downloadTotal: number | null;
+	/**
+	 * The image's pieces the running phone gets in the background (uiPieces): their bytes and how many are in, the stored
+	 * ones counted; `done` once all are in (or none was left to get). Null before they are planned, at touchable.
+	 */
+	pieces: { got: number; total: number; done: boolean } | null;
 	/** Save my phone is offered (a snapshot session runs: uiCanSave), and a save of it runs (uiSaving). */
 	canSave: boolean;
 	saving: boolean;
@@ -268,7 +273,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false,
-	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
+	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -371,6 +376,7 @@ export const closeRelayGuide = () =>
 	androidUi.set(androidUi.get().relayBack ? { sheet: "about", aboutAt: "about-relay", relayBack: false } : { sheet: null, relayBack: false });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
+export const uiPieces = (pieces: AndroidUi["pieces"]) => androidUi.set({ pieces });
 /**
  * Sets the flag for `next` and reloads (wasmdroid-delete.ts); where the browser refuses the page's storage, shows NO_STORAGE
  * instead. While a save runs, a file loads or a share is received into the browser it reloads nothing: the toast says

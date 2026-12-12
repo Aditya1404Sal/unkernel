@@ -3,9 +3,10 @@
 // What the android page shows for its status lines (the `state` record of android.ts, window.android.state), without
 // a DOM: the toast an event gives (toastFor); the Details text (statusLines). The rules read the values android.ts and
 // android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
-// uptimeText), from the store's fields (android-ui.ts), and its internet from the Wisp client's lines (netOfLog).
+// uptimeText) and the stage's corner dot (stageDot), from the store's fields (android-ui.ts), and its internet from the
+// Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
-import { COPY_PRIVATE, SAVED_TITLE, fileRefused } from "./wasmdroid-text.ts";
+import { COPY_PRIVATE, MB, SAVED_TITLE, fileRefused } from "./wasmdroid-text.ts";
 
 /** What the status line `snapshot` says once a restore gave way to a fresh boot (android.ts fallBack). */
 const FRESH_INSTEAD = "; booting LineageOS fresh instead";
@@ -34,6 +35,29 @@ export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" |
 	if (ui.runningSince === null) return { tone: "warn", name: "Starting", facts };
 	facts.push(uptimeText(now - ui.runningSince));
 	return { tone: "ok", name: "Running", facts };
+}
+
+/** The corner dot's words while the rest of Android comes in, and once none of it is left. */
+const FILLING_TEXT = "Running. Getting the rest of Android in the background";
+const READY_TEXT = "Running and fully ready: this phone needs nothing more from the network";
+
+/**
+ * The stage's corner dot (StageDot.tsx): Ended (off) once the session ended; Starting (warn) until the phone is
+ * touchable, with the start bytes (the landing circle's while it downloads, else all of `downloadTotal`); then Running
+ * (ok): a ring that fills (`fill`, 0 to 1) with the background pieces' bytes (one that stopped stays where it is) until
+ * they are all in (`pieces.done`: ready). `text` is its tooltip and its aria-label.
+ */
+export function stageDot(ui: Pick<AndroidUi, "ended" | "runningSince" | "circle" | "downloadTotal" | "pieces">): { state: "starting" | "filling" | "ready" | "ended"; tone: "warn" | "ok" | "off"; fill: number | null; text: string } {
+	if (ui.ended) return { state: "ended", tone: "off", fill: null, text: "Ended" };
+	if (ui.runningSince === null) {
+		const c = ui.circle, all = ui.downloadTotal ?? 0;
+		const [got, total] = c.kind === "downloading" ? [c.got, c.total] : [all, all];
+		return { state: "starting", tone: "warn", fill: null, text: `Starting: getting Android${total > 0 ? ` (${MB(got)} of ${MB(total)} MB)` : ""}` };
+	}
+	const p = ui.pieces;
+	if (p?.done) return { state: "ready", tone: "ok", fill: null, text: READY_TEXT };
+	if (!p || p.total <= 0) return { state: "filling", tone: "ok", fill: 0, text: FILLING_TEXT };
+	return { state: "filling", tone: "ok", fill: Math.min(1, p.got / p.total), text: `${FILLING_TEXT}: ${MB(p.got)} of ${MB(p.total)} MB` };
 }
 
 /**

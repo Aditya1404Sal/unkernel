@@ -158,7 +158,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -2025,20 +2025,32 @@ function phoneRuns(vm: WorkerKernel, s: Served, from: Restored | undefined, id: 
  * After the restore's wake and screen check: the pieces of the image after its front come in one at a time, each once
  * the disk is idle, stored (the same store, SHA-256 check and cookie renewal as the visit's files) and given to the
  * running disk. Any failure (the daily limit, a full disk, a refused piece) leaves the phone reading the rest on
- * demand; there is no retry.
+ * demand; there is no retry. The corner dot's ring (uiPieces) fills with their bytes, and is done once all are in.
  */
 async function fetchPieces(vm: WorkerKernel) {
 	if (frontRefused || !piecesToFetch.length) return;
 	const stop = new AbortController();
 	void vm.exited.then(() => stop.abort());
 	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number; stopped?: string } };
+	const plan = piecesPlanned();
+	let got = plan.got, shown = 0;
+	uiPieces(plan);
 	await holdPrune;
 	mark("pieces_start");
+	// A piece's bytes at most every 250 ms, and its end at once.
+	const show = (n: number, force: boolean) => {
+		const t = performance.now();
+		if (!force && t - shown < 250) return;
+		shown = t;
+		uiPieces({ got: n, total: plan.total, done: false });
+	};
 	const r = await runPieces(piecesToFetch, {
 		waitIdle: () => waitIdle(() => vm.stats().block.async),
 		download: async (it) => {
 			const had = await vstore.has(it);
-			await downloadItems([it], vstore, (i, s) => getItem(i, s, "no-store"), judgeOf, () => {}, stop.signal);
+			await downloadItems([it], vstore, (i, s) => getItem(i, s, "no-store"), judgeOf, (n) => show(got + n, false), stop.signal);
+			got += it.bytes;
+			show(got, true);
 			if (!had) visit.pieces.fetched++;
 		},
 		extend: async (it) => {
@@ -2046,9 +2058,18 @@ async function fetchPieces(vm: WorkerKernel) {
 			return !!opfs && (await vm.extendFront(opfs, it.range!.start, it.bytes));
 		},
 	});
+	// A stop keeps the ring where the pieces in left it, without a failed piece's part.
+	uiPieces(r.stopped ? { got, total: plan.total, done: false } : { got: plan.total, total: plan.total, done: true });
 	if (r.stopped) visit.pieces.stopped = r.stopped;
 	if (r.stopped) log(`[host] android: the image's pieces stopped after ${r.stored} (${r.stopped}); the phone reads the rest on demand`);
 	else mark("pieces_stored");
+}
+
+/** The background pieces as planned: the stored run counted as in; none to get (or a refused front) is done at once. */
+function piecesPlanned(): NonNullable<AndroidUi["pieces"]> {
+	if (frontRefused || !piecesToFetch.length) return { got: 0, total: 0, done: true };
+	const had = distroParts.reduce((n, p) => n + p.bytes, 0);
+	return { got: had, total: had + totalBytes(piecesToFetch), done: false };
 }
 
 /**
@@ -2843,6 +2864,8 @@ function paint(vm: WorkerKernel) {
 	const touchable = () => {
 		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
+			// The corner dot's pieces, unless fetchPieces has begun: a visit with none left is fully ready now.
+			if (androidUi.get().pieces === null) uiPieces(piecesPlanned());
 			setRunningSince(performance.now());
 			startMark(false);
 			status("touchable", `${secs()} s after the link was opened`);

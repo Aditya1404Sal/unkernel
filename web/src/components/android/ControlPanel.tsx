@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The running phone's Control Center (.android-cc, in the column's panel slot, Column.tsx), modelled on unkernel's own
 // (components/ControlCenter.tsx). One tree for both layouts, which android.css lays out by #android's data-layout:
-// - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About, What's new), the state line (a dot in the
-//   state's colour, its name, the facts in mono: stateLine), the card after a save (SaveCards.tsx), the tiles Save my
+// - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About, What's new), the state line (the
+//   facts in mono: stateLine; the state is the stage's corner dot), the card after a save (SaveCards.tsx), the tiles Save my
 //   phone (the primary one) and Download, then Install APK, Add files, Get files, Full screen, Theme and Restart, and
 //   Terminal as a tile row of its own under them
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings (the Phone card: CPUs, Screen and Theme; Internet's choices),
@@ -126,7 +126,10 @@ function useEachSecond(on: boolean) {
 	}, [on]);
 }
 
-/** The state line (stateLine); its uptime counts while the line is in view (the panel, or the open sheet). */
+/**
+ * The state line: stateLine's facts only (the state itself is the stage's corner dot, StageDot.tsx); its uptime counts
+ * while the line is in view (the panel, or the open sheet).
+ */
 function StateLine() {
 	const cpus = useAndroidUi((s) => s.cpus);
 	const ran = useAndroidUi((s) => s.ran);
@@ -135,11 +138,6 @@ function StateLine() {
 	const runningSince = useAndroidUi((s) => s.runningSince);
 	const shown = useAndroidUi((s) => s.phase === "phone" && (s.layout === "wide" || s.popover));
 	useEachSecond(shown && runningSince !== null && !ended);
-	const line = stateLine({ cpus, ran, ended, net, runningSince }, performance.now());
-	return (
-		<p className="cc-state">
-			<span className="cc-state-name"><span aria-hidden="true" className="cc-dot" data-tone={line.tone} />{line.name}</span>
-			{line.facts.length > 0 && <span className="cc-facts">{line.facts.join(" · ")}</span>}
-		</p>
-	);
+	const { facts } = stateLine({ cpus, ran, ended, net, runningSince }, performance.now());
+	return <p className="cc-state">{facts.length > 0 && <span className="cc-facts">{facts.join(" · ")}</span>}</p>;
 }

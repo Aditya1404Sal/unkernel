@@ -99,7 +99,8 @@ export const apkDoesNot = (local: boolean): readonly string[] => (local ? APK_DO
 /** What a visit's download is kept as: `bytes` is what is stored; `memory`: the browser refused storage, so it is kept for this visit only. */
 export type Kept = { bytes: number; memory?: boolean };
 
-const MB = (n: number) => Math.round(n / 1e6);
+/** Bytes as whole MB (10^6), as the page's words write sizes: "N MB before Start", "N of M MB". */
+export const MB = (n: number) => Math.round(n / 1e6);
 
 /** Delete and Restart Android: the controls' words (Circle.tsx, SettingsPopover.tsx). */
 export const DELETE_LABEL = "Delete";

@@ -4,7 +4,8 @@
 // shows it: a mouse or pen resting on it for 400 ms, or keyboard focus at once; never on touch. One box for the page,
 // rendered into document.body with position: fixed, so the popover's and the sheet's overflow cannot clip it. It hides
 // on leaving, a press anywhere, a click, Esc (and then stays closed on that tile until the pointer or focus has left it);
-// a scroll or resize places it again; while shown the element is described by it (#android-help-tip).
+// a scroll or resize places it again, and a change of its words shows them; while shown the element is described by it
+// (#android-help-tip).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { helpBlocked, helpPlace, helpSpend } from "../../help-tip.ts";
@@ -22,7 +23,8 @@ export function HelpTip() {
 		let current: HTMLElement | null = null;
 		let spent: HTMLElement | null = null;
 		let last = "";
-		const rectOf = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; };
+		// The tile's box and its words: the box follows a change of either (the corner dot's words change as it fills).
+		const rectOf = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height} ${el.dataset.help}`; };
 		const usable = (el: HTMLElement) => el.isConnected && el.getClientRects().length > 0;
 		const hide = () => {
 			clearTimeout(timer);
@@ -37,9 +39,10 @@ export function HelpTip() {
 		// Place again while the tile is there; close when it is gone or hidden.
 		const watch = () => {
 			if (!current) return;
-			if (!usable(current)) return hide();
+			const text = current.dataset.help;
+			if (!usable(current) || !text) return hide();
 			const now = rectOf(current);
-			if (now !== last) { last = now; setShown((s) => (s ? { ...s } : s)); }
+			if (now !== last) { last = now; setShown((s) => (s ? { ...s, text } : s)); }
 			frame = requestAnimationFrame(watch);
 		};
 		const show = (el: HTMLElement) => {
