@@ -152,7 +152,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -179,7 +179,7 @@ import {
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
-import { START_MARK, gpuOk, inFrame, isBrave, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
+import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { beginSave, deleteSaved, isSaved, isUnreadable, readSaved, replaceNeeded, savedFile, savedIdle, withSavedLock, type Saved, type Unreadable } from "./saved-phone.ts";
 import { RES, SETS_URL, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
@@ -1227,11 +1227,8 @@ function reportFacts(what: string, headers: string): ReportFacts {
 		screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, cpus: (facts.cpus as CpuCounts | undefined)?.cpus ?? bootCpus.cpus, time: new Date().toISOString(),
 	};
 }
-let headersSeen: Promise<string> | undefined;
-/** The page's COOP and COEP headers, asked once per visit (one HEAD, at most 3 s) and reused. */
-function seenHeaders(): Promise<string> {
-	return (headersSeen ??= pageHeaders((u, i) => fetch(u, i), PAGE.origin + PAGE.pathname));
-}
+/** The page's COOP and COEP headers, asked once per visit (one HEAD, at most 3 s) and reused; an unknown is asked again. */
+const seenHeaders = memoHeaders(() => pageHeaders((u, i) => fetch(u, i), PAGE.origin + PAGE.pathname));
 /** A visit that cannot run: the report to the site's contact as two links (the mail app, Gmail), `what` saying why. */
 function report(what: string) {
 	void seenHeaders().then((h) => {
@@ -1648,7 +1645,17 @@ async function main() {
 		if (last) {
 			startMark(false);
 			const what = `last visit stopped while Android was starting (stage ${last.stage}, at ${new Date(last.time).toISOString()})`;
-			void seenHeaders().then((h) => uiLastStopped(reportLinks(reportFacts(what, h), SITE.contact)));
+			uiLastStoppedPending(true);
+			void seenHeaders().then((h) => {
+				try {
+					// A Start in the meantime has dismissed the notice for this visit.
+					if (!phoneEntered) uiLastStopped(reportLinks(reportFacts(what, h), SITE.contact));
+				} catch (e) {
+					status("stage", `the report links could not be made: ${firstLine(e)}`);
+				} finally {
+					uiLastStoppedPending(false);
+				}
+			});
 		}
 	} catch { /* no storage: no notice */ }
 	vstore = await openStore();
@@ -1779,7 +1786,9 @@ function savedWhenOf(saved: Saved | Unreadable): string | null {
 /** The network's first status (probeWisp), at the first Start. */
 let netProbed = false;
 /** Start: the circle goes and the phone's screen, of size `res` (with a saved phone's own density, `dpi`), takes the stage; the start's mark is set. */
+let phoneEntered = false;
 function enterPhone(res: Res, dpi?: number) {
+	phoneEntered = true;
 	setCircle({ kind: "starting" });
 	uiLastStopped(null);
 	startMark(true);
@@ -2906,8 +2915,8 @@ addEventListener("beforeunload", (e) => {
 	e.returnValue = "";
 });
 
-// A reload or a closed tab during Start is not a stop for memory; a kill or crash fires no pagehide.
-addEventListener("pagehide", () => startMark(false));
+// A reload or a closed tab during Start is not a stop for memory (only the tab that holds the lock owns the mark); a kill or crash fires no pagehide.
+addEventListener("pagehide", () => { if (holdsLock) startMark(false); });
 
 uiMachineRan();
 main().catch((e: unknown) => {

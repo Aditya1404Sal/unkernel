@@ -155,12 +155,25 @@ test("the landing shows the memory texts", () => {
 	assert.match(src, /id="low-memory"/);
 	assert.match(src, /lowMemoryText\(/);
 	assert.match(src, /!lastStopped/);
+	assert.match(src, /!pending/);
+	assert.match(src, /offersStart/);
+	assert.match(src, /circle\.kind === "ready"/);
+	assert.match(src, /!isBrave\(nav, undefined\)/);
+	assert.ok(!/unsupported|"gpu"|"inapp"|"resting"|"failed"/.test(src.slice(src.indexOf("const offersStart"), src.indexOf("const lowMemory"))));
 	assert.ok(!src.includes("LAST_STOPPED"));
 });
 
 test("a reload during Start leaves no start mark", () => {
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
-	assert.match(src, /addEventListener\("pagehide", \(\) => startMark\(false\)\)/);
+	assert.match(src, /addEventListener\("pagehide", \(\) => \{ if \(holdsLock\) startMark\(false\); \}\)/);
+});
+
+test("the last-stopped notice is set late only if no Start came, and guarded", () => {
+	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(src, /if \(!phoneEntered\) uiLastStopped\(/);
+	assert.match(src, /phoneEntered = true;/);
+	assert.match(src, /uiLastStoppedPending\(true\)/);
+	assert.match(src, /finally \{\s*uiLastStoppedPending\(false\)/);
 });
 
 test("circleWords: deleted says nothing is kept", () => {

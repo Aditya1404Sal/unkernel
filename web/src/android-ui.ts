@@ -173,6 +173,8 @@ export interface AndroidUi {
 	report: ReportLinks | null;
 	/** The same, for the notice that the last visit stopped while Android was starting (landing only). */
 	lastStopped: ReportLinks | null;
+	/** The last-stopped notice's links are still being made (a HEAD is pending): the low-memory warning waits. */
+	lastStoppedPending: boolean;
 	/** The Delete question that is open (circle or Settings), else null. */
 	confirmDelete: "circle" | "settings" | null;
 	/** The browser refused the page's storage, so Delete or Restart cannot run. */
@@ -249,7 +251,7 @@ export interface AndroidUi {
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
-	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null,
+	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false,
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null,
 	canSave: false, saving: false, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
@@ -372,6 +374,7 @@ export function reloadWith(next: Next) {
 export const uiApkPanel = (open: boolean) => androidUi.set({ apkPanel: open });
 export const uiReport = (report: ReportLinks | null) => androidUi.set({ report });
 export const uiLastStopped = (lastStopped: ReportLinks | null) => androidUi.set({ lastStopped });
+export const uiLastStoppedPending = (lastStoppedPending: boolean) => androidUi.set({ lastStoppedPending });
 export const uiWhat = (text: string) => androidUi.set({ what: text });
 export const uiError = (title: string, msg: string) => androidUi.set({ error: { title, msg } });
 export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });

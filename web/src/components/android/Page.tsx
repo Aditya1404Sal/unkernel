@@ -5,7 +5,7 @@
 // landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
-// #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, and the card of a
+// #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a save that replaces
 // another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
@@ -14,6 +14,7 @@ import { nativeSize } from "../../android-layout.ts";
 import { androidUi, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
 import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
+import { isBrave } from "../../wasmdroid-report.ts";
 import { isMobile } from "../../../../js/web/memory.ts";
 import { RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, lowMemoryText, relayDownText } from "../../wasmdroid-text.ts";
 import { ErrorCard } from "../Dialog.tsx";
@@ -103,7 +104,10 @@ function Notes() {
 	const saved = useAndroidUi((s) => s.saved);
 	const lastStopped = useAndroidUi((s) => (s.phase === "landing" ? s.lastStopped : null));
 	const landing = useAndroidUi((s) => s.phase === "landing");
-	const lowMemory = landing && !lastStopped ? lowMemoryText((navigator as Navigator & { deviceMemory?: number }).deviceMemory, MOBILE) : null;
+	const pending = useAndroidUi((s) => s.lastStoppedPending);
+	const offersStart = useAndroidUi((s) => s.circle.kind === "checking" || s.circle.kind === "downloading" || s.circle.kind === "ready");
+	const nav = navigator as Navigator & { deviceMemory?: number; brave?: unknown };
+	const lowMemory = landing && offersStart && !lastStopped && !pending && !isBrave(nav, undefined) ? lowMemoryText(nav.deviceMemory, MOBILE) : null;
 	const error = useAndroidUi((s) => s.error);
 	const report = useAndroidUi((s) => s.report);
 	const use = useAndroidUi(relayUseOf);

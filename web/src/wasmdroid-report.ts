@@ -78,15 +78,26 @@ export type ReportFacts = {
 
 const MAX_BODY = 1800;
 
+/** The first `n` characters of `s`, never ending inside a surrogate pair. */
+function head(s: string, n: number): string {
+	const t = s.slice(0, n);
+	const last = t.charCodeAt(t.length - 1);
+	return t.length < s.length && last >= 0xd800 && last <= 0xdbff ? t.slice(0, -1) : t;
+}
+/** `s` cut to `n` characters with a `…`. */
+function clip(s: string, n: number): string {
+	return s.length <= n ? s : head(s, n - 1) + "…";
+}
+
 /** The report as `key: value` lines, cut to 1,800 characters. */
 export function reportText(f: ReportFacts): string {
 	const lines: [string, string | undefined][] = [
-		["what", f.what],
-		["page", f.page],
+		["what", clip(f.what, 600)],
+		["page", clip(f.page, 200)],
 		["secure", f.secure?.toString()],
 		["isolated", f.isolated?.toString()],
 		["framed", f.framed?.toString()],
-		["headers", f.headers],
+		["headers", f.headers === undefined ? undefined : clip(f.headers, 200)],
 		["kernel", f.kernel],
 		["renderer", f.renderer],
 		["set", f.set],
@@ -100,7 +111,7 @@ export function reportText(f: ReportFacts): string {
 		["time", f.time],
 	];
 	const text = lines.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join("\n");
-	return text.length <= MAX_BODY ? text : text.slice(0, MAX_BODY - 1) + "…";
+	return clip(text, MAX_BODY);
 }
 
 /** True when the page sits in a frame (its top window is not itself). */
@@ -111,28 +122,51 @@ export function inFrame(w: { self: unknown; top: unknown }): boolean {
 /** The page's COOP and COEP headers, from one HEAD of its URL; resolves within `ms` whatever `get` does and never rejects. */
 export function pageHeaders(get: (url: string, init: RequestInit) => Promise<Response>, url: string, ms = 3000): Promise<string> {
 	return new Promise<string>((resolve) => {
-		const timer = setTimeout(() => resolve(`unknown (no answer in ${ms} ms)`), ms);
+		const ac = new AbortController();
+		const timer = setTimeout(() => {
+			ac.abort();
+			resolve(`unknown (no answer in ${ms} ms)`);
+		}, ms);
 		const done = (v: string) => {
 			clearTimeout(timer);
 			resolve(v);
 		};
+		const why = (e: unknown) => `unknown (${e instanceof Error ? e.message : String(e)})`;
 		try {
-			get(url, { method: "HEAD", cache: "no-store", credentials: "same-origin" }).then(
+			get(url, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: ac.signal }).then(
 				(r) => {
-					const h = (n: string) => r.headers.get(n) ?? "none";
-					done(`coop ${h("Cross-Origin-Opener-Policy")}, coep ${h("Cross-Origin-Embedder-Policy")}${r.status >= 200 && r.status < 300 ? "" : ` (HTTP ${r.status})`}`);
+					try {
+						const h = (n: string) => r.headers.get(n) || "none";
+						done(`coop ${h("Cross-Origin-Opener-Policy")}, coep ${h("Cross-Origin-Embedder-Policy")}${r.status >= 200 && r.status < 300 ? "" : ` (HTTP ${r.status})`}`);
+					} catch (e) {
+						done(why(e));
+					}
 				},
-				(e) => done(`unknown (${e instanceof Error ? e.message : String(e)})`),
+				(e) => done(why(e)),
 			);
 		} catch (e) {
-			done(`unknown (${e instanceof Error ? e.message : String(e)})`);
+			done(why(e));
 		}
 	});
 }
 
+/** `ask` once per visit while it gives a real answer; an `unknown (...)` is asked again at the next call. */
+export function memoHeaders(ask: () => Promise<string>): () => Promise<string> {
+	let seen: Promise<string> | undefined;
+	return () => {
+		if (seen) return seen;
+		const p = ask();
+		seen = p;
+		void p.then((v) => {
+			if (v.startsWith("unknown") && seen === p) seen = undefined;
+		});
+		return p;
+	};
+}
+
 /** A mailto link and a Gmail compose link to `to` with the report filled in; the page sends nothing itself. */
 export function reportLinks(f: ReportFacts, to: string): { mailto: string; gmail: string } {
-	const su = encodeURIComponent("wasmdroid report: " + f.what.slice(0, 60));
+	const su = encodeURIComponent("wasmdroid report: " + head(f.what, 60));
 	const body = encodeURIComponent(reportText(f));
 	return {
 		mailto: `mailto:${to}?subject=${su}&body=${body}`,

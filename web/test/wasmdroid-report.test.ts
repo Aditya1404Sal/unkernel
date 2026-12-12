@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, inFrame, isBrave, pageHeaders, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
+import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
 
 const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
 
@@ -113,6 +113,26 @@ test("reportText: the four facts survive the cut", () => {
 	for (const l of ["secure: true", "isolated: false", "framed: false", "headers: coop same-origin, coep require-corp"]) assert.ok(text.split("\n").includes(l), l);
 });
 
+test("reportText: a 5,000-character what or headers keeps the four facts", () => {
+	for (const f of [{ ...iso, what: "Android did not start: " + "x".repeat(5000) }, { ...iso, headers: "unknown (" + "y".repeat(5000) + ")" }, { ...iso, what: "w".repeat(5000), page: "p".repeat(5000) }]) {
+		const lines = reportText(f).split("\n");
+		assert.ok(reportText(f).length <= 1800);
+		for (const k of ["secure: true", "isolated: false", "framed: false"]) assert.ok(lines.includes(k), k);
+		assert.ok(lines.some((l) => l.startsWith("headers: ")));
+		assert.ok(lines.some((l) => l.startsWith("browser: ")));
+	}
+});
+
+test("reportText and reportLinks: a cut never leaves half an emoji", () => {
+	const f = { ...iso, what: "a".repeat(598) + "😀" + "b".repeat(100) };
+	assert.doesNotThrow(() => reportLinks(f, "a@b.c"));
+	assert.doesNotThrow(() => reportLinks({ ...iso, ua: "u".repeat(1000) + "😀".repeat(500) }, "a@b.c"));
+	assert.doesNotThrow(() => reportLinks({ ...iso, what: "a".repeat(59) + "😀" }, "a@b.c"));
+	const t = reportText({ ...iso, ua: "x".repeat(1799 - 80) + "😀".repeat(100) });
+	assert.ok(t.endsWith("…") && !/[\ud800-\udbff]…$/.test(t));
+	assert.doesNotThrow(() => encodeURIComponent(t));
+});
+
 test("reportLinks: the mail text carries the four facts", () => {
 	const { mailto, gmail } = reportLinks(iso, "a@b.c");
 	const bodies = [new URL(mailto).searchParams.get("body"), new URL(gmail).searchParams.get("body")];
@@ -146,6 +166,33 @@ test("pageHeaders: both headers", async () => {
 test("pageHeaders: a missing header is none, another status is named", async () => {
 	const get = async () => new Response(null, { status: 404, headers: { "Cross-Origin-Opener-Policy": "same-origin" } });
 	assert.equal(await pageHeaders(get, "https://x/p"), "coop same-origin, coep none (HTTP 404)");
+});
+
+test("pageHeaders: an empty header value is none", async () => {
+	const get = async () => new Response(null, { status: 200, headers: { "Cross-Origin-Opener-Policy": "", "Cross-Origin-Embedder-Policy": "require-corp" } });
+	assert.equal(await pageHeaders(get, "https://x/p"), "coop none, coep require-corp");
+});
+
+test("pageHeaders: a throw in the answer is unknown at once, a timeout aborts the request", async () => {
+	const bad = async () => ({ status: 200, get headers(): Headers { throw new Error("odd"); } }) as unknown as Response;
+	assert.equal(await pageHeaders(bad, "https://x/p", 5000), "unknown (odd)");
+	let signal: AbortSignal | undefined;
+	assert.equal(await pageHeaders((_u, i) => { signal = i.signal ?? undefined; return new Promise<Response>(() => {}); }, "https://x/p", 20), "unknown (no answer in 20 ms)");
+	assert.equal(signal?.aborted, true);
+});
+
+test("memoHeaders: an answer is kept, an unknown is asked again", async () => {
+	const answers = ["unknown (Failed to fetch)", "coop none, coep none", "never"];
+	let n = 0;
+	const seen = memoHeaders(async () => answers[n++]!);
+	assert.equal(await seen(), "unknown (Failed to fetch)");
+	await Promise.resolve();
+	assert.equal(await seen(), "coop none, coep none");
+	assert.equal(await seen(), "coop none, coep none");
+	assert.equal(n, 2);
+	const both = memoHeaders(async () => answers[n++ % 2]!);
+	const [a, b] = [both(), both()];
+	assert.equal(a, b);
 });
 
 test("pageHeaders: a failed request", async () => {

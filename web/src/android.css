@@ -299,7 +299,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-res .android-seg-item[aria-checked="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 
 /* The notices (Page.tsx Notes) over the column, at the top of the stacked page: the error card, #fresh (its edge in the
-   warning tone), #saved (a title, the three links with their sizes, how to restore them), the last visit's stop. */
+   warning tone), #saved (a title, the three links with their sizes, how to restore them), the last visit's stop, #low-memory. */
 .android-notes { grid-area: notes; min-width: 0; display: flex; flex-direction: column; }
 #android[data-layout="stack"] .android-notes { justify-self: center; width: min(100%, 560px); }
 .android-notes > * { margin: 0 0 12px; }
