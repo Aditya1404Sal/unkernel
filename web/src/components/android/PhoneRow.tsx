@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): Back,
+// Android's keys and the page's quick actions once the phone runs (#android-row, in the panel: ControlPanel.tsx): first
+// the phone's state dot (StageDot.tsx; shown only while a narrow phone runs edge to edge, in the stage corner's place), Back,
 // Home, Apps, Install APK (#apkfile is its hidden file input; its title says what files work: .apk, and the bundles .apks, .xapk and .apkm) with "?" (Will my app work?, on a stacked page only: the
 // wide panel has the link), Files (#row-files: the Files sheet; the wide panel has the tiles Add files and Get files instead, with #filesinput the portal's picker; below 640 px its icon only), Terminal (#row-term: the root terminal, the panel over the column on a wide page, the line
 // console's sheet on a stacked one; off until a shell can start: termOff; below 640 px its icon only), Theme (a moon on the dark theme, a sun on the light; below 640 px its icon only), Full screen, Off, and More (#settings), which opens the rest of the panel as a sheet
@@ -19,6 +20,7 @@ import {
 } from "../../android-ui.ts";
 import { ADD_FILES_LABEL, ADD_FILES_TIP, FILES_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, TERM_LABEL, TERM_TIP, THEME_LABEL } from "../../wasmdroid-text.ts";
 import { BackIcon, FullscreenIcon, GridIcon, HomeIcon, PlusIcon, MoonIcon, PortalIcon, PowerIcon, PromptIcon, SettingsIcon, SunIcon, UploadIcon } from "../icons.tsx";
+import { StageDot } from "./StageDot.tsx";
 
 /** Theme: the other of dark and light (the panel's Theme row has Auto too). */
 const look = () => pageTheme.set(androidUi.get().theme === "dark" ? "light" : "dark");
@@ -81,6 +83,7 @@ export function PhoneRow() {
 	const termIsOff = useAndroidUi(termOff);
 	return (
 		<nav id="android-row" aria-label="Android's buttons" className="android-cc-keys">
+			<StageDot where="row" />
 			<button id="row-back" type="button" className={`${B} cc-item`} title="Back (Esc on the focused screen, or a right click on it, is Back too)" aria-keyshortcuts="Escape"
 				onMouseDown={keepFocus}><BackIcon size={16} />Back<kbd className="cc-kbd" aria-hidden="true">Esc</kbd></button>
 			<button id="row-home" type="button" className={`${B} cc-item`} onMouseDown={keepFocus}><HomeIcon size={16} />Home</button>

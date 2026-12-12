@@ -50,15 +50,17 @@
 #android #left:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
 #android #left:fullscreen .android-frame { margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 
-/* The phone's state at the stage's top left (StageDot.tsx): on a small glass disc, the state line's dot (.cc-dot and its
-   tones) at 15 px, pulsing while Android starts; while the rest of Android comes in, a green ring of its size that fills
-   (stroke-dasharray). Full screen shows the phone alone. */
-.stage-dot {
-	position: absolute; z-index: 2; top: 14px; left: 14px; display: grid; place-items: center; width: 34px; height: 34px;
-	border-radius: 50%; cursor: default;
+/* The phone's state (StageDot.tsx): the state line's dot (.cc-dot and its tones) at 15 px, pulsing while Android starts;
+   while the rest of Android comes in, a green ring of its size that fills (stroke-dasharray). At the stage's top left on
+   a small glass disc; while a narrow phone runs edge to edge, at the slim row's left end instead (the 640 px block), no
+   taller than its buttons. Full screen shows the phone alone. */
+.stage-dot { display: grid; place-items: center; flex: none; border-radius: 50%; cursor: default; }
+.stage-dot-corner {
+	position: absolute; z-index: 2; top: 14px; left: 14px; width: 34px; height: 34px;
 	background: color-mix(in srgb, var(--color-bg) 55%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent), 0 4px 14px rgb(0 0 0 / 22%);
 }
+.stage-dot-row { display: none; align-self: center; width: 24px; height: 24px; }
 .stage-dot:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 .stage-dot > * { grid-area: 1 / 1; }
 .stage-dot .cc-dot { width: 15px; height: 15px; transition: transform .35s cubic-bezier(.3, 1.5, .5, 1), background-color .2s; }
@@ -70,7 +72,7 @@
 .stage-dot[data-state="starting"] .cc-dot { animation: stage-dot-breathe 1.8s ease-in-out infinite; }
 @keyframes stage-dot-breathe { 50% { opacity: .45; scale: .8; } }
 @media (prefers-reduced-motion: reduce) { .stage-dot[data-state="starting"] .cc-dot { animation: none; } }
-#android #left:fullscreen .stage-dot { display: none; }
+#android #left:fullscreen .stage-dot-corner { display: none; }
 
 /* The screen: the largest rectangle of its ratio in the stage, at most native size (--native), in both phases. The
    bezel (padding) sits in the stage's padding (negative margin), so the screen is android-layout.ts's size. */
@@ -698,6 +700,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android[data-layout="stack"][data-phase="phone"] .android-frame { --bezel: 0px; border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-screen { border-radius: 12px; }
 	#android[data-layout="stack"][data-phase="phone"] .android-cc { padding: 6px 8px 10px; }
+	/* The state dot leaves the stage's corner, which is the screen's now, for the slim row's left end. */
+	#android[data-layout="stack"][data-phase="phone"] .stage-dot-corner { display: none; }
+	#android[data-layout="stack"][data-phase="phone"] .stage-dot-row { display: grid; }
 	#android[data-layout="stack"] :is(.android-col-landing, .android-notes, .android-legal) { padding-inline: 8px; }
 	/* Terminal, Files and Theme are their icons (each name the button's aria-label), so the slim row keeps two lines at 390 px. */
 	#android[data-layout="stack"] #row-term .cc-term-name { display: none; }

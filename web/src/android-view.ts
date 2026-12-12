@@ -45,9 +45,10 @@ const READY_TEXT = "Running and fully ready: this phone needs nothing more from 
  * The stage's corner dot (StageDot.tsx): Ended (off) once the session ended; Starting (warn) until the phone is
  * touchable, with the start bytes (the landing circle's while it downloads, else all of `downloadTotal`); then Running
  * (ok): a ring that fills (`fill`, 0 to 1) with the background pieces' bytes (one that stopped stays where it is) until
- * they are all in (`pieces.done`: ready). `text` is its tooltip and its aria-label.
+ * they are all in (`pieces.done`: ready); a phone that reads the image from the server (`pieces.network`) is never
+ * ready, so its dot says Running only. `text` is its tooltip and its aria-label.
  */
-export function stageDot(ui: Pick<AndroidUi, "ended" | "runningSince" | "circle" | "downloadTotal" | "pieces">): { state: "starting" | "filling" | "ready" | "ended"; tone: "warn" | "ok" | "off"; fill: number | null; text: string } {
+export function stageDot(ui: Pick<AndroidUi, "ended" | "runningSince" | "circle" | "downloadTotal" | "pieces">): { state: "starting" | "filling" | "running" | "ready" | "ended"; tone: "warn" | "ok" | "off"; fill: number | null; text: string } {
 	if (ui.ended) return { state: "ended", tone: "off", fill: null, text: "Ended" };
 	if (ui.runningSince === null) {
 		const c = ui.circle, all = ui.downloadTotal ?? 0;
@@ -55,6 +56,7 @@ export function stageDot(ui: Pick<AndroidUi, "ended" | "runningSince" | "circle"
 		return { state: "starting", tone: "warn", fill: null, text: `Starting: getting Android${total > 0 ? ` (${MB(got)} of ${MB(total)} MB)` : ""}` };
 	}
 	const p = ui.pieces;
+	if (p?.network) return { state: "running", tone: "ok", fill: null, text: "Running" };
 	if (p?.done) return { state: "ready", tone: "ok", fill: null, text: READY_TEXT };
 	if (!p || p.total <= 0) return { state: "filling", tone: "ok", fill: 0, text: FILLING_TEXT };
 	return { state: "filling", tone: "ok", fill: Math.min(1, p.got / p.total), text: `${FILLING_TEXT}: ${MB(p.got)} of ${MB(p.total)} MB` };

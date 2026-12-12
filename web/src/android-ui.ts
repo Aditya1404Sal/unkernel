@@ -202,9 +202,11 @@ export interface AndroidUi {
 	downloadTotal: number | null;
 	/**
 	 * The image's pieces the running phone gets in the background (uiPieces): their bytes and how many are in, the stored
-	 * ones counted; `done` once all are in (or none was left to get). Null before they are planned, at touchable.
+	 * ones counted; `done` once all are in (or none was left to get); `network`: none comes and the phone reads the image
+	 * from the server (no stored front, a fresh boot with pieces left, a refused front). Null before they are planned, at
+	 * touchable.
 	 */
-	pieces: { got: number; total: number; done: boolean } | null;
+	pieces: { got: number; total: number; done: boolean; network?: true } | null;
 	/** Save my phone is offered (a snapshot session runs: uiCanSave), and a save of it runs (uiSaving). */
 	canSave: boolean;
 	saving: boolean;

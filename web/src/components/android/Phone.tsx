@@ -39,7 +39,7 @@ export function Phone() {
 					<FilesHud where="phone" />
 				</div>
 			</div>
-			<StageDot />
+			<StageDot where="corner" />
 			<FilesPortal />
 			<FilesHud where="stage" />
 			<FilesLive />

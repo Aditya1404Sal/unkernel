@@ -145,6 +145,19 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(EDGE_ROW_H, Math.floor(6 + 24.5 + 10));
 });
 
+test("the state dot: at the stage's corner, but at the slim row's left end while a narrow phone runs edge to edge", () => {
+	assert.equal(decls(".stage-dot-corner").position, "absolute");
+	assert.equal(decls(".stage-dot-row").display, "none", "the row's dot shows only on a narrow running page");
+	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .stage-dot-corner', narrow).display, "none", "the disc stays off the screen");
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .stage-dot-row', narrow).display, "grid");
+	// No taller than one line of .btn-sm, so the row keeps EDGE_ROW_H.
+	assert.ok(Number.parseFloat(decls(".stage-dot-row").height ?? "") <= 24.5);
+	const source = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
+	assert.match(source("PhoneRow.tsx"), /<nav id="android-row"[^>]*>\s*<StageDot where="row" \/>/, "the row's first item");
+	assert.match(source("Phone.tsx"), /<StageDot where="corner" \/>/);
+});
+
 test("the bezel: dark in the light theme, a thinner soft silver in the dark theme, none in full screen", () => {
 	assert.equal(decls(".android-frame").background, "#161616");
 	const dark = decls(':root[data-theme="dark"] .android-frame');

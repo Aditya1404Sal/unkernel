@@ -165,6 +165,13 @@ test("stageDot: a stopped download stays filling", () => {
 	assert.deepEqual([d.state, d.text], ["filling", "Running. Getting the rest of Android in the background: 100 of 702 MB"]);
 });
 
+test("stageDot: a phone that reads Android from the network says Running only", () => {
+	const network = { got: 0, total: 0, done: true, network: true } as const;
+	assert.deepEqual(stageDot({ ...DOT, runningSince: 5, pieces: network }), { state: "running", tone: "ok", fill: null, text: "Running" });
+	assert.equal(stageDot({ ...DOT, pieces: network }).state, "starting", "until touchable");
+	assert.equal(stageDot({ ...DOT, ended: true, runningSince: 5, pieces: network }).state, "ended");
+});
+
 test("stageDot: ended wins", () => {
 	const ended = { state: "ended", tone: "off", fill: null, text: "Ended" };
 	assert.deepEqual(stageDot({ ...DOT, ended: true }), ended);

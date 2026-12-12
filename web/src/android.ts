@@ -1239,12 +1239,17 @@ function checkSession() {
 
 /** The kernel worker found the stored front is not this image's (HttpBase): the visit adds nothing more to it. */
 let frontRefused = false;
+/** The corner dot's pieces of a phone that reads the image from the server: none comes, and it is never fully ready. */
+const FROM_SERVER: NonNullable<AndroidUi["pieces"]> = { got: 0, total: 0, done: true, network: true };
+/** Sets the corner dot's pieces; after a refused front, FROM_SERVER whatever came before. */
+const setPieces = (p: NonNullable<AndroidUi["pieces"]>) => uiPieces(frontRefused ? FROM_SERVER : p);
 function kernelLog(m: string) {
 	if (!frontRefused && m.includes("front refused: not this image")) {
 		frontRefused = true;
 		const v = facts.visit as { front?: boolean; pieces?: { refused?: boolean } };
 		v.front = false;
 		if (v.pieces) v.pieces.refused = true;
+		if (androidUi.get().pieces) setPieces(FROM_SERVER);
 		status("front", "the stored part of the image is not this image's: the phone reads the image from the server");
 	}
 	log(m);
@@ -2034,7 +2039,7 @@ async function fetchPieces(vm: WorkerKernel) {
 	const visit = facts.visit as { pieces: { total: number; stored: number; fetched: number; stopped?: string } };
 	const plan = piecesPlanned();
 	let got = plan.got, shown = 0;
-	uiPieces(plan);
+	setPieces(plan);
 	await holdPrune;
 	mark("pieces_start");
 	// A piece's bytes at most every 250 ms, and its end at once.
@@ -2042,7 +2047,7 @@ async function fetchPieces(vm: WorkerKernel) {
 		const t = performance.now();
 		if (!force && t - shown < 250) return;
 		shown = t;
-		uiPieces({ got: n, total: plan.total, done: false });
+		setPieces({ got: n, total: plan.total, done: false });
 	};
 	const r = await runPieces(piecesToFetch, {
 		waitIdle: () => waitIdle(() => vm.stats().block.async),
@@ -2059,15 +2064,19 @@ async function fetchPieces(vm: WorkerKernel) {
 		},
 	});
 	// A stop keeps the ring where the pieces in left it, without a failed piece's part.
-	uiPieces(r.stopped ? { got, total: plan.total, done: false } : { got: plan.total, total: plan.total, done: true });
+	setPieces(r.stopped ? { got, total: plan.total, done: false } : { got: plan.total, total: plan.total, done: true });
 	if (r.stopped) visit.pieces.stopped = r.stopped;
 	if (r.stopped) log(`[host] android: the image's pieces stopped after ${r.stored} (${r.stopped}); the phone reads the rest on demand`);
 	else mark("pieces_stored");
 }
 
-/** The background pieces as planned: the stored run counted as in; none to get (or a refused front) is done at once. */
+/**
+ * The background pieces as planned: the stored run counted as in; none to get is done at once. Without a stored front
+ * (a memory store, no OPFS, a fresh boot's visit) or with a refused one, the phone reads the image from the server.
+ */
 function piecesPlanned(): NonNullable<AndroidUi["pieces"]> {
-	if (frontRefused || !piecesToFetch.length) return { got: 0, total: 0, done: true };
+	if (!distroFront || frontRefused) return FROM_SERVER;
+	if (!piecesToFetch.length) return { got: 0, total: 0, done: true };
 	const had = distroParts.reduce((n, p) => n + p.bytes, 0);
 	return { got: had, total: had + totalBytes(piecesToFetch), done: false };
 }
@@ -2080,6 +2089,8 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	// A received phone's panel needs it for its Screen switch.
 	probe1440();
 	const booted = !from;
+	// A fresh boot gets no pieces (fetchPieces follows a restore): with some left, it reads them from the server.
+	if (booted) setPieces(piecesToFetch.length ? FROM_SERVER : piecesPlanned());
 	mark("running");
 	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
@@ -2864,8 +2875,8 @@ function paint(vm: WorkerKernel) {
 	const touchable = () => {
 		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
-			// The corner dot's pieces, unless fetchPieces has begun: a visit with none left is fully ready now.
-			if (androidUi.get().pieces === null) uiPieces(piecesPlanned());
+			// The corner dot's pieces, unless already set (fetchPieces, a fresh boot): a visit with none left is fully ready now.
+			if (androidUi.get().pieces === null) setPieces(piecesPlanned());
 			setRunningSince(performance.now());
 			startMark(false);
 			status("touchable", `${secs()} s after the link was opened`);
