@@ -167,6 +167,13 @@ test("the mascot is the favicon and sits left of the wordmark, its URL from Vite
 	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "687b118b7ed76790dd94867a2ea6101f89ffa087a93b5ad714ba0202867eb2fd");
 });
 
+test("the page's description names no Android version: the page serves more than one", () => {
+	const html = readFileSync(`${web}android.html`, "utf8");
+	const meta = html.match(/<meta name="description" content="([^"]*)" \/>/);
+	assert.equal(meta?.[1], "Android, running entirely in your browser: a real Android phone (LineageOS) in this tab, on a Linux kernel compiled to WebAssembly. Built on unkernel.");
+	assert.ok(!/Android 1\d|LineageOS \d/.test(meta[1]));
+});
+
 test("the wordmark is Jersey 10, served by the page", () => {
 	const css = readFileSync(`${web}src/android.css`, "utf8");
 	const faces = css.match(/@font-face\s*\{[^}]*\}/g) ?? [];
