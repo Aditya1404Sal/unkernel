@@ -154,6 +154,20 @@ test("stageDot: filling while pieces come", () => {
 	assert.deepEqual([unplanned.state, unplanned.fill, unplanned.text], ["filling", 0, "Running. Getting the rest of Android in the background"], "pieces not planned yet");
 });
 
+test("stageDot: a filling ring's aria-label moves in steps of 10 %, its tooltip by the MB", () => {
+	const dot = (got: number) => stageDot({ ...DOT, runningSince: 5, pieces: { got, total: 700e6, done: false } });
+	const words = "Running. Getting the rest of Android in the background";
+	assert.equal(dot(0).label, `${words}: 0%`);
+	assert.equal(dot(69e6).label, `${words}: 0%`);
+	assert.equal(dot(70e6).label, `${words}: 10%`);
+	assert.deepEqual([dot(312e6).label, dot(312e6).text], [`${words}: 40%`, `${words}: 312 of 700 MB`]);
+	assert.equal(dot(700e6).label, `${words}: 100%`);
+	const labels = new Set(Array.from({ length: 701 }, (_, i) => dot(i * 1e6).label));
+	assert.equal(labels.size, 11, "0 to 100 % in steps of 10, whatever the MB");
+	assert.equal(stageDot({ ...DOT, runningSince: 5 }).label, undefined, "no figure yet: its words are its label");
+	assert.equal(stageDot({ ...DOT, runningSince: 5, pieces: { got: 0, total: 0, done: true } }).label, undefined, "ready");
+});
+
 test("stageDot: ready at once when no piece is left", () => {
 	assert.deepEqual(stageDot({ ...DOT, runningSince: 5, pieces: { got: 0, total: 0, done: true } }),
 		{ state: "ready", tone: "ok", fill: null, text: "Running and fully ready: this phone needs nothing more from the network" });

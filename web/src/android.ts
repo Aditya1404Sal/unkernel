@@ -2523,7 +2523,10 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		}
 		return String(save.outcome);
 	};
-	$<HTMLButtonElement>("row-save").onclick = () => void run("save");
+	// aria-disabled while a save runs: a click then does nothing.
+	$<HTMLButtonElement>("row-save").onclick = () => {
+		if (!androidUi.get().saving) void run("save");
+	};
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
 	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {

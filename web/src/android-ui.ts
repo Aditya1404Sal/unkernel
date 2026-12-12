@@ -6,7 +6,8 @@
 // #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save,
 // #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at first) and never
 // writes those properties again, so a render never undoes a write of android.ts. Save my phone (#row-save) is the
-// store's: shown with canSave, disabled once the session ended and while a save runs. A share's cards (share, receive)
+// store's: shown with canSave, disabled once the session ended, aria-disabled while a save runs (its focus stays;
+// android.ts ignores its clicks then). A share's cards (share, receive)
 // and its questions are android.ts's to set, and their buttons its to wire; a share that sends holds a reload
 // (reloadWith: SHARE_HOLDS).
 // The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
@@ -431,8 +432,14 @@ export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgres
 export const uiSaveProgress = (saveProgress: number | null) => androidUi.set({ saveProgress });
 /** A busy tile's label over its starfield (Starfield.tsx): its words, and the share done as a whole percentage, or null for none. */
 export type BusyLabel = { text: string; pct: string | null };
-const busyLabel = (text: string, progress: number | null): BusyLabel =>
-	({ text, pct: progress === null ? null : `${Math.min(100, Math.max(0, Math.floor(progress * 100 + 1e-9)))}%` });
+/** A share (0 to 1) as a whole percentage, rounded down. */
+const percent = (progress: number) => Math.min(100, Math.max(0, Math.floor(progress * 100 + 1e-9)));
+const busyLabel = (text: string, progress: number | null): BusyLabel => ({ text, pct: progress === null ? null : `${percent(progress)}%` });
+/** A labelled starfield bar's progressbar attributes (Starfield.tsx): its share as 0 to 100, none while it has no number. */
+export const barAria = (label: string, value: number | null, done = false) => ({
+	role: "progressbar" as const, "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100,
+	...(done ? { "aria-valuenow": 100 } : value === null ? {} : { "aria-valuenow": percent(value) }),
+});
 /** Install APK's label while an install runs ("Installing… 40%", no number while Android installs), else null: its own. */
 export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
 /** Save my phone's label while a save runs ("Saving… 60%"), else null: its own. */

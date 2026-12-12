@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The starfield progress (android.css .cc-starfield): a green fill from the left to `value` (0 to 1), twinkling drifting
-// stars and a glowing edge; null: lit across with the edge sweeping, no number; `done`: full and still. StarSky: the
-// same stars over the Start disc, Continue my phone and the loading ring's arc (.cc-sky).
+// stars and a glowing edge; null: lit across with the edge sweeping, no number; `done`: full and still. With a `label`
+// it is a progressbar (barAria); without one (a busy tile's, whose words give the share) hidden from screen readers.
+// The stars are always hidden. StarSky: the same stars over the Start disc, Continue my phone and the loading ring's arc
+// (.cc-sky).
 import type { CSSProperties } from "react";
-import type { BusyLabel } from "../../android-ui.ts";
+import { barAria, type BusyLabel } from "../../android-ui.ts";
 
 /** A number from 0 to 1 for star `i` and draw `k`: the same sky on every render. */
 const hash = (i: number, k: number) => {
@@ -57,14 +59,15 @@ const SKIES = {
 };
 const stars = (list: Star[]) => list.map((s, i) => <i key={i} className={s.sp ? "cc-star cc-star-sp" : "cc-star"} style={s.style} />);
 
-export function Starfield({ value, done }: { value: number | null; done?: boolean }) {
+export function Starfield({ value, done, label }: { value: number | null; done?: boolean; label?: string }) {
 	const p = done || value === null ? 100 : Math.min(1, Math.max(0, value)) * 100;
+	const aria = label === undefined ? { "aria-hidden": true } : barAria(label, value, done);
 	return (
-		<span className="cc-starfield" aria-hidden="true" data-wait={(value === null && !done) || undefined} data-done={done || undefined}
+		<span className="cc-starfield" {...aria} data-wait={(value === null && !done) || undefined} data-done={done || undefined}
 			style={{ "--p": p.toFixed(2) } as CSSProperties}>
-			<span className="cc-starfill" />
-			<span className="cc-stars">{stars(STARS)}</span>
-			<span className="cc-staredge" />
+			<span className="cc-starfill" aria-hidden="true" />
+			<span className="cc-stars" aria-hidden="true">{stars(STARS)}</span>
+			<span className="cc-staredge" aria-hidden="true" />
 		</span>
 	);
 }

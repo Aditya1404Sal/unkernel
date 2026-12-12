@@ -53,12 +53,12 @@ function AndroidSwitching() {
 	);
 }
 
-/** A row: its words and figure over its bar; a done row's bar is full green with still stars, one that did not run is empty. */
+/** A row: its words and figure over its bar (a progressbar named by its words); a done row's bar is full green with still stars, one that did not run is empty. */
 function Row({ id, row }: { id: string; row: SwitchRow }) {
 	return (
 		<div id={id} className="android-switch-row" data-done={row.bar?.done || undefined}>
 			<div className="android-switch-line"><span>{row.name}</span><span className="android-switch-fig">{row.fig}</span></div>
-			<div className="android-switch-bar">{row.bar && <Starfield value={row.bar.value} done={row.bar.done} />}</div>
+			<div className="android-switch-bar">{row.bar && <Starfield value={row.bar.value} done={row.bar.done} label={row.name} />}</div>
 		</div>
 	);
 }

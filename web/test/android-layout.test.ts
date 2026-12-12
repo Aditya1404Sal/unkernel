@@ -370,7 +370,22 @@ test("the starfield: a --color-ok fill, its stars still under reduced motion, an
 	assert.equal(busy.color, "var(--color-fg)");
 	const source = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
 	assert.match(source("PhoneRow.tsx"), /id="row-apk"[^>]*aria-busy=\{apkBusy \? true : undefined\}/);
-	assert.match(source("SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\} aria-busy=\{saving \|\| undefined\}/);
+	assert.match(source("SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended\} aria-disabled=\{saving \|\| undefined\} aria-busy=\{saving \|\| undefined\}/);
+});
+
+test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its clicks ignored); the dialog's starfields are progressbars, the stars hidden", () => {
+	const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
+	assert.doesNotMatch(source("components/android/SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\}/, "not disabled while saving");
+	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = \(\) => \{\n\t\tif \(!androidUi\.get\(\)\.saving\) void run\("save"\);\n\t\};/);
+	const star = source("components/android/Starfield.tsx");
+	assert.match(star, /const aria = label === undefined \? \{ "aria-hidden": true \} : barAria\(label, value, done\);/);
+	assert.match(star, /<span className="cc-starfield" \{\.\.\.aria\}/);
+	for (const part of ["cc-starfill", "cc-stars", "cc-staredge"]) assert.match(star, new RegExp(`<span className="${part}" aria-hidden="true"`), part);
+	assert.match(source("components/android/AndroidQuestion.tsx"), /<Starfield value=\{row\.bar\.value\} done=\{row\.bar\.done\} label=\{row\.name\} \/>/);
+	// A busy tile's starfield stays hidden: the tile's words give the share.
+	assert.match(source("components/android/PhoneRow.tsx"), /<Starfield value=\{apkBusy\.progress\} \/>/);
+	assert.match(source("components/android/SettingsPopover.tsx"), /<Starfield value=\{saveProgress\} \/>/);
+	assert.match(source("components/android/StageDot.tsx"), /aria-label=\{dot\.label \?\? dot\.text\} data-help=\{dot\.text\}/);
 });
 
 // The starlight: a component's source, and a word's contrast on style.css's --color-ok (dark, light) under brightness `k`.

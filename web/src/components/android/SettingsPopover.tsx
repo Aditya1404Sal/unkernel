@@ -7,7 +7,8 @@
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
 // - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
-//   android.ts's; a starfield while a save runs), which saves the phone into this browser while it runs on, and
+//   android.ts's; a starfield and aria-disabled, keeping its focus, while a save runs), which saves the phone into this
+//   browser while it runs on, and
 //   Download (#row-download, beside it: the same save, then its download as one file); each tile's title says what it does;
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
@@ -119,7 +120,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
-				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended || saving} aria-busy={saving || undefined}>
+				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}>
 					{saving && <Starfield value={saveProgress} />}<DiskIcon size={16} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
 				{!LOCAL_RUN && (

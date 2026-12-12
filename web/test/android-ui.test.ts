@@ -8,7 +8,7 @@
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
-// uiSaveProgress, apkLabel, saveLabel), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), with Node's mock timers
+// uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), with Node's mock timers
 // for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
@@ -27,7 +27,7 @@ import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartN
 import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
-import { apkLabel, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
+import { apkLabel, barAria, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
 import { cancelSwitch, switchFlow, switchNow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
 import type { PrefetchOutcome } from "../src/android-prefetch-version.ts";
 import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
@@ -785,6 +785,17 @@ test('the tile label reads "Installing… 40%" and "Saving… 60%"', () => {
 	assert.equal(words(saveLabel(true, 0.6)), "Saving… 60%");
 	assert.equal(words(saveLabel(true, null)), "Saving…");
 	assert.equal(saveLabel(false, 0.6), null);
+});
+
+test("barAria: a progressbar named by its words, its value 0 to 100 rounded down, none while it has no number, 100 once done", () => {
+	const base = { role: "progressbar", "aria-label": "Getting Android 16 ready…", "aria-valuemin": 0, "aria-valuemax": 100 };
+	assert.deepEqual(barAria("Getting Android 16 ready…", 0.426), { ...base, "aria-valuenow": 42 });
+	assert.deepEqual(barAria("Getting Android 16 ready…", 0), { ...base, "aria-valuenow": 0 });
+	assert.deepEqual(barAria("Getting Android 16 ready…", 0.999), { ...base, "aria-valuenow": 99 });
+	assert.deepEqual(barAria("Getting Android 16 ready…", 1.2), { ...base, "aria-valuenow": 100 });
+	assert.deepEqual(barAria("Getting Android 16 ready…", null), base, "no number: no aria-valuenow");
+	assert.deepEqual(barAria("Getting Android 16 ready…", null, true), { ...base, "aria-valuenow": 100 });
+	assert.deepEqual(barAria("Getting Android 16 ready…", 0.4, true), { ...base, "aria-valuenow": 100 });
 });
 
 /** A save, an early download and a switch that the test ends by hand, for switchFlow; `goes`: the switch reloads. */
