@@ -348,8 +348,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-note-files span { color: var(--color-faint); font-variant-numeric: tabular-nums; }
 .android-note-hint { margin-top: 4px; font-size: 11.5px; color: var(--color-faint); }
 
-/* The circle in the screen (Circle.tsx): a ring filled to --p percent (about 78 to 120 px on any phone), the green
-   Start button, the words under it. The screen is dark in both looks, so its buttons take the dark look's tokens. */
+/* The circle in the screen (Circle.tsx): a ring filled to --p percent (about 78 to 120 px on any phone) with a starfield
+   arc, the green Start button (a disc of stars), the words under it. The screen is dark in both looks, so its buttons
+   take the dark look's tokens. */
 .android-circle {
 	position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
 	padding: 16px; text-align: center; background: #0b0d10; color: #e8eaed;
@@ -357,23 +358,66 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 }
 .android-ring {
 	flex: none; display: grid; place-items: center; width: min(52cqw, 120px); aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;
-	background: conic-gradient(var(--color-ok) calc(var(--p) * 1%), #1f2933 0); position: relative;
+	background: #1f2933; position: relative; isolation: isolate;
 	font: 600 clamp(13px, 7cqw, 20px) var(--font-sans); color: #86efac;
 }
 .android-ring::before { content: ""; position: absolute; inset: 8%; border-radius: 50%; background: #0b0d10; }
-.android-ring > span { position: relative; }
-.android-ring[data-tone="ok"] { background: var(--color-ok); cursor: pointer; color: #04130a; }
-/* The light look's darker green takes white words (5.25:1; the dark text was 3.63:1). */
+.android-ring > span { position: relative; z-index: 1; }
+/* The Start disc (mockup v10.1 item 1 A): the starfield's green, full where the word sits; dark words on the dark look's
+   green (10:1), white on the light look's (5.25:1), whose hover brightens less (1.06 keeps 4.5:1). */
+.android-ring[data-tone="ok"] {
+	--disc-rim: inset 0 0 0 1px color-mix(in srgb, var(--color-ok) 50%, #fff), inset 0 0 14px color-mix(in srgb, #fff 14%, transparent);
+	overflow: hidden; cursor: pointer; color: #04130a;
+	background: radial-gradient(circle at 50% 44%, var(--color-ok) 0 46%, color-mix(in srgb, var(--color-ok) 80%, #000) 100%);
+	box-shadow: var(--disc-rim), 0 0 16px 1px color-mix(in srgb, var(--color-ok) 40%, transparent);
+	animation: android-disc-glow 3.2s ease-in-out infinite;
+}
 :root[data-theme="light"] .android-ring[data-tone="ok"] { color: #fff; }
 .android-ring[data-tone="ok"]::before { content: none; }
-.android-ring[data-tone="ok"]:hover { filter: brightness(1.1); }
+.android-ring[data-tone="ok"] > span { text-shadow: 0 0 6px color-mix(in srgb, var(--color-ok) 70%, #fff); }
+:root[data-theme="light"] .android-ring[data-tone="ok"] > span { text-shadow: 0 1px 3px color-mix(in srgb, var(--color-ok) 40%, #000); }
+.android-ring[data-tone="ok"]:hover { filter: brightness(1.1) drop-shadow(0 0 8px color-mix(in srgb, var(--color-ok) 50%, transparent)); }
+:root[data-theme="light"] .android-ring[data-tone="ok"]:hover { filter: brightness(1.06) drop-shadow(0 0 8px color-mix(in srgb, var(--color-ok) 60%, transparent)); }
 .android-ring[data-tone="ok"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+/* A disabled Start (a file loading, a shared phone arriving) keeps today's look; its glow and stars stand still. */
+.android-ring[data-tone="ok"]:disabled { animation: none; }
+/* White stars on the dark look's bright green get a thin deep-green edge, so they read. */
+:root[data-theme="dark"] .android-ring > .cc-sky { filter: drop-shadow(0 0 1px color-mix(in srgb, var(--color-ok) 30%, #000)); }
+@keyframes android-disc-glow { 50% { box-shadow: var(--disc-rim), 0 0 26px 4px color-mix(in srgb, var(--color-ok) 55%, transparent); } }
 .android-ring[data-tone="off"] { background: #3a424c; color: #9aa4b2; }
-.android-ring[data-spin] { background: conic-gradient(var(--color-ok) 0 25%, #1f2933 0); animation: android-turn 1.1s linear infinite; }
-/* A turning ring's words (the shared phone's) turn back, so they stay upright. */
-.android-ring[data-spin] > span { animation: android-turn 1.1s linear infinite reverse; }
+/* The ring's arc (Circle.tsx StarArc, mockup v10.1 item 3 A) in layers kept to the ring's band: the fill, its stars and a
+   glowing edge. Turning (data-spin): a 30% arc with a fading tail turns, the ring's words stay upright. */
+.cc-ring, .cc-ring i:not(.cc-star) { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.cc-ring-band {
+	-webkit-mask: radial-gradient(circle closest-side, transparent 83.6%, #000 84.4%); mask: radial-gradient(circle closest-side, transparent 83.6%, #000 84.4%);
+}
+.cc-ring-glow { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-ok) 60%, transparent)); }
+.cc-ring-arc { background: conic-gradient(color-mix(in srgb, var(--color-ok) 40%, #1f2933) 0, var(--color-ok) calc(var(--p) * 1%), transparent 0); }
+.cc-ring-lit { -webkit-mask: conic-gradient(#000 calc(var(--p) * 1%), transparent 0); mask: conic-gradient(#000 calc(var(--p) * 1%), transparent 0); }
+.cc-ring .cc-sky { animation: android-turn 40s linear infinite; }
+.cc-ring .cc-star { animation: none; }
+.cc-ring-edge { rotate: calc(var(--p) * 3.6deg); }
+.cc-ring-edge::before {
+	content: ""; position: absolute; left: 50%; top: -1px; width: 2.5px; height: calc(8% + 2px); translate: -50% 0; border-radius: 2px;
+	background: color-mix(in srgb, var(--color-ok) 55%, #fff); box-shadow: 0 0 8px 2px color-mix(in srgb, var(--color-ok) 70%, transparent);
+	animation: cc-star-pulse 1.4s ease-in-out infinite;
+}
+.android-ring[data-spin] > .cc-ring { --p: 30; animation: android-turn 1.2s linear infinite; }
+.android-ring[data-spin] .cc-ring-arc {
+	background: conic-gradient(transparent 0, color-mix(in srgb, var(--color-ok) 30%, transparent) 4%, var(--color-ok) calc(var(--p) * 1%), transparent 0);
+}
+.android-ring[data-spin] .cc-ring-lit {
+	-webkit-mask: conic-gradient(transparent 0, #000 12%, #000 calc(var(--p) * 1%), transparent 0); mask: conic-gradient(transparent 0, #000 12%, #000 calc(var(--p) * 1%), transparent 0);
+}
+.android-ring[data-spin] .cc-sky { animation: none; }
 @keyframes android-turn { to { rotate: 1turn; } }
-@media (prefers-reduced-motion: reduce) { .android-ring[data-spin], .android-ring[data-spin] > span { animation: none; } }
+@keyframes cc-ring-breathe { 50% { opacity: .4; } }
+/* Reduced motion: the stars stand still (the starfield's rule) and the fills stay; the turning arc stops and breathes
+   slowly instead, so the work still shows (!important outranks style.css's global `animation: none !important`). */
+@media (prefers-reduced-motion: reduce) {
+	.android-ring[data-tone="ok"], .cc-ring .cc-sky, .cc-ring-edge::before { animation: none; }
+	.android-ring[data-spin] > .cc-ring { animation: cc-ring-breathe 2.6s ease-in-out infinite !important; }
+}
 .android-circle-sub { font-size: clamp(10px, 4.4cqw, 12px); line-height: 1.4; color: #9aa4b2; }
 .android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
 .android-fresh:hover { filter: brightness(1.1); }
@@ -531,6 +575,21 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
 .android-welcome-delete { margin-left: auto; }
 .android-welcome-note { color: var(--color-fg); }
+/* Continue my phone (mockup v10.1 item 2 A): the starfield's green with smaller stars above and below its words, dark on
+   the dark look's green (10:1), white on the light look's (5.25:1); .btn:disabled's dim stays. */
+#continue-saved {
+	position: relative; isolation: isolate; overflow: hidden; border-color: transparent; color: #04130a;
+	background: linear-gradient(180deg, var(--color-ok) 0 45%, color-mix(in srgb, var(--color-ok) 86%, #000) 100%);
+	box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent), 0 0 12px -2px color-mix(in srgb, var(--color-ok) 60%, transparent);
+}
+:root[data-theme="light"] #continue-saved { color: #fff; }
+#continue-saved:hover {
+	filter: brightness(1.08); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent), 0 0 16px 0 color-mix(in srgb, var(--color-ok) 60%, transparent);
+}
+:root[data-theme="light"] #continue-saved:hover { filter: brightness(1.05); }
+#continue-saved > span { position: relative; z-index: 1; text-shadow: 0 0 5px color-mix(in srgb, var(--color-ok) 70%, #fff); }
+:root[data-theme="light"] #continue-saved > span { text-shadow: 0 1px 2px color-mix(in srgb, var(--color-ok) 40%, #000); }
+:root[data-theme="dark"] #continue-saved > .cc-sky { filter: drop-shadow(0 0 .8px color-mix(in srgb, var(--color-ok) 30%, #000)); }
 /* The links (Will my app work?, Details, Report a problem, Advanced); Off, a danger-outlined button. */
 .cc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 12px; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
@@ -586,6 +645,10 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-starfield[data-wait] .cc-staredge { animation: cc-star-sweep 1.8s ease-in-out infinite; }
 .cc-starfield[data-done] .cc-staredge { opacity: 0; }
 .cc-starfield[data-done] .cc-star, .cc-starfield[data-done] .cc-star::before { animation: none; }
+/* StarSky's stars (Starfield.tsx) over the Start disc, Continue my phone and the ring's arc: decoration under the words;
+   a disabled button's stand still. */
+.cc-sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+:disabled > .cc-sky .cc-star, :disabled > .cc-sky .cc-star::before { animation: none; }
 @keyframes cc-star-in { from { opacity: 0; } }
 @keyframes cc-star-twinkle { 0%, 100% { opacity: .2; scale: .5; } 50% { opacity: 1; scale: 1; } }
 @keyframes cc-star-drift { 0% { translate: -10px 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: 22px 0; opacity: 0; } }

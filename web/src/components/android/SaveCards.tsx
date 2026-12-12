@@ -10,8 +10,8 @@
 // loaded file, that replaces another save (#replace-ask, android-ui.ts askReplace).
 // Before Start, at the top of the column (Column.tsx), the welcome card of a visit that finds a saved phone this page
 // continues (#welcome): its facts in mono (when, size, Android, CPUs, screen), the cores line when this computer has
-// fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary)
-// and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
+// fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary,
+// in starlight green) and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
 // (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
 // In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
 // and the save's release, or on an older page whose save is on the newest release that it is newer; Continue on it,
@@ -27,6 +27,7 @@ import {
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
+import { StarSky } from "./Starfield.tsx";
 
 export function SaveCard() {
 	const card = useAndroidUi((s) => s.savedCard);
@@ -88,7 +89,7 @@ export function WelcomeCard() {
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
 			<p>{WELCOME_ASK}</p>
 			<span className="cc-savecard-actions">
-				<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled={!ready}>{CONTINUE_LABEL}</button>
+				<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled={!ready}><StarSky sky="button" /><span>{CONTINUE_LABEL}</span></button>
 				<button id="start-new" type="button" className="btn btn-sm" disabled={!ready}>{START_NEW_LABEL}</button>
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>

@@ -372,3 +372,108 @@ test("the starfield: a --color-ok fill, its stars still under reduced motion, an
 	assert.match(source("PhoneRow.tsx"), /id="row-apk"[^>]*aria-busy=\{apkBusy \? true : undefined\}/);
 	assert.match(source("SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\} aria-busy=\{saving \|\| undefined\}/);
 });
+
+// The starlight: a component's source, and a word's contrast on style.css's --color-ok (dark, light) under brightness `k`.
+const tsx = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
+const GREEN = { dark: "#45d483", light: "#107d32" };
+function contrast(a: string, b: string, k = 1): number {
+	const lum = (hex: string) => {
+		const [r, g, b] = [1, 3, 5].map((i) => {
+			const c = Math.min(255, parseInt(hex.slice(i, i + 2), 16) * k) / 255;
+			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+	};
+	const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+	return (hi! + 0.05) / (lo! + 0.05);
+}
+const brightness = (filter: string | undefined) => Number(/^brightness\(([\d.]+)\)/.exec(filter ?? "")?.[1]);
+
+test("starlight: the Start disc is a starfield", () => {
+	const style = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	for (const g of Object.values(GREEN)) assert.ok(style.includes(`--color-ok: ${g};`), g);
+	const disc = decls('.android-ring[data-tone="ok"]');
+	assert.match(disc.background ?? "", /^radial-gradient\(circle at 50% 44%, var\(--color-ok\) 0 46%, /, "full green where the word sits");
+	assert.equal(disc.overflow, "hidden");
+	assert.match(disc.animation ?? "", /^android-disc-glow [\d.]+s ease-in-out infinite$/);
+	// The word as today: 10:1 on the dark look's green, 5.3:1 on the light look's, 4.5:1 or more under its hover.
+	assert.equal(disc.color, "#04130a");
+	assert.equal(decls(':root[data-theme="light"] .android-ring[data-tone="ok"]').color, "#fff");
+	const hover = brightness(decls('.android-ring[data-tone="ok"]:hover').filter);
+	const lightHover = brightness(decls(':root[data-theme="light"] .android-ring[data-tone="ok"]:hover').filter);
+	assert.deepEqual([hover, lightHover], [1.1, 1.06]);
+	assert.ok(contrast(GREEN.dark, "#04130a") >= 9.9 && contrast(GREEN.dark, "#04130a", hover) >= 9.9);
+	assert.ok(contrast(GREEN.light, "#ffffff") >= 5.2);
+	assert.ok(contrast(GREEN.light, "#ffffff", lightHover) >= 4.5);
+	// The stars: decoration under the word, still on a disabled Start, whose glow stops too.
+	assert.equal(decls(".cc-sky")["pointer-events"], "none");
+	assert.equal(decls(".android-ring > span")["z-index"], "1");
+	assert.equal(decls('.android-ring[data-tone="ok"]:disabled').animation, "none");
+	assert.equal(decls(":disabled > .cc-sky .cc-star, :disabled > .cc-sky .cc-star::before").animation, "none");
+	assert.match(tsx("Starfield.tsx"), /<i className="cc-sky" data-sky=\{sky\} aria-hidden="true">/);
+	assert.match(tsx("Circle.tsx"),
+		/<button id="start" type="button" className="android-ring" data-tone="ok" style=\{style\} disabled=\{loading \|\| receiving\}><StarSky sky="disc" \/><span>\{title\}<\/span><\/button>/);
+});
+
+test("starlight: Continue my phone is a starfield button", () => {
+	const btn = decls("#continue-saved");
+	assert.match(btn.background ?? "", /^linear-gradient\(180deg, var\(--color-ok\) 0 45%, /);
+	assert.equal(btn.overflow, "hidden");
+	// Dark words on the dark look's green, white on the light look's; the hovers keep them readable.
+	assert.equal(btn.color, "#04130a");
+	assert.equal(decls(':root[data-theme="light"] #continue-saved').color, "#fff");
+	assert.equal(brightness(decls("#continue-saved:hover").filter), 1.08);
+	const lightHover = brightness(decls(':root[data-theme="light"] #continue-saved:hover').filter);
+	assert.ok(contrast(GREEN.light, "#ffffff", lightHover) >= 4.5);
+	assert.equal(decls("#continue-saved > span")["z-index"], "1");
+	// Disabled until the circle's Start: .btn:disabled's dim (style.css) applies, the stars stand still.
+	assert.equal(btn.opacity, undefined);
+	assert.equal(decls(":disabled > .cc-sky .cc-star, :disabled > .cc-sky .cc-star::before").animation, "none");
+	assert.match(tsx("SaveCards.tsx"),
+		/<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled=\{!ready\}><StarSky sky="button" \/><span>\{CONTINUE_LABEL\}<\/span><\/button>/);
+});
+
+test("starlight: the loading ring's arc is a starfield and its turning arc has a tail", () => {
+	assert.equal(decls(".android-ring").background, "#1f2933", "the track; StarArc draws the arc");
+	assert.equal(decls(".cc-ring-arc").background, "conic-gradient(color-mix(in srgb, var(--color-ok) 40%, #1f2933) 0, var(--color-ok) calc(var(--p) * 1%), transparent 0)");
+	assert.equal(decls(".cc-ring-band").mask, "radial-gradient(circle closest-side, transparent 83.6%, #000 84.4%)", "the ring's band (inset 8%)");
+	assert.equal(decls(".cc-ring-lit").mask, "conic-gradient(#000 calc(var(--p) * 1%), transparent 0)", "the stars kept to the arc");
+	assert.equal(decls(".cc-ring-edge").rotate, "calc(var(--p) * 3.6deg)", "the glowing edge leads");
+	assert.match(decls(".cc-ring .cc-sky").animation ?? "", /^android-turn 40s linear infinite$/, "the stars drift along the arc");
+	// Turning: a 30% arc with a fading tail turns; the ring and its words no longer turn.
+	const turn = decls(".android-ring[data-spin] > .cc-ring");
+	assert.equal(turn["--p"], "30");
+	assert.match(turn.animation ?? "", /^android-turn [\d.]+s linear infinite$/);
+	assert.match(decls(".android-ring[data-spin] .cc-ring-arc").background ?? "", /^conic-gradient\(transparent 0, /);
+	assert.match(decls(".android-ring[data-spin] .cc-ring-lit").mask ?? "", /^conic-gradient\(transparent 0, #000 12%, /);
+	assert.ok(!/\n\.android-ring\[data-spin\](?: > span)? \{/.test(css), "no turning ring or counter-turning words");
+	const circle = tsx("Circle.tsx");
+	assert.match(circle, /\{!resting && <StarArc \/>\}/);
+	assert.match(circle, /<i className="cc-ring" aria-hidden="true">/);
+	assert.match(circle, /<i className="cc-ring-band"><i className="cc-ring-lit"><StarSky sky="ring" \/><\/i><\/i>/);
+});
+
+test("starlight: reduced motion stops the stars, keeps the fills and lets the turning ring breathe", () => {
+	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-ring-arc {"));
+	assert.ok(at > 0, "the circle's reduced-motion block");
+	assert.equal(decls('.android-ring[data-tone="ok"], .cc-ring .cc-sky, .cc-ring-edge::before', at).animation, "none");
+	// Every star stops by the starfield's rule.
+	const stars = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-starfill {"));
+	assert.equal(decls(".cc-star, .cc-star::before, .cc-staredge", stars).animation, "none");
+	const block = css.slice(at, css.indexOf("\n}", at));
+	assert.ok(!/\b(background|mask|display|opacity|filter|--p)\s*:/.test(block), "the fills stay");
+	// style.css stops every animation with !important; the breathing outranks it with its own and a class.
+	const style = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{ \*, \*::before, \*::after, ::backdrop \{ animation: none !important;/);
+	assert.equal(decls(".android-ring[data-spin] > .cc-ring", at).animation, "cc-ring-breathe 2.6s ease-in-out infinite !important");
+	assert.match(css, /\n@keyframes cc-ring-breathe \{ 50% \{ opacity: \.4; \} \}/);
+});
+
+test("starlight: the resting ring stays plain grey", () => {
+	assert.equal(decls('.android-ring[data-tone="off"]').background, "#3a424c");
+	assert.deepEqual([...css.matchAll(/^[^{}\n]*\[data-tone="off"\][^{}\n]*\{/gm)].map((m) => m[0]), ['.android-ring[data-tone="off"] {']);
+	const circle = tsx("Circle.tsx");
+	assert.match(circle, /const resting = !shared && c\.kind === "resting";/);
+	assert.match(circle, /data-tone=\{resting \? "off" : undefined\}/);
+	assert.match(circle, /\{!resting && <StarArc \/>\}/);
+});

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The circle in the phone's screen before Android runs (wasmdroid-text.ts circleWords says what it shows): a ring that
-// turns while the human check runs, fills as the phone downloads and becomes the green Start (#start, which android.ts
+// turns while the human check runs, fills as the phone downloads (its green arc a starfield, StarArc) and becomes the
+// green Start, a disc of stars (#start, which android.ts
 // wires; it reads Continue while the welcome card offers the saved phone, which a press then continues; it waits while
 // a file loads), under which a
 // small Delete (#delete; asks #delete-yes or #delete-no first, its question naming the browser's saved phone, which it
@@ -14,6 +15,7 @@
 import type { CSSProperties } from "react";
 import { androidUi, reloadWith, useAndroidUi } from "../../android-ui.ts";
 import { ReportLinks } from "./ReportLinks.tsx";
+import { StarSky } from "./Starfield.tsx";
 import { sharedCircle } from "../../shared-circle.ts";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import { CANCEL_LABEL, DELETE_LABEL, DOWNLOAD_AGAIN, DOWNLOAD_FIRST, NO_STORAGE, canDelete, circleWords, deleteAsk, deleteSavedLine, deleteUnreadableLine, savedWhen, sharedCircleWords } from "../../wasmdroid-text.ts";
@@ -40,6 +42,7 @@ export function Circle({ hide }: { hide: boolean }) {
 		? shared.kind === "receiving" && shared.total > 0 ? Math.min(100, (shared.n / shared.total) * 100) : 0
 		: c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : c.kind === "ready" ? 100 : 0;
 	const spin = shared ? shared.kind === "joining" || shared.kind === "words" : c.kind === "checking" || c.kind === "starting";
+	const resting = !shared && c.kind === "resting";
 	// Under the ring: the sub line where there is one, else the words.
 	const line = shared || c.kind === "downloading" || c.kind === "ready" ? sub : title;
 	const style = { "--p": pct } as CSSProperties;
@@ -47,9 +50,10 @@ export function Circle({ hide }: { hide: boolean }) {
 		<div className="android-circle" data-kind={c.kind} hidden={hide || c.kind === "running"}>
 			<div id="ts" className="android-ts" />
 			{c.kind === "ready" && !shared ? (
-				<button id="start" type="button" className="android-ring" data-tone="ok" style={style} disabled={loading || receiving}><span>{title}</span></button>
+				<button id="start" type="button" className="android-ring" data-tone="ok" style={style} disabled={loading || receiving}><StarSky sky="disc" /><span>{title}</span></button>
 			) : ring && (
-				<div className="android-ring" style={style} data-tone={!shared && c.kind === "resting" ? "off" : undefined} data-spin={spin || undefined}>
+				<div className="android-ring" style={style} data-tone={resting ? "off" : undefined} data-spin={spin || undefined}>
+					{!resting && <StarArc />}
 					<span>{shared || c.kind === "downloading" ? title : ""}</span>
 				</div>
 			)}
@@ -75,5 +79,16 @@ export function Circle({ hide }: { hide: boolean }) {
 			{!shared && (c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
 			{!shared && report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>
+	);
+}
+
+/** A ring's green arc as a starfield (android.css .cc-ring), kept to the ring's band: its fill, its stars, its glowing edge. */
+function StarArc() {
+	return (
+		<i className="cc-ring" aria-hidden="true">
+			<i className="cc-ring-glow"><i className="cc-ring-arc cc-ring-band" /></i>
+			<i className="cc-ring-band"><i className="cc-ring-lit"><StarSky sky="ring" /></i></i>
+			<i className="cc-ring-edge" />
+		</i>
 	);
 }
