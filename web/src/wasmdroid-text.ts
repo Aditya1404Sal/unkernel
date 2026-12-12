@@ -125,7 +125,10 @@ export function deletedText(o?: { stays: readonly AndroidVersion[]; skipped: rea
 }
 /** What the circle says after Delete download, when the browser's saved phone stays. */
 export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays in this browser.";
-/** What it says after Delete download of version `v` with no saved phone of it, on a page that serves more than one version. */
+/**
+ * What it says after Delete download of version `v` with no saved phone of it, on a page that serves more than one
+ * version, when another version keeps files (wasmdroid-delete.ts othersKeep).
+ */
 export const deletedDownload = (v: AndroidVersion) => `Deleted Android ${v}'s download. Other Android versions' files stay.`;
 export const RESTART_LABEL = "Restart Android";
 export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";

@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Disk } from "../src/android-manifest.ts";
 import { ANDROID_KEY } from "../src/android-versions.ts";
-import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
+import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, othersKeep, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { START_MARK } from "../src/wasmdroid-report.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
@@ -270,4 +270,33 @@ test("resetKept: another version's data disk is reset whenever its database is k
 	withIndexedDb(undefined);
 	await resetKept(d16, record);
 	assert.equal(reset.length, 2);
+});
+
+test("othersKeep: Delete download names the other versions only when one keeps something here", async () => {
+	const { root, tree } = fakeOpfs();
+	const listed = (names: string[]) => async (d: Disk) => names.includes(`kwdisk:${d.name}-${d.version}`);
+	const cannotList = async () => undefined;
+	// Only 17 was ever used: its own folders do not count, and a browser that cannot list databases claims nothing.
+	tree.set("wasmdroid", new Map([["x.bin", file()]]));
+	tree.set("wasmdroid-saved", savedByHand());
+	assert.equal(await othersKeep("17", { root, stored: listed(["kwdisk:android-gpu1"]) }), false);
+	assert.equal(await othersKeep("17", { root, stored: cannotList }), false);
+	// 16's store folder, made but empty: nothing to name.
+	tree.set("wasmdroid-16", new Map());
+	assert.equal(await othersKeep("17", { root, stored: cannotList }), false);
+	// With a file in it: the download sentence.
+	(tree.get("wasmdroid-16") as Map<string, unknown>).set("kernel.bin", file());
+	assert.equal(await othersKeep("17", { root, stored: cannotList }), true);
+	tree.delete("wasmdroid-16");
+	// 16's data disk, surely listed.
+	assert.equal(await othersKeep("17", { root, stored: listed(["kwdisk:android16-gpu1"]) }), true);
+	// A saved phone of another version, served here or not (15's), read or not.
+	tree.set("wasmdroid-saved-15", savedByHand());
+	assert.equal(await othersKeep("17", { root, stored: cannotList }), true);
+	// From 16's page, 17's own files are another version's.
+	tree.delete("wasmdroid-saved-15");
+	tree.delete("wasmdroid-saved");
+	assert.equal(await othersKeep("16", { root, stored: cannotList }), true, "17's store folder");
+	tree.delete("wasmdroid");
+	assert.equal(await othersKeep("16", { root, stored: cannotList }), false);
 });

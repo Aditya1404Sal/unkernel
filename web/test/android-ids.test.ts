@@ -208,7 +208,7 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tleft = await deleteOthers\(/);
 	assert.match(branch, /setCircle\(\{ kind: "deleted", \.\.\.\(stays \? \{ saved: true \} : \{\}\), \.\.\.\(leftWords\.length \? \{ others: left \} : \{\}\), \.\.\.\(onlyThis \? \{ download: version \} : \{\}\) \}\)/);
 	// Delete download names the version only on a page of more than one, with no saved phone of it left.
-	assert.match(branch, /const onlyThis = !all && !stays && pageVersions\.length > 1;/);
+	assert.match(branch, /const onlyThis = !all && !stays && pageVersions\.length > 1 && \(await othersKeep\(version\)\.catch\(\(\) => false\)\);/);
 	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
 	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");

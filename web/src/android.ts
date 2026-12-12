@@ -184,7 +184,7 @@ import {
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
-import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, forgetChoices, lockIfFree, reloadFor, takeNext, type OthersLeft } from "./wasmdroid-delete.ts";
+import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, forgetChoices, lockIfFree, othersKeep, reloadFor, takeNext, type OthersLeft } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
@@ -1655,8 +1655,9 @@ async function main() {
 		if (out.kind === "deleted") {
 			setKept(null);
 			const leftWords = [...left.stays.map((v) => `Android ${v}'s saved phone stays`), ...left.skipped.map((v) => `Android ${v}'s files stay (another tab runs it)`)];
-			// Delete download touches this version only: on a page of more than one, the others' files stay (17 alone: as before).
-			const onlyThis = !all && !stays && pageVersions.length > 1;
+			// Delete download touches this version only: on a page of more than one, it says so when another version keeps
+			// something (othersKeep); else, and on 17's page alone, nothing is kept, as before.
+			const onlyThis = !all && !stays && pageVersions.length > 1 && (await othersKeep(version).catch(() => false));
 			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}${onlyThis ? "; other versions' files stay" : ""}`);
 			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}), ...(leftWords.length ? { others: left } : {}), ...(onlyThis ? { download: version } : {}) });
 		}

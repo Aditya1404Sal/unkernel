@@ -7,6 +7,7 @@
 import { savedPhone, savesOf } from "./saved-phone.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
 import { dataDiskStored, resetDataDisk } from "../../js/web/disk.ts";
+import { opfsBlocker } from "../../js/web/opfs.ts";
 import { CPUS_KEY, type Disk } from "./android-manifest.ts";
 import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
@@ -135,6 +136,33 @@ export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => a
  */
 export async function resetKept(d: Disk, reset: (d: Disk) => Promise<void> = resetDataDisk): Promise<void> {
 	if ((await dataDiskStored({ ...d })) !== false) await reset({ ...d });
+}
+
+/** Whether version `o`'s store folder holds anything (nothing is made where it is missing). */
+async function storeKeeps(o: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<boolean> {
+	if (!root && opfsBlocker()) return false;
+	try {
+		const dir = await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(VERSIONS[o].storeDir);
+		for await (const _ of (dir as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> }).keys()) return true;
+	} catch {
+		// no folder, or one that cannot be read: nothing to name
+	}
+	return false;
+}
+
+/**
+ * Whether a version other than `v` keeps anything in this browser (Delete download's words): a saved phone (read or
+ * not), a store folder that holds files, or a data disk's database IndexedDB surely lists (dataDiskStored: true; a
+ * browser that cannot list them claims nothing). `seams`: for the tests.
+ */
+export async function othersKeep(v: AndroidVersion, seams: { root?: FileSystemDirectoryHandle; stored?: (d: Disk) => Promise<boolean | undefined> } = {}): Promise<boolean> {
+	if ((await savesOf(v, ANDROID_VERSIONS, { root: seams.root })).length) return true;
+	for (const o of ANDROID_VERSIONS) {
+		if (o === v) continue;
+		if (await storeKeeps(o, seams.root)) return true;
+		if ((await (seams.stored ?? dataDiskStored)({ ...VERSIONS[o].disk })) === true) return true;
+	}
+	return false;
 }
 
 /**
