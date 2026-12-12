@@ -6,6 +6,7 @@
 // address bar and hands it over once (takeShareSecret); it is never a global value, and in sessionStorage only across
 // the page's own reload. A receiving browser keeps the room ids (never the secrets) of links it opened for a day.
 
+import type { AndroidVersion } from "./android-versions.ts";
 import { CHECK_WORDS } from "./share-words.ts";
 
 /** The sessionStorage key that carries the secret across the page's own reload, and nothing else (keepForReload). */
@@ -50,9 +51,9 @@ export function newSecret(rand: (b: Uint8Array<ArrayBuffer>) => unknown = (b) =>
 	return b64url(b);
 }
 
-/** The link that gets a share: the page at `origin` + `base` with the secret in its fragment. */
-export function shareLink(origin: string, base: string, secret: string): string {
-	return `${origin}${base}#get=${secret}`;
+/** The link that gets a share: the page at `origin` + `base` on the phone's Android version, with the secret in its fragment. */
+export function shareLink(origin: string, base: string, secret: string, android: AndroidVersion): string {
+	return `${origin}${base}?android=${android}#get=${secret}`;
 }
 
 /** The secret of a fragment that is `#get=` and a secret and nothing else, else null. */

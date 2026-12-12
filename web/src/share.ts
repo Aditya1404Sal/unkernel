@@ -8,6 +8,7 @@
 // unless the channel goes. A connection lost after Send resumes on a new peer at the first part not yet whole.
 
 import { NotRestored, checkSaveManifest, firstLine, type SaveManifest } from "./android-manifest.ts";
+import type { AndroidVersion } from "./android-versions.ts";
 import { roomFor, type SaveWriter } from "./saved-phone.ts";
 import {
 	checkWords, commitOf, fpMac, fpMacOk, newSecret, normFp, sdpMac, sdpMacOk, shareKeys, shareLink, type ShareKeys,
@@ -200,7 +201,7 @@ const bytesBefore = (m: SaveManifest, from: number) => partsOf(m).slice(0, from)
 const isLinkWhy = (why: EndWhy) => why === "gone" || why === "taken" || why === "unreachable";
 
 /**
- * The sender's session: makes the link (`page.origin` + `base`, the secret in its fragment) and shows it, waits in the
+ * The sender's session: makes the link (`page.origin` + `base` on `android`, the secret in its fragment) and shows it, waits in the
  * room for the receiver, checks its hello against its commitment, shows the words, makes the offer and checks the
  * answer, which waits (Send ready). approve() is Send: the answer goes in, the candidates follow, then the manifest and,
  * at each `ready {from}`, the parts from there (`part`: a part's Blob by name). cancel() ends it cancelled (mine); drop() loses the connection
@@ -210,6 +211,8 @@ export function shareSend(o: {
 	env: PeerEnv;
 	page: URL;
 	base: string;
+	/** The saved phone's Android version, which its link names (shareLink). */
+	android: AndroidVersion;
 	manifest: SaveManifest;
 	part(name: string): Promise<Blob>;
 	ui(s: SendState): void;
@@ -508,7 +511,7 @@ export function shareSend(o: {
 		({ cert, fp } = await env.cert());
 		fp = normFp(fp);
 		if (over) return;
-		link = shareLink(o.page.origin, o.base, secret);
+		link = shareLink(o.page.origin, o.base, secret, o.android);
 		room = openLink(env, o.page, k.room, "send", onRoom);
 		try {
 			await room.ready;

@@ -23,6 +23,7 @@ import { NoRoom, continuePhone, saveGpuSnapshot, savePhone, type AndroidGpuFacts
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { VERSIONS } from "../src/android-versions.ts";
+import { servedBuild } from "../src/releases.ts";
 import { replaceNeeded, savedPhone } from "../src/saved-phone.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
@@ -511,8 +512,10 @@ test("a downloaded copy loads into another browser and continues there", async (
 		distro: { url: "/distros/android.erofs", size: c.distro.size, sha256: c.distro.sha256, imageSha256: c.distro.sha256, imageId: null, front: null, pieces: [], remap: null, trace: false },
 		gl: c.gl,
 	};
-	const saved = await loadFile(await copy.file(), { served, phone: savedPhone("17"), memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
-	assert.ok(saved !== "cancelled");
+	const loaded = await loadFile(await copy.file(), { builds: { "17": servedBuild(served) }, phone: savedPhone, memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
+	assert.ok(loaded !== "cancelled");
+	assert.equal(loaded.android, "17");
+	const saved = loaded.saved;
 	assert.deepEqual(saved.manifest, m);
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
 	assert.equal(await continuePhone(saved, ctx, { root: other.root, spawn, cores: 4 }), "vm");

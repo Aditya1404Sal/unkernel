@@ -4,7 +4,8 @@
 // refusals (not a wasmdroid file, cut short, a manifest too big or not JSON, parts outside the file or
 // overlapping, a manifest the save's own rules refuse), its name, a save kept in Blobs (blobSave), the replace rule
 // (askToReplace), and a load (loadFile) that replaces the browser's saved phone only once every part's SHA-256 is
-// right, after the replace question when the browser holds another save.
+// right, after the replace question when the browser holds another save; a file of another Android version goes into
+// that version's saved phone, its replace question about that one, and one on another version's data disk is refused.
 //
 //   node --test web/test/wasmdroid-file.test.ts
 import test from "node:test";
@@ -13,7 +14,7 @@ import { createHash } from "node:crypto";
 import { NotRestored, type SaveManifest, type Served } from "../src/android-manifest.ts";
 import { savedPhone } from "../src/saved-phone.ts";
 import { FILE_MAGIC, OnRelease, askToReplace, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile } from "../src/wasmdroid-file.ts";
-import type { Release } from "../src/releases.ts";
+import { servedBuild, type PageBuilds, type Release } from "../src/releases.ts";
 import { fileOnRelease } from "../src/wasmdroid-text.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { fakeSave, saveManifest, savedIn } from "./save-manifest.ts";
@@ -30,6 +31,10 @@ const SERVED = {
 	distro: { url: "/distros/android.erofs", size: 6, sha256: "a".repeat(64), imageSha256: "a".repeat(64), imageId: null, front: null, pieces: [], remap: null, trace: false },
 	gl: { virgl: { file: "virgl.wasm", size: 7, sha256: "1".repeat(64) }, glue: { file: "virgl.mjs", sha256: "2".repeat(64) } },
 } satisfies Served;
+/** The builds this page serves: SERVED's for 17, and 16's, which differs by its image (B16, on 16's data disk D16). */
+const B17 = servedBuild(SERVED), B16 = { ...B17, image: "6".repeat(64) };
+const BUILDS: PageBuilds = { "16": B16, "17": B17 };
+const D16 = { ...saveManifest().data, name: "android16" };
 /** The guest memory this page runs: saveManifest()'s save's. */
 const MIB = 64;
 
@@ -169,14 +174,14 @@ test("a damaged part leaves the save", async () => {
 	damaged[7]! ^= 1;
 	const f = await fileOfSave(b.m, async (n) => (n === "p1.bin" ? new Blob([damaged]) : b.part(n)));
 	let asked = 0;
-	await assert.rejects(loadFile(f, { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => (asked++, true) }, { root }),
+	await assert.rejects(loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => (asked++, true) }, { root }),
 		refusedWith(/^its piece 1 \(p1\.bin\) has sha256 [0-9a-f]{12}…, its manifest says [0-9a-f]{12}…$/));
 	assert.equal(asked, 0, "refused before the replace question");
 	assert.deepEqual(await slotHashes(root), before, "the browser's saved phone is unchanged");
 	// A file cut short and a file of another build are refused the same way, before anything is written.
-	await assert.rejects(loadFile(f.slice(0, f.size - 1), { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => true }, { root }), refusedWith(/outside the file/));
+	await assert.rejects(loadFile(f.slice(0, f.size - 1), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root }), refusedWith(/outside the file/));
 	const other = fakeSave({ phoneId: "C", build: { ...b.m.build, kernel: "0badc0de" } });
-	await assert.rejects(loadFile(await fileOfSave(other.m, other.part), { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => true }, { root }),
+	await assert.rejects(loadFile(await fileOfSave(other.m, other.part), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root }),
 		(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && /^the snapshot is of kernel build #0badc0de, this page serves #6d76af28e3c0$/.test(e.message));
 	assert.deepEqual(await slotHashes(root), before);
 	assert.equal(asked, 0);
@@ -188,27 +193,28 @@ test("a loaded file becomes the browser's saved phone, after the replace questio
 	// No save in the browser: no question.
 	const a = fakeSave({ phoneId: "A" });
 	const fa = new File([await fileOfSave(a.m, a.part)], "wasmdroid-7.0.0-2026-12-09.wasmdroid");
-	const got = await loadFile(fa, { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => assert.fail("asked"), stage: (w) => void stages.push(w) }, { root });
+	const got = await loadFile(fa, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => assert.fail("asked"), stage: (w) => void stages.push(w) }, { root });
 	assert.notEqual(got, "cancelled");
-	assert.deepEqual(got !== "cancelled" && got.manifest, a.m, "the stored manifest has no offsets");
+	assert.deepEqual(got !== "cancelled" && got.saved.manifest, a.m, "the stored manifest has no offsets");
+	assert.equal(got !== "cancelled" && got.android, "17");
 	assert.deepEqual((await savedIn(root)).manifest, a.m);
 	for (const [name, bytes] of a.parts) assert.deepEqual(new Uint8Array(await (await savedFile((await savedIn(root)).slot, name, root)).arrayBuffer()), bytes, name);
 	assert.ok(stages.some((s) => /^checking the file: part 4 of 4$/.test(s)), stages.join("\n"));
 	// The same save again: no question.
-	await loadFile(fa, { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => assert.fail("asked") }, { root });
+	await loadFile(fa, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => assert.fail("asked") }, { root });
 	// Another phone's save, or another save of the same phone: the question, with the browser's save; Cancel keeps it.
 	const b = fakeSave({ phoneId: "B" });
 	const fb = await fileOfSave(b.m, b.part);
 	const asked: string[] = [];
 	const ask = async (made: string | null) => (asked.push(String(made)), false);
-	assert.equal(await loadFile(fb, { served: SERVED, phone: P17, memoryMiB: MIB, replace: ask }, { root }), "cancelled");
+	assert.equal(await loadFile(fb, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: ask }, { root }), "cancelled");
 	assert.equal((await savedIn(root)).manifest.phoneId, "A");
 	const later = fakeSave({ phoneId: "A", made: "2026-12-10T08:00:00Z" });
-	assert.equal(await loadFile(await fileOfSave(later.m, later.part), { served: SERVED, phone: P17, memoryMiB: MIB, replace: ask }, { root }), "cancelled");
+	assert.equal(await loadFile(await fileOfSave(later.m, later.part), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: ask }, { root }), "cancelled");
 	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z"], "the question names when the browser's save was made");
 	// Replace: B is the browser's saved phone.
-	const loaded = await loadFile(fb, { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => true }, { root });
-	assert.deepEqual(loaded !== "cancelled" && loaded.manifest, b.m);
+	const loaded = await loadFile(fb, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root });
+	assert.deepEqual(loaded !== "cancelled" && loaded.saved.manifest, b.m);
 	assert.equal((await savedIn(root)).manifest.phoneId, "B");
 });
 
@@ -222,14 +228,14 @@ test("a file this page cannot run (fits refuses it) is refused before the hashes
 	const fits = async (m: SaveManifest) => {
 		if (m.cpus === 4) throw new NotRestored("mismatch", "this device's GPU cannot run the saved phone: capset 1 differs (SwiftShader)");
 	};
-	await assert.rejects(loadFile(await fileOfSave(b.m, b.part), { served: SERVED, phone: P17, memoryMiB: MIB, fits, replace: async () => (asked++, true), stage: (w) => void stages.push(w) }, { root }),
+	await assert.rejects(loadFile(await fileOfSave(b.m, b.part), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, fits, replace: async () => (asked++, true), stage: (w) => void stages.push(w) }, { root }),
 		(e: unknown) => e instanceof NotRestored && e.kind === "mismatch" && /GPU cannot run/.test(e.message));
 	assert.equal(asked, 0);
 	assert.equal(stages.some((s) => s.startsWith("checking the file")), false, "refused before the hashes");
 	assert.deepEqual(await slotHashes(root), before);
 	// One it can run goes on.
-	const ok = await loadFile(await fileOfSave(b.m, b.part), { served: SERVED, phone: P17, memoryMiB: MIB, fits: async () => {}, replace: async () => true }, { root });
-	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "B");
+	const ok = await loadFile(await fileOfSave(b.m, b.part), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, fits: async () => {}, replace: async () => true }, { root });
+	assert.equal(ok !== "cancelled" && ok.saved.manifest.phoneId, "B");
 });
 
 test("a file of another build: that release's page when a kept release runs it, else that none does; nothing written", async () => {
@@ -244,7 +250,7 @@ test("a file of another build: that release's page when a kept release runs it, 
 	const stages: string[] = [];
 	let asked = 0, fitted = 0, lists = 0;
 	const ctx = (releases?: () => Promise<Release[]>) => ({
-		served: SERVED, phone: P17, memoryMiB: MIB, releases, fits: async () => void fitted++, replace: async () => (asked++, true), stage: (w: string) => void stages.push(w),
+		builds: BUILDS, phone: savedPhone, memoryMiB: MIB, releases, fits: async () => void fitted++, replace: async () => (asked++, true), stage: (w: string) => void stages.push(w),
 	});
 	// A kept release runs it: OnRelease names that release (its page loads the file).
 	await assert.rejects(loadFile(f, ctx(async () => (lists++, [v7, v8])), { root }),
@@ -264,7 +270,7 @@ test("a file of another build: that release's page when a kept release runs it, 
 	// This page's build never asks for the list.
 	const mine = fakeSave({ phoneId: "D", release: "v6" });
 	const ok = await loadFile(await fileOfSave(mine.m, mine.part), ctx(async () => assert.fail("the list was read")), { root });
-	assert.equal(ok !== "cancelled" && ok.manifest.phoneId, "D");
+	assert.equal(ok !== "cancelled" && ok.saved.manifest.phoneId, "D");
 });
 
 test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(\"v7\")", async () => {
@@ -279,7 +285,7 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, images: {}, memoryMiB: 2048, changes: ["Saves."] };
 	const v9: Release = { id: "v9", path: "/v9/", date: "2026-12-12", build, images: {}, memoryMiB: 1536, changes: ["Lighter."] };
 	const page = (releases?: () => Promise<Release[]>) => ({
-		served: SERVED, phone: P17, memoryMiB: 1536, releases, fits: async () => assert.fail("fits ran"), replace: async () => assert.fail("asked"),
+		builds: BUILDS, phone: savedPhone, memoryMiB: 1536, releases, fits: async () => assert.fail("fits ran"), replace: async () => assert.fail("asked"),
 	});
 	await assert.rejects(loadFile(f, page(async () => [v7, v9]), { root }),
 		(e: unknown) => e instanceof OnRelease && e.release === v7 && e.message === fileOnRelease("v7"));
@@ -289,8 +295,8 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	await assert.rejects(loadFile(f, page(), { root }), refusedWith(/^the saved phone has 2048 MiB of memory: this page runs 1536 MiB$/));
 	assert.deepEqual(await slotHashes(root), before, "the browser's saved phone is unchanged");
 	// On v7's page (2048 MiB) it loads, without the list.
-	const ok = await loadFile(f, { served: SERVED, phone: P17, memoryMiB: 2048, releases: async () => assert.fail("the list was read"), replace: async () => true }, { root });
-	assert.equal(ok !== "cancelled" && ok.manifest.memoryMiB, 2048);
+	const ok = await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: 2048, releases: async () => assert.fail("the list was read"), replace: async () => true }, { root });
+	assert.equal(ok !== "cancelled" && ok.saved.manifest.memoryMiB, 2048);
 });
 
 test("a saved phone this page cannot read is replaced by a loaded file only after the question", async () => {
@@ -306,15 +312,15 @@ test("a saved phone this page cannot read is replaced by a loaded file only afte
 	const fb = await fileOfSave(b.m, b.part);
 	const asked: Array<string | null> = [];
 	const no = async (made: string | null) => (asked.push(made), false);
-	assert.equal(await loadFile(fb, { served: SERVED, phone: P17, memoryMiB: MIB, replace: no }, { root }), "cancelled");
+	assert.equal(await loadFile(fb, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: no }, { root }), "cancelled");
 	assert.deepEqual(asked, ["2026-12-09T10:00:00Z"]);
 	assert.deepEqual(await readSaved(root), was, "kept as it was");
 	// Its manifest unreadable even as JSON: the question without a time.
 	dir.set("manifest.json", new TextEncoder().encode("{ not json"));
-	assert.equal(await loadFile(fb, { served: SERVED, phone: P17, memoryMiB: MIB, replace: no }, { root }), "cancelled");
+	assert.equal(await loadFile(fb, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: no }, { root }), "cancelled");
 	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", null]);
-	const loaded = await loadFile(fb, { served: SERVED, phone: P17, memoryMiB: MIB, replace: async () => true }, { root });
-	assert.equal(loaded !== "cancelled" && loaded.manifest.phoneId, "B");
+	const loaded = await loadFile(fb, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root });
+	assert.equal(loaded !== "cancelled" && loaded.saved.manifest.phoneId, "B");
 });
 
 test("askToReplace: no save → true without a question; the same save → true; another → the answer", async () => {
@@ -332,4 +338,56 @@ test("askToReplace: no save → true without a question; the same save → true;
 	assert.equal(await askToReplace(fakeSave({ phoneId: "A", made: "2026-12-10T08:00:00Z" }).m, answer(false), P17, root), false);
 	assert.deepEqual(asked, ["2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z"]);
 	assert.equal((await savedIn(root)).manifest.phoneId, "A", "the question writes nothing");
+});
+
+test("a 16 file loaded on a 17 visit goes into wasmdroid-saved-16 and returns android 16", async () => {
+	const { root, tree } = fakeOpfs();
+	// The 17 visit's saved phone, which the 16 file leaves as it is.
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	const before = await slotHashes(root);
+	const b = fakeSave({ phoneId: "B", build: B16, data: D16 });
+	const got = await loadFile(await fileOfSave(b.m, b.part), { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => assert.fail("asked") }, { root });
+	assert.ok(got !== "cancelled");
+	assert.equal(got.android, "16");
+	assert.deepEqual(got.saved.manifest, b.m);
+	assert.ok((tree as Map<string, unknown>).has("wasmdroid-saved-16"));
+	assert.deepEqual((await savedIn(root, "16")).manifest, b.m);
+	for (const [name, bytes] of b.parts) assert.deepEqual(new Uint8Array(await (await savedPhone("16").file(got.saved.slot, name, root)).arrayBuffer()), bytes, name);
+	assert.deepEqual(await slotHashes(root), before, "17's saved phone stays");
+});
+
+test("its replace question is about 16's saved phone", async () => {
+	const { root } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A", made: "2026-12-01T08:00:00Z" }));
+	const p16 = savedPhone("16");
+	const old = fakeSave({ phoneId: "C", made: "2026-12-05T08:00:00Z", build: B16, data: D16 });
+	const s = await p16.begin(root);
+	for (const [name, bytes] of old.parts) await s.put(name, bytes);
+	await s.commit(old.m);
+	const b = fakeSave({ phoneId: "B", build: B16, data: D16 });
+	const f = await fileOfSave(b.m, b.part);
+	const asked: Array<string | null> = [];
+	assert.equal(await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async (made) => (asked.push(made), false) }, { root }), "cancelled");
+	assert.deepEqual(asked, ["2026-12-05T08:00:00Z"], "16's save, not 17's");
+	assert.equal((await savedIn(root, "16")).manifest.phoneId, "C");
+	const yes = await loadFile(f, { builds: BUILDS, phone: savedPhone, memoryMiB: MIB, replace: async () => true }, { root });
+	assert.equal(yes !== "cancelled" && yes.android, "16");
+	assert.equal((await savedIn(root, "16")).manifest.phoneId, "B");
+	assert.equal((await savedIn(root, "17")).manifest.phoneId, "A");
+});
+
+test("a 16 file with kwdisk:android is refused before any write", async () => {
+	const { root, tree } = fakeOpfs();
+	await saveInBrowser(root, fakeSave({ phoneId: "A" }));
+	const before = await slotHashes(root);
+	const b = fakeSave({ phoneId: "B", build: B16 });
+	const stages: string[] = [];
+	let asked = 0, fitted = 0;
+	await assert.rejects(loadFile(await fileOfSave(b.m, b.part), {
+		builds: BUILDS, phone: savedPhone, memoryMiB: MIB, fits: async () => void fitted++, replace: async () => (asked++, true), stage: (w) => void stages.push(w),
+	}, { root }), refusedWith(/^the saved phone's data disk is kwdisk:android-gpu1, not Android 16's kwdisk:android16-gpu1$/));
+	assert.deepEqual([asked, fitted], [0, 0]);
+	assert.equal(stages.some((s) => s.startsWith("checking the file")), false, "refused before the hashes");
+	assert.equal((tree as Map<string, unknown>).has("wasmdroid-saved-16"), false);
+	assert.deepEqual(await slotHashes(root), before);
 });

@@ -77,6 +77,8 @@
 // once written (once per browser: a used link is refused); a receive that brings no phone, or a Continue that fails,
 // downloads the set as a plain visit does. A tab whose phone runs asks first, then reloads with the link's secret kept
 // for that reload only.
+// A file and a share keep their phone's Android version: a loaded file goes into its version's saved phone and is continued
+// on that version's load (?android=); a share link names its version, and a receive refuses another version's phone.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -160,13 +162,13 @@ import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
-	restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
+	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
-import { RELEASE, fetchReleases, releaseHref, saveChoice, servedBuild, type Release, type SaveChoice } from "./releases.ts";
-import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, lockOf, versionOf } from "./android-versions.ts";
+import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
@@ -177,7 +179,7 @@ import {
 	DELETE_OTHER_TAB, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, RECEIVE_OTHER_TAB, RECEIVE_WAITS, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
-import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile } from "./wasmdroid-file.ts";
+import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deletePathOutcome, deleteStored, forgetChoices, reloadFor, takeNext } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
@@ -199,12 +201,14 @@ const withLimitHint = (text: string) => {
 	const hint = limitHintIn(text, PAGE);
 	return hint ? `${text} ${hint}` : text;
 };
+/** The versions the page serves; 17 alone without Android. */
+const pageVersions: readonly AndroidVersion[] = android ? servedVersions(android) : [DEFAULT_ANDROID];
 /**
  * The Android version this load runs (versionOf: ?android=, a share link's 17, the stored choice, else 17), chosen once:
  * every per-version name below is its (served, the data disk, the saved phone, the store, the one-tab lock).
  */
 const visitVersion = versionOf({
-	param: q.get("android"), share: shareSecret !== null, served: android ? servedVersions(android) : [DEFAULT_ANDROID],
+	param: q.get("android"), share: shareSecret !== null, served: pageVersions,
 	stored: (() => { try { return localStorage.getItem(ANDROID_KEY); } catch { return null; } })(),
 });
 const version = visitVersion.v;
@@ -217,6 +221,8 @@ if (visitVersion.store) {
 }
 /** What the page serves for the version; the renderer's URL is the page's GL renderer (null: none, and so no Android). */
 const served: Served | null = android && glUrl ? servedFor(android, version) : null;
+/** The build of each version the page serves: a loaded file's or a received phone's version is its build's. */
+const builds: PageBuilds = android ? pageBuilds(android) : {};
 /** The version's data disk, saved phone (its folder and lock) and name. */
 const disk = VERSIONS[version].disk;
 const phone = savedPhone(version);
@@ -1501,10 +1507,13 @@ async function deleteSavePressed() {
 	uiUnreadable(null);
 }
 
-/** Goes to another release's page (`path`, on this site), whose load does `next` at once; without session storage it just goes there, where its card waits. */
-function toRelease(next: "continue" | "start", path: string) {
-	status("saved phone", `to ${path} (${next})`);
-	const go = () => location.assign(releaseHref(path, location.search, version));
+/**
+ * Goes to a release's page (`path`, on this site: another release's, or this one's for a phone of another version) on
+ * Android `v`, whose load does `next` at once; without session storage it just goes there, where its card waits.
+ */
+function toRelease(next: "continue" | "start", path: string, v: AndroidVersion) {
+	status("saved phone", `to ${path}, Android ${v} (${next})`);
+	const go = () => location.assign(releaseHref(path, location.search, v));
 	try {
 		if (reloadFor(next, sessionStorage, localStorage, go)) return;
 	} catch { /* no storage: the plain visit */ }
@@ -1513,14 +1522,14 @@ function toRelease(next: "continue" | "start", path: string) {
 /** The update card's Continue on the save's release: that release's page continues it at once. */
 function continueOld() {
 	const c = androidUi.get().oldSave?.choice;
-	if (c?.kind === "update") toRelease("continue", c.old.path);
+	if (c?.kind === "update") toRelease("continue", c.old.path, c.android);
 }
 /** The update card's Start a new phone on the latest release: here when this page is it (the save stays), else on its page. */
 function startLatest() {
 	const old = androidUi.get().oldSave;
 	if (old?.choice.kind !== "update") return;
 	if (old.here) choose("new");
-	else toRelease("start", old.choice.latest.path);
+	else toRelease("start", old.choice.latest.path, old.choice.android);
 }
 
 /** Visits until one stands at Start, and what Start does there (settleVisit), with this page's steps. */
@@ -2445,12 +2454,14 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 
 /**
  * Load from file (the landing's #load-file, or a .wasmdroid file dropped on the page): the file becomes the browser's
- * saved phone (loadFile, under the phone's lock: its header, manifest and build, whether this page and device run it
- * (its CPUs, its screen, this device's GPU against its GPU facts) and every part's SHA-256 checked first, the replace
- * question when the browser holds another save) and is continued as Continue my phone continues (the welcome card's
- * choice, at Start). Only on the landing, once main() has read the saved phone; a refusal leaves the saved phone
- * as it was, the save slot and the status line `load` saying why. A file of another kept release's build is that
- * release's page's to load: the save slot links to it (#load-release). Refused while a share sends or is received.
+ * saved phone of its version (loadFile, under that version's lock: its header, manifest and build, whether this page and
+ * device run it (its CPUs, its screen, this device's GPU against its GPU facts) and every part's SHA-256 checked first,
+ * the replace question when that version's saved phone is another save) and is continued as Continue my phone continues
+ * (the welcome card's choice, at Start); a file of another version than the visit's is continued on its own version's
+ * load (?android=, Next "continue"). Only on the landing, once main() has read the saved phone; a refusal leaves the
+ * saved phones as they were, the save slot and the status line `load` saying why. A file of another kept release's
+ * build is that release's page's to load: the save slot links to it (#load-release). Refused while a share sends or is
+ * received.
  */
 async function loadSaveFile(f: File) {
 	const say = (x: string) => status("load", `${x} (${secs()} s)`);
@@ -2464,18 +2475,32 @@ async function loadSaveFile(f: File) {
 	let gpu: Promise<GpuCheck | null> | undefined;
 	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
 	try {
-		const r = await phone.withLock(() => loadFile(f, { served, phone, memoryMiB: MEMORY_MIB, releases, fits, replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say }), holds);
+		const ctx: LoadContext = {
+			builds, phone: (v) => (v === version ? phone : savedPhone(v)), memoryMiB: MEMORY_MIB, releases, fits,
+			replace: (made) => askReplace(made ? savedWhen(new Date(made), new Date()) : null), stage: say,
+		};
+		// A file of another version writes that version's saved phone, so under its lock: another tab may run it.
+		const of = await readFile(f).then((x) => versionOfImage(builds, x.manifest.build), () => null);
+		const r = of && of !== version ? await savedPhone(of).withLock(() => loadFile(f, ctx), () => false) : await phone.withLock(() => loadFile(f, ctx), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
 		if (r === "cancelled") {
 			facts.load = { outcome: "cancelled", file: f.name };
 			return say("cancelled: the saved phone is kept");
 		}
-		const m = r.manifest;
+		const m = r.saved.manifest;
 		mark("loaded");
-		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0) };
+		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0), android: r.android };
 		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, loaded: true };
-		const landing = offerLoaded(r, gpu);
-		say(`loaded ${f.name}, ${sizeText(f.size)}, in ${sec(performance.now() - t0)} s; ${landing ? "continuing it" : "it is the saved phone"}`);
+		const loaded = `loaded ${f.name}, ${sizeText(f.size)}, in ${sec(performance.now() - t0)} s`;
+		if (r.android !== version) {
+			// Its own version's load continues it; a phone that runs meanwhile is never reloaded away.
+			const landing = androidUi.get().phase === "landing";
+			say(`${loaded}; ${landing ? `continuing it on Android ${r.android}` : `it is Android ${r.android}'s saved phone`}`);
+			if (landing) toRelease("continue", location.pathname, r.android);
+			return;
+		}
+		const landing = offerLoaded(r.saved, gpu);
+		say(`${loaded}; ${landing ? "continuing it" : "it is the saved phone"}`);
 	} catch (e) {
 		const why = firstLine(e);
 		facts.load = { outcome: "refused", file: f.name, why };
@@ -2554,7 +2579,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 	// Someone opened the link: an expiry after that is Send not pressed.
 	let joined = false;
 	const s = shareSend({
-		env: browserEnv, page: PAGE, base: PAGE_BASE, manifest: saved.manifest, part: (n) => phone.file(saved.slot, n),
+		env: browserEnv, page: PAGE, base: PAGE_BASE, android: version, manifest: saved.manifest, part: (n) => phone.file(saved.slot, n),
 		ui: (st) => {
 			if (st.stage !== "waiting") joined = true;
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
@@ -2615,7 +2640,8 @@ function startReceive(): boolean {
 		const r = shareReceive({
 			env: browserEnv, page: PAGE, secret,
 			check: async (m) => {
-				const e = saveBuildMismatch(m, served!);
+				// Another version's phone or data disk is refused first: the link opened this visit on its own version.
+				const e = receivedRefusal(m, version, builds) ?? saveBuildMismatch(m, served!);
 				if (e) throw e;
 				await fitsHere(m, say, (g) => { gpu = g; });
 			},
@@ -2716,6 +2742,9 @@ addEventListener("hashchange", () => {
 	const ui = androidUi.get();
 	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
 	shareSecret = secret;
+	// A link of another version than this visit's (one without ?android= is 17's: versionOf) opens on a reload into it.
+	const linkVersion = versionOf({ param: new URLSearchParams(location.search).get("android"), stored: null, share: true, served: pageVersions }).v;
+	if (ui.phase === "landing" && linkVersion !== version) return reloadKeepingShare();
 	// On the landing a receive that starts stops the running visit (a download of the set; at Start, nothing to stop).
 	if (ui.phase === "landing") return void sessionReady.then(() => { if (startReceive()) current?.abort(new ShareCame()); });
 	if (ui.ended) return reloadKeepingShare();

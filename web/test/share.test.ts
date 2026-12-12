@@ -67,7 +67,7 @@ function share(o: ShareOpts = {}) {
 	const puts: string[] = [];
 	const count = { begun: 0, checks: 0, asked: 0 };
 	const send = shareSend({
-		env: f.env, page: PAGE, base: "/v7/", manifest: m, part,
+		env: f.env, page: PAGE, base: "/v7/", android: "16", manifest: m, part,
 		ui: (s) => {
 			sendUi.push(s);
 			o.onSendUi?.(s, r);
@@ -193,7 +193,7 @@ async function rootWithOldSave() {
 test("a share end to end", async () => {
 	const r = share();
 	const w = await r.waiting();
-	assert.match(w.link, /^https:\/\/wasmdroid\.dev\/v7\/#get=[A-Za-z0-9_-]{22}$/);
+	assert.match(w.link, /^https:\/\/wasmdroid\.dev\/v7\/\?android=16#get=[A-Za-z0-9_-]{22}$/);
 	r.join();
 	await r.ready();
 	r.send.approve();

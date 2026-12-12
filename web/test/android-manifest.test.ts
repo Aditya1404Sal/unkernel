@@ -30,7 +30,7 @@ import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapsho
 import {
 	GUEST_MEMORY_MIB, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, memoryRefusal, saveBuildMismatch,
 	CPU_COUNTS, CPUS_KEY, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
-	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf,
+	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf, pageBuildMismatch, receivedRefusal,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
 	savedSnapshotMismatch, schemeRefusal, screenCheck,
 	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
@@ -38,7 +38,7 @@ import {
 	type Served,
 } from "../src/android-manifest.ts";
 import { VERSIONS } from "../src/android-versions.ts";
-import { RELEASE_MEMORY_MIB } from "../src/releases.ts";
+import { RELEASE_MEMORY_MIB, type PageBuilds } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
@@ -1658,6 +1658,39 @@ test("diskMismatch: kwdisk:android on 16 is refused", () => {
 	assert.equal(diskMismatch({ data: { name: "android16", version: "gpu1" } }, "16"), null);
 	assert.ok(diskMismatch({ data: { name: "android16", version: "gpu1" } }, "17") instanceof NotRestored);
 	assert.ok(diskMismatch({ data: { name: "android15", version: "gpu1" } }, "16") instanceof NotRestored);
+});
+
+/** A page serving 16 and 17: 17's build is saveManifest()'s, 16's differs by its image; D16 is 16's data disk. */
+const B17 = saveManifest().build, B16 = { ...B17, image: sha("6") };
+const BUILDS: PageBuilds = { "16": B16, "17": B17 };
+const D16 = { ...saveManifest().data, ...VERSIONS["16"].disk };
+
+test("receivedRefusal: a 17 phone on a 16 visit is refused", () => {
+	const e = receivedRefusal(saveManifest(), "16", BUILDS);
+	assert.ok(e instanceof NotRestored && e.kind === "mismatch");
+	assert.equal(e.message, "the phone is Android 17's, this page runs Android 16");
+	// And a 16 phone on a 17 visit.
+	assert.equal(receivedRefusal(saveManifest({ build: B16, data: D16 }), "17", BUILDS)?.message, "the phone is Android 16's, this page runs Android 17");
+});
+
+test("receivedRefusal: a 16 phone with kwdisk:android is refused", () => {
+	const e = receivedRefusal(saveManifest({ build: B16 }), "16", BUILDS);
+	assert.ok(e instanceof NotRestored && e.kind === "manifest");
+	assert.equal(e.message, "the saved phone's data disk is kwdisk:android-gpu1, not Android 16's kwdisk:android16-gpu1");
+});
+
+test("receivedRefusal: a 16 phone on a 16 visit passes", () => {
+	assert.equal(receivedRefusal(saveManifest({ build: B16, data: D16 }), "16", BUILDS), null);
+	assert.equal(receivedRefusal(saveManifest(), "17", BUILDS), null);
+});
+
+test("pageBuildMismatch: null for any version's build, else saveBuildMismatch's refusal against its data disk's version", () => {
+	assert.equal(pageBuildMismatch(saveManifest(), BUILDS), null);
+	assert.equal(pageBuildMismatch(saveManifest({ build: B16, data: D16 }), BUILDS), null);
+	assert.equal(pageBuildMismatch(saveManifest({ build: { ...B17, kernel: "0badc0de" } }), BUILDS)?.message, "the snapshot is of kernel build #0badc0de, this page serves #6d76af28e3c0");
+	// Another image on 16's disk: against 16's image; on a disk the page does not serve (15's), against 17's.
+	assert.equal(pageBuildMismatch(saveManifest({ build: { ...B16, image: sha("7") }, data: D16 }), BUILDS)?.message, `the snapshot was taken on the image ${"7".repeat(12)}…, this page serves ${"6".repeat(12)}…`);
+	assert.equal(pageBuildMismatch(saveManifest({ build: { ...B16, image: sha("7") }, data: { ...D16, ...VERSIONS["15"].disk } }), BUILDS)?.message, `the snapshot was taken on the image ${"7".repeat(12)}…, this page serves ${"a".repeat(12)}…`);
 });
 
 test("planOf refuses a set manifest of another version's disk", () => {

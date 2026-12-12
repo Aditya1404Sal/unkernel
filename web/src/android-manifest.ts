@@ -30,7 +30,7 @@ import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
-import { RELEASE_MEMORY_MIB } from "./releases.ts";
+import { RELEASE_MEMORY_MIB, servedBuild, versionOfImage, type PageBuilds, type ReleaseBuild } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
 
@@ -292,6 +292,12 @@ const ANDROID_DISKS = ANDROID_VERSIONS.map((v) => diskName(VERSIONS[v].disk)).jo
 export function diskMismatch(m: { data: { name: string; version: string } }, v: AndroidVersion): NotRestored | null {
 	const disk = VERSIONS[v].disk;
 	return sameDisk(m.data, disk) ? null : new NotRestored("manifest", `the saved phone's data disk is ${diskName(m.data)}, not Android ${v}'s ${diskName(disk)}`);
+}
+
+/** A received phone a visit of version `v` (serving `builds`) refuses before any write: another version's build or data disk; else null. */
+export function receivedRefusal(m: SaveManifest, v: AndroidVersion, builds: PageBuilds): NotRestored | null {
+	const of = versionOfImage(builds, m.build);
+	return of && of !== v ? new NotRestored("mismatch", `the phone is Android ${of}'s, this page runs Android ${v}`) : diskMismatch(m, v);
 }
 
 /** What the page restores: the manifest, the URLs of its files (checked: planOf), and the data disk it seeds (the visit's). */
@@ -816,14 +822,30 @@ function buildMismatch(m: Manifest, s: Served): NotRestored | null {
 
 /** The same four comparisons as buildMismatch, for a saved phone's manifest (`build.kernel` is the kernel build id). */
 export function saveBuildMismatch(m: SaveManifest, s: Served): NotRestored | null {
-	if (m.build.kernel !== s.kernel.buildId) return new NotRestored("mismatch", `the snapshot is of kernel build #${m.build.kernel}, this page serves #${s.kernel.buildId}`);
-	if (m.build.image !== s.distro.imageSha256)
-		return new NotRestored("mismatch", `the snapshot was taken on the image ${short(m.build.image)}, this page serves ${short(s.distro.imageSha256)}`);
-	if (m.build.virgl !== s.gl.virgl.sha256)
-		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer virgl.wasm ${short(m.build.virgl)}, this page serves ${short(s.gl.virgl.sha256)}`);
-	if (m.build.glue !== s.gl.glue.sha256)
-		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer's glue virgl.mjs ${short(m.build.glue)}, this page serves ${short(s.gl.glue.sha256)}`);
+	return buildOfMismatch(m, servedBuild(s));
+}
+
+/** saveBuildMismatch's comparisons against build `b` (releases.ts ReleaseBuild). */
+function buildOfMismatch(m: SaveManifest, b: ReleaseBuild): NotRestored | null {
+	if (m.build.kernel !== b.kernel) return new NotRestored("mismatch", `the snapshot is of kernel build #${m.build.kernel}, this page serves #${b.kernel}`);
+	if (m.build.image !== b.image)
+		return new NotRestored("mismatch", `the snapshot was taken on the image ${short(m.build.image)}, this page serves ${short(b.image)}`);
+	if (m.build.virgl !== b.virgl)
+		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer virgl.wasm ${short(m.build.virgl)}, this page serves ${short(b.virgl)}`);
+	if (m.build.glue !== b.glue)
+		return new NotRestored("mismatch", `the snapshot was saved with the GL renderer's glue virgl.mjs ${short(m.build.glue)}, this page serves ${short(b.glue)}`);
 	return null;
+}
+
+/**
+ * A saved phone of none of the page's builds (`builds`: releases.ts pageBuilds), refused as saveBuildMismatch refuses it
+ * against the build of its data disk's version (17's where the page serves no such version); else null.
+ */
+export function pageBuildMismatch(m: SaveManifest, builds: PageBuilds): NotRestored | null {
+	if (versionOfImage(builds, m.build)) return null;
+	const v = ANDROID_VERSIONS.find((x) => builds[x] && sameDisk(m.data, VERSIONS[x].disk)) ?? DEFAULT_ANDROID;
+	const b = builds[v];
+	return b ? buildOfMismatch(m, b) : new NotRestored("mismatch", `this page serves no Android ${v}`);
 }
 
 /** A refusal if a file's SHA-256 (`got`) is not the manifest's (`want`), else null. */

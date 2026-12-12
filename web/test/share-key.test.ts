@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
+import { versionOf } from "../src/android-versions.ts";
 import { CHECK_WORDS } from "../src/share-words.ts";
 import {
 	FP_RE, SECRET_RE, SHARE_GET_KEY, SHARE_TAKE, SHARE_USED_KEY, USED_MS, checkWords, commitOf, fpMac, fpMacOk, keepForReload, newSecret, normFp,
@@ -34,10 +35,32 @@ test("newSecret, shareLink, secretOf", () => {
 	assert.equal(newSecret((b) => b.set(RAW)), S);
 	assert.match(newSecret(), SECRET_RE);
 	assert.notEqual(newSecret(), newSecret());
-	assert.equal(shareLink("https://wasmdroid.dev", "/v7/", S), "https://wasmdroid.dev/v7/#get=" + S);
+	assert.equal(shareLink("https://wasmdroid.dev", "/v7/", S, "17"), "https://wasmdroid.dev/v7/?android=17#get=" + S);
 	assert.equal(secretOf("#get=" + S), S);
 	noSecretInStatics();
 	for (const h of ["", "#get=", `#get=${S}A`, `#got=${S}`, `#get=!${S.slice(1)}`]) assert.equal(secretOf(h), null, h);
+});
+
+test("shareLink carries ?android=16", () => {
+	const link = shareLink("https://wasmdroid.dev", "/v10/", S, "16");
+	assert.equal(link, `https://wasmdroid.dev/v10/?android=16#get=${S}`);
+	// A browser that last chose 17 opens it on 16.
+	const v = versionOf({ param: new URL(link).searchParams.get("android"), stored: "17", share: true, served: ["15", "16", "17"] });
+	assert.deepEqual(v, { v: "16", why: null, store: true });
+});
+
+test("shareLink carries ?android=17", () => {
+	const link = shareLink("https://wasmdroid.dev", "/", S, "17");
+	assert.equal(link, `https://wasmdroid.dev/?android=17#get=${S}`);
+	assert.equal(versionOf({ param: new URL(link).searchParams.get("android"), stored: "16", share: true, served: ["16", "17"] }).v, "17");
+});
+
+test("secretOf is unchanged: a versioned link's fragment gives its secret, its query nothing", () => {
+	const url = new URL(shareLink("https://wasmdroid.dev", "/v10/", S, "16"));
+	assert.equal(url.search, "?android=16");
+	assert.equal(secretOf(url.hash), S);
+	assert.equal(secretOf(url.search), null);
+	noSecretInStatics();
 });
 
 test("shareKeys and the MACs", async () => {
