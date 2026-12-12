@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Save and switch's early download, without a DOM: while the running phone saves, the files the picked version's first
+// visit needs (its kernel, set, data disk and image front: visitItems) go into that version's store, under its one-tab
+// lock (lockOf), so the page opened after the switch finds them stored. Another tab that runs that version skips it.
+
+import { fetchManifest, visitCpus, type Served } from "./android-manifest.ts";
+import { parseSets, planSet, setIdOf, storageRoom, type SetId } from "./android-sets.ts";
+import { lockOf, oneSet, VERSIONS, type AndroidVersion } from "./android-versions.ts";
+import { downloadItems } from "./wasmdroid-flow.ts";
+import { openStore, type StoreItem } from "./wasmdroid-store.ts";
+import { defaultRestore, kernelItem, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
+
+/** How the early download ended: all stored, not run (another tab holds the lock, no lasting store), stopped by its signal, or failed. */
+export type PrefetchOutcome = "done" | "skipped" | "stopped" | "failed";
+
+export interface PrefetchOptions {
+	/** The page's URL: the files' URLs are relative to it. */
+	page: URL;
+	signal: AbortSignal;
+	locks: LockManager;
+	/** The bytes stored so far of the total (what was stored before counts at once). */
+	onProgress: (got: number, total: number) => void;
+	/** What the page serves for the version (servedFor). */
+	served: Served;
+	/** The set its first visit restores (switchSet); null: a fresh boot, which needs the kernel only. */
+	set: SetId | null;
+	/** One file's download and how its answer reads (the page's own). */
+	get: (item: StoreItem, signal: AbortSignal) => Promise<Response>;
+	judge: (r: Response, item: StoreItem) => Answer;
+	/** The OPFS root the store opens in; the browser's by default. */
+	root?: FileSystemDirectoryHandle;
+}
+
+/**
+ * The set version `v`'s first visit after a switch restores: its only set's (oneSet, which the switch stores), else the
+ * stored Screen and CPU choices' as the visit reads them (visitCpus; the switch drops ?cpus=); null: that boots fresh.
+ */
+export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | null }, cores: number | undefined): SetId | null {
+	const one = oneSet(v);
+	const res = one ? one.res : stored.res;
+	const { cpus } = visitCpus(v, { param: null, stored: one ? one.cpus : stored.cpus, cores });
+	return defaultRestore(v, res, cpus) ? setIdOf(res, cpus) : null;
+}
+
+/** Puts version `v`'s first-visit files into its store while this tab holds its lock; the lock goes when this ends. */
+export async function prefetchVersion(v: AndroidVersion, o: PrefetchOptions): Promise<PrefetchOutcome> {
+	const run = async (lock: Lock | null): Promise<PrefetchOutcome> => {
+		if (!lock) return "skipped";
+		try {
+			const store = await openStore(v, o.root);
+			// A store in memory is gone with this page: the next page fetches its own.
+			if (!store.persistent) return "skipped";
+			let items: StoreItem[] = [kernelItem(o.served, o.page)];
+			if (o.set) {
+				const got = await fetchManifest(new URL(VERSIONS[v].sets, o.page));
+				o.signal.throwIfAborted();
+				const plan = await planSet(parseSets(got.m, got.url, o.page), o.set, store, storageRoom);
+				items = visitItems(o.served, plan, o.page);
+			}
+			o.signal.throwIfAborted();
+			const total = totalBytes(items);
+			o.onProgress(0, total);
+			await downloadItems(items, store, o.get, o.judge, (got) => o.onProgress(got, total), o.signal);
+			return "done";
+		} catch {
+			return o.signal.aborted ? "stopped" : "failed";
+		}
+	};
+	try {
+		return await o.locks.request(lockOf(v), { ifAvailable: true }, run);
+	} catch {
+		return "failed";
+	}
+}

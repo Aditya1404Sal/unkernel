@@ -82,7 +82,7 @@
 // on that version's load (?android=); a share link names its version, and a receive refuses another version's phone.
 // The version switch (AndroidSwitch.tsx, on a page that serves more than one version) reloads with ?android=N (android-ui.ts
 // pickAndroid; 15 and 16 at their saved phone's 1440p and 4 CPUs); while a phone runs it asks first (AndroidQuestion.tsx),
-// whose Save and switch saves the phone, then reloads.
+// whose Save and switch saves the phone while the other version's files download (android-prefetch-version.ts), then reloads.
 // The look: Android's night mode follows the page's theme (android-theme.ts: unkernel.dev's kw.theme, dark, light or
 // auto, which follows this computer's colour scheme; dark: the image's dark look, light: its light one; ?dark=1 or
 // ?dark=0 picks one), set after a boot completes, after a restore's wake (unless the snapshot's manifest names the
@@ -158,7 +158,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -176,6 +176,7 @@ import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, lockOf, versionOf,
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
+import { prefetchVersion, switchSet } from "./android-prefetch-version.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { ResSwitched, ShareCame, settleVisit, startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
@@ -2331,8 +2332,8 @@ const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
 
 /** A press of a save: Save my phone, the Download tile (then its download), the room line's copy (a file only), Share (then the share). */
 type SaveKind = "save" | "download" | "copy" | "share";
-/** The running phone's save (phoneSaves), resolving to its outcome ("saved" when saved); null while no phone can save. */
-let phoneSave: ((kind: SaveKind) => Promise<string>) | null = null;
+/** The running phone's save (phoneSaves), resolving to its outcome ("saved" when saved; `onProgress` too gets its share made); null while no phone can save. */
+let phoneSave: ((kind: SaveKind, onProgress?: (fraction: number | null) => void) => Promise<string>) | null = null;
 
 /**
  * `blob` downloaded as `name` (a Blob URL clicked as an <a download>, revoked a minute later unless `keep`: the caller
@@ -2410,7 +2411,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	let atHome = false;
 	void home.then(() => { atHome = true; });
 	uiCanSave(true);
-	const run = async (kind: SaveKind): Promise<string> => {
+	const run = async (kind: SaveKind, onProgress?: (fraction: number | null) => void): Promise<string> => {
+		const progress = onProgress ? (x: number | null) => { uiSaveProgress(x); onProgress(x); } : uiSaveProgress;
 		// A wheel step's swipe ends here; a finger still down refuses the save.
 		touch.end();
 		const blocked = saveBlocker({ home: atHome, installing: apk.installing(), fingerDown: touch.fingerDown, saving: phoneSaving || touch.saving, sharing: shareRuns(), lookWaits: night.saveWaits(), transfer: files.transferring() ?? files.indexing() });
@@ -2449,7 +2451,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: uiSaveProgress });
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: progress });
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -2480,7 +2482,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
 						...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
-					}, f, { onProgress: uiSaveProgress });
+					}, f, { onProgress: progress });
 					mark(`phone_saved_${n}`);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
 					status("save", `saved in this browser in ${said(m)}`);
@@ -2527,7 +2529,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
 		if (await askShare()) void run("share");
 	};
-	phoneSave = (kind) => run(kind);
+	phoneSave = run;
 }
 
 /**
@@ -2809,15 +2811,27 @@ async function receiveWhileRunning(secret: string) {
 }
 
 /**
- * The version question's Save and switch: the question closes, Save my phone runs, and once it saved the page reloads on
- * the version picked (switchAndroid); a refused save shows why (its status line's toast) and the phone runs on.
+ * The version question's Save and switch: the question closes and its dialog shows Save my phone and, beside it, the
+ * download of the picked version's files into its store (switchFlow, prefetchVersion); once saved and that download
+ * ended, the page reloads on that version (switchAndroid). A refused save shows why (its status line's toast) and the
+ * phone runs on; so does Cancel.
  */
 async function saveAndSwitch() {
 	const v = androidUi.get().androidAsk;
 	androidUi.set({ androidAsk: null });
 	if (!v) return;
-	if (!phoneSave) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
-	if ((await phoneSave("save")) === "saved") switchAndroid(v);
+	const save = phoneSave;
+	if (!save) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
+	const locks = navigator.locks, page = android;
+	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores);
+	await switchFlow(version, v, {
+		save: (onProgress) => save("save", onProgress),
+		// Without Web Locks another tab's download could not be told apart: the next page fetches its own.
+		prefetch: async (signal, onProgress) => (page && locks
+			? prefetchVersion(v, { page: PAGE, signal, locks, onProgress, served: servedFor(page, v), set, get: getItem, judge: judgeOf })
+			: "skipped"),
+		go: () => switchAndroid(v),
+	});
 }
 
 // A share link opened in this tab after its load (the hash changed: no load, so no first script): its secret out of

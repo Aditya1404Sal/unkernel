@@ -36,6 +36,16 @@ export const switchAsk = (v: AndroidVersion) => `Switch to Android ${v}?`;
 export const SWITCH_NOTE = "This phone stops. Save it first to continue it later: changes you did not save are gone.";
 export const SAVE_AND_SWITCH = "Save and switch";
 export const SWITCH_LABEL = "Switch";
+/** Save and switch's dialog (AndroidQuestion.tsx): its title, then its title once the save and the download ended; its note. */
+export const switchingTitle = (v: AndroidVersion) => `Switching to Android ${v}`;
+export const openingTitle = (v: AndroidVersion) => `Opening Android ${v}…`;
+export const switchingNote = (v: AndroidVersion) => `This phone runs on until it is saved. Then the page opens Android ${v}.`;
+/** Its two rows' words: the save of version `v`'s phone, and the download of version `v`'s files (until the switch when it did not run). */
+export const savingRow = (v: AndroidVersion) => `Saving your Android ${v} phone…`;
+export const savedRow = (v: AndroidVersion) => `Your Android ${v} phone is saved`;
+export const gettingRow = (v: AndroidVersion) => `Getting Android ${v} ready…`;
+export const readyRow = (v: AndroidVersion) => `Android ${v} is ready`;
+export const AFTER_SWITCH = "after the switch";
 /** About's first line (AboutSheet.tsx), for the visit's version. */
 export const aboutText = (v: AndroidVersion) =>
 	`LineageOS ${VERSIONS[v].lineage} (Android ${v}) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.`;

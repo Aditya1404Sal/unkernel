@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Save and switch's early download (src/android-prefetch-version.ts): the picked version's first-visit files (kernel,
+// set, data disk, image front) into its store under its one-tab lock, skipped while another tab holds the lock or where
+// the store would be memory only; an abort stops it and keeps what was stored. And the set that visit restores
+// (switchSet). The store is the real OPFS store over an in-memory root; the sets index is a stubbed fetch.
+//
+//   node --test web/test/android-prefetch-version.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import type { Served } from "../src/android-manifest.ts";
+import { prefetchVersion, switchSet, type PrefetchOptions } from "../src/android-prefetch-version.ts";
+import { SETS_FORMAT } from "../src/android-sets.ts";
+import { lockOf } from "../src/android-versions.ts";
+import { openStore, type StoreItem } from "../src/wasmdroid-store.ts";
+import { fakeOpfs } from "./fake-opfs.ts";
+
+const PAGE = new URL("https://wasmdroid.dev/v10/");
+const SETS_URL = "https://wasmdroid.dev/lineage/v10/16/sets.json";
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const bytes = (n: number, fill: number) => new Uint8Array(new ArrayBuffer(n)).fill(fill);
+/** 16's first-visit files by store key. */
+const FILES: Record<string, Uint8Array<ArrayBuffer>> = { "kernel": bytes(100, 1), "full-1440-4": bytes(300, 2), "data-1440-4": bytes(50, 3), "front": bytes(200, 4) };
+const TOTAL = 650;
+const served: Served = {
+	kernel: { url: "kernel.wasm", size: 100, sha256: sha(FILES.kernel!), buildId: "6d76af28e3c0" },
+	distro: { url: "/files/android16.img", size: 4096, sha256: "0".repeat(64), imageSha256: "0".repeat(64), imageId: null, front: { bytes: 200, sha256: sha(FILES.front!) }, pieces: [], remap: null, trace: false },
+	gl: { virgl: { file: "virgl.wasm", size: 1, sha256: "1".repeat(64) }, glue: { file: "virgl.mjs", sha256: "2".repeat(64) } },
+};
+const SETS = {
+	format: SETS_FORMAT,
+	sets: {
+		"1440-4": {
+			manifest: "1440/light/manifest.json",
+			full: { file: "1440/full.kwpset", size: 300, sha256: sha(FILES["full-1440-4"]!), pages: 1 },
+			data: { file: "1440/data.kwsparse.gz", size: 50, sha256: sha(FILES["data-1440-4"]!) },
+		},
+	},
+	diffs: [],
+};
+
+/** Web Locks over the names in `held`: ifAvailable gives null for a held one; a granted lock is held until its callback ends. */
+function fakeLocks(held = new Set<string>()): LockManager {
+	return {
+		async request(name: string, _o: LockOptions, f: (l: Lock | null) => Promise<unknown>) {
+			if (held.has(name)) return f(null);
+			held.add(name);
+			try {
+				return await f({ name, mode: "exclusive" } as Lock);
+			} finally {
+				held.delete(name);
+			}
+		},
+	} as unknown as LockManager;
+}
+
+/** The sets index answered at SETS_URL for the test's length; nothing else is fetched. */
+function stubSets(t: { after(f: () => void): void }) {
+	const real = globalThis.fetch;
+	globalThis.fetch = (async (u: string | URL | Request) => {
+		assert.equal(String(u), SETS_URL);
+		return new Response(JSON.stringify(SETS), { status: 200, headers: { "content-type": "application/json" } });
+	}) as typeof fetch;
+	t.after(() => (globalThis.fetch = real));
+}
+
+/** A file's answer as the Worker gives it: a range (the front) as a 206. */
+const answer = (it: StoreItem) => new Response(FILES[it.key], { status: it.range ? 206 : 200, headers: { "x-wasmdroid": "1" } });
+const judge = (r: Response) => (r.ok ? "ok" as const : "failed" as const);
+/** An answer that never comes: its request ends with the abort of `signal`. */
+const never = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+
+const options = (o: Partial<PrefetchOptions> & Pick<PrefetchOptions, "locks" | "get">): PrefetchOptions =>
+	({ page: PAGE, signal: new AbortController().signal, onProgress: () => {}, served, set: "1440-4", judge, root: fakeOpfs().root, ...o });
+
+test("prefetchVersion: gets the first visit's files into the version's store under its lock", async (t) => {
+	stubSets(t);
+	const held = new Set<string>(), seen: Array<[number, number]> = [], { root } = fakeOpfs();
+	const asked: string[] = [];
+	const out = await prefetchVersion("16", options({
+		locks: fakeLocks(held), root, onProgress: (got, total) => seen.push([got, total]),
+		get: async (it) => {
+			assert.ok(held.has(lockOf("16")), "under 16's lock");
+			asked.push(it.key);
+			return answer(it);
+		},
+	}));
+	assert.equal(out, "done");
+	assert.deepEqual(asked.sort(), ["data-1440-4", "front", "full-1440-4", "kernel"]);
+	assert.deepEqual(seen[0], [0, TOTAL]);
+	assert.deepEqual(seen.at(-1), [TOTAL, TOTAL]);
+	const store = await openStore("16", root);
+	for (const key of Object.keys(FILES)) assert.equal(await store.has({ key, url: "", bytes: FILES[key]!.length, sha256: sha(FILES[key]!) }), true, key);
+	assert.equal(held.size, 0, "the lock goes with the download");
+});
+
+test("prefetchVersion: skipped when the lock is held", async (t) => {
+	stubSets(t);
+	const asked: string[] = [];
+	const out = await prefetchVersion("16", options({ locks: fakeLocks(new Set([lockOf("16")])), get: async (it) => (asked.push(it.key), answer(it)) }));
+	assert.equal(out, "skipped");
+	assert.deepEqual(asked, [], "nothing fetched while another tab runs 16");
+});
+
+test("prefetchVersion: skipped where the store would be memory only (the next page fetches its own)", async (t) => {
+	stubSets(t);
+	const refused = { async getDirectoryHandle() { throw new Error("refused"); } } as unknown as FileSystemDirectoryHandle;
+	const asked: string[] = [];
+	const out = await prefetchVersion("16", options({ locks: fakeLocks(), root: refused, get: async (it) => (asked.push(it.key), answer(it)) }));
+	assert.equal(out, "skipped");
+	assert.deepEqual(asked, []);
+});
+
+test("prefetchVersion: stopped on abort, files fetched so far stay", async (t) => {
+	stubSets(t);
+	const held = new Set<string>(), stop = new AbortController(), { root, tree } = fakeOpfs();
+	const kernel = `kernel-${sha(FILES.kernel!).slice(0, 16)}.bin`;
+	const run = prefetchVersion("16", options({
+		locks: fakeLocks(held), root, signal: stop.signal,
+		get: (it, signal) => (it.key === "kernel" ? Promise.resolve(answer(it)) : never(signal)),
+	}));
+	// The kernel lands while the other files wait.
+	for (let i = 0; i < 1000 && !(tree.get("wasmdroid-16") as Map<string, unknown> | undefined)?.has(kernel); i++) await new Promise((r) => setImmediate(r));
+	stop.abort(new Error("cancelled"));
+	assert.equal(await run, "stopped");
+	const store = await openStore("16", root);
+	assert.equal(await store.has({ key: "kernel", url: "", bytes: 100, sha256: sha(FILES.kernel!) }), true, "the kernel stays");
+	assert.equal(await store.has({ key: "full-1440-4", url: "", bytes: 300, sha256: sha(FILES["full-1440-4"]!) }), false);
+	assert.equal(held.size, 0, "the lock goes at the stop");
+});
+
+test("prefetchVersion: a refused file fails it", async (t) => {
+	stubSets(t);
+	const out = await prefetchVersion("16", options({ locks: fakeLocks(), get: async (it) => (it.key === "front" ? new Response("", { status: 500 }) : answer(it)) }));
+	assert.equal(out, "failed");
+});
+
+test("switchSet: a version's only set; else the stored Screen and CPUs, as many CPUs as this machine runs", () => {
+	assert.equal(switchSet("16", { res: "1080", cpus: "8" }, 16), "1440-4", "16's only set, whatever is stored");
+	assert.equal(switchSet("15", { res: "1080", cpus: null }, 16), "1440-4");
+	assert.equal(switchSet("17", { res: "1440", cpus: "8" }, 16), "1440-8");
+	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 4), "1080-4", "8 CPUs are more than 4 cores");
+	assert.equal(switchSet("17", { res: "1080", cpus: null }, 16), "1080-4");
+});

@@ -595,6 +595,19 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	.cc-star, .cc-star::before, .cc-staredge { animation: none; }
 	.cc-starfield[data-wait] .cc-staredge { display: none; }
 }
+/* Save and switch's dialog (AndroidQuestion.tsx, mockup v10.1 item 3 A): two rows, each its words and figure over a
+   10 px starfield bar with a stronger fill than the tiles'; a done row's bar is full green, its stars still. */
+.android-switch-rows { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; text-align: left; }
+.android-switch-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--color-fg); }
+.android-switch-fig { flex: none; font: 11.5px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-muted); white-space: nowrap; }
+.android-switch-row[data-done] .android-switch-fig { color: var(--color-ok); }
+.android-switch-bar {
+	position: relative; height: 10px; margin-top: 7px; border-radius: 5px;
+	background: color-mix(in srgb, var(--color-ok) 12%, color-mix(in srgb, var(--color-ink) 7%, transparent));
+}
+.android-switch-bar .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 40%, transparent), var(--color-ok)); }
+:root[data-theme="light"] .android-switch-bar .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 45%, transparent), var(--color-ok)); }
+.android-switch-bar .cc-starfield[data-done] .cc-starfill { background: var(--color-ok); }
 #android[data-layout="stack"] :is(#row-addfiles, #row-getfiles) { display: none; }
 /* Add files while the portal shows: lit. */
 #row-addfiles[data-on] { background: #164e63; color: #cffafe; border-color: #0e7490; box-shadow: 0 0 12px rgb(34 211 238 / 45%); }

@@ -19,10 +19,12 @@
 // the session through termApi, and setLayout tells it of a change of layout.
 // The visit's Android version and the versions the page serves (android, versions) are android.ts's to set (uiAndroid);
 // the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
-// runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire.
+// runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire;
+// its dialog (switchProgress) is switchFlow's.
 import { useSyncExternalStore } from "react";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
+import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY } from "./android-manifest.ts";
@@ -33,7 +35,9 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
-import { SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, type FilesTab, type Kept } from "./wasmdroid-text.ts";
+import {
+	AFTER_SWITCH, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab, type Kept,
+} from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
@@ -271,7 +275,20 @@ export interface AndroidUi {
 	otherSaves: readonly AndroidVersion[];
 	/** The version question (AndroidQuestion.tsx) while it is open: the version picked while a phone runs. */
 	androidAsk: AndroidVersion | null;
+	/** Save and switch's dialog (switchFlow) while it is open, else null. */
+	switchProgress: SwitchProgress | null;
 }
+
+/**
+ * Save and switch from `from` to `to`: the save's share made (null: no number) and its end, and the early download of
+ * `to`'s files (prefetchVersion): its bytes and its state.
+ */
+export type SwitchProgress = {
+	to: AndroidVersion;
+	from: AndroidVersion;
+	save: { fraction: number | null; done: boolean };
+	get: { got: number; total: number; state: "running" | PrefetchOutcome };
+};
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
@@ -282,7 +299,7 @@ export const androidUi = createStore<AndroidUi>({
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
-	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null,
+	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -465,12 +482,15 @@ export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "se
 	seams.reload(releaseHref(u.pathname, u.search, v, SWITCH_DROPS));
 	return true;
 }
-/** A pick on this page: held as reloadWith holds a reload (SAVE_HOLDS, SHARE_HOLDS). */
-export function switchAndroid(v: AndroidVersion) {
-	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
-	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
+/** A pick on this page: held as reloadWith holds a reload (SAVE_HOLDS, SHARE_HOLDS); false when nothing reloads. */
+export function switchAndroid(v: AndroidVersion): boolean {
+	const holds = writesSaved() ? SAVE_HOLDS : shareRuns() ? SHARE_HOLDS : null;
+	if (holds) {
+		uiToast({ msg: holds, stay: true });
+		return false;
+	}
 	// Storage is touched inside the pick's try: a browser that refuses it throws on reading localStorage too.
-	pickAndroid(v, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, writing: writesSaved });
+	return pickAndroid(v, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, writing: writesSaved });
 }
 /** The switch's pick: the version question first while a phone runs (an ended session has none to lose), else the pick. */
 export function chooseAndroid(v: AndroidVersion) {
@@ -478,6 +498,81 @@ export function chooseAndroid(v: AndroidVersion) {
 	if (v === s.android) return;
 	if (s.phase === "phone" && !s.ended) return androidUi.set({ androidAsk: v });
 	switchAndroid(v);
+}
+
+/** What Save and switch runs (switchFlow): the save, the early download of the picked version's files, and the switch. */
+export interface SwitchSeams {
+	/** The running phone's save, to its outcome ("saved" when saved); `onProgress`: its share made. */
+	save: (onProgress: (fraction: number | null) => void) => Promise<string>;
+	/** The early download (prefetchVersion), which `signal` stops. */
+	prefetch: (signal: AbortSignal, onProgress: (got: number, total: number) => void) => Promise<PrefetchOutcome>;
+	/** The switch (switchAndroid): false when nothing reloads. */
+	go: () => boolean;
+}
+/** The Save and switch that runs (its stop), else null. */
+let switching: AbortController | null = null;
+/**
+ * Save and switch from `from` to `to`: the save and the early download start together, the dialog showing both
+ * (switchProgress). Once the phone is saved and the download is done, skipped or failed (the next page fetches what is
+ * left), the switch. A save that does not end saved stops the download and switches nothing; so does cancelSwitch,
+ * whose save goes on to its end.
+ */
+export async function switchFlow(from: AndroidVersion, to: AndroidVersion, seams: SwitchSeams): Promise<"switched" | "held" | "unsaved" | "cancelled"> {
+	switching?.abort();
+	const stop = new AbortController();
+	switching = stop;
+	let p: SwitchProgress = { from, to, save: { fraction: 0, done: false }, get: { got: 0, total: 0, state: "running" } };
+	const show = (next: Partial<SwitchProgress>) => {
+		if (stop.signal.aborted) return;
+		p = { ...p, ...next };
+		androidUi.set({ switchProgress: p });
+	};
+	const close = () => {
+		stop.abort();
+		if (switching !== stop) return;
+		switching = null;
+		androidUi.set({ switchProgress: null });
+	};
+	show({});
+	const got = seams.prefetch(stop.signal, (n, total) => {
+		// A new figure only: the bytes come a chunk at a time.
+		if (total === p.get.total && n !== total && MB(n) === MB(p.get.got)) return;
+		show({ get: { got: n, total, state: "running" } });
+	}).catch((): PrefetchOutcome => "failed").then((state) => show({ get: { ...p.get, state } }));
+	const saved = await seams.save((fraction) => show({ save: { fraction, done: false } })).catch(() => "failed");
+	if (stop.signal.aborted) return "cancelled";
+	if (saved !== "saved") {
+		close();
+		return "unsaved";
+	}
+	show({ save: { fraction: 1, done: true } });
+	await got;
+	if (stop.signal.aborted) return "cancelled";
+	if (seams.go()) return "switched";
+	close();
+	return "held";
+}
+/** Save and switch's Cancel (or Esc): the dialog closes and the early download stops (what it stored stays); nothing switches. */
+export function cancelSwitch() {
+	const stop = switching;
+	switching = null;
+	androidUi.set({ switchProgress: null });
+	stop?.abort();
+}
+/** A row of Save and switch's dialog: its words, its figure, and its bar (Starfield's value and done), null: an empty bar. */
+export type SwitchRow = { name: string; fig: string; bar: { value: number | null; done: boolean } | null };
+/** The dialog's title (the opening once the save and the download ended) and its two rows. */
+export function switchView(p: SwitchProgress): { title: string; save: SwitchRow; get: SwitchRow } {
+	const { save, get } = p;
+	const pct = busyLabel("", save.fraction).pct ?? "";
+	const mb = `${MB(get.got)} of ${MB(get.total)} MB`;
+	return {
+		title: save.done && get.state !== "running" ? openingTitle(p.to) : switchingTitle(p.to),
+		save: save.done ? { name: savedRow(p.from), fig: "100%", bar: { value: 1, done: true } } : { name: savingRow(p.from), fig: pct, bar: { value: save.fraction, done: false } },
+		get: get.state === "done" ? { name: readyRow(p.to), fig: mb, bar: { value: 1, done: true } }
+			: get.state === "running" ? { name: gettingRow(p.to), fig: get.total > 0 ? mb : "", bar: { value: get.total > 0 ? get.got / get.total : 0, done: false } }
+			: { name: gettingRow(p.to), fig: AFTER_SWITCH, bar: null },
+	};
 }
 export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive });
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
