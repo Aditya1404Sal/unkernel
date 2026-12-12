@@ -1026,12 +1026,12 @@ const versionParts = [
 ] as const;
 const partOf = (v: string, next: string) => androidPart.slice(androidPart.indexOf(`### Android ${v} (`), androidPart.indexOf(next));
 
-test("THIRD-PARTY.md: each image's list of sources we keep has its 47 sources, each with a licence and a revision", () => {
+test("THIRD-PARTY.md: each image's list of sources we keep has its 48 sources, each with a licence and a revision", () => {
 	for (const { v, next, tag, aosp, linux } of versionParts) {
 		const part = partOf(v, next);
 		const list = part.slice(part.indexOf(`#### The list of sources we keep for Android ${v}`));
 		const rows = list.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Part "));
-		assert.equal(rows.length, 47, v);
+		assert.equal(rows.length, 48, v);
 		for (const r of rows) assert.equal(r.split(" | ").length, 4, r);
 		for (const name of ["bash", "libnl", linux, "jqssun's changes", "Aurora Store", "Firefox"]) assert.ok(rows.some((r) => r.includes(name)), `${v}: ${name}`);
 		assert.equal(rows.filter((r) => r.includes(tag)).length, aosp, `${v}: the AOSP projects at the manifest's tag`);
@@ -1048,6 +1048,14 @@ test("THIRD-PARTY.md: microG's Cronet is in both images' parts and lists, at Chr
 	const flat17 = partOf("17", "### Fennec F-Droid").replace(/\s+/g, " ");
 	assert.ok(flat17.includes("[Chromium's source at the release tag `102.0.5005.125`](https://chromium.googlesource.com/chromium/src/+/c77ce0c0fc9ea1554d15ff6c72a7670268b128e4)"));
 	assert.ok(partOf("16", "### Android 17 (").replace(/\s+/g, " ").includes("The F-Droid apps, Fennec F-Droid and microG's Cronet: the same versions and source as Android 17's, below."));
+});
+
+test("THIRD-PARTY.md: JUnit's classes in android.test.base.jar are in each image's part and list, under CPL-1.0", () => {
+	for (const { v, next } of versionParts) {
+		const part = partOf(v, next);
+		assert.ok(part.split("\n").some((l) => l.startsWith("| JUnit's `junit.framework` classes (in `android.test.base.jar`) | CPL-1.0 | github.com/LineageOS/android_frameworks_base, its folder `test-junit` (the same files as AOSP's at ")), v);
+		assert.ok(part.replace(/\s+/g, " ").includes("JUnit's `junit.framework` classes in `android.test.base.jar` (CPL-1.0)"), v);
+	}
 });
 
 test("THIRD-PARTY.md: Fennec's part links each image's apk-edits, 16's at d37b036 and 17's at 814c65a", () => {

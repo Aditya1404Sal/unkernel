@@ -187,8 +187,10 @@ Its GPL and LGPL parts include:
   e2fsprogs' `libext2fs` and `libe2p`, and ntfs-3g's `libfuse-lite`
   (LGPL-2.0); OpenJDK's class library and debugger agent and ART's
   `libopenjdkjvm`, `libopenjdkjvmti` and `libdt_fd_forward` (GPL-2.0
-  with the Classpath exception); Vim (Vim license); Eigen (MPL-2.0, also
-  in the audio HAL's `libtflite`); Chromium's `prtime` and `url_parse` in
+  with the Classpath exception); JUnit's `junit.framework` classes in
+  `android.test.base.jar` (CPL-1.0); Vim (Vim license); Eigen (MPL-2.0,
+  also in the audio HAL's `libtflite`); Chromium's `prtime` and
+  `url_parse` in
   the Tethering module's Cronet, `libmainlinecronet` (MPL-1.1,
   GPL-2.0-or-later or LGPL-2.1-or-later); and the Armenian, Hungarian,
   Latvian, Russian and Swedish hyphenation patterns (LGPL-2.1, MPL).
@@ -225,6 +227,12 @@ Where their exact source is:
   (the `stable` folder is Cronet 141.0.7340.3). They are under the
   Mozilla Public License 1.1 or, at your choice, the GPL or the LGPL;
   the rest of Cronet is BSD-3-Clause and other permissive licenses.
+- JUnit's classes: the manifest takes frameworks/base from LineageOS's
+  copy; its `test-junit` folder, the one we keep, holds the same files as
+  AOSP's at the tag `android-16.0.0_r4`, so it comes from
+  [AOSP's own host at commit 45034f06](https://android.googlesource.com/platform/frameworks/base/+/45034f0663f960d9ee5fb0a101a4732b71f6e2f4/test-junit).
+  JUnit's classes are under the Common Public License 1.0; the rest of
+  frameworks/base is Apache-2.0.
 - The WebView: LineageOS ships it prebuilt, built from Chromium's release
   tag `155.0.8059.39` with
   [LineageOS's patches at commit 3847f83c](https://github.com/LineageOS/android_external_chromium-webview_patches/tree/3847f83c25fa2e400f95298e012a7f026caf7c46);
@@ -286,6 +294,7 @@ manifest's tag; F-Droid's are its source tarball of each version.
 | Eigen (in `libblas`, `libheadtracking` and the audio HAL's `libtflite`) | MPL-2.0 | AOSP platform/external/eigen | android-16.0.0_r4 (8e0a65994b69) |
 | OpenJDK's class library (`core-oj`, `libopenjdk`) | GPL-2.0 with the Classpath exception | AOSP platform/libcore | android-16.0.0_r4 (1c599b67bcd3) |
 | OpenJDK's debugger agent (`libjdwp`, `libnpt`, `libdt_socket`) | GPL-2.0 with the Classpath exception | AOSP platform/external/oj-libjdwp | android-16.0.0_r4 (3cddec8e6481) |
+| JUnit's `junit.framework` classes (in `android.test.base.jar`) | CPL-1.0 | github.com/LineageOS/android_frameworks_base, its folder `test-junit` (the same files as AOSP's at 45034f0663f9) | bc9fdde5b975 |
 | Cronet 141.0.7340.3 (the Tethering module's `libmainlinecronet`): Chromium's `prtime` and `url_parse` | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later | AOSP platform/external/cronet, its folders `stable/base/third_party/nspr` and `stable/url/third_party/mozilla` | android-16.0.0_r4 (b95a7a2609ef) |
 | jqssun's changes (`build.sh`, `common.sh`) | GPL-3.0 | github.com/jqssun/android-lineage-qemu | v2026.10.18 (54fc5dc82fa0) |
 | Fossify Calculator | GPL-3.0-or-later | f-droid.org/repo, org.fossify.math | 1.4.0 (10) |
@@ -324,7 +333,8 @@ Its GPL and LGPL parts include:
   (LGPL-2.1); e2fsprogs' `libext2fs` and `libe2p`, and ntfs-3g's
   `libfuse-lite` (LGPL-2.0); OpenJDK's class library and debugger agent
   and ART's `libopenjdkjvm`, `libopenjdkjvmti` and `libdt_fd_forward`
-  (GPL-2.0 with the Classpath exception); Vim (Vim license); Eigen
+  (GPL-2.0 with the Classpath exception); JUnit's `junit.framework`
+  classes in `android.test.base.jar` (CPL-1.0); Vim (Vim license); Eigen
   (MPL-2.0); and the Armenian, Hungarian, Latvian, Russian and Swedish
   hyphenation patterns (LGPL-2.1, MPL).
 - In Fennec F-Droid: `libmozavcodec.so` and `libmozavutil.so` (FFmpeg) and
@@ -355,6 +365,12 @@ Where their exact source is:
   tag `android-17.0.0_r1`, not from a LineageOS branch. alsa-lib comes,
   like the kernel, through the device's `lineage.dependencies` (from
   hardware/mainline/common).
+- JUnit's classes: the manifest takes frameworks/base from LineageOS's
+  copy; its `test-junit` folder, the one we keep, holds the same files as
+  AOSP's at the tag `android-17.0.0_r1`, so it comes from
+  [AOSP's own host at commit 94b4c163](https://android.googlesource.com/platform/frameworks/base/+/94b4c163b7dfe5ce3607f7bb8456f9573f7de57d/test-junit).
+  JUnit's classes are under the Common Public License 1.0; the rest of
+  frameworks/base is Apache-2.0.
 - The WebView: LineageOS ships it prebuilt, built from Chromium's release
   tag `158.0.8127.92` with
   [LineageOS's patches at commit 15818b5d](https://github.com/LineageOS/android_external_chromium-webview_patches/tree/15818b5da0a9914a33dbe6e24a8a5ebb3c11686c);
@@ -429,6 +445,7 @@ each version.
 | Eigen (in `libblas` and `libheadtracking`) | MPL-2.0 | AOSP platform/external/eigen | android-17.0.0_r1 (711c7cdce03a) |
 | OpenJDK's class library (`core-oj`, `libopenjdk`) | GPL-2.0 with the Classpath exception | AOSP platform/libcore | android-17.0.0_r1 (4ebfb391ee01) |
 | OpenJDK's debugger agent (`libjdwp`, `libnpt`, `libdt_socket`) | GPL-2.0 with the Classpath exception | AOSP platform/external/oj-libjdwp | android-17.0.0_r1 (ab81637dadc3) |
+| JUnit's `junit.framework` classes (in `android.test.base.jar`) | CPL-1.0 | github.com/LineageOS/android_frameworks_base, its folder `test-junit` (the same files as AOSP's at 94b4c163b7df) | 7d9b4820ef6a |
 | jqssun's changes (`build.sh`, `patches/`) | GPL-3.0 | github.com/jqssun/android-lineage-qemu | v2026.11.29 (3212f122b008) |
 | Fossify Calculator | GPL-3.0-or-later | f-droid.org/repo, org.fossify.math | 1.4.0 (10) |
 | Fossify Notes | GPL-3.0-or-later | f-droid.org/repo, org.fossify.notes | 1.7.0 (13) |
