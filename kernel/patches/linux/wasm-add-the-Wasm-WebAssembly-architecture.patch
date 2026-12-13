@@ -107,11 +107,13 @@ its Wasm stack, which the host engine keeps and nothing can save.
 kwparkd, on a write to /proc/kwpark or WASM_IRQ_SNAPSHOT, parks every
 task where its whole state is in guest memory: user tasks at the top of
 user_mode_loop() (TIF_NOTIFY_SIGNAL ends interruptible sleeps; the
-syscall restarts), kernel threads at their kw_park_point(), kwparkd
-last. On SMP, between the two phases, work under way finishes first:
-kwparkd waits up to HZ/2 for every workqueue worker to be idle, so that
-a worker in the middle of an item (a netns teardown's cleanup_net())
-is not left waiting for kernel threads that have parked.
+syscall restarts; a vfork child only once it has exec'd or exited,
+which its parent waits for where it cannot park), kernel threads at
+their kw_park_point(), kwparkd last. On SMP, between the two phases,
+work under way finishes first: kwparkd waits up to HZ/2 for every
+workqueue worker to be idle, so that a worker in the middle of an item
+(a netns teardown's cleanup_net()) is not left waiting for kernel
+threads that have parked.
 At the consistent point (every task parked, every other CPU
 checked in at idle) the host gets wasm_snapshot_point() and copies the
 memory, optionally after drop_caches(). Every task then resumes on a
@@ -259,7 +261,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/sys.c                   |   27 +
  arch/wasm/kernel/syscall_table.c         |   24 +
  arch/wasm/kernel/time.c                  |  126 +++
- arch/wasm/kernel/traps.c                 |  246 +++++
+ arch/wasm/kernel/traps.c                 |  248 +++++
  arch/wasm/kernel/vmlinux.lds.S           |  110 ++
  arch/wasm/kernel/wait.c                  |  268 +++++
  arch/wasm/kernel/wasi.c                  |  382 +++++++
@@ -275,7 +277,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  183 ++++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10836 insertions(+)
+ 106 files changed, 10838 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -9532,7 +9534,7 @@ diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/traps.c
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,248 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * User mode: the "return to user" path of every user task is a loop around
@@ -9678,9 +9680,11 @@ new file mode 100644
 +
 +		/*
 +		 * The exit work is done: the task's whole state is in *regs, and
-+		 * it can park here (park.c) to resume on a fresh stack.
++		 * it can park here (park.c) to resume on a fresh stack. A vfork
++		 * child parks only once it has exec'd or exited: its parent waits
++		 * for that in wait_for_vfork_done(), where it cannot park.
 +		 */
-+		if (kw_park_users_pending())
++		if (kw_park_users_pending() && !READ_ONCE(current->vfork_done))
 +			kw_park_user();
 +
 +		/*
