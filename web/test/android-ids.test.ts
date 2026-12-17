@@ -247,3 +247,13 @@ test("the files tiles, input, panel and sheet are rendered once, the tiles with 
 	assert.match(row, /id="filesinput"[^>]*type="file"[^>]*multiple/);
 	assert.ok(!/id="filesinput"[^>]*accept=/.test(row));
 });
+
+test("the Debug tile, the side column and the Debug panel are each rendered once; the column sits between the phone and the controls", () => {
+	for (const id of ["row-debug", "side", "debug-panel"])
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	const page = component("Page.tsx");
+	const phone = page.indexOf("<Phone />"), side = page.indexOf("<Side />"), column = page.indexOf("<Column />");
+	assert.ok(phone > 0 && phone < side && side < column, "Phone, then the side column, then Column");
+	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><\/div>/);
+	assert.match(component("PhoneRow.tsx"), /id="row-debug"[^>]*aria-controls="debug-panel"/);
+});

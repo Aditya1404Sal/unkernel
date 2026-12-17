@@ -6,10 +6,13 @@
 export type Size = { w: number; h: number };
 
 /**
- * Wide, and a stacked page before Start: the column, the gap, the gutters, the stage's top and bottom padding; and the
- * window's height a stacked page before Start leaves under its stage, so the brand row and the headline show with it.
+ * Wide, and a stacked page before Start: the column, the gap on each side of the side track (0 px while closed, so 48 px
+ * between the stage and the column), the gutters, the stage's top and bottom padding; and the window's height a stacked
+ * page before Start leaves under its stage, so the brand row and the headline show with it.
  */
-export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 48, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 151;
+export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 151;
+/** Wide, while the side column (the Debug panel) is open: its track, the gaps beside it and the stage's side padding. */
+export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
 /**
  * A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's), the
  * column's only part in the first view (the legal footer hangs under it, out of the flow: android.css).
@@ -43,8 +46,15 @@ export function stackedPhoneHeight(win: Size, screen: Size): number {
 	return Math.max(before, running);
 }
 
-export function widePhoneHeight(win: Size, screen: Size, column: number): number {
-	return phoneHeight({ w: win.w - 2 * GUTTER - GAP - column - 2 * stagePadX(win.w), h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
+/** The wide stage's width: the window less the gutters, the column, and the side track with its two gaps. */
+export function wideStageWidth(winW: number, column: number, side: boolean): number {
+	return winW - 2 * GUTTER - column - (side ? SIDE_W + 2 * SIDE_GAP : 2 * GAP);
+}
+
+/** The wide page's phone; `side`: while the side column is open (the layout is chosen with it closed). */
+export function widePhoneHeight(win: Size, screen: Size, column: number, side = false): number {
+	const padX = side ? SIDE_STAGE_PX : stagePadX(win.w);
+	return phoneHeight({ w: wideStageWidth(win.w, column, side) - 2 * padX, h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
 }
 
 // Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack.

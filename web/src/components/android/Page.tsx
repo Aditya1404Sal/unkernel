@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
-// phone on its green stage (Phone.tsx, the circle in its screen before Start) and the column (Column.tsx: the
-// landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
+// phone on its green stage (Phone.tsx, the circle in its screen before Start), the side column (#side: the Debug panel,
+// DebugPanel.tsx; #android's data-side while it is open, data-debug while it shows Debug) and the column (Column.tsx:
+// the landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a switch of the
 // Android version (AndroidQuestion.tsx), of a save that replaces another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
-import { androidUi, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { growSide, scrollToRow } from "../../android-side.ts";
+import { androidUi, debugShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { reducedMotion } from "../../hooks.ts";
 import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { isBrave } from "../../wasmdroid-report.ts";
@@ -24,6 +27,7 @@ import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { WhatsNewSheet } from "./WhatsNewSheet.tsx";
 import { Column } from "./Column.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
+import { DebugPanel } from "./DebugPanel.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
 import { HelpTip } from "./HelpTip.tsx";
 import { Phone } from "./Phone.tsx";
@@ -43,6 +47,8 @@ export function Page() {
 	const layout = useAndroidUi((s) => s.layout);
 	const column = useAndroidUi((s) => s.column);
 	const res = useAndroidUi((s) => s.ran ?? s.res);
+	const side = useAndroidUi(sideOpen);
+	const debug = useAndroidUi(debugShown);
 	const page = useRef<HTMLDivElement>(null);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
 	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,
@@ -57,9 +63,11 @@ export function Page() {
 		return () => ro.disconnect();
 	}, [res]);
 	return (
-		<div id="android" ref={page} data-phase={phase} data-layout={layout} style={{ "--col": `${column}px` } as CSSProperties}>
+		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-side={side ? "open" : undefined} data-debug={debug ? "open" : undefined}
+			style={{ "--col": `${column}px` } as CSSProperties}>
 			<Notes />
 			<Phone />
+			<Side />
 			<Column />
 			<Toast />
 			<CpuQuestion />
@@ -76,6 +84,42 @@ export function Page() {
 			<DetailsSheet />
 		</div>
 	);
+}
+
+/**
+ * The side column (#side), always rendered, its open state sideOpen's: wide, android.css grows its grid track. Stacked,
+ * it hangs under the slim row: it grows (growSide) and the page then scrolls to the row and the panel under it; it
+ * shrinks as the page scrolls back to its top; reduced motion, at once. Its height is #android's --side-h there, so the
+ * legal footer hangs under it.
+ */
+function Side() {
+	const open = useAndroidUi(sideOpen);
+	const stack = useAndroidUi((s) => s.layout === "stack");
+	const ref = useRef<HTMLDivElement>(null);
+	const was = useRef<{ open: boolean; stack: boolean } | null>(null);
+	useLayoutEffect(() => {
+		const el = ref.current!, page = el.parentElement!;
+		const prev = was.current;
+		was.current = { open, stack };
+		if (!stack) return void (el.style.height = "");
+		// A page that turns stacked (or starts so) takes its height at once.
+		if (!prev?.stack) return void (el.style.height = open ? "auto" : "0px");
+		if (prev.open === open) return;
+		const reduced = reducedMotion();
+		growSide(el, open, reduced, open ? () => scrollToRow(page, reduced) : undefined);
+		if (!open) page.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+	}, [open, stack]);
+	useEffect(() => {
+		const el = ref.current!, page = el.parentElement!;
+		if (!stack) return;
+		const ro = new ResizeObserver(() => page.style.setProperty("--side-h", `${el.offsetHeight}px`));
+		ro.observe(el);
+		return () => {
+			ro.disconnect();
+			page.style.removeProperty("--side-h");
+		};
+	}, [stack]);
+	return <div id="side" ref={ref}><DebugPanel /></div>;
 }
 
 /**

@@ -8,8 +8,9 @@
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
-// uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), with Node's mock timers
-// for the clock (and the frame: a timer where there are no frames).
+// uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
+// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), with Node's
+// mock timers for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
@@ -33,6 +34,10 @@ import type { PrefetchOutcome } from "../src/android-prefetch-version.ts";
 import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
 import { CPUS_KEY } from "../src/android-manifest.ts";
 import { RES_KEY } from "../src/wasmdroid.ts";
+import {
+	CRASH_ROWS_MAX, PHONE_DEBUG_NONE, crashGroups, debugOff, debugShown, newestCrash, phoneDebugOf, uiCrashes, uiDebugOpen, uiDebugTab, uiPhoneDebug, type AndroidUi, type CrashKind,
+	type CrashRow, type DebugUi,
+} from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -975,4 +980,121 @@ test("switchFlow: a switch that is held (a write of the saved phone, a share) cl
 	assert.equal(await run, "held");
 	assert.deepEqual(f.calls, ["go"]);
 	assert.equal(progressNow(), null);
+});
+
+// The Debug panel's state: a running phone whose exec path serves (debugOff false), and the store's first `debug`.
+const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const RUNNING = { runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, popover: false };
+const MY_APP = "com.example.myapp";
+const crash = (id: number, at: number, pkg = MY_APP, kind: CrashKind = "crash"): CrashRow =>
+	({ id, at, pkg, label: null, kind, head: "java.lang.RuntimeException: boom", text: `FATAL EXCEPTION: main\nProcess: ${pkg}, PID: ${id}`, pid: id, note: "" });
+const unseen = (phone?: number) => phoneDebugOf(androidUi.get(), phone).unseen;
+
+test("debug: the store starts closed on Crashes, phone 0, with no rows", () => {
+	assert.deepEqual(androidUi.get().debug, DEBUG_START);
+	const d = PHONE_DEBUG_NONE;
+	assert.deepEqual([d.crashes, d.unseen, d.app, d.apps, d.log], [[], 0, null, [], { app: null, lines: [], paused: false, filter: "" }]);
+	assert.deepEqual(d.adb, { allow: false, relay: "unknown", link: "off", port: null, note: null });
+	assert.deepEqual(d.device, { screen: { preset: "this" }, lang: "en-US", tz: "auto", loc: { kind: "off" }, net: "fast", read: false, note: null });
+});
+
+test("debug: the badge counts new rows and clears when the Crashes tab shows", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	uiCrashes(0, [crash(1, 1000), crash(2, 2000)]);
+	assert.equal(unseen(), 2);
+	uiDebugOpen(true);
+	assert.deepEqual([androidUi.get().debug.open, androidUi.get().debug.tab, debugShown(androidUi.get()), unseen()], [true, "crashes", true, 0], "open on Crashes");
+	uiCrashes(0, [crash(3, 3000)]);
+	assert.equal(unseen(), 0, "a row while the Crashes tab shows");
+	uiDebugTab("log");
+	uiCrashes(0, [crash(4, 4000)]);
+	assert.equal(unseen(), 1, "on Live log a row counts");
+	uiDebugTab("crashes");
+	assert.equal(unseen(), 0, "the Crashes tab shown again");
+	uiDebugOpen(false);
+	uiCrashes(0, [crash(5, 5000)]);
+	assert.equal(unseen(), 1, "closed, a row counts");
+	uiDebugTab("log");
+	uiDebugOpen(true);
+	assert.deepEqual([androidUi.get().debug.tab, unseen()], ["crashes", 0], "the panel opens on Crashes");
+	assert.deepEqual(phoneDebugOf(androidUi.get()).crashes.map((r) => r.id), [1, 2, 3, 4, 5], "rows append");
+	uiCrashes(0, []);
+	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 5);
+});
+
+test("debug: the newest CRASH_ROWS_MAX rows are kept, and the badge never counts more than are kept", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	uiCrashes(0, Array.from({ length: 150 }, (_, i) => crash(i + 1, i)));
+	uiCrashes(0, Array.from({ length: 100 }, (_, i) => crash(i + 151, 150 + i)));
+	const rows = phoneDebugOf(androidUi.get()).crashes;
+	assert.equal(CRASH_ROWS_MAX, 200);
+	assert.deepEqual([rows.length, rows[0]?.id, rows.at(-1)?.id, unseen()], [200, 51, 250, 200]);
+});
+
+test("debug: two phones keep their own rows, badge and device values", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	uiCrashes(0, [crash(1, 100)]);
+	uiCrashes(1, [crash(2, 200, "org.fossify.notes"), crash(3, 300, "org.fossify.notes", "anr")]);
+	uiPhoneDebug(1, (d) => ({ device: { ...d.device, lang: "de-DE" } }));
+	const s = androidUi.get();
+	assert.deepEqual([phoneDebugOf(s, 0).crashes.map((r) => r.id), unseen(0), phoneDebugOf(s, 0).device.lang], [[1], 1, "en-US"]);
+	assert.deepEqual([phoneDebugOf(s, 1).crashes.map((r) => r.id), unseen(1), phoneDebugOf(s, 1).device.lang], [[2, 3], 2, "de-DE"]);
+	assert.equal(phoneDebugOf(s), phoneDebugOf(s, 0), "the tab's phone (debug.phone) by default");
+	assert.equal(phoneDebugOf(s, 5), PHONE_DEBUG_NONE, "a phone with no state yet");
+	// The panel shows the tab's phone: phone 0's badge clears, phone 1's rows still count.
+	uiDebugOpen(true);
+	uiCrashes(1, [crash(4, 400, "org.fossify.notes")]);
+	assert.deepEqual([unseen(0), unseen(1)], [0, 3]);
+	androidUi.set((x) => ({ debug: { ...x.debug, open: false, phone: 1 } }));
+	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 3, "a tab whose number is 1 reads phone 1's state");
+	uiDebugOpen(true);
+	assert.deepEqual([unseen(0), unseen(1)], [0, 0]);
+});
+
+test("debugOff: off before the phone runs, after it ended, before the exec path serves and while a share is received", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, ended: false, receive: null }));
+	const on = { ...androidUi.get(), ...RUNNING };
+	assert.equal(debugOff(on), false);
+	const offs: Partial<AndroidUi>[] = [
+		{ runningSince: null }, { ended: true }, { term: TERM_NONE }, { receive: { stage: "joining" } }, { receive: { stage: "words", words: ["a", "b"] } },
+		{ receive: { stage: "receiving", n: 1, total: 2, via: "direct" } },
+	];
+	for (const off of offs) assert.equal(debugOff({ ...on, ...off }), true, JSON.stringify(off));
+	assert.equal(debugOff({ ...on, receive: { stage: "ended", text: "x" } }), false, "a receive that ended");
+	// The tile cannot open it then, and an open panel stops showing.
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, term: TERM_NONE });
+	uiDebugOpen(true);
+	assert.equal(androidUi.get().debug.open, false, "not opened while off");
+	androidUi.set({ ...RUNNING });
+	uiDebugOpen(true);
+	assert.equal(debugShown(androidUi.get()), true);
+	androidUi.set({ ended: true });
+	assert.deepEqual([androidUi.get().debug.open, debugShown(androidUi.get())], [true, false], "the session's end hides it");
+});
+
+test("debug: opening the panel closes More's popover; closing leaves the tab", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, popover: false }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, popover: true });
+	uiDebugOpen(true);
+	assert.equal(androidUi.get().popover, false);
+	uiDebugTab("log");
+	uiDebugOpen(false);
+	assert.deepEqual([androidUi.get().debug.open, androidUi.get().debug.tab], [false, "log"]);
+});
+
+test("crashGroups: your app's rows first, then other apps, newest first in each", () => {
+	const rows = [crash(1, 100), crash(2, 300, "org.fossify.notes"), crash(3, 200), crash(4, 400, MY_APP, "anr"), crash(5, 50, "system_server", "native"), crash(6, 200)];
+	const app = { pkg: MY_APP, uid: 10123, label: "My App" };
+	const g = crashGroups({ ...PHONE_DEBUG_NONE, app, crashes: rows });
+	assert.deepEqual([g.mine.map((r) => r.id), g.other.map((r) => r.id)], [[4, 6, 3, 1], [2, 5]], "a tie in time: the later row first");
+	const none = crashGroups({ ...PHONE_DEBUG_NONE, crashes: rows });
+	assert.deepEqual([none.mine, none.other.map((r) => r.id)], [[], [4, 2, 6, 3, 1, 5]], "no app under test: all are other apps'");
+	assert.deepEqual(rows.map((r) => r.id), [1, 2, 3, 4, 5, 6], "the rows are not sorted in place");
+	// The row that is open when the panel opens: the newest of all.
+	assert.equal(newestCrash(rows)?.id, 4);
+	assert.equal(newestCrash([crash(7, 10), crash(8, 10)])?.id, 8);
+	assert.equal(newestCrash([]), null);
 });

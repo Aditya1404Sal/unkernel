@@ -22,6 +22,9 @@
 // the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
 // runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire;
 // its dialog (switchProgress) is switchFlow's.
+// The Debug panel's state (debug) is per phone: the tab's phone number (debug.phone, 0 until the tab takes one) keys its
+// crash rows, the badge's count, the live log, adb and the device values; the panel's sessions write them (uiCrashes,
+// uiPhoneDebug) and read the number through androidUi.get().debug.phone. The panel shows in the side column (sideOpen).
 import { useSyncExternalStore } from "react";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
@@ -126,6 +129,47 @@ export interface FilesApi {
 	/** The HUD's tap: Download opens on the phone, then the HUD goes. */
 	openDownloads(): void;
 }
+
+/** The Debug panel's tabs, its crash rows' kinds, an app on the phone (its package, user id and label when known). */
+export type DebugTab = "crashes" | "log" | "adb" | "device";
+export type CrashKind = "crash" | "native" | "anr";
+export interface AppRef { pkg: string; uid: number; label: string | null }
+/** A crash: when it came (ms), the app or process, its kind, its first line (head), its full text, its pid and a note. */
+export interface CrashRow { id: number; at: number; pkg: string; label: string | null; kind: CrashKind; head: string; text: string; pid: number; note: string }
+/** A line of the live log. */
+export interface LogLine { id: number; time: string; level: string; tag: string; msg: string }
+/** adb in the page: allowed, the person's relay and the link to it, the relay's port for the phone, a note. */
+export interface AdbUi {
+	allow: boolean;
+	relay: "unknown" | "checking" | "running" | "old" | "none";
+	link: "off" | "starting" | "waiting" | "connected" | "busy" | "failed";
+	port: number | null;
+	note: string | null;
+}
+export type ScreenPick = { preset: "small" | "this" | "large" | "tablet" } | { preset: "custom"; w: number; h: number; dpi: number };
+export type LocationPick = { kind: "off" } | { kind: "city"; city: string } | { kind: "custom"; lat: number; lon: number };
+export type NetPreset = "fast" | "4g" | "3g" | "slow" | "offline";
+/** The device values the person picks (`tz`: "auto" or an IANA id), and with them the network, whether the phone's own were read, a note. */
+export interface DeviceWant { screen: ScreenPick; lang: string; tz: string; loc: LocationPick }
+export interface DeviceUi extends DeviceWant { net: NetPreset; read: boolean; note: string | null }
+/** One phone's Debug state: its crash rows and how many are not seen yet, the app under test, the apps, the live log, adb, the device. */
+export interface PhoneDebug {
+	crashes: readonly CrashRow[];
+	unseen: number;
+	app: AppRef | null;
+	apps: readonly AppRef[];
+	log: { app: AppRef | null; lines: readonly LogLine[]; paused: boolean; filter: string };
+	adb: AdbUi;
+	device: DeviceUi;
+}
+/** The Debug panel: open, on which tab, for the tab's phone number, and each phone's state. */
+export interface DebugUi { open: boolean; tab: DebugTab; phone: number; phones: Readonly<Record<number, PhoneDebug>> }
+/** A phone with no Debug state yet. */
+export const PHONE_DEBUG_NONE: PhoneDebug = {
+	crashes: [], unseen: 0, app: null, apps: [], log: { app: null, lines: [], paused: false, filter: "" },
+	adb: { allow: false, relay: "unknown", link: "off", port: null, note: null },
+	device: { screen: { preset: "this" }, lang: "en-US", tz: "auto", loc: { kind: "off" }, net: "fast", read: false, note: null },
+};
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -278,6 +322,8 @@ export interface AndroidUi {
 	androidAsk: AndroidVersion | null;
 	/** Save and switch's dialog (switchFlow) while it is open, else null. */
 	switchProgress: SwitchProgress | null;
+	/** The Debug panel (DebugUi). */
+	debug: DebugUi;
 }
 
 /**
@@ -301,6 +347,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } },
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -654,6 +701,56 @@ let termApiNow: TermApi | null = null;
 /** The terminal's session (android.ts makes it), which the components and setLayout call; null: none. */
 export const setTermApi = (api: TermApi | null) => void (termApiNow = api);
 export const termApi = () => termApiNow;
+
+/** No Debug panel now: no phone runs, the session ended, the exec path does not serve yet, or a share is received. */
+export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
+/** The Debug panel shows: open, and not off. */
+export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
+/** The side column (#side) is open: it shows the Debug panel. */
+export const sideOpen = (s: AndroidUi) => debugShown(s);
+/** Phone `phone`'s Debug state (the tab's phone by default). */
+export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
+/** The Crashes tab shows phone `phone`'s rows. */
+const crashesShow = (s: AndroidUi, phone: number) => debugShown(s) && s.debug.tab === "crashes" && s.debug.phone === phone;
+/** The debug state with phone `phone`'s changed by `patch`. */
+const withPhone = (s: AndroidUi, phone: number, patch: Partial<PhoneDebug>): DebugUi =>
+	({ ...s.debug, phones: { ...s.debug.phones, [phone]: { ...phoneDebugOf(s, phone), ...patch } } });
+/** Opens the panel on Crashes (its badge cleared; More's popover closes), unless it is off; or closes it. */
+export function uiDebugOpen(open: boolean) {
+	androidUi.set((s): Partial<AndroidUi> => {
+		if (!open) return { debug: { ...s.debug, open: false } };
+		if (debugOff(s)) return {};
+		return { popover: false, debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" } };
+	});
+}
+/** Shows a tab; the Crashes tab clears the badge while the panel shows. */
+export function uiDebugTab(tab: DebugTab) {
+	androidUi.set((s) => ({ debug: { ...(tab === "crashes" && debugShown(s) ? withPhone(s, s.debug.phone, { unseen: 0 }) : s.debug), tab } }));
+}
+/** Changes phone `phone`'s Debug state. */
+export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
+/** The crash rows a phone keeps, newest last. */
+export const CRASH_ROWS_MAX = 200;
+/** New crash rows of phone `phone`: appended, the newest CRASH_ROWS_MAX kept; the badge counts them unless its Crashes tab shows. */
+export function uiCrashes(phone: number, rows: readonly CrashRow[]) {
+	if (rows.length === 0) return;
+	androidUi.set((s) => {
+		const d = phoneDebugOf(s, phone);
+		const crashes = [...d.crashes, ...rows].slice(-CRASH_ROWS_MAX);
+		const unseen = crashesShow(s, phone) ? 0 : Math.min(d.unseen + rows.length, crashes.length);
+		return { debug: withPhone(s, phone, { crashes, unseen }) };
+	});
+}
+/** Newest first: the later `at`, then the later row. */
+const newestFirst = (a: CrashRow, b: CrashRow) => b.at - a.at || b.id - a.id;
+/** The app under test's rows, then the rest; newest first in each. */
+export function crashGroups(d: PhoneDebug): { mine: CrashRow[]; other: CrashRow[] } {
+	const rows = [...d.crashes].sort(newestFirst);
+	const pkg = d.app?.pkg;
+	return { mine: rows.filter((r) => r.pkg === pkg), other: rows.filter((r) => r.pkg !== pkg) };
+}
+/** The newest row of all, else null. */
+export const newestCrash = (rows: readonly CrashRow[]): CrashRow | null => rows.reduce<CrashRow | null>((n, r) => (n && newestFirst(n, r) <= 0 ? n : r), null);
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

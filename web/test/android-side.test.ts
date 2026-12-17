@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the side column's growth on a stacked page (src/android-side.ts growSide), on a fake element: its
+// height from where it is to the shown panel's (or 0), then auto at the height's transitionend; reduced motion at once.
+//
+//   node --test web/test/android-side.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { growSide } from "../src/android-side.ts";
+
+type Ended = { target: unknown; propertyName: string };
+
+/** #side with its shown panel `content` px tall: the heights it is given, in order, and its transitionend listeners. */
+function fakeSide(content: number) {
+	const set: string[] = [];
+	let height = "0px";
+	const listeners = new Set<(e: Ended) => void>();
+	const shown = { offsetHeight: content };
+	const el = {
+		style: {
+			get height() { return height; },
+			set height(v: string) { height = v; set.push(v); },
+		},
+		get offsetHeight() { return height === "auto" ? shown.offsetHeight : Number.parseFloat(height) || 0; },
+		querySelector: (sel: string) => (sel === ":scope > [data-on]" ? shown : null),
+		addEventListener: (type: string, f: (e: Ended) => void) => void (type === "transitionend" && listeners.add(f)),
+		removeEventListener: (type: string, f: (e: Ended) => void) => void (type === "transitionend" && listeners.delete(f)),
+	};
+	const end = (propertyName = "height", target: unknown = el) => { for (const f of [...listeners]) f({ target, propertyName }); };
+	return { el: el as unknown as HTMLElement, set, end, listeners, height: () => height };
+}
+
+test("growSide: opening goes from 0 to the content's height, then auto at transitionend; closing goes to 0; reduced motion sets the end at once", () => {
+	const side = fakeSide(320);
+	let done = 0;
+	growSide(side.el, true, false, () => done++);
+	assert.deepEqual(side.set, ["0px", "320px"], "from where it is to the shown panel's height");
+	side.end("opacity");
+	side.end("height", {});
+	assert.deepEqual([side.height(), done], ["320px", 0], "another property's end, or a child's, changes nothing");
+	side.end();
+	assert.deepEqual([side.height(), done, side.listeners.size], ["auto", 1, 0], "auto at its end, so the panel can change");
+
+	side.set.length = 0;
+	growSide(side.el, false, false, () => done++);
+	assert.deepEqual(side.set, ["320px", "0px"], "closing: from its height to 0");
+	side.end();
+	assert.deepEqual([side.height(), done, side.listeners.size], ["0px", 2, 0], "closed stays 0");
+
+	// A second call before the first ends takes over: the first's end no longer sets auto.
+	side.set.length = 0;
+	growSide(side.el, true, false);
+	growSide(side.el, false, false);
+	assert.equal(side.listeners.size, 1);
+	side.end();
+	assert.equal(side.height(), "0px");
+
+	// Reduced motion: the end at once, no transition to wait for.
+	side.set.length = 0;
+	growSide(side.el, true, true, () => done++);
+	assert.deepEqual([side.set, done, side.listeners.size], [["auto"], 3, 0]);
+	growSide(side.el, false, true, () => done++);
+	assert.deepEqual([side.set, done, side.listeners.size], [["auto", "0px"], 4, 0]);
+	// Nothing to grow (already there): the end at once too.
+	growSide(side.el, false, false, () => done++);
+	assert.deepEqual([side.height(), done, side.listeners.size], ["0px", 5, 0]);
+});

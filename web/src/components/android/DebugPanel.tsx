@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The Debug panel (#debug-panel, .dbg) in the side column (#side, Page.tsx): its head (the bug and "Debug", the tabs,
+// Close), then the shown tab's pane, which scrolls inside the panel on a wide page (the page scrolls on a stacked one).
+// TABS maps each tab to its pane and lists only the tabs that have one. Always rendered: hidden it fades out (android.css,
+// data-on marks the shown panel) and is inert. The tile (#row-debug, PhoneRow.tsx) and Close open and close it; Close
+// gives the focus back to the tile. The panel's state is the tab's phone's (phoneDebugOf, debug.phone).
+import { useId, type ComponentType, type KeyboardEvent } from "react";
+import { debugShown, phoneDebugOf, uiDebugOpen, uiDebugTab, useAndroidUi, type DebugTab } from "../../android-ui.ts";
+import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS } from "../../wasmdroid-text.ts";
+import { BugIcon } from "../icons.tsx";
+import { CrashesPane } from "./CrashesPane.tsx";
+
+/** The tabs that have a pane, in their order: a tab comes with its line here. */
+const TABS: readonly (readonly [DebugTab, ComponentType])[] = [
+	["crashes", CrashesPane],
+];
+
+/** Closes the panel; the focus goes back to the tile (the page's own scroll stays where the column puts it). */
+const close = () => {
+	uiDebugOpen(false);
+	document.getElementById("row-debug")?.focus({ preventScroll: true });
+};
+
+export function DebugPanel() {
+	const shown = useAndroidUi(debugShown);
+	const tab = useAndroidUi((s) => s.debug.tab);
+	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes.length);
+	const base = useId();
+	const tabId = (t: DebugTab) => `${base}tab-${t}`;
+	const paneId = base + "pane";
+	const at = Math.max(0, TABS.findIndex(([t]) => t === tab));
+	const [cur, Pane] = TABS[at]!;
+	// Arrows, Home and End move along the tabs and show the one they reach.
+	const keys = (e: KeyboardEvent) => {
+		const n = TABS.length;
+		const to = { ArrowRight: (at + 1) % n, ArrowLeft: (at + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+		if (to === undefined) return;
+		e.preventDefault();
+		const t = TABS[to]![0];
+		uiDebugTab(t);
+		document.getElementById(tabId(t))?.focus();
+	};
+	return (
+		<section id="debug-panel" className="dbg" role="region" aria-label={DEBUG_LABEL} data-on={shown || undefined} inert={!shown}>
+			<div className="dbg-head">
+				<h2><BugIcon size={15} />{DEBUG_LABEL}</h2>
+				<div role="tablist" aria-label={DEBUG_LABEL} className="android-seg dbg-tabs" onKeyDown={keys}>
+					{TABS.map(([t]) => (
+						<button key={t} id={tabId(t)} type="button" role="tab" className="android-seg-item" data-tab={t} aria-selected={t === cur}
+							aria-controls={t === cur ? paneId : undefined} tabIndex={t === cur ? 0 : -1} onClick={() => uiDebugTab(t)}>
+							{DEBUG_TABS[t]}{t === "crashes" && crashes > 0 && <> <span className="dbg-tab-n">({crashes})</span></>}
+						</button>
+					))}
+				</div>
+				<button type="button" className="cc-link dbg-close" onClick={close}>{CLOSE_LABEL}</button>
+			</div>
+			<div className="dbg-body">
+				<div id={paneId} className="dbg-pane" role="tabpanel" aria-labelledby={tabId(cur)} data-pane={cur}><Pane /></div>
+			</div>
+		</section>
+	);
+}

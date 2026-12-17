@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
-// relay's, the root terminal's and What's new's copy, without a DOM.
+// relay's, the root terminal's, the Debug panel's and What's new's copy, without a DOM.
 
+import type { CrashKind, DebugTab } from "./android-ui.ts";
 import type { CpuCount } from "./android-manifest.ts";
 import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
@@ -467,6 +468,22 @@ export function termEndText(e: TermEnd): string {
 		case "lost": return "The phone's terminal server closed the shell. If New shell does not start, Restart Android.";
 	}
 }
+/** The Debug panel (DebugPanel.tsx) and its tile (#row-debug): the tile's name, its hover help, and its label with the badge's count. */
+export const DEBUG_LABEL = "Debug";
+export const DEBUG_TIP = "Your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.";
+export const debugTileLabel = (unseen: number) => (unseen === 0 ? DEBUG_LABEL : `${DEBUG_LABEL}, ${unseen} new crash${unseen === 1 ? "" : "es"}`);
+/** The tabs' names (Crashes has its rows' count after it). */
+export const DEBUG_TABS: Record<DebugTab, string> = { crashes: "Crashes", log: "Live log", adb: "adb", device: "Device" };
+/** Crashes (CrashesPane.tsx): the note over the rows, the two groups, a group with none, each kind's name, Copy. */
+export const CRASHES_NOTE = "Newest first. Your app's crashes come first.";
+export const CRASHES_MINE = "Your app";
+export const CRASHES_OTHER = "Other apps";
+export const NO_CRASHES = "No crashes.";
+export const CRASH_KINDS: Record<CrashKind, string> = { crash: "Crash", native: "Native crash", anr: "Not responding" };
+export const COPY_LABEL = "Copy";
+export const COPIED_LABEL = "Copied";
+/** Full screen's tile (#row-full): its icon alone below 640 px, so this is its name there. */
+export const FULL_SCREEN_LABEL = "Full screen";
 /** The panel's key bar: each key's face, and the spoken name of a key whose face is a symbol. */
 export type TermKey = "esc" | "tab" | "ctrl" | "^c" | "left" | "up" | "down" | "right" | "|" | "/" | "-" | "~";
 export const TERM_KEY_LABELS: Record<TermKey, string> = { esc: "Esc", tab: "Tab", ctrl: "Ctrl", "^c": "^C", left: "←", up: "↑", down: "↓", right: "→", "|": "|", "/": "/", "-": "-", "~": "~" };

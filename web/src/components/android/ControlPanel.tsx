@@ -5,17 +5,17 @@
 // - wide, top to bottom in a two-column grid: the brand row (BrandRow.tsx: the wordmark; Source, About, What's new), the state line (the
 //   facts in mono: stateLine; the state is the stage's corner dot), the card after a save (SaveCards.tsx), the tiles Save my
 //   phone (the primary one) and Download, then Install APK, Add files, Get files, Full screen, Theme and Restart, and
-//   Terminal as a tile row of its own under them
+//   Terminal and Debug (PhoneRow.tsx) as the tile row under them
 //   ("Will my app work?" under them when open), the rows Back, Home and Apps, the settings (the Phone card: CPUs, Screen and Theme; Internet's choices),
 //   and the links (Will my app work?, Details, Report a problem, Advanced) with Off beside them; nothing behind a menu.
-// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Files, Terminal, Theme, Full
+// - stack: the slim row under the phone (PhoneRow.tsx: Back, Home, Apps, Install APK, ?, Files, Terminal, Debug, Theme, Full
 //   screen, Off, More);
 //   More opens the rest (SettingsPopover.tsx, Save my phone and Download among it) as a popover over the row, a bottom sheet below 640 px;
 //   Files (#row-files) opens the Files sheet (FilesPanel.tsx) the same way, and Terminal the line console's sheet.
 // The two groups' boxes (#android-settings, #android-row) are `display: contents` on a wide page, so their buttons are
 // the grid's own items, and Tab follows the grid's rows (useWideTabOrder). The row comes first, so on a stacked page Tab
 // goes from More into its sheet. After the session ended (`ended`) the keys that need the machine dim.
-// The root terminal: its tile (#row-term, PhoneRow.tsx) is a tile row of its own under the tiles on a wide page, where
+// The root terminal: its tile (#row-term, PhoneRow.tsx) shares the tile row under the tiles with Debug on a wide page, where
 // its panel is one of the column's overlays, with the Get files panel (Column.tsx: one overlay at a time, the Control
 // Center inert under it); on a
 // stacked page the tile sits in the slim row and the line console's sheet (TermSheet.tsx) comes after the panel, so Tab
