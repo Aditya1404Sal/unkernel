@@ -1692,7 +1692,7 @@ async function main() {
 	const webgl2 = probeWebGl2();
 	const first = startOf(null, webgl2, served, unserved, PAGE);
 	facts.start = first.kind;
-	if (first.kind === "no-webgl2") return unsupported("it gives pages no WebGL2 (is hardware acceleration on?)");
+	if (first.kind === "no-webgl2") return unsupported(`it gives pages no WebGL2: ${webgl2}. Turn hardware acceleration on (Chrome: Settings, System, "Use graphics acceleration when available"), then reload`);
 	if (first.kind === "unserved") {
 		report(first.text);
 		return cannotRun(first.kind, first.text);
