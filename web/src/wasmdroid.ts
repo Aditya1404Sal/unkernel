@@ -66,9 +66,17 @@ export function localRelayHost(builtIn: readonly string[], pageHost: string): st
 	}
 }
 
-/** Whether a phone or tablet is refused before any request: one that is not Android (`ua`, the user agent; an iPhone or iPad does not run it yet), unless `door` (phoneDoor). */
-export function phoneRefused(mobile: boolean, ua: string, door: boolean): boolean {
-	return mobile && !/Android/i.test(ua) && !door;
+/** Whether `ua` (the user agent) is iOS or iPadOS, which does not run it yet: iPhone, iPad or iPod in the UA, or iPadOS asking for desktop sites (a Macintosh UA with a touch screen, `maxTouchPoints` over 1). */
+export function isIOS(ua: string, maxTouchPoints: number): boolean {
+	return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1);
+}
+
+/**
+ * Whether a phone or tablet is refused before any request: an iPhone or iPad (`ua`, the user agent; `maxTouchPoints`, its touch points), unless `door` (phoneDoor).
+ * Only iOS is refused, not every touch device that is not Android: a touch-only Linux phone or tablet goes on to the capability checks (JSPI, WebGL2, GPU), which say what is missing.
+ */
+export function phoneRefused(mobile: boolean, ua: string, door: boolean, maxTouchPoints: number = 0): boolean {
+	return mobile && isIOS(ua, maxTouchPoints) && !door;
 }
 
 /** Whether `ua` is an app's built-in browser (Android WebView, Instagram, X, Facebook, Line, Snapchat, LinkedIn), which is not cross-origin isolated. */
