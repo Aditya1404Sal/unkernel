@@ -1672,9 +1672,9 @@ async function main() {
 		status("stage", `delete failed: ${out.kind === "failed" ? out.why : "other tab"}`);
 		return setCircle({ kind: "failed", text: out.kind === "failed" ? deleteFailed(out.why) : DELETE_OTHER_TAB });
 	}
-	// A phone or tablet that is not Android is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
-	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q))) {
-		status("stage", "not started: a phone or tablet that is not Android");
+	// An iPhone or iPad is refused before any request to the site's Worker (the test site's ?iphone=1 lets it through).
+	if (phoneRefused(isMobile(), navigator.userAgent, phoneDoor(TEST_SITE, q), navigator.maxTouchPoints)) {
+		status("stage", "not started: an iPhone or iPad");
 		return setCircle({ kind: "phone" });
 	}
 	// An app's built-in browser is not cross-origin isolated: say to open the link in Chrome (not a site fault, so no report).

@@ -58,12 +58,15 @@ test("phoneRefused: an Android phone is let through and an iPhone or iPad is ref
 	const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 	const ipad = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
 	const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+	const luneos = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.36 Safari/537.36"; // a touch-only Linux phone: coarse pointer, desktop Linux UA
 	assert.equal(phoneRefused(true, android, false), false);
 	assert.equal(phoneRefused(true, iphone, false), true);
-	assert.equal(phoneRefused(true, ipad, false), true); // iPadOS says Macintosh; isMobile() sees its touch screen
+	assert.equal(phoneRefused(true, ipad, false, 5), true); // iPadOS says Macintosh; its touch screen gives it away
 	assert.equal(phoneRefused(true, iphone, true), false);
 	assert.equal(phoneRefused(false, mac, false), false);
 	assert.equal(phoneRefused(false, mac, true), false);
+	assert.equal(phoneRefused(true, luneos, false, 5), false); // not iOS: the capability checks decide, not this gate
+	assert.equal(phoneRefused(false, mac, false, 0), false); // a Mac without touch is not an iPad
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
 test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Android through", () => {
