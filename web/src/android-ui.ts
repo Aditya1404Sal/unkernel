@@ -25,6 +25,7 @@
 // The Debug panel's state (debug) is per phone, keyed by the tab's phone number (debug.phone); its sessions write it
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 import { useSyncExternalStore } from "react";
+import type { AdbApi } from "./android-adb.ts";
 import type { DebugApi } from "./android-debug.ts";
 import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
@@ -768,6 +769,10 @@ let deviceApiNow: DeviceApi | null = null;
 /** The device values' session (android.ts makes it), which the Device pane calls; null: none. */
 export const setDeviceApi = (api: DeviceApi | null) => void (deviceApiNow = api);
 export const deviceApi = () => deviceApiNow;
+let adbApiNow: AdbApi | null = null;
+/** adb's session (android.ts makes it), which the adb pane calls; null: none. */
+export const setAdbApi = (api: AdbApi | null) => void (adbApiNow = api);
+export const adbApi = () => adbApiNow;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

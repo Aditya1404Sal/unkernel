@@ -6,6 +6,7 @@ import { useId, type ComponentType, type KeyboardEvent } from "react";
 import { debugShown, phoneDebugOf, uiDebugOpen, uiDebugTab, useAndroidUi, type DebugTab } from "../../android-ui.ts";
 import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS } from "../../wasmdroid-text.ts";
 import { BugIcon } from "../icons.tsx";
+import { AdbPane } from "./AdbPane.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { DevicePane } from "./DevicePane.tsx";
 import { LogPane } from "./LogPane.tsx";
@@ -14,6 +15,7 @@ import { LogPane } from "./LogPane.tsx";
 const TABS: readonly (readonly [DebugTab, ComponentType])[] = [
 	["crashes", CrashesPane],
 	["log", LogPane],
+	["adb", AdbPane],
 	["device", DevicePane],
 ];
 

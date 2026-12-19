@@ -829,6 +829,35 @@ export const RELAY_SCRIPT_SAYS: readonly string[] = [
 	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
 ];
 
+/** adb (AdbPane.tsx): the switch and its note, the relay's line, the two steps with the command, Android's question, the notes. */
+export const ADB_ALLOW = "Allow adb";
+export const ADB_OFF_NOTE = "Off by default. While it is off, adb cannot reach the phone.";
+export const ADB_CHECKING = `Looking for your relay on this computer. ${RELAY_ALLOW_LOCAL}`;
+export const ADB_RELAY_RUNNING = "Your relay: running";
+export const ADB_RELAY_NONE = "Your relay: not found on this computer";
+export const ADB_RELAY_OLD = "Your relay is an older version: run its command again to update it.";
+export const ADB_STARTING = "Starting adb in the phone…";
+export const ADB_WAITING = "Waiting for adb connect";
+export const ADB_CONNECTED = "adb is connected";
+/** The relay answered busy: another page holds the phone's port (`port`: the port the command names). */
+export const adbBusy = (port: number) => `Another wasmdroid page on this computer uses port ${port} for adb: turn adb off there first.`;
+export const ADB_CHECK_AGAIN = "Check again";
+export const ADB_STEP_RELAY = "Run your own relay";
+/** Step 1's line around its link to the relay guide. */
+export const ADB_RELAY_LINE: readonly [string, string, string] = ["A small program on this computer. The ", "relay guide", " shows how."];
+export const ADB_STEP_CONNECT = "Connect adb";
+export const ADB_IN_TERMINAL = "In a terminal on this computer:";
+export const adbConnectCommand = (port: number) => `adb connect 127.0.0.1:${port}`;
+export const ADB_INSTALL = "To install your app:";
+export const ADB_INSTALL_COMMAND = "adb install --no-incremental <apk>";
+/** Android's question, its words between the quotes. */
+export const ADB_ASK: readonly [string, string, string] = ["The first time, Android asks ", "Allow USB debugging?", " on the phone. Tap Allow."];
+export const ADB_ONLY_HERE = "adb reaches the phone only from this computer.";
+/** After adb was connected and Allow adb went off: adb on the computer keeps reconnecting until told to stop. */
+export const adbStopNote = (port: number) => `adb on this computer keeps trying to reach the phone: run adb disconnect 127.0.0.1:${port} to stop it.`;
+export const adbStartFailed = (why: string) => `adb did not start in the phone: ${why}`;
+export const adbStopFailed = (why: string) => `adb did not stop in the phone: ${why}`;
+
 /** Where the page says the phone's internet goes (the Internet group's note): what our relay keeps, or whose relay it is. */
 export function relayNote(use: RelayUse): string {
 	if (use.kind === "own") return ownRelayNote(use.host);

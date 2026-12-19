@@ -23,8 +23,8 @@ const HOST = TEST_SITE ? location.host : "wasmdroid.dev";
 const OS: RelayOs[] = ["unix", "windows"];
 const startOs = (): RelayOs => (/Windows/i.test(navigator.userAgent) ? "windows" : "unix");
 
-/** A command or an address on its own line, with Copy; where the clipboard refuses, Copy selects it to copy by hand. */
-function Cmd({ id, text }: { id: string; text: string }) {
+/** A command or an address on its own line, with Copy; where the clipboard refuses, Copy selects it to copy by hand (also the adb pane's). */
+export function Cmd({ id, text }: { id: string; text: string }) {
 	const code = useRef<HTMLElement>(null);
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
