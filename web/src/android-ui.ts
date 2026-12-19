@@ -25,7 +25,9 @@
 // The Debug panel's state (debug) is per phone: the tab's phone number (debug.phone, 0 until the tab takes one) keys its
 // crash rows, the badge's count, the live log, adb and the device values; the panel's sessions write them (uiCrashes,
 // uiPhoneDebug) and read the number through androidUi.get().debug.phone. The panel shows in the side column (sideOpen).
+// The panes reach the panel's session (android-debug.ts) through debugApi, as the terminal's through termApi.
 import { useSyncExternalStore } from "react";
+import type { DebugApi } from "./android-debug.ts";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
@@ -751,6 +753,10 @@ export function crashGroups(d: PhoneDebug): { mine: CrashRow[]; other: CrashRow[
 }
 /** The newest row of all, else null. */
 export const newestCrash = (rows: readonly CrashRow[]): CrashRow | null => rows.reduce<CrashRow | null>((n, r) => (n && newestFirst(n, r) <= 0 ? n : r), null);
+let debugApiNow: DebugApi | null = null;
+/** The Debug panel's session (android.ts makes it), which the panes call; null: none. */
+export const setDebugApi = (api: DebugApi | null) => void (debugApiNow = api);
+export const debugApi = () => debugApiNow;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

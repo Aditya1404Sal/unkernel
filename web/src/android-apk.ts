@@ -23,6 +23,7 @@
 //   3. the package whose code path changed, and its launcher activity (cmd package
 //      resolve-activity --brief, MAIN and LAUNCHER): none means "installed, it has no app icon";
 //   4. cmd activity start-activity -W on it, as the launcher would start it.
+// Once Android installed a package, the page is told which (`installed`: the Debug panel's app under test).
 // The status line `apk` shows each stage, and Android's own text when the install fails (the
 // Failure [...] of cmd package install). One install at a time: a file that comes while one runs
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
@@ -92,6 +93,8 @@ interface Options {
 	saveFile?: (f: File) => void;
 	/** The data disk's changed blocks now, or undefined when not known: an install that would pass the save limit says so. */
 	dataBlocks?: (vm: KernelHandle) => number | undefined;
+	/** Android installed `pkg` (it made or replaced it): the Debug panel's app under test. */
+	installed?: (pkg: string) => void;
 	/** Where a file drag is over the page (null: none); the files portal's invitation. */
 	drag?: (over: "portal" | "page" | null) => void;
 	/** Whether a drop's target is the files portal. */
@@ -568,6 +571,7 @@ export function apkInstall(o: Options) {
 			if (changed.length > 1) o.log(`[apk] ${r.file}: more than one package changed: ${changed.join(", ")}`);
 			const pkg = r.pkg = changed[0]!;
 			if (!/^[\w.]+$/.test(pkg)) throw new Error(`an unexpected package name: ${JSON.stringify(pkg)}`);
+			o.installed?.(pkg);
 			if (plan?.game.length) {
 				if (pkg !== plan.pkg) throw new Error(`installed ${pkg}, but its game data was not copied: the bundle's manifest.json names ${plan.pkg}, and Android installed ${pkg}`);
 				try {

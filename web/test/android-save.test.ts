@@ -394,18 +394,18 @@ test("every save in android.ts ends the terminal's shell first: each savePhone( 
 	for (const [name, args] of calls) assert.match(args, /\bbeforeSnapshot\b/, `${name}: ${args.slice(0, 120)}`);
 });
 
-test("Advanced's Save snapshot leaves no machine to the terminal from its hook on, and gives it back after a refusal", () => {
+test("Advanced's Save snapshot leaves no machine to the terminal and the Debug panel from its hook on, and gives it back after a refusal", () => {
 	const src = androidTs();
 	const button = src.slice(src.indexOf("function saveButton("), src.indexOf("let phoneSaveCount"));
 	assert.ok(button.length > 0);
-	// The shell's end starts, and in the same task the tile and New shell go off (machineEnded), not once END_SH returned:
-	// no shell can start while END_SH runs or in the quiet before the snapshot.
-	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = term\.end\("off"\);\n\s*term\.machineEnded\(\);\n\s*return done;\n\s*\};/);
+	// The shell's end and the readers' starts, and in the same task the tile and New shell go off (machineEnded), not once
+	// END_SH returned: no shell or reader can start while END_SH runs or in the quiet before the snapshot.
+	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = Promise\.all\(\[term\.end\("off"\), debug\.beforeSnapshot\(\)\]\)\.then\(\(\) => \{\}\);\n\s*term\.machineEnded\(\);\n\s*debug\.machineEnded\(\);\n\s*return done;\n\s*\};/);
 	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), beforeSnapshot \}, f\)/);
 	assert.ok(!button.includes(".then(() => term.machineEnded())"), "machineEnded is not left until END_SH returned");
-	// A refused save: the phone runs on, and New shell works again.
+	// A refused save: the phone runs on, New shell works again and the readers start again.
 	const refused = button.slice(button.indexOf("} catch (e) {"));
-	assert.match(refused, /if \(!ended\) term\.ready\(vm\);/);
+	assert.match(refused, /if \(!ended\) \{\n\s*term\.ready\(vm\);\n\s*debug\.ready\(vm, 0\);\n\s*\}/);
 });
 
 test("cores note", () => {

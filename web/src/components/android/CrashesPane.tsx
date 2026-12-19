@@ -4,12 +4,14 @@
 // under test's first ("Your app", while one is known), then "Other apps", newest first in each (crashGroups). A row's
 // head is a button: the time, the kind, the app and its package, the first line; open, its full text (the exception's
 // line in its colour, the app's own frames brighter) with Copy and its note. Each time the panel opens, the newest row
-// is the open one.
+// is the open one. Download full log saves the rows and the app's recent log as one .txt (the session's download()).
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { crashGroups, debugShown, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
-import { COPIED_LABEL, COPY_LABEL, CRASHES_MINE, CRASHES_NOTE, CRASHES_OTHER, CRASH_KINDS, NO_CRASHES } from "../../wasmdroid-text.ts";
+import { crashGroups, debugApi, debugShown, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
+import {
+	COPIED_LABEL, COPY_LABEL, CRASHES_MINE, CRASHES_NOTE, CRASHES_OTHER, CRASH_KINDS, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES,
+} from "../../wasmdroid-text.ts";
 import { copyLink } from "../../wasmdroid.ts";
-import { CheckIcon, ChevronIcon, CopyIcon } from "../icons.tsx";
+import { CheckIcon, ChevronIcon, CopyIcon, DownloadIcon } from "../icons.tsx";
 
 /** How long Copy shows Copied. */
 const COPIED_MS = 1400;
@@ -43,7 +45,7 @@ export function CrashesPane() {
 		{rows.length === 0 ? <p className="dbg-none">{NO_CRASHES}</p> : rows.map((r) => <Crash key={r.id} row={r} open={open.has(r.id)} onToggle={() => toggle(r.id)} />)}
 	</>;
 	return <>
-		<div className="dbg-bar"><p className="android-pop-note">{CRASHES_NOTE}</p></div>
+		<div className="dbg-bar"><p className="android-pop-note">{CRASHES_NOTE}</p><DownloadButton /></div>
 		{d.app && group(CRASHES_MINE, mine)}
 		{group(CRASHES_OTHER, other)}
 	</>;
@@ -89,6 +91,25 @@ function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | nu
 				return <div key={i}>{line || " "}</div>;
 			})}
 		</div>
+	);
+}
+
+/** Download full log: one file at a time; Downloaded for a moment once it went to the downloads. */
+function DownloadButton() {
+	const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+	useEffect(() => {
+		if (state !== "done") return;
+		const t = setTimeout(() => setState("idle"), COPIED_MS);
+		return () => clearTimeout(t);
+	}, [state]);
+	const download = () => {
+		setState("busy");
+		void (debugApi()?.download() ?? Promise.resolve()).then(() => setState("done"), () => setState("idle"));
+	};
+	return (
+		<button type="button" className="btn btn-sm dbg-dl" disabled={state === "busy"} onClick={download}>
+			{state === "done" ? <><CheckIcon size={14} />{DOWNLOADED_LABEL}</> : <><DownloadIcon size={14} />{DOWNLOAD_LOG_LABEL} <span className="dbg-ext">{DOWNLOAD_LOG_EXT}</span></>}
+		</button>
 	);
 }
 

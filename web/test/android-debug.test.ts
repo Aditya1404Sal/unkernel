@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the Debug panel's session (src/android-debug.ts) without a DOM or a kernel, against a fake machine
+// whose readers' output the test pushes: which readers run when (the phone, the panel, ANR_ALWAYS), the live log's
+// limits, Pause, Clear and the filter, the snapshot's hooks (every reader's process killed within END_MS, then started
+// again), the app under test (installed, else LAST_APP_SH), a reader that ends on its own, Download full log, and what
+// the runs hold (counts, never log text). Also, from the sources as text: how android.ts and the panel wire it.
+//
+//   node --test web/test/android-debug.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
+import { debugSession, type DebugApi } from "../src/android-debug.ts";
+import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, logSh, logView } from "../src/android-logcat.ts";
+import { END_SH, SH } from "../src/android-term.ts";
+import { PHONE_DEBUG_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, type DebugUi } from "../src/android-ui.ts";
+
+const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const enc = (t: string) => new TextEncoder().encode(t);
+/** After every microtask and the stream reads they start. */
+const tick = () => new Promise<void>((r) => setImmediate(r));
+const settle = async () => {
+	for (let i = 0; i < 8; i++) await tick();
+};
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The crash reader's open rows become whole: their lines read, then the clock past GAP_MS and the session's next look. */
+async function quiet(h: { clock: number }) {
+	await settle();
+	h.clock += 1000;
+	await sleep(700);
+}
+
+/** A byte stream the test pushes text into. */
+function pushable() {
+	let ctl!: ReadableStreamDefaultController<Uint8Array>, done = false;
+	return {
+		stream: new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c), cancel: () => void (done = true) }),
+		push: (t: string) => ctl.enqueue(enc(t)),
+		end: () => void (done || ((done = true), ctl.close())),
+	};
+}
+
+/** A fake Subprocess: stdout pushed by the test; done once closed or ended by the test. */
+function fakeProc(pid: number) {
+	const stdout = pushable(), stderr = pushable();
+	let settleEnd!: (e: PtyEnd) => void;
+	const p = {
+		pid, exitCode: null, version: 1, features: 0, stdout: stdout.stream, stderr: stderr.stream,
+		stdin: new WritableStream<Uint8Array | string>(),
+		ended: new Promise<PtyEnd>((r) => (settleEnd = r)), closed: 0, done: false,
+		kill() {},
+		async close() {
+			p.closed++;
+			p.end({ type: "closed" });
+		},
+		push: stdout.push,
+		end(e: PtyEnd) {
+			p.done = true;
+			stdout.end();
+			stderr.end();
+			settleEnd(e);
+		},
+		async [Symbol.asyncDispose]() {},
+	};
+	return p;
+}
+type Proc = ReturnType<typeof fakeProc>;
+type Answer = { stdout?: string; exitCode?: number } | "never";
+
+/**
+ * A session on a fake machine. exec records `{ sh, signal }` (sh: the `sh -c` script) and answers LAST_APP_SH, APPS_SH,
+ * ANR_TRACE_SH and a dump with the harness's answers ("never": not until its signal aborts); END_SH ends the process
+ * of its pid (never, with `endNever`). spawn gives a fake Subprocess per reader. The clock is `clock`; frames and the
+ * ANR trace's wait run at once; Download's files go to `saved`.
+ */
+function harness(o: { endMs?: number } = {}) {
+	const spawns: Array<{ sh: string; file: string; opts: Record<string, unknown>; proc: Proc }> = [];
+	const execs: Array<{ sh: string; file: string; user: unknown; signal?: AbortSignal }> = [];
+	const h = {
+		spawns, execs, clock: 1_000_000, pid: 500, endNever: false,
+		lastApp: { exitCode: 3 } as Answer, apps: { stdout: "dev.debug.check 10098\norg.fossify.notes 10071\n" } as Answer,
+		trace: { exitCode: 3 } as Answer, dump: { stdout: "" } as Answer,
+		saved: [] as Array<{ blob: Blob; name: string }>,
+		/** The running reader of `sh`, else undefined; and every one that ran it. */
+		reader: (sh: string) => spawns.filter((s) => s.sh === sh && !s.proc.done).at(-1)?.proc,
+		all: (sh: string) => spawns.filter((s) => s.sh === sh),
+		ran: (sh: string) => execs.filter((e) => e.sh === sh).length,
+		api: null as unknown as DebugApi,
+	};
+	const answer = (a: Answer, signal?: AbortSignal): Promise<ExecResult> => {
+		if (a === "never") return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+		return Promise.resolve({ stdout: a.stdout ?? "", stderr: "", exitCode: a.exitCode ?? 0, signal: null });
+	};
+	const vm = {
+		async exec(file: string, args: string[] = [], opts: { user?: unknown; signal?: AbortSignal } = {}) {
+			const sh = args[1] ?? "";
+			execs.push({ sh, file, user: opts.user, signal: opts.signal });
+			if (sh === END_SH) {
+				if (h.endNever) return new Promise(() => {});
+				for (const s of spawns) if (s.proc.pid === Number(args[3]) && !s.proc.done) s.proc.end({ type: "signal", signal: 9, coreDumped: false });
+				return { stdout: "", stderr: "", exitCode: 0, signal: null };
+			}
+			if (sh === LAST_APP_SH) return answer(h.lastApp, opts.signal);
+			if (sh === APPS_SH) return answer(h.apps, opts.signal);
+			if (sh === ANR_TRACE_SH) return answer(h.trace, opts.signal);
+			if (sh.startsWith("exec logcat -d ")) return answer(h.dump, opts.signal);
+			throw new Error(`unexpected exec: ${sh}`);
+		},
+		async spawn(file: string, args: readonly string[], opts: Record<string, unknown>) {
+			const proc = fakeProc(h.pid++);
+			spawns.push({ sh: args[1] ?? "", file, opts, proc });
+			return proc;
+		},
+	};
+	h.api = debugSession({ now: () => h.clock, endMs: o.endMs ?? 300, save: (blob, name) => void h.saved.push({ blob, name }), frame: (f) => f(), traceMs: 0 });
+	return { h, vm: vm as unknown as KernelHandle };
+}
+
+/** Opens or closes the panel in the store, as the tile and Close do. */
+const panel = (open: boolean) => androidUi.set((s) => ({ debug: { ...s.debug, open } }));
+const phone0 = () => phoneDebugOf(androidUi.get(), 0);
+/** Each test starts with no Debug state, and ends its session's machine (so an old session never answers a later panel). */
+function fresh(t: { after(f: () => void): void }) {
+	androidUi.set({ debug: DEBUG_START });
+	const x = harness();
+	t.after(() => {
+		x.h.api.machineEnded();
+		androidUi.set({ debug: DEBUG_START });
+	});
+	return x;
+}
+const logLines = (from: number, n: number, msg = "line") =>
+	Array.from({ length: n }, (_, i) => `12-17 19:56:14.382 10969 10969 I DebugCheck: ${msg} ${from + i}\n`).join("");
+const JAVA_CRASH = (pkg: string, pid: number) => [
+	`12-17 19:56:21.313 ${pid} ${pid} E AndroidRuntime: FATAL EXCEPTION: main`,
+	`12-17 19:56:21.313 ${pid} ${pid} E AndroidRuntime: Process: ${pkg}, PID: ${pid}`,
+	`12-17 19:56:21.313 ${pid} ${pid} E AndroidRuntime: java.lang.IllegalStateException: wasmdroid-secret-crash`,
+	`12-17 19:56:21.313 ${pid} ${pid} E AndroidRuntime: \tat ${pkg}.Main.onCreate(Main.java:1)`,
+	"",
+].join("\n");
+const AM_ANR = "12-17 19:57:00.571   615 11165 I am_anr  : [0,11109,dev.debug.check,81433351..,Broadcast of Intent { act=ANR flg=0x10400030 cmp=dev.debug.check/.R }]\n";
+
+test("debug: the crash reader starts with the phone; the ANR reader as ANR_ALWAYS says; the log reader only while the panel is open", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	assert.ok(h.reader(CRASH_SH), "the crash reader runs with the phone");
+	assert.equal(!!h.reader(ANR_SH), ANR_ALWAYS);
+	for (const s of h.spawns) assert.deepEqual([s.file, s.opts.pty, s.opts.user], [SH, false, 0], "as root, on pipes");
+	assert.equal(h.reader(logSh(10098)), undefined);
+	assert.equal(h.execs.length, 0, "nothing else runs while the panel is closed");
+	panel(true);
+	await settle();
+	assert.deepEqual([h.ran(LAST_APP_SH), h.ran(APPS_SH)], [1, 1], "the panel reads the app under test and the apps");
+	const log = h.reader(logSh(10098));
+	assert.ok(log, "the log reader follows the app under test's uid");
+	assert.deepEqual(phone0().log.app, { pkg: "dev.debug.check", uid: 10098, label: null });
+	assert.deepEqual(phone0().apps.map((a) => a.pkg), ["dev.debug.check", "org.fossify.notes"]);
+	panel(false);
+	await settle();
+	assert.equal(log.closed, 1, "the panel's close ends the log reader");
+	assert.ok(h.execs.some((e) => e.sh === END_SH), "and what is left of its session");
+	assert.ok(h.reader(CRASH_SH) && !!h.reader(ANR_SH) === ANR_ALWAYS, "the phone's readers run on");
+	const logRun = h.api.runs.find((r) => r.reader === "log")!;
+	assert.equal(logRun.why, "panel");
+	assert.ok(logRun.ended !== undefined);
+	assert.equal(h.spawns.length, ANR_ALWAYS ? 3 : 2);
+});
+
+test("liveLog: a flood of 50 000 lines keeps the newest LOG_LINES_MAX and renders at most LOG_VIEW_MAX", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	const log = h.reader(logSh(10098))!;
+	const flood = `--------- beginning of main\n${logLines(0, 50_000)}`;
+	// Chunks that cut lines in the middle.
+	for (let at = 0; at < flood.length; at += 65_531) log.push(flood.slice(at, at + 65_531));
+	await settle();
+	const lines = phone0().log.lines;
+	assert.equal(lines.length, LOG_LINES_MAX);
+	assert.deepEqual([lines[0]!.msg, lines.at(-1)!.msg], ["line 45000", "line 49999"]);
+	const view = logView(lines, phone0().log.filter);
+	assert.deepEqual([view.length, view.at(-1)!.msg], [LOG_VIEW_MAX, "line 49999"]);
+	assert.equal(h.api.runs.find((r) => r.reader === "log")!.lines, 50_000);
+});
+
+test("liveLog: Pause holds new lines until Resume; Clear empties; the filter hides other lines", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	const log = h.reader(logSh(10098))!;
+	log.push(logLines(0, 3));
+	await settle();
+	assert.equal(phone0().log.lines.length, 3);
+	h.api.pause(true);
+	assert.equal(phone0().log.paused, true);
+	log.push(logLines(3, 2));
+	await settle();
+	assert.equal(phone0().log.lines.length, 3, "held while paused");
+	h.api.pause(false);
+	assert.deepEqual([phone0().log.paused, phone0().log.lines.map((l) => l.msg)], [false, ["line 0", "line 1", "line 2", "line 3", "line 4"]]);
+	h.api.clear();
+	assert.equal(phone0().log.lines.length, 0);
+	h.api.pause(true);
+	log.push(logLines(5, 1));
+	await settle();
+	h.api.clear();
+	h.api.pause(false);
+	assert.equal(phone0().log.lines.length, 0, "Clear empties the held lines too");
+	log.push(`${logLines(6, 2)}12-17 19:56:14.382 10969 10969 W OkHttp: a(b [x NEEDLE\n`);
+	await settle();
+	h.api.filter("needle");
+	assert.equal(phone0().log.filter, "needle");
+	assert.deepEqual(logView(phone0().log.lines, phone0().log.filter).map((l) => l.tag), ["OkHttp"]);
+	assert.equal(phone0().log.lines.length, 3, "the filter hides lines; it keeps them");
+});
+
+test("debug: beforeSnapshot kills every reader's process within END_MS; afterSnapshot starts the needed readers again", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	const before = [h.reader(CRASH_SH)!, h.reader(logSh(10098))!, ...(ANR_ALWAYS ? [h.reader(ANR_SH)!] : [])];
+	assert.ok(before.every(Boolean));
+	// A read of the apps on its way when the save starts is cut too.
+	h.apps = "never";
+	panel(false);
+	panel(true);
+	await settle();
+	const appsRead = h.execs.filter((e) => e.sh === APPS_SH).at(-1)!;
+	const running = h.spawns.filter((s) => !s.proc.done).map((s) => s.proc);
+	assert.equal(running.length, before.length);
+	h.endNever = true;
+	const ends = h.ran(END_SH);
+	const t0 = Date.now();
+	await h.api.beforeSnapshot();
+	assert.ok(Date.now() - t0 < 300 + 200, `within END_MS (${Date.now() - t0} ms)`);
+	for (const p of running) assert.equal(p.closed, 1, `pid ${p.pid} closed`);
+	const pids = h.execs.slice(-running.length).filter((e) => e.sh === END_SH);
+	assert.equal(h.ran(END_SH) - ends, running.length, "END_SH for each reader");
+	assert.ok(pids.every((e) => e.user === 0));
+	assert.equal(appsRead.signal?.aborted, true);
+	assert.ok(h.api.runs.filter((r) => r.why === "snapshot").length >= before.length);
+	// Until afterSnapshot nothing starts: not the panel, an install or a pick.
+	const n = h.spawns.length;
+	panel(false);
+	panel(true);
+	h.api.installed("org.fossify.notes");
+	h.api.pickApp("dev.debug.check");
+	await settle();
+	assert.equal(h.spawns.length, n, "no reader in the snapshot");
+	h.endNever = false;
+	h.apps = { stdout: "dev.debug.check 10098\norg.fossify.notes 10071\n" };
+	h.api.afterSnapshot();
+	await settle();
+	assert.ok(h.reader(CRASH_SH) && h.reader(logSh(10098)) && !!h.reader(ANR_SH) === ANR_ALWAYS, "the phone's and the open panel's readers again");
+	assert.ok(!before.includes(h.reader(CRASH_SH)!), "new processes");
+	// A second afterSnapshot (the save's end) starts nothing more.
+	const m = h.spawns.length;
+	h.api.afterSnapshot();
+	await settle();
+	assert.equal(h.spawns.length, m);
+});
+
+test("debug: the app under test is the last installed, else LAST_APP_SH, and its rows come first", async (t) => {
+	const { h, vm } = fresh(t);
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	assert.equal(h.ran(LAST_APP_SH), 1);
+	assert.equal(phone0().app, null, "exit 3: no app under test (every v10.1 phone starts so), not an error");
+	assert.equal(h.reader(logSh(10098)), undefined);
+	// A row comes: LAST_APP_SH is read again, and now names the app a shell install made.
+	h.lastApp = { stdout: "dev.ids.check 10099\n" };
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.ids.check", 4001));
+	await quiet(h);
+	await settle();
+	assert.equal(phone0().crashes.length, 1);
+	assert.equal(h.ran(LAST_APP_SH), 2, "read when a row comes");
+	assert.deepEqual(phone0().app, { pkg: "dev.ids.check", uid: 10099, label: null });
+	assert.ok(h.reader(logSh(10099)), "the live log follows it");
+	// An install through the page: the app under test at once, its uid from the apps.
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.installed("dev.debug.check");
+	assert.equal(phone0().app?.pkg, "dev.debug.check");
+	await settle();
+	assert.deepEqual(phone0().app, { pkg: "dev.debug.check", uid: 10098, label: null });
+	assert.ok(h.reader(logSh(10098)) && !h.reader(logSh(10099)), "the live log moves to the new app");
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("org.fossify.notes", 4002) + JAVA_CRASH("dev.debug.check", 4003));
+	await quiet(h);
+	await settle();
+	const g = crashGroups(phone0());
+	assert.deepEqual([g.mine.map((r) => r.pid), g.other.map((r) => r.pid).sort()], [[4003], [4001, 4002]]);
+	// An install by another route afterwards (adb): LAST_APP_SH names it at the next read.
+	h.lastApp = { stdout: "org.fossify.notes 10071\n" };
+	panel(false);
+	panel(true);
+	await settle();
+	assert.equal(phone0().app?.pkg, "org.fossify.notes");
+});
+
+test("debug: a reader that ends on its own is not restarted until the next afterSnapshot or panel open", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	const first = h.reader(CRASH_SH)!;
+	first.end({ type: "exit", code: 1 });
+	await settle();
+	assert.equal(h.reader(CRASH_SH), undefined);
+	assert.equal(h.api.runs.find((r) => r.reader === "crash")!.why, "exit 1");
+	h.api.installed("dev.debug.check");
+	h.api.pickApp("dev.debug.check");
+	await settle();
+	assert.equal(h.all(CRASH_SH).length, 1, "not by an install or a pick");
+	panel(true);
+	await settle();
+	assert.equal(h.all(CRASH_SH).length, 2, "the panel's open starts it again");
+	h.reader(CRASH_SH)!.end({ type: "signal", signal: 9, coreDumped: false });
+	h.reader(logSh(10098))!.end({ type: "lost" });
+	await settle();
+	assert.deepEqual(h.api.runs.filter((r) => r.ended !== undefined).map((r) => [r.reader, r.why]).slice(-2).sort(), [["crash", "signal 9"], ["log", "lost"]]);
+	h.api.pickApp("org.fossify.notes");
+	await settle();
+	assert.ok(h.reader(logSh(10071)), "a pick is the person's: the log reader starts for the app picked");
+	assert.equal(h.all(CRASH_SH).length, 2);
+	await h.api.beforeSnapshot();
+	h.api.afterSnapshot();
+	await settle();
+	assert.equal(h.all(CRASH_SH).length, 3, "afterSnapshot starts it again");
+});
+
+test("debug: an ANR's row reads the app's trace; machineEnded ends the readers with no guest command", async (t) => {
+	const { h, vm } = fresh(t);
+	h.trace = { stdout: "file anr_x 590835\n\"main\" prio=5 tid=1 Sleeping\n  | sysTid=11109 nice=-10\n  at dev.debug.check.Actions.run(Actions.java:59)\n\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	h.reader(ANR_SH)!.push(`--------- beginning of events\n${AM_ANR}`);
+	await sleep(20);
+	await settle();
+	assert.equal(h.ran(ANR_TRACE_SH), 1);
+	const [row] = phone0().crashes;
+	assert.deepEqual([row?.kind, row?.pkg, row?.pid], ["anr", "dev.debug.check", 11109]);
+	assert.ok(row!.text.includes("at dev.debug.check.Actions.run(Actions.java:59)"));
+	const n = h.execs.length;
+	const procs = h.spawns.map((s) => s.proc);
+	h.api.machineEnded();
+	await settle();
+	assert.ok(procs.every((p) => p.done));
+	assert.equal(h.execs.length, n, "no END_SH: the machine is gone");
+	assert.ok(h.api.runs.every((r) => r.why === "off"));
+	panel(true);
+	await settle();
+	assert.equal(h.spawns.length, procs.length, "no machine, no reader");
+});
+
+test("debug: Download full log reads the app's recent log once and saves the crash rows and it as one .txt", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.dump = { stdout: "--------- beginning of main\n12-17 19:56:14.955 10969 10969 I DebugCheck: start pid=10969 uid=10098\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", 4003));
+	await quiet(h);
+	await settle();
+	await h.api.download();
+	assert.deepEqual(h.execs.filter((e) => e.sh.startsWith("exec logcat")).map((e) => [e.sh, e.user]), [[logSh(10098, true), 0]]);
+	assert.equal(h.saved.length, 1);
+	const { blob, name } = h.saved[0]!;
+	assert.match(name, /^wasmdroid-log-dev\.debug\.check-\d{8}-\d{6}\.txt$/);
+	const text = await blob.text();
+	const crash = text.indexOf("java.lang.IllegalStateException: wasmdroid-secret-crash"), log = text.indexOf("I DebugCheck: start pid=10969");
+	assert.ok(crash > 0 && log > crash, text);
+	assert.equal(blob.type, "text/plain");
+});
+
+test("debug: runs hold counts only, never a line of log text", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", 4003));
+	h.reader(ANR_SH)?.push(AM_ANR);
+	h.reader(logSh(10098))!.push(logLines(0, 4, "wasmdroid-secret-line"));
+	await quiet(h);
+	await settle();
+	panel(false);
+	await settle();
+	const runs = JSON.stringify(h.api.runs);
+	for (const secret of ["wasmdroid-secret", "dev.debug.check", "IllegalState", "DebugCheck", "Broadcast"]) assert.ok(!runs.includes(secret), secret);
+	for (const r of h.api.runs) assert.deepEqual(Object.keys(r).filter((k) => !["reader", "at", "ended", "why", "rows", "lines"].includes(k)), [], JSON.stringify(r));
+	assert.deepEqual(h.api.runs.find((r) => r.reader === "crash")!.rows, { crash: 1 });
+	if (ANR_ALWAYS) assert.deepEqual(h.api.runs.find((r) => r.reader === "anr")!.rows, { anr: 1 });
+	assert.equal(h.api.runs.find((r) => r.reader === "log")!.lines, 4);
+});
+
+test("setDebugApi: the panel's session, as the components reach it", () => {
+	const api = debugSession();
+	setDebugApi(api);
+	assert.equal(debugApi(), api);
+	setDebugApi(null);
+	assert.equal(debugApi(), null);
+	api.machineEnded();
+});
+
+/** A source file as text, comments dropped (a comment may name a call). */
+const code = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+test("android.ts wires the session: ready with the terminal, every snapshot's hooks, the machine's end, installs, window.android", () => {
+	const src = code("../src/android.ts");
+	assert.match(src, /const debug = debugSession\(\{ save: \(blob, name\) => void downloadBlob\(blob, name, false, false\) \}\);\nsetDebugApi\(debug\);\npage\.debug = debug\.runs;/);
+	assert.match(src, /onBoot\.push\(\(\) => apk\.ready\(vm\), \(\) => files\.ready\(vm\), \(\) => term\.ready\(vm\), \(\) => debug\.ready\(vm, 0\), \(\) => tweak\(vm\)\)/);
+	assert.match(src, /\t\tterm\.ready\(vm\);\n\t\tdebug\.ready\(vm, 0\);\n/);
+	assert.equal(src.split("debug.machineEnded()").length, src.split("term.machineEnded()").length, "beside each term.machineEnded()");
+	assert.equal(src.split("debug.beforeSnapshot()").length - 1, 2, "Save snapshot's hook and Save my phone's");
+	assert.match(src, /const goesOn = \(\) => \{\n\s*touch\.saving = false;\n\s*debug\.afterSnapshot\(\);\n\s*\};/);
+	assert.match(src, /installed: \(pkg\) => debug\.installed\(pkg\)/);
+	assert.ok(!/debug\.runs\.\w|JSON\.stringify\(debug/.test(src), "the runs go to window.android as they are");
+});
+
+test("the panel: Live log is LogPane's tab; Crashes has Download full log", () => {
+	const panelSrc = code("../src/components/android/DebugPanel.tsx");
+	assert.match(panelSrc, /\["crashes", CrashesPane\],\n\t\["log", LogPane\],/);
+	const crashes = code("../src/components/android/CrashesPane.tsx");
+	assert.match(crashes, /debugApi\(\)\?\.download\(\)/);
+	assert.match(crashes, /className="btn btn-sm dbg-dl"/);
+	const pane = code("../src/components/android/LogPane.tsx");
+	for (const call of ["pickApp(", "pause(", "clear()", "filter("]) assert.ok(pane.includes(call), call);
+	assert.match(pane, /logView\(/);
+	assert.match(pane, /role="log"/);
+});

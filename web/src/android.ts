@@ -100,6 +100,8 @@
 // the shell and the processes of its session are in no save; Off and Stop end it with the machine (machineEnded, no
 // wait), and so does the machine's own end; a restore or a reload starts with none. What is typed and printed goes to
 // the terminal only: window.android.term holds its runs, the status line `term` its states.
+// The Debug panel's session (android-debug.ts) starts with the terminal, ends its readers in every snapshot's hook and
+// starts them again when the phone goes on; window.android.debug holds its runs.
 // Input: the screen is Android's touchscreen (kwinput's tablet, kwinput.touch=1 on LINEAGE_CMDLINE): a press, a drag
 // and a release of the mouse, a finger or a pen are one finger (android-input.ts), a right click is Back, the wheel
 // scrolls (a short swipe at the pointer; Ctrl and the wheel zoom the page); no pointer lock. Keys go to Android while
@@ -155,10 +157,11 @@ import { SetRestorer, spawnSetWorker } from "./android-set-restore.ts";
 import { parseSets, plainPlan, planSet, setIdOf, setKeep, storageRoom, type SetId, type SetPlan, type SetsIndex } from "./android-sets.ts";
 import { SetDecodeError } from "./set-decode.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
+import { debugSession } from "./android-debug.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setDebugApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -369,6 +372,7 @@ const apk = apkInstall({
 	},
 	saveFile: (f) => void loadSaveFile(f),
 	dataBlocks: filesDataBlocks,
+	installed: (pkg) => debug.installed(pkg),
 	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
 	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
 	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
@@ -405,6 +409,10 @@ page.files = files.runs;
 const term = termSession({ ui: uiTerm, status: (v) => status("term", v), sink: async () => (await import("./android-wterm.ts")).mountTerm(document.getElementById("term-host")!) });
 setTermApi(term);
 page.term = term.runs;
+// The Debug panel's session: its readers start with the phone and the panel; log text stays in the store and its files.
+const debug = debugSession({ save: (blob, name) => void downloadBlob(blob, name, false, false) });
+setDebugApi(debug);
+page.debug = debug.runs;
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -2101,11 +2109,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
 	// once Android's boot completed (at once after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => tweak(vm));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => debug.ready(vm, 0), () => tweak(vm));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
 		term.ready(vm);
+		debug.ready(vm, 0);
 	}
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);
@@ -2114,6 +2123,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		setRunningSince(null);
 		uiEnded();
 		term.machineEnded();
+		debug.machineEnded();
 	});
 	paint(vm);
 	inputs(vm);
@@ -2293,11 +2303,12 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
 			await waitForTweaks();
 			await night.hold();
-			// The terminal's shell ends before the snapshot, which ends the session (its note: Off's); from the hook's start the
-			// terminal has no machine (machineEnded, while END_SH runs), so neither the tile nor New shell starts one.
+			// The terminal's shell and the Debug panel's readers end before the snapshot, which ends the session (its note:
+			// Off's); from the hook's start neither has a machine (machineEnded, while END_SH runs), so nothing starts again.
 			const beforeSnapshot = () => {
-				const done = term.end("off");
+				const done = Promise.all([term.end("off"), debug.beforeSnapshot()]).then(() => {});
 				term.machineEnded();
+				debug.machineEnded();
 				return done;
 			};
 			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot }, f);
@@ -2315,7 +2326,10 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			status("save", `refused: ${saveRefusalText(why)}; ${ended ? "the session has ended" : "the session goes on"} (${secs()} s)`);
 			touch.saving = false;
 			// The phone runs on: New shell starts a shell again.
-			if (!ended) term.ready(vm);
+			if (!ended) {
+				term.ready(vm);
+				debug.ready(vm, 0);
+			}
 			const late = night.release();
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();
@@ -2437,9 +2451,13 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			sharedState(sf, { stage: "saving" });
 			uiShare({ stage: "saving" });
 		}
-		const goesOn = () => { touch.saving = false; };
-		// The terminal's shell ends before the snapshot (after the look check): a share's note says so, else a save's.
-		const beforeSnapshot = () => term.end(kind === "share" ? "share" : "save");
+		const goesOn = () => {
+			touch.saving = false;
+			debug.afterSnapshot();
+		};
+		// The terminal's shell and the Debug panel's readers end before the snapshot (after the look check): a share's note
+		// says so, else a save's.
+		const beforeSnapshot = () => Promise.all([term.end(kind === "share" ? "share" : "save"), debug.beforeSnapshot()]).then(() => {});
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;
@@ -2505,6 +2523,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		} finally {
 			phoneSaving = touch.saving = false;
 			uiSaving(false);
+			// A save that failed after its hook and before the phone went on: the readers start again.
+			debug.afterSnapshot();
 			const late = night.release();
 			if (late && !androidUi.get().ended) void applyNight(vm);
 		}
@@ -3062,6 +3082,7 @@ function inputs(vm: KernelHandle) {
 		if (!writesSaved()) {
 			void vm.stop({ reason: "stopped from the page" });
 			term.machineEnded();
+			debug.machineEnded();
 			return;
 		}
 		log(`[host] android: Off or Stop refused: ${SAVE_HOLDS}`);

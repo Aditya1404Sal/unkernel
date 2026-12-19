@@ -482,6 +482,29 @@ export const NO_CRASHES = "No crashes.";
 export const CRASH_KINDS: Record<CrashKind, string> = { crash: "Crash", native: "Native crash", anr: "Not responding" };
 export const COPY_LABEL = "Copy";
 export const COPIED_LABEL = "Copied";
+/** Download full log (CrashesPane.tsx): its name, its file's kind, and its name once the file went to the downloads. */
+export const DOWNLOAD_LOG_LABEL = "Download full log";
+export const DOWNLOAD_LOG_EXT = ".txt";
+export const DOWNLOADED_LABEL = "Downloaded";
+/** Live log (LogPane.tsx): the app picker, the filter, Pause, Resume, Clear, the live line, the lines' box and the note under it. */
+export const LOG_APP_LABEL = "App";
+export const LOG_PICK_APP = "Pick an app";
+export const LOG_FILTER = "Filter";
+export const LOG_FILTER_LABEL = "Filter the lines";
+export const PAUSE_LABEL = "Pause";
+export const RESUME_LABEL = "Resume";
+export const CLEAR_LABEL = "Clear";
+export const LOG_LIVE = "Live";
+export const LOG_PAUSED = "Paused";
+export const LOG_LINES_LABEL = "Log lines";
+export const LOG_NOTE = "Lines stay in this page only. A reload clears them.";
+export const LOG_NONE = "No lines yet.";
+export const LOG_NONE_MATCH = "No line matches the filter.";
+export const LOG_NO_APP = "No app installed yet: drop an APK on the phone, or pick an app above.";
+/** An app in the picker: its label and package, or its package. */
+export const logAppOption = (a: { pkg: string; label: string | null }) => (a.label ? `${a.label} · ${a.pkg}` : a.pkg);
+/** The live line's app: the app under test is "the app installed last". */
+export const logAppNote = (a: { pkg: string; label: string | null }, underTest: boolean) => `${a.label ?? a.pkg}${underTest ? ", the app installed last" : ""}`;
 /** Full screen's tile (#row-full): its icon alone below 640 px, so this is its name there. */
 export const FULL_SCREEN_LABEL = "Full screen";
 /** The panel's key bar: each key's face, and the spoken name of a key whose face is a symbol. */

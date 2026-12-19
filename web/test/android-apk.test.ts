@@ -70,7 +70,7 @@ test("androidReason: the text in Failure [...], brackets inside it kept; else th
 });
 
 /** apkInstall on fake page elements: `pick(file)` is a file picked with Install APK; `busy` what setBusy was told, `shares` its progress. */
-function page(busy?: () => string | undefined, dataBlocks?: () => number | undefined) {
+function page(busy?: () => string | undefined, dataBlocks?: () => number | undefined, installed?: (pkg: string) => void) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const statuses: Array<[string, string]> = [];
 	const cleared: string[] = [];
@@ -82,7 +82,7 @@ function page(busy?: () => string | undefined, dataBlocks?: () => number | undef
 	const explained = { n: 0 };
 	const apk = apkInstall({
 		zone: zone as unknown as HTMLElement, setBusy: (b, label, share) => void (told.push([b, label]), shares.push(share)), input: input as unknown as HTMLInputElement,
-		status: (k, v) => void (v === null ? cleared.push(k) : statuses.push([k, v])), log: () => {}, busy, explain: () => void explained.n++, dataBlocks,
+		status: (k, v) => void (v === null ? cleared.push(k) : statuses.push([k, v])), log: () => {}, busy, explain: () => void explained.n++, dataBlocks, installed,
 	});
 	const pick = (f: File) => {
 		input.files = [f];
@@ -595,6 +595,23 @@ test("apkInstall: an .apkm installs in one session and opens; the run records th
 		assert.ok(lines.some((l) => l.startsWith(`${head}part ${i} of 3 (${file}): sending 0.0 of `)), `part ${i}`);
 	assert.ok(lines.some((l) => /: sent 3 parts in \d+\.\d s; installing \(/.test(l)));
 	assert.deepEqual(p.toasts().at(-1), { msg: "Installed and opened: org.test.app", stay: true });
+});
+
+test("apkInstall: installed(pkg) once Android installed the package, also when it does not open; not for a failed install", async () => {
+	const got: string[] = [];
+	const run = async (o: Over) => {
+		const p = page(undefined, undefined, (pkg) => void got.push(pkg));
+		p.apk.ready(android(o).vm);
+		p.pick(apkm());
+		await ended(p);
+		return p.apk.runs[0]!.result;
+	};
+	assert.equal(await run({}), "opened");
+	assert.deepEqual(got, ["org.test.app"]);
+	assert.equal(await run({ exec: (x) => (x.startsWith("activity start-activity") ? done("Error: no window\n", 1) : undefined) }), "failed");
+	assert.deepEqual(got, ["org.test.app", "org.test.app"], "installed, though it did not open");
+	assert.equal(await run({ exec: (x) => (x === "package install-commit 7" ? done("Failure [INSTALL_FAILED_OLDER_SDK: x]\n", 1) : undefined) }), "failed");
+	assert.equal(got.length, 2, "Android refused it: nothing installed");
 });
 
 test("apkInstall: an .aab is refused before any guest call, with the panel opened", async () => {
