@@ -2442,6 +2442,35 @@ console.log(stdout.trim());
 		await assert.rejects(boot(t, { restore: snap, log: () => {} }), /snapshot: the snapshot has no vsock device, but this machine is given one/);
 	});
 
+	test("snapshot(): each resume makes a new boot_id", async (t) => {
+		const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+		const vm = await boot(t, { vsock: false, log: () => {} });
+		const a = screen(vm);
+		await a.waitFor(PROMPT);
+		vm.write("echo id-$(cat /proc/sys/kernel/random/boot_id)-end\n");
+		await a.waitFor(new RegExp(`id-${uuid}-end`));
+		const idA = a.s.text.match(new RegExp(`id-(${uuid})-end`))![1]!;
+		const snap = sdk.decodeSnapshot(sdk.encodeSnapshot(await vm.snapshot({ stop: true })));
+		// A resume in a new instance: its boot_id, read twice (it holds for the boot), and urandom's first 16 bytes.
+		const resume = async () => {
+			const vm2 = await boot(t, { vsock: false, restore: snap, log: () => {} });
+			const s = screen(vm2);
+			vm2.write("f=/proc/sys/kernel/random/boot_id; echo got-$(cat $f)-$(cat $f)-$(head -c 16 /dev/urandom | od -An -v -tx1 | tr -d ' \\n')-end\n");
+			const got = new RegExp(`got-(${uuid})-(${uuid})-([0-9a-f]{32})-end`);
+			await s.waitFor(got);
+			const [, id, again, rnd] = s.s.text.match(got)!;
+			assert.equal(again, id, "one boot_id for the whole boot");
+			await vm2.stop({ reason: "checked" });
+			return { id: id!, rnd: rnd! };
+		};
+		const b = await resume();
+		const c = await resume();
+		assert.notEqual(b.id, idA, "B's boot_id is not the saved machine's");
+		assert.notEqual(c.id, idA, "C's boot_id is not the saved machine's");
+		assert.notEqual(c.id, b.id, "B and C, resumed from one snapshot, have their own boot_id");
+		assert.notEqual(c.rnd, b.rnd, "B and C read their own /dev/urandom");
+	});
+
 	test("snapshot() leaves out the free pages: after a memory-heavy workload the file stays small, and tmpfs and a running process survive", async (t) => {
 		const vm = await boot(t, { vsock: false, log: () => {} });
 		assert.ok(vm instanceof sdk.KernelInstance);

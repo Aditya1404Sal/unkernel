@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aditya Salunkhe <aditya.salunkh919@gmail.com>
+Date: Sun, 20 Dec 2026 03:47:52 +0530
+Subject: [PATCH] random: let arch/wasm renew boot_id when it resumes a
+ snapshot
+
+kernel.random.boot_id is made at its first read and then kept for the
+life of the kernel. When arch/wasm (CONFIG_KW_PARK) saves a snapshot of
+a machine that has read it, every machine resumed from that snapshot
+reports the same boot_id, and user space that tells boots apart by it
+takes them for one boot.
+
+With CONFIG_KW_PARK, add_vmfork_randomness(), which arch/wasm calls
+when it resumes a snapshot, now also clears the boot_id, so that
+proc_do_uuid() makes a new one at the next read. Nothing else runs yet
+when arch/wasm calls it, so no reader sees the value half cleared. The
+array moves above add_vmfork_randomness() to be in scope there.
+---
+ drivers/char/random.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/char/random.c b/drivers/char/random.c
+--- a/drivers/char/random.c
++++ b/drivers/char/random.c
+@@ -967,6 +967,11 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
+ 		credit_init_bits(len * 8);
+ }
+ 
++#ifdef CONFIG_SYSCTL
++/* kernel.random.boot_id: proc_do_uuid() makes it at the first read. */
++static u8 sysctl_bootid[UUID_SIZE];
++#endif
++
+ /* arch/wasm (CONFIG_KW_PARK) calls it when it resumes from a snapshot. */
+ #if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
+ static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
+@@ -983,6 +988,10 @@ void __cold add_vmfork_randomness(const void *unique_vm_id, size_t len)
+ 		crng_reseed(NULL);
+ 		pr_notice("crng reseeded due to virtual machine fork\n");
+ 	}
++#if IS_ENABLED(CONFIG_KW_PARK) && IS_ENABLED(CONFIG_SYSCTL)
++	/* A resumed snapshot is a new boot: the next read makes a new boot_id. */
++	memset(sysctl_bootid, 0, sizeof(sysctl_bootid));
++#endif
+ 	blocking_notifier_call_chain(&vmfork_chain, 0, NULL);
+ }
+ #if IS_MODULE(CONFIG_VMGENID)
+@@ -1614,7 +1623,6 @@ const struct file_operations urandom_fops = {
+ static int sysctl_random_min_urandom_seed = CRNG_RESEED_INTERVAL / HZ;
+ static int sysctl_random_write_wakeup_bits = POOL_READY_BITS;
+ static int sysctl_poolsize = POOL_BITS;
+-static u8 sysctl_bootid[UUID_SIZE];
+ 
+ /*
+  * This function is used to return both the bootid UUID, and random
