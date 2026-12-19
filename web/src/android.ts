@@ -34,6 +34,7 @@
 // defaultRestore, the count from visitCpus before any fetch; 15 and 16 boot fresh where they have no set; ?fresh=1:
 // boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
+// Local runs accept ?memory=2048, ?memory=3072 or ?memory=4096. A size without a bundled snapshot boots fresh.
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
@@ -170,7 +171,7 @@ import {
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus, wakeAfterRestore,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { LOCAL_RUN, PAGE_BASE, PHONE_MEMORY_MIB, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
@@ -284,7 +285,7 @@ const storedRes = (): Res => {
 };
 /** LineageOS's screen (the chosen size's: useScreen at Start), and the machine a fresh boot gets: bootCpus and MEMORY_MIB (a restore gets its snapshot's CPUs and memory). */
 let W: number = RES["1080"].width, H: number = RES["1080"].height, DPI: number = RES["1080"].dpi;
-const MEMORY_MIB = GUEST_MEMORY_MIB;
+const MEMORY_MIB = PHONE_MEMORY_MIB ?? GUEST_MEMORY_MIB;
 const DEV = import.meta.env.DEV;
 /** The visit's wish for a CPU count (cpusChosen): ?cpus=, else the stored choice, and this machine's cores. */
 const cpuWish: CpuWish = { param: q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
@@ -1051,6 +1052,8 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
 		worker: true, cpus: restore ? restore.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.memory.byteLength / 1048576 : MEMORY_MIB,
+		// A smaller fallback would save a phone that cannot continue at the requested size.
+		...(MEMORY_MIB !== GUEST_MEMORY_MIB ? { memoryFallbackMiB: [] } : {}),
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...disk }],
@@ -1387,6 +1390,10 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			status("cpus", counts.why);
 			cpusShown(counts);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
+			if (LOCAL_RUN) {
+				const mismatch = memoryRefusal(r.m, MEMORY_MIB);
+				if (mismatch) throw mismatch;
+			}
 			const p = planOf(r.m, r.url, PAGE, s, !!net, disk, RES[res]);
 			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
 			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, signal) : undefined;
@@ -1616,6 +1623,7 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
 }
 
 async function main() {
+	if (PHONE_MEMORY_MIB === null) return setCircle({ kind: "failed", text: "Choose ?memory=2048, ?memory=3072 or ?memory=4096, then reload." });
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();
@@ -1632,7 +1640,7 @@ async function main() {
 			again();
 			return setCircle({ kind: "failed", text: DELETE_OTHER_TAB });
 		}
-		// Another version's saved phone keeps the visitor's choices (no other version's saved phone is touched).
+		// A save for another version or memory size keeps the visitor's choices.
 		const othersSaved = await otherSaves(version);
 		const removal = await phone.withLock(() => deleteStored(localStorage, { saved: all, android: version, othersSaved }), holds)
 			.then((r) => (r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
@@ -2832,7 +2840,7 @@ async function saveAndSwitch() {
 	await switchFlow(version, v, {
 		save: (onProgress) => save("save", onProgress),
 		// Without Web Locks another tab's download could not be told apart: the next page fetches its own.
-		prefetch: async (signal, onProgress) => (page && locks
+		prefetch: async (signal, onProgress) => (page && locks && MEMORY_MIB === GUEST_MEMORY_MIB
 			? prefetchVersion(v, { page: PAGE, signal, locks, onProgress, served: servedFor(page, v), set, get: getItem, judge: judgeOf, saveNeed })
 			: "skipped"),
 		go: () => switchAndroid(v),

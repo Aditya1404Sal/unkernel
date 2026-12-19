@@ -11,7 +11,8 @@
 import { checkSaveManifest, diskMismatch, type SaveManifest } from "./android-manifest.ts";
 import { isPlainName } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
-import { releaseName } from "./releases.ts";
+import { LOCAL_MEMORY_SIZES, RELEASE_MEMORY_MIB, releaseName } from "./releases.ts";
+import { LOCAL_RUN, PHONE_MEMORY_MIB } from "./wasmdroid.ts";
 import { opfsBlocker } from "../../js/web/opfs.ts";
 
 const CURRENT = "current";
@@ -236,9 +237,13 @@ export interface PhoneSlot {
 	withLock<T>(fn: () => Promise<T>, holds: () => boolean): Promise<T | "other-tab">;
 }
 
+const visitSize = PHONE_MEMORY_MIB ?? RELEASE_MEMORY_MIB;
+
 /** Version `v`'s saved phone: 17's is the folder and lock of every save before versions (wasmdroid-saved, kwdisk:android). */
-export function savedPhone(v: AndroidVersion): PhoneSlot {
-	const dir = VERSIONS[v].savedDir, lock = lockOf(v);
+export function savedPhone(v: AndroidVersion, memoryMiB = visitSize): PhoneSlot {
+	// A local high-memory save must not replace the regular phone. Both use the same working disk under one lock.
+	const base = VERSIONS[v].savedDir, lock = lockOf(v);
+	const dir = memoryMiB === RELEASE_MEMORY_MIB ? base : `${base}-${memoryMiB}`;
 	return {
 		dir, lock,
 		read: (root) => readIn(dir, v, root),
@@ -249,9 +254,14 @@ export function savedPhone(v: AndroidVersion): PhoneSlot {
 	};
 }
 
-/** Whether a version other than `v` has a saved phone in this browser, one this page reads or not. */
-export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<boolean> {
-	for (const o of ANDROID_VERSIONS) if (o !== v && (await savedPhone(o).read(root)) !== null) return true;
+/** Whether another version or local memory size keeps a phone, so Delete preserves the shared choices. */
+export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHandle, local = LOCAL_RUN): Promise<boolean> {
+	for (const size of local ? LOCAL_MEMORY_SIZES : [visitSize]) {
+		for (const o of ANDROID_VERSIONS) {
+			if (o === v && size === visitSize) continue;
+			if (await savedPhone(o, size).read(root) !== null) return true;
+		}
+	}
 	return false;
 }
 

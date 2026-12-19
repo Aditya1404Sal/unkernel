@@ -24,6 +24,9 @@ export const RELEASE_CHANGES: readonly string[] = [
 
 /** The guest memory this release's phones run (android-manifest.ts GUEST_MEMORY_MIB): part of its build, as a save's memoryMiB. */
 export const RELEASE_MEMORY_MIB = 2048;
+/** Choices for a local build and its visits. The bundled sets use RELEASE_MEMORY_MIB. */
+export const LOCAL_MEMORY_SIZES = [RELEASE_MEMORY_MIB, 3072, 4096] as const;
+export const localMemory = (value: string) => LOCAL_MEMORY_SIZES.find((size) => String(size) === value);
 /** A kept release's memory when /releases.json names none: the releases listed before memory joined the build ran 2048 MiB. */
 const UNLISTED_MEMORY_MIB = 2048;
 
