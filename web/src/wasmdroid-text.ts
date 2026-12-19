@@ -3,7 +3,7 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
 // relay's, the root terminal's, the Debug panel's and What's new's copy, without a DOM.
 
-import type { CrashKind, DebugTab } from "./android-ui.ts";
+import type { CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
 import type { CpuCount } from "./android-manifest.ts";
 import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
@@ -474,6 +474,19 @@ export const DEBUG_TIP = "Your app's crashes, a live log, adb for Android Studio
 export const debugTileLabel = (unseen: number) => (unseen === 0 ? DEBUG_LABEL : `${DEBUG_LABEL}, ${unseen} new crash${unseen === 1 ? "" : "es"}`);
 /** The tabs' names (Crashes has its rows' count after it). */
 export const DEBUG_TABS: Record<DebugTab, string> = { crashes: "Crashes", log: "Live log", adb: "adb", device: "Device" };
+/** Device (DevicePane.tsx): the Network row's name, each pick's name and the line under the row, the kept line, and the note when a pick failed. */
+export const NET_LABEL = "Network";
+export const NET_SPEED_LABEL = "Network speed";
+export const NET_NAMES: Record<NetPreset, string> = { fast: "Fast", "4g": "4G", "3g": "3G", slow: "Slow", offline: "Offline" };
+export const NET_NOTES: Record<NetPreset, string> = {
+	fast: "As fast as the relay",
+	"4g": "About 10 Mbit/s, 50 ms delay",
+	"3g": "About 1.5 Mbit/s, 150 ms delay",
+	slow: "About 400 kbit/s, 400 ms delay",
+	offline: "No internet; apps see no network",
+};
+export const DEVICE_KEPT = "Screen, language, time zone and location are kept in your saved phone; network speed is this page's and is not saved.";
+export const netFailed = (why: string) => `The network did not change: ${why}`;
 /** Crashes (CrashesPane.tsx): the note over the rows, the two groups, a group with none, each kind's name, Copy. */
 export const CRASHES_NOTE = "Newest first. Your app's crashes come first.";
 export const CRASHES_MINE = "Your app";

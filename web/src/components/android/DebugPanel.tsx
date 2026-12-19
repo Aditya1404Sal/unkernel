@@ -7,12 +7,14 @@ import { debugShown, phoneDebugOf, uiDebugOpen, uiDebugTab, useAndroidUi, type D
 import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS } from "../../wasmdroid-text.ts";
 import { BugIcon } from "../icons.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
+import { DevicePane } from "./DevicePane.tsx";
 import { LogPane } from "./LogPane.tsx";
 
 /** The tabs that have a pane, in their order: a tab comes with its line here. */
 const TABS: readonly (readonly [DebugTab, ComponentType])[] = [
 	["crashes", CrashesPane],
 	["log", LogPane],
+	["device", DevicePane],
 ];
 
 /** Closes the panel; the focus goes back to the tile (the page's own scroll stays where the column puts it). */

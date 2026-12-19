@@ -26,6 +26,7 @@
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 import { useSyncExternalStore } from "react";
 import type { DebugApi } from "./android-debug.ts";
+import type { NetApi } from "./android-net.ts";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
@@ -758,6 +759,10 @@ let debugApiNow: DebugApi | null = null;
 /** The Debug panel's session (android.ts makes it), which the panes call; null: none. */
 export const setDebugApi = (api: DebugApi | null) => void (debugApiNow = api);
 export const debugApi = () => debugApiNow;
+let netApiNow: NetApi | null = null;
+/** The network speed's session (android.ts makes it), which the Device pane calls; null: none. */
+export const setNetApi = (api: NetApi | null) => void (netApiNow = api);
+export const netApi = () => netApiNow;
 
 /** How long a toast shows, and how long one that stays shows at most. */
 export const TOAST_MS = 6000, STAY_MS = 15000;

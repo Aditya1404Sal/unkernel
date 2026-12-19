@@ -158,10 +158,11 @@ import { parseSets, plainPlan, planSet, setIdOf, setKeep, storageRoom, type SetI
 import { SetDecodeError } from "./set-decode.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { debugSession } from "./android-debug.ts";
+import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setDebugApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setDebugApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -413,6 +414,10 @@ page.term = term.runs;
 const debug = debugSession({ save: (blob, name) => void downloadBlob(blob, name, false, false) });
 setDebugApi(debug);
 page.debug = debug.runs;
+// The Debug panel's network speed: the running machine's worker holds the shape; the tab's phone is the store's.
+let netVm: WorkerKernel | null = null;
+const netSession = netControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm });
+setNetApi(netSession);
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -2105,6 +2110,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	setCircle({ kind: "running" });
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
+	netVm = vm;
 	prefetchFor(vm, s);
 	facts.display = "scanout";
 	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
@@ -2124,6 +2130,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		uiEnded();
 		term.machineEnded();
 		debug.machineEnded();
+		if (netVm === vm) netVm = null;
 	});
 	paint(vm);
 	inputs(vm);
@@ -2306,7 +2313,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// The terminal's shell and the Debug panel's readers end before the snapshot, which ends the session (its note:
 			// Off's); from the hook's start neither has a machine (machineEnded, while END_SH runs), so nothing starts again.
 			const beforeSnapshot = () => {
-				const done = Promise.all([term.end("off"), debug.beforeSnapshot()]).then(() => {});
+				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot()]).then(() => {});
 				term.machineEnded();
 				debug.machineEnded();
 				return done;
@@ -2454,10 +2461,11 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		const goesOn = () => {
 			touch.saving = false;
 			debug.afterSnapshot();
+			netSession.afterSnapshot();
 		};
 		// The terminal's shell and the Debug panel's readers end before the snapshot (after the look check): a share's note
 		// says so, else a save's.
-		const beforeSnapshot = () => Promise.all([term.end(kind === "share" ? "share" : "save"), debug.beforeSnapshot()]).then(() => {});
+		const beforeSnapshot = () => Promise.all([term.end(kind === "share" ? "share" : "save"), debug.beforeSnapshot(), netSession.beforeSnapshot()]).then(() => {});
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;
@@ -2525,6 +2533,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			uiSaving(false);
 			// A save that failed after its hook and before the phone went on: the readers start again.
 			debug.afterSnapshot();
+			netSession.afterSnapshot();
 			const late = night.release();
 			if (late && !androidUi.get().ended) void applyNight(vm);
 		}

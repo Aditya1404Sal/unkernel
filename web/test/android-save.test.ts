@@ -400,7 +400,7 @@ test("Advanced's Save snapshot leaves no machine to the terminal and the Debug p
 	assert.ok(button.length > 0);
 	// The shell's end and the readers' starts, and in the same task the tile and New shell go off (machineEnded), not once
 	// END_SH returned: no shell or reader can start while END_SH runs or in the quiet before the snapshot.
-	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = Promise\.all\(\[term\.end\("off"\), debug\.beforeSnapshot\(\)\]\)\.then\(\(\) => \{\}\);\n\s*term\.machineEnded\(\);\n\s*debug\.machineEnded\(\);\n\s*return done;\n\s*\};/);
+	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = Promise\.all\(\[term\.end\("off"\), debug\.beforeSnapshot\(\), netSession\.beforeSnapshot\(\)\]\)\.then\(\(\) => \{\}\);\n\s*term\.machineEnded\(\);\n\s*debug\.machineEnded\(\);\n\s*return done;\n\s*\};/);
 	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), beforeSnapshot \}, f\)/);
 	assert.ok(!button.includes(".then(() => term.machineEnded())"), "machineEnded is not left until END_SH returned");
 	// A refused save: the phone runs on, New shell works again and the readers start again.
