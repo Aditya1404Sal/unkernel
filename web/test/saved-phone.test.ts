@@ -49,7 +49,14 @@ test("different memory sizes share a disk lock but save and delete independently
 	assert.ok(await large.read(root));
 	assert.equal(await otherSaves("17", root, true), true);
 	assert.equal((await savedIn(root)).manifest.phoneId, "A");
+	const medium = savedPhone("17", 3072);
+	assert.equal(medium.lock, normal.lock);
+	assert.equal(await medium.read(root), null);
+	await save(root, "C", true, medium.begin);
 	await large.remove(root);
+	assert.ok(await medium.read(root));
+	assert.equal(await otherSaves("17", root, true), true);
+	await medium.remove(root);
 	assert.equal(await otherSaves("17", root, true), false);
 	assert.equal(await large.read(root), null);
 	assert.equal((await savedIn(root)).manifest.phoneId, "A");

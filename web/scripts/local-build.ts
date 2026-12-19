@@ -35,6 +35,6 @@ export function localMemoryFor(env: Record<string, string | undefined>, local: b
 	if (mib === undefined) return undefined;
 	if (!local) throw new Error("KW_WASMDROID_MEMORY_MIB requires KW_WASMDROID_LOCAL=1");
 	const size = localMemory(mib);
-	if (size === undefined) throw new Error("KW_WASMDROID_MEMORY_MIB must be 2048 or 4096");
+	if (size === undefined) throw new Error("KW_WASMDROID_MEMORY_MIB must be 2048, 3072 or 4096");
 	return size;
 }

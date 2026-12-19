@@ -34,7 +34,7 @@
 // defaultRestore, the count from visitCpus before any fetch; 15 and 16 boot fresh where they have no set; ?fresh=1:
 // boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
-// Local runs accept ?memory=2048 or ?memory=4096. A size without a bundled snapshot boots fresh.
+// Local runs accept ?memory=2048, ?memory=3072 or ?memory=4096. A size without a bundled snapshot boots fresh.
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
@@ -1623,7 +1623,7 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
 }
 
 async function main() {
-	if (PHONE_MEMORY_MIB === null) return setCircle({ kind: "failed", text: "Choose ?memory=2048 or ?memory=4096, then reload." });
+	if (PHONE_MEMORY_MIB === null) return setCircle({ kind: "failed", text: "Choose ?memory=2048, ?memory=3072 or ?memory=4096, then reload." });
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();

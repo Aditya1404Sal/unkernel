@@ -3805,9 +3805,9 @@ page restores (`web/public/lineage/v10/<version>/<size>/set.json`, `sets.json` a
 folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 
-A local Android page accepts `?memory=2048` or `?memory=4096` in MiB. The URL
+A local Android page accepts `?memory=2048`, `?memory=3072` or `?memory=4096` in MiB. The URL
 takes precedence over the optional build setting `KW_WASMDROID_MEMORY_MIB`
-(the same two choices, default 2048). The 4096 MiB visit skips the bundled
+(the same three choices, default 2048). A 3072 or 4096 MiB visit skips the bundled
 2048 MiB set and boots fresh unless given a matching restore link. Each size
 has its own saved-phone folder. They share the version's lock and temporary
 working disk, which each boot resets or seeds from its snapshot. Hosted

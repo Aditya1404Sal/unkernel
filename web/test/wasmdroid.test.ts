@@ -15,12 +15,12 @@ import { DAILY_LIMIT_HINT, LOCAL_RUN, LOCAL_SESSION_TOKEN, localRelayHost, PAGE_
 test("only a local build can set a default guest memory", () => {
 	assert.equal(localMemoryFor({}, true), undefined);
 	assert.equal(localMemoryFor({}, false), undefined);
-	for (const mib of ["2048", "4096"]) {
+	for (const mib of ["2048", "3072", "4096"]) {
 		assert.equal(localMemoryFor({ KW_WASMDROID_MEMORY_MIB: mib }, true), Number(mib));
 		assert.throws(() => localMemoryFor({ KW_WASMDROID_MEMORY_MIB: mib }, false), /KW_WASMDROID_LOCAL/);
 	}
 	for (const mib of ["", "1024", "4096.0", "8192"]) {
-		assert.throws(() => localMemoryFor({ KW_WASMDROID_MEMORY_MIB: mib }, true), /2048 or 4096/);
+		assert.throws(() => localMemoryFor({ KW_WASMDROID_MEMORY_MIB: mib }, true), /2048, 3072 or 4096/);
 	}
 });
 test("a local visit can override the build default, and rejects ambiguous or unsupported sizes", () => {
@@ -32,6 +32,13 @@ test("a local visit can override the build default, and rejects ambiguous or uns
 		assert.equal(visitMemory(new URLSearchParams(q), true), null);
 		assert.equal(visitMemory(new URLSearchParams(q), false), 2048);
 	}
+});
+test("3072 MiB overrides the build default and skips bundled sets only on local pages", () => {
+	const q = new URLSearchParams("memory=3072&start=1");
+	assert.equal(visitMemory(q, true, 4096), 3072);
+	assert.equal(visitMemory(q, false), 2048);
+	assert.deepEqual(siteStart(q, "1080", "17", 4, true), { restore: null, auto: true });
+	assert.equal(siteStart(q, "1080", "17", 4, false).restore, defaultRestore("17", "1080", 4));
 });
 test("only a larger local phone skips the bundled snapshot, preserving Start and explicit restore links", () => {
 	const q = new URLSearchParams("memory=4096&start=1");

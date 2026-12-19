@@ -64,8 +64,8 @@ function Developers() {
 				<li><C>?restore=URL</C> restores the snapshot a manifest.json on this site names, or one of a snapshot set (below).</li>
 				<li><C>?cpus=4</C> or <C>?cpus=8</C> picks the CPU count; without it the page takes the last choice made in this browser, else 4.
 					A count the page cannot offer gives the next one below, and the status line cpus says why.</li>
-				{LOCAL_RUN && <li><C>?memory=2048</C> or <C>?memory=4096</C> selects the guest RAM in MiB for this visit.
-					Each size keeps its own saved phone. A new 4096 MiB phone boots from scratch and takes longer to start.
+				{LOCAL_RUN && <li><C>?memory=2048</C>, <C>?memory=3072</C> or <C>?memory=4096</C> selects the guest RAM in MiB for this visit.
+					Each size keeps its own saved phone. A new 3072 or 4096 MiB phone boots from scratch and takes longer to start.
 					{PHONE_MEMORY_MIB && <> This visit uses {PHONE_MEMORY_MIB} MiB.</>}</li>}
 				<li><C>?dark=1</C> or <C>?dark=0</C> picks Android's dark or light look, whatever the page's Theme.</li>
 				<li><C>?wisp=URL</C> picks the Wisp server that gives Android its network (without it, the servers this build was made
