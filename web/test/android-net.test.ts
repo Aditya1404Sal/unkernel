@@ -104,6 +104,18 @@ test("net: a snapshot brings eth0 up first and down again after while Offline st
 	assert.equal(h.events.length, 2, "once per snapshot");
 });
 
+test("net: a new machine puts the network back to Fast with its shape cleared", async () => {
+	const h = fakeVm(), net = session(h);
+	await net.set("offline");
+	h.events.length = 0;
+	net.ready();
+	assert.equal(pick(), "fast");
+	assert.deepEqual(h.events, ["shape none"], "no command: the new machine's network is up");
+	await net.beforeSnapshot();
+	net.afterSnapshot();
+	assert.deepEqual(h.events, ["shape none"], "nothing of Offline is left to lift");
+});
+
 test("net: the notes and the kept line are the mockup's", () => {
 	assert.deepEqual(NET_NOTES, {
 		fast: "As fast as the relay",

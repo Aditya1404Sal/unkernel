@@ -647,7 +647,7 @@ const code = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 test("android.ts wires the session: ready with the terminal, every snapshot's hooks, the machine's end, installs, window.android", () => {
 	const src = code("../src/android.ts");
 	assert.match(src, /const debug = debugSession\(\{ save: \(blob, name\) => void downloadBlob\(blob, name, false, false\) \}\);\nsetDebugApi\(debug\);\npage\.debug = debug\.runs;/);
-	assert.match(src, /onBoot\.push\(\(\) => apk\.ready\(vm\), \(\) => files\.ready\(vm\), \(\) => term\.ready\(vm\), \(\) => debug\.ready\(vm, 0\), \(\) => tweak\(vm\)\)/);
+	assert.match(src, /onBoot\.push\(\(\) => apk\.ready\(vm\), \(\) => files\.ready\(vm\), \(\) => term\.ready\(vm\), \(\) => debug\.ready\(vm, 0\), \(\) => deviceSession\.ready\(vm\), \(\) => tweak\(vm\)\)/);
 	assert.match(src, /\t\tterm\.ready\(vm\);\n\t\tdebug\.ready\(vm, 0\);\n/);
 	assert.equal(src.split("debug.machineEnded()").length, src.split("term.machineEnded()").length, "beside each term.machineEnded()");
 	assert.equal(src.split("debug.beforeSnapshot()").length - 1, 2, "Save snapshot's hook and Save my phone's");

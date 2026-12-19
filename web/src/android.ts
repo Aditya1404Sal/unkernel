@@ -158,11 +158,12 @@ import { parseSets, plainPlan, planSet, setIdOf, setKeep, storageRoom, type SetI
 import { SetDecodeError } from "./set-decode.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { debugSession } from "./android-debug.ts";
+import { deviceControl } from "./android-device.ts";
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, answerReplace, askCpus, askDeleteSave, askReceiveRunning, askReplace, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setDebugApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setDebugApi, setDeviceApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -418,6 +419,9 @@ page.debug = debug.runs;
 let netVm: WorkerKernel | null = null;
 const netSession = netControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm });
 setNetApi(netSession);
+// The phone's screen, language, time zone and location: set and read on the running machine; a new machine starts at Fast.
+const deviceSession = deviceControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm, version, res: () => androidUi.get().res, pageZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
+setDeviceApi(deviceSession);
 // Load from file (the landing's save slot): its hidden file input; a .wasmdroid file dropped on the page goes the same way.
 const loadInput = $<HTMLInputElement>("loadfile");
 $<HTMLButtonElement>("load-file").addEventListener("click", () => loadInput.click());
@@ -2111,16 +2115,18 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	status("stage", `${booted ? "booting" : "restored"}, running (${vm.stats().cpus} CPUs, ${vm.transport}) at ${secs()} s`);
 	(globalThis as { vm?: KernelHandle }).vm = vm;
 	netVm = vm;
+	netSession.ready();
 	prefetchFor(vm, s);
 	facts.display = "scanout";
 	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
 	// once Android's boot completed (at once after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => debug.ready(vm, 0), () => tweak(vm));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => debug.ready(vm, 0), () => deviceSession.ready(vm), () => tweak(vm));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
 		term.ready(vm);
 		debug.ready(vm, 0);
+		deviceSession.ready(vm);
 	}
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);

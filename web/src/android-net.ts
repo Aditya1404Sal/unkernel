@@ -22,6 +22,8 @@ const EXEC_MS = 10_000;
 export interface NetApi {
 	/** Picks `p`; resolves to "" once done, else why not (the store's note says it too). */
 	set(p: NetPreset): Promise<string>;
+	/** A new machine is up: Fast, with no shape, as a new page has it. */
+	ready(): void;
 	/** A snapshot comes: eth0 is up while it is taken, with Offline still picked. */
 	beforeSnapshot(): Promise<void>;
 	/** The snapshot is over and the phone goes on: Offline's eth0 goes down again. */
@@ -65,6 +67,12 @@ export function netControl(o: { phone: () => number; vm: () => WorkerKernel | nu
 	}
 
 	return {
+		ready() {
+			current = "fast";
+			lifted = false;
+			o.vm()?.netShape(null);
+			uiPhoneDebug(o.phone(), (d) => ({ device: { ...d.device, net: "fast", note: null } }));
+		},
 		set: (p) => (chain = chain.then(() => apply(p), () => apply(p))) as Promise<string>,
 		async beforeSnapshot() {
 			const vm = o.vm();

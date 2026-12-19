@@ -486,6 +486,32 @@ export const NET_NOTES: Record<NetPreset, string> = {
 	offline: "No internet; apps see no network",
 };
 export const DEVICE_KEPT = "Screen, language, time zone and location are kept in your saved phone; network speed is this page's and is not saved.";
+export const SCREEN_LABEL = "Screen";
+export const SCREEN_NAMES = { small: "Small phone", this: "This phone (default)", large: "Large phone", tablet: "Tablet", custom: "Custom…" } as const;
+export const SCREEN_SIZE = (w: number, h: number, dpi: number) => `${w} × ${h} px · ${dpi} dpi`;
+export const SIZE_LABELS = { w: "Width in pixels", h: "Height in pixels", dpi: "Density in dpi" } as const;
+export const LANG_LABEL = "Language";
+export const LANGUAGE_LABELS: Record<string, string> = {
+	"en-US": "English (United States)", "en-GB": "English (United Kingdom)", "de-DE": "Deutsch (Deutschland)", "es-ES": "Español (España)",
+	"fr-FR": "Français (France)", "hi-IN": "हिन्दी (भारत)", "ja-JP": "日本語 (日本)", "ar-EG": "العربية (مصر)",
+};
+export const ZONE_LABEL = "Time zone";
+export const ZONE_LABELS: Record<string, string> = {
+	auto: "Same as this computer", UTC: "UTC", "Europe/Helsinki": "Helsinki (UTC+2)", "America/New_York": "New York (UTC−5)",
+	"Asia/Kolkata": "Kolkata (UTC+5:30)", "Asia/Tokyo": "Tokyo (UTC+9)",
+};
+export const LOC_LABEL = "Location";
+export const LOC_NAMES = { off: "Off", city: "City", custom: "Custom" } as const;
+export const LOC_OFF_NOTE = "The phone has no location.";
+export const CITY_LABEL = "City";
+export const CITY_LABELS: readonly string[] = ["Helsinki, Finland", "London, United Kingdom", "New York, United States", "São Paulo, Brazil", "Mumbai, India", "Tokyo, Japan"];
+export const LAT_LABEL = "Latitude";
+export const LON_LABEL = "Longitude";
+export const RESET_LABEL = "Reset to default";
+export const DEVICE_REFUSED_SIZE = "Give whole numbers: width and height from 320 to 3840 px, density from 120 to 800 dpi.";
+export const DEVICE_REFUSED_LOCATION = "Give a latitude from −90 to 90 and a longitude from −180 to 180.";
+export const DEVICE_NOT_KNOWN = "The panel does not know that choice.";
+export const deviceFailed = (why: string) => `The phone did not change: ${why}`;
 export const netFailed = (why: string) => `The network did not change: ${why}`;
 /** Crashes (CrashesPane.tsx): the note over the rows, the two groups, a group with none, each kind's name, Copy. */
 export const CRASHES_NOTE = "Newest first. Your app's crashes come first.";
