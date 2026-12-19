@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The Debug panel's Live log tab: one app's lines from the panel's session (debugApi), its picker, filter, Pause and
 // Clear; the newest matching lines (logView), kept scrolled to the newest unless the person scrolled up.
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { logView } from "../../android-logcat.ts";
-import { debugApi, debugShown, phoneDebugOf, useAndroidUi, type AppRef } from "../../android-ui.ts";
+import { debugApi, debugShown, phoneDebugOf, useAndroidUi, type AppRef, type LogLine } from "../../android-ui.ts";
 import {
 	CLEAR_LABEL, LOG_APP_LABEL, LOG_FILTER, LOG_FILTER_LABEL, LOG_LINES_LABEL, LOG_LIVE, LOG_NO_APP, LOG_NONE, LOG_NONE_MATCH, LOG_NOTE, LOG_PAUSED, LOG_PICK_APP,
 	PAUSE_LABEL, RESUME_LABEL, logAppNote, logAppOption,
@@ -15,9 +15,10 @@ import { PauseIcon, PlayIcon } from "../icons.tsx";
 const STICK_PX = 24;
 
 export function LogPane() {
-	const d = useAndroidUi((s) => phoneDebugOf(s));
+	const log = useAndroidUi((s) => phoneDebugOf(s).log);
+	const app = useAndroidUi((s) => phoneDebugOf(s).app);
+	const apps = useAndroidUi((s) => phoneDebugOf(s).apps);
 	const shown = useAndroidUi(debugShown);
-	const { app, apps, log } = d;
 	const view = useMemo(() => logView(log.lines, log.filter), [log.lines, log.filter]);
 	// The app under test first, then the other apps (and the app followed, should no list have it).
 	const options = useMemo(() => {
@@ -60,12 +61,17 @@ export function LogPane() {
 		</div>
 		<div ref={box} className="dbg-log" role="log" aria-label={LOG_LINES_LABEL} onScroll={onScroll}>
 			{view.length === 0 && <p className="dbg-log-none">{log.lines.length ? LOG_NONE_MATCH : LOG_NONE}</p>}
-			{view.map((l) => (
-				<div key={l.id} className="dbg-line" data-new={l.id > seen.current || undefined}>
-					<span className="dbg-t">{l.time}</span><span className="dbg-lv" data-lv={l.level}>{l.level}</span><span className="dbg-msg"><i>{l.tag}</i> {l.msg}</span>
-				</div>
-			))}
+			{view.map((l) => <LogRow key={l.id} line={l} fresh={l.id > seen.current} />)}
 		</div>
 		<p className="android-pop-note">{LOG_NOTE}</p>
 	</>;
 }
+
+/** One line (time, level, tag, message); drawn again only when it changes or stops being new. */
+const LogRow = memo(function LogRow({ line: l, fresh }: { line: LogLine; fresh: boolean }) {
+	return (
+		<div className="dbg-line" data-new={fresh || undefined}>
+			<span className="dbg-t">{l.time}</span><span className="dbg-lv" data-lv={l.level}>{l.level}</span><span className="dbg-msg"><i>{l.tag}</i> {l.msg}</span>
+		</div>
+	);
+});

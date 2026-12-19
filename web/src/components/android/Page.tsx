@@ -10,7 +10,7 @@
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a switch of the
 // Android version (AndroidQuestion.tsx), of a save that replaces another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { growSide, scrollToRow } from "../../android-side.ts";
 import { androidUi, debugShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
@@ -39,6 +39,9 @@ import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
 
 const MOBILE = isMobile();
 
+/** The side column's 240 ms move and a margin: the wide grid's transitions run only this long after it opens or closes. */
+const MOVE_MS = 260;
+
 /** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
 const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
 
@@ -50,9 +53,21 @@ export function Page() {
 	const side = useAndroidUi(sideOpen);
 	const debug = useAndroidUi(debugShown);
 	const page = useRef<HTMLDivElement>(null);
+	// The wide grid eases only while the side column opens or closes (data-moving), not on a resize or full screen.
+	const [moving, setMoving] = useState(false);
+	const [wasSide, setWasSide] = useState(side);
+	if (wasSide !== side) {
+		setWasSide(side);
+		setMoving(true);
+	}
+	useEffect(() => {
+		if (!moving) return;
+		const t = setTimeout(() => setMoving(false), MOVE_MS);
+		return () => clearTimeout(t);
+	}, [moving, side]);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
 	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,
-	// then on each resize; a new screen size measures again.
+	// then on each resize; a new screen size, and the side column's open or close, measure again.
 	useLayoutEffect(() => {
 		const el = page.current!;
 		const { width, height } = RES[res];
@@ -61,10 +76,10 @@ export function Page() {
 		const ro = new ResizeObserver(measure);
 		ro.observe(el, { box: "border-box" });
 		return () => ro.disconnect();
-	}, [res]);
+	}, [res, side]);
 	return (
 		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-side={side ? "open" : undefined} data-debug={debug ? "open" : undefined}
-			style={{ "--col": `${column}px` } as CSSProperties}>
+			data-moving={moving || undefined} style={{ "--col": `${column}px` } as CSSProperties}>
 			<Notes />
 			<Phone />
 			<Side />
@@ -86,12 +101,7 @@ export function Page() {
 	);
 }
 
-/**
- * The side column (#side), always rendered, its open state sideOpen's: wide, android.css grows its grid track. Stacked,
- * it hangs under the slim row: it grows (growSide) and the page then scrolls to the row and the panel under it; it
- * shrinks as the page scrolls back to its top; reduced motion, at once. Its height is #android's --side-h there, so the
- * legal footer hangs under it.
- */
+/** The side column (#side): wide, android.css grows its track; stacked, growSide grows it under the slim row. */
 function Side() {
 	const open = useAndroidUi(sideOpen);
 	const stack = useAndroidUi((s) => s.layout === "stack");
@@ -102,13 +112,18 @@ function Side() {
 		const prev = was.current;
 		was.current = { open, stack };
 		if (!stack) return void (el.style.height = "");
-		// A page that turns stacked (or starts so) takes its height at once.
-		if (!prev?.stack) return void (el.style.height = open ? "auto" : "0px");
+		// A page that turns stacked (or starts so) takes its height at once; open, the row and the panel come into view.
+		if (!prev?.stack) {
+			el.style.height = open ? "auto" : "0px";
+			if (open && prev) scrollToRow(page, reducedMotion());
+			return;
+		}
 		if (prev.open === open) return;
 		const reduced = reducedMotion();
 		growSide(el, open, reduced, open ? () => scrollToRow(page, reduced) : undefined);
 		if (!open) page.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
 	}, [open, stack]);
+	// Its height is #android's --side-h on a stacked page, so the legal footer hangs under it.
 	useEffect(() => {
 		const el = ref.current!, page = el.parentElement!;
 		if (!stack) return;

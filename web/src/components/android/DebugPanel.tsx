@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel (#debug-panel, .dbg) in the side column (#side, Page.tsx): its head (the bug and "Debug", the tabs,
-// Close), then the shown tab's pane, which scrolls inside the panel on a wide page (the page scrolls on a stacked one).
-// TABS maps each tab to its pane and lists only the tabs that have one. Always rendered: hidden it fades out (android.css,
-// data-on marks the shown panel) and is inert. The tile (#row-debug, PhoneRow.tsx) and Close open and close it; Close
-// gives the focus back to the tile. The panel's state is the tab's phone's (phoneDebugOf, debug.phone).
+// The Debug panel (#debug-panel) in the side column: its head (the bug, the tabs, Close) and the shown tab's pane (TABS);
+// always rendered, inert while hidden (data-on marks it shown); Close gives the focus back to the tile.
 import { useId, type ComponentType, type KeyboardEvent } from "react";
 import { debugShown, phoneDebugOf, uiDebugOpen, uiDebugTab, useAndroidUi, type DebugTab } from "../../android-ui.ts";
 import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS } from "../../wasmdroid-text.ts";

@@ -22,10 +22,8 @@
 // the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
 // runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire;
 // its dialog (switchProgress) is switchFlow's.
-// The Debug panel's state (debug) is per phone: the tab's phone number (debug.phone, 0 until the tab takes one) keys its
-// crash rows, the badge's count, the live log, adb and the device values; the panel's sessions write them (uiCrashes,
-// uiPhoneDebug) and read the number through androidUi.get().debug.phone. The panel shows in the side column (sideOpen).
-// The panes reach the panel's session (android-debug.ts) through debugApi, as the terminal's through termApi.
+// The Debug panel's state (debug) is per phone, keyed by the tab's phone number (debug.phone); its sessions write it
+// (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 import { useSyncExternalStore } from "react";
 import type { DebugApi } from "./android-debug.ts";
 import type { SharedFile } from "./android-files.ts";
@@ -400,14 +398,14 @@ export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /**
- * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout), set only when it changes. A
- * wide page has no popover (its panel shows all), so one left open closes; a page that turns stacked closes an idle
- * portal (a transfer's stays). A change of layout hides the terminal (each layout has its own) in the same change,
- * then tells its session (layoutChanged).
+ * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout, the side column as it is now),
+ * set only when it changes. A wide page has no popover (its panel shows all), so one left open closes; a page that turns
+ * stacked closes an idle portal (a transfer's stays). A change of layout hides the terminal (each layout has its own) in
+ * the same change, then tells its session (layoutChanged).
  */
 export function setLayout(win: Size, screen: Size) {
-	const { layout, column } = chooseLayout(win, screen);
 	const now = androidUi.get();
+	const { layout, column } = chooseLayout(win, screen, sideOpen(now));
 	if (now.layout === layout && now.column === column) return;
 	const crossed = now.layout !== layout;
 	const idle = layout === "stack" && now.layout === "wide" && now.portal.kind === "open";
@@ -743,10 +741,17 @@ export function uiCrashes(phone: number, rows: readonly CrashRow[]) {
 		return { debug: withPhone(s, phone, { crashes, unseen }) };
 	});
 }
+// A panel that shows again on Crashes (a share hid it while rows came): its rows are seen.
+let crashesShown = false;
+androidUi.subscribe(() => {
+	const s = androidUi.get(), shows = crashesShow(s, s.debug.phone), was = crashesShown;
+	crashesShown = shows;
+	if (shows && !was && phoneDebugOf(s).unseen > 0) uiPhoneDebug(s.debug.phone, () => ({ unseen: 0 }));
+});
 /** Newest first: the later `at`, then the later row. */
 const newestFirst = (a: CrashRow, b: CrashRow) => b.at - a.at || b.id - a.id;
 /** The app under test's rows, then the rest; newest first in each. */
-export function crashGroups(d: PhoneDebug): { mine: CrashRow[]; other: CrashRow[] } {
+export function crashGroups(d: Pick<PhoneDebug, "crashes" | "app">): { mine: CrashRow[]; other: CrashRow[] } {
 	const rows = [...d.crashes].sort(newestFirst);
 	const pkg = d.app?.pkg;
 	return { mine: rows.filter((r) => r.pkg === pkg), other: rows.filter((r) => r.pkg !== pkg) };

@@ -12,8 +12,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, CRASH_TEXT_MAX, LAST_APP_SH, LINE_CHARS, LOG_LINES_MAX, LOG_VIEW_MAX, NATIVE_WAIT_MS, anrRow, crashFeed,
-	fullLogName, fullLogText, lineMatches, logSh, logView, parseAppLines, parseLogLine,
+	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, CRASH_TEXT_MAX, GAP_MS, LAST_APP_SH, LINE_CHARS, LOG_LINES_MAX, LOG_VIEW_MAX, NATIVE_WAIT_MS, anrRow, crashFeed,
+	fullLogName, fullLogText, lineMatches, logSh, logView, markAfter, parseAppLines, parseLogLine, replayFilter, type LogMark,
 } from "../src/android-logcat.ts";
 import { PHONE_DEBUG_NONE, crashGroups, type CrashRow, type LogLine } from "../src/android-ui.ts";
 
@@ -69,7 +69,7 @@ function native(o: { v: 15 | 17; pid?: number; dump?: number; pkg?: string; fram
 /** Text cut into chunks of `n` characters (lines split in the middle). */
 const chunks = (text: string, n: number) => Array.from({ length: Math.ceil(text.length / n) }, (_, i) => text.slice(i * n, i * n + n));
 
-test("the guest scripts are the spike's, verbatim, and parse under this machine's sh", () => {
+test("the guest scripts are verbatim and parse under this machine's sh", () => {
 	assert.equal(CRASH_SH, `exec logcat -b crash -v threadtime -T "$(date '+%s').000"`);
 	assert.equal(ANR_SH, `exec logcat -b events -v threadtime -T "$(date '+%s').000" -s am_anr`);
 	assert.equal(ANR_TRACE_SH, `f=$(ls -t /data/anr 2>/dev/null | head -n 1); [ -n "$f" ] || exit 3; echo "file $f $(stat -c %s "/data/anr/$f")"; sed -n '/^"main"/,/^$/p' "/data/anr/$f" | head -n 60`);
@@ -92,9 +92,9 @@ test('crashFeed: a Java crash is one "crash" row with its process, pid, exceptio
 	const feed = crashFeed(() => clock);
 	assert.deepEqual(feed.push(JAVA), [], "no end marker: the row waits for a quiet moment");
 	assert.equal(feed.pending, true);
-	clock += 200;
+	clock += GAP_MS - 1;
 	assert.deepEqual(feed.push(""), [], "too soon");
-	clock += 400;
+	clock += 1;
 	const rows = feed.push("");
 	assert.equal(rows.length, 1);
 	const r = rows[0]!;
@@ -106,6 +106,21 @@ test('crashFeed: a Java crash is one "crash" row with its process, pid, exceptio
 	assert.equal(r.note, "pid 11006 · thread main");
 	assert.equal(feed.pending, false);
 	assert.deepEqual(feed.end(), []);
+});
+
+test("crashFeed: a Java crash whose entries come a second apart (a loaded guest) stays one row", () => {
+	let clock = 0;
+	const feed = crashFeed(() => clock);
+	const [head, ...rest] = JAVA.split("\n").filter((l) => l.startsWith("12-"));
+	assert.deepEqual(feed.push(`${head}\n`), []);
+	clock += 1000;
+	assert.deepEqual(feed.push(""), [], "still open");
+	assert.deepEqual(feed.push(`${rest.join("\n")}\n`), []);
+	clock += GAP_MS;
+	const [r] = feed.push("");
+	assert.equal(r?.text, msgs(JAVA).join("\n"));
+	assert.equal(r?.pkg, "dev.debug.check");
+	assert.ok(GAP_MS >= 1000 && GAP_MS <= 2000, String(GAP_MS));
 });
 
 test("crashFeed: end() gives the rows still open; the text is cut to CRASH_TEXT_MAX", () => {
@@ -165,7 +180,7 @@ test("crashFeed: interleaved crashes split mid-line give two whole rows", () => 
 	for (let i = 0; i < Math.max(a.length, b.length); i++) mixed.push(...(a[i] ? [a[i]!] : []), ...(b[i] ? [b[i]!] : []));
 	const rows: CrashRow[] = [];
 	for (const c of chunks(`${mixed.join("\n")}\n`, 13)) rows.push(...feed.push(c));
-	clock += 1000;
+	clock += GAP_MS;
 	rows.push(...feed.push(""), ...feed.end());
 	assert.equal(rows.length, 2);
 	const java = rows.find((r) => r.kind === "crash")!, nat = rows.find((r) => r.kind === "native")!;
@@ -307,4 +322,40 @@ test("fullLogText: the crash rows' full text, then the app's recent log", () => 
 	assert.equal(fullLogName(app, made), "wasmdroid-log-dev.debug.check-20261218-120405.txt");
 	assert.equal(fullLogName(null, made), "wasmdroid-log-phone-20261218-120405.txt");
 	assert.equal(fullLogName({ pkg: "/system/bin/x y", uid: 0, label: null }, made), "wasmdroid-log-_system_bin_x_y-20261218-120405.txt");
+});
+
+test("fullLogText: a log that could not be read says so, not that the app logged nothing", () => {
+	const made = new Date(2026, 11, 18, 12, 4, 5);
+	const app = { pkg: "dev.debug.check", uid: 10098, label: null };
+	const unread = fullLogText({ rows: [], app, appLog: null, made });
+	assert.ok(unread.includes("The recent log of dev.debug.check could not be read."), unread);
+	assert.ok(!unread.includes("No lines."));
+	assert.ok(fullLogText({ rows: [], app, appLog: "", made }).includes("No lines."), "read, and empty");
+});
+
+/** A threadtime line of the test app at `stamp` (MM-DD HH:MM:SS.mmm). */
+const at = (stamp: string, msg: string) => `${stamp} 10969 10969 I DebugCheck: ${msg}`;
+
+test("replayFilter: a restarted reader drops its replay up to the last line kept; the lines after it pass", () => {
+	const kept = [at("12-17 19:56:14.382", "a"), at("12-17 19:56:14.382", "b"), at("12-17 19:56:14.390", "c")];
+	let mark: LogMark | null = null;
+	for (const l of kept) mark = markAfter(mark, l);
+	const replay = (m: LogMark, ls: string[]) => ls.filter(replayFilter(m));
+	const d = at("12-17 19:56:14.390", "d");
+	assert.deepEqual(replay(mark!, [...kept, d]), [d], "the replay goes, the new line stays");
+	// Logged before the mark's time but read after it (logd's order is not the clock's): new.
+	const late = at("12-17 19:56:14.300", "late");
+	assert.deepEqual(replay(mark!, [...kept, late]), [late]);
+	// The mark left logd's buffers: a later line ends the replay; as old or older lines before it go.
+	const y = at("12-17 19:56:14.391", "y"), z = at("12-17 19:56:14.100", "z");
+	assert.deepEqual(replay(mark!, [at("12-17 19:56:14.390", "x"), at("12-17 19:56:13.000", "w"), y, z]), [y, z]);
+	// The same line twice in a row: both copies are the replay, a third is new.
+	const twice = markAfter(markAfter(null, kept[0]!), kept[0]!);
+	assert.equal(twice.dup, 2);
+	assert.deepEqual(replay(twice, [kept[0]!, kept[0]!, kept[0]!]), [kept[0]!]);
+	assert.equal(markAfter(twice, kept[1]!).dup, 1);
+	// A year's turn: 01-01 comes after 12-31.
+	const ny = at("01-01 00:00:00.001", "new year");
+	assert.deepEqual(replay(markAfter(null, at("12-31 23:59:59.999", "old")), [at("12-31 23:59:59.000", "older"), ny]), [ny]);
+	assert.deepEqual(replay(markAfter(null, at("01-01 00:00:00.500", "new")), [at("12-31 23:59:59.999", "old")]), [], "and 12-31 before 01-01");
 });

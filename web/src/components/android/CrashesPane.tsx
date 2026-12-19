@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's Crashes tab (DebugPanel.tsx): the tab's phone's crash rows from the store (phoneDebugOf), the app
-// under test's first ("Your app", while one is known), then "Other apps", newest first in each (crashGroups). A row's
-// head is a button: the time, the kind, the app and its package, the first line; open, its full text (the exception's
-// line in its colour, the app's own frames brighter) with Copy and its note. Each time the panel opens, the newest row
-// is the open one. Download full log saves the rows and the app's recent log as one .txt (the session's download()).
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+// The Debug panel's Crashes tab: the phone's crash rows, the app under test's first (crashGroups), each opening to its
+// full text with Copy (the newest open each time the panel opens); Download full log saves them with the app's log.
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { crashGroups, debugApi, debugShown, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
 import {
 	COPIED_LABEL, COPY_LABEL, CRASHES_MINE, CRASHES_NOTE, CRASHES_OTHER, CRASH_KINDS, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES,
@@ -25,37 +22,39 @@ const timeOf = (at: number) => {
 const openOnly = (row: CrashRow | null): ReadonlySet<number> => new Set(row ? [row.id] : []);
 
 export function CrashesPane() {
-	const d = useAndroidUi((s) => phoneDebugOf(s));
+	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes);
+	const app = useAndroidUi((s) => phoneDebugOf(s).app);
 	const shown = useAndroidUi(debugShown);
-	const { mine, other } = useMemo(() => crashGroups(d), [d]);
-	const [open, setOpen] = useState(() => openOnly(newestCrash(d.crashes)));
+	const { mine, other } = useMemo(() => crashGroups({ crashes, app }), [crashes, app]);
+	const [open, setOpen] = useState(() => openOnly(newestCrash(crashes)));
 	// Each opening of the panel starts with the newest row open (state set while rendering, as React's docs show).
 	const [wasShown, setWasShown] = useState(shown);
 	if (wasShown !== shown) {
 		setWasShown(shown);
-		if (shown) setOpen(openOnly(newestCrash(d.crashes)));
+		if (shown) setOpen(openOnly(newestCrash(crashes)));
 	}
-	const toggle = (id: number) => setOpen((o) => {
+	const toggle = useCallback((id: number) => setOpen((o) => {
 		const next = new Set(o);
 		if (!next.delete(id)) next.add(id);
 		return next;
-	});
+	}), []);
 	const group = (title: string, rows: readonly CrashRow[]) => <>
 		<h3 className="cc-group">{title}</h3>
-		{rows.length === 0 ? <p className="dbg-none">{NO_CRASHES}</p> : rows.map((r) => <Crash key={r.id} row={r} open={open.has(r.id)} onToggle={() => toggle(r.id)} />)}
+		{rows.length === 0 ? <p className="dbg-none">{NO_CRASHES}</p> : rows.map((r) => <Crash key={r.id} row={r} open={open.has(r.id)} onToggle={toggle} />)}
 	</>;
 	return <>
 		<div className="dbg-bar"><p className="android-pop-note">{CRASHES_NOTE}</p><DownloadButton /></div>
-		{d.app && group(CRASHES_MINE, mine)}
+		{app && group(CRASHES_MINE, mine)}
 		{group(CRASHES_OTHER, other)}
 	</>;
 }
 
-function Crash({ row, open, onToggle }: { row: CrashRow; open: boolean; onToggle: () => void }) {
+/** One row; drawn again only when it or its open state changes. */
+const Crash = memo(function Crash({ row, open, onToggle }: { row: CrashRow; open: boolean; onToggle: (id: number) => void }) {
 	const trace = useRef<HTMLDivElement>(null);
 	return (
 		<div className="dbg-crash" data-open={open || undefined}>
-			<button type="button" className="dbg-crash-head" aria-expanded={open} onClick={onToggle}>
+			<button type="button" className="dbg-crash-head" aria-expanded={open} onClick={() => onToggle(row.id)}>
 				<ChevronIcon size={14} className="dbg-chev" />
 				<span className="dbg-time">{timeOf(row.at)}</span>
 				<span className="dbg-kind" data-kind={row.kind}>{CRASH_KINDS[row.kind]}</span>
@@ -73,7 +72,7 @@ function Crash({ row, open, onToggle }: { row: CrashRow; open: boolean; onToggle
 			)}
 		</div>
 	);
-}
+});
 
 /** The full text, a line each: frames indented, the app's own brighter; the line with the head in the kind's colour. */
 function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | null> }) {

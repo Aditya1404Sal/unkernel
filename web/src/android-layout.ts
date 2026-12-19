@@ -51,18 +51,19 @@ export function wideStageWidth(winW: number, column: number, side: boolean): num
 	return winW - 2 * GUTTER - column - (side ? SIDE_W + 2 * SIDE_GAP : 2 * GAP);
 }
 
-/** The wide page's phone; `side`: while the side column is open (the layout is chosen with it closed). */
+/** The wide page's phone; `side`: while the side column is open. */
 export function widePhoneHeight(win: Size, screen: Size, column: number, side = false): number {
 	const padX = side ? SIDE_STAGE_PX : stagePadX(win.w);
 	return phoneHeight({ w: wideStageWidth(win.w, column, side) - 2 * padX, h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
 }
 
-// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack.
-export function chooseLayout(win: Size, screen: Size): { layout: "wide" | "stack"; column: number } {
+// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack. `side`: with
+// the side column open, so a window too small for the phone beside it puts the panel under the phone.
+export function chooseLayout(win: Size, screen: Size, side = false): { layout: "wide" | "stack"; column: number } {
 	if (win.w < STACK_BELOW) return { layout: "stack", column: 0 };
 	const stacked = stackedPhoneHeight(win, screen);
 	for (let column = COLUMN_MAX; column >= COLUMN_MIN; column--) {
-		if (widePhoneHeight(win, screen, column) >= stacked) return { layout: "wide", column };
+		if (widePhoneHeight(win, screen, column, side) >= stacked) return { layout: "wide", column };
 	}
 	return { layout: "stack", column: 0 };
 }

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The side column's motion on a stacked page (#side under the slim row, Page.tsx Side): its height goes from where it
-// is to the shown panel's height (the child marked data-on) or to 0, on android.css's transition, then to auto so the
-// panel can change; under reduced motion at once. And the scroll that brings the slim row and the panel under it into
-// view. The wide page's motion is android.css's alone (the grid track).
+// The side column's motion on a stacked page (#side under the slim row): growSide grows it to the shown panel's height
+// (or 0), then auto; scrollToRow brings the slim row and the panel into view. The wide page's is android.css's.
 
 /** The listener of a growth still under way, per element: a new growth takes its place. */
 const pending = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();

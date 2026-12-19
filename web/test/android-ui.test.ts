@@ -1085,6 +1085,41 @@ test("debug: opening the panel closes More's popover; closing leaves the tab", (
 	assert.deepEqual([androidUi.get().debug.open, androidUi.get().debug.tab], [false, "log"]);
 });
 
+test("debug: rows that came while the panel was hidden are seen once it shows again on Crashes", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	uiDebugOpen(true);
+	androidUi.set({ receive: { stage: "joining" } });
+	uiCrashes(0, [crash(1, 1000)]);
+	assert.deepEqual([debugShown(androidUi.get()), unseen()], [false, 1], "hidden by a share: the row counts");
+	androidUi.set({ receive: null });
+	assert.deepEqual([debugShown(androidUi.get()), unseen()], [true, 0], "shown again on Crashes: seen");
+	uiDebugTab("log");
+	androidUi.set({ receive: { stage: "joining" } });
+	uiCrashes(0, [crash(2, 2000)]);
+	androidUi.set({ receive: null });
+	assert.equal(unseen(), 1, "shown again on Live log: still new");
+	uiDebugTab("crashes");
+	assert.equal(unseen(), 0);
+});
+
+test("setLayout: while the Debug panel shows, a window too small for the phone beside it stacks; closed, it is wide again", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
+	const S = { w: 1080, h: 1920 }, win = { w: 1024, h: 768 };
+	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	setLayout(win, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
+	uiDebugOpen(true);
+	setLayout(win, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0], "the panel under the phone");
+	uiDebugOpen(false);
+	setLayout(win, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
+	// The page measures again whenever the column opens or closes.
+	const page = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
+	assert.match(page, /\}, \[res, side\]\);/);
+});
+
 test("crashGroups: your app's rows first, then other apps, newest first in each", () => {
 	const rows = [crash(1, 100), crash(2, 300, "org.fossify.notes"), crash(3, 200), crash(4, 400, MY_APP, "anr"), crash(5, 50, "system_server", "native"), crash(6, 200)];
 	const app = { pkg: MY_APP, uid: 10123, label: "My App" };

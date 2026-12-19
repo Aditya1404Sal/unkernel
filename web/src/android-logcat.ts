@@ -26,7 +26,7 @@ export const LOG_LINES_MAX = 5000, LOG_VIEW_MAX = 1000, LINE_CHARS = 2000, CRASH
 /** The ANR reader runs with the phone: waiting, it forks nothing and uses no CPU (else it would run only with the panel open). */
 export const ANR_ALWAYS = true;
 /** A crash with no line for this long is whole (the crash buffer marks no end); libc's line waits this long for its tombstone. */
-export const GAP_MS = 500, NATIVE_WAIT_MS = 10_000;
+export const GAP_MS = 1500, NATIVE_WAIT_MS = 10_000;
 
 /** `t` cut to `max` UTF-16 units, never between the two halves of a surrogate pair. */
 function cut(t: string, max: number): string {
@@ -106,10 +106,7 @@ const PROCESS = /^Process: (.+?), PID: (\d+)/;
 const FATAL_SIGNAL = /^(Fatal signal (\d+) \((\w+)\)(?:, code -?\d+ \([^)]*\))?).*? pid (\d+) \((.*)\)$/;
 const PID_LINE = /^pid: (\d+), (?:ppid: \d+, )?tid: \d+, name: .*?>>> (.+) <<<$/;
 
-/**
- * CRASH_SH's rows from chunks of any size: a Java crash (one pid's AndroidRuntime lines, whole after GAP_MS), a native
- * crash (libc's line plus crash_dump's tombstone to its last frame, joined by its `>>> pkg <<<` line); push("") polls.
- */
+/** CRASH_SH's rows from chunks of any size: Java crashes (whole after GAP_MS) and native ones (libc's line + tombstone); push("") polls. */
 export function crashFeed(now: () => number): { push(chunk: string): CrashRow[]; end(): CrashRow[]; readonly pending: boolean } {
 	const lines = new LineSplitter();
 	const javas = new Map<number, Java>(), tombs = new Map<number, Tomb>();
@@ -235,6 +232,39 @@ export function parseLogLine(line: string): LogLine | null {
 	return e && { id: ++logIds, time: e.time, level: e.level, tag: e.tag, msg: e.msg };
 }
 
+/** The newest raw line a live log took, and how many times in a row it came: what a restarted reader replays up to. */
+export interface LogMark { line: string; dup: number }
+/** The mark once `line` (a raw threadtime line) was taken. */
+export const markAfter = (m: LogMark | null, line: string): LogMark => (m?.line === line ? { line, dup: m.dup + 1 } : { line, dup: 1 });
+
+/** A threadtime line's `MM-DD HH:MM:SS.mmm`, else null. */
+const stampOf = (line: string) => /^\d\d-\d\d\s+\d\d:\d\d:\d\d\.\d+/.exec(line)?.[0] ?? null;
+/** Stamp `a` is after `b`; months more than 6 apart are a year's turn. */
+function later(a: string, b: string): boolean {
+	const ma = Number(a.slice(0, 2)), mb = Number(b.slice(0, 2));
+	return Math.abs(ma - mb) > 6 ? ma < mb : a > b;
+}
+
+/**
+ * A restarted reader's filter (true: keep): `logcat --uid` replays what logd holds, so lines go up to the mark's own
+ * (all its copies); should logd have dropped it, up to the first line stamped after it.
+ */
+export function replayFilter(m: LogMark): (line: string) => boolean {
+	const at = stampOf(m.line);
+	let skipping = true, seen = 0;
+	return (line) => {
+		if (!skipping) return true;
+		if (line === m.line) {
+			if (++seen >= m.dup) skipping = false;
+			return false;
+		}
+		seen = 0;
+		const t = stampOf(line);
+		if (t && at && later(t, at)) skipping = false;
+		return !skipping;
+	};
+}
+
 /** The filter as plain text, case ignored, in the line's tag and message; an empty filter takes every line. */
 export function lineMatches(l: LogLine, filter: string): boolean {
 	const q = filter.trim().toLowerCase();
@@ -262,8 +292,8 @@ const two = (n: number) => String(n).padStart(2, "0");
 /** A time on this computer's clock: 2026-12-18 12:04:05. */
 const stamp = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 
-/** Download full log's text: the crash rows as the Crashes tab orders them, each its head line and text, then the app's recent log. */
-export function fullLogText(o: { rows: readonly CrashRow[]; app: AppRef | null; appLog: string; made: Date }): string {
+/** Download full log's text: the crash rows as the Crashes tab orders them, then the app's recent log (null: not read). */
+export function fullLogText(o: { rows: readonly CrashRow[]; app: AppRef | null; appLog: string | null; made: Date }): string {
 	const newest = (a: CrashRow, b: CrashRow) => b.at - a.at || b.id - a.id;
 	const rows = [...o.rows].sort(newest);
 	const sorted = [...rows.filter((r) => r.pkg === o.app?.pkg), ...rows.filter((r) => r.pkg !== o.app?.pkg)];
@@ -272,8 +302,8 @@ export function fullLogText(o: { rows: readonly CrashRow[]; app: AppRef | null; 
 	if (!sorted.length) out.push(NO_CRASHES, "");
 	for (const r of sorted) out.push(`${stamp(new Date(r.at))}  ${CRASH_KINDS[r.kind]}  ${r.pkg}${r.note ? `  ${r.note}` : ""}`, r.text, "");
 	if (o.app) {
-		out.push(`The recent log of ${o.app.pkg}:`);
-		out.push(o.appLog.replace(/\n+$/, "") || "No lines.");
+		if (o.appLog === null) out.push(`The recent log of ${o.app.pkg} could not be read.`);
+		else out.push(`The recent log of ${o.app.pkg}:`, o.appLog.replace(/\n+$/, "") || "No lines.");
 	} else out.push("No app under test, so no app log.");
 	return `${out.join("\n")}\n`;
 }

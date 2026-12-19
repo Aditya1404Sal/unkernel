@@ -194,6 +194,17 @@ test("the wordmark is Jersey 10, served by the page", () => {
 	assert.match(readFileSync(`${web}../THIRD-PARTY.md`, "utf8"), /Jersey 10/);
 });
 
+test("the Debug panel's bug is Lucide's icon: THIRD-PARTY.md's part on the page names it with Lucide's ISC notice", () => {
+	const notice = readFileSync(`${web}../THIRD-PARTY.md`, "utf8");
+	const page = notice.slice(notice.indexOf("\n## The page\n"));
+	assert.ok(page.length > 20, "the page's part");
+	assert.match(page, /"bug" icon of \[Lucide\]\(https:\/\/lucide\.dev\)/);
+	assert.match(page, /BugIcon/);
+	for (const line of ["ISC License", "Copyright (c) 2026 Lucide Icons and Contributors", "copyright notice and this permission notice appear in all copies.", "OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."])
+		assert.ok(page.includes(line), line);
+	assert.match(readFileSync(`${web}src/components/icons.tsx`, "utf8"), /export const BugIcon/);
+});
+
 test("delete branch: a saved phone that stays is told to the page; deleteStored loops over clearedKeys", () => {
 	const src = readFileSync(`${web}src/android.ts`, "utf8");
 	const branch = src.slice(src.indexOf('if (next === "delete" || next === "delete-download")'));

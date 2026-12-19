@@ -5,8 +5,8 @@
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd, Subprocess } from "../../js/core/tty.ts";
 import {
-	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, LAST_APP_SH, LOG_LINES_MAX, LineSplitter, anrRow, crashFeed, fullLogName, fullLogText, logSh,
-	parseAppLines, parseLogLine,
+	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, LAST_APP_SH, LOG_LINES_MAX, LineSplitter, anrRow, crashFeed, fullLogName, fullLogText, logSh, markAfter,
+	parseAppLines, parseLogLine, replayFilter, type LogMark,
 } from "./android-logcat.ts";
 import { END_MS, END_SH, SH } from "./android-term.ts";
 import { androidUi, phoneDebugOf, uiCrashes, uiPhoneDebug, type AppRef, type CrashKind, type CrashRow, type LogLine } from "./android-ui.ts";
@@ -37,7 +37,7 @@ export interface DebugApi {
 	readonly runs: readonly DebugRun[];
 }
 
-/** The rows' clock (ms since the epoch), END_MS, where Download full log's file goes, the live log's frame, am_anr's wait for its trace. */
+/** The rows' clock (ms since the epoch), END_MS, where Download full log's file goes, when the live log's next store write runs, am_anr's wait for its trace. */
 export interface DebugOptions {
 	now?: () => number;
 	endMs?: number;
@@ -51,8 +51,12 @@ const CHECK_MS = 500, TRACE_MS = 1500;
 /** A read's budget (LAST_APP_SH, APPS_SH, a trace), and the dump's, with the most it may print. */
 const READ_MS = 10_000, DUMP_MS = 30_000, DUMP_MAX = 16 << 20;
 
+/** The live log's lines go to the store at most this often (about 8 times a second). */
+export const LOG_FLUSH_MS = 120;
+
 const DONE = Promise.resolve();
-const nextFrame = (f: () => void) => void (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : setTimeout(f, 16));
+/** The most reader sessions kept for the next snapshot's sweep (the oldest go). */
+const UNSWEPT_MAX = 8;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** `a` has a uid the log can follow (an app's, never root's). */
 const knownUid = (a: AppRef | null | undefined): a is AppRef => !!a && Number.isInteger(a.uid) && a.uid > 0;
@@ -88,7 +92,7 @@ interface Taker { push(text: string): void; end(): void }
 export function debugSession(o: DebugOptions = {}): DebugApi {
 	const now = o.now ?? Date.now;
 	const endMs = o.endMs ?? END_MS;
-	const frame = o.frame ?? nextFrame;
+	const frame = o.frame ?? ((f: () => void) => void setTimeout(f, LOG_FLUSH_MS));
 	const traceMs = o.traceMs ?? TRACE_MS;
 	const save = o.save ?? saveFile;
 	const runs: DebugRun[] = [];
@@ -107,15 +111,26 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	let open = androidUi.get().debug.open;
 	/** Live log lines not yet in the store, and those that came while paused. */
 	let pending: LogLine[] = [], paused: LogLine[] = [], queued = false;
-	let appRead: Promise<void> | null = null, appAgain = false;
+	/** The newest line the live log took of `uid`: a restarted reader drops its replay up to it (kept through Clear). */
+	let mark: (LogMark & { uid: number }) | null = null;
+	let appRead: Promise<void> | null = null, appAgain = false, appsRead: Promise<void> | null = null;
+	/** Stops and reads still settling, which a snapshot waits for too; and reader sessions (pid: machine) END_SH has not ended. */
+	const settling = new Set<Promise<unknown>>();
+	const unswept = new Map<number, KernelHandle>();
 
 	const d = () => phoneDebugOf(androidUi.get(), phone);
 	const all = () => Object.values(readers);
+	function track<T>(p: Promise<T>): Promise<T> {
+		settling.add(p);
+		const off = () => void settling.delete(p);
+		p.then(off, off);
+		return p;
+	}
 
 	async function read(v: KernelHandle, sh: string, ms = READ_MS, maxBuffer?: number): Promise<ExecResult | null> {
 		try {
 			const signal = AbortSignal.any([reads.signal, AbortSignal.timeout(ms)]);
-			return await v.exec(SH, ["-c", sh], { user: 0, signal, ...(maxBuffer ? { maxBuffer } : {}) });
+			return await track(v.exec(SH, ["-c", sh], { user: 0, signal, ...(maxBuffer ? { maxBuffer } : {}) }));
 		} catch {
 			return null;
 		}
@@ -167,12 +182,25 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		r.over = r.closing = true;
 		Object.assign(r.run, { ended: pageMs(), why });
 		r.abort.abort();
-		return within((async () => {
+		return track(within((async () => {
 			await r.opened;
 			const pid = r.proc?.pid;
 			await r.proc?.close().catch(() => {});
-			if (sh && pid !== undefined) await r.vm.exec(SH, ["-c", END_SH, "sh", String(pid)], { user: 0, signal: AbortSignal.timeout(endMs) }).catch(() => {});
-		})(), endMs);
+			if (sh && pid !== undefined) await endSh(r.vm, pid);
+		})(), endMs));
+	}
+
+	/** END_SH for the session reader `pid` led; until one answers, the next snapshot sweeps it again. */
+	async function endSh(v: KernelHandle, pid: number) {
+		unswept.delete(pid);
+		unswept.set(pid, v);
+		if (unswept.size > UNSWEPT_MAX) unswept.delete(unswept.keys().next().value!);
+		try {
+			await v.exec(SH, ["-c", END_SH, "sh", String(pid)], { user: 0, signal: AbortSignal.timeout(endMs) });
+			unswept.delete(pid);
+		} catch {
+			// The machine is gone, or the guest did not answer in time.
+		}
 	}
 
 	/** The reader's stdout, decoded, to its taker for as long as it lasts; what comes after the page ended it is dropped. */
@@ -252,29 +280,36 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 
 	function logTaker(r: Reader): Taker {
 		const lines = new LineSplitter();
+		const uid = r.uid!;
+		const keep = mark?.uid === uid ? replayFilter(mark) : () => true;
 		const take = (ls: string[]) => {
+			if (readers.log !== r) return;
 			const got: LogLine[] = [];
 			for (const l of ls) {
 				const x = parseLogLine(l);
-				if (x) got.push(x);
+				if (!x || !keep(l)) continue;
+				got.push(x);
+				mark = { ...markAfter(mark?.uid === uid ? mark : null, l), uid };
 			}
 			r.run.lines = (r.run.lines ?? 0) + got.length;
-			if (got.length && readers.log === r) addLines(got);
+			if (got.length) addLines(got);
 		};
 		return { push: (text) => take(lines.push(text)), end: () => take(lines.end()) };
 	}
 
-	/** Live log lines: to the store at most once a frame (held while paused), the newest LOG_LINES_MAX kept. */
+	/** Live log lines: to the store at most every LOG_FLUSH_MS (held while paused), the newest LOG_LINES_MAX kept. */
 	function addLines(got: LogLine[]) {
 		pending.push(...got);
 		if (pending.length > LOG_LINES_MAX) pending.splice(0, pending.length - LOG_LINES_MAX);
 		if (queued) return;
 		queued = true;
-		frame(flush);
+		frame(() => {
+			queued = false;
+			flush();
+		});
 	}
 
 	function flush() {
-		queued = false;
 		if (!pending.length) return;
 		const got = pending;
 		pending = [];
@@ -293,6 +328,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		if (moved) {
 			pending = [];
 			paused = [];
+			mark = null;
 		}
 	}
 
@@ -324,13 +360,16 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		return appRead;
 	}
 
-	/** APPS_SH: the launcher apps, for the live log's picker. */
-	async function readApps() {
-		const v = vm;
-		if (!v || held) return;
-		const x = await read(v, APPS_SH);
-		if (!x || x.exitCode !== 0 || vm !== v) return;
-		uiPhoneDebug(phone, () => ({ apps: parseAppLines(x.stdout) }));
+	/** APPS_SH: the launcher apps, for the live log's picker; one read at a time. */
+	function readApps(): Promise<void> {
+		appsRead ??= (async () => {
+			const v = vm;
+			if (!v || held) return;
+			const x = await read(v, APPS_SH);
+			if (!x || x.exitCode !== 0 || vm !== v) return;
+			uiPhoneDebug(phone, () => ({ apps: parseAppLines(x.stdout) }));
+		})().finally(() => (appsRead = null));
+		return appsRead;
 	}
 
 	androidUi.subscribe(() => {
@@ -347,7 +386,11 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 
 	return {
 		ready(v, n) {
-			if (vm && vm !== v) for (const r of all()) void stop(r, "off", false);
+			if (vm !== v) {
+				for (const r of all()) void stop(r, "off", false);
+				mark = null;
+				unswept.clear();
+			}
 			vm = v;
 			phone = n;
 			held = false;
@@ -367,7 +410,9 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		},
 		pickApp(pkg) {
 			const cur = d();
-			const app = cur.apps.find((a) => a.pkg === pkg) ?? (cur.app?.pkg === pkg ? cur.app : undefined);
+			// The app under test's uid first: LAST_APP_SH read it after the apps list (a reinstall gives a new one).
+			const named = [cur.app, ...cur.apps].filter((a): a is AppRef => a?.pkg === pkg);
+			const app = named.find(knownUid) ?? named[0];
 			if (!app) return;
 			picked = app.pkg !== cur.app?.pkg;
 			quit.delete("log");
@@ -394,7 +439,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		async download() {
 			if (!knownUid(d().app)) await readApp();
 			const app = d().app, v = vm;
-			let appLog = "";
+			let appLog: string | null = null;
 			if (v && !held && knownUid(app)) {
 				const x = await read(v, logSh(app.uid, true), DUMP_MS, DUMP_MAX);
 				if (x?.exitCode === 0) appLog = x.stdout;
@@ -406,7 +451,9 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 			held = true;
 			reads.abort();
 			reads = new AbortController();
-			await Promise.all(all().map((r) => stop(r, "snapshot")));
+			const stops = all().map((r) => stop(r, "snapshot"));
+			const sweep = [...unswept].filter(([, v]) => v === vm).map(([pid, v]) => endSh(v, pid));
+			await within(Promise.allSettled([...stops, ...sweep, ...settling]), endMs);
 		},
 		afterSnapshot() {
 			if (!held) return;
@@ -417,6 +464,8 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		machineEnded() {
 			vm = null;
 			held = false;
+			mark = null;
+			unswept.clear();
 			reads.abort();
 			reads = new AbortController();
 			for (const r of all()) void stop(r, "off", false);

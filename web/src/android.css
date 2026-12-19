@@ -28,7 +28,6 @@
 #android[data-layout="wide"] {
 	grid-template-columns: minmax(0, 1fr) 0px var(--col); grid-template-rows: auto minmax(0, 1fr);
 	grid-template-areas: "stage side notes" "stage side column"; column-gap: var(--gap); overflow: hidden;
-	transition: grid-template-columns .24s cubic-bezier(.4, 0, 1, 1), column-gap .24s cubic-bezier(.4, 0, 1, 1);
 }
 /* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
    brand row and the headline in the first view; once the phone runs, what the slim row (the column's only part in the
@@ -288,19 +287,15 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"] .android-col-landing:has(> .android-welcome) { margin-top: 0; }
 #android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
 
-/* The side column (#side, Page.tsx Side) with the Debug panel (DebugPanel.tsx). Wide, a grid track between the stage and
-   the column that grows 0 -> 440 px toward the phone while #android's data-side is open: the gaps 24 -> 20 px and the
-   stage's sides to 24 px with it, 240 ms, ease-out to open and ease-in to close. A panel keeps its 440 px, right-aligned
-   in the column's clip (12 px corners, a 1 px line over it); the shown one (data-on) fades in 40 ms late and moves 12 px
-   left, the one going fades out. Stacked, it hangs under the slim row, out of the flow as the legal footer (which hangs
-   under it: --side-h), at most 560 px wide; growSide (android-side.ts) grows its height. Reduced motion: below. */
+/* The side column (#side, Page.tsx Side): wide, a 0 -> 440 px track beside the phone with its panel right-aligned;
+   stacked, under the slim row out of the flow (growSide grows it; --side-h puts the legal footer under it). */
 #side { grid-area: side; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
-#android[data-layout="wide"][data-side="open"] {
-	--gap: 20px; --stage-px: 24px; grid-template-columns: minmax(0, 1fr) 440px var(--col);
-	transition: grid-template-columns .24s cubic-bezier(0, 0, .2, 1), column-gap .24s cubic-bezier(0, 0, .2, 1);
-}
-#android[data-layout="wide"] #left { transition: padding .24s cubic-bezier(.4, 0, 1, 1); }
-#android[data-layout="wide"][data-side="open"] #left { transition: padding .24s cubic-bezier(0, 0, .2, 1); }
+#android[data-layout="wide"][data-side="open"] { --gap: 20px; --stage-px: 24px; grid-template-columns: minmax(0, 1fr) 440px var(--col); }
+/* The track, the gaps and the stage's sides ease only while the column opens or closes (data-moving, Page.tsx). */
+#android[data-layout="wide"][data-moving] { transition: grid-template-columns .24s cubic-bezier(.4, 0, 1, 1), column-gap .24s cubic-bezier(.4, 0, 1, 1); }
+#android[data-layout="wide"][data-side="open"][data-moving] { transition: grid-template-columns .24s cubic-bezier(0, 0, .2, 1), column-gap .24s cubic-bezier(0, 0, .2, 1); }
+#android[data-layout="wide"][data-moving] #left { transition: padding .24s cubic-bezier(.4, 0, 1, 1); }
+#android[data-layout="wide"][data-side="open"][data-moving] #left { transition: padding .24s cubic-bezier(0, 0, .2, 1); }
 #android[data-layout="wide"] #side { border-radius: 12px; }
 #android[data-layout="wide"] #side::after { content: ""; position: absolute; z-index: 2; inset: 0; border: 1px solid var(--color-line); border-radius: 12px; pointer-events: none; }
 #side > * {
@@ -823,9 +818,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-tabs .android-seg-item { flex: 1 1 auto; justify-content: center; gap: 5px; height: 26px; font-size: 12.5px; white-space: nowrap; }
 .dbg-tabs .android-seg-item[aria-selected="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 .dbg-tabs .android-seg-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+@media (pointer: coarse) {
+	.dbg-tabs .android-seg-item { height: calc(var(--hit) - 6px); }
+}
 .dbg-tab-n { font: 500 11.5px var(--font-mono); font-variant-numeric: tabular-nums; }
 .dbg-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dbg-pane { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+/* Wide, the Live log pane is the body's height, so its box (flex 1 1 0) scrolls itself and follows the newest line. */
+#android[data-layout="wide"] .dbg-pane[data-pane="log"] { height: 100%; }
 .dbg-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .dbg-bar .android-pop-note { flex: 1 1 12em; }
 .dbg-ext { font: 500 11px var(--font-mono); color: var(--color-faint); }
@@ -880,7 +880,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-live[data-paused] .cc-dot { background: var(--color-off); animation: none; }
 @keyframes dbg-breathe { 50% { opacity: .35; } }
 .dbg-log {
-	flex: 1; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 0; border: 1px solid var(--color-line); border-radius: 8px;
+	flex: 1 1 0; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 0; border: 1px solid var(--color-line); border-radius: 8px;
 	background: var(--color-bg); font: 11.5px/1.55 var(--font-mono);
 }
 .dbg-line { display: grid; grid-template-columns: max-content 16px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 0 10px; }
