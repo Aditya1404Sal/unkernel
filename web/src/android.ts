@@ -46,8 +46,9 @@
 // before anything is downloaded (planOf), and the page boots fresh instead. Any other failure of the restore boots
 // fresh too, the status line `snapshot` saying why; memory the browser could not allocate and the failures of kind
 // "failed" (a download of the snapshot or the data disk, the SDK's checks) only after a second try, RETRY_PAUSE_MS
-// after the first if that one started a kernel worker. After a restore, Android is woken (its still screen made to
-// present once, its network renewed: wakeAfterRestore), and for SCREEN_CHECK_MS the renderer must refuse no command
+// after the first if that one started a kernel worker. After a restore, a set's phone gets IDs of its own, then
+// Android is woken (its still screen made to present once, its network renewed: android-renew.ts restoreWake; a fresh
+// boot turns LineageOS's stats off instead: statsOff), and for SCREEN_CHECK_MS the renderer must refuse no command
 // and a new picture must reach the page (screenCheck); else the status line `snapshot` says so, with a link that boots
 // fresh. ?cpus=N picks the CPU count (4 or 8; else the stored choice, localStorage kw.android-cpus, else 4), at most
 // this machine's cores (navigator.hardwareConcurrency): a fresh boot runs on it, and a set's restore on its snapshot
@@ -162,6 +163,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { adbBridge } from "./android-adb.ts";
 import { debugSession } from "./android-debug.ts";
 import { deviceControl } from "./android-device.ts";
+import { renewFor, restoreWake, statsOff } from "./android-renew.ts";
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
@@ -175,7 +177,7 @@ import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
-	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus, wakeAfterRestore,
+	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus,
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
@@ -1964,7 +1966,7 @@ async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
 		}
 	}
 	// A new phone (a fresh boot, or a set's restore): its saves carry a new id.
-	phoneRuns(vm, s, plan ? { m: plan.m, night: visit.saved, tries } : undefined, crypto.randomUUID(), releaseLock);
+	phoneRuns(vm, s, plan ? { m: plan.m, night: visit.saved, tries, renew: renewFor("set") } : undefined, crypto.randomUUID(), releaseLock);
 }
 
 /** The screen size a saved phone runs at (its own), refused when this page does not run it. */
@@ -2018,7 +2020,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	mark("continued");
 	facts.continue = { outcome: "continued", ...(r.tries > 1 ? { tries: r.tries } : {}) };
 	sessionGpu = m.gpuSaved;
-	phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries }, m.phoneId, releaseLock);
+	phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries, renew: renewFor("saved") }, m.phoneId, releaseLock);
 	return true;
 }
 
@@ -2030,8 +2032,11 @@ function notContinued(why: NotRestored, tries: number) {
 	uiWelcome({ note: continueFailed(why.message) });
 }
 
-/** What a running phone was restored from: a set's snapshot or the saved phone (its manifest's gpu part), the look it holds, and the restore's tries. */
-interface Restored { m: { gpu: GpuManifestPart }; night: Night["mode"] | null; tries: number }
+/**
+ * What a running phone was restored from: a set's snapshot or the saved phone (its manifest's gpu part), the look it
+ * holds, the restore's tries, and whether it gets IDs of its own (renew: a set's only).
+ */
+interface Restored { m: { gpu: GpuManifestPart }; night: Night["mode"] | null; tries: number; renew: boolean }
 
 /**
  * The phone runs (a new one, or the continued saved phone; `from`: what it was restored from, none for a fresh boot):
@@ -2134,6 +2139,8 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		debug.ready(vm, 0);
 		deviceSession.ready(vm);
 	}
+	// A fresh boot has LineageOS's stats on (the saved phones have them off).
+	if (booted) onBoot.push(() => void statsOffNow(vm));
 	void vm.exited.then((r) => {
 		status("stage", `exited: ${r.reason} (code ${r.code})`);
 		// The panel's state line says Ended; Back, Home, Apps, Install APK and Terminal dim, as after a Save; the
@@ -2204,11 +2211,13 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 }
 
 /**
- * After a restore (a set's, or the saved phone's continue: `from`), the quiet's undo, as after a refused save:
+ * After a restore (a set's, or the saved phone's continue: `from`): a set's phone first gets IDs of its own
+ * (restoreWake's ID step: facts.renew holds only whether it ran and its ms, the status line `snapshot` says "IDs
+ * renewed" or why not); then the quiet's undo, as after a refused save:
  * SurfaceFlinger composites once, so a still screen presents a new picture (marks.woke); then the wake's tweaks
  * (tweak: Android's night mode for the visitor, applyNight: none when the snapshot's manifest names their look; and
  * the scales); and, with a network, the network's renewal
- * (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the wake ran or not. The wake is tried three times;
+ * (wakeAfterRestore: NETWORK_RENEW, marks.network_renewed), whether the IDs and the wake ran or not. The wake is tried three times;
  * a renewal that fails or does not answer is not tried again (facts.networkError): the status line `network` says
  * whether Android validates. A restore on its second try (`tries` 2) says so, and facts.restore records `tries`.
  */
@@ -2216,18 +2225,28 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 	const { tries } = from;
 	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${from.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
 	facts.restore = { outcome: "restored", ...(tries > 1 ? { tries } : {}) };
-	status("snapshot", `${restored}; waking it`);
-	let woke = restored;
-	const r = await wakeAfterRestore(vm, !!net, (why) => {
-		if (why) {
-			facts.wakeError = why;
-			woke = `${restored}, but its wake failed, so a still screen shows no new picture: ${why}`;
-		} else {
-			mark("woke");
-			woke = `${restored}, woken at ${secs()} s`;
-		}
-		status("snapshot", net ? `${woke}; renewing the network` : woke);
-		tweak(vm);
+	status("snapshot", `${restored}; ${from.renew ? "renewing its IDs" : "waking it"}`);
+	let base = restored, woke = restored;
+	const r = await restoreWake(vm, {
+		renew: from.renew, network: !!net,
+		renewed: (why, ms) => {
+			facts.renew = { ok: !why, ms };
+			if (why) log(`[host] android: ${why}`);
+			else mark("ids_renewed");
+			base = `${restored}; ${why || "IDs renewed"}`;
+			status("snapshot", `${base}; waking it`);
+		},
+		woke: (why) => {
+			if (why) {
+				facts.wakeError = why;
+				woke = `${base}, but its wake failed, so a still screen shows no new picture: ${why}`;
+			} else {
+				mark("woke");
+				woke = `${base}, woken at ${secs()} s`;
+			}
+			status("snapshot", net ? `${woke}; renewing the network` : woke);
+			tweak(vm);
+		},
 	});
 	if (!net) return;
 	if (r.network) {
@@ -2237,6 +2256,14 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 		mark("network_renewed");
 		status("snapshot", `${woke}; network renewed at ${secs()} s`);
 	}
+}
+
+/** A fresh boot's LineageOS stats off (statsOff), once its boot completed: facts.statsOff, ok and ms. */
+async function statsOffNow(vm: KernelHandle) {
+	const t0 = performance.now();
+	const why = await statsOff(vm);
+	facts.statsOff = { ok: !why, ms: Math.round(performance.now() - t0) };
+	if (why) log(`[host] android: ${why}`);
 }
 
 /**

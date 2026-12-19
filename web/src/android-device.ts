@@ -28,7 +28,7 @@ export const TZ_PROP = "persist.wasmdroid.tz", TZ_AUTO_PROP = "persist.wasmdroid
 
 const DEX_PATH = "/data/local/tmp/wd-locale.dex";
 /** vm.exec's shell has no Android environment: app_process programs need this. */
-const ANDROID_ENV_SH = "while read -r e k v; do [ \"$e\" = export ] && export \"$k=$v\"; done < /data/system/environ/classpath; export ANDROID_DATA=/data ANDROID_ROOT=/system ANDROID_ART_ROOT=/apex/com.android.art ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata ANDROID_STORAGE=/storage";
+export const ANDROID_ENV_SH = "while read -r e k v; do [ \"$e\" = export ] && export \"$k=$v\"; done < /data/system/environ/classpath; export ANDROID_DATA=/data ANDROID_ROOT=/system ANDROID_ART_ROOT=/apex/com.android.art ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata ANDROID_STORAGE=/storage";
 const ZONE_OK = /^[A-Za-z0-9_+\-/]+$/;
 const EXEC_MS = 30_000;
 

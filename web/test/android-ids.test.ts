@@ -268,3 +268,19 @@ test("the Debug tile, the side column and the Debug panel are each rendered once
 	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><\/div>/);
 	assert.match(component("PhoneRow.tsx"), /id="row-debug"[^>]*aria-controls="debug-panel"/);
 });
+
+test("renew: newPhone's set restore passes renew true; continueTo passes false", () => {
+	const src = readFileSync(`${web}src/android.ts`, "utf8");
+	const body = (from: string) => {
+		const at = src.indexOf(from);
+		assert.ok(at >= 0, from);
+		return src.slice(at, src.indexOf("\n}\n", at));
+	};
+	assert.match(src, /\ninterface Restored \{ m: \{ gpu: GpuManifestPart \}; night: Night\["mode"\] \| null; tries: number; renew: boolean \}\n/);
+	assert.ok(body("async function newPhone(").includes('phoneRuns(vm, s, plan ? { m: plan.m, night: visit.saved, tries, renew: renewFor("set") } : undefined, crypto.randomUUID(), releaseLock);'));
+	// A Continue, a loaded file and a received share all continue the saved phone here.
+	assert.ok(body("async function continueTo(").includes('phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries, renew: renewFor("saved") }, m.phoneId, releaseLock);'));
+	assert.equal(src.split("renewFor(").length - 1, 2, "no other restore picks its renewal");
+	assert.equal(src.split("phoneRuns(").length - 1, 3, "the function and its two uses");
+	assert.match(body("async function wakeRestored("), /await restoreWake\(vm, \{\n\t\trenew: from\.renew, network: !!net,\n/);
+});
