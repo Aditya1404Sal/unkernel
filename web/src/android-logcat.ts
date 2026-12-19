@@ -247,9 +247,11 @@ function later(a: string, b: string): boolean {
 
 /** A pause this long (ms) in a restarted reader's output ends its replay burst, and with it the skip. */
 export const REPLAY_GAP_MS = 500;
+/** The skip ends this long (ms) after a restarted reader's first output, pause or none (a chatty app never pauses). */
+export const REPLAY_CAP_MS = 3000;
 
 /** A restarted reader's filter (true: keep): its replay goes up to the mark's line (all its copies), else up to the
- * first line stamped after it; the reader drops the filter at a pause of REPLAY_GAP_MS. */
+ * first line stamped after it; the reader drops the filter at a pause of REPLAY_GAP_MS or after REPLAY_CAP_MS. */
 export function replayFilter(m: LogMark): (line: string) => boolean {
 	const at = stampOf(m.line);
 	let skipping = true, seen = 0;

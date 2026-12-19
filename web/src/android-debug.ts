@@ -6,7 +6,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd, Subprocess } from "../../js/core/tty.ts";
 import {
 	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, LAST_APP_SH, LOG_LINES_MAX, LineSplitter, anrRow, crashFeed, fullLogName, fullLogText, logSh, markAfter,
-	parseAppLines, parseLogLine, REPLAY_GAP_MS, replayFilter, type LogMark,
+	parseAppLines, parseLogLine, REPLAY_CAP_MS, REPLAY_GAP_MS, replayFilter, type LogMark,
 } from "./android-logcat.ts";
 import { END_MS, END_SH, SH } from "./android-term.ts";
 import { androidUi, phoneDebugOf, uiCrashes, uiPhoneDebug, type AppRef, type CrashKind, type CrashRow, type LogLine } from "./android-ui.ts";
@@ -283,7 +283,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	function logTaker(r: Reader): Taker {
 		const lines = new LineSplitter();
 		const uid = r.uid!;
-		let keep = mark?.uid === uid ? replayFilter(mark) : null, last: number | null = null;
+		let keep = mark?.uid === uid ? replayFilter(mark) : null, last: number | null = null, first: number | null = null;
 		const take = (ls: string[]) => {
 			if (readers.log !== r) return;
 			const got: LogLine[] = [];
@@ -298,9 +298,10 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		};
 		return {
 			push: (text) => {
-				// The replay comes at once: output after a pause is new, whatever its stamp says.
+				// The replay comes at once: output after a pause, or REPLAY_CAP_MS on, is new whatever its stamp says.
 				const t = now();
-				if (last !== null && t - last >= REPLAY_GAP_MS) keep = null;
+				if ((last !== null && t - last >= REPLAY_GAP_MS) || (first !== null && t - first >= REPLAY_CAP_MS)) keep = null;
+				first ??= t;
 				last = t;
 				take(lines.push(text));
 			},

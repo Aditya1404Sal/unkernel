@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import { LOG_FLUSH_MS, debugSession, type DebugApi } from "../src/android-debug.ts";
-import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_GAP_MS, logSh, logView } from "../src/android-logcat.ts";
+import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_CAP_MS, REPLAY_GAP_MS, logSh, logView } from "../src/android-logcat.ts";
 import { END_SH, SH } from "../src/android-term.ts";
 import { PHONE_DEBUG_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, type DebugUi } from "../src/android-ui.ts";
 
@@ -297,6 +297,22 @@ test("liveLog: a time zone moved west (the mark an hour after the replay's stamp
 	h.reader(logSh(10098))!.push(lineAt("12-17 18:57:00.000", 2));
 	await settle();
 	assert.deepEqual(msgs(), ["line 0", "line 1", "line 2"], "stamped before the mark, and still shown");
+});
+
+test("liveLog: a time zone moved west and an app that logs every 100 ms: its new lines show by the cap", async (t) => {
+	const { h, msgs } = await reopened(t);
+	h.reader(logSh(10098))!.push(lineAt("12-17 18:56:14.382", 0) + lineAt("12-17 18:56:14.390", 1));
+	await settle();
+	assert.deepEqual(msgs(), ["line 0", "line 1"], "the replay goes");
+	const steps = REPLAY_CAP_MS / 100 + 2;
+	for (let k = 1; k <= steps; k++) {
+		h.clock += 100;
+		h.reader(logSh(10098))!.push(lineAt(`12-17 18:56:${String(20 + Math.floor(k / 10)).padStart(2, "0")}.${String((k % 10) * 100).padStart(3, "0")}`, k + 1));
+		await settle();
+	}
+	const shown = msgs().slice(2).map((m) => Number(m.slice(5)) - 1);
+	assert.deepEqual(shown, [steps - 2, steps - 1, steps], "from the line at the cap on, all of them");
+	assert.equal(REPLAY_CAP_MS, 3000);
 });
 
 test("liveLog: a time zone moved east: the replay may show again, but a new line is never hidden", async (t) => {
