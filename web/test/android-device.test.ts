@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
+import * as device from "../src/android-device.ts";
 import {
 	CITIES, LANGUAGES, LOC_PROP, READ_DEVICE_SH, SCREENS, TZ_PROP, ZONES, deviceControl, deviceScript, parseDevice,
 } from "../src/android-device.ts";
@@ -26,23 +27,44 @@ test.beforeEach(() => {
 	setNetApi(null);
 });
 
-/** A machine that records the sh -c scripts; `props` answers getprop TZ_PROP, `read` the panel's read. */
+/** The newer exports (looked up, so an older module fails the tests that use them, not the file). */
+const TZ_AUTO_PROP = (device as Record<string, unknown>).TZ_AUTO_PROP as string;
+const typedPlace = (device as Record<string, unknown>).typedPlace as (lat: string, lon: string) => { lat: number; lon: number };
+
+/**
+ * A machine that records the sh -c scripts: `start` answers a start's zone read, `read` the panel's read; `fails` picks
+ * the scripts that fail (all while `exitCode` is set), with `stderr`; `hold` keeps every command running until it settles.
+ */
 function fakeVm() {
 	const events: string[] = [];
 	const h = {
-		events, exitCode: 0, tzProp: "", read: "",
+		events, exitCode: 0, tzProp: "", start: "", read: "", stderr: "boom",
+		fails: (_script: string) => false,
+		hold: null as Promise<void> | null,
 		vm: {
 			netShape: (s: unknown) => void events.push(`shape ${s === null ? "none" : "set"}`),
 			exec: async (_f: string, args: string[]) => {
 				const script = args[1]!;
 				events.push(script);
-				const stdout = script === READ_DEVICE_SH ? h.read : script.startsWith("getprop") ? h.tzProp : "";
-				return { exitCode: h.exitCode, stdout, stderr: h.exitCode ? "boom" : "" };
+				if (h.hold) await h.hold;
+				const stdout = script === READ_DEVICE_SH ? h.read : script.startsWith("getprop") ? h.tzProp : script.includes("persist.sys.timezone") ? h.start : "";
+				const exitCode = h.exitCode || (h.fails(script) ? 1 : 0);
+				return { exitCode, stdout, stderr: exitCode ? h.stderr : "" };
 			},
 		},
 	};
 	return h;
 }
+/** A hold a test lets go of. */
+const holdOn = (h: ReturnType<typeof fakeVm>) => {
+	let go!: () => void;
+	h.hold = new Promise<void>((r) => (go = r));
+	return () => {
+		h.hold = null;
+		go();
+	};
+};
+const PHONE_READ = (more = "") => `Physical size: 1080x1920\nPhysical density: 480\n${more}locale=\ntz=\nzone=GMT\ntzauto=\nloc=\n`;
 const session = (h: ReturnType<typeof fakeVm>, zone = "Asia/Tokyo") =>
 	deviceControl({ phone: () => 0, vm: () => h.vm as unknown as KernelHandle, version: "17", res: () => "1080", pageZone: () => zone });
 const script = (want: Parameters<typeof deviceScript>[1], zone = "Europe/Paris") => deviceScript("17", want, "1080", zone);
@@ -50,12 +72,12 @@ const script = (want: Parameters<typeof deviceScript>[1], zone = "Europe/Paris")
 test("deviceScript: each preset's wm size and density, and This phone resets them", () => {
 	for (const k of ["small", "large", "tablet"] as const) {
 		const s = SCREENS[k];
-		assert.equal(script({ screen: { preset: k } }), `{ wm size ${s.w}x${s.h}; wm density ${s.dpi}; }`);
+		assert.equal(script({ screen: { preset: k } }), `{ wm size ${s.w}x${s.h} && wm density ${s.dpi}; }`);
 	}
 	assert.deepEqual(SCREENS, { small: { w: 720, h: 1280, dpi: 320 }, large: { w: 1440, h: 3120, dpi: 560 }, tablet: { w: 1600, h: 2560, dpi: 320 } });
-	assert.equal(script({ screen: { preset: "this" } }), "{ wm size reset; wm density reset; }");
-	assert.equal(script({ screen: { preset: "custom", w: 1000, h: 2000, dpi: 400 } }), "{ wm size 1000x2000; wm density 400; }");
-	assert.equal(script({ screen: { preset: "custom", w: 320, h: 3840, dpi: 800 } }), "{ wm size 320x3840; wm density 800; }");
+	assert.equal(script({ screen: { preset: "this" } }), "{ wm size reset && wm density reset; }");
+	assert.equal(script({ screen: { preset: "custom", w: 1000, h: 2000, dpi: 400 } }), "{ wm size 1000x2000 && wm density 400; }");
+	assert.equal(script({ screen: { preset: "custom", w: 320, h: 3840, dpi: 800 } }), "{ wm size 320x3840 && wm density 800; }");
 });
 
 test("deviceScript: the locale, zone and test location commands per version (rows C1-C4)", () => {
@@ -63,19 +85,29 @@ test("deviceScript: the locale, zone and test location commands per version (row
 	for (const v of ANDROID_VERSIONS) {
 		const s = (want: Parameters<typeof deviceScript>[1], zone = "Europe/Paris") => deviceScript(v, want, "1080", zone);
 		assert.equal(s({ lang: "de-DE" }), `{ ${dex}; }`, `language on ${v}`);
-		assert.equal(s({ tz: "Europe/Helsinki" }), `{ setprop ${TZ_PROP} 'Europe/Helsinki'; cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Helsinki; }`);
-		assert.equal(s({ tz: "auto" }), `{ setprop ${TZ_PROP} ''; cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Paris; }`, "auto applies the page's zone and clears the pick");
+		assert.equal(s({ tz: "Europe/Helsinki" }), `{ cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Helsinki && setprop ${TZ_PROP} 'Europe/Helsinki'; }`);
+		assert.equal(
+			s({ tz: "auto" }),
+			`{ cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Paris && setprop ${TZ_PROP} '' && setprop ${TZ_AUTO_PROP} 'Europe/Paris'; }`,
+			"auto applies the page's zone, clears the pick and records the zone it applied",
+		);
 		assert.equal(
 			s({ loc: { kind: "city", city: "Helsinki, Finland" } }),
-			`{ cmd location providers add-test-provider gps; cmd location providers set-test-provider-enabled gps true; cmd location providers set-test-provider-location gps --location 60.1699,24.9384; setprop ${LOC_PROP} 60.1699,24.9384; }`,
+			`{ cmd location providers add-test-provider gps; cmd location providers set-test-provider-enabled gps true && cmd location providers set-test-provider-location gps --location 60.1699,24.9384 && setprop ${LOC_PROP} 60.1699,24.9384; }`,
+			"only add-test-provider may fail (a city change finds gps there)",
 		);
-		assert.match(s({ loc: { kind: "custom", lat: -33.5, lon: 151.123456 } }) as string, /--location -33\.5,151\.123456; setprop persist\.wasmdroid\.location -33\.5,151\.123456;/);
+		assert.match(s({ loc: { kind: "custom", lat: -33.5, lon: 151.123456 } }) as string, /--location -33\.5,151\.123456 && setprop persist\.wasmdroid\.location -33\.5,151\.123456;/);
 		assert.equal(s({ loc: { kind: "off" } }), `{ cmd location providers remove-test-provider gps; setprop ${LOC_PROP} ''; }`);
 	}
 	assert.equal(TZ_PROP, "persist.wasmdroid.tz");
 	assert.equal(LOC_PROP, "persist.wasmdroid.location");
-	assert.match(script({ screen: { preset: "small" }, lang: "en-US" }) as string, /^\{ wm size 720x1280; wm density 320; \} && \{ echo /, "parts run in order and stop at a failure");
-	assert.equal(script({ tz: "auto" }, "no spaces; rm"), `{ setprop ${TZ_PROP} ''; cmd time_zone_detector suggest_manual_time_zone --zone_id UTC; }`, "an odd page zone falls back to UTC");
+	assert.equal(TZ_AUTO_PROP, "persist.wasmdroid.tzauto");
+	assert.match(script({ screen: { preset: "small" }, lang: "en-US" }) as string, /^\{ wm size 720x1280 && wm density 320; \} && \{ echo /, "parts run in order and stop at a failure");
+	assert.equal(
+		script({ tz: "auto" }, "no spaces; rm"),
+		`{ cmd time_zone_detector suggest_manual_time_zone --zone_id UTC && setprop ${TZ_PROP} '' && setprop ${TZ_AUTO_PROP} 'UTC'; }`,
+		"an odd page zone falls back to UTC",
+	);
 	assert.deepEqual(LANGUAGES.map((l) => l.tag), ["en-US", "en-GB", "de-DE", "es-ES", "fr-FR", "hi-IN", "ja-JP", "ar-EG"]);
 	assert.deepEqual(ZONES.map((z) => z.id), ["auto", "UTC", "Europe/Helsinki", "America/New_York", "Asia/Kolkata", "Asia/Tokyo"]);
 	assert.equal(CITIES.length, 6);
@@ -117,6 +149,12 @@ test("parseDevice: wm and the props read back to the presets; an odd size reads 
 	const p = parseDevice(out("", "", "de-DE", "Asia/Tokyo", "60.1699,24.9384"), "1080");
 	assert.deepEqual([p.lang, p.tz, p.loc], ["de-DE", "Asia/Tokyo", { kind: "city", city: "Helsinki, Finland" }]);
 	assert.deepEqual(parseDevice(out("", "", "", "", "-33.5,151.2"), "1080").loc, { kind: "custom", lat: -33.5, lon: 151.2 });
+	// The zone: the panel's pick while Android has it, "auto" while Android has the page's last zone, else Android's own.
+	const zone = (tz: string, zone: string, tzauto: string) => parseDevice(`${out("", "", "", tz)}zone=${zone}\ntzauto=${tzauto}\n`, "1080").tz;
+	assert.equal(zone("Asia/Tokyo", "Asia/Tokyo", "Europe/Helsinki"), "Asia/Tokyo");
+	assert.equal(zone("", "Europe/Helsinki", "Europe/Helsinki"), "auto");
+	assert.equal(zone("", "Asia/Tokyo", "Europe/Helsinki"), "Asia/Tokyo", "set in Android's Settings");
+	assert.equal(zone("Asia/Tokyo", "Europe/London", ""), "Europe/London", "Settings changed it after the panel's pick");
 });
 
 test("device: the panel reads the phone's values when it opens", async () => {
@@ -126,8 +164,27 @@ test("device: the panel reads the phone's values when it opens", async () => {
 	await d.read();
 	assert.deepEqual(h.events, [READ_DEVICE_SH]);
 	assert.deepEqual([dev().screen, dev().lang, dev().tz, dev().loc, dev().read], [{ preset: "small" }, "ja-JP", "Asia/Kolkata", { kind: "city", city: "Helsinki, Finland" }, true]);
+	// Each time the Device tab shows (not while the panel is closed), and again for a new machine while it shows.
 	const pane = readFileSync(new URL("../src/components/android/DevicePane.tsx", import.meta.url), "utf8");
-	assert.match(pane, /if \(!dev\.read\) void deviceApi\(\)\?\.read\(\);/);
+	assert.match(pane, /const shown = useAndroidUi\(\(s\) => debugShown\(s\) && s\.debug\.tab === "device"\);/);
+	assert.match(pane, /const read = shown && \(!wasShown\.current \|\| !dev\.read\);/);
+	assert.ok(!pane.includes("if (!dev.read) void deviceApi()?.read();"));
+});
+
+test("device: a read without wm's answer is not taken", async () => {
+	const h = fakeVm(), d = session(h);
+	h.read = "locale=de-DE\ntz=\nloc=\n";
+	await d.read();
+	assert.deepEqual([dev().lang, dev().read], ["en-US", false]);
+});
+
+test("DevicePane: a custom value the store already holds is not applied again", () => {
+	const pane = readFileSync(new URL("../src/components/android/DevicePane.tsx", import.meta.url), "utf8");
+	assert.match(pane, /if \(screen\.preset === "custom" && screen\.w === w && screen\.h === h && screen\.dpi === dpi\) return;/);
+	assert.match(pane, /if \(loc\.kind === "custom" && loc\.lat === p\.lat && loc\.lon === p\.lon\) return;/);
+	assert.match(pane, /const p = typedPlace\(d\[0\]!, d\[1\]!\);/);
+	assert.match(pane, /commitOn\(\(\) => commitSize\(sizeDraft\)\)/);
+	assert.match(pane, /commitOn\(\(\) => commitAt\(atDraft\)\)/);
 });
 
 test("device: a set applies its script and the store takes the picks", async () => {
@@ -151,24 +208,98 @@ test("device: Reset puts all five back and the network to Fast", async () => {
 	await d.reset();
 	assert.deepEqual([dev().screen, dev().lang, dev().tz, dev().loc, dev().net], [{ preset: "this" }, "en-US", "auto", { kind: "off" }, "fast"]);
 	const run = h.events[0]!;
-	assert.match(run, /^\{ wm size reset; wm density reset; \} && \{ echo .*LocaleSet en-US/);
-	assert.match(run, new RegExp(`setprop ${TZ_PROP} ''; cmd time_zone_detector suggest_manual_time_zone --zone_id Asia/Tokyo; \\} && \\{ cmd location providers remove-test-provider gps; setprop ${LOC_PROP} ''; \\}$`));
+	assert.match(run, /^\{ wm size reset && wm density reset; \} && \{ echo .*LocaleSet en-US/);
+	assert.match(run, new RegExp(`--zone_id Asia/Tokyo && setprop ${TZ_PROP} '' && setprop ${TZ_AUTO_PROP} 'Asia/Tokyo'; \\} && \\{ cmd location providers remove-test-provider gps; setprop ${LOC_PROP} ''; \\}$`));
 	assert.equal(h.events.at(-1), "shape none");
 });
 
 test("device: a phone without a picked zone gets this computer's zone at start; a picked zone stays", async () => {
 	const h = fakeVm(), d = session(h, "America/New_York");
+	h.start = "tz=\nzone=GMT\ntzauto=\n";
 	d.ready(h.vm as unknown as KernelHandle);
 	await d.read();
-	assert.equal(h.events[0], `getprop ${TZ_PROP}`);
-	assert.equal(h.events[1], `{ setprop ${TZ_PROP} ''; cmd time_zone_detector suggest_manual_time_zone --zone_id America/New_York; }`);
+	assert.match(h.events[0]!, /getprop persist\.wasmdroid\.tz\b.*getprop persist\.sys\.timezone.*getprop persist\.wasmdroid\.tzauto/);
+	assert.equal(h.events[1], `{ cmd time_zone_detector suggest_manual_time_zone --zone_id America/New_York && setprop ${TZ_PROP} '' && setprop ${TZ_AUTO_PROP} 'America/New_York'; }`);
 	const kept = fakeVm();
 	kept.tzProp = "Asia/Kolkata\n";
+	kept.start = "tz=Asia/Kolkata\nzone=Asia/Kolkata\ntzauto=\n";
 	const d2 = session(kept);
 	d2.ready(kept.vm as unknown as KernelHandle);
 	await d2.read();
-	assert.deepEqual(kept.events.slice(0, 1), [`getprop ${TZ_PROP}`]);
 	assert.ok(!kept.events.some((e) => e.includes("suggest_manual_time_zone")), "no zone command");
+});
+
+test("device: at a start a zone set in Android's Settings is kept; GMT, none or the page's last zone becomes this computer's", async () => {
+	const start = async (zone: string, tzauto: string) => {
+		const h = fakeVm(), d = session(h, "America/New_York");
+		h.start = `tz=\nzone=${zone}\ntzauto=${tzauto}\n`;
+		d.ready(h.vm as unknown as KernelHandle);
+		await d.read();
+		return h.events.filter((e) => e.includes("suggest_manual_time_zone"));
+	};
+	assert.deepEqual(await start("Asia/Tokyo", "Europe/Helsinki"), [], "a zone set in Android's Settings");
+	assert.deepEqual(await start("Asia/Kolkata", ""), [], "a v10.1 phone's own zone");
+	for (const [zone, tzauto] of [["GMT", ""], ["", ""], ["Europe/Helsinki", "Europe/Helsinki"], ["GMT", "Europe/Helsinki"]] as const) {
+		const run = await start(zone, tzauto);
+		assert.equal(run.length, 1, `${zone || "none"} after ${tzauto || "none"}`);
+		assert.match(run[0]!, /--zone_id America\/New_York && /);
+		assert.ok(run[0]!.includes(`setprop ${TZ_AUTO_PROP} 'America/New_York'`), "the zone applied is recorded");
+	}
+});
+
+test("device: a pick shows at once with a note while its command runs, and a failure puts the old value back", async () => {
+	const h = fakeVm(), d = session(h);
+	let go = holdOn(h);
+	const first = d.set({ lang: "fr-FR" });
+	assert.deepEqual([dev().lang, dev().note], ["fr-FR", "Changing…"]);
+	go();
+	await first;
+	assert.deepEqual([dev().lang, dev().note], ["fr-FR", null]);
+	go = holdOn(h);
+	h.fails = (s) => s.includes("LocaleSet");
+	const second = d.set({ lang: "de-DE" });
+	assert.equal(dev().lang, "de-DE");
+	go();
+	await second;
+	assert.equal(dev().lang, "fr-FR", "the phone kept French");
+	assert.match(dev().note ?? "", /^The phone did not change: boom$/);
+});
+
+test("device: after a failed command the panel reads the phone again, and the note has the first line of why", async () => {
+	const h = fakeVm(), d = session(h);
+	await d.set({ screen: { preset: "large" } });
+	h.fails = (s) => s.includes("LocaleSet");
+	h.stderr = 'Exception in thread "main" java.lang.SecurityException: no\n\tat LocaleSet.main(LocaleSet.java:9)';
+	h.read = PHONE_READ("Override size: 720x1280\nOverride density: 320\n");
+	await d.reset();
+	assert.equal(h.events.at(-1), READ_DEVICE_SH);
+	assert.deepEqual(dev().screen, { preset: "small" }, "the panel shows what the phone has");
+	assert.equal(dev().note, 'The phone did not change: Exception in thread "main" java.lang.SecurityException: no');
+});
+
+test("device: a snapshot's hook can wait for the picks still running", async () => {
+	const h = fakeVm(), d = session(h);
+	const go = holdOn(h);
+	void d.set({ screen: { preset: "small" } });
+	let settled = false;
+	const done = (d as unknown as { settled(): Promise<void> }).settled().then(() => void (settled = true));
+	await new Promise((r) => setImmediate(r));
+	assert.equal(settled, false);
+	go();
+	await done;
+	assert.deepEqual([settled, dev().screen], [true, { preset: "small" }]);
+});
+
+test("typedPlace: a comma decimal, a pair pasted in one field and more than 6 decimals are taken", () => {
+	assert.deepEqual(typedPlace("60,1699", "24,9384"), { lat: 60.1699, lon: 24.9384 });
+	assert.deepEqual(typedPlace("60.1699, 24.9384", ""), { lat: 60.1699, lon: 24.9384 });
+	assert.deepEqual(typedPlace(" -33.8688 151.2093 ", "9"), { lat: -33.8688, lon: 151.2093 });
+	assert.deepEqual(typedPlace("60.16985612", "24.93837943"), { lat: 60.169856, lon: 24.938379 });
+	assert.equal(typeof script({ loc: { kind: "custom", ...typedPlace("60.16985612", "24.93837943") } }), "string");
+	for (const [lat, lon] of [["", "24"], ["abc", "1"], ["1;reboot", "2"], ["60,1699,24", "1"]] as const) {
+		const p = typedPlace(lat, lon);
+		assert.deepEqual(script({ loc: { kind: "custom", ...p } }), { refused: "Give a latitude from −90 to 90 and a longitude from −180 to 180." }, `${lat} ${lon}`);
+	}
 });
 
 test("device: a new machine resets the shown picks and keeps the network's", async () => {

@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../js/core/net.ts";
-import { shapedBackend, type ShapeClock } from "../js/core/net-shape.ts";
+import { SHAPE_CAP, shapedBackend, type ShapeClock } from "../js/core/net-shape.ts";
 
 /** A clock the test moves: timers run in order of their time as `advance` passes it. */
 function fakeClock() {
@@ -41,11 +41,11 @@ function fakeClock() {
 	};
 }
 
-/** A backend that records what reaches it and lets the test push the server's side. */
+/** A backend that records what reaches it and lets the test push the server's side (of the last connection, or of `i`). */
 function fakeBackend() {
 	const log: string[] = [];
 	const written: Uint8Array[] = [];
-	let ev!: NetConnectionEvents;
+	const evs: NetConnectionEvents[] = [];
 	let inner = 0;
 	const conn: NetConnection = {
 		write: (d) => void written.push(d),
@@ -58,12 +58,12 @@ function fakeBackend() {
 	const backend: NetBackend = {
 		connect(_a, e) {
 			log.push("connect");
-			ev = e;
+			evs.push(e);
 			return conn;
 		},
 		lookup: async () => ["1.2.3.4"],
 	};
-	return { backend, log, written, server: () => ev, setBuffered: (n: number) => void (inner = n) };
+	return { backend, log, written, server: (i = -1) => evs.at(i)!, setBuffered: (n: number) => void (inner = n) };
 }
 
 const guestEvents = () => {
@@ -165,4 +165,115 @@ test("shape: buffered counts queued bytes until they leave", () => {
 	assert.equal(conn.buffered, 100);
 	c.advance(1000);
 	assert.equal(f.written.length, 2);
+});
+
+test("shape: a write made while the receive side is paused leaves at its time", () => {
+	const c = fakeClock(), f = fakeBackend();
+	const s = shapedBackend(f.backend, c.clock);
+	s.shape(G4);
+	const conn = s.connect({ host: "h", port: 1 }, guestEvents().ev);
+	conn.pause();
+	conn.write(new Uint8Array(100));
+	c.advance(24);
+	assert.equal(f.written.length, 0);
+	c.advance(2);
+	assert.deepEqual(f.written.map((d) => d.length), [100], "the up direction does not wait for resume");
+	assert.equal(conn.buffered, 0);
+	assert.equal(c.timers, 0);
+	conn.resume();
+});
+
+test("shape: a second connection's connect and first bytes do not wait behind another's download", () => {
+	const c = fakeClock(), f = fakeBackend();
+	const s = shapedBackend(f.backend, c.clock);
+	const G3 = { bps: 1_500_000, rttMs: 150 }, PART = 16 * 1024;
+	s.shape(G3);
+	const a = guestEvents(), b = guestEvents();
+	a.clockOn(() => c.now);
+	b.clockOn(() => c.now);
+	s.connect({ host: "a", port: 1 }, a.ev);
+	const big = f.server();
+	big.onConnect();
+	for (let i = 0; i < (5 << 20) / PART; i++) big.onData(new Uint8Array(PART));
+	c.advance(100);
+	s.connect({ host: "b", port: 1 }, b.ev);
+	f.server().onConnect();
+	f.server().onData(new Uint8Array(1000));
+	c.advance(1000);
+	// The preset's delay, then a turn after at most one of the download's parts each.
+	const share = (PART * 8000) / G3.bps;
+	const conn = b.got.find((e) => e.kind === "connect"), data = b.got.find((e) => e.kind === "data");
+	assert.ok(conn && conn.at <= 100 + 75 + share + 1, `connect at ${conn?.at} ms`);
+	assert.ok(data && data.at <= 100 + 75 + 2 * share + 1, `data at ${data?.at} ms`);
+	// The download goes on at the rest of the rate.
+	const got = a.got.filter((e) => e.kind === "data").reduce((n, e) => n + e.n, 0);
+	assert.ok(got >= 0.8 * (1100 - 75) * G3.bps / 8000 - 1000 - PART, `download got ${got} bytes`);
+});
+
+/** Chunks of one buffer (views, so a burst of many MiB costs no memory), each its own object. */
+const chunks = (n: number, size: number) => {
+	const buf = new ArrayBuffer(size);
+	return Array.from({ length: n }, () => new Uint8Array(buf));
+};
+
+test("shape: a burst over the cap leaves at most the cap queued and keeps byte order per flow", () => {
+	const c = fakeClock(), f = fakeBackend();
+	const s = shapedBackend(f.backend, c.clock);
+	s.shape({ bps: 400_000, rttMs: 400 });
+	const seen = new Map<string, Uint8Array[]>([["a", []], ["b", []]]);
+	const events = (k: string): NetConnectionEvents => ({
+		onConnect() {}, onEnd() {}, onDrain() {}, onClose() {},
+		onData: (d) => void seen.get(k)!.push(d),
+	});
+	s.connect({ host: "a", port: 1 }, events("a"));
+	const a = f.server();
+	s.connect({ host: "b", port: 1 }, events("b"));
+	const b = f.server();
+	const PART = 64 * 1024;
+	const sentA = chunks(Math.ceil((SHAPE_CAP * 1.5) / PART), PART), sentB = chunks(64, 1000);
+	let pushed = 0;
+	const delivered = () => [...seen.values()].reduce((n, l) => n + l.reduce((m, d) => m + d.length, 0), 0);
+	for (let i = 0; i < sentA.length; i++) {
+		a.onData(sentA[i]!);
+		pushed += PART;
+		if (i < sentB.length) {
+			b.onData(sentB[i]!);
+			pushed += 1000;
+		}
+		assert.ok(pushed - delivered() <= SHAPE_CAP, `queued ${pushed - delivered()} bytes after part ${i}`);
+		if (i % 64 === 0) c.advance(50);
+	}
+	assert.ok(delivered() > 0 && pushed - delivered() > SHAPE_CAP / 4, "past the cap some parts left, the rest stays shaped");
+	s.shape(null);
+	assert.equal(delivered(), pushed);
+	assert.ok(seen.get("a")!.every((d, i) => d === sentA[i]), "a's parts in order");
+	assert.ok(seen.get("b")!.every((d, i) => d === sentB[i]), "b's parts in order");
+	assert.equal(c.timers, 0);
+});
+
+test("shape: past the cap a connection's writes leave at once, in order, and buffered follows", () => {
+	const c = fakeClock(), f = fakeBackend();
+	const s = shapedBackend(f.backend, c.clock);
+	s.shape({ bps: 400_000, rttMs: 400 });
+	const conn = s.connect({ host: "h", port: 1 }, guestEvents().ev);
+	const other = s.connect({ host: "o", port: 1 }, guestEvents().ev);
+	f.setBuffered(7);
+	const PART = 64 * 1024;
+	const sent = chunks(Math.ceil((SHAPE_CAP * 1.25) / PART), PART);
+	other.write(new Uint8Array(500));
+	let wrote = 0, gone = 0;
+	for (const d of sent) {
+		conn.write(d);
+		wrote += PART;
+		gone = f.written.filter((w) => w !== undefined && w.length === PART).length * PART;
+		assert.equal(conn.buffered, 7 + wrote - gone);
+		assert.ok(wrote - gone <= SHAPE_CAP, `queued ${wrote - gone}`);
+	}
+	assert.ok(gone > 0, "some writes passed the cap");
+	assert.equal(other.buffered, 7 + 500, "the other connection's write stays queued and counted");
+	c.advance(60_000);
+	const mine = f.written.filter((w) => w.length === PART);
+	assert.ok(mine.every((d, i) => d === sent[i]), "writes reach the server in order");
+	assert.equal(f.written.find((w) => w.length === 500)?.length, 500);
+	assert.equal(other.buffered, 7);
 });

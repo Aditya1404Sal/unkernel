@@ -511,6 +511,7 @@ export const RESET_LABEL = "Reset to default";
 export const DEVICE_REFUSED_SIZE = "Give whole numbers: width and height from 320 to 3840 px, density from 120 to 800 dpi.";
 export const DEVICE_REFUSED_LOCATION = "Give a latitude from −90 to 90 and a longitude from −180 to 180.";
 export const DEVICE_NOT_KNOWN = "The panel does not know that choice.";
+export const DEVICE_CHANGING = "Changing…";
 export const deviceFailed = (why: string) => `The phone did not change: ${why}`;
 export const netFailed = (why: string) => `The network did not change: ${why}`;
 /** Crashes (CrashesPane.tsx): the note over the rows, the two groups, a group with none, each kind's name, Copy. */

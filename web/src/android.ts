@@ -2319,7 +2319,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// The terminal's shell and the Debug panel's readers end before the snapshot, which ends the session (its note:
 			// Off's); from the hook's start neither has a machine (machineEnded, while END_SH runs), so nothing starts again.
 			const beforeSnapshot = () => {
-				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot()]).then(() => {});
+				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled()]).then(() => {});
 				term.machineEnded();
 				debug.machineEnded();
 				return done;
@@ -2343,6 +2343,8 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				term.ready(vm);
 				debug.ready(vm, 0);
 			}
+			// A refusal after the hook: Offline's eth0 goes down again (nothing to do without a machine).
+			netSession.afterSnapshot();
 			const late = night.release();
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();
@@ -2471,7 +2473,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		};
 		// The terminal's shell and the Debug panel's readers end before the snapshot (after the look check): a share's note
 		// says so, else a save's.
-		const beforeSnapshot = () => Promise.all([term.end(kind === "share" ? "share" : "save"), debug.beforeSnapshot(), netSession.beforeSnapshot()]).then(() => {});
+		const beforeSnapshot = () => Promise.all([term.end(kind === "share" ? "share" : "save"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled()]).then(() => {});
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;

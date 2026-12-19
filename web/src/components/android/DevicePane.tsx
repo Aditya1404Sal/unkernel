@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The Debug panel's Device tab: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
-import { useEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { CITIES, LANGUAGES, SCREENS, ZONES } from "../../android-device.ts";
-import { deviceApi, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { CITIES, LANGUAGES, SCREENS, ZONES, typedPlace } from "../../android-device.ts";
+import { debugShown, deviceApi, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import {
 	CITY_LABEL, DEVICE_KEPT, LANG_LABEL, LAT_LABEL, LOC_LABEL, LOC_NAMES, LOC_OFF_NOTE, LON_LABEL, NET_LABEL, NET_NAMES, NET_NOTES, NET_SPEED_LABEL,
@@ -24,11 +24,16 @@ const commitOn = (commit: () => void) => ({
 export function DevicePane() {
 	const dev = useAndroidUi((s) => phoneDebugOf(s).device);
 	const res = useAndroidUi((s) => s.res);
+	const shown = useAndroidUi((s) => debugShown(s) && s.debug.tab === "device");
 	const [size, setSize] = useState<Draft>(null);
 	const [at, setAt] = useState<Draft>(null);
+	const wasShown = useRef(false);
+	// The phone is read each time the tab shows, and again for a new machine while it shows.
 	useEffect(() => {
-		if (!dev.read) void deviceApi()?.read();
-	}, [dev.read]);
+		const read = shown && (!wasShown.current || !dev.read);
+		wasShown.current = shown;
+		if (read) void deviceApi()?.read();
+	}, [shown, dev.read]);
 	const api = deviceApi();
 	const { screen, loc } = dev;
 	const sizeNow = screen.preset === "custom" ? [screen.w, screen.h, screen.dpi] : screen.preset === "this" ? [RES[res].width, RES[res].height, RES[res].dpi] : [SCREENS[screen.preset].w, SCREENS[screen.preset].h, SCREENS[screen.preset].dpi];
@@ -46,6 +51,18 @@ export function DevicePane() {
 		setAt(k === "custom" ? atNow.map(String) : null);
 		if (k === "custom") return;
 		void api?.set({ loc: k === "off" ? { kind: "off" } : { kind: "city", city: loc.kind === "city" ? loc.city : CITIES[0]!.name } as LocationPick });
+	};
+	// Enter, then focus leaving, commits once: a value the store already holds is not sent again.
+	const commitSize = (d: NonNullable<Draft>) => {
+		const [w, h, dpi] = d.map(Number) as [number, number, number];
+		if (screen.preset === "custom" && screen.w === w && screen.h === h && screen.dpi === dpi) return;
+		void api?.set({ screen: { preset: "custom", w, h, dpi } });
+	};
+	const commitAt = (d: NonNullable<Draft>) => {
+		const p = typedPlace(d[0]!, d[1]!);
+		if (loc.kind === "custom" && loc.lat === p.lat && loc.lon === p.lon) return;
+		if (Number.isFinite(p.lat) && Number.isFinite(p.lon)) setAt([String(p.lat), String(p.lon)]);
+		void api?.set({ loc: { kind: "custom", ...p } });
 	};
 	const inputs = (draft: NonNullable<Draft>, put: (d: Draft) => void, labels: readonly string[], mode: "numeric" | "decimal") =>
 		draft.map((v, i) => (
@@ -65,7 +82,7 @@ export function DevicePane() {
 				</div>
 				<div className="dbg-sub" data-sub="screen">
 					{sizeDraft
-						? <span className="dbg-custom" {...commitOn(() => void api?.set({ screen: { preset: "custom", w: Number(sizeDraft[0]), h: Number(sizeDraft[1]), dpi: Number(sizeDraft[2]) } }))}>
+						? <span className="dbg-custom" {...commitOn(() => commitSize(sizeDraft))}>
 							{inputs(sizeDraft, setSize, sizeLabels, "numeric").flatMap((el, i) => [i === 1 ? " × " : i === 2 ? " px " : null, el])} dpi
 						</span>
 						: <span className="dbg-size">{SCREEN_SIZE(sizeNow[0]!, sizeNow[1]!, sizeNow[2]!)}</span>}
@@ -104,7 +121,7 @@ export function DevicePane() {
 						</span>
 					)}
 					{atDraft && kind === "custom" && (
-						<span className="dbg-loc-custom" {...commitOn(() => void api?.set({ loc: { kind: "custom", lat: Number(atDraft[0]), lon: Number(atDraft[1]) } }))}>
+						<span className="dbg-loc-custom" {...commitOn(() => commitAt(atDraft))}>
 							{inputs(atDraft, setAt, locLabels, "decimal").map((el, i) => <label key={locLabels[i]}>{locLabels[i]} {el}</label>)}
 						</span>
 					)}

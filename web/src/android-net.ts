@@ -5,7 +5,7 @@
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import type { NetShape } from "../../js/core/net-shape.ts";
 import { NETWORK_RENEW, execWithin } from "./android-manifest.ts";
-import { androidUi, phoneDebugOf, uiPhoneDebug, type NetPreset } from "./android-ui.ts";
+import { uiPhoneDebug, type NetPreset } from "./android-ui.ts";
 import { netFailed } from "./wasmdroid-text.ts";
 
 export { NET_NOTES } from "./wasmdroid-text.ts";
@@ -24,7 +24,7 @@ export interface NetApi {
 	set(p: NetPreset): Promise<string>;
 	/** A new machine is up: Fast, with no shape, as a new page has it. */
 	ready(): void;
-	/** A snapshot comes: eth0 is up while it is taken, with Offline still picked. */
+	/** A snapshot comes (after the picks still running): eth0 is up while it is taken, with Offline still picked. */
 	beforeSnapshot(): Promise<void>;
 	/** The snapshot is over and the phone goes on: Offline's eth0 goes down again. */
 	afterSnapshot(): void;
@@ -36,6 +36,8 @@ export function netControl(o: { phone: () => number; vm: () => WorkerKernel | nu
 	/** A snapshot brought eth0 up under Offline: afterSnapshot takes it down. */
 	let lifted = false;
 	let chain: Promise<unknown> = Promise.resolve();
+	const note = (why: string) => uiPhoneDebug(o.phone(), (d) => ({ device: { ...d.device, note: netFailed(why) } }));
+	const shapeOf = (p: NetPreset) => (p === "fast" || p === "offline" ? null : NET_PRESETS[p]);
 
 	async function sh(vm: WorkerKernel, script: string): Promise<string> {
 		try {
@@ -54,16 +56,24 @@ export function netControl(o: { phone: () => number; vm: () => WorkerKernel | nu
 		lifted = false;
 		const phone = o.phone();
 		uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: p } }));
+		vm.netShape(shapeOf(p));
 		let why = "";
-		if (p === "offline") {
-			vm.netShape(null);
-			why = await sh(vm, OFFLINE_SH);
-		} else {
-			vm.netShape(p === "fast" ? null : NET_PRESETS[p]);
-			if (was === "offline") why = await sh(vm, NETWORK_RENEW);
+		if (p === "offline") why = await sh(vm, OFFLINE_SH);
+		else if (was === "offline") why = await sh(vm, NETWORK_RENEW);
+		if (why) {
+			// The phone kept the old pick: the radio and the shape show it again.
+			current = was;
+			vm.netShape(shapeOf(was));
 		}
-		uiPhoneDebug(phone, (d) => ({ device: { ...d.device, note: why ? netFailed(why) : null } }));
+		uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: current, note: why ? netFailed(why) : null } }));
 		return why;
+	}
+
+	async function lift() {
+		const vm = o.vm();
+		if (current !== "offline" || !vm) return;
+		lifted = true;
+		await sh(vm, ONLINE_SH);
 	}
 
 	return {
@@ -74,20 +84,12 @@ export function netControl(o: { phone: () => number; vm: () => WorkerKernel | nu
 			uiPhoneDebug(o.phone(), (d) => ({ device: { ...d.device, net: "fast", note: null } }));
 		},
 		set: (p) => (chain = chain.then(() => apply(p), () => apply(p))) as Promise<string>,
-		async beforeSnapshot() {
-			const vm = o.vm();
-			if (current !== "offline" || !vm) return;
-			lifted = true;
-			await sh(vm, ONLINE_SH);
-		},
+		beforeSnapshot: () => (chain = chain.then(lift, lift)) as Promise<void>,
 		afterSnapshot() {
 			const vm = o.vm();
 			if (!lifted || !vm) return;
 			lifted = false;
-			if (current === "offline") void sh(vm, OFFLINE_SH);
+			if (current === "offline") void sh(vm, OFFLINE_SH).then((why) => why && note(why));
 		},
 	};
 }
-
-/** The tab's phone's pick, as the store has it. */
-export const netPick = (): NetPreset => phoneDebugOf(androidUi.get()).device.net;

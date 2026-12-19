@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A NetBackend wrapper that shapes traffic to a rate and a delay: each direction (the guest's writes and datagrams, the
-// server's data and datagrams) waits rttMs/2, then leaves through a token bucket at bps. Order is kept per connection and
-// flow; with no shape (null) everything passes at once and what was queued is released.
+// A NetBackend wrapper that holds each direction to a rate and a delay (rttMs/2, then a token bucket at bps), with one
+// queue per connection or flow served in turn; no shape (null) passes everything at once.
 import type { NetBackend, NetConnection, NetConnectionEvents, NetDatagramEvents, NetDatagramSocket } from "./net.ts";
 
 /** The rate (bits per second) and the round trip (ms) a backend's traffic is held to. */
@@ -10,49 +9,83 @@ export interface NetShape { bps: number; rttMs: number }
 
 /** The most a direction sends at once after being idle. */
 export const SHAPE_BURST = 16 * 1024;
+/** The most a direction holds queued; the flow that would pass it sends its queue at once, unshaped. */
+export const SHAPE_CAP = 64 * 1024 * 1024;
 
 /** The clock shaping runs on (the page's own by default). */
 export interface ShapeClock { now(): number; after(f: () => void, ms: number): unknown; cancel(handle: unknown): void }
 const REAL_CLOCK: ShapeClock = { now: () => performance.now(), after: (f, ms) => setTimeout(f, ms), cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 /** One connection or flow: its queued bytes (guest to server), whether the stack paused it, whether it is over. */
-interface Flow { up: number; paused: boolean; dead: boolean }
+interface Flow { up: number; paused: boolean; dead: boolean; drainDue: boolean }
 /** Something waiting in a direction: when it came, its size in bytes (0 for an event), what it belongs to and what it does. */
-interface Item { at: number; size: number; flow: Flow; run(): void }
+interface Item { at: number; size: number; flow: Flow; run(waited: boolean): void }
+/** A flow's queue: its items from `head` on (taking one moves `head`, so a long queue costs no copying per item). */
+interface Queue { items: Item[]; head: number }
 
 export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK): NetBackend & { shape(s: NetShape | null): void } {
 	let current: NetShape | null = null;
 
-	/** One direction: its queue, its bucket and the timer for its head. */
+	/** One direction: each flow's queue in serving turn, its bucket and the timer for the next item. */
 	class Lane {
-		queue: Item[] = [];
+		flows = new Map<Flow, Queue>();
+		bytes = 0;
 		tokens = SHAPE_BURST;
 		stamp = clock.now();
 		timer: unknown = null;
 		busy = false;
+		/** Only the server-to-guest direction stops for a flow the stack paused. */
+		readonly holdsPaused: boolean;
+		constructor(holdsPaused: boolean) {
+			this.holdsPaused = holdsPaused;
+		}
 
 		/** `it` leaves now (shape off and nothing of its flow queued) or waits its turn. */
-		put(it: Item): boolean {
-			if (!current && !this.queue.some((q) => q.flow === it.flow)) {
-				it.run();
-				return false;
-			}
-			this.queue.push(it);
+		put(it: Item): void {
+			const q = this.flows.get(it.flow);
+			if (!current && !q) return it.run(false);
+			if (q) q.items.push(it);
+			else this.flows.set(it.flow, { items: [it], head: 0 });
+			this.bytes += it.size;
+			if (this.bytes > SHAPE_CAP) this.flush(it.flow);
 			this.pump();
-			return true;
+		}
+
+		/** Takes `flow`'s head; a flow with more queued goes to the back of the turn. */
+		take(flow: Flow): Item {
+			const q = this.flows.get(flow)!;
+			const it = q.items[q.head++]!;
+			this.bytes -= it.size;
+			this.flows.delete(flow);
+			if (q.head === q.items.length) return it;
+			if (q.head >= 1024 && q.head * 2 >= q.items.length) {
+				q.items = q.items.slice(q.head);
+				q.head = 0;
+			}
+			this.flows.set(flow, q);
+			return it;
+		}
+
+		/** Past the cap: `flow`'s queue leaves at once, in order. */
+		flush(flow: Flow): void {
+			while (this.flows.has(flow)) this.take(flow).run(true);
 		}
 
 		drop(flow: Flow): void {
-			this.queue = this.queue.filter((q) => q.flow !== flow);
+			const q = this.flows.get(flow);
+			if (!q) return;
+			for (let i = q.head; i < q.items.length; i++) this.bytes -= q.items[i]!.size;
+			this.flows.delete(flow);
 		}
 
 		clear(): void {
-			this.queue = [];
+			this.flows.clear();
+			this.bytes = 0;
 			if (this.timer !== null) clock.cancel(this.timer);
 			this.timer = null;
 		}
 
-		/** Sends what may leave, in order (a paused flow's items stay), and times the next wake. */
+		/** Sends what may leave, a flow at a time in turn (a paused flow waits here), and times the next wake. */
 		pump(): void {
 			if (this.busy) return;
 			this.busy = true;
@@ -60,24 +93,27 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 			this.timer = null;
 			let wait = -1;
 			try {
-				const t = clock.now();
-				const s = current;
-				if (s) this.tokens = Math.min(SHAPE_BURST, this.tokens + ((t - this.stamp) * s.bps) / 8000);
-				this.stamp = t;
-				for (let i = 0; i < this.queue.length;) {
-					const it = this.queue[i]!;
-					if (it.flow.paused) {
-						i++;
-						continue;
+				for (;;) {
+					const t = clock.now(), s = current;
+					if (s) this.tokens = Math.min(SHAPE_BURST, this.tokens + ((t - this.stamp) * s.bps) / 8000);
+					this.stamp = t;
+					// The first flow in turn whose head's delay is over; else the soonest one's.
+					let next: Item | undefined;
+					wait = -1;
+					for (const [flow, q] of this.flows) {
+						if (this.holdsPaused && flow.paused) continue;
+						const head = q.items[q.head]!;
+						const due = s ? head.at + s.rttMs / 2 - t : 0;
+						if (due <= 0) { next = head; break; }
+						if (wait < 0 || due < wait) wait = due;
 					}
+					if (!next) break;
 					if (s) {
-						const ready = it.at + s.rttMs / 2, need = Math.min(it.size, SHAPE_BURST);
-						if (ready > t) { wait = ready - t; break; }
+						const need = Math.min(next.size, SHAPE_BURST);
 						if (this.tokens < need) { wait = ((need - this.tokens) * 8000) / s.bps; break; }
-						this.tokens -= it.size;
+						this.tokens -= next.size;
 					}
-					this.queue.splice(i, 1);
-					it.run();
+					this.take(next.flow).run(true);
 				}
 			} finally {
 				this.busy = false;
@@ -85,12 +121,13 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 			if (wait >= 0) this.timer = clock.after(() => this.pump(), Math.max(1, Math.ceil(wait)));
 		}
 	}
-	const up = new Lane(), down = new Lane();
-	const item = (flow: Flow, size: number, run: () => void): Item => ({ at: clock.now(), size, flow, run });
+	const up = new Lane(false), down = new Lane(true);
+	const item = (flow: Flow, size: number, run: (waited: boolean) => void): Item => ({ at: clock.now(), size, flow, run });
+	const newFlow = (): Flow => ({ up: 0, paused: false, dead: false, drainDue: false });
 
 	const out: NetBackend & { shape(s: NetShape | null): void } = {
 		connect(addr, ev: NetConnectionEvents): NetConnection {
-			const flow: Flow = { up: 0, paused: false, dead: false };
+			const flow = newFlow();
 			const toGuest = (size: number, f: () => void) => {
 				if (!flow.dead) down.put(item(flow, size, () => { if (!flow.dead) f(); }));
 			};
@@ -101,15 +138,23 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 				onDrain: () => toGuest(0, () => ev.onDrain()),
 				onClose: (e) => toGuest(0, () => { flow.dead = true; ev.onClose(e); }),
 			});
+			// Bytes that waited here left: that frees room in the guest's window, which the inner backend does not say.
+			// Said once after the caller's turn (a cap flush runs inside the stack's own write).
+			const drained = () => {
+				if (flow.drainDue) return;
+				flow.drainDue = true;
+				queueMicrotask(() => {
+					flow.drainDue = false;
+					if (!flow.dead) ev.onDrain();
+				});
+			};
 			const toServer = (size: number, f: () => void) => {
 				if (flow.dead) return;
-				let waited = false;
 				flow.up += size;
-				waited = up.put(item(flow, size, () => {
+				up.put(item(flow, size, (waited) => {
 					flow.up -= size;
 					f();
-					// Bytes that waited here left: that frees room in the guest's window, which the inner backend does not say.
-					if (waited && size && !flow.dead) ev.onDrain();
+					if (waited && size) drained();
 				}));
 			};
 			return {
@@ -144,7 +189,7 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 	if (inner.udp) {
 		const innerUdp = inner.udp.bind(inner);
 		out.udp = (addr, ev: NetDatagramEvents): NetDatagramSocket => {
-			const flow: Flow = { up: 0, paused: false, dead: false };
+			const flow = newFlow();
 			const toGuest = (size: number, f: () => void) => {
 				if (!flow.dead) down.put(item(flow, size, () => { if (!flow.dead) f(); }));
 			};

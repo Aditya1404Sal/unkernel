@@ -79,6 +79,44 @@ test("net: a failed command is said in the store's note, and a later pick clears
 	assert.equal(await session(null).set("4g"), "no phone runs");
 });
 
+test("net: a failed command puts the pick and its shape back, and a failed Offline after a snapshot is said", async () => {
+	const h = fakeVm(), net = session(h);
+	await net.set("3g");
+	h.exitCode = 1;
+	assert.equal(await net.set("offline"), "boom");
+	assert.equal(pick(), "3g", "the radio shows what the phone has");
+	assert.deepEqual(h.shapes.at(-1), NET_PRESETS["3g"]);
+	assert.match(phoneDebugOf(androidUi.get()).device.note ?? "", /boom/);
+	h.events.length = 0;
+	await net.beforeSnapshot();
+	assert.deepEqual(h.events, [], "no Offline to lift");
+	h.exitCode = 0;
+	await net.set("offline");
+	h.exitCode = 1;
+	assert.equal(await net.set("4g"), "boom");
+	assert.equal(pick(), "offline");
+	assert.deepEqual(h.shapes.at(-1), null);
+	// A snapshot under Offline whose OFFLINE_SH fails after it: the note says so.
+	h.exitCode = 0;
+	await net.set("offline");
+	await net.beforeSnapshot();
+	h.exitCode = 1;
+	androidUi.set({ debug: DEBUG_START });
+	net.afterSnapshot();
+	await new Promise((r) => setImmediate(r));
+	assert.match(phoneDebugOf(androidUi.get()).device.note ?? "", /boom/);
+});
+
+test("net: a snapshot's hook waits for a pick still running", async () => {
+	const h = fakeVm(), net = session(h);
+	void net.set("offline");
+	await net.beforeSnapshot();
+	assert.deepEqual(h.events, ["shape none", OFFLINE_SH, ONLINE_SH]);
+	net.afterSnapshot();
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(h.events.at(-1), OFFLINE_SH);
+});
+
 test("net: picks made together run one after the other", async () => {
 	const h = fakeVm(), net = session(h);
 	await Promise.all([net.set("offline"), net.set("4g")]);
@@ -147,7 +185,9 @@ test("android.ts wires the session beside the Debug panel's: the hooks of every 
 	const src = src_("../src/android.ts");
 	assert.match(src, /const netSession = netControl\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm \}\);\nsetNetApi\(netSession\);/);
 	assert.equal(src.split("netSession.beforeSnapshot()").length - 1, 2, "Off's hook and Save's");
-	assert.equal(src.split("netSession.afterSnapshot()").length - 1, 2, "a save that goes on and a refused one");
+	assert.equal(src.split("netSession.afterSnapshot()").length - 1, 3, "a save that goes on, a refused Save my phone and a refused Save snapshot");
+	assert.equal(src.split("deviceSession.settled()").length - 1, 2, "both hooks wait for the device's picks");
+	assert.ok(!/\bnetPick\b/.test(src_("../src/android-net.ts")), "no unused helper");
 	assert.match(src, /netVm = vm;/);
 	assert.match(src_("../src/components/android/DebugPanel.tsx"), /\["device", DevicePane\],/);
 });
