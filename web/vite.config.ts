@@ -81,7 +81,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
-import { localBuildFor } from "./scripts/local-build.ts";
+import { localBuildFor, localMemoryFor } from "./scripts/local-build.ts";
 import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, versionFiles, type AndroidPage } from "./scripts/kernel.ts";
 import { RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
@@ -239,9 +239,10 @@ export default defineConfig({
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
 				const wasmdroidLocal = localBuildFor(process.env);
+				const memory = localMemoryFor(process.env, wasmdroidLocal) ?? RELEASE_MEMORY_MIB;
 				const turnstile = turnstileKeyFor(process.env, command === "serve", android, wasmdroidLocal);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_BASE__: JSON.stringify(base) } };
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_WASMDROID_MEMORY_MIB__: JSON.stringify(memory), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{

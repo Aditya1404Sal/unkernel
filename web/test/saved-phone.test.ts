@@ -23,8 +23,8 @@ function withLocks(t: { after(fn: () => void): void }, locks: object) {
 const bytes = (n: number, v: number) => new Uint8Array(n).fill(v);
 
 /** Puts the files a valid manifest names (sizes 10, 20, 30, 40) and commits, the phone id `phoneId`. */
-async function save(root: FileSystemDirectoryHandle, phoneId: string, commit = true) {
-	const s = await beginSave(root);
+async function save(root: FileSystemDirectoryHandle, phoneId: string, commit = true, begin = beginSave) {
+	const s = await begin(root);
 	const m = saveManifest({ phoneId });
 	await s.put("head.bin", bytes(10, 1));
 	await s.put("p0.bin", bytes(20, 2));
@@ -36,6 +36,24 @@ async function save(root: FileSystemDirectoryHandle, phoneId: string, commit = t
 
 const slotOf = (tree: Map<string, any>, slot: string) => tree.get("wasmdroid-saved").get(slot) as Map<string, unknown>;
 const slotNames = (tree: Map<string, any>, slot: string) => [...(tree.get("wasmdroid-saved")?.get(slot)?.keys() ?? [])];
+
+test("different memory sizes share a disk lock but save and delete independently", async () => {
+	const { root } = fakeOpfs();
+	const normal = savedPhone("17"), large = savedPhone("17", 4096);
+	assert.equal(normal.dir, "wasmdroid-saved");
+	assert.notEqual(large.dir, normal.dir);
+	assert.equal(large.lock, normal.lock);
+	await save(root, "A");
+	assert.equal(await large.read(root), null);
+	await save(root, "B", true, large.begin);
+	assert.ok(await large.read(root));
+	assert.equal(await otherSaves("17", root, true), true);
+	assert.equal((await savedIn(root)).manifest.phoneId, "A");
+	await large.remove(root);
+	assert.equal(await otherSaves("17", root, true), false);
+	assert.equal(await large.read(root), null);
+	assert.equal((await savedIn(root)).manifest.phoneId, "A");
+});
 
 test("a commit replaces the save only at the end", async () => {
 	const { root, tree } = fakeOpfs();

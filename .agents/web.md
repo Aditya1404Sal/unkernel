@@ -3250,7 +3250,7 @@ panel's rows, tiles and settings with their components.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
   says so; a page that serves no Android says why; `?restore=URL`
   restores; else LineageOS boots fresh: the visit's CPU count (CPUs,
-  below; 4 by default), 2048 MiB, worker mode, a GPU snapshot session
+  below; 4 by default), 2048 MiB by default, worker mode, a GPU snapshot session
   (`?snapshots=0`: none, and no Save), a new data
   disk (the IndexedDB store `kwdisk:android-gpu1`, reset by each fresh
   boot; the Web Lock `kwdisk:android` keeps it to one tab), the image
@@ -3804,6 +3804,15 @@ android build without it, or with Cloudflare's test key unless
 page restores (`web/public/lineage/v10/<version>/<size>/set.json`, `sets.json` and the
 folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
+
+A local Android page accepts `?memory=2048` or `?memory=4096` in MiB. The URL
+takes precedence over the optional build setting `KW_WASMDROID_MEMORY_MIB`
+(the same two choices, default 2048). The 4096 MiB visit skips the bundled
+2048 MiB set and boots fresh unless given a matching restore link. Each size
+has its own saved-phone folder. They share the version's lock and temporary
+working disk, which each boot resets or seeds from its snapshot. Hosted
+pages keep the release's memory and ignore the parameter.
+
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are

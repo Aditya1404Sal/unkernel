@@ -6,6 +6,7 @@
 
 import type { CpuCount } from "./android-manifest.ts";
 import type { AndroidVersion } from "./android-versions.ts";
+import { RELEASE_MEMORY_MIB, localMemory } from "./releases.ts";
 import { defaultRestore, type Res } from "./wasmdroid-visit.ts";
 
 /** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
@@ -52,6 +53,19 @@ export const TEST_SITE: boolean = typeof __KW_WASMDROID_TEST__ === "boolean" ? _
 /** A build of the local run (KW_WASMDROID_LOCAL=1, scripts/local-build.ts): its relay is on this computer and there is no daily limit. */
 export const LOCAL_RUN: boolean = typeof __KW_WASMDROID_LOCAL__ === "boolean" ? __KW_WASMDROID_LOCAL__ : false;
 
+const defaultMemory = typeof __KW_WASMDROID_MEMORY_MIB__ === "number" ? __KW_WASMDROID_MEMORY_MIB__ : RELEASE_MEMORY_MIB;
+
+/** Only local pages accept a memory choice. An invalid choice stops the visit before it can touch a saved phone. */
+export function visitMemory(q: URLSearchParams, local = LOCAL_RUN, fallback = defaultMemory): number | null {
+	if (!local) return RELEASE_MEMORY_MIB;
+	const values = q.getAll("memory");
+	if (!values.length) return fallback;
+	return values.length === 1 ? localMemory(values[0]!) ?? null : null;
+}
+
+/** One size for the whole visit, including Save, Load from file and Delete. */
+export const PHONE_MEMORY_MIB = visitMemory(new URLSearchParams(globalThis.location?.search));
+
 /** The session token Cloudflare's always-passing test key gives; the local server accepts exactly it. */
 export const LOCAL_SESSION_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 
@@ -96,12 +110,13 @@ export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 }
 
 /**
- * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 (a fresh boot), else version `v`'s
+ * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 or a different guest memory size (a fresh boot), else version `v`'s
  * set of the screen size `res` at `cpus` CPUs, or nothing where it has none (defaultRestore, on this site's origin);
  * `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
  */
-export function siteStart(q: URLSearchParams, res: Res, v: AndroidVersion, cpus: CpuCount): { restore: string | null; auto: boolean } {
-	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : defaultRestore(v, res, cpus));
+export function siteStart(q: URLSearchParams, res: Res, v: AndroidVersion, cpus: CpuCount, local = LOCAL_RUN): { restore: string | null; auto: boolean } {
+	const fresh = q.get("fresh") === "1" || visitMemory(q, local) !== RELEASE_MEMORY_MIB;
+	const restore = q.get("restore") ?? (fresh ? null : defaultRestore(v, res, cpus));
 	return { restore, auto: q.get("start") === "1" };
 }
 
