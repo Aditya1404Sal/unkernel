@@ -3,6 +3,7 @@
 // The Debug panel's device values: the screen's size and density, the language, the time zone and the location, set on the
 // running phone as root through vm.exec and read back each time the Device tab shows. Network speed is android-net.ts's.
 import type { KernelHandle } from "../../js/core/instance.ts";
+import { ADB_LISTEN_SH } from "./android-adb.ts";
 import { execWithin, firstLine } from "./android-manifest.ts";
 import { LOCALE_DEX_B64 } from "./android-locale-dex.ts";
 import type { AndroidVersion } from "./android-versions.ts";
@@ -79,8 +80,11 @@ export function deviceScript(_v: AndroidVersion, want: Partial<DeviceWant>, _res
 
 /** What the panel reads from the phone: the display's size and density, the language, the zones, the location. */
 export const READ_DEVICE_SH = `wm size; wm density; echo "locale=$(getprop persist.sys.locale)"; echo "tz=$(getprop ${TZ_PROP})"; echo "zone=$(getprop persist.sys.timezone)"; echo "tzauto=$(getprop ${TZ_AUTO_PROP})"; echo "loc=$(getprop ${LOC_PROP})"`;
-/** What a start reads to choose the zone: the panel's pick, Android's zone, and the zone "auto" applied last. */
-const START_ZONE_SH = `echo "tz=$(getprop ${TZ_PROP})"; echo "zone=$(getprop persist.sys.timezone)"; echo "tzauto=$(getprop ${TZ_AUTO_PROP})"`;
+/**
+ * What each start and restore runs: adbd's vsock-only address (so USB debugging in Developer options never opens TCP in
+ * the phone), then the reads that choose the zone: the panel's pick, Android's zone, and the zone "auto" applied last.
+ */
+const START_ZONE_SH = `${ADB_LISTEN_SH}; echo "tz=$(getprop ${TZ_PROP})"; echo "zone=$(getprop persist.sys.timezone)"; echo "tzauto=$(getprop ${TZ_AUTO_PROP})"`;
 const propOf = (out: string, k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(out)?.[1]?.trim() ?? "";
 
 /** `READ_DEVICE_SH`'s output as the picks it stands for (a size no preset has reads Custom). */

@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for adb in the page (src/android-adb.ts) without a browser, a relay or a kernel: a fake relay behind fake
 // WebSockets (a new one, an older one that serves Wisp only, or none), and a fake machine that records its commands and
-// gives vsock connections whose bytes the test reads and writes. Also the guest commands under this computer's sh, the
-// pane's words, and from the sources as text how android.ts and the Debug panel wire it.
+// gives vsock connections whose bytes the test reads and writes. Also adb's AUTH packet cut on its way to the phone, the
+// guest commands under this computer's sh, the start's vsock address, the pane's words, and from the sources as text how
+// android.ts and the Debug panel wire it.
 //
 //   node --test web/test/android-adb.test.ts
 import test from "node:test";
@@ -15,8 +16,10 @@ import { join } from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { ADB_PROTOCOL, ADB_WINDOW, decodeAdbFrame, encodeAdbFrame, type AdbFrame } from "../src/adb-wire.ts";
 import {
-	ADBD_START_SH, ADBD_STOP_SH, ADB_GONE_SH, ADB_KEYS_STRIP_SH, ADB_OFF_SH, ADB_VSOCK_PORT, adbBridge, adbBusy, adbPortShown, adbRelayUrl, adbStatus, probeRelay,
+	ADBD_START_SH, ADBD_STOP_SH, ADB_GONE_SH, ADB_KEYS_STRIP_SH, ADB_LISTEN_SH, ADB_OFF_SH, ADB_VSOCK_PORT, adbBridge, adbBusy, adbNameCut, adbPortShown, adbRelayUrl,
+	adbStatus, probeRelay,
 } from "../src/android-adb.ts";
+import { deviceControl } from "../src/android-device.ts";
 import { PHONE_DEBUG_NONE, androidUi, phoneDebugOf, type AdbUi, type DebugUi } from "../src/android-ui.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import {
@@ -199,6 +202,32 @@ const starts = (h: ReturnType<typeof fakeVm>) => h.scripts.filter((s) => s === A
 const offs = (h: ReturnType<typeof fakeVm>) => h.scripts.filter((s) => s === ADB_OFF_SH).length;
 const bytes = (s: string) => new TextEncoder().encode(s);
 
+// --- adb's packets: the computer's name cut from its public key ----------------------------------------------------
+
+const A_CNXN = 0x4e584e43, A_AUTH = 0x48545541, A_OPEN = 0x4e45504f, A_WRTE = 0x45545257, A_STLS = 0x534c5453;
+const sum = (d: Uint8Array) => d.reduce((n, x) => n + x, 0);
+/** An adb packet: the 24-byte header (command, arg0, arg1, length, checksum or 0, magic), then the data. */
+function packet(cmd: number, arg0: number, arg1: number, data: Uint8Array, checksum = true): Uint8Array {
+	const b = new Uint8Array(24 + data.length), v = new DataView(b.buffer);
+	[cmd, arg0, arg1, data.length, checksum ? sum(data) : 0, (cmd ^ 0xffffffff) >>> 0].forEach((x, i) => v.setUint32(4 * i, x, true));
+	b.set(data, 24);
+	return b;
+}
+const join_ = (parts: readonly Uint8Array[]) => {
+	const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+	let at = 0;
+	for (const p of parts) out.set(p, (at += p.length) - p.length);
+	return out;
+};
+const cstr = (s: string) => bytes(`${s}\0`);
+const KEY = `QAAAAOM5${"AbCd".repeat(173)}=`;
+/** adb's public key packet, as a computer sends it: the key, " user@host", NUL. */
+const keyPacket = (comment = " someone@laptop", checksum = true) => packet(A_AUTH, 3, 0, cstr(KEY + comment), checksum);
+const HOST_CNXN = packet(A_CNXN, 0x01000001, 256 * 1024, cstr("host::features=shell_v2,cmd"));
+/** Feeds `chunks` to a cut's computer side and joins what goes to the phone. */
+const toPhone = (cut: ReturnType<typeof adbNameCut>, chunks: readonly Uint8Array[]) => join_(chunks.flatMap((c) => cut.toPhone(c)));
+
+
 /** Allow adb on, and the link waiting for adb connect. */
 async function waiting(b: ReturnType<typeof bridge>) {
 	await b.api.allow(true);
@@ -216,7 +245,7 @@ test("adb: the guest commands, with the stop leaving vsock as adbd's only addres
 	assert.match(ADB_KEYS_STRIP_SH, /rm -f \/data\/misc\/adb\/adb_temp_keys\.xml/);
 	// Off and every snapshot: stop, wait for adbd to go, strip the names, then the check that all of it holds.
 	const at = (s: string) => ADB_OFF_SH.indexOf(s);
-	assert.ok(at(ADBD_STOP_SH) === 0 && at(ADBD_STOP_SH) < at(ADB_KEYS_STRIP_SH) && at(ADB_KEYS_STRIP_SH) < at(ADB_GONE_SH), ADB_OFF_SH);
+	assert.ok(at(ADBD_STOP_SH) >= 0 && at(ADBD_STOP_SH) < at(ADB_KEYS_STRIP_SH) && at(ADB_KEYS_STRIP_SH) < at(ADB_GONE_SH), ADB_OFF_SH);
 	assert.ok(ADB_OFF_SH.endsWith(ADB_GONE_SH), "its exit status is the check's");
 });
 
@@ -251,14 +280,25 @@ for (const sh of SHELLS) {
 			writeFileSync(keys, "");
 			assert.equal(strip().status, 0);
 			assert.equal(readFileSync(keys, "utf8"), "");
-			// The check alone: a name left, or the temp file back, fails it.
+			// The check alone: a name left, or the temp file back, fails it, and its one line says which (no values).
 			writeFileSync(keys, "QAAAAkeyone= someone@laptop\n");
-			assert.equal(run(ADB_GONE_SH).status, 1);
+			r = run(ADB_GONE_SH);
+			assert.deepEqual([r.status, r.stderr], [1, "adb_keys names a computer\n"]);
 			writeFileSync(keys, "QAAAAkeyone=\n");
 			writeFileSync(temp, "x");
-			assert.equal(run(ADB_GONE_SH).status, 1);
+			r = run(ADB_GONE_SH);
+			assert.deepEqual([r.status, r.stderr], [1, "adb_temp_keys.xml is there\n"]);
 			rmSync(temp);
-			assert.equal(run(ADB_GONE_SH).status, 0);
+			r = run(ADB_GONE_SH);
+			assert.deepEqual([r.status, r.stderr], [0, ""]);
+			// adbd still there (pidof finds it), with a name left: both on one line.
+			writeFileSync(join(bin, "pidof"), "#!/bin/sh\necho 4321\n");
+			writeFileSync(keys, "QAAAAkeyone= someone@laptop\n");
+			r = run(ADB_GONE_SH);
+			assert.deepEqual([r.status, r.stderr], [1, "adbd runs, adb_keys names a computer\n"]);
+			// The whole off script: the stop's own errors stay out of the line, the check's words are it.
+			r = run(ADB_OFF_SH.replace("seq 1 50", "seq 1 2"));
+			assert.deepEqual([r.status, r.stderr], [1, "adbd runs\n"], "settings and setprop are missing here; only the check speaks");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -403,16 +443,18 @@ test("adb: an open bridges the vsock port both ways and credits what was written
 	await waiting(b);
 	const link = relay.links()[0]!;
 	link.answer({ op: "open", phone: 0, conn: 7 });
-	// adb's first bytes can come before the vsock connection is made: they wait for it, in order.
-	link.answer({ op: "data", phone: 0, conn: 7, bytes: bytes("CNXN") });
-	link.answer({ op: "data", phone: 0, conn: 7, bytes: bytes("more") });
-	await until(() => h.conns[0]?.written.length === 2, "both written");
+	// adb's first packets can come before the vsock connection is made: they wait for it, in order.
+	const one = HOST_CNXN, two = packet(A_OPEN, 1, 0, cstr("shell:id"));
+	link.answer({ op: "data", phone: 0, conn: 7, bytes: one });
+	link.answer({ op: "data", phone: 0, conn: 7, bytes: two });
+	const written = () => join_(h.conns[0]?.written ?? []);
+	await until(() => written().length === one.length + two.length, "both written");
 	assert.deepEqual(h.ports, [ADB_VSOCK_PORT]);
 	assert.equal(b.ui().link, "connected");
 	assert.equal(adbStatus(b.ui())?.text, ADB_CONNECTED);
-	assert.deepEqual(h.conns[0]!.written.map((w) => new TextDecoder().decode(w)), ["CNXN", "more"]);
+	assert.deepEqual(written(), join_([one, two]));
 	await until(() => link.sent.filter((f) => f.op === "credit").length === 2, "credits");
-	assert.deepEqual(link.sent.filter((f) => f.op === "credit"), [{ op: "credit", phone: 0, conn: 7, bytes: 4 }, { op: "credit", phone: 0, conn: 7, bytes: 4 }]);
+	assert.deepEqual(link.sent.filter((f) => f.op === "credit"), [{ op: "credit", phone: 0, conn: 7, bytes: one.length }, { op: "credit", phone: 0, conn: 7, bytes: two.length }]);
 	// adbd's bytes go to the relay as data frames, none over ADB_WINDOW.
 	h.conns[0]!.push(bytes("AUTH"));
 	const big = new Uint8Array(ADB_WINDOW + 10).fill(7);
@@ -428,7 +470,7 @@ test("adb: an open bridges the vsock port both ways and credits what was written
 	link.answer({ op: "data", phone: 3, conn: 7, bytes: bytes("other phone") });
 	await turns();
 	assert.equal(link.sent.length, sentBefore);
-	assert.equal(h.conns[0]!.written.length, 2);
+	assert.equal(written().length, one.length + two.length);
 	// The adb client ends: the relay's close ends the vsock connection, and the link waits again; no close goes back.
 	link.answer({ op: "close", phone: 0, conn: 7 });
 	await until(() => h.conns[0]!.s.closed, "vsock closed");
@@ -544,6 +586,8 @@ test("adb: off withdraws, closes and stops adbd", async () => {
 	await turns();
 	assert.deepEqual([b.ui().allow, b.ui().relay, b.ui().link], [true, "none", "off"]);
 	assert.equal(relay.opens.length, opens);
+	// adbd runs only while the offer stands: the relay's end stops it.
+	assert.equal(h.scripts.at(-1), ADBD_STOP_SH);
 	// Off while the look still waits for the relay's answer: the relay is not known, not left looking.
 	relay.mode = "silent";
 	const look = b.api.allow(true);
@@ -583,6 +627,108 @@ test("adb: the relay's line in the pane's words, Check again where a retry helps
 	assert.equal(adbStatus(ui({ allow: true, relay: "checking" }))?.again, false);
 	assert.equal(ADB_INSTALL_COMMAND, "adb install --no-incremental <apk>");
 	assert.equal(adbStopNote(15557), "adb on this computer keeps trying to reach the phone: run adb disconnect 127.0.0.1:15557 to stop it.");
+});
+
+// --- The cut and the start's address ---------------------------------------------------------------------------
+
+test("adbNameCut: the public key's AUTH packet reaches the phone without \" user@host\": key and NUL kept, length and checksum new", () => {
+	const out = toPhone(adbNameCut(), [keyPacket()]);
+	assert.deepEqual(out, packet(A_AUTH, 3, 0, cstr(KEY)));
+	assert.ok(!new TextDecoder().decode(out).includes("someone"));
+	// A computer that sends no checksum (adb since 1.0.39's version) gets none back.
+	assert.deepEqual(toPhone(adbNameCut(), [keyPacket(" someone@laptop", false)]), packet(A_AUTH, 3, 0, cstr(KEY), false));
+	// A key with no comment, and one without its NUL (adb before 3.0.0): the key alone, ended by its NUL.
+	assert.deepEqual(toPhone(adbNameCut(), [keyPacket("")]), keyPacket(""));
+	assert.deepEqual(toPhone(adbNameCut(), [packet(A_AUTH, 3, 0, bytes(`${KEY} someone@laptop`))]), packet(A_AUTH, 3, 0, cstr(KEY)));
+});
+
+test("adbNameCut: every other packet passes unchanged: CNXN, a signature, OPEN and WRTE with spaces in them", () => {
+	const others = [HOST_CNXN, packet(A_AUTH, 2, 0, bytes("signed token with a space ")), packet(A_OPEN, 1, 0, cstr("shell:id")), packet(A_WRTE, 1, 2, bytes("x someone@laptop y"))];
+	for (const p of others) assert.deepEqual(toPhone(adbNameCut(), [p]), p);
+	// An empty WRTE, and one bigger than one frame.
+	const big = packet(A_WRTE, 1, 2, new Uint8Array(ADB_WINDOW - 24).fill(0x20));
+	assert.deepEqual(toPhone(adbNameCut(), [packet(A_WRTE, 1, 2, new Uint8Array(0)), big.subarray(0, 100), big.subarray(100)]), join_([packet(A_WRTE, 1, 2, new Uint8Array(0)), big]));
+});
+
+test("adbNameCut: a packet split across frames, and two packets in one frame", () => {
+	const want = join_([HOST_CNXN, packet(A_AUTH, 3, 0, cstr(KEY))]);
+	const all = join_([HOST_CNXN, keyPacket()]);
+	// Two in one frame.
+	assert.deepEqual(toPhone(adbNameCut(), [all]), want);
+	// Split everywhere: in the CNXN's header, between the packets, in the key's header, in its key and in its comment.
+	const k = HOST_CNXN.length;
+	for (const cuts of [[5, k - 3, k + 10, k + 24, k + 300, all.length - 6], Array.from({ length: all.length - 1 }, (_, i) => i + 1)]) {
+		const chunks = [0, ...cuts, all.length].slice(1).map((end, i, a) => all.subarray(i ? a[i - 1]! : 0, end));
+		assert.deepEqual(toPhone(adbNameCut(), chunks), want, `${cuts.length + 1} pieces`);
+	}
+});
+
+test("adbNameCut: once the phone sends CNXN (auth done), or after STLS, or a header that is not adb's, bytes pass untouched", () => {
+	const cut = adbNameCut();
+	assert.deepEqual(toPhone(cut, [HOST_CNXN]), HOST_CNXN);
+	// The phone's token (AUTH 1) keeps the cut on; its CNXN, here split in two, ends it.
+	cut.fromPhone(packet(A_AUTH, 1, 0, new Uint8Array(20).fill(9)));
+	assert.equal(cut.through, false);
+	assert.deepEqual(toPhone(cut, [keyPacket()]), packet(A_AUTH, 3, 0, cstr(KEY)));
+	const dev = packet(A_CNXN, 0x01000001, 256 * 1024, cstr("device::ro.product.name=lineage"));
+	cut.fromPhone(dev.subarray(0, 10));
+	assert.equal(cut.through, false);
+	cut.fromPhone(dev.subarray(10));
+	assert.equal(cut.through, true);
+	const later = keyPacket();
+	assert.deepEqual(toPhone(cut, [later]), later, "after auth: untouched");
+	// The phone's CNXN while the computer's key packet is half way: that packet is still cut, then bytes pass.
+	const mid = adbNameCut(), key = keyPacket();
+	const first = mid.toPhone(key.subarray(0, 40));
+	mid.fromPhone(dev);
+	assert.deepEqual(join_([...first, ...mid.toPhone(key.subarray(40)), ...mid.toPhone(later)]), join_([packet(A_AUTH, 3, 0, cstr(KEY)), later]));
+	// STLS from the computer: what follows is TLS.
+	const tls = adbNameCut(), stls = packet(A_STLS, 0x01000000, 0, new Uint8Array(0)), garbage = bytes("\x16\x03\x01 not adb someone@laptop");
+	assert.deepEqual(toPhone(tls, [join_([stls, garbage])]), join_([stls, garbage]));
+	assert.equal(tls.through, true);
+	// A header whose magic is wrong: passed as it came, and everything after it.
+	const bad = keyPacket();
+	bad[20] = bad[20]! ^ 1;
+	assert.deepEqual(toPhone(adbNameCut(), [bad]), bad);
+});
+
+test("adb: the computer's name never reaches the phone, and the relay is credited the bytes it sent", async () => {
+	const relay = new FakeRelay(), h = fakeVm(), b = bridge(relay, h);
+	await waiting(b);
+	const link = relay.links()[0]!;
+	link.answer({ op: "open", phone: 0, conn: 1 });
+	// adb's CNXN and the start of its key packet in one frame, the rest of the key packet in the next.
+	const all = join_([HOST_CNXN, keyPacket()]), at = HOST_CNXN.length + 100;
+	link.answer({ op: "data", phone: 0, conn: 1, bytes: all.subarray(0, at) });
+	link.answer({ op: "data", phone: 0, conn: 1, bytes: all.subarray(at) });
+	await until(() => link.sent.filter((f) => f.op === "credit").length === 2, "credits");
+	assert.deepEqual(join_(h.conns[0]!.written), join_([HOST_CNXN, packet(A_AUTH, 3, 0, cstr(KEY))]));
+	assert.deepEqual(link.sent.filter((f) => f.op === "credit").map((f) => "bytes" in f && f.bytes), [at, all.length - at], "the relay's own counts");
+	// adbd accepts (its CNXN goes to the relay unchanged); from then on the relay's bytes pass as they come.
+	const dev = packet(A_CNXN, 0x01000001, 256 * 1024, cstr("device::"));
+	h.conns[0]!.push(dev);
+	await until(() => link.sent.some((f) => f.op === "data"), "adbd's CNXN");
+	const first = link.sent.find((f): f is Extract<AdbFrame, { op: "data" }> => f.op === "data")!;
+	assert.deepEqual(first.bytes, dev);
+	const late = join_([packet(A_WRTE, 1, 2, bytes("x someone@laptop")), keyPacket()]);
+	link.answer({ op: "data", phone: 0, conn: 1, bytes: late });
+	await until(() => link.sent.filter((f) => f.op === "credit").length === 3, "third credit");
+	assert.deepEqual(join_(h.conns[0]!.written.slice(-1)), late);
+	b.api.machineEnded();
+});
+
+test("listen_addrs: every start and every restore names vsock as adbd's only address, in the start command the page runs anyway", async () => {
+	assert.equal(ADB_LISTEN_SH, "setprop service.adb.listen_addrs vsock:5555");
+	assert.ok(ADBD_START_SH.startsWith(`${ADB_LISTEN_SH}; `));
+	// The device session's start (android.ts calls it after a boot and after a restore) runs it first, in its one script.
+	const scripts: string[] = [];
+	const vm = { exec: async (_f: string, args: readonly string[]) => (scripts.push(args[1]!), { exitCode: 0, signal: null, stdout: "tz=\nzone=Asia/Tokyo\ntzauto=\n", stderr: "" }) };
+	const d = deviceControl({ phone: () => 0, vm: () => vm as unknown as KernelHandle, version: "17", res: () => "1080", pageZone: () => "Asia/Tokyo" });
+	d.ready(vm as unknown as KernelHandle);
+	await d.settled();
+	assert.equal(scripts.length, 1, "no new command");
+	assert.ok(scripts[0]!.startsWith(`${ADB_LISTEN_SH}; `), scripts[0]);
+	assert.equal(code("../src/android.ts").split("deviceSession.ready(vm)").length - 1, 2, "a boot's and a restore's start");
 });
 
 /** A source file as text, comments dropped (a comment may name a call). */

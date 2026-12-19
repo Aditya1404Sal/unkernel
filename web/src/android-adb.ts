@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // adb in the page: with Allow adb on, the tab's phone is offered on the person's own relay (its /adb/ WebSocket,
 // adb-wire.ts), which then listens on adb's port for it; each adb client it takes is piped to adbd's vsock port in the
-// phone. adbd runs while the offer stands; no snapshot holds adbd or a computer's name in the phone's adb key files.
+// phone. adbd runs while the offer stands. The computer's name never enters the phone: adb's public key packet loses its
+// " user@host" on the way (adbNameCut); the key files are stripped and checked before every snapshot all the same.
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { VsockConnection } from "../../js/core/vsock.ts";
 import { ADB_PROTOCOL, ADB_WINDOW, AdbWireError, adbPortOf, decodeAdbFrame, encodeAdbFrame, type AdbFrame } from "./adb-wire.ts";
@@ -18,17 +19,137 @@ export { adbBusy } from "./wasmdroid-text.ts";
 
 /** adbd's vsock port in the phone. */
 export const ADB_VSOCK_PORT = 5555;
+/** vsock as adbd's only address: also set at each start and restore (android-device.ts), so Developer options never open TCP. */
+export const ADB_LISTEN_SH = `setprop service.adb.listen_addrs vsock:${ADB_VSOCK_PORT}`;
 /** adbd on vsock only, restarted there if it ran (Developer options start it on TCP); Android's adb setting on. */
-export const ADBD_START_SH = `setprop service.adb.listen_addrs vsock:${ADB_VSOCK_PORT}; [ "$(getprop init.svc.adbd)" = running ] && setprop ctl.restart adbd; settings put global adb_enabled 1`;
+export const ADBD_START_SH = `${ADB_LISTEN_SH}; [ "$(getprop init.svc.adbd)" = running ] && setprop ctl.restart adbd; settings put global adb_enabled 1`;
 /** Android's adb setting off and adbd stopped; vsock stays adbd's only address. */
 export const ADBD_STOP_SH = "settings put global adb_enabled 0; setprop ctl.stop adbd";
 const KEYS = "/data/misc/adb/adb_keys", TEMP_KEYS = "/data/misc/adb/adb_temp_keys.xml";
 /** Each adb_keys line keeps its key, not its " user@host"; the binary temp key file, which names it too, goes. */
 export const ADB_KEYS_STRIP_SH = `if [ -s ${KEYS} ]; then k=$(cut -d' ' -f1 ${KEYS}) && printf '%s\\n' "$k" > ${KEYS}; fi; rm -f ${TEMP_KEYS}`;
-/** Holds when no adbd runs and no key file names a computer. */
-export const ADB_GONE_SH = `[ -z "$(pidof adbd)" ] && ! grep -qs ' ' ${KEYS} && [ ! -e ${TEMP_KEYS} ]`;
-/** Allow adb off and every snapshot: stop, wait for adbd to go (5 s at most), strip; its status is ADB_GONE_SH's. */
-export const ADB_OFF_SH = `${ADBD_STOP_SH}; for i in $(seq 1 50); do [ -z "$(pidof adbd)" ] && break; sleep 0.1; done; ${ADB_KEYS_STRIP_SH}; ${ADB_GONE_SH}`;
+/** Holds when no adbd runs and no key file names a computer; else one stderr line says which, in fixed words. */
+export const ADB_GONE_SH = `f=; [ -z "$(pidof adbd)" ] || f="adbd runs"; ! grep -qs ' ' ${KEYS} || f="\${f:+$f, }adb_keys names a computer"; ` +
+	`[ ! -e ${TEMP_KEYS} ] || f="\${f:+$f, }adb_temp_keys.xml is there"; [ -z "$f" ] || { echo "$f" >&2; false; }`;
+/** Allow adb off and every snapshot: stop, wait for adbd to go (5 s at most), strip, quietly; then the check speaks. */
+export const ADB_OFF_SH = `{ ${ADBD_STOP_SH}; for i in $(seq 1 50); do [ -z "$(pidof adbd)" ] && break; sleep 0.1; done; ${ADB_KEYS_STRIP_SH}; } 2>/dev/null; ${ADB_GONE_SH}`;
+
+/** adb's packets: a 24-byte header (command, arg0, arg1, data length, data checksum or 0, magic = ~command), then the data. */
+const ADB_HEAD = 24, ADB_MAX_DATA = 1 << 20;
+const A_CNXN = 0x4e584e43, A_AUTH = 0x48545541, A_STLS = 0x534c5453, AUTH_RSAPUBLICKEY = 3;
+
+function readHead(h: Uint8Array): { cmd: number; arg0: number; len: number } | null {
+	const v = new DataView(h.buffer, h.byteOffset, ADB_HEAD);
+	const cmd = v.getUint32(0, true), len = v.getUint32(12, true);
+	if (v.getUint32(20, true) !== (cmd ^ 0xffffffff) >>> 0 || len > ADB_MAX_DATA) return null;
+	return { cmd, arg0: v.getUint32(4, true), len };
+}
+
+/** The public key packet with the key alone (up to its first space, NUL or newline), then NUL; length and checksum new. */
+function withoutName(head: Uint8Array, data: Uint8Array): Uint8Array[] {
+	let end = data.findIndex((x) => x === 0x20 || x === 0 || x === 0x0a);
+	if (end < 0) end = data.length;
+	if (end === data.length - 1 && data[end] === 0) return [head.slice(), data];
+	const key = new Uint8Array(end + 1);
+	key.set(data.subarray(0, end));
+	const out = head.slice(), v = new DataView(out.buffer);
+	v.setUint32(12, key.length, true);
+	// adb since 1.0.39 sends no checksum (0) and adbd checks none then; an older one gets the byte sum.
+	if (v.getUint32(16, true) !== 0) v.setUint32(16, key.reduce((n, x) => n + x, 0), true);
+	return [out, key];
+}
+
+/** One adb connection's cut of the computer's name: its bytes to the phone are parsed until the phone accepts it. */
+export interface AdbNameCut {
+	/** The computer's bytes on their way to the phone: what to write instead, in order (a part may wait for the rest). */
+	toPhone(b: Uint8Array): Uint8Array[];
+	/** The phone's bytes on their way to the computer: its CNXN (auth done) or STLS ends the cut. */
+	fromPhone(b: Uint8Array): void;
+	/** The cut is over: bytes pass as they come. */
+	readonly through: boolean;
+}
+
+/** adb's public key (AUTH, RSAPUBLICKEY: key, " user@host", NUL) goes on as key and NUL; adbd and the dialog use the key only.
+ *  Other packets pass as they came; after the phone's CNXN (or an STLS, or a header not adb's) all bytes do. */
+export function adbNameCut(): AdbNameCut {
+	let through = false, authed = false, tls = false;
+	const head = new Uint8Array(ADB_HEAD), keyHead = new Uint8Array(ADB_HEAD), phoneHead = new Uint8Array(ADB_HEAD);
+	/** The header's bytes so far; the data of a passed packet still to come; a key packet's data as it comes. */
+	let headN = 0, skip = 0, keyN = 0;
+	let key: Uint8Array | null = null;
+	let phoneN = 0, phoneSkip = 0, watching = true;
+	/** At a packet's end on the computer's side: the cut ends once auth is done or TLS begins. */
+	const edge = () => {
+		if (authed || tls) through = true;
+	};
+	return {
+		get through() {
+			return through;
+		},
+		toPhone(b) {
+			const out: Uint8Array[] = [];
+			let i = 0;
+			while (i < b.length && !through) {
+				if (skip > 0) {
+					const n = Math.min(skip, b.length - i);
+					out.push(b.subarray(i, (i += n)));
+					if ((skip -= n) === 0) edge();
+				} else if (key) {
+					const n = Math.min(key.length - keyN, b.length - i);
+					key.set(b.subarray(i, (i += n)), keyN);
+					if ((keyN += n) === key.length) {
+						out.push(...withoutName(keyHead, key));
+						key = null;
+						edge();
+					}
+				} else {
+					const n = Math.min(ADB_HEAD - headN, b.length - i);
+					head.set(b.subarray(i, (i += n)), headN);
+					if ((headN += n) < ADB_HEAD) break;
+					headN = 0;
+					const h = readHead(head);
+					if (h && h.cmd === A_AUTH && h.arg0 === AUTH_RSAPUBLICKEY && h.len > 0) {
+						keyHead.set(head);
+						key = new Uint8Array(h.len);
+						keyN = 0;
+						continue;
+					}
+					out.push(head.slice());
+					if (!h) through = true;
+					else {
+						tls ||= h.cmd === A_STLS;
+						if ((skip = h.len) === 0) edge();
+					}
+				}
+			}
+			if (i < b.length) out.push(b.subarray(i));
+			return out;
+		},
+		fromPhone(b) {
+			let i = 0;
+			while (watching && i < b.length) {
+				if (phoneSkip > 0) {
+					const n = Math.min(phoneSkip, b.length - i);
+					i += n;
+					phoneSkip -= n;
+					continue;
+				}
+				const n = Math.min(ADB_HEAD - phoneN, b.length - i);
+				phoneHead.set(b.subarray(i, (i += n)), phoneN);
+				if ((phoneN += n) < ADB_HEAD) break;
+				phoneN = 0;
+				const h = readHead(phoneHead);
+				if (h && h.cmd !== A_CNXN && h.cmd !== A_STLS) {
+					phoneSkip = h.len;
+					continue;
+				}
+				watching = false;
+				authed = true;
+				if (headN === 0 && skip === 0 && key === null) through = true;
+			}
+		},
+	};
+}
 
 /** The relay's port when the page uses no relay on this computer (the relay's own default). */
 export const ADB_RELAY_PORT = 6001;
@@ -143,6 +264,7 @@ interface Conn {
 	w: WritableStreamDefaultWriter<Uint8Array | string> | null;
 	/** The writes to adbd, in the order the relay sent them, then the close. */
 	chain: Promise<void>;
+	cut: AdbNameCut;
 }
 
 /**
@@ -229,6 +351,7 @@ export function adbBridge(o: { phone: () => number; vm: () => KernelHandle | nul
 			for (;;) {
 				const { done, value } = await r.read();
 				if (done || c.gone) break;
+				c.cut.fromPhone(value);
 				for (let at = 0; at < value.length; at += ADB_WINDOW) sendOn(c.ws, { op: "data", phone: c.phone, conn: c.id, bytes: value.subarray(at, at + ADB_WINDOW) });
 				while (!c.gone && c.ws.bufferedAmount > SEND_HIGH) await new Promise((t) => setTimeout(t, SEND_WAIT_MS));
 			}
@@ -239,7 +362,7 @@ export function adbBridge(o: { phone: () => number; vm: () => KernelHandle | nul
 	/** An adb client: a vsock connection to adbd. One refused (adbd starting or stopped) is closed quietly: adb tries again. */
 	function opened(w: WebSocket, id: number) {
 		const vm = o.vm();
-		const c: Conn = { id, phone: offered, ws: w, gone: false, v: null, w: null, chain: Promise.resolve() };
+		const c: Conn = { id, phone: offered, ws: w, gone: false, v: null, w: null, chain: Promise.resolve(), cut: adbNameCut() };
 		conns.set(id, c);
 		c.chain = (async () => {
 			let v: VsockConnection;
@@ -258,12 +381,12 @@ export function adbBridge(o: { phone: () => number; vm: () => KernelHandle | nul
 		})();
 	}
 
-	/** The relay's bytes to adbd, then their credit. */
+	/** The relay's bytes to adbd without the computer's name, then the credit of the bytes the relay sent. */
 	function data(c: Conn, bytes: Uint8Array) {
-		const n = bytes.length;
+		const n = bytes.length, parts = c.cut.toPhone(bytes);
 		c.chain = c.chain.then(async () => {
 			if (!c.w) return;
-			await c.w.write(bytes);
+			for (const p of parts) await c.w.write(p);
 			sendOn(c.ws, { op: "credit", phone: c.phone, conn: c.id, bytes: n });
 		}).catch(() => end(c, true));
 	}
@@ -333,6 +456,8 @@ export function adbBridge(o: { phone: () => number; vm: () => KernelHandle | nul
 			if (w !== ws) return;
 			unlink();
 			patch({ relay: "none", link: "off", port: null });
+			// adbd runs only while the offer stands (queued after any start).
+			void inGuest(ADBD_STOP_SH);
 		};
 	}
 
