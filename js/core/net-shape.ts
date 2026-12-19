@@ -51,18 +51,23 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 			this.pump();
 		}
 
-		/** Takes `flow`'s head; a flow with more queued goes to the back of the turn. */
+		/** Takes `flow`'s head; a flow with more queued goes to the back of the turn (after an event, it keeps its place). */
 		take(flow: Flow): Item {
 			const q = this.flows.get(flow)!;
 			const it = q.items[q.head++]!;
 			this.bytes -= it.size;
-			this.flows.delete(flow);
-			if (q.head === q.items.length) return it;
+			if (q.head === q.items.length) {
+				this.flows.delete(flow);
+				return it;
+			}
 			if (q.head >= 1024 && q.head * 2 >= q.items.length) {
 				q.items = q.items.slice(q.head);
 				q.head = 0;
 			}
-			this.flows.set(flow, q);
+			if (it.size > 0) {
+				this.flows.delete(flow);
+				this.flows.set(flow, q);
+			}
 			return it;
 		}
 
@@ -97,22 +102,29 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 					const t = clock.now(), s = current;
 					if (s) this.tokens = Math.min(SHAPE_BURST, this.tokens + ((t - this.stamp) * s.bps) / 8000);
 					this.stamp = t;
-					// The first flow in turn whose head's delay is over; else the soonest one's.
-					let next: Item | undefined;
+					// The first flow in turn whose head's delay is over and the bucket allows; else the soonest wake.
+					// Events cost no bytes: they pass even while the first due bytes wait for the bucket.
+					let next: Item | undefined, short: Item | undefined;
 					wait = -1;
 					for (const [flow, q] of this.flows) {
 						if (this.holdsPaused && flow.paused) continue;
 						const head = q.items[q.head]!;
 						const due = s ? head.at + s.rttMs / 2 - t : 0;
-						if (due <= 0) { next = head; break; }
-						if (wait < 0 || due < wait) wait = due;
+						if (due > 0) {
+							if (wait < 0 || due < wait) wait = due;
+							continue;
+						}
+						if (head.size === 0 || (!short && (!s || this.tokens >= Math.min(head.size, SHAPE_BURST)))) { next = head; break; }
+						short ??= head;
 					}
-					if (!next) break;
-					if (s) {
-						const need = Math.min(next.size, SHAPE_BURST);
-						if (this.tokens < need) { wait = ((need - this.tokens) * 8000) / s.bps; break; }
-						this.tokens -= next.size;
+					if (!next) {
+						if (short && s) {
+							const w = ((Math.min(short.size, SHAPE_BURST) - this.tokens) * 8000) / s.bps;
+							wait = wait < 0 ? w : Math.min(wait, w);
+						}
+						break;
 					}
+					if (s) this.tokens -= next.size;
 					this.take(next.flow).run(true);
 				}
 			} finally {

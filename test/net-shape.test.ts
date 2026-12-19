@@ -277,3 +277,33 @@ test("shape: past the cap a connection's writes leave at once, in order, and buf
 	assert.equal(f.written.find((w) => w.length === 500)?.length, 500);
 	assert.equal(other.buffered, 7);
 });
+
+test("shape: a connection's events do not wait while another's download owes the bucket", () => {
+	const c = fakeClock(), f = fakeBackend();
+	const s = shapedBackend(f.backend, c.clock);
+	const SLOW = { bps: 400_000, rttMs: 400 }, MSG = 64 * 1024;
+	s.shape(SLOW);
+	const a = guestEvents(), b = guestEvents();
+	a.clockOn(() => c.now);
+	b.clockOn(() => c.now);
+	s.connect({ host: "a", port: 1 }, a.ev);
+	const big = f.server();
+	big.onConnect();
+	// A Wisp message is up to 64 KiB: each one leaves the bucket 48 KiB short.
+	for (const d of chunks(100, MSG)) big.onData(d);
+	c.advance(100);
+	s.connect({ host: "b", port: 1 }, b.ev);
+	const small = f.server();
+	small.onConnect();
+	small.onData(new Uint8Array(1000));
+	c.advance(1600);
+	small.onEnd();
+	small.onClose(null);
+	c.advance(400);
+	const at = (k: string) => b.got.find((e) => e.kind === k)?.at ?? Infinity;
+	// Events wait only the delay; data waits at most one message's time.
+	assert.ok(at("connect") <= 100 + 200 + 1, `connect at ${at("connect")} ms`);
+	assert.ok(at("data") <= 100 + 200 + (MSG * 8000) / SLOW.bps + 1, `data at ${at("data")} ms`);
+	assert.ok(at("end") <= 1700 + 200 + 1, `end at ${at("end")} ms`);
+	assert.ok(at("close") <= 1700 + 200 + 1, `close at ${at("close")} ms`);
+});
