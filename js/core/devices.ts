@@ -39,6 +39,7 @@ import { NetStack, type NetBackend, type NetTunnel } from "./net.ts";
 import type { ControlState } from "./tailscale/control.ts";
 import type { TailscaleClient, TailscaleEvent } from "./tailscale/client.ts";
 import { fetchRoutes } from "./net-fetch.ts";
+import { shapedBackend } from "./net-shape.ts";
 import { wispBackend } from "./net-wisp.ts";
 
 /** The spec format. A spec may carry `v`; a factory refuses other versions. */
@@ -279,7 +280,9 @@ export function buildNet(spec: NetSpec, registry: DeviceRegistry | undefined, ct
 		if (spec.tailscale && !tunnel) throw new BootError("support", "net.tailscale: this platform cannot load the Tailscale client (Platform.tailscale)");
 		const inner = make(spec.backend, { ...ctx, index: 0 });
 		const routes = spec.backend.kind === "wisp" ? spec.backend.routes : undefined;
-		const backend = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
+		const routed = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
+		// Only the backend is shaped: a tunnel's traffic and a LAN beside it are not.
+		const backend = shapedBackend(routed);
 		return new NetStack({ backend, tunnel, hostLoopback: spec.hostLoopback, mtu: spec.mtu, mac: spec.mac, log: ctx.log });
 	} catch (e) {
 		if (!spec.optional) throw e;

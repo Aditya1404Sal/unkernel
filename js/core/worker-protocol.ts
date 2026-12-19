@@ -12,6 +12,7 @@
 // existing ones.
 
 import type { DiskSpec, DiskState, NetSpec, SkippedDisk } from "./devices.ts";
+import type { NetShape } from "./net-shape.ts";
 import type { NetTunnelConfig } from "./net-tunnel.ts";
 import type { DistroInfo } from "./distro.ts";
 import type { DisplayMode, DisplaySize } from "./display.ts";
@@ -233,6 +234,8 @@ export type ToWorker =
 	| { t: "tunnel"; packets: Uint8Array[] }
 	/** netTunnel: the tunnel's address, routes, names and exit node DNS servers, whenever they change. */
 	| { t: "tunnel-config"; config: NetTunnelConfig }
+	/** The guest's network backend is held to this rate and delay (null: not shaped); one-way, kept for a kernel not yet built. */
+	| { t: "net-shape"; shape: NetShape | null }
 	/** A kwshm call (shm.ts) for the worker's ShmDevice; answered by "shm-result" with the same rid. */
 	| { t: "shm"; rid: number; call: ShmCall }
 	/** kwserial, the ports' end (the owner's SerialHost) to the kernel's (SerialDevice.receive()), in order. */

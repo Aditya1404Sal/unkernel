@@ -42,6 +42,7 @@ import type { ProfileReport } from "./profile.ts";
 import { moduleIsMemory64 } from "./kernel.ts";
 import { BootError, loadBytes, loadKernelModule, type BootFailStage, type KernelSource } from "./load.ts";
 import { ConsoleRing, ConsoleRingReader, newConsoleRing } from "./console-ring.ts";
+import type { NetShape } from "./net-shape.ts";
 import { createSoundRing } from "./sound-ring.ts";
 import { createSoundInRing } from "./sound-in-ring.ts";
 import { ConsoleOutput, errorText } from "./output.ts";
@@ -800,6 +801,11 @@ export class WorkerKernel implements KernelHandle {
 		return (this.#input ??= new WritableStream<Uint8Array | string>({
 			write: (chunk) => this.write(chunk),
 		}));
+	}
+
+	/** Hold the guest's network to `s` (a rate and a delay), or not (null); in effect for later kernels of this worker too. */
+	netShape(s: NetShape | null): void {
+		if (!this.#result) this.#endpoint.post({ t: "net-shape", shape: s });
 	}
 
 	/** Set the console window size; the guest's foreground process gets SIGWINCH. */
