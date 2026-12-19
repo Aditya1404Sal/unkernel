@@ -6,7 +6,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd, Subprocess } from "../../js/core/tty.ts";
 import {
 	ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, LAST_APP_SH, LOG_LINES_MAX, LineSplitter, anrRow, crashFeed, fullLogName, fullLogText, logSh, markAfter,
-	parseAppLines, parseLogLine, replayFilter, type LogMark,
+	parseAppLines, parseLogLine, REPLAY_GAP_MS, replayFilter, type LogMark,
 } from "./android-logcat.ts";
 import { END_MS, END_SH, SH } from "./android-term.ts";
 import { androidUi, phoneDebugOf, uiCrashes, uiPhoneDebug, type AppRef, type CrashKind, type CrashRow, type LogLine } from "./android-ui.ts";
@@ -113,6 +113,8 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	let pending: LogLine[] = [], paused: LogLine[] = [], queued = false;
 	/** The newest line the live log took of `uid`: a restarted reader drops its replay up to it (kept through Clear). */
 	let mark: (LogMark & { uid: number }) | null = null;
+	/** The last machine ready() saw: the mark resets only for another (a refused save's machineEnded keeps it). */
+	let seen: KernelHandle | null = null;
 	let appRead: Promise<void> | null = null, appAgain = false, appsRead: Promise<void> | null = null;
 	/** Stops and reads still settling, which a snapshot waits for too; and reader sessions (pid: machine) END_SH has not ended. */
 	const settling = new Set<Promise<unknown>>();
@@ -281,20 +283,29 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	function logTaker(r: Reader): Taker {
 		const lines = new LineSplitter();
 		const uid = r.uid!;
-		const keep = mark?.uid === uid ? replayFilter(mark) : () => true;
+		let keep = mark?.uid === uid ? replayFilter(mark) : null, last: number | null = null;
 		const take = (ls: string[]) => {
 			if (readers.log !== r) return;
 			const got: LogLine[] = [];
 			for (const l of ls) {
 				const x = parseLogLine(l);
-				if (!x || !keep(l)) continue;
+				if (!x || (keep && !keep(l))) continue;
 				got.push(x);
 				mark = { ...markAfter(mark?.uid === uid ? mark : null, l), uid };
 			}
 			r.run.lines = (r.run.lines ?? 0) + got.length;
 			if (got.length) addLines(got);
 		};
-		return { push: (text) => take(lines.push(text)), end: () => take(lines.end()) };
+		return {
+			push: (text) => {
+				// The replay comes at once: output after a pause is new, whatever its stamp says.
+				const t = now();
+				if (last !== null && t - last >= REPLAY_GAP_MS) keep = null;
+				last = t;
+				take(lines.push(text));
+			},
+			end: () => take(lines.end()),
+		};
 	}
 
 	/** Live log lines: to the store at most every LOG_FLUSH_MS (held while paused), the newest LOG_LINES_MAX kept. */
@@ -386,9 +397,10 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 
 	return {
 		ready(v, n) {
+			if (seen !== v) mark = null;
+			seen = v;
 			if (vm !== v) {
 				for (const r of all()) void stop(r, "off", false);
-				mark = null;
 				unswept.clear();
 			}
 			vm = v;
@@ -464,7 +476,6 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		machineEnded() {
 			vm = null;
 			held = false;
-			mark = null;
 			unswept.clear();
 			reads.abort();
 			reads = new AbortController();

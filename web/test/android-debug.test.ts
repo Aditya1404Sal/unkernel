@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import { LOG_FLUSH_MS, debugSession, type DebugApi } from "../src/android-debug.ts";
-import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, logSh, logView } from "../src/android-logcat.ts";
+import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_GAP_MS, logSh, logView } from "../src/android-logcat.ts";
 import { END_SH, SH } from "../src/android-term.ts";
 import { PHONE_DEBUG_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, type DebugUi } from "../src/android-ui.ts";
 
@@ -70,13 +70,8 @@ type Proc = ReturnType<typeof fakeProc>;
 /** An exec's answer: at once, "never" (until its signal aborts), or when the promise settles. */
 type Answer = { stdout?: string; exitCode?: number } | "never" | Promise<{ stdout?: string; exitCode?: number }>;
 
-/**
- * A session on a fake machine. exec records `{ sh, signal }` (sh: the `sh -c` script) and answers LAST_APP_SH, APPS_SH,
- * ANR_TRACE_SH and a dump with the harness's answers ("never": not until its signal aborts, then after `dieMs`); END_SH
- * ends the process of its pid after `endDelay` ms (never, with `endNever`, until its timeout). spawn gives a fake
- * Subprocess per reader. The clock is `clock`; the live log's flush (unless `timer`) and the ANR trace's wait run at
- * once; Download's files go to `saved`.
- */
+/** A session on a fake machine: execs answer from `h`'s fields, END_SH ends its pid after `endDelay`, spawn gives a fake
+ * reader; the clock is `clock`, and the flush (unless `timer`) and the ANR trace's wait run at once. */
 function harness(o: { endMs?: number; timer?: boolean } = {}) {
 	const spawns: Array<{ sh: string; file: string; opts: Record<string, unknown>; proc: Proc }> = [];
 	const execs: Array<{ sh: string; file: string; user: unknown; signal?: AbortSignal; pid?: string; done: boolean }> = [];
@@ -274,6 +269,65 @@ test("liveLog: a restarted reader's backlog is not shown again, and Clear stays 
 	h.reader(logSh(10098))!.push(replay(2));
 	await settle();
 	assert.deepEqual(msgs(), ["line 0", "line 1"]);
+});
+
+/** The test app's line `n` stamped `stamp`: a reader started after a time zone change prints shifted stamps. */
+const lineAt = (stamp: string, n: number) => `${stamp} 10969 10969 I DebugCheck: line ${n}\n`;
+/** An open panel whose live log took lines 0 and 1 (stamped 19:56), then closed and reopened: a new reader runs. */
+async function reopened(t: { after(f: () => void): void }) {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	h.reader(logSh(10098))!.push(lineAt("12-17 19:56:14.382", 0) + lineAt("12-17 19:56:14.390", 1));
+	await settle();
+	panel(false);
+	panel(true);
+	await settle();
+	return { h, vm, msgs: () => phone0().log.lines.map((l) => l.msg) };
+}
+
+test("liveLog: a time zone moved west (the mark an hour after the replay's stamps): a new line after a pause shows", async (t) => {
+	const { h, msgs } = await reopened(t);
+	h.reader(logSh(10098))!.push(lineAt("12-17 18:56:14.382", 0) + lineAt("12-17 18:56:14.390", 1));
+	await settle();
+	assert.deepEqual(msgs(), ["line 0", "line 1"], "the replay goes");
+	h.clock += REPLAY_GAP_MS;
+	h.reader(logSh(10098))!.push(lineAt("12-17 18:57:00.000", 2));
+	await settle();
+	assert.deepEqual(msgs(), ["line 0", "line 1", "line 2"], "stamped before the mark, and still shown");
+});
+
+test("liveLog: a time zone moved east: the replay may show again, but a new line is never hidden", async (t) => {
+	const { h, msgs } = await reopened(t);
+	h.reader(logSh(10098))!.push(lineAt("12-17 20:56:14.382", 0) + lineAt("12-17 20:56:14.390", 1));
+	await settle();
+	h.clock += REPLAY_GAP_MS;
+	h.reader(logSh(10098))!.push(lineAt("12-17 20:57:00.000", 2));
+	await settle();
+	assert.equal(msgs().at(-1), "line 2");
+	assert.equal(msgs().filter((m) => m === "line 2").length, 1);
+});
+
+test("liveLog: a refused Save snapshot (machineEnded, then ready on the same machine) does not show the backlog again", async (t) => {
+	const { h, vm, msgs } = await reopened(t);
+	h.reader(logSh(10098))!.push(lineAt("12-17 19:56:14.382", 0) + lineAt("12-17 19:56:14.390", 1));
+	await settle();
+	h.api.machineEnded();
+	h.api.ready(vm, 0);
+	await settle();
+	h.reader(logSh(10098))!.push(lineAt("12-17 19:56:14.382", 0) + lineAt("12-17 19:56:14.390", 1) + lineAt("12-17 19:56:15.000", 2));
+	await settle();
+	assert.deepEqual(msgs(), ["line 0", "line 1", "line 2"]);
+	// Another machine's log is another log: its backlog shows.
+	const other = { ...(vm as object) } as unknown as KernelHandle;
+	h.api.machineEnded();
+	h.api.ready(other, 0);
+	await settle();
+	h.reader(logSh(10098))!.push(lineAt("12-17 19:56:14.382", 0));
+	await settle();
+	assert.deepEqual(msgs(), ["line 0", "line 1", "line 2", "line 0"]);
 });
 
 test("liveLog: Pause holds new lines until Resume; Clear empties; the filter hides other lines", async (t) => {

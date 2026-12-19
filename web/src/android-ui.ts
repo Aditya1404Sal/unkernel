@@ -397,12 +397,8 @@ export const setRes = (res: Res) => androidUi.set({ res });
 export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
-/**
- * The layout for the window `win` and the phone's screen (android-layout.ts chooseLayout, the side column as it is now),
- * set only when it changes. A wide page has no popover (its panel shows all), so one left open closes; a page that turns
- * stacked closes an idle portal (a transfer's stays). A change of layout hides the terminal (each layout has its own) in
- * the same change, then tells its session (layoutChanged).
- */
+/** chooseLayout's pick (the side column as it is), set on a change: wide closes a popover, stacked an idle portal, and a
+ * crossing hides the terminal, then tells its session (layoutChanged). */
 export function setLayout(win: Size, screen: Size) {
 	const now = androidUi.get();
 	const { layout, column } = chooseLayout(win, screen, sideOpen(now));

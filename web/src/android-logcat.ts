@@ -245,10 +245,11 @@ function later(a: string, b: string): boolean {
 	return Math.abs(ma - mb) > 6 ? ma < mb : a > b;
 }
 
-/**
- * A restarted reader's filter (true: keep): `logcat --uid` replays what logd holds, so lines go up to the mark's own
- * (all its copies); should logd have dropped it, up to the first line stamped after it.
- */
+/** A pause this long (ms) in a restarted reader's output ends its replay burst, and with it the skip. */
+export const REPLAY_GAP_MS = 500;
+
+/** A restarted reader's filter (true: keep): its replay goes up to the mark's line (all its copies), else up to the
+ * first line stamped after it; the reader drops the filter at a pause of REPLAY_GAP_MS. */
 export function replayFilter(m: LogMark): (line: string) => boolean {
 	const at = stampOf(m.line);
 	let skipping = true, seen = 0;
