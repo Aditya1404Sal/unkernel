@@ -11,7 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	COLUMN_MIN, EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize,
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize,
 	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX, wideStageWidth, widePhoneHeight,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -609,24 +609,31 @@ test("layout: the stage's width leaves the side track and two gaps (0 + 2 × 24 
 	assert.deepEqual(chooseLayout(win, S), { layout: "wide", column: 420 });
 });
 
-test("layout: with the side column open, a window whose wide phone would be smaller than the stacked one stacks (1024x768); 1440x900 stays wide", () => {
-	const small = { w: 1024, h: 768 }, roomy = { w: 1440, h: 900 };
-	assert.deepEqual(chooseLayout(small, S), { layout: "wide", column: 420 }, "closed: wide, as v10.1");
-	assert.ok(widePhoneHeight(small, S, 420, true) < 100, "open beside it, the phone would be a sliver");
-	assert.deepEqual(chooseLayout(small, S, true), { layout: "stack", column: 0 }, "open: the panel goes under the phone");
-	const open = chooseLayout(roomy, S, true);
-	assert.equal(open.layout, "wide");
-	assert.ok(open.column >= COLUMN_MIN && open.column <= 420, String(open.column));
-	assert.ok(widePhoneHeight(roomy, S, open.column, true) >= stackedPhoneHeight(roomy, S), "a phone at least as large as stacked");
-	if (open.column < 420) assert.ok(widePhoneHeight(roomy, S, open.column + 1, true) < stackedPhoneHeight(roomy, S), "the widest such column");
-	assert.deepEqual(chooseLayout(roomy, S, false), chooseLayout(roomy, S));
-	// Every window: open, wide only where closed is, and then with a phone at least the stacked one's.
+test("layout: with the side column open, the page stays wide while the phone keeps SIDE_KEEP (2/3) of its closed height; else it stacks", () => {
+	assert.equal(SIDE_KEEP, 2 / 3);
+	const at = (w: number, h: number) => {
+		const win = { w, h }, closed = chooseLayout(win, S), open = chooseLayout(win, S, true);
+		return { closed, open, kept: widePhoneHeight(win, S, closed.column, true) / widePhoneHeight(win, S, closed.column) };
+	};
+	for (const [w, h] of [[1024, 768], [1100, 700], [1180, 820]] as const) {
+		const x = at(w, h);
+		assert.deepEqual(x.closed, { layout: "wide", column: 420 }, `${w}x${h} closed: wide, as v10.1`);
+		assert.ok(x.kept < SIDE_KEEP, `${w}x${h}: ${x.kept}`);
+		assert.deepEqual(x.open, { layout: "stack", column: 0 }, `${w}x${h} open: the panel goes under the phone`);
+	}
+	for (const [w, h] of [[1280, 800], [1366, 768], [1440, 900], [1920, 1080]] as const) {
+		const x = at(w, h);
+		assert.deepEqual(x.open, x.closed, `${w}x${h} open: wide with the same column`);
+		assert.equal(x.open.layout, "wide");
+	}
+	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420, true)), 533, "1280x800: 533 of 728 px");
+	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420)), 728);
+	// Every window: open, the closed layout when wide and the phone keeps SIDE_KEEP of its height; else stacked.
 	for (let w = 640; w <= 2600; w += 40) {
 		for (let h = 400; h <= 1600; h += 40) {
-			const win = { w, h }, o = chooseLayout(win, S, true);
-			if (o.layout === "stack") continue;
-			assert.equal(chooseLayout(win, S).layout, "wide", JSON.stringify(win));
-			assert.ok(widePhoneHeight(win, S, o.column, true) >= stackedPhoneHeight(win, S), JSON.stringify(win));
+			const win = { w, h }, closed = chooseLayout(win, S), open = chooseLayout(win, S, true);
+			const keeps = closed.layout === "wide" && widePhoneHeight(win, S, closed.column, true) >= SIDE_KEEP * widePhoneHeight(win, S, closed.column);
+			assert.deepEqual(open, keeps ? closed : { layout: "stack", column: 0 }, JSON.stringify(win));
 		}
 	}
 });

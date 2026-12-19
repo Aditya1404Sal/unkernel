@@ -13,6 +13,8 @@ export type Size = { w: number; h: number };
 export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 151;
 /** Wide, while the side column (the Debug panel) is open: its track, the gaps beside it and the stage's side padding. */
 export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
+/** With the side column open, a wide page stays wide while its phone keeps this share of its closed height. */
+export const SIDE_KEEP = 2 / 3;
 /**
  * A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's), the
  * column's only part in the first view (the legal footer hangs under it, out of the flow: android.css).
@@ -57,13 +59,16 @@ export function widePhoneHeight(win: Size, screen: Size, column: number, side = 
 	return phoneHeight({ w: wideStageWidth(win.w, column, side) - 2 * padX, h: win.h - 2 * GUTTER - 2 * STAGE_PAD_Y }, screen);
 }
 
-// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack. `side`: with
-// the side column open, so a window too small for the phone beside it puts the panel under the phone.
+// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack. `side`: the
+// side column is open, and a phone it would shrink below SIDE_KEEP of its height stacks the page (the panel under it).
 export function chooseLayout(win: Size, screen: Size, side = false): { layout: "wide" | "stack"; column: number } {
 	if (win.w < STACK_BELOW) return { layout: "stack", column: 0 };
 	const stacked = stackedPhoneHeight(win, screen);
 	for (let column = COLUMN_MAX; column >= COLUMN_MIN; column--) {
-		if (widePhoneHeight(win, screen, column, side) >= stacked) return { layout: "wide", column };
+		const closed = widePhoneHeight(win, screen, column);
+		if (closed < stacked) continue;
+		if (side && widePhoneHeight(win, screen, column, true) < SIDE_KEEP * closed) break;
+		return { layout: "wide", column };
 	}
 	return { layout: "stack", column: 0 };
 }
