@@ -179,7 +179,7 @@ import {
 	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus,
-	storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
+	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
@@ -1082,7 +1082,7 @@ let started = 0;
 async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel> {
 	mark("create");
 	// A restore is told the tab's phone's store: a set's record names the version's, a loaded file's another phone's.
-	const onDisk = restore && { ...restore, disks: onStore(restore.disks, 0, storeOf(disk)) };
+	const onDisk = restore && { ...restore, disks: onStore(restore.disks, dataDiskAt(restore.disks), storeOf(disk)) };
 	started++;
 	const sound = soundOf(restore, soundSink);
 	soundStatus(sound, restore);

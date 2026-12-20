@@ -296,6 +296,12 @@ export type Scheme = "dark" | "light";
 export type Disk = { readonly name: string; readonly version: string; readonly instance?: string };
 /** A data disk's IndexedDB store, kwdisk:<name>-<version>[-<instance>], as a snapshot's record names it. */
 export const storeOf = (d: Disk): string => `kwdisk:${d.name}-${d.version}${d.instance ? `-${d.instance}` : ""}`;
+/** A snapshot's data disk, by index: the first kept in a kwdisk store (the image, wda, is read over HTTP). */
+export function dataDiskAt(disks: readonly { readonly name: string }[]): number {
+	const i = disks.findIndex((d) => d.name.startsWith("kwdisk:"));
+	if (i < 0) throw new Error(`the snapshot keeps no disk in a kwdisk store (it records ${disks.length} disks)`);
+	return i;
+}
 /** storeOf for a message: an instance (a phone's id, never shown) as <phone>. */
 export const storeShown = (d: Disk): string => `kwdisk:${d.name}-${d.version}${d.instance ? "-<phone>" : ""}`;
 /** A data disk's IndexedDB store, as a message names it (kwdisk:android-gpu1). */

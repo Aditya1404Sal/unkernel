@@ -23,7 +23,7 @@ import path from "node:path";
 import type { GpuRenderer } from "../../js/core/gl-gpu.ts";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { BootError } from "../../js/core/load.ts";
-import { GpuRestoreError } from "../../js/core/snapshot.ts";
+import { GpuRestoreError, onStore } from "../../js/core/snapshot.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
@@ -32,7 +32,7 @@ import {
 	CPU_COUNTS, CPUS_KEY, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf, pageBuildMismatch, receivedRefusal,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
-	savedSnapshotMismatch, schemeRefusal, screenCheck,
+	dataDiskAt, savedSnapshotMismatch, schemeRefusal, screenCheck,
 	screenFailStatus, screenSample, setCounts, setNight, sha256Hex,
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
@@ -1774,4 +1774,15 @@ test("saveBuildMismatch makes buildMismatch's four comparisons", () => {
 test("checkSaveManifest accepts a full piece: 512 chunk records of 65540 bytes", () => {
 	const m = clone(); m.pieces[0].rawSize = 512 * 65540;
 	assert.equal(checkSaveManifest(m).pieces[0]!.rawSize, 512 * 65540);
+});
+
+test("dataDiskAt: a snapshot's data disk follows the image (wda, read over HTTP); onStore moves that one to the phone's store", () => {
+	const image = { name: "http://127.0.0.1:8499/distros/android.erofs", identity: "base http://127.0.0.1:8499/distros/android.erofs 597934080", gen: 0 };
+	const data = { name: "kwdisk:android-gpu1", identity: "store kwdisk:android-gpu1 android-gpu1 size=4294967296 bs=4096 uid=3a7f00c0ffee", gen: 1 };
+	const disks = [image, data];
+	assert.equal(dataDiskAt(disks), 1);
+	const out = onStore(disks, dataDiskAt(disks), "kwdisk:android-gpu1-17-3f9c0a7d5e21b864");
+	assert.deepEqual(out[0], image);
+	assert.equal(out[1]!.name, "kwdisk:android-gpu1-17-3f9c0a7d5e21b864");
+	assert.throws(() => dataDiskAt([image]), /keeps no disk in a kwdisk store \(it records 1 disks\)/);
 });

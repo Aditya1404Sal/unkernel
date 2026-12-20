@@ -330,7 +330,8 @@ test("tabs: boot() resets only the tab's phone disk; seedData and the continue's
 	assert.match(src, /const p = planOf\(r\.m, r\.url, PAGE, s, !!net, versionDisk, RES\[res\]\);/);
 	assert.match(src, /gl: s\.gl, disk: versionDisk, store: disk,/);
 	const create = fnBody(src, "async function create(");
-	assert.match(create, /onStore\(restore\.disks, 0, storeOf\(disk\)\)/);
+	// The data disk is the one kept in a kwdisk store, after the image (wda).
+	assert.match(create, /onStore\(restore\.disks, dataDiskAt\(restore\.disks\), storeOf\(disk\)\)/);
 	assert.match(create, /disks: \[\{ kind: "data", template: "bundled", \.\.\.disk \}\]/);
 	assert.match(create, /restore: onDisk, transferRestore: true/);
 });
