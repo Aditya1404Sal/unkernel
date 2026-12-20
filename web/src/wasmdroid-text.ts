@@ -872,3 +872,10 @@ export function internetLines(use: RelayUse): string[] {
 /** The rule a saved phone's name follows (phone-names.ts NAME_OK), and the refusal of a name another phone of the version has. */
 export const NAME_RULE_TEXT = "1 to 40 characters: letters, digits, spaces, dashes and underscores";
 export const nameTaken = (v: AndroidVersion) => `Another saved phone of Android ${v} has this name.`;
+
+/** Under Save / Download / Share: opens a second phone in its own tab. */
+export const NEW_TAB_PHONE = "New phone in a new tab";
+export const NEW_TAB_NOTE = "Each tab runs its own phone. To watch two at once, put their windows side by side.";
+/** The page's warning when the running phones use more CPUs than this computer has, or more memory than it reports. */
+export const cpusWarning = (phones: number, cpus: number, cores: number) => `These ${phones} phones use ${cpus} CPUs, and this computer has ${cores}: each runs slower.`;
+export const memoryWarning = (phones: number, needGb: number, memGb: number) => `These ${phones} phones need about ${needGb} GB of memory, and Chrome reports ${memGb} GB here: a phone may stop.`;

@@ -6,8 +6,9 @@
 // two tabs that start at once never run one phone: the one refused picks again.
 
 import type { AndroidVersion } from "./android-versions.ts";
-import { heldNames, tryLock, type Held } from "./phone-locks.ts";
+import { PHONE_N_KEY, heldNames, tryLock, type Held } from "./phone-locks.ts";
 import { isSaved } from "./saved-phone.ts";
+import { NEXT_KEY } from "./wasmdroid-delete.ts";
 import { LEGACY, newPhoneId, phoneLock, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
 
 /** sessionStorage: the phone id the drawer opened (a tab window.open makes gets a copy). */
@@ -58,5 +59,22 @@ export async function claimPhone(o: {
 		const held = await tryLock(o.locks, phoneLock(pick.entry.key));
 		if (held) return { pick, key: pick.entry.key, held, phones };
 		running.add(phoneLock(pick.entry.key));
+	}
+}
+
+/**
+ * Opens `url` in a new tab that starts a new phone at once. window.open hands the new tab a copy of sessionStorage, so
+ * the tab's own number and phone are taken out for the call (else the copy asks for them) and put back, and Next
+ * "start" stays in the copy only.
+ */
+export function openPhoneTab(session: Pick<Storage, "getItem" | "setItem" | "removeItem">, open: () => void): void {
+	const kept = [PHONE_N_KEY, TAB_PHONE_KEY].map((k) => [k, session.getItem(k)] as const);
+	for (const [k] of kept) session.removeItem(k);
+	session.setItem(NEXT_KEY, "start");
+	try {
+		open();
+	} finally {
+		session.removeItem(NEXT_KEY);
+		for (const [k, v] of kept) if (v !== null) session.setItem(k, v);
 	}
 }

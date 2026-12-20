@@ -9,6 +9,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { PHONE_N_KEY } from "../src/phone-locks.ts";
+import { TAB_PHONE_KEY, openPhoneTab } from "../src/tab-phone.ts";
+import { NEXT_KEY } from "../src/wasmdroid-delete.ts";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -384,4 +387,32 @@ test("tabs: the start mark is startMarkOf(n)", () => {
 	assert.ok(!/reloadFor\([^)]*START_MARK/.test(src));
 	assert.match(readFileSync(`${web}src/android-ui.ts`, "utf8"), /reloadFor\(next, sessionStorage, localStorage, startMarkOf\(androidUi\.get\(\)\.debug\.phone\), \(\) => location\.reload\(\)\)/);
 	assert.ok(!/\bSTART_MARK\b/.test(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8")), "deleteStored clears the mark it is given");
+});
+
+test("tabs: every Debug session gets the tab's number, none 0", () => {
+	const src = page();
+	for (const f of ["netControl", "deviceControl", "adbBridge"]) assert.match(src, new RegExp(`${f}\\(\\{ phone: \\(\\) => androidUi\\.get\\(\\)\\.debug\\.phone`), f);
+	assert.ok(!/debug\.ready\(vm, 0\)/.test(src), "no debug.ready with phone 0");
+	assert.equal([...src.matchAll(/debug\.ready\(vm, androidUi\.get\(\)\.debug\.phone\)/g)].length, 3);
+	assert.ok(!/\bphone: 0\b/.test(src));
+});
+
+test("#new-tab-phone and #phones-warn rendered once", () => {
+	assert.equal(all(components, /\bid="(new-tab-phone)"/g).length, 1);
+	assert.equal(all(components, /\bid="(phones-warn)"/g).length, 1);
+});
+
+test("tabs: New phone in a new tab sets Next \"start\" for the new tab only", () => {
+	assert.match(page(), /\$<HTMLButtonElement>\("new-tab-phone"\)\.onclick = \(\) => openPhoneTab\(sessionStorage, /);
+	assert.match(page(), /window\.open\(`\$\{location\.pathname\}\?android=\$\{version\}`\)/);
+	// The copy window.open makes: Next "start" and no number or phone of this tab; this tab keeps its own.
+	const store = new Map<string, string>([["other", "x"], [PHONE_N_KEY, "1"], [TAB_PHONE_KEY, "abc"]]);
+	const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+	let copy: Map<string, string> | null = null;
+	openPhoneTab(session, () => { copy = new Map(store); });
+	assert.deepEqual([...copy!].sort(), [["other", "x"], [NEXT_KEY, "start"]]);
+	assert.deepEqual([...store].sort(), [["other", "x"], [PHONE_N_KEY, "1"], [TAB_PHONE_KEY, "abc"]]);
+	assert.throws(() => openPhoneTab(session, () => { throw new Error("blocked"); }), /blocked/);
+	assert.equal(store.has(NEXT_KEY), false);
+	assert.equal(store.get(PHONE_N_KEY), "1");
 });

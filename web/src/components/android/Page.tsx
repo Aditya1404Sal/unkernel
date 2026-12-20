@@ -168,6 +168,7 @@ function Notes() {
 	const offersStart = useAndroidUi((s) => s.circle.kind === "checking" || s.circle.kind === "downloading" || s.circle.kind === "ready");
 	const nav = navigator as Navigator & { deviceMemory?: number; brave?: unknown };
 	const lowMemory = landing && offersStart && !lastStopped && !pending && !isBrave(nav, undefined) ? lowMemoryText(nav.deviceMemory, MOBILE) : null;
+	const phonesWarn = useAndroidUi((s) => s.phonesWarn);
 	const error = useAndroidUi((s) => s.error);
 	const report = useAndroidUi((s) => s.report);
 	const use = useAndroidUi(relayUseOf);
@@ -197,6 +198,7 @@ function Notes() {
 				</>}
 			</section>
 			{lastStopped && <p className="android-last-stopped">{lastStoppedText(MOBILE)} <ReportLinks links={lastStopped} /></p>}
+			{phonesWarn && <p id="phones-warn" className="android-note" data-tone="warn">{phonesWarn}</p>}
 			{lowMemory && <p id="low-memory" className="android-note" data-tone="warn">{lowMemory}</p>}
 		</div>
 	);

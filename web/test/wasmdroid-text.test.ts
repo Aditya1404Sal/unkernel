@@ -19,6 +19,7 @@ import {
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
+import { NEW_TAB_NOTE, NEW_TAB_PHONE, cpusWarning, memoryWarning } from "../src/wasmdroid-text.ts";
 import { checkingText, lastStoppedText, localInternetText, lowMemoryText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { FILES_CANCEL_HINT, LEGAL_FOOT } from "../src/wasmdroid-text.ts";
@@ -1197,4 +1198,11 @@ test("the name rule and the taken-name sentence", async () => {
 	const t = await import("../src/wasmdroid-text.ts");
 	assert.equal(t.NAME_RULE_TEXT, "1 to 40 characters: letters, digits, spaces, dashes and underscores");
 	assert.equal(t.nameTaken("17"), "Another saved phone of Android 17 has this name.");
+});
+
+test("the new-tab and phones-budget words are verbatim", () => {
+	assert.equal(NEW_TAB_PHONE, "New phone in a new tab");
+	assert.equal(NEW_TAB_NOTE, "Each tab runs its own phone. To watch two at once, put their windows side by side.");
+	assert.equal(cpusWarning(3, 20, 18), "These 3 phones use 20 CPUs, and this computer has 18: each runs slower.");
+	assert.equal(memoryWarning(4, 12, 8), "These 4 phones need about 12 GB of memory, and Chrome reports 8 GB here: a phone may stop.");
 });

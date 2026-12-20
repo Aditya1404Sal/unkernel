@@ -20,8 +20,10 @@ import {
 	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal, openRelayGuide, closeRelayGuide,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
 	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
-	uiPhonePress, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
+	uiPhonePress, uiPhonesWarn, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
+import { adbPortShown } from "../src/android-adb.ts";
+import { adbConnectCommand } from "../src/wasmdroid-text.ts";
 import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 import type { TermApi } from "../src/android-term.ts";
@@ -1163,4 +1165,20 @@ test("reloadWith: removes the tab's own start mark, startMarkOf its number, neve
 	uiPhoneNumber(2);
 	reloadWith("restart");
 	assert.deepEqual(removed, ["wasmdroid.starting:2"]);
+});
+
+test("adb: the pane's command names 127.0.0.1:15557 for phone 1 before the relay answers", () => {
+	const ui = androidUi.get();
+	assert.equal(ui.debug.phone === undefined, false);
+	assert.equal(adbConnectCommand(adbPortShown({ ...phoneDebugOf(ui, 1).adb, port: null }, 1)), "adb connect 127.0.0.1:15557");
+	assert.match(readFileSync(new URL("../src/components/android/AdbPane.tsx", import.meta.url), "utf8"), /adbConnectCommand\(adbPortShown\(adb, phone\)\)/);
+});
+
+test("phonesWarn: shown and cleared", (t) => {
+	t.after(() => uiPhonesWarn(null));
+	assert.equal(androidUi.get().phonesWarn, null);
+	uiPhonesWarn("These 3 phones use 20 CPUs, and this computer has 18: each runs slower.");
+	assert.match(androidUi.get().phonesWarn ?? "", /^These 3 phones/);
+	uiPhonesWarn(null);
+	assert.equal(androidUi.get().phonesWarn, null);
 });

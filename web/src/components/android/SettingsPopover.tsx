@@ -36,7 +36,7 @@ import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
-import { PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
+import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
 import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
@@ -127,6 +127,10 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 					<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
 						disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
 				)}
+			</div>
+			<div className="cc-restart">
+				<button id="new-tab-phone" type="button" className="btn btn-sm android-key cc-tile">{NEW_TAB_PHONE}</button>
+				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
 			</div>
 			<hr className="cc-rule cc-rule-1" />
 			<div className="cc-restart">

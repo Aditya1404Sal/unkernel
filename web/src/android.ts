@@ -168,7 +168,7 @@ import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -201,9 +201,10 @@ import { gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleSt
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, savedIdle, savesOf, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { addPhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
-import { PHONE_N_KEY, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held } from "./phone-locks.ts";
+import { PHONE_N_KEY, cpuLock, heldNames, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held } from "./phone-locks.ts";
+import { phonesBudget, phonesWarning } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
-import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey } from "./tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, openPhoneTab } from "./tab-phone.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -1079,9 +1080,13 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 	const sound = soundOf(restore, soundSink);
 	soundStatus(sound, restore);
 	const kernelUrl = new URL(s.kernel.url, PAGE);
+	// The CPUs this phone uses stay held until its machine ends, so every tab can count the phones.
+	const cpus = restore ? restore.cpus ?? 1 : bootCpus.cpus;
+	const cpuHeld = await holdLock(navigator.locks, cpuLock(androidUi.get().debug.phone, cpus));
+	void phonesCheck();
 	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
-	return await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
-		worker: true, cpus: restore ? restore.cpus ?? 1 : bootCpus.cpus, kernel: await kernelBytes(s),
+	const vm = await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
+		worker: true, cpus, kernel: await kernelBytes(s),
 		memoryMiB: restore ? restore.memory.byteLength / 1048576 : MEMORY_MIB,
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: onDisk, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
@@ -1100,7 +1105,15 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 			if (st.mouse) mark("mouse_open");
 			if (st.tablet) mark("touch_open");
 		},
-	}) as WorkerKernel;
+	}).catch((e) => { cpuHeld.release(); throw e; }) as WorkerKernel;
+	void vm.exited.then(() => { cpuHeld.release(); return phonesCheck(); });
+	return vm;
+}
+
+/** The page's warning from the CPU locks held in this browser profile: the running phones against this computer. */
+async function phonesCheck() {
+	const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+	uiPhonesWarn(phonesWarning({ ...phonesBudget(await heldNames(navigator.locks)), cores: navigator.hardwareConcurrency, memGb: mem }));
 }
 
 /** A fresh boot on a reset data disk: the plain link, or instead of a restore (`instead`: why). */
@@ -2227,12 +2240,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	facts.display = "scanout";
 	// APK installs, the files portal, the terminal's shell and the night mode need the exec path, which the guest serves
 	// once Android's boot completed (at once after a restore).
-	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => debug.ready(vm, 0), () => deviceSession.ready(vm), () => tweak(vm));
+	if (booted) onBoot.push(() => apk.ready(vm), () => files.ready(vm), () => term.ready(vm), () => debug.ready(vm, androidUi.get().debug.phone), () => deviceSession.ready(vm), () => tweak(vm));
 	else {
 		apk.ready(vm);
 		files.ready(vm);
 		term.ready(vm);
-		debug.ready(vm, 0);
+		debug.ready(vm, androidUi.get().debug.phone);
 		deviceSession.ready(vm);
 	}
 	// A fresh boot has LineageOS's stats on (the saved phones have them off).
@@ -2507,7 +2520,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// The phone runs on: New shell starts a shell again.
 			if (!ended) {
 				term.ready(vm);
-				debug.ready(vm, 0);
+				debug.ready(vm, androidUi.get().debug.phone);
 			}
 			// A refusal after the hook: Offline's eth0 goes down again and adb's link comes back (nothing to do without a machine).
 			netSession.afterSnapshot();
@@ -2730,6 +2743,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		if (!androidUi.get().saving) void run("save");
 	};
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
+	// A second phone runs in its own tab, which starts it at once.
+	$<HTMLButtonElement>("new-tab-phone").onclick = () => openPhoneTab(sessionStorage, () => void window.open(`${location.pathname}?android=${version}`));
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
 	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
 		if (await askShare()) void run("share");

@@ -403,7 +403,7 @@ test("Advanced's Save snapshot leaves no machine to the terminal and the Debug p
 	assert.ok(!button.includes(".then(() => term.machineEnded())"), "machineEnded is not left until END_SH returned");
 	// A refused save: the phone runs on, New shell works again and the readers start again.
 	const refused = button.slice(button.indexOf("} catch (e) {"));
-	assert.match(refused, /if \(!ended\) \{\n\s*term\.ready\(vm\);\n\s*debug\.ready\(vm, 0\);\n\s*\}/);
+	assert.match(refused, /if \(!ended\) \{\n\s*term\.ready\(vm\);\n\s*debug\.ready\(vm, androidUi\.get\(\)\.debug\.phone\);\n\s*\}/);
 });
 
 test("cores note", () => {
