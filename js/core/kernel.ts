@@ -406,7 +406,9 @@ export class Kernel {
 	block: BlockHost;
 	/** kwemu's JIT host (kw_host_jit_* imports); counters in jit.stats. */
 	jit: JitHost;
+	/** Frames for kwnet that the guest has not taken yet, and their bytes. */
 	netRx: Uint8Array[];
+	netRxBytes = 0;
 	/** kwfb's host side: where the guest's pixels are, if anywhere. */
 	display: DisplayHost;
 	/** kwinput's host side (evdev keyboard and mouse): the event queue and whether a program reads it. */
@@ -597,6 +599,7 @@ export class Kernel {
 	/** Queue an Ethernet frame for the guest's kwnet device. */
 	receiveFrame(frame: Uint8Array): void {
 		this.netRx.push(frame);
+		this.netRxBytes += frame.length;
 		this.setIrqBits(1 << IRQ_NET);
 		this.wake();
 	}
@@ -882,6 +885,7 @@ export class Kernel {
 			wasm_driver_net_recv(buf: bigint, max: bigint): bigint {
 				const f = k.netRx.shift();
 				if (!f) return 0n;
+				k.netRxBytes = k.netRx.length ? k.netRxBytes - f.length : 0;
 				if (buf) k.u8().set(f.subarray(0, Number(max)), Number(buf));
 				return BigInt(f.length);
 			},
@@ -1031,6 +1035,11 @@ export class Kernel {
 		this.setIrqBits(1 << IRQ_SNAPSHOT | (dropCaches ? 1 << IRQ_DROP_CACHES : 0));
 		this.wake();
 		return p;
+	}
+
+	/** From a snapshot() until the guest runs again after its consistent point (the point's waits and a commit's hold included). */
+	get snapshotPending(): boolean {
+		return !!this.snapshotWaiter || this.snapshotHeld || this.#gpuSaving;
 	}
 
 	/** Put a snapshot into the fresh instance's memory (boot(), KernelConfig.restore). */

@@ -50,7 +50,8 @@
 // broadcast, 255.255.255.255 and multicast go to the link as the guest
 // sent them, partial checksums and TSO sizes included (DHCP stays here,
 // IGMP is dropped), and the link's packets for the guest reach it the
-// same way.
+// same way, except while a snapshot is taken or the guest's frame queue
+// is full (dropped, as a NIC drops them).
 //
 // Not implemented: IPv6, IP fragments (so no datagram larger than the MTU
 // leaves the guest; the tunnel and the LAN pass them), ICMP other than
@@ -59,7 +60,7 @@
 
 import type { Kernel, NetDevice } from "./kernel.ts";
 import { fold, sum16 } from "./net-checksum.ts";
-import { lanBroadcast, lanPeerOf, type LanLink } from "./net-lan.ts";
+import { LAN_RX_BYTES, LAN_RX_FRAMES, lanBroadcast, lanPeerOf, type LanLink } from "./net-lan.ts";
 import { FRAG_NEEDED, RewrittenFlows, TUNNEL_MTU, newTunnelStats, tunnelEgress, tunnelIngress, tunnelPass, type NetTunnelStats } from "./net-tunnel.ts";
 import { errorText } from "./output.ts";
 
@@ -229,6 +230,14 @@ const FIN = 1, SYN = 2, RST = 4, PSH = 8, ACK = 16;
 
 export const ip4 = (s: string): number => s.split(".").reduce((a, b) => ((a << 8) | Number(b)) >>> 0, 0);
 export const ip4str = (n: number): string => `${n >>> 24}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`;
+
+/** A UDP packet (an IPv4 packet at `ip`'s start) to a DHCP port, 67 or 68: each phone's own, never on the LAN. */
+function toDhcp(ip: Uint8Array): boolean {
+	const ihl = (ip[0]! & 15) * 4;
+	if (ip[9] !== PROTO_UDP || (((ip[6]! << 8) | ip[7]!) & 0x1fff) !== 0 || ip.length < ihl + 4) return false;
+	const dport = (ip[ihl + 2]! << 8) | ip[ihl + 3]!;
+	return dport === 67 || dport === 68;
+}
 
 function parseMac(s: string): Uint8Array {
 	return Uint8Array.from(s.split(":").map((h) => parseInt(h, 16)));
@@ -605,6 +614,8 @@ export class NetStack implements NetDevice {
 	tunnel: NetTunnel | undefined;
 	/** The LAN between the phones of one browser, if any. */
 	lan: LanLink | undefined;
+	/** The kernel attach() hooked up: LAN input reads its frame queue and whether a snapshot is under way. */
+	kernel: Kernel | undefined;
 	/** The tunnel flows whose guest side is 10.0.2.15 (they stay rewritten once the guest owns the tunnel address). */
 	rewritten = new RewrittenFlows();
 	log: ((msg: string) => void) | undefined;
@@ -663,12 +674,13 @@ export class NetStack implements NetDevice {
 		this.lan = opts.lan;
 		if (this.lan) {
 			this.stats.lan = { tx: 0, rx: 0, dropped: 0 };
-			this.lan.onPacket = (ip) => this.lanInput(ip);
+			this.lan.onPacket = (ip, from) => this.lanInput(ip, from);
 		}
 	}
 
 	/** Hook up to a Kernel (core/kernel.ts); called when the guest's driver initialises. */
 	attach(kernel: Kernel): void {
+		this.kernel = kernel;
 		this.output = (frame) => kernel.receiveFrame(frame);
 	}
 
@@ -764,7 +776,7 @@ export class NetStack implements NetDevice {
 		const end = Math.min(f.length, total ? 14 + total : f.length);
 		if (end < l4) return;
 		if (this.lan && src === this.guest && proto !== PROTO_IGMP) {
-			const to = this.lanTo(dv, dst, proto, l4, end);
+			const to = this.lanTo(f, dst, end);
 			if (to !== null) return this.lanOutput(this.lan, f, end, to);
 		}
 		const t = this.tunnel;
@@ -797,13 +809,11 @@ export class NetStack implements NetDevice {
 	// --- the LAN ------------------------------------------------------------------
 
 	/** Where a guest packet goes on the LAN: a phone's number, -1 for every phone, or null (not the LAN's: DHCP stays here). */
-	lanTo(dv: DataView, dst: number, proto: number | undefined, l4: number, end: number): number | null {
-		if (dst === this.guest) return null;
+	lanTo(f: Uint8Array, dst: number, end: number): number | null {
+		if (dst === this.guest || toDhcp(f.subarray(14, end))) return null;
 		const peer = lanPeerOf(dst);
 		if (peer !== null) return peer;
-		if (!lanBroadcast(dst)) return null;
-		const first = (dv.getUint16(20) & 0x1fff) === 0;
-		return proto === PROTO_UDP && first && end - l4 >= 4 && dv.getUint16(l4 + 2) === 67 ? null : -1;
+		return lanBroadcast(dst) ? -1 : null;
 	}
 
 	/** A guest packet onto the LAN as it was sent (checksums partial, TSO sizes), its own copy trimmed to its length. */
@@ -814,19 +824,21 @@ export class NetStack implements NetDevice {
 	}
 
 	/**
-	 * A LAN packet: to the guest as it is, if it comes from another phone's
-	 * address and is for the guest's, the broadcast or a multicast group;
-	 * else dropped.
+	 * A LAN packet from phone `from`: to the guest as it is, if it is whole
+	 * IPv4 from that phone's address (not the guest's), not DHCP, and for
+	 * the guest's address, the broadcast or a multicast group, and the
+	 * guest can take it now; else dropped.
 	 */
-	lanInput(ip: Uint8Array): void {
+	lanInput(ip: Uint8Array, from: number): void {
 		const st = this.stats.lan!;
 		const ihl = (ip[0]! & 15) * 4;
-		const total = ip.length >= 20 ? Math.min(ip.length, (ip[2]! << 8) | ip[3]!) : 0;
+		const total = ip.length >= 20 ? (ip[2]! << 8) | ip[3]! : 0;
 		let mac: Uint8Array | null = null;
-		if (ip[0]! >> 4 === 4 && ihl >= 20 && total >= ihl) {
+		const whole = ip[0]! >> 4 === 4 && ihl >= 20 && total >= ihl && total <= ip.length;
+		if (whole && !toDhcp(ip.subarray(0, total)) && !this.lanFull(total)) {
 			const src = ((ip[12]! << 24) | (ip[13]! << 16) | (ip[14]! << 8) | ip[15]!) >>> 0;
 			const dst = ((ip[16]! << 24) | (ip[17]! << 16) | (ip[18]! << 8) | ip[19]!) >>> 0;
-			if (lanPeerOf(src) !== null && src !== this.guest) {
+			if (lanPeerOf(src) === from && src !== this.guest) {
 				if (dst === this.guest) mac = this.guestMac;
 				else if (dst >>> 28 === 14) mac = Uint8Array.of(1, 0, 0x5e, (dst >>> 16) & 0x7f, (dst >>> 8) & 255, dst & 255);
 				else if (lanBroadcast(dst)) mac = Uint8Array.of(255, 255, 255, 255, 255, 255);
@@ -843,6 +855,16 @@ export class NetStack implements NetDevice {
 		fr.set(ip.subarray(0, total), 14);
 		st.rx++;
 		this.emit(fr);
+	}
+
+	/**
+	 * Whether the guest cannot take a LAN packet of `total` bytes now: a
+	 * snapshot is under way (a queued frame would refuse it), or its frame
+	 * queue would pass LAN_RX_FRAMES or LAN_RX_BYTES.
+	 */
+	lanFull(total: number): boolean {
+		const k = this.kernel;
+		return !!k && (k.snapshotPending || k.netRx.length >= LAN_RX_FRAMES || k.netRxBytes + 14 + total > LAN_RX_BYTES);
 	}
 
 	// --- the tunnel ---------------------------------------------------------------

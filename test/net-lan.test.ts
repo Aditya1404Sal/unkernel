@@ -10,6 +10,7 @@ import { ip4, ip4str, type NetBackend, type NetConnection, type NetStack } from 
 import { LAN_PEERS, LanLink, lanBroadcast, lanHub, lanPeerOf, type LanChannel, type LanMessage } from "../js/core/net-lan.ts";
 import { buildNet, type DeviceRegistry, type NetSpec } from "../js/core/devices.ts";
 import { BootError } from "../js/core/load.ts";
+import { Kernel } from "../js/core/kernel.ts";
 import { GUEST, GUEST_MAC, csum, eth, ipv4, mkStack, parse, tcp, udp, until, type Parsed } from "./net-helpers.ts";
 
 const FIN = 1, SYN = 2, RST = 4, PSH = 8, ACK = 16;
@@ -96,6 +97,12 @@ function reply(r: Parsed): { type: number; yiaddr: string; opts: Map<number, num
 }
 
 const macs = (r: Parsed) => [[...r.f.subarray(0, 6)], [...r.f.subarray(6, 12)]];
+
+/** A Kernel that never runs, so no guest takes the frames queued for it. */
+function idleKernel(): Kernel {
+	const module = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+	return new Kernel({ module, write: () => {}, log: () => {} });
+}
 
 test("lanPeerOf and lanBroadcast: phone n is 10.0.2.(15 + n) for 8 phones; the subnet's broadcast, 255.255.255.255 and 224.0.0.0/4 are every phone's", () => {
 	assert.equal(LAN_PEERS, 8);
@@ -357,6 +364,91 @@ test("lan: the receiver drops a packet from a source off the LAN, from its own a
 	assert.equal(p1!.out.length, 1);
 	assert.deepEqual([p1!.out[0]!.src, p1!.out[0]!.dst], [addr(0), addr(1)]);
 	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 1, dropped: 6 });
+});
+
+test("lan: the receiver drops a packet whose source address is not the sending phone's", async () => {
+	const { phones: [, p1], channel } = lan(2);
+	const raw = channel();
+	const ip = udp(40000, addr(1), 9000, enc("x"), addr(3)).slice(14);
+	raw.postMessage({ v: 1, from: 0, to: 1, ip } satisfies LanMessage); // phone 0 with phone 3's address
+	raw.postMessage({ v: 1, from: 3, to: 1, ip } satisfies LanMessage);
+	await settle();
+	assert.equal(p1!.out.length, 1);
+	assert.equal(p1!.out[0]!.src, addr(3));
+	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 1, dropped: 1 });
+});
+
+test("lan: DHCP both ways (UDP to port 67 and to port 68) stays in the stack", async () => {
+	const { phones: [p0, p1], channel, counter } = lan(2);
+	// A DHCP server on phone 0 answering every phone or phone 1, and a client asking on the subnet's broadcast.
+	p0!.stack.send(udp(67, 0xffffffff, 68, enc("offer"), addr(0)));
+	p0!.stack.send(udp(67, addr(1), 68, enc("offer"), addr(0)));
+	p0!.stack.send(udp(68, ip4("10.0.2.255"), 67, enc("discover"), addr(0)));
+	await settle();
+	assert.equal(counter.posts, 0);
+	assert.deepEqual(p0!.stack.stats.lan, { tx: 0, rx: 0, dropped: 0 });
+	const raw = channel();
+	for (const [sport, dst, dport] of [[67, 0xffffffff, 68], [67, addr(1), 68], [68, 0xffffffff, 67]] as const) {
+		raw.postMessage({ v: 1, from: 0, to: dst === addr(1) ? 1 : -1, ip: udp(sport, dst, dport, enc("dhcp"), addr(0)).slice(14) } satisfies LanMessage);
+	}
+	await settle();
+	assert.equal(p1!.out.length, 0);
+	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 0, dropped: 3 });
+});
+
+test("lan: IPv6, truncated and malformed packets from the LAN are dropped and counted and nothing throws; a 65,535-byte one goes in", async () => {
+	const { phones: [, p1], channel } = lan(2);
+	const raw = channel();
+	const post = (ip: Uint8Array) => raw.postMessage({ v: 1, from: 0, to: 1, ip } satisfies LanMessage);
+	const v6 = new Uint8Array(48);
+	v6[0] = 0x60; v6[5] = 8; v6[6] = 17; v6[7] = 64;
+	post(v6);
+	const good = udp(40000, addr(1), 9000, enc("whole"), addr(0)).slice(14);
+	post(good.slice(0, good.length - 3)); // its total length says more than there is
+	const zero = good.slice();
+	zero[2] = 0; zero[3] = 0; // total length 0
+	post(zero);
+	const header = good.slice();
+	header[0] = 0x4f; // a 60-byte header in a 33-byte packet
+	post(header);
+	post(new Uint8Array(0));
+	post(Uint8Array.of(0x45));
+	const max = udp(40000, addr(1), 9000, new Uint8Array(65535 - 28), addr(0)).slice(14);
+	assert.equal(max.length, 65535);
+	assert.doesNotThrow(() => post(max));
+	await settle();
+	assert.equal(p1!.out.length, 1);
+	assert.equal(p1!.out[0]!.f.length, 14 + 65535);
+	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 1, dropped: 6 });
+});
+
+test("lan: a phone whose kernel takes no frames queues at most 1024 frames or 8 MiB from the LAN and counts the rest as dropped", async () => {
+	const { phones: [p0, p1] } = lan(2);
+	const k = idleKernel();
+	p1!.stack.attach(k);
+	for (let i = 0; i < 10_000; i++) p0!.stack.send(udp(40000, addr(1), 9000, enc("state"), addr(0)));
+	await settle();
+	assert.equal(k.netRx.length, 1024);
+	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 1024, dropped: 10_000 - 1024 });
+	// The guest takes one frame: one more goes in.
+	const recv = k.netImports().wasm_driver_net_recv as (buf: bigint, max: bigint) => bigint;
+	recv(0n, 0n);
+	p0!.stack.send(udp(40000, addr(1), 9000, enc("state"), addr(0)));
+	p0!.stack.send(udp(40000, addr(1), 9000, enc("state"), addr(0)));
+	await settle();
+	assert.equal(k.netRx.length, 1024);
+	assert.deepEqual(p1!.stack.stats.lan, { tx: 0, rx: 1025, dropped: 10_000 - 1024 + 1 });
+	// 64 KiB packets stop at 8 MiB.
+	const { phones: [q0, q1] } = lan(2);
+	const k2 = idleKernel();
+	q1!.stack.attach(k2);
+	const big = fill(tcp(40000, addr(1), 8080, 1, 1, ACK, new Uint8Array(65212 - 40), [], addr(0)), "partial");
+	for (let i = 0; i < 200; i++) q0!.stack.send(big);
+	await settle();
+	const bytes = k2.netRx.reduce((n, f) => n + f.length, 0);
+	assert.ok(bytes <= 8 * 1024 * 1024, `${bytes} bytes queued`);
+	assert.equal(k2.netRx.length, Math.floor(8 * 1024 * 1024 / (14 + 65212)));
+	assert.deepEqual(q1!.stack.stats.lan, { tx: 0, rx: k2.netRx.length, dropped: 200 - k2.netRx.length });
 });
 
 test("lan: a peer that goes away mid-transfer: packets to it go nowhere and nothing throws; a new peer on that number answers with its own stack", async () => {

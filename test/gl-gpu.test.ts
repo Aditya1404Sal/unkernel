@@ -26,6 +26,9 @@ import { GpuRestoreError, type KernelSnapshot } from "../js/core/snapshot.ts";
 import { GPU_CMD, GPU_RESP, VirtioGpu, type GpuBackend, type GpuBackendContext } from "../js/core/virtio-gpu.ts";
 import { VirtioHost } from "../js/core/virtio.ts";
 import { Kernel } from "../js/core/kernel.ts";
+import { NetStack, ip4, type NetBackend } from "../js/core/net.ts";
+import { LanLink, lanHub, type LanMessage } from "../js/core/net-lan.ts";
+import { udp } from "./net-helpers.ts";
 import { STACK_DROPPED } from "../js/core/wasi.ts";
 import { dropGl, prepareGl } from "../js/core/gl.ts";
 import { createKernelOn, type Platform } from "../js/core/instance.ts";
@@ -1026,6 +1029,58 @@ test("the snapshot point asks every device again after its waits: a network fram
 	b.k.netRx.length = 0;
 	const r3 = await b.point();
 	assert.deepEqual([r3.code, r3.error], [0, ""]);
+});
+
+test("a LAN packet that comes from a snapshot's request until the guest runs again is dropped and counted: the snapshot is taken, and packets go in after", async () => {
+	const tick = () => new Promise((r) => setTimeout(r, 0));
+	/** Phone 1's NetStack on `k` with a LAN link, and a peer (phone 0) that sends it one UDP packet a call. */
+	const lanOn = (k: Kernel) => {
+		const hub = lanHub(), peer = hub.channel();
+		const stack = new NetStack({ backend: {} as NetBackend, guest: "10.0.2.16", lan: new LanLink({ n: 1, channel: hub.channel() }) });
+		stack.attach(k);
+		const ip = udp(40000, ip4("10.0.2.16"), 9000, new TextEncoder().encode("state"), ip4("10.0.2.15")).slice(14);
+		return { stack, send: () => peer.postMessage({ v: 1, from: 0, to: 1, ip } satisfies LanMessage) };
+	};
+	// asked for, its point not reached yet
+	let send = () => {};
+	const s = slowBackend({ saveState: async () => (send(), await tick(), savedGpu) });
+	const a = pointKernel(s.backend);
+	const l = lanOn(a.k);
+	send = l.send;
+	a.k.snapshotWaiter = { resolve: () => {}, reject: () => {}, stop: false, commitTimeoutMs: 1000 };
+	l.send();
+	await tick();
+	assert.equal(a.k.netRx.length, 0);
+	assert.deepEqual(l.stack.stats.lan, { tx: 0, rx: 0, dropped: 1 });
+	// during the renderer's save
+	const r = await a.point();
+	assert.deepEqual([r.code, r.error], [0, ""]);
+	assert.ok(a.seen.taken);
+	assert.deepEqual(l.stack.stats.lan, { tx: 0, rx: 0, dropped: 2 });
+	// the guest runs again: they go in
+	l.send();
+	await tick();
+	assert.equal(a.k.netRx.length, 1);
+	assert.deepEqual(l.stack.stats.lan, { tx: 0, rx: 1, dropped: 2 });
+	// while a committed snapshot holds the kernel at its point
+	a.k.snapshotHeld = true;
+	l.send();
+	await tick();
+	a.k.snapshotHeld = false;
+	assert.equal(a.k.netRx.length, 1);
+	assert.deepEqual(l.stack.stats.lan, { tx: 0, rx: 1, dropped: 3 });
+	// during the drain
+	const d = slowBackend({ saveState: async () => savedGpu });
+	const b = pointKernel(d.backend);
+	const m = lanOn(b.k);
+	b.send(cmd(GPU_CMD.SUBMIT_3D, 1));
+	setTimeout(() => {
+		m.send();
+		setTimeout(() => d.answer(), 10);
+	}, 10);
+	const r2 = await b.point();
+	assert.deepEqual([r2.code, r2.error], [0, ""]);
+	assert.deepEqual(m.stack.stats.lan, { tx: 0, rx: 0, dropped: 1 });
 });
 
 test("the snapshot point gives up: a command not answered within 2000 ms, no renderer state within 5000 ms in all; a stop meanwhile unwinds the kernel's stack", async () => {

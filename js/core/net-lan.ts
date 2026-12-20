@@ -10,6 +10,9 @@
 /** Phones on one LAN: 10.0.2.15 .. 10.0.2.22, phone n is 10.0.2.(15 + n). */
 export const LAN_PEERS = 8;
 
+/** LAN input stops while the guest's frame queue holds this many frames or bytes (a NIC's full ring drops too). */
+export const LAN_RX_FRAMES = 1024, LAN_RX_BYTES = 8 * 1024 * 1024;
+
 const LAN_FIRST = 0x0a00020f, SUBNET_BROADCAST = 0x0a0002ff;
 
 /** BroadcastChannel's shape (lanHub()'s channels have it too). */
@@ -39,8 +42,8 @@ export const lanBroadcast = (ip: number): boolean => ip >>> 0 === SUBNET_BROADCA
 /** Phone `n`'s end of the LAN over `channel`. */
 export class LanLink {
 	readonly n: number;
-	/** Packets for this phone: to `n` or to every phone, from another number. */
-	onPacket: ((ip: Uint8Array) => void) | null = null;
+	/** Packets for this phone: to `n` or to every phone, from another phone's number `from`. */
+	onPacket: ((ip: Uint8Array, from: number) => void) | null = null;
 	#channel: LanChannel;
 	#closed = false;
 
@@ -70,7 +73,7 @@ export class LanLink {
 		const from = m.from;
 		if (typeof from !== "number" || !Number.isInteger(from) || from < 0 || from >= LAN_PEERS || from === this.n) return;
 		if (m.to !== this.n && m.to !== -1) return;
-		this.onPacket?.(m.ip);
+		this.onPacket?.(m.ip, from);
 	}
 }
 
