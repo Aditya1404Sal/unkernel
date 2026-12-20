@@ -451,7 +451,7 @@ const cpusFill = cpusSelect({
 		// A new phone at the new count at once (Next "start", also with a saved phone); without the flag the load waits.
 		let ok = false;
 		try {
-			ok = reloadFor("start", sessionStorage, localStorage, () => location.assign(href));
+			ok = reloadFor("start", sessionStorage, localStorage, START_MARK, () => location.assign(href));
 		} catch {
 			// no session storage: the plain load
 		}
@@ -1577,7 +1577,7 @@ function toRelease(next: "continue" | "start", path: string, v: AndroidVersion) 
 	status("saved phone", `to ${path}, Android ${v} (${next})`);
 	const go = () => location.assign(releaseHref(path, location.search, v));
 	try {
-		if (reloadFor(next, sessionStorage, localStorage, go)) return;
+		if (reloadFor(next, sessionStorage, localStorage, START_MARK, go)) return;
 	} catch { /* no storage: the plain visit */ }
 	go();
 }

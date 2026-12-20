@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, type ReportFacts, reportLinks, reportText, staleStart } from "../src/wasmdroid-report.ts";
+import { parseSavedGpu, capsetDiffs, coversOutcome, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, type ReportFacts, reportLinks, reportText, START_MARK, staleStart, startMarkOf } from "../src/wasmdroid-report.ts";
 
 const saved = { build: "b1", profile: 2, capset1: "00ff", capset2: "0a" };
 
@@ -75,6 +75,18 @@ test("staleStart", () => {
 	assert.equal(staleStart(null, now), null);
 	assert.equal(staleStart("{}", now), null);
 	assert.equal(staleStart('{"time":"x","stage":"s"}', now), null);
+});
+
+test("startMarkOf: each number its own key; START_MARK unchanged; staleStart reads a mark with its phone", () => {
+	assert.equal(START_MARK, "wasmdroid.starting", "/v10/'s key");
+	assert.equal(startMarkOf(0), "wasmdroid.starting:0");
+	assert.equal(startMarkOf(7), "wasmdroid.starting:7");
+	assert.notEqual(startMarkOf(0), START_MARK);
+	const now = 1e12;
+	const mark = JSON.stringify({ time: now - 60e3, stage: "restore", phone: "3f9c0a7d5e21b864" });
+	assert.deepEqual(staleStart(mark, now), { time: now - 60e3, stage: "restore", phone: "3f9c0a7d5e21b864" });
+	// /v10/'s mark has none; a phone that is no string is left out.
+	assert.deepEqual(staleStart(JSON.stringify({ time: now - 60e3, stage: "s", phone: 3 }), now), { time: now - 60e3, stage: "s" });
 });
 
 test("reportText: no trailing separator on a gpu line without diffs", () => {

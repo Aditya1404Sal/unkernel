@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Save and switch's early download, without a DOM: while the running phone saves, the files the picked version's first
-// visit needs (its kernel, set, data disk and image front: visitItems) go into that version's store, under its one-tab
-// lock (lockOf), so the page opened after the switch finds them stored. Another tab that runs that version skips it, and
-// so does a browser without room for the save and this download both.
+// visit needs (its kernel, set, data disk and image front: visitItems) go into that version's store, under its store
+// lock and one-tab lock (storeLock, lockOf), so the page opened after the switch finds them stored. Another tab that
+// runs that version skips it, and so does a browser without room for the save and this download both.
 
 import { fetchManifest, visitCpus, type Served } from "./android-manifest.ts";
 import { parseSets, planSet, setIdOf, storageRoom, type SetId } from "./android-sets.ts";
 import { lockOf, oneSet, VERSIONS, type AndroidVersion } from "./android-versions.ts";
+import { storeLock, whileFree } from "./phone-locks.ts";
 import { downloadItems } from "./wasmdroid-flow.ts";
 import { openStore, type StoreItem } from "./wasmdroid-store.ts";
 import { defaultRestore, kernelItem, totalBytes, visitItems, type Answer, type Res } from "./wasmdroid-visit.ts";
 
-/** How the early download ended: all stored, not run (another tab holds the lock, no lasting store, no room), stopped by its signal, or failed. */
+/** How the early download ended: all stored, not run (another tab holds a lock, no lasting store, no room), stopped by its signal, or failed. */
 export type PrefetchOutcome = "done" | "skipped" | "stopped" | "failed";
 
 export interface PrefetchOptions {
@@ -48,10 +49,9 @@ export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | 
 	return defaultRestore(v, res, cpus) ? setIdOf(res, cpus) : null;
 }
 
-/** Puts version `v`'s first-visit files into its store while this tab holds its lock; the lock goes when this ends. */
+/** Puts version `v`'s first-visit files into its store while this tab holds its store lock and lockOf; both go when this ends. */
 export async function prefetchVersion(v: AndroidVersion, o: PrefetchOptions): Promise<PrefetchOutcome> {
-	const run = async (lock: Lock | null): Promise<PrefetchOutcome> => {
-		if (!lock) return "skipped";
+	const run = async (): Promise<PrefetchOutcome> => {
 		try {
 			const store = await openStore(v, o.root);
 			// A store in memory is gone with this page: the next page fetches its own.
@@ -83,7 +83,8 @@ export async function prefetchVersion(v: AndroidVersion, o: PrefetchOptions): Pr
 		}
 	};
 	try {
-		return await o.locks.request(lockOf(v), { ifAvailable: true }, run);
+		const out = await whileFree(o.locks, [storeLock(v), lockOf(v)], run);
+		return out === "held" ? "skipped" : out;
 	} catch {
 		return "failed";
 	}

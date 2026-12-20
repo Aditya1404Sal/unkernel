@@ -7,9 +7,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Disk } from "../src/android-manifest.ts";
-import { ANDROID_KEY } from "../src/android-versions.ts";
+import { ANDROID_KEY, lockOf } from "../src/android-versions.ts";
 import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, deletePathOutcome, othersKeep, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
-import { START_MARK } from "../src/wasmdroid-report.ts";
+import { storeLock } from "../src/phone-locks.ts";
+import { START_MARK, startMarkOf } from "../src/wasmdroid-report.ts";
+import { fakeLocks, heldNow, hold } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
 const mapStorage = (m = new Map<string, string>()) => ({
@@ -70,7 +72,7 @@ test("autoStart: continue (the update card's Continue on an older release) conti
 test("reloadFor: continue goes to another release's page", () => {
 	const session = mapStorage();
 	const went: string[] = [];
-	assert.equal(reloadFor("continue", session, mapStorage(), () => void went.push("/v7/")), true);
+	assert.equal(reloadFor("continue", session, mapStorage(), START_MARK, () => void went.push("/v7/")), true);
 	assert.equal(session.m.get(NEXT_KEY), "continue");
 	assert.deepEqual(went, ["/v7/"]);
 });
@@ -83,24 +85,33 @@ test("reloadFor: sets the flag, removes the crash mark, reloads", () => {
 	const session = mapStorage();
 	const local = mapStorage(new Map([[START_MARK, "1"]]));
 	let reloads = 0;
-	assert.equal(reloadFor("start", session, local, () => void reloads++), true);
+	assert.equal(reloadFor("start", session, local, START_MARK, () => void reloads++), true);
 	assert.equal(session.m.get(NEXT_KEY), "start");
 	assert.equal(local.m.has(START_MARK), false);
 	assert.equal(reloads, 1);
 });
 
+test("reloadFor: clears the tab's own mark, never another tab's", () => {
+	const local = mapStorage(new Map([[START_MARK, "v10"], [startMarkOf(0), "tab 0"], [startMarkOf(1), "tab 1"]]));
+	let reloads = 0;
+	assert.equal(reloadFor("restart", mapStorage(), local, startMarkOf(1), () => void reloads++), true);
+	assert.deepEqual([...local.m.keys()], [START_MARK, startMarkOf(0)]);
+	assert.equal(reloads, 1);
+});
+
 test("reloadFor: a session storage that refuses the write does not reload", () => {
 	let reloads = 0;
-	assert.equal(reloadFor("delete", { setItem: throwing }, mapStorage(), () => void reloads++), false);
+	assert.equal(reloadFor("delete", { setItem: throwing }, mapStorage(), START_MARK, () => void reloads++), false);
 	assert.equal(reloads, 0);
 });
 
 test("clearedKeys: Delete download keeps the visitor's choices, the relay too", () => {
-	assert.deepEqual(clearedKeys(false), ["wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(false, START_MARK), ["wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(false, startMarkOf(2)), ["wasmdroid.starting:2"], "a tab's own mark");
 });
 
 test("clearedKeys: the full Delete clears the choices, the relay too, and the start mark", () => {
-	assert.deepEqual(clearedKeys(true), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.starting"]);
 });
 
 test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay and the Android version", () => {
@@ -185,7 +196,7 @@ test("full Delete on a page of 16 and 17: 16's downloads and data disk go too, u
 	assert.deepEqual(await deleteOthers("17", ["16", "17"], lockIfFree(l.locks), b.seams), { stays: [], skipped: [] });
 	assert.deepEqual([...b.tree.keys()], []);
 	assert.deepEqual(b.reset, [{ name: "android", version: "gpu1" }, { name: "android16", version: "gpu1" }]);
-	assert.deepEqual(l.asked, ["kwdisk:android16 ifAvailable"]);
+	assert.deepEqual(l.asked, ["wasmdroid.store:16 ifAvailable", "kwdisk:android16 ifAvailable"]);
 	// From 16's page the same: 17's downloads and data disk go, under kwdisk:android.
 	const c = browser();
 	for (const dir of ["wasmdroid-saved", "wasmdroid-saved-15", "wasmdroid-15"]) c.tree.delete(dir);
@@ -193,7 +204,7 @@ test("full Delete on a page of 16 and 17: 16's downloads and data disk go too, u
 	assert.deepEqual(await deleteOthers("16", ["16", "17"], lockIfFree(m.locks), c.seams), { stays: [], skipped: [] });
 	assert.deepEqual([...c.tree.keys()].sort(), ["wasmdroid-16", "wasmdroid-saved-16"], "16's own are deleteStored's");
 	assert.deepEqual(c.reset, [{ name: "android", version: "gpu1" }]);
-	assert.deepEqual(m.asked, ["kwdisk:android ifAvailable"]);
+	assert.deepEqual(m.asked, ["wasmdroid.store:17 ifAvailable", "kwdisk:android ifAvailable"]);
 });
 
 test("full Delete: another version's saved phone stays and is named; its downloads and data disk go", async () => {
@@ -215,7 +226,7 @@ test("full Delete: a version another tab runs is skipped, all its files stay, an
 	assert.deepEqual(await deleteOthers("17", ["15", "16", "17"], lockIfFree(l.locks), b.seams), { stays: [], skipped: ["16"] });
 	assert.deepEqual([...b.tree.keys()].sort(), ["wasmdroid", "wasmdroid-16", "wasmdroid-saved", "wasmdroid-saved-15", "wasmdroid-saved-16"]);
 	assert.deepEqual(b.reset, [{ name: "android15", version: "gpu1" }], "16's data disk stays");
-	assert.deepEqual(l.asked, ["kwdisk:android15 ifAvailable", "kwdisk:android16 ifAvailable"]);
+	assert.deepEqual(l.asked, ["wasmdroid.store:15 ifAvailable", "kwdisk:android15 ifAvailable", "wasmdroid.store:16 ifAvailable", "kwdisk:android16 ifAvailable"]);
 });
 
 test("full Delete on a page of 17 alone: nothing more, even with 16's files in the browser (17's page as before)", async () => {
@@ -235,6 +246,23 @@ test("lockIfFree: without Web Locks it runs at once", async () => {
 	assert.equal(await lockIfFree(l.locks)("16", async () => void ran++), false);
 	assert.equal(await lockIfFree(l.locks)("17", async () => void ran++), true);
 	assert.equal(ran, 2);
+});
+
+test("lockIfFree: another version's removal runs only while its lockOf and its store lock are free", async () => {
+	const locks = fakeLocks();
+	let inside: string[] = [];
+	assert.equal(await lockIfFree(locks)("16", async () => void (inside = await heldNow(locks))), true);
+	assert.deepEqual(inside, ["kwdisk:android16 exclusive", "wasmdroid.store:16 exclusive"]);
+	assert.deepEqual(await heldNow(locks), []);
+	const never = async () => assert.fail("removed while another tab runs 16");
+	// A v11 tab runs a phone of 16 (its store hold), or a /v10/ tab runs 16 (lockOf).
+	const tab = await hold(locks, storeLock("16"), "shared");
+	assert.equal(await lockIfFree(locks)("16", never), false);
+	tab();
+	const v10 = await hold(locks, lockOf("16"));
+	assert.equal(await lockIfFree(locks)("16", never), false);
+	assert.deepEqual(await heldNow(locks), ["kwdisk:android16 exclusive"]);
+	v10();
 });
 
 /** IndexedDB as resetKept sees it, until the test ends: `dbs` the databases it lists, null for a browser that cannot list them; undefined: no IndexedDB. */

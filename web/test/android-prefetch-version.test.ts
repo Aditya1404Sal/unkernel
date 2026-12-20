@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Save and switch's early download (src/android-prefetch-version.ts): the picked version's first-visit files (kernel,
-// set, data disk, image front) into its store under its one-tab lock, skipped while another tab holds the lock, where
-// the store would be memory only, or without room for the save and it both; an abort stops it and keeps what was
-// stored. And the set that visit restores (switchSet). The store is the real OPFS store over an in-memory root; the
-// sets index is a stubbed fetch.
+// set, data disk, image front) into its store under its store lock and one-tab lock, skipped while another tab holds
+// either, where the store would be memory only, or without room for the save and it both; an abort stops it and keeps
+// what was stored. And the set that visit restores (switchSet). The store is the real OPFS store over an in-memory
+// root; the locks are fake-locks'; the sets index is a stubbed fetch.
 //
 //   node --test web/test/android-prefetch-version.test.ts
 import test from "node:test";
@@ -14,7 +14,9 @@ import type { Served } from "../src/android-manifest.ts";
 import { prefetchVersion, switchSet, type PrefetchOptions } from "../src/android-prefetch-version.ts";
 import { SETS_FORMAT } from "../src/android-sets.ts";
 import { lockOf } from "../src/android-versions.ts";
+import { holdStore, storeLock } from "../src/phone-locks.ts";
 import { openStore, type StoreItem } from "../src/wasmdroid-store.ts";
+import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
 const PAGE = new URL("https://wasmdroid.dev/v10/");
@@ -41,21 +43,6 @@ const SETS = {
 	diffs: [],
 };
 
-/** Web Locks over the names in `held`: ifAvailable gives null for a held one; a granted lock is held until its callback ends. */
-function fakeLocks(held = new Set<string>()): LockManager {
-	return {
-		async request(name: string, _o: LockOptions, f: (l: Lock | null) => Promise<unknown>) {
-			if (held.has(name)) return f(null);
-			held.add(name);
-			try {
-				return await f({ name, mode: "exclusive" } as Lock);
-			} finally {
-				held.delete(name);
-			}
-		},
-	} as unknown as LockManager;
-}
-
 /** The sets index answered at SETS_URL for the test's length; nothing else is fetched. */
 function stubSets(t: { after(f: () => void): void }) {
 	const real = globalThis.fetch;
@@ -75,14 +62,14 @@ const never = (signal: AbortSignal) => new Promise<Response>((_, reject) => sign
 const options = (o: Partial<PrefetchOptions> & Pick<PrefetchOptions, "locks" | "get">): PrefetchOptions =>
 	({ page: PAGE, signal: new AbortController().signal, onProgress: () => {}, served, set: "1440-4", judge, root: fakeOpfs().root, saveNeed: 0, room: async () => 1e12, ...o });
 
-test("prefetchVersion: gets the first visit's files into the version's store under its lock", async (t) => {
+test("prefetchVersion: gets the first visit's files into the version's store under its store lock and lockOf", async (t) => {
 	stubSets(t);
-	const held = new Set<string>(), seen: Array<[number, number]> = [], { root } = fakeOpfs();
+	const locks = fakeLocks(), seen: Array<[number, number]> = [], { root } = fakeOpfs();
 	const asked: string[] = [];
 	const out = await prefetchVersion("16", options({
-		locks: fakeLocks(held), root, onProgress: (got, total) => seen.push([got, total]),
+		locks, root, onProgress: (got, total) => seen.push([got, total]),
 		get: async (it) => {
-			assert.ok(held.has(lockOf("16")), "under 16's lock");
+			assert.deepEqual(await heldNow(locks), ["kwdisk:android16 exclusive", "wasmdroid.store:16 exclusive"], "no other tab on 16");
 			asked.push(it.key);
 			return answer(it);
 		},
@@ -93,15 +80,42 @@ test("prefetchVersion: gets the first visit's files into the version's store und
 	assert.deepEqual(seen.at(-1), [TOTAL, TOTAL]);
 	const store = await openStore("16", root);
 	for (const key of Object.keys(FILES)) assert.equal(await store.has({ key, url: "", bytes: FILES[key]!.length, sha256: sha(FILES[key]!) }), true, key);
-	assert.equal(held.size, 0, "the lock goes with the download");
+	assert.deepEqual(await heldNow(locks), [], "the locks go with the download");
 });
 
-test("prefetchVersion: skipped when the lock is held", async (t) => {
+test("prefetchVersion: skips while another tab holds the version's store lock or lockOf", async (t) => {
 	stubSets(t);
 	const asked: string[] = [];
-	const out = await prefetchVersion("16", options({ locks: fakeLocks(new Set([lockOf("16")])), get: async (it) => (asked.push(it.key), answer(it)) }));
-	assert.equal(out, "skipped");
+	const get = async (it: StoreItem) => (asked.push(it.key), answer(it));
+	// A v11 tab runs a phone of 16 (its store hold).
+	const v11 = fakeLocks();
+	await hold(v11, storeLock("16"), "shared");
+	assert.equal(await prefetchVersion("16", options({ locks: v11, get })), "skipped");
+	// A /v10/ tab runs 16.
+	const v10 = fakeLocks();
+	await hold(v10, lockOf("16"));
+	assert.equal(await prefetchVersion("16", options({ locks: v10, get })), "skipped");
 	assert.deepEqual(asked, [], "nothing fetched while another tab runs 16");
+	assert.deepEqual(await heldNow(v10), ["kwdisk:android16 exclusive"], "nothing of its own held after");
+});
+
+test("holdStore: beside a prefetch of v, the shared hold comes when it ends", async (t) => {
+	stubSets(t);
+	const locks = fakeLocks(), stop = new AbortController(), { root } = fakeOpfs();
+	let fetching = () => {};
+	const started = new Promise<void>((r) => (fetching = r));
+	const prefetch = prefetchVersion("16", options({ locks, root, signal: stop.signal, get: (_it, signal) => (fetching(), never(signal)) }));
+	await started;
+	let got = false;
+	const store = holdStore({ locks, v: "16", prune: async () => assert.fail("pruned under a download") }).then((h) => ((got = true), h));
+	await settle();
+	assert.equal(got, false, "the shared hold waits for the download");
+	stop.abort(new Error("cancelled"));
+	assert.equal(await prefetch, "stopped");
+	const h = await store;
+	assert.equal(h.pruned, false);
+	assert.deepEqual(await heldNow(locks), ["wasmdroid.store:16 shared"]);
+	h.release();
 });
 
 test("prefetchVersion: skipped where the store would be memory only (the next page fetches its own)", async (t) => {
@@ -115,10 +129,10 @@ test("prefetchVersion: skipped where the store would be memory only (the next pa
 
 test("prefetchVersion: stopped on abort, files fetched so far stay", async (t) => {
 	stubSets(t);
-	const held = new Set<string>(), stop = new AbortController(), { root, tree } = fakeOpfs();
+	const locks = fakeLocks(), stop = new AbortController(), { root, tree } = fakeOpfs();
 	const kernel = `kernel-${sha(FILES.kernel!).slice(0, 16)}.bin`;
 	const run = prefetchVersion("16", options({
-		locks: fakeLocks(held), root, signal: stop.signal,
+		locks, root, signal: stop.signal,
 		get: (it, signal) => (it.key === "kernel" ? Promise.resolve(answer(it)) : never(signal)),
 	}));
 	// The kernel lands while the other files wait.
@@ -128,7 +142,7 @@ test("prefetchVersion: stopped on abort, files fetched so far stay", async (t) =
 	const store = await openStore("16", root);
 	assert.equal(await store.has({ key: "kernel", url: "", bytes: 100, sha256: sha(FILES.kernel!) }), true, "the kernel stays");
 	assert.equal(await store.has({ key: "full-1440-4", url: "", bytes: 300, sha256: sha(FILES["full-1440-4"]!) }), false);
-	assert.equal(held.size, 0, "the lock goes at the stop");
+	assert.deepEqual(await heldNow(locks), [], "the locks go at the stop");
 });
 
 test("prefetchVersion: a refused file fails it", async (t) => {

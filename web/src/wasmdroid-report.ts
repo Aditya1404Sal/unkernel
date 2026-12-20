@@ -174,9 +174,12 @@ export function reportLinks(f: ReportFacts, to: string): { mailto: string; gmail
 	};
 }
 
-/** The localStorage key set while Android starts and cleared once it has. */
+/** The localStorage key set while Android starts and cleared once it has: /v10/'s; each tab's is startMarkOf(n). */
 export const START_MARK = "wasmdroid.starting";
-export type StartMark = { time: number; stage: string };
+/** Tab `n`'s start mark (its phone number), so one tab's reload or delete never clears another's. */
+export const startMarkOf = (n: number) => `${START_MARK}:${n}`;
+/** `phone`: the id of the saved phone the tab starts. */
+export type StartMark = { time: number; stage: string; phone?: string };
 
 /** The mark of a start that never finished, if it is under 24 hours old; null for anything else. */
 export function staleStart(raw: string | null, now: number): StartMark | null {
@@ -188,8 +191,8 @@ export function staleStart(raw: string | null, now: number): StartMark | null {
 		return null;
 	}
 	if (typeof m !== "object" || m === null) return null;
-	const { time, stage } = m as Record<string, unknown>;
+	const { time, stage, phone } = m as Record<string, unknown>;
 	if (typeof time !== "number" || !Number.isFinite(time) || typeof stage !== "string") return null;
 	const age = now - time;
-	return age >= 0 && age < 24 * 3600e3 ? { time, stage } : null;
+	return age >= 0 && age < 24 * 3600e3 ? { time, stage, ...(typeof phone === "string" ? { phone } : {}) } : null;
 }

@@ -211,7 +211,7 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	const at = branch.indexOf("phone.read()"), ui = branch.indexOf("uiSavedPhone("), circle = branch.indexOf('setCircle({ kind: "deleted"');
 	assert.ok(at > 0 && at < ui && ui < circle, "uiSavedPhone( sits between phone.read() and the deleted circle");
 	assert.match(branch.slice(at, ui), /isSaved\(kept\)/);
-	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved\)\)/);
+	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved, START_MARK\)\)/);
 	assert.match(branch, /if \(!all && out\.kind === "deleted" && kept === null && !othersSaved\) forgetChoices\(/);
 	// The full Delete only: the other served versions, each under its own lock, before this version's lock goes.
 	const others = branch.indexOf("left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));");

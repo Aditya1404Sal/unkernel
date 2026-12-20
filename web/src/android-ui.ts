@@ -42,6 +42,7 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
+import { START_MARK } from "./wasmdroid-report.ts";
 import {
 	AFTER_SWITCH, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab, type Kept,
 } from "./wasmdroid-text.ts";
@@ -455,7 +456,7 @@ export function reloadWith(next: Next) {
 	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
 	let ok: boolean;
 	try {
-		ok = reloadFor(next, sessionStorage, localStorage, () => location.reload());
+		ok = reloadFor(next, sessionStorage, localStorage, START_MARK, () => location.reload());
 	} catch {
 		ok = false;
 	}

@@ -12,6 +12,7 @@ import { CPUS_KEY, type Disk } from "./android-manifest.ts";
 import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
+import { storeLock, whileFree } from "./phone-locks.ts";
 import { START_MARK } from "./wasmdroid-report.ts";
 import { RES_KEY } from "./wasmdroid.ts";
 import { RELAY_KEY } from "./wasmdroid-relay.ts";
@@ -51,15 +52,18 @@ export function autoStart(next: Next | null, q: URLSearchParams, saved: boolean)
 	return saved ? "card" : "none";
 }
 
-/** Leaves `next` for the next load and reloads; false, with no reload, where the flag cannot be stored. */
-export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: Pick<Storage, "removeItem">, reload: () => void): boolean {
+/**
+ * Leaves `next` for the next load, removes the tab's start mark (`mark`: its key) and reloads; false, with no reload,
+ * where the flag cannot be stored.
+ */
+export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: Pick<Storage, "removeItem">, mark: string, reload: () => void): boolean {
 	try {
 		session.setItem(NEXT_KEY, next);
 	} catch {
 		return false;
 	}
 	try {
-		local.removeItem(START_MARK);
+		local.removeItem(mark);
 	} catch {
 		// a refused removal leaves the mark; the reload still goes ahead
 	}
@@ -70,9 +74,9 @@ export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: 
 /** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay and the Android version. Delete download keeps them while a saved phone stays. */
 export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY];
 
-/** The localStorage keys a delete clears: the choices and the start mark, or with Delete download the start mark only. */
-export function clearedKeys(saved: boolean): readonly string[] {
-	return saved ? [...CHOICE_KEYS, START_MARK] : [START_MARK];
+/** The localStorage keys a delete clears: the choices and the start mark (`mark`: its key), or with Delete download the start mark only. */
+export function clearedKeys(saved: boolean, mark: string): readonly string[] {
+	return saved ? [...CHOICE_KEYS, mark] : [mark];
 }
 
 /** Removes the visitor's choices (Delete download with no saved phone left: nothing stays in the browser). */
@@ -105,7 +109,7 @@ export async function deleteStored(local: Pick<Storage, "removeItem">, o: { save
 	await deleteAll(o.android, seams.root);
 	await (seams.resetDisk ?? resetDataDisk)({ ...VERSIONS[o.android].disk });
 	const saved = o.saved && !o.othersSaved;
-	for (const k of clearedKeys(saved)) {
+	for (const k of clearedKeys(saved, START_MARK)) {
 		try {
 			local.removeItem(k);
 		} catch {
@@ -117,18 +121,12 @@ export async function deleteStored(local: Pick<Storage, "removeItem">, o: { save
 /** What the full Delete leaves of the other versions: their saved phones (`stays`), and the served ones another tab runs (`skipped`: all their files stay). */
 export interface OthersLeft { stays: AndroidVersion[]; skipped: AndroidVersion[] }
 
-/** deleteOthers' lock: runs `f` under version `o`'s one-tab lock (lockOf) when no tab holds it, else gives false; with no Web Locks (`locks` undefined), at once. */
-export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => async (o: AndroidVersion, f: () => Promise<void>): Promise<boolean> => {
-	if (!locks) {
-		await f();
-		return true;
-	}
-	return locks.request(lockOf(o), { ifAvailable: true }, async (l) => {
-		if (!l) return false;
-		await f();
-		return true;
-	});
-};
+/**
+ * deleteOthers' lock: runs `f` while no tab runs version `o`, under its store lock and one-tab lock (storeLock, lockOf)
+ * taken exclusively, else gives false; with no Web Locks (`locks` undefined), at once.
+ */
+export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => async (o: AndroidVersion, f: () => Promise<void>): Promise<boolean> =>
+	(await whileFree(locks, [storeLock(o), lockOf(o)], f)) !== "held";
 
 /**
  * A data disk reset (`reset`, for the tests) wherever its database is kept or may be (dataDiskStored: not false), a

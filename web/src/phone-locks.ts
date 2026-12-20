@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The Web Locks that let several tabs each run a phone: a tab's phone number (the lowest free wasmdroid.phone:<n>, held
+// for the page's life), the version's stored files (wasmdroid.store:<v>: shared by every tab that runs a phone of it,
+// exclusive for a prune or removal, and only while /v10/'s one-tab lock lockOf(v) is free too), each saved phone's lock
+// and the CPUs a running phone uses. The browser frees them all when a tab closes or crashes.
+
+import { ADB_PHONES } from "./adb-wire.ts";
+import { lockOf, type AndroidVersion } from "./android-versions.ts";
+
+/** Phone numbers 0..7, all versions together: the relay's phones are the same rule. */
+export const PHONES_MAX = ADB_PHONES;
+/** sessionStorage: the tab's last number, asked first again by its reload. */
+export const PHONE_N_KEY = "wasmdroid.phone-n";
+export const LAN_CHANNEL = "wasmdroid.lan", PHONES_CHANNEL = "wasmdroid.phones";
+/** What a tab tells the others on PHONES_CHANNEL after a save, a rename or a delete of saved phone `id`. */
+export type PhonesMessage = { kind: "saved" | "renamed" | "deleted"; v: AndroidVersion; id: string; name?: string };
+
+export const phoneNumberLock = (n: number) => `wasmdroid.phone:${n}`;
+export const storeLock = (v: AndroidVersion) => `wasmdroid.store:${v}`;
+export const savedLock = (v: AndroidVersion, id: string) => `wasmdroid.saved:${v}:${id}`;
+export const cpuLock = (n: number, cpus: number) => `wasmdroid.cpus:${n}:${cpus}`;
+/** Phone n's address on the tabs' LAN; phone 0 keeps every phone's 10.0.2.15. */
+export const lanAddress = (n: number) => `10.0.2.${15 + n}`;
+
+export interface Held { release(): void }
+
+/** Asks for `name`; resolves once the browser answers: a Held while granted, null where ifAvailable found it taken. */
+function ask(locks: Pick<LockManager, "request">, name: string, o: LockOptions): Promise<Held | null> {
+	return new Promise((resolve, reject) => {
+		locks.request(name, o, (l) => {
+			if (!l) return resolve(null);
+			return new Promise<void>((done) => resolve({ release: () => done() }));
+		}).catch(reject);
+	});
+}
+
+/** Waits for lock `name` (exclusive by default); it is held until release(). */
+export async function holdLock(locks: LockManager, name: string, mode: LockMode = "exclusive"): Promise<Held> {
+	return (await ask(locks, name, { mode }))!;
+}
+
+/** Lock `name`, exclusive, if no tab holds it or waits for it; else null. */
+export function tryLock(locks: LockManager, name: string): Promise<Held | null> {
+	return ask(locks, name, { ifAvailable: true });
+}
+
+/**
+ * The tab's phone number: its last one first (a reload: `tries` asks, `pauseMs` apart, as the old document's lock may
+ * not be gone yet), else the lowest free; null when all PHONES_MAX are held.
+ */
+export async function takePhoneNumber(o: { locks: LockManager; last: number | null; tries?: number; pauseMs?: number }): Promise<(Held & { n: number }) | null> {
+	const { last, tries = 5, pauseMs = 250 } = o;
+	if (last !== null && Number.isInteger(last) && last >= 0 && last < PHONES_MAX) {
+		for (let i = 1; ; i++) {
+			const h = await tryLock(o.locks, phoneNumberLock(last));
+			if (h) return { ...h, n: last };
+			if (i >= tries) break;
+			await new Promise((r) => setTimeout(r, pauseMs));
+		}
+	}
+	for (let n = 0; n < PHONES_MAX; n++) {
+		const h = await tryLock(o.locks, phoneNumberLock(n));
+		if (h) return { ...h, n };
+	}
+	return null;
+}
+
+/**
+ * Runs `f` while each of `names` is free, taking them exclusively with ifAvailable, nested in order; "held" (and f not
+ * run) where another tab holds or waits for one. All go when f ends. Without Web Locks, f at once.
+ */
+export async function whileFree<T>(locks: Pick<LockManager, "request"> | undefined, names: readonly string[], f: () => Promise<T>): Promise<T | "held"> {
+	if (!locks) return f();
+	const step = (i: number): Promise<T | "held"> => {
+		const name = names[i];
+		if (name === undefined) return f();
+		return locks.request(name, { ifAvailable: true }, (l) => (l ? step(i + 1) : "held"));
+	};
+	return step(0);
+}
+
+/** The names of the locks held in this browser profile, one per hold (query()'s held list). */
+export async function heldNames(locks: LockManager): Promise<string[]> {
+	return ((await locks.query()).held ?? []).flatMap((l) => (l.name === undefined ? [] : [l.name]));
+}
+
+/**
+ * Holds version `v`'s store shared for a running phone. The visit's one prune runs first where no tab runs v (the store
+ * lock and lockOf free); its shared hold is asked inside, so it is granted right after. A skipped prune waits only for
+ * a running prune or download of v. A failed prune rejects, and nothing stays held.
+ */
+export async function holdStore(o: { locks: LockManager; v: AndroidVersion; prune: () => Promise<void> }): Promise<Held & { pruned: boolean }> {
+	const store = storeLock(o.v);
+	const asked: { shared?: Promise<Held> } = {};
+	try {
+		const ran = await whileFree(o.locks, [store, lockOf(o.v)], async () => {
+			asked.shared = holdLock(o.locks, store, "shared");
+			await o.prune();
+		});
+		const held = await (asked.shared ?? holdLock(o.locks, store, "shared"));
+		return { release: held.release, pruned: ran !== "held" };
+	} catch (e) {
+		void asked.shared?.then((h) => h.release());
+		throw e;
+	}
+}
