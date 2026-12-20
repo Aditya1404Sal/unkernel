@@ -1188,3 +1188,9 @@ test("About names the visit's version; 17's words are the page's before the swit
 	assert.match(src, /<li>Android is LineageOS \{VERSIONS\[android\]\.lineage\}, from <a href=\{VERSIONS\[android\]\.build\} target="_blank" rel="noopener">jqssun's build for QEMU<\/a>\./);
 	assert.equal(VERSIONS["17"].build, SITE.lineage.build, "17's build link is the page's before the switch");
 });
+
+test("the name rule and the taken-name sentence", async () => {
+	const t = await import("../src/wasmdroid-text.ts");
+	assert.equal(t.NAME_RULE_TEXT, "1 to 40 characters: letters, digits, spaces, dashes and underscores");
+	assert.equal(t.nameTaken("17"), "Another saved phone of Android 17 has this name.");
+});

@@ -869,3 +869,7 @@ export function relayNote(use: RelayUse): string {
 export function internetLines(use: RelayUse): string[] {
 	return use.kind === "ours" || use.kind === "none" ? [INTERNET_TEXT, RELAY_TRUST_NOTE] : [relayNote(use)];
 }
+
+/** The rule a saved phone's name follows (phone-names.ts NAME_OK), and the refusal of a name another phone of the version has. */
+export const NAME_RULE_TEXT = "1 to 40 characters: letters, digits, spaces, dashes and underscores";
+export const nameTaken = (v: AndroidVersion) => `Another saved phone of Android ${v} has this name.`;
