@@ -30,6 +30,8 @@ export interface VersionFacts {
 	/** Its OPFS folders: the saved phone's (saved-phone.ts) and the downloads' (wasmdroid-store.ts). */
 	savedDir: string;
 	storeDir: string;
+	/** Its saved phones' folders (saved-phones.ts): a sibling of savedDir, which older pages remove whole. */
+	phonesDir: string;
 	/** Its sets index and its saves' GPU facts, on the site. */
 	sets: string;
 	gpu: string;
@@ -49,6 +51,7 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2025.10.11",
 		disk: { name: "android15", version: "gpu1" },
 		savedDir: "wasmdroid-saved-15",
+		phonesDir: "wasmdroid-phones-15",
 		storeDir: "wasmdroid-15",
 		sets: "/lineage/v10/15/sets.json",
 		gpu: "/lineage/v10/15/gpu.json",
@@ -62,6 +65,7 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.10.18",
 		disk: { name: "android16", version: "gpu1" },
 		savedDir: "wasmdroid-saved-16",
+		phonesDir: "wasmdroid-phones-16",
 		storeDir: "wasmdroid-16",
 		sets: "/lineage/v10/16/sets.json",
 		gpu: "/lineage/v10/16/gpu.json",
@@ -75,6 +79,7 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29",
 		disk: { name: "android", version: "gpu1" },
 		savedDir: "wasmdroid-saved",
+		phonesDir: "wasmdroid-phones-17",
 		storeDir: "wasmdroid",
 		sets: "/lineage/v10/17/sets.json",
 		gpu: "/lineage/v10/17/gpu.json",

@@ -200,6 +200,7 @@ import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, sav
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, isUnreadable, otherSaves, replaceNeeded, savedIdle, savedPhone, savesOf, type Saved, type Unreadable } from "./saved-phone.ts";
+import { addPhone, newPhoneId } from "./saved-phones.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -2671,17 +2672,13 @@ async function loadSaveFile(f: File) {
 	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
 	try {
 		const ctx: LoadContext = {
-			builds, phone: (v) => (v === version ? phone : savedPhone(v)), memoryMiB: MEMORY_MIB, releases, fits,
-			replace: (made, of) => askReplace(made ? savedWhen(new Date(made), new Date()) : null, of === version ? null : of), stage: say,
+			builds, memoryMiB: MEMORY_MIB, releases, fits, stage: say,
+			add: (v, m, put) => addPhone(v, m, put, { id: newPhoneId() }),
 		};
 		// A file of another version writes that version's saved phone, so under its lock: another tab may run it.
 		const of = await readFile(f).then((x) => versionOfImage(builds, x.manifest.build), () => null);
 		const r = of && of !== version ? await savedPhone(of).withLock(() => loadFile(f, ctx), () => false) : await phone.withLock(() => loadFile(f, ctx), holds);
 		if (r === "other-tab") throw new Error(OTHER_TAB_SAVED);
-		if (r === "cancelled") {
-			facts.load = { outcome: "cancelled", file: f.name };
-			return say("cancelled: the saved phone is kept");
-		}
 		const m = r.saved.manifest;
 		mark("loaded");
 		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0), android: r.android };

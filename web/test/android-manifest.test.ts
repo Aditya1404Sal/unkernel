@@ -1582,6 +1582,23 @@ test("checkSaveManifest accepts a valid manifest and ignores unknown fields", ()
 	assert.equal(checkSaveManifest(extra).phoneId, "phone-1");
 });
 
+test("checkSaveManifest: a name is kept; a non-string or a 201-character name is dropped, never refused", () => {
+	assert.equal(checkSaveManifest({ ...clone(), name: "hallowing-woods-23" }).name, "hallowing-woods-23");
+	// Kept as given: the name rule is the saved phones' (cleanName), not the manifest's.
+	assert.equal(checkSaveManifest({ ...clone(), name: "a/b" }).name, "a/b");
+	assert.equal(checkSaveManifest({ ...clone(), name: "x".repeat(200) }).name, "x".repeat(200));
+	for (const name of [7, null, { a: 1 }, ["x"], "x".repeat(201)]) {
+		const got = checkSaveManifest({ ...clone(), name });
+		assert.equal("name" in got, false, JSON.stringify(name).slice(0, 20));
+		assert.deepEqual(got, saveManifest(), "nothing else changes");
+	}
+	// The object given keeps its own field.
+	const given = { ...clone(), name: 7 };
+	checkSaveManifest(given);
+	assert.equal(given.name, 7);
+	assert.equal("name" in checkSaveManifest(clone()), false, "none given: none");
+});
+
 test("checkSaveManifest refuses a wrong format, a non-object and a format 1 manifest", () => {
 	saveRefused({ ...clone(), format: "unkernel-android-snapshot 1" }, /format/);
 	saveRefused(null, /not an object/);

@@ -22,6 +22,7 @@ test("17's names are v9's, its sets v10's", () => {
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.11.29",
 		disk: { name: "android", version: "gpu1" },
 		savedDir: "wasmdroid-saved",
+		phonesDir: "wasmdroid-phones-17",
 		storeDir: "wasmdroid",
 		sets: "/lineage/v10/17/sets.json",
 		gpu: "/lineage/v10/17/gpu.json",
@@ -40,6 +41,7 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2026.10.18",
 		disk: { name: "android16", version: "gpu1" },
 		savedDir: "wasmdroid-saved-16",
+		phonesDir: "wasmdroid-phones-16",
 		storeDir: "wasmdroid-16",
 		sets: "/lineage/v10/16/sets.json",
 		gpu: "/lineage/v10/16/gpu.json",
@@ -53,6 +55,7 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		build: "https://github.com/jqssun/android-lineage-qemu/releases/tag/v2025.10.11",
 		disk: { name: "android15", version: "gpu1" },
 		savedDir: "wasmdroid-saved-15",
+		phonesDir: "wasmdroid-phones-15",
 		storeDir: "wasmdroid-15",
 		sets: "/lineage/v10/15/sets.json",
 		gpu: "/lineage/v10/15/gpu.json",
@@ -67,12 +70,20 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 test("15's and 16's names differ from each other and from 17's", () => {
 	const names = (v: AndroidVersion) => {
 		const r = VERSIONS[v];
-		return [r.disk.name, r.savedDir, r.storeDir, r.sets, r.gpu, ...Object.values(r.set).filter((s) => s !== null), lockOf(v)];
+		return [r.disk.name, r.savedDir, r.phonesDir, r.storeDir, r.sets, r.gpu, ...Object.values(r.set).filter((s) => s !== null), lockOf(v)];
 	};
 	const all = ANDROID_VERSIONS.flatMap(names);
 	assert.equal(new Set(all).size, all.length, all.join(" "));
 	// The disk's version is the same for all: the name alone keeps them apart.
 	for (const v of ANDROID_VERSIONS) assert.equal(VERSIONS[v].disk.version, "gpu1", v);
+});
+
+test("phonesDir: wasmdroid-phones-15, -16 and -17; savedDir and storeDir unchanged", () => {
+	assert.deepEqual(ANDROID_VERSIONS.map((v) => VERSIONS[v].phonesDir), ["wasmdroid-phones-15", "wasmdroid-phones-16", "wasmdroid-phones-17"]);
+	assert.deepEqual(ANDROID_VERSIONS.map((v) => VERSIONS[v].savedDir), ["wasmdroid-saved-15", "wasmdroid-saved-16", "wasmdroid-saved"]);
+	assert.deepEqual(ANDROID_VERSIONS.map((v) => VERSIONS[v].storeDir), ["wasmdroid-15", "wasmdroid-16", "wasmdroid"]);
+	// A sibling of every savedDir, never inside one (older pages remove savedDir whole).
+	for (const v of ANDROID_VERSIONS) for (const o of ANDROID_VERSIONS) assert.ok(!VERSIONS[v].phonesDir.startsWith(`${VERSIONS[o].savedDir}/`));
 });
 
 const ALL: readonly AndroidVersion[] = ["15", "16", "17"];

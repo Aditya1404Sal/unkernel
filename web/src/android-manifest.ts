@@ -179,7 +179,12 @@ export interface SaveManifest {
 	gpu: GpuManifestPart;
 	/** The sum of the head's, the pieces' and the data disk's sizes. */
 	bytes: number;
+	/** The phone's name, as its maker gave it (a file's or a share's); the saved phones keep it by their own rule. */
+	name?: string;
 }
+
+/** A saved phone's name in its manifest at most, in characters. */
+const NAME_CHARS_MAX = 200;
 
 const CHUNK = 65536;
 const PIECE_MAX = 256 * 1048576;
@@ -205,7 +210,7 @@ const DPI_MIN = 120, DPI_MAX = 960;
  * most 512 MiB), its data disk (a hex uid, a generation, a size in whole blocks of at most 16 GiB, at most as many
  * blocks as that, an image of at most DATA_RAW_MAX, a file at most a little over it) and its pieces: in order from
  * chunk 0, no gap, no overlap, ending at the machine's memory, none over 256 MiB, all together under 4 GiB. Unknown
- * fields are ignored. Throws NotRestored("manifest").
+ * fields are ignored; a name that is not a string of at most 200 characters is dropped. Throws NotRestored("manifest").
  */
 export function checkSaveManifest(m: unknown): SaveManifest {
 	const bad = (why: string): never => { throw new NotRestored("manifest", `the saved phone's manifest is refused: ${why}`); };
@@ -276,6 +281,12 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (next !== chunks) bad("its pieces end before the machine's memory does");
 	if (total > TOTAL_MAX) bad("its files are over 4 GiB");
 	if (o.bytes !== total) bad(`its bytes (${JSON.stringify(o.bytes)}) are not the sum of its files (${total})`);
+	// A name is only a label: one that is not a short string goes, the save stays.
+	if ("name" in o && !(typeof o.name === "string" && [...o.name].length <= NAME_CHARS_MAX)) {
+		const rest = { ...o };
+		delete rest.name;
+		return rest as SaveManifest;
+	}
 	return o as SaveManifest;
 }
 

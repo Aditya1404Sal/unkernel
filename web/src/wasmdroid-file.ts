@@ -5,14 +5,15 @@
 // (loadFile). Its layout: FILE_MAGIC, the manifest's length (a u32, little-endian, at most 1 MiB), the manifest (a
 // SaveManifest as JSON whose head, pieces and data each carry `offset`: bytes from the file's start), then the files:
 // the head, the pieces in order, the data disk. A file is made of the parts as given and read as slices of itself:
-// only its header and manifest are read into memory, then one part at a time for its SHA-256. A loaded file, or a
-// share's save, replaces the browser's saved phone only by askToReplace's rule; a file goes into the saved phone of its
-// own Android version (its build's: versionOfImage), whatever version the visit runs.
+// only its header and manifest are read into memory, then one part at a time for its SHA-256. A loaded file is added
+// as a new saved phone of its own Android version (its build's: versionOfImage), whatever version the visit runs; a
+// share's save replaces the browser's saved phone only by askToReplace's rule.
 
 import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { saveChoice, versionOfImage, type PageBuilds, type Release } from "./releases.ts";
 import { isSaved, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
+import type { PhoneKey } from "./saved-phones.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
 export const FILE_MAGIC = "WASMDROID SAVE 1\n";
@@ -163,18 +164,15 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
  * What loadFile needs of the page: the build of each version it serves (releases.ts pageBuilds) and the guest memory
  * it runs (GUEST_MEMORY_MIB: a save of other memory is another release's), the site's kept releases (for a file of
  * another build or memory: releases.ts fetchReleases), whether it can run the save (`fits`: rejects when this computer
- * or page cannot, as a continue would: its CPUs, its memory, its screen, this device's GPU), the replace question (with
- * when the browser's saved phone was made; null for one this page cannot read and whose time it cannot read either),
- * and its stages. `phone`: a version's saved phone (saved-phone.ts savedPhone), the file's version's being replaced.
+ * or page cannot, as a continue would: its CPUs, its memory, its screen, this device's GPU), the add and its stages.
  */
 export interface LoadContext {
 	builds: PageBuilds;
-	phone: (v: AndroidVersion) => PhoneSlot;
 	memoryMiB: number;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
-	/** The replace question, with the version whose saved phone it replaces (the file's). */
-	replace: (made: string | null, android: AndroidVersion) => Promise<boolean>;
+	/** Adds the file as a new phone of version `v` (saved-phones.ts addPhone with a new id); `put` writes its files. */
+	add: (v: AndroidVersion, m: SaveManifest, put: (save: SaveWriter) => Promise<void>) => Promise<{ key: PhoneKey; name: string; saved: Saved }>;
 	stage?: (what: string) => void;
 }
 
@@ -200,17 +198,15 @@ export async function askToReplace(m: SaveManifest, replace: (made: string | nul
 }
 
 /**
- * Load from file: the .wasmdroid file `f` made the browser's saved phone of its version. Its header and manifest
+ * Load from file: the .wasmdroid file `f` added as a new saved phone of its version. Its header and manifest
  * (readFile), its build and memory (one of this page's versions' builds, which is the file's version: versionOfImage,
  * pageBuildMismatch, memoryRefusal; another kept release's is OnRelease, one that no kept release runs says so, and
  * without the releases list the build's or memory's own refusal stands), its data disk (its version's: diskMismatch),
- * whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then the
- * replace question when askToReplace asks it of that version's saved phone (it holds another phone's save, another
- * save of it, or one this page cannot read); then the parts are written beside that saved phone and committed
- * (ctx.phone(version).begin). Any refusal or failure leaves every saved phone as it was. Resolves to the new saved phone
- * (its read) and its version, or "cancelled" at the question. The caller holds the lock of the file's version.
+ * whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then its
+ * parts are written as a new phone (ctx.add), with no question. Any refusal or failure leaves every saved phone as it
+ * was. Resolves to the new phone (its read, key and name) and its version.
  */
-export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSystemDirectoryHandle } = {}): Promise<{ saved: Saved; android: AndroidVersion } | "cancelled"> {
+export async function loadFile(f: Blob, ctx: LoadContext): Promise<{ saved: Saved; android: AndroidVersion; key: PhoneKey; name: string }> {
 	const stage = ctx.stage ?? (() => {});
 	stage("reading the file");
 	const { manifest: m, part } = await readFile(f);
@@ -231,18 +227,9 @@ export async function loadFile(f: Blob, ctx: LoadContext, seams: { root?: FileSy
 		const got = await sha256Hex(part(p.file));
 		if (got !== p.sha256) throw new NotRestored("manifest", `its ${what} (${p.file}) has sha256 ${short(got)}, its manifest says ${short(p.sha256)}`);
 	}
-	const phone = ctx.phone(android);
-	if (!(await askToReplace(m, (made) => ctx.replace(made, android), phone, seams.root))) return "cancelled";
 	stage("writing it into this browser");
-	const save = await phone.begin(seams.root);
-	try {
+	const added = await ctx.add(android, m, async (save) => {
 		for (const { f: p } of parts) await save.put(p.file, part(p.file));
-		await save.commit(m);
-	} catch (e) {
-		await save.abort().catch(() => {});
-		throw e;
-	}
-	const loaded = await phone.read(seams.root);
-	if (!isSaved(loaded)) throw new Error("the loaded phone could not be read back from this browser");
-	return { saved: loaded, android };
+	});
+	return { ...added, android };
 }

@@ -6,7 +6,8 @@
 // slot that is the save and is written last. A new save goes into the other slot, so until its commit the old one is
 // whole, and a tab that closes in the middle leaves the old save. A pointer whose save this page cannot read (another
 // format, a newer release's rules, damage) is a save all the same: read() says so (Unreadable), and nothing replaces it
-// without the replace question. A tab reads and writes saved phones one task at a time (withLock).
+// without the replace question. A tab reads and writes saved phones one task at a time (withLock). phoneSlotIn keeps the
+// same slots in a folder of any parent (saved-phones.ts: each phone's own folder).
 
 import { checkSaveManifest, diskMismatch, type SaveManifest } from "./android-manifest.ts";
 import { isPlainName } from "./android-manifest.ts";
@@ -30,17 +31,24 @@ export class NoStore extends Error {
 	}
 }
 
-/** Folder `dir` under `root` (default the OPFS root), made where `create`. */
-async function top(dir: string, root?: FileSystemDirectoryHandle, create = true): Promise<FileSystemDirectoryHandle> {
-	const blocked = root ? null : opfsBlocker();
+/** `root`, else the OPFS root; NoStore where this browser keeps no files. */
+export async function opfsRoot(root?: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle> {
+	if (root) return root;
+	const blocked = opfsBlocker();
 	if (blocked) throw new NoStore(blocked);
-	let base: FileSystemDirectoryHandle;
 	try {
-		base = root ?? await navigator.storage.getDirectory();
+		return await navigator.storage.getDirectory();
 	} catch (e) {
 		throw new NoStore((e as Error)?.message ?? String(e));
 	}
-	return base.getDirectoryHandle(dir, { create });
+}
+
+/** A saved phone's folder: `dir` in the folder `parent` gives (from a method's `root`, which it may ignore). */
+interface Place { dir: string; parent: (root?: FileSystemDirectoryHandle) => Promise<FileSystemDirectoryHandle> }
+
+/** Place `p`'s folder, made where `create`. */
+async function top(p: Place, root?: FileSystemDirectoryHandle, create = true): Promise<FileSystemDirectoryHandle> {
+	return (await p.parent(root)).getDirectoryHandle(p.dir, { create });
 }
 
 /** `m` checked as a saved phone's manifest (checkSaveManifest) of version `v`'s data disk; throws NotRestored. */
@@ -51,7 +59,8 @@ function checkedFor(m: unknown, v: AndroidVersion): SaveManifest {
 	return checked;
 }
 
-async function readText(dir: FileSystemDirectoryHandle, name: string): Promise<string | null> {
+/** File `name` of `dir` as text; null where it is missing. */
+export async function readText(dir: FileSystemDirectoryHandle, name: string): Promise<string | null> {
 	try {
 		return await (await (await dir.getFileHandle(name)).getFile()).text();
 	} catch (e) {
@@ -60,7 +69,8 @@ async function readText(dir: FileSystemDirectoryHandle, name: string): Promise<s
 	}
 }
 
-async function write(dir: FileSystemDirectoryHandle, name: string, data: Uint8Array | Blob | string): Promise<void> {
+/** File `name` of `dir` written whole (createWritable: the old content stays until the close). */
+export async function writeWhole(dir: FileSystemDirectoryHandle, name: string, data: Uint8Array | Blob | string): Promise<void> {
 	const out = await (await dir.getFileHandle(name, { create: true })).createWritable();
 	try {
 		await out.write(data as Blob);
@@ -118,15 +128,15 @@ function factsOf(m: unknown): Omit<Unreadable, "unreadable"> {
 }
 
 /**
- * Version `v`'s saved phone, in folder `name`: null when there is none (no pointer, or a browser that keeps no files),
+ * Version `v`'s saved phone, in folder `p`: null when there is none (no pointer, or a browser that keeps no files),
  * Unreadable when the pointer names a save this page cannot read (its slot's manifest refused, another version's data
  * disk too, or a file it names missing or of another size; the other slot is never tried: it may be half written), else the save.
  */
-async function readIn(name: string, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null> {
+async function readIn(p: Place, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null> {
 	let dir: FileSystemDirectoryHandle;
 	try {
 		// A read makes no folder: another version's is only looked at (otherSaves).
-		dir = await top(name, root, false);
+		dir = await top(p, root, false);
 	} catch {
 		return null;
 	}
@@ -151,9 +161,9 @@ async function readIn(name: string, v: AndroidVersion, root?: FileSystemDirector
 /** A save being written: its files put, then the manifest committed (the save complete), or abort() (nothing kept). */
 export interface SaveWriter { put(name: string, bytes: Uint8Array | Blob): Promise<void>; commit(m: SaveManifest): Promise<void>; abort(): Promise<void> }
 
-/** Starts a save in folder `name`'s slot `current` does not name, after emptying it; commit() makes it the save (of version `v`'s disk), abort() empties it. */
-async function beginIn(name: string, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<SaveWriter> {
-	const dir = await top(name, root);
+/** Starts a save in folder `p`'s slot `current` does not name, after emptying it; commit() makes it the save (of version `v`'s disk), abort() empties it. */
+async function beginIn(p: Place, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<SaveWriter> {
+	const dir = await top(p, root);
 	const was = (await readText(dir, CURRENT))?.trim();
 	const slot: Slot = was === "a" ? "b" : "a";
 	const old: Slot = slot === "a" ? "b" : "a";
@@ -162,13 +172,13 @@ async function beginIn(name: string, v: AndroidVersion, root?: FileSystemDirecto
 	return {
 		async put(name, bytes) {
 			if (!isPlainName(name) || name.includes("/") || name === MANIFEST) throw new Error(`${JSON.stringify(name)} is not a file name a saved phone may have`);
-			await write(into, name, bytes);
+			await writeWhole(into, name, bytes);
 		},
 		async commit(m) {
 			const checked = checkedFor(m, v);
 			if (!(await whole(into, checked))) throw new Error("the save is incomplete: a file its manifest names is missing or of another size");
-			await write(into, MANIFEST, JSON.stringify(checked));
-			await write(dir, CURRENT, slot);
+			await writeWhole(into, MANIFEST, JSON.stringify(checked));
+			await writeWhole(dir, CURRENT, slot);
 			await emptied(await dir.getDirectoryHandle(old, { create: true })).catch(() => {});
 		},
 		async abort() {
@@ -177,12 +187,17 @@ async function beginIn(name: string, v: AndroidVersion, root?: FileSystemDirecto
 	};
 }
 
-/** Removes folder `name` (a saved phone: both slots and the pointer); nothing when there is none. */
-async function removeDir(name: string, root?: FileSystemDirectoryHandle): Promise<void> {
-	if (!root && opfsBlocker()) return;
-	const base = root ?? await navigator.storage.getDirectory();
+/** Removes folder `p` (a saved phone: both slots and the pointer); nothing when there is none. */
+async function removeDir(p: Place, root?: FileSystemDirectoryHandle): Promise<void> {
+	let base: FileSystemDirectoryHandle;
 	try {
-		await base.removeEntry(name, { recursive: true });
+		base = await p.parent(root);
+	} catch (e) {
+		if (e instanceof NoStore || isNotFound(e)) return;
+		throw e;
+	}
+	try {
+		await base.removeEntry(p.dir, { recursive: true });
 	} catch (e) {
 		if (!isNotFound(e)) throw e;
 	}
@@ -236,17 +251,26 @@ export interface PhoneSlot {
 	withLock<T>(fn: () => Promise<T>, holds: () => boolean): Promise<T | "other-tab">;
 }
 
-/** Version `v`'s saved phone: 17's is the folder and lock of every save before versions (wasmdroid-saved, kwdisk:android). */
-export function savedPhone(v: AndroidVersion): PhoneSlot {
-	const dir = VERSIONS[v].savedDir, lock = lockOf(v);
+/** The saved phone in folder `p` of version `v`, under lock `lock`. */
+function slotAt(p: Place, v: AndroidVersion, lock: string): PhoneSlot {
 	return {
-		dir, lock,
-		read: (root) => readIn(dir, v, root),
-		begin: (root) => beginIn(dir, v, root),
-		file: async (slot, name, root) => (await (await (await top(dir, root)).getDirectoryHandle(slot)).getFileHandle(name)).getFile(),
-		remove: (root) => removeDir(dir, root),
+		dir: p.dir, lock,
+		read: (root) => readIn(p, v, root),
+		begin: (root) => beginIn(p, v, root),
+		file: async (slot, name, root) => (await (await (await top(p, root)).getDirectoryHandle(slot)).getFileHandle(name)).getFile(),
+		remove: (root) => removeDir(p, root),
 		withLock: (fn, holds) => withLockOf(lock, fn, holds),
 	};
+}
+
+/** Version `v`'s saved phone: 17's is the folder and lock of every save before versions (wasmdroid-saved, kwdisk:android). */
+export function savedPhone(v: AndroidVersion): PhoneSlot {
+	return slotAt({ dir: VERSIONS[v].savedDir, parent: opfsRoot }, v, lockOf(v));
+}
+
+/** savedPhone's slots a/b and `current`, in folder `dir` of `parent`; its methods ignore their `root` (the parent given wins). */
+export function phoneSlotIn(o: { dir: string; parent: () => Promise<FileSystemDirectoryHandle>; v: AndroidVersion; lock: string }): PhoneSlot {
+	return slotAt({ dir: o.dir, parent: () => o.parent() }, o.v, o.lock);
 }
 
 /** Whether a version other than `v` has a saved phone in this browser, one this page reads or not. */

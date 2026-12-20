@@ -24,7 +24,8 @@ import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSee
 import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { VERSIONS } from "../src/android-versions.ts";
 import { servedBuild } from "../src/releases.ts";
-import { replaceNeeded, savedPhone } from "../src/saved-phone.ts";
+import { isSaved, replaceNeeded, savedPhone, type Saved } from "../src/saved-phone.ts";
+import { addPhone, newPhoneId, phoneDisk, phoneSlot } from "../src/saved-phones.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
 import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-report.ts";
@@ -85,7 +86,9 @@ test("askReplace opens the question in the store; answerReplace answers it; a se
 	assert.equal(await other, false);
 	const cards = readFileSync(new URL("../src/components/android/SaveCards.tsx", import.meta.url), "utf8");
 	assert.match(cards, /title=\{replaceAskOf\(ask\?\.android \?\? null\)\}/);
-	assert.match(androidTs(), /replace: \(made, of\) => askReplace\(made \? savedWhen\(new Date\(made\), new Date\(\)\) : null, of === version \? null : of\)/);
+	// Load from file asks nothing: it adds the file as a new phone.
+	assert.match(androidTs(), /add: \(v, m, put\) => addPhone\(v, m, put, \{ id: newPhoneId\(\) \}\)/);
+	assert.doesNotMatch(androidTs(), /replace: \(made, of\)/);
 });
 
 test("savedGpuOf: the capsets a fresh boot's guest got, as gpu.json holds them", () => {
@@ -275,6 +278,25 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back, its free pages zero");
 	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, DISK_IMAGE);
 	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
+});
+
+test("savePhone: the snapshot's disk record is the phone's store (ctx.store) and the manifest names the version's disk", async () => {
+	const { root, tree } = fakeOpfs();
+	const k = { v: "17", id: "0123456789abcdef" } as const;
+	const store = `kwdisk:android-gpu1-${k.id}`;
+	const { snap } = parked();
+	snap.disks = [{ name: store, identity: `store ${store} android-gpu1-${k.id} size=1048576 bs=4096 uid=00c0ffee`, gen: 7 }];
+	const m = await savePhone(machine({ snap }).vm, GPU, { ...context(), store: phoneDisk(k), phone: phoneSlot(k, root) }, {}, seams(root));
+	assert.deepEqual({ ...m.data, size: 0, sha256: "" }, { file: "data.kwsparse.gz", size: 0, sha256: "", name: "android", version: "gpu1", uid: "00c0ffee", gen: 7, diskSize: 1048576, blocks: 3 });
+	assert.equal(tree.has("wasmdroid-saved"), false, "the phone's own folder, not savedDir");
+	const saved = await phoneSlot(k, root).read();
+	assert.deepEqual(isSaved(saved) && saved.manifest, m);
+	// Without ctx.store the save wants the version's own store, which this snapshot does not hold: refused, the save stays.
+	await assert.rejects(savePhone(machine({ snap }).vm, GPU, { ...context(), phone: phoneSlot(k, root) }, {}, seams(root)), /no data disk kwdisk:android-gpu1 with a uid/);
+	assert.deepEqual(((await phoneSlot(k, root).read()) as Saved).manifest, m);
+	// Advanced's Save snapshot holds the same rule.
+	const files = await saveGpuSnapshot(machine({ snap: { ...snap, freePages: undefined } }).vm, GPU, { ...context(), store: phoneDisk(k) });
+	assert.deepEqual([files.manifest.data.name, files.manifest.data.version, files.manifest.data.uid, files.manifest.data.gen], ["android", "gpu1", "00c0ffee", 7]);
 });
 
 test("savePhone's onProgress: 0 from its start, then the share of its bytes made at each whole percent, the memory in use by its pieces, then the data disk", async () => {
@@ -531,13 +553,14 @@ test("a downloaded copy loads into another browser and continues there", async (
 		distro: { url: "/distros/android.erofs", size: c.distro.size, sha256: c.distro.sha256, imageSha256: c.distro.sha256, imageId: null, front: null, pieces: [], remap: null, trace: false },
 		gl: c.gl,
 	};
-	const loaded = await loadFile(await copy.file(), { builds: { "17": servedBuild(served) }, phone: savedPhone, memoryMiB: m.memoryMiB, replace: async () => assert.fail("no save to replace") }, { root: other.root });
-	assert.ok(loaded !== "cancelled");
+	const id = newPhoneId();
+	const loaded = await loadFile(await copy.file(), { builds: { "17": servedBuild(served) }, memoryMiB: m.memoryMiB, add: (v, lm, put) => addPhone(v, lm, put, { id, root: other.root }) });
 	assert.equal(loaded.android, "17");
+	assert.deepEqual(loaded.key, { v: "17", id });
 	const saved = loaded.saved;
 	assert.deepEqual(saved.manifest, m);
 	const { ctx, got } = continuing({ renderer: "ANGLE (Apple, Metal)", build: "5eab0f68f0a995fd", covers: { 1: true, 2: true } });
-	assert.equal(await continuePhone(saved, ctx, { root: other.root, spawn, cores: 4 }), "vm");
+	assert.equal(await continuePhone(saved, { ...ctx, phone: phoneSlot(loaded.key, other.root) }, { spawn, cores: 4 }), "vm");
 	assert.ok(Buffer.from(got.snap!.memory).equals(Buffer.from(want)), "the memory as saved");
 	assert.equal(got.seeded!.bytes.length, DISK_IMAGE, "the data disk's image, gunzipped");
 	assert.deepEqual([...got.seeded!.bytes.subarray(0, 8)], [...new TextEncoder().encode("KWSPARS1")]);

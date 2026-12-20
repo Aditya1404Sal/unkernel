@@ -103,8 +103,10 @@ export interface GpuSaveContext {
 	kernel: ManifestFile;
 	distro: ManifestFile;
 	gl: Served["gl"];
-	/** The visit's data disk (its version's), which the snapshot holds and the manifest names. */
+	/** The visit's data disk (its version's), which the manifest names. */
 	disk: Disk;
+	/** The phone's own data disk, which the snapshot holds (default `disk`). */
+	store?: Disk;
 	screen: { width: number; height: number; dpi: number };
 	homeMs: number;
 	/** What the image's look service reported last (lookLine), when the save reads the night mode. */
@@ -159,8 +161,9 @@ function gzipBytes(parts: Uint8Array[], onBytes: (n: number) => void = () => {})
 	return new Response(src.pipeThrough(new CompressionStream("gzip"))).blob();
 }
 
-/** Data disk `disk`'s record in a snapshot (store kwdisk:<name>-<version>): its uid and size from the store's identity. */
-function dataDiskOf(snap: KernelSnapshot, disk: Disk): { uid: string; gen: number; size: number } {
+/** The data disk's record in a snapshot (store kwdisk:<name>-<version> of ctx.store, else ctx.disk): its uid and size from the store's identity. */
+function dataDiskOf(snap: KernelSnapshot, ctx: Pick<GpuSaveContext, "disk" | "store">): { uid: string; gen: number; size: number } {
+	const disk = ctx.store ?? ctx.disk;
 	const name = `kwdisk:${disk.name}-${disk.version}`;
 	const d = snap.disks.find((x) => x.name === name);
 	const m = d && / size=(\d+) bs=4096 uid=([0-9a-f]+)$/.exec(d.identity);
@@ -204,7 +207,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 	ctx.stage("parking the guest and copying its memory");
 	let parts: BlobPart[] = [], blocks = 0, made: { snapshot: Blob; data: Blob; manifest: GpuManifest } | undefined, failed: unknown;
 	const build = async (snap: KernelSnapshot): Promise<{ snapshot: Blob; data: Blob; manifest: GpuManifest }> => {
-		const disk = dataDiskOf(snap, ctx.disk);
+		const disk = dataDiskOf(snap, ctx);
 		let t = performance.now();
 		ctx.stage(`encoding the snapshot (${MiB(snap.memory.byteLength - (snap.freeBytes ?? 0))} MiB in use)`);
 		let raw: Uint8Array<ArrayBuffer> | null = encodeSnapshot(snap) as Uint8Array<ArrayBuffer>;
@@ -254,7 +257,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				ctx.stage(`copied ${MiB(snap.memory.byteLength)} MiB (${MiB(snap.freeBytes ?? 0)} MiB free left out); exporting the data disk`);
 				const t = performance.now();
-				dataDiskOf(snap, ctx.disk);
+				dataDiskOf(snap, ctx);
 				({ parts, blocks } = await vm.exportDisk(0));
 				facts.exportMs = Math.round(performance.now() - t);
 			},
@@ -381,7 +384,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				const room = await roomFor(guess, seams.estimate);
 				if (!room.ok) throw new NoRoom(room.free, need);
 			}
-			point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap, ctx.disk), made: new Date().toISOString() };
+			point = { build: buildIdOf(snap.fingerprint), cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576, disk: dataDiskOf(snap, ctx), made: new Date().toISOString() };
 			save = await (ctx.into ? ctx.into() : ctx.phone.begin(seams.root));
 			const gz = await gzipBytes(headRaw);
 			head = { file: HEAD_FILE, size: gz.size, sha256: await sha256Hex(gz), rawSize: headBytes };
@@ -420,7 +423,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 				facts.pointMs = since() - schemeMs - shellMs - quietMs;
 				Object.assign(facts, { memoryBytes: snap.memory.byteLength, freeBytes: snap.freeBytes ?? 0, blobBytes: snap.gpu?.byteLength ?? 0 });
 				const t = performance.now();
-				dataDiskOf(snap, ctx.disk);
+				dataDiskOf(snap, ctx);
 				({ parts, blocks } = await vm.exportDisk(0));
 				facts.exportMs = Math.round(performance.now() - t);
 			},
