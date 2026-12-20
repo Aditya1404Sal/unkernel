@@ -204,7 +204,7 @@ import { gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleSt
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, savedIdle, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { LEGACY, addPhone, freePhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, readInfo, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "./saved-phones.ts";
-import { PHONES_CHANNEL, PHONE_N_KEY, cpuLock, heldNames, holdLock, holdStore, phonesMessage, storeLock, takePhoneNumber, whileFree, type Held, type PhonesMessage } from "./phone-locks.ts";
+import { LAN_CHANNEL, PHONES_CHANNEL, PHONE_N_KEY, lanAddress, cpuLock, heldNames, holdLock, holdStore, phonesMessage, storeLock, takePhoneNumber, whileFree, type Held, type PhonesMessage } from "./phone-locks.ts";
 import { askRename, drawerAtNext, drawerGroups, renameInfo, renamePhone, runsOf, sameKey, setupOf, takeDrawerFlag, type DrawerRow } from "./phones-drawer.ts";
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
@@ -465,7 +465,7 @@ setDeviceApi(deviceSession);
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
 	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
-	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => null,
+	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => (net ? lanAddress(androidUi.get().debug.phone) : null),
 });
 setStatusApi(statusSession);
 // adb through the person's relay: looked for only on Allow adb and Check again; the tab's phone is the store's.
@@ -1116,7 +1116,7 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: onDisk, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...disk }],
-		...(net ? { net } : {}),
+		...(net ? { net: { ...net, guest: lanAddress(androidUi.get().debug.phone), lan: { channel: LAN_CHANNEL, n: androidUi.get().debug.phone } } } : {}),
 		gpu: true, gl: gpuGl(glUrl!, restore ? true : gpuSnapshots),
 		display: { width: W, height: H, dpi: DPI },
 		onOutput, log: kernelLog, onRefused,

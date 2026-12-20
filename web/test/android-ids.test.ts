@@ -769,3 +769,12 @@ test("landing: Delete in the drawer of the phone the Continue card names: the ca
 	assert.ok(after.indexOf("offerSaved(") > after.indexOf("takeKey(got.key, got.held, got.pick.entry.info.name, true);"));
 	assert.doesNotMatch(after, /choose\(/, "the card waits for the visitor");
 });
+
+test("tabs: the net spec names the guest address and LAN_CHANNEL with the tab's number", () => {
+	const src = page();
+	const make = fnBody(src, "async function create(");
+	const n = /cpuLock\((androidUi\.get\(\)\.debug\.phone|[\w.]+), cpus\)/.exec(make)![1]!;
+	assert.ok(make.includes(`...(net ? { net: { ...net, guest: lanAddress(${n}), lan: { channel: LAN_CHANNEL, n: ${n} } } } : {}),`));
+	assert.ok(src.includes("lan: () => (net ? lanAddress(androidUi.get().debug.phone) : null)"));
+	assert.ok(!src.includes("lan: () => null"));
+});

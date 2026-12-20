@@ -5,6 +5,7 @@
 //
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
+import { lanLine } from "../src/wasmdroid-text.ts";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
@@ -1234,4 +1235,9 @@ test("tabTitle: hallowing-woods-23 · Android 17", () => {
 
 test("welcomeFacts: the name first", () => {
 	assert.equal(welcomeFacts("game host", "today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "game host · today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
+});
+
+test("lanLine: On the LAN as 10.0.2.(15 + n)", () => {
+	assert.equal(lanLine(1), "On the LAN as 10.0.2.16");
+	assert.equal(lanLine(0), "On the LAN as 10.0.2.15");
 });

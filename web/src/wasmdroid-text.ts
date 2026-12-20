@@ -11,6 +11,7 @@ import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
 import { RES, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN } from "./wasmdroid.ts";
+import { lanAddress } from "./phone-locks.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
 /** The landing's lead, for the visit's version. */
@@ -959,3 +960,6 @@ export const RENAME_KEYS = "Enter saves, Esc cancels";
 export const RENAME_NO_ANSWER = "The tab that runs this phone did not answer. Try again.";
 /** Delete's question in the row, around the phone's name. */
 export const DELETE_ROW_ASK = ["Delete ", "? This cannot be undone."] as const;
+
+/** The Device tab's line: the address this tab's phone has on the browser's LAN. */
+export const lanLine = (n: number) => `On the LAN as ${lanAddress(n)}`;
