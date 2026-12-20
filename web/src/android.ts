@@ -454,6 +454,7 @@ setDeviceApi(deviceSession);
 // Download status: the phone's setup, this browser, the app under test, the crashes and its recent log as one file; the tab's phone is the store's.
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
+	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
 	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, false, false), name: () => null, lan: () => null,
 });
 setStatusApi(statusSession);
@@ -2543,7 +2544,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// The terminal's shell and the Debug panel's readers end before the snapshot, which ends the session (its note:
 			// Off's); from the hook's start neither has a machine (machineEnded, while END_SH runs), so nothing starts again.
 			const beforeSnapshot = () => {
-				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), adb.beforeSnapshot("save")]).then(() => {});
+				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot("save")]).then(() => {});
 				term.machineEnded();
 				debug.machineEnded();
 				return done;
@@ -2705,7 +2706,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		};
 		// The terminal's shell, the Debug panel's readers and adb end before the snapshot (after the look check): a share's
 		// note says so, else a save's; a share leaves Allow adb off.
-		const beforeSnapshot = () => Promise.all([term.end(snap), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), adb.beforeSnapshot(snap)]).then(() => {});
+		const beforeSnapshot = () => Promise.all([term.end(snap), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot(snap)]).then(() => {});
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;

@@ -483,7 +483,7 @@ export const DEBUG_TIP = "Your app's crashes, a live log, adb for Android Studio
 export const debugTileLabel = (unseen: number) => (unseen === 0 ? DEBUG_LABEL : `${DEBUG_LABEL}, ${unseen} new crash${unseen === 1 ? "" : "es"}`);
 /** The Debug panel's head link: Download status, its hover help, and its label while the file is made. */
 export const STATUS_LABEL = "Download status";
-export const STATUS_TIP = "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. No IDs, keys or internet addresses.";
+export const STATUS_TIP = "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. The page adds no IDs, keys or internet addresses; the crashes and the log are as the phone wrote them.";
 export const STATUS_BUSY = "Making the file…";
 /** The tabs' names (Crashes has its rows' count after it). */
 export const DEBUG_TABS: Record<DebugTab, string> = { crashes: "Crashes", log: "Live log", adb: "adb", device: "Device" };

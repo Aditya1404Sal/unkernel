@@ -29,7 +29,7 @@ export function DebugPanel() {
 	const shown = useAndroidUi(debugShown);
 	const tab = useAndroidUi((s) => s.debug.tab);
 	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes.length);
-	const off = useAndroidUi(debugOff);
+	const off = useAndroidUi((s) => debugOff(s) || s.saving);
 	const [busy, setBusy] = useState(false);
 	const base = useId();
 	const tabId = (t: DebugTab) => `${base}tab-${t}`;

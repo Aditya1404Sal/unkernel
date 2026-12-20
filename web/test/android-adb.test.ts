@@ -738,8 +738,8 @@ test("android.ts wires adb beside the other sessions: every snapshot's hooks, th
 	const src = code("../src/android.ts");
 	assert.match(src, /const adb = adbBridge\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm, relayUse: \(\) => relay\.use, status: \(v\) => status\("adb", v\) \}\);\nsetAdbApi\(adb\);/);
 	assert.equal(src.split("adb.beforeSnapshot(").length - 1, 2, "Save snapshot's hook and Save my phone's");
-	assert.match(src, /deviceSession\.settled\(\), adb\.beforeSnapshot\("save"\)\]\)/);
-	assert.match(src, /deviceSession\.settled\(\), adb\.beforeSnapshot\(snap\)\]\)/);
+	assert.match(src, /deviceSession\.settled\(\), statusSession\.settled\(\), adb\.beforeSnapshot\("save"\)\]\)/);
+	assert.match(src, /deviceSession\.settled\(\), statusSession\.settled\(\), adb\.beforeSnapshot\(snap\)\]\)/);
 	assert.match(src, /const snap = kind === "share" \? "share" : "save";/);
 	assert.equal(src.split("adb.afterSnapshot(").length - 1, 3, "a save that goes on, a refused Save my phone and a refused Save snapshot");
 	assert.equal(src.split("adb.machineEnded()").length, src.split("term.machineEnded()").length - 1, "beside term's, but for the Save snapshot hook's");

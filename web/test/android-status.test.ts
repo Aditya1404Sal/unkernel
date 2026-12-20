@@ -11,11 +11,12 @@ import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { adbPortOf } from "../src/adb-wire.ts";
 import { LINE_CHARS } from "../src/android-logcat.ts";
-import { STATUS_KEYS, STATUS_MS, parsePhoneStatus, readPhoneStatus, statusDownload, statusName, statusSh, statusText, type StatusInput } from "../src/android-status.ts";
+import { DEVICE_UNREAD, STATUS_KEYS, STATUS_MS, STATUS_NOTE, parsePhoneStatus, readPhoneStatus, statusDownload, statusName, statusSh, statusText, type StatusInput } from "../src/android-status.ts";
 import { PHONE_DEBUG_NONE, type AdbUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "../src/android-ui.ts";
 import { lanAddress } from "../src/phone-locks.ts";
+import { RES } from "../src/wasmdroid-visit.ts";
 import { reportText, type ReportFacts } from "../src/wasmdroid-report.ts";
-import { NET_NOTES } from "../src/wasmdroid-text.ts";
+import { NET_NOTES, STATUS_TIP } from "../src/wasmdroid-text.ts";
 
 const web = new URL("../", import.meta.url).pathname;
 const MADE = new Date(2026, 11, 20, 9, 8, 7);
@@ -27,7 +28,7 @@ const DEVICE: DeviceUi = { screen: { preset: "this" }, lang: "en-US", tz: "auto"
 const OUT = STATUS_KEYS.map((k, i) => `${k}: v${i}`).join("\n") + "\n";
 
 const input = (o: Partial<StatusInput> = {}): StatusInput => ({
-	made: MADE, page: FACTS, phone: [["android", "17"], ["sdk", "37"]], n: 0, device: DEVICE, adb: ADB, app: APP, rows: [ROW], appLog: "01-01 app line\n", lan: null, zone: "Europe/Helsinki", ...o,
+	made: MADE, page: FACTS, phone: [["android", "17"], ["sdk", "37"]], n: 0, device: DEVICE, adb: ADB, app: APP, rows: [ROW], appLog: "01-01 app line\n", lan: null, zone: "Europe/Helsinki", own: RES["1440"], ...o,
 });
 const sectionOf = (text: string, name: string) => text.split("\n\n").find((s) => s.startsWith(`[${name}]\n`)) ?? "";
 
@@ -48,7 +49,9 @@ test("statusText: the header, then page, phone, device, adb and app sections in 
 	const t = statusText(input());
 	const lines = t.split("\n");
 	assert.equal(lines[0], "wasmdroid status, made " + MADE.toISOString());
-	assert.equal(lines[1], "No IDs, keys or internet addresses are in this file.");
+	assert.equal(lines[1], "The page adds no IDs, keys or internet addresses. The crashes and the app's log below are as the phone wrote them: read them before you share this file.");
+	assert.equal(lines[1], STATUS_NOTE);
+	assert.equal(STATUS_TIP, "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. The page adds no IDs, keys or internet addresses; the crashes and the log are as the phone wrote them.");
 	const at = ["[page]", "[phone]", "[device]", "[adb]", "[app]", "wasmdroid log of dev.debug.check"].map((h) => t.indexOf(h));
 	assert.ok(at.every((x) => x > 0), String(at));
 	assert.deepEqual([...at].sort((a, b) => a - b), at);
@@ -73,7 +76,7 @@ test("statusText: the phone section says why when the phone gave no answer, and 
 test("statusText: the device section uses the panel's words (a preset, Custom, a language, auto with the page's zone, a city, Custom location, 4G with its note)", () => {
 	const dev = (o: Partial<DeviceUi>) => sectionOf(statusText(input({ device: { ...DEVICE, ...o } })), "device");
 	const base = dev({});
-	assert.match(base, /\nscreen: This phone \(default\)\n/);
+	assert.match(base, /\nscreen: This phone \(default\), 1440 × 2560 px · 640 dpi\n/);
 	assert.match(base, /\nlanguage: English \(United States\)\n/);
 	assert.match(base, /\ntime zone: Same as this computer \(Europe\/Helsinki\)\n/);
 	assert.match(base, /\nlocation: Off\n/);
@@ -97,26 +100,34 @@ test("statusText: phone 1's file says lan: 10.0.2.16 in [device] and port: 15557
 	assert.match(sectionOf(statusText(input()), "adb"), /^\[adb\]\nallow: on\nrelay: running\nlink: connected\nport: 15555$/);
 });
 
-test("statusText: no store name and no phone id, whichever way one arrives", () => {
+test("statusText: the tab's phone id and every kwdisk: name are kept out of the page facts and the app log", () => {
 	const id = "0123456789abcdef";
 	const store = `kwdisk:android-17-${id}`;
 	const t = statusText(input({
+		phoneId: id,
 		page: { ...FACTS, what: `restore failed on ${store}`, headers: `unknown (${store})`, set: `/lineage/${id}/set.json`, gpu: { renderer: "x", error: `disk ${store} missing` } },
 		phone: [["build", `${store} test-keys`]],
 		appLog: `01-01 W X: opened ${store} and ${id}\n`,
 		rows: [{ ...ROW, text: `at ${store}` }],
 	}));
-	assert.ok(!t.includes("kwdisk:"), "no store name");
-	assert.ok(!t.includes(id) && !/(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])/.test(t), "no 16-hex id");
+	assert.ok(!t.includes("kwdisk:") && !t.includes(id), "neither the store name nor the id");
 	assert.ok(t.includes("the phone's own store"));
+	assert.ok(!t.includes("the phone's own store phone"), "a store with the id in it is replaced once");
 	assert.ok(statusText(input({ page: { ...FACTS, kernel: "#" + "a".repeat(64) } })).includes("a".repeat(64)), "a longer hash stays");
+});
+
+test("statusText: a native crash keeps its backtrace and register lines exactly", () => {
+	const pc = "      #00 pc 000000000008a0bc  /apex/com.android.runtime/lib64/bionic/libc.so (kill+8)";
+	const regs = "    x0  0000000000000000  x1  0000000000002b31  x2  000000000000000b  x3  0000007fc4ad1e20";
+	const t = statusText(input({ phoneId: "0123456789abcdef", rows: [{ ...ROW, kind: "native", text: `${pc}\n${regs}` }] }));
+	assert.ok(t.includes(pc) && t.includes(regs));
 });
 
 test("status: a phone that gives no answer within STATUS_MS still saves a file whose phone section says why", async () => {
 	const { vm } = fakeVm(() => new Promise(() => {}));
 	const saved: { text: string; name: string }[] = [];
 	const s = statusDownload({
-		phone: () => 0, vm: () => vm, facts: async () => FACTS, state: () => PHONE_DEBUG_NONE, recentLog: async () => "", lan: () => null, ms: 20,
+		phone: () => 0, vm: () => vm, facts: async () => FACTS, state: () => ({ ...PHONE_DEBUG_NONE, device: DEVICE }), recentLog: async () => "", device: async () => {}, res: () => "1440", lan: () => null, ms: 20,
 		save: async (blob, name) => void saved.push({ text: await blob.text(), name }), now: () => MADE,
 	});
 	await s.download();
@@ -173,14 +184,14 @@ test("statusName: the phone's name with spaces as dashes when given, the app's p
 });
 
 /** A session over a fake machine: what was saved, and how often each read ran. */
-function session(o: { state?: PhoneDebug; answer?: Parameters<typeof fakeVm>[0]; name?: string | null; n?: number; lan?: string | null } = {}) {
+function session(o: { state?: PhoneDebug; answer?: Parameters<typeof fakeVm>[0]; name?: string | null; n?: number; lan?: string | null; device?: () => Promise<void>; log?: () => Promise<string | null> } = {}) {
 	const { vm, calls } = fakeVm(o.answer);
 	const saved: { blob: Blob; name: string }[] = [];
 	let logs = 0;
 	const s = statusDownload({
 		phone: () => o.n ?? 0, vm: () => vm, facts: async () => FACTS, now: () => MADE, lan: () => o.lan ?? null, name: () => o.name ?? null,
-		state: () => o.state ?? { ...PHONE_DEBUG_NONE, app: APP, crashes: [ROW], adb: ADB },
-		recentLog: async () => (logs++, "01-01 app line\n"), save: (blob, name) => void saved.push({ blob, name }),
+		state: () => o.state ?? { ...PHONE_DEBUG_NONE, app: APP, crashes: [ROW], adb: ADB, device: DEVICE }, device: o.device ?? (async () => {}), res: () => "1440",
+		recentLog: o.log ?? (async () => (logs++, "01-01 app line\n")), save: (blob, name) => void saved.push({ blob, name }),
 	});
 	return { s, saved, calls, logs: () => logs };
 }
@@ -204,6 +215,50 @@ test("status: with no app under test the phone is read without app keys", async 
 	await x.s.download();
 	assert.deepEqual(x.calls, [statusSh(null)]);
 	assert.equal(x.saved[0]!.name, statusName(null, MADE));
+});
+
+test("status: with the phone's own values unread, the device read runs once before the text; a read that fails gives one line", async () => {
+	let read = false, reads = 0;
+	const state = (): PhoneDebug => ({ ...PHONE_DEBUG_NONE, app: APP, adb: ADB, device: { ...DEVICE, read, lang: read ? "de-DE" : "en-US" } });
+	const saved: string[] = [];
+	const s = statusDownload({
+		phone: () => 0, vm: () => fakeVm().vm, facts: async () => FACTS, now: () => MADE, lan: () => null, res: () => "1440", state,
+		device: async () => void (reads++, (read = true)), recentLog: async () => "", save: async (b) => void saved.push(await b.text()),
+	});
+	await s.download();
+	await new Promise((r) => setImmediate(r));
+	assert.equal(reads, 1);
+	assert.match(saved[0]!, /\nlanguage: Deutsch \(Deutschland\)\n/);
+	const bad: string[] = [];
+	const f = statusDownload({
+		phone: () => 0, vm: () => fakeVm().vm, facts: async () => FACTS, now: () => MADE, lan: () => null, res: () => "1440",
+		state: () => ({ ...PHONE_DEBUG_NONE, device: { ...DEVICE, read: false } }), device: async () => { throw new Error("no"); }, recentLog: async () => "",
+		save: async (b) => void bad.push(await b.text()),
+	});
+	await f.download();
+	await new Promise((r) => setImmediate(r));
+	const dev = sectionOf(bad[0]!, "device");
+	assert.ok(dev.includes(DEVICE_UNREAD) && !dev.includes("language:") && dev.includes("lan: none"), dev);
+});
+
+test("status: the app's log and the phone's read start side by side, and settled() waits for the file", async () => {
+	let release!: () => void;
+	const gate = new Promise<void>((r) => (release = r));
+	let logStarted = false;
+	const x = session({ log: async () => (logStarted = true, await gate, "l"), answer: async () => (await gate, { stdout: OUT, exitCode: 0 }) });
+	const idle = x.s.settled();
+	const run = x.s.download();
+	await new Promise((r) => setImmediate(r));
+	assert.ok(logStarted && x.calls.length === 1, "both started before either ended");
+	let settled = false;
+	void x.s.settled().then(() => (settled = true));
+	await new Promise((r) => setImmediate(r));
+	assert.equal(settled, false);
+	release();
+	await run;
+	await x.s.settled();
+	assert.equal(x.saved.length, 1);
+	await idle;
 });
 
 test("status: a second click while one is being made starts nothing", async () => {
@@ -232,5 +287,7 @@ test("wiring: the page makes the session with the tab's phone getter, reportFact
 	assert.match(panel, /className="cc-link dbg-statusfile"/);
 	assert.ok(panel.indexOf("dbg-statusfile") < panel.indexOf("dbg-close"));
 	assert.match(panel, /disabled=\{busy \|\| off\}/);
+	assert.match(panel, /useAndroidUi\(\(s\) => debugOff\(s\) \|\| s\.saving\)/);
+	assert.equal([...src.matchAll(/statusSession\.settled\(\)/g)].length, 2);
 	assert.match(readFileSync(`${web}src/android-debug.ts`, "utf8"), /recentLog\(\): Promise</);
 });

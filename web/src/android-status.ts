@@ -10,6 +10,7 @@ import { LINE_CHARS, fullLogText } from "./android-logcat.ts";
 import { SH } from "./android-term.ts";
 import type { AdbUi, AppRef, CrashRow, DeviceUi, PhoneDebug } from "./android-ui.ts";
 import { nameForFile } from "./phone-names.ts";
+import { RES, type Res } from "./wasmdroid-visit.ts";
 import { reportText, type ReportFacts } from "./wasmdroid-report.ts";
 import { NET_NAMES, NET_NOTES, SCREEN_NAMES, SCREEN_SIZE } from "./wasmdroid-text.ts";
 
@@ -102,41 +103,52 @@ export interface StatusInput {
 	lan: string | null;
 	/** This computer's IANA zone, for a phone zone that follows it. */
 	zone?: string;
+	/** The tab's phone id: its value is kept out of the file. */
+	phoneId?: string | null;
+	/** The image's own screen, which "This phone" is. */
+	own?: { width: number; height: number; dpi: number };
 }
 
-/** A phone's own store (kwdisk:<name>-<version>-<id>) and a bare phone id (16 hex digits) never go into the file. */
-const STORE = /kwdisk:[^\s"'`),;]*/g, PHONE_ID = /(?<![0-9a-fA-F])[0-9a-f]{16}(?![0-9a-fA-F])/g;
+/** Every kwdisk: name and the tab's phone id (exact value) go out of the file. */
+const STORE = /kwdisk:[^\s"'`),;]*/g;
 const OWN_STORE = "the phone's own store";
-const scrub = (s: string) => s.replace(STORE, OWN_STORE).replace(PHONE_ID, OWN_STORE);
+const scrub = (s: string, id?: string | null) => (id ? s.replace(STORE, OWN_STORE).replaceAll(id, OWN_STORE) : s.replace(STORE, OWN_STORE));
 
 const section = (name: string, lines: string[]) => [`[${name}]`, ...lines, ""];
-const screenText = (s: DeviceUi["screen"]): string => {
+const screenText = (s: DeviceUi["screen"], own?: StatusInput["own"]): string => {
 	if (s.preset === "custom") return `Custom, ${SCREEN_SIZE(s.w, s.h, s.dpi)}`;
-	if (s.preset === "this") return SCREEN_NAMES.this;
+	if (s.preset === "this") return own ? `${SCREEN_NAMES.this}, ${SCREEN_SIZE(own.width, own.height, own.dpi)}` : SCREEN_NAMES.this;
 	const p = SCREENS[s.preset];
 	return `${SCREEN_NAMES[s.preset]}, ${SCREEN_SIZE(p.w, p.h, p.dpi)}`;
 };
 const RELAY: Record<AdbUi["relay"], string> = { unknown: "not looked for", checking: "looking", running: "running", old: "an older version", none: "not found" };
+
+/** Line 2 of the file: what the page adds and what it copies as the phone wrote it. */
+export const STATUS_NOTE = "The page adds no IDs, keys or internet addresses. The crashes and the app's log below are as the phone wrote them: read them before you share this file.";
+/** The [device] section's line when the phone's own values were not read. */
+export const DEVICE_UNREAD = "The phone's own values could not be read.";
 
 /** The file's text: its header, then [page], [phone], [device], [adb] and [app], then the full log. */
 export function statusText(s: StatusInput): string {
 	const zoneLabel = ZONES.find((z) => z.id === s.device.tz)?.label ?? s.device.tz;
 	const zone = s.device.tz === "auto" ? `${zoneLabel} (${s.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone})` : zoneLabel;
 	const loc = s.device.loc;
-	const out = [`wasmdroid status, made ${s.made.toISOString()}`, "No IDs, keys or internet addresses are in this file.", ""];
+	const out = [`wasmdroid status, made ${s.made.toISOString()}`, STATUS_NOTE, ""];
 	out.push(...section("page", [reportText({ ...s.page, what: "status" })]));
 	out.push(...section("phone", Array.isArray(s.phone) ? s.phone.map(([k, v]) => `${k}: ${v}`) : [`error: ${s.phone.error}`]));
 	out.push(...section("device", [
-		`screen: ${screenText(s.device.screen)}`,
-		`language: ${LANGUAGES.find((l) => l.tag === s.device.lang)?.label ?? s.device.lang}`,
-		`time zone: ${zone}`,
-		`location: ${loc.kind === "off" ? "Off" : loc.kind === "city" ? loc.city : `Custom ${loc.lat}, ${loc.lon}`}`,
+		...(s.device.read ? [
+			`screen: ${screenText(s.device.screen, s.own)}`,
+			`language: ${LANGUAGES.find((l) => l.tag === s.device.lang)?.label ?? s.device.lang}`,
+			`time zone: ${zone}`,
+			`location: ${loc.kind === "off" ? "Off" : loc.kind === "city" ? loc.city : `Custom ${loc.lat}, ${loc.lon}`}`,
+		] : [DEVICE_UNREAD]),
 		`network: ${NET_NAMES[s.device.net]}, ${NET_NOTES[s.device.net]}`,
 		`lan: ${s.lan ?? "none"}`,
 	]));
 	out.push(...section("adb", [`allow: ${s.adb.allow ? "on" : "off"}`, `relay: ${RELAY[s.adb.relay]}`, `link: ${s.adb.link}`, `port: ${s.adb.port ?? adbPortOf(s.n)}`]));
 	out.push(...section("app", s.app ? [`package: ${s.app.pkg}`, ...(s.app.label ? [`label: ${s.app.label}`] : [])] : ["none"]));
-	return scrub(out.join("\n") + "\n" + fullLogText({ rows: s.rows, app: s.app, appLog: s.appLog, made: s.made }));
+	return scrub(out.join("\n") + "\n" + fullLogText({ rows: s.rows, app: s.app, appLog: s.appLog, made: s.made }), s.phoneId);
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -144,7 +156,11 @@ const two = (n: number) => String(n).padStart(2, "0");
 export const statusName = (app: AppRef | null, made: Date, name?: string | null): string =>
 	`wasmdroid-status-${name ? `${nameForFile(name)}-` : ""}${app ? app.pkg.replace(/[^\w.-]/g, "_") : "phone"}-${made.getFullYear()}${two(made.getMonth() + 1)}${two(made.getDate())}-${two(made.getHours())}${two(made.getMinutes())}${two(made.getSeconds())}.txt`;
 
-export interface StatusApi { download(): Promise<void> }
+export interface StatusApi {
+	download(): Promise<void>;
+	/** Resolves when no file is being made. */
+	settled(): Promise<void>;
+}
 
 /** Download status: the click reads the phone once and its app's log once, saves one .txt, and starts nothing while one is made. */
 export function statusDownload(o: {
@@ -152,32 +168,46 @@ export function statusDownload(o: {
 	vm: () => KernelHandle | null;
 	facts: () => Promise<ReportFacts>;
 	state: () => PhoneDebug;
+	/** Reads the phone's own screen, language, zone and location into the state. */
+	device: () => Promise<void>;
+	res: () => Res;
 	recentLog: () => Promise<string | null>;
 	save: (blob: Blob, name: string) => void;
 	lan: () => string | null;
+	phoneId?: () => string | null;
 	name?: () => string | null;
 	now?: () => Date;
 	ms?: number;
 }): StatusApi {
-	let busy = false;
+	let making: Promise<void> | null = null;
+	const phoneOf = (pkg: string | null) => {
+		const vm = o.vm();
+		return vm ? readPhoneStatus(vm, { pkg, ...(o.ms !== undefined ? { ms: o.ms } : {}) }) : Promise.resolve({ error: "the phone is not running" });
+	};
+	async function make() {
+		if (!o.state().device.read) await o.device().catch(() => {});
+		let d = o.state();
+		let appLog: string | null, phone: [string, string][] | { error: string };
+		const log = o.recentLog().catch(() => null);
+		// With the app under test known, its log and the phone read side by side; else the log's read finds it first.
+		if (d.app) [appLog, phone] = await Promise.all([log, phoneOf(d.app.pkg)]);
+		else {
+			appLog = await log;
+			phone = await phoneOf(o.state().app?.pkg ?? null);
+		}
+		d = o.state();
+		const page = await o.facts();
+		const made = (o.now ?? (() => new Date()))();
+		const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan(), phoneId: o.phoneId?.() ?? null, own: RES[o.res()] });
+		o.save(new Blob([text], { type: "text/plain" }), statusName(d.app, made, o.name?.() ?? null));
+	}
 	return {
-		async download() {
-			if (busy) return;
-			busy = true;
-			try {
-				const appLog = await o.recentLog().catch(() => null);
-				const d = o.state();
-				const vm = o.vm();
-				const [page, phone] = await Promise.all([
-					o.facts(),
-					vm ? readPhoneStatus(vm, { pkg: d.app?.pkg ?? null, ...(o.ms !== undefined ? { ms: o.ms } : {}) }) : { error: "the phone is not running" },
-				]);
-				const made = (o.now ?? (() => new Date()))();
-				const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan() });
-				o.save(new Blob([text], { type: "text/plain" }), statusName(d.app, made, o.name?.() ?? null));
-			} finally {
-				busy = false;
-			}
+		download() {
+			if (making) return Promise.resolve();
+			const run = make().finally(() => void (making = null));
+			making = run.catch(() => {});
+			return run;
 		},
+		settled: () => making ?? Promise.resolve(),
 	};
 }
