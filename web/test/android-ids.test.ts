@@ -102,7 +102,7 @@ test("the landing: Android above Screen when the page serves more than one versi
 	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch on the landing");
 	// android.ts names the served versions only, readable saves only, once it has read the visit's own.
 	const page = readFileSync(`${web}src/android.ts`, "utf8");
-	const at = page.indexOf("void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});");
+	const at = page.indexOf("const otherSaved = await savesOf(version, pageVersions, { readable: true })");
 	assert.ok(at > page.indexOf("const found = await phone.withLock(() => phone.read(), holds);"), "after the visit's own saved phone is read under the lock");
 });
 
@@ -203,9 +203,9 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved\)\)/);
 	assert.match(branch, /if \(!all && out\.kind === "deleted" && kept === null && !othersSaved\) forgetChoices\(/);
 	// The full Delete only: the other served versions, each under its own lock, before this version's lock goes.
-	const others = branch.indexOf("left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));");
+	const others = branch.indexOf("const others = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));");
 	assert.ok(others > 0 && others < branch.indexOf("releaseLock();") && others < circle, "deleteOthers before the lock goes and the circle");
-	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tleft = await deleteOthers\(/);
+	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tconst others = await deleteOthers\(/);
 	assert.match(branch, /setCircle\(\{ kind: "deleted", \.\.\.\(stays \? \{ saved: true \} : \{\}\), \.\.\.\(leftWords\.length \? \{ others: left \} : \{\}\), \.\.\.\(onlyThis \? \{ download: version \} : \{\}\) \}\)/);
 	// Delete download names the version only on a page of more than one, with no saved phone of it left.
 	assert.match(branch, /const onlyThis = !all && !stays && pageVersions\.length > 1 && \(await othersKeep\(version\)\.catch\(\(\) => false\)\);/);
@@ -246,4 +246,13 @@ test("the files tiles, input, panel and sheet are rendered once, the tiles with 
 	assert.match(row, /id="row-getfiles"[^>]*data-help=\{GET_FILES_TIP\}/);
 	assert.match(row, /id="filesinput"[^>]*type="file"[^>]*multiple/);
 	assert.ok(!/id="filesinput"[^>]*accept=/.test(row));
+});
+
+test("android.ts: the load-time leave and hop, the new-phone check and the prefetch use the releases.ts helpers", () => {
+	const src = readFileSync(`${web}src/android.ts`, "utf8");
+	assert.match(src, /hopVersion\(\{/);
+	assert.match(src, /newGoesToLatest\(\{ how, fresh: q\.get\("fresh"\) === "1", share: shareAtLoad \}\)\) return toLatest\(true\)/);
+	assert.match(src, /prefetchWanted\(v, androidUi\.get\(\)\.otherSaves\)/);
+	assert.match(src, /goes to the latest release's page: a visit with no phone of this build leaves for it/);
+	assert.match(src, /Start a\n\/\/ new phone goes to the latest release's page and keeps the save|a new phone goes to the latest release's page and keeps the save/);
 });

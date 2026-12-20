@@ -117,6 +117,16 @@ export function releaseHref(path: string, search: string, android: AndroidVersio
 /** Whether this page sends the visit to the latest release: it has no phone of this build and memory, no share link and no file to load. */
 export const leavesForLatest = (o: { mine: boolean; share: boolean; load: boolean }): boolean => !o.mine && !o.share && !o.load;
 
+/** The version this page hops to once when the address names none and this page has no phone of the visit's version: the first of the versions with a phone of this release (`saves`), else null. */
+export const hopVersion = (o: { android: string | null; mine: boolean; share: boolean; saves: readonly AndroidVersion[] }): AndroidVersion | null =>
+	(o.android === null && !o.mine && !o.share ? o.saves[0] ?? null : null);
+
+/** Whether a start that begins a new phone (how: autoStart's answer; `fresh`: ?fresh=1) goes to the latest release: a share's receive stays. */
+export const newGoesToLatest = (o: { how: string; fresh: boolean; share: boolean }): boolean => !o.share && (o.how === "new" || o.fresh);
+
+/** Whether a version switch prefetches version `v`'s set: only where this release has a phone of `v` (else its page leaves for the latest release). */
+export const prefetchWanted = (v: AndroidVersion, saves: readonly AndroidVersion[]): boolean => saves.includes(v);
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** /releases.json as the page reads it; throws "the releases list ..." when it or an entry is out of shape. */

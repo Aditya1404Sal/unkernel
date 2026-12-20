@@ -11,7 +11,7 @@
 // wasmdroid.dev (wasmdroid.ts): a visit goes phone refusal -> browser checks -> the one-tab lock -> the human check
 // (Turnstile, then POST /session: the cookie the big files need; a local run posts the local token instead) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
-// by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
+// by itself (on this release a new phone, Start, Restart, ?start=1 and ?fresh=1 included, goes to the latest release's page: a visit with no phone of this build leaves for it; a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
 // Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
 // the stored files, the data disk, the page's keys and the saved phone, and stops there, and Advanced's Delete download
 // to one that removes the files, the data disk and the start mark and keeps the saved phone, the Theme, CPUs and screen: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
@@ -19,7 +19,7 @@
 // (saved-phone.ts, the version's saved phone, under the one-tab lock; saveBuildMismatch) shows the welcome card and the Start ring reads
 // Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
 // (continueTo: its CPUs and screen, its GPU check, continuePhone, then the restore's wake and checks as a set's), Start
-// a new phone starts as Start does and keeps the save, Delete save removes it after a question. A Continue that fails
+// a new phone goes to the latest release's page and keeps the save, Delete save removes it after a question. A Continue that fails
 // keeps the save and brings the landing back, the card saying why. Load from file (the landing's save slot), or a
 // .wasmdroid file dropped on the page, makes a downloaded copy the browser's saved phone (wasmdroid-file.ts loadFile:
 // the file is untrusted, so its manifest, build and every part's SHA-256 are checked before anything is replaced, and
@@ -171,7 +171,7 @@ import {
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
-import { RELEASE, fetchReleases, leavesForLatest, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
+import { RELEASE, fetchReleases, hopVersion, leavesForLatest, newGoesToLatest, pageBuilds, prefetchWanted, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
@@ -1551,9 +1551,9 @@ async function deleteSavePressed() {
  * Goes to a release's page (`path`, on this site: another release's, or this one's for a phone of another version) on
  * Android `v`, whose load does `next` at once; without session storage it just goes there, where its card waits.
  */
-function toRelease(next: "continue" | "start", path: string, v: AndroidVersion, drop: readonly string[] = []) {
+function toRelease(next: "continue" | "start", path: string, v: AndroidVersion, drop: readonly string[] = [], replace = false) {
 	status("saved phone", `to ${path}, Android ${v} (${next})`);
-	const go = () => location.assign(releaseHref(path, location.search, v, drop));
+	const go = () => { const url = releaseHref(path, location.search, v, drop); if (replace) location.replace(url); else location.assign(url); };
 	try {
 		if (reloadFor(next, sessionStorage, localStorage, go)) return;
 	} catch { /* no storage: the plain visit */ }
@@ -1562,7 +1562,7 @@ function toRelease(next: "continue" | "start", path: string, v: AndroidVersion, 
 /** Params a new phone on the latest release's page must not inherit. */
 const LATEST_DROP = ["fresh", "restore", "start", "load"];
 /** This page starts no new phone: the latest release's page does, at once (Next "start"). */
-const toLatest = () => toRelease("start", "/", version, LATEST_DROP);
+const toLatest = (replace = false) => toRelease("start", "/", version, LATEST_DROP, replace);
 /** The update card's Continue on the save's release: that release's page continues it at once. */
 function continueOld() {
 	const c = androidUi.get().oldSave?.choice;
@@ -1762,18 +1762,25 @@ async function main() {
 	if (isUnreadable(found)) unreadableFound(found);
 	const saved = isSaved(found) ? found : null;
 	// Another served version's saved phone: the landing says where it is (a page of 17 alone has none to name).
-	void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});
+	const otherSaved = await savesOf(version, pageVersions, { readable: true }).catch((): AndroidVersion[] => []);
+	uiOtherSaves(otherSaved);
 	// Another build or memory than this page's: another release's phone (saveChoice).
 	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
 	const how = autoStart(next, q, !!saved && !other);
-	// This release continues only its own phones: a visit with none, a new phone asked for by flag or link, goes to the latest release.
+	// This release continues only its own phones: with none of this version's, a plain visit hops once to the version it
+	// has one of (no ?android= in the address), else leaves for the latest release; a new phone is the latest release's.
 	const mine = !!saved && !other;
 	if (leavesForLatest({ mine, share: shareAtLoad, load: q.get("load") === "1" })) {
+		const hop = how === "new" || q.get("fresh") === "1" ? null : hopVersion({ android: q.get("android"), mine, share: shareAtLoad, saves: otherSaved });
+		if (hop) {
+			status("saved phone", `to Android ${hop}'s phone of this release`);
+			return location.replace(releaseHref(location.pathname, location.search, hop, LATEST_DROP));
+		}
 		status("saved phone", "to the latest release (no phone of this release here)");
-		if (next === "start" || next === "restart") return toLatest();
+		if (next === "start" || next === "restart") return toLatest(true);
 		return location.replace(releaseHref("/", location.search, version, LATEST_DROP));
 	}
-	if (!shareAtLoad && (next === "start" || q.get("fresh") === "1")) return toLatest();
+	if (newGoesToLatest({ how, fresh: q.get("fresh") === "1", share: shareAtLoad })) return toLatest(true);
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
@@ -2850,7 +2857,7 @@ async function saveAndSwitch() {
 	await switchFlow(version, v, {
 		save: (onProgress) => save("save", onProgress),
 		// Without Web Locks another tab's download could not be told apart: the next page fetches its own.
-		prefetch: async (signal, onProgress) => (page && locks
+		prefetch: async (signal, onProgress) => (page && locks && prefetchWanted(v, androidUi.get().otherSaves)
 			? prefetchVersion(v, { page: PAGE, signal, locks, onProgress, served: servedFor(page, v), set, get: getItem, judge: judgeOf, saveNeed })
 			: "skipped"),
 		go: () => switchAndroid(v),

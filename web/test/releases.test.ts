@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryRefusal, saveBuildMismatch, type AndroidPage, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, leavesForLatest, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, hopVersion, leavesForLatest, newGoesToLatest, prefetchWanted, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -271,4 +271,26 @@ test("leavesForLatest: a phone of this build, a share link or ?load=1 → stay",
 	assert.equal(leavesForLatest({ mine: true, share: false, load: false }), false);
 	assert.equal(leavesForLatest({ mine: false, share: true, load: false }), false);
 	assert.equal(leavesForLatest({ mine: false, share: false, load: true }), false);
+});
+
+test("hopVersion: no ?android= and no save here, another version's v10 save → hop to it once", () => {
+	const base = { android: null, mine: false, share: false, saves: ["16", "17"] } as const;
+	assert.equal(hopVersion(base), "16");
+	assert.equal(hopVersion({ ...base, android: "17" }), null, "an address that names a version never hops");
+	assert.equal(hopVersion({ ...base, mine: true }), null);
+	assert.equal(hopVersion({ ...base, share: true }), null);
+	assert.equal(hopVersion({ ...base, saves: [] }), null);
+});
+
+test("newGoesToLatest: a new phone (start, restart, ?start=1, ?fresh=1) never starts here, a share stays", () => {
+	assert.equal(newGoesToLatest({ how: "new", fresh: false, share: false }), true);
+	assert.equal(newGoesToLatest({ how: "none", fresh: true, share: false }), true);
+	assert.equal(newGoesToLatest({ how: "card", fresh: false, share: false }), false);
+	assert.equal(newGoesToLatest({ how: "continue", fresh: false, share: false }), false);
+	assert.equal(newGoesToLatest({ how: "new", fresh: true, share: true }), false);
+});
+
+test("prefetchWanted: a switch prefetches a version's set only where this release has a save of it", () => {
+	assert.equal(prefetchWanted("16", ["16"]), true);
+	assert.equal(prefetchWanted("17", ["16"]), false);
 });
