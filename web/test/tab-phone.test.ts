@@ -15,7 +15,7 @@ import { PHONE_N_KEY, savedLock } from "../src/phone-locks.ts";
 import { LEGACY, phoneLock, type PhoneEntry, type PhoneKey } from "../src/saved-phones.ts";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
-import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimOpened, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -144,6 +144,23 @@ test("claimPhone: the opened phone the page before still holds (a reload) is ask
 	assert.ok(Date.now() - t1 < 500);
 	for (const h of [s.held, u.held]) h.release();
 	other();
+});
+
+test("claimOpened: the phone the landing's drawer starts, with its lock, never the newest; none while another tab runs it or when this page cannot run it", async () => {
+	const locks = fakeLocks();
+	const got = await claimOpened({ locks, phones: [OLD, NEW], fits: all, open: A, tries: 1 });
+	assert.equal(got?.entry.key.id, A);
+	assert.deepEqual(await heldNow(locks), [`${savedLock("17", A)} exclusive`], "its lock, and the newest stays free");
+	got!.held.release();
+	await settle();
+	const other = await hold(locks, savedLock("17", A));
+	assert.equal(await claimOpened({ locks, phones: [OLD, NEW], fits: all, open: A, tries: 1 }), null);
+	assert.deepEqual(await heldNow(locks), [`${savedLock("17", A)} exclusive`], "no other phone taken instead");
+	other();
+	await settle();
+	assert.equal(await claimOpened({ locks, phones: [OLD, NEW], fits: (e) => e.key.id !== A, open: A, tries: 1 }), null, "another build or memory");
+	assert.equal(await claimOpened({ locks, phones: [entry(C, null)], fits: all, open: C, tries: 1 }), null, "unreadable");
+	assert.deepEqual(await heldNow(locks), []);
 });
 
 /** A Storage over map `m`. */

@@ -744,3 +744,11 @@ test("the Save card has its own row of the wide grid, above the saved card's, so
 	// The cards of the savecard area (the saved card, the room line, the copy link, a share's) show one at a time.
 	assert.ok(!/id="save-name"[^\n]*cc-savecard/.test(cards), "the Save card is not one of them");
 });
+
+test("a stacked landing opens the drawer below the welcome card: the card makes room for the side column, which hangs from its foot", () => {
+	const at = css.indexOf("@supports (anchor-name: --a) {");
+	assert.ok(at > 0, "where anchors work; elsewhere the column opens below the landing");
+	assert.deepEqual(decls('#android[data-layout="stack"][data-phase="landing"] #welcome', at), { "anchor-name": "--welcome", "margin-bottom": "var(--side-h, 0px)" });
+	assert.deepEqual(decls('#android[data-layout="stack"][data-phase="landing"] #side', at), { "position-anchor": "--welcome", top: "anchor(bottom, 100%)" });
+	assert.deepEqual(decls(".android-welcome-choose"), { "align-self": "flex-start" });
+});

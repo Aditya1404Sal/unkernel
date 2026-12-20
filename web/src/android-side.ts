@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The side column's motion on a stacked page (#side under the slim row): growSide grows it to the shown panel's height
-// (or 0), then auto, and from one panel's height to the other's when they switch; scrollToRow brings the slim row and the
-// panel into view. The wide page's is android.css's.
+// (or 0), then auto, and from one panel's height to the other's when they switch; scrollToRow brings the slim row (on the
+// landing, the welcome card) and the panel into view. The wide page's is android.css's.
 
 /** The listener of a growth still under way, per element: a new growth takes its place. */
 const pending = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();
@@ -36,9 +36,9 @@ export function growSide(el: HTMLElement, open: boolean, reduced: boolean, done?
 	el.addEventListener("transitionend", end);
 }
 
-/** Scrolls the stacked page (`page`, #android) so the slim row is at its top, the panel under it. */
+/** Scrolls the stacked page (`page`, #android) so the slim row (on the landing, the welcome card) is at its top, the panel under it. */
 export function scrollToRow(page: HTMLElement, reduced: boolean): void {
-	const row = page.querySelector<HTMLElement>(".android-cc");
+	const row = page.querySelector<HTMLElement>(page.dataset.phase === "landing" ? "#welcome" : ".android-cc");
 	if (!row) return;
 	const top = row.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
 	page.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });

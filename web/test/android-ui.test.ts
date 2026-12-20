@@ -1291,6 +1291,19 @@ test("phones: opening the drawer closes Debug and opening Debug closes the drawe
 	assert.equal(phonesShown(androidUi.get()), true, "after Off its phones still open in other tabs");
 });
 
+test("phones: the landing's Choose another phone opens the drawer beside the landing; the drawer a load opens again waits for the phone", (t) => {
+	t.after(() => androidUi.set({ phase: "landing", phones: { ...androidUi.get().phones, open: false, landing: false } }));
+	androidUi.set({ phase: "landing", debug: DEBUG_START, phones: { ...androidUi.get().phones, open: false, landing: false } });
+	uiPhonesOpen(true, true);
+	assert.deepEqual([phonesShown(androidUi.get()), sideOpen(androidUi.get())], [true, true]);
+	uiPhonesOpen(false);
+	assert.deepEqual([androidUi.get().phones.open, androidUi.get().phones.landing, phonesShown(androidUi.get())], [false, false, false]);
+	uiPhonesOpen(true);
+	assert.equal(phonesShown(androidUi.get()), false, "Open here's reload: it shows once the phone is on the page");
+	androidUi.set({ phase: "phone" });
+	assert.equal(phonesShown(androidUi.get()), true);
+});
+
 test("phones: the rows, the drawer's toast for a while, and its actions' session", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	t.after(() => {
@@ -1307,7 +1320,7 @@ test("phones: the rows, the drawer's toast for a while, and its actions' session
 	t.mock.timers.tick(1);
 	assert.equal(androidUi.get().phones.toast, null);
 	assert.equal(phonesApi(), null);
-	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async () => {}, rename: async () => null, download: async () => null, remove: async () => null };
+	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async () => {}, rename: async () => null, download: async () => null, remove: async () => null, start: async () => null };
 	setPhonesApi(api);
 	assert.equal(phonesApi(), api);
 	// A toast for the drawer's next showing (Open here's, carried across the reload), taken once.
@@ -1319,7 +1332,7 @@ test("phones: the rows, the drawer's toast for a while, and its actions' session
 
 test("phones: Open here's question: Save and open saves, then opens; Open opens; Cancel keeps the phone", (t) => {
 	const opened: Array<[string, boolean]> = [];
-	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async (k, save) => void opened.push([k.id, save]), rename: async () => null, download: async () => null, remove: async () => null };
+	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async (k, save) => void opened.push([k.id, save]), rename: async () => null, download: async () => null, remove: async () => null, start: async () => null };
 	setPhonesApi(api);
 	t.after(() => {
 		setPhonesApi(null);

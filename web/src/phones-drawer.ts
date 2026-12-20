@@ -113,16 +113,23 @@ export const appsLine = (s: PhoneSetup | null): string | null => (s?.apps ? apps
  * What a row's Open does for the tab (`tab`: its version, whether its phone is saved) and the page that runs the row's
  * phone: nothing for this tab's own or one no page runs (nor for a pre-v11 phone, which this page never runs); another
  * tab's says so; another release's page; here when this tab's phone is saved and of the same version (a reload, which
- * loses nothing saved), else a new tab.
+ * loses nothing saved), else a new tab. On the `landing`, where nothing runs yet, a phone of the tab's version (the
+ * card's own too) starts in this tab: Start this one.
  */
-export function openTarget(row: DrawerRow, tab: { v: AndroidVersion; saved: boolean }, release: DrawerRow["release"]): "none" | "toast" | "here" | "new-tab" | "release" {
-	if (row.run === "this") return "none";
+export function openTarget(
+	row: DrawerRow, tab: { v: AndroidVersion; saved: boolean }, release: DrawerRow["release"], landing = false,
+): "none" | "toast" | "here" | "new-tab" | "release" | "start" {
 	if (row.run === "other") return "toast";
+	if (row.run === "this" && !landing) return "none";
 	if (row.unreadable !== null || release === "gone") return "none";
 	if (release === "other") return "release";
 	if (row.key.id === LEGACY) return "none";
-	return tab.saved && tab.v === row.key.v ? "here" : "new-tab";
+	if (tab.v !== row.key.v) return "new-tab";
+	return landing ? "start" : tab.saved ? "here" : "new-tab";
 }
+/** The Continue card's Choose another phone: while version `v` (the card's) has two or more saved phones. */
+export const choosesAnother = (groups: readonly DrawerGroup[], v: AndroidVersion | null): boolean =>
+	v !== null && (groups.find((g) => g.v === v)?.rows.length ?? 0) >= 2;
 /** Why a row's Open does nothing (openTarget "none"). */
 export const openTip = (row: DrawerRow): string =>
 	row.run === "this" ? OPEN_THIS_TIP : row.unreadable !== null ? OPEN_UNREADABLE_TIP : row.release === "gone" ? OPEN_GONE_TIP : OPEN_LEGACY_TIP;

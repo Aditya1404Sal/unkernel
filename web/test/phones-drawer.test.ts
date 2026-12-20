@@ -4,7 +4,8 @@
 // totals line; when a phone was saved (relative, and exact on hover); the setup written at each save (setupOf) and its
 // line; the apps line; what Open does; the drawer opened again after Open's reload; and a rename: this tab's own at
 // once, a free phone under its lock, one another tab runs asked of that tab over the phones channel (which answers at
-// once, and says renamed once written); a pre-v11 phone an older page runs says so; Open here's question.
+// once, and says renamed once written); a pre-v11 phone an older page runs says so; Open here's question; and the
+// landing's pick: Choose another phone on the Continue card, Start this one in the drawer.
 //
 //   node --test web/test/phones-drawer.test.ts
 import test from "node:test";
@@ -14,7 +15,8 @@ import { lockOf } from "../src/android-versions.ts";
 import { PHONE_DEBUG_NONE, type AppRef, type DeviceUi } from "../src/android-ui.ts";
 import { savedLock, type PhonesMessage } from "../src/phone-locks.ts";
 import {
-	DRAWER_KEY, askRename, appsLine, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, openTip, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag, type DrawerRow,
+	DRAWER_KEY, askRename, appsLine, choosesAnother, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, openTip, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag,
+	type DrawerRow,
 } from "../src/phones-drawer.ts";
 import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
 import { OPEN_LEGACY_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
@@ -162,6 +164,29 @@ test("openTarget: none on this tab's row; the toast on another tab's; here for a
 	assert.equal(openTarget(legacy, unsaved17, "this"), "none");
 	assert.equal(openTip(legacy), OPEN_LEGACY_TIP);
 	assert.equal(openTarget(legacy, saved17, "other"), "release", "its own release's page");
+});
+
+test("openTarget on the landing: Start this one for a free phone of the page's version and for the card's own; another tab's stays the toast; other versions, releases and pre-v11 rows as on a running page", () => {
+	const row = (run: DrawerRow["run"], v: "17" | "16" = "17", unreadable: string | null = null): DrawerRow =>
+		({ key: { v, id: A }, name: "x", made: null, bytes: null, setup: "", apps: null, run, unreadable, release: "this", href: null, known: true });
+	const card = { v: "17" as const, saved: true };
+	assert.equal(openTarget(row(""), card, "this", true), "start");
+	assert.equal(openTarget(row("this"), card, "this", true), "start", "the card's own phone, as Continue my phone");
+	assert.equal(openTarget(row(""), { v: "17", saved: false }, "this", true), "start", "nothing runs yet: nothing is lost");
+	assert.equal(openTarget(row("other"), card, "this", true), "toast", "another tab runs it: it cannot start here");
+	assert.equal(openTarget(row("", "16"), card, "this", true), "new-tab", "another version's page");
+	assert.equal(openTarget(row(""), card, "other", true), "release");
+	assert.equal(openTarget(row(""), card, "gone", true), "none");
+	assert.equal(openTarget(row("", "17", "This page cannot read it."), card, "gone", true), "none");
+	assert.equal(openTarget({ ...row(""), key: { v: "17", id: LEGACY } }, card, "this", true), "none");
+});
+
+test("choosesAnother: the Continue card's Choose another phone shows only while its version has two or more saved phones", () => {
+	const r = (v: "17" | "16", id: string): DrawerRow => ({ key: { v, id }, name: "x", made: null, bytes: null, setup: "", apps: null, run: "", unreadable: null, release: "this", href: null, known: true });
+	assert.equal(choosesAnother([{ v: "17", rows: [r("17", A), r("17", B)] }], "17"), true);
+	assert.equal(choosesAnother([{ v: "17", rows: [r("17", A)] }, { v: "16", rows: [r("16", B), r("16", C)] }], "17"), false, "one phone of its version: no link");
+	assert.equal(choosesAnother([], "17"), false);
+	assert.equal(choosesAnother([{ v: "17", rows: [r("17", A), r("17", B)] }], null), false, "no card");
 });
 
 test('runsOf: this tab\'s lock is "this", another held one "other", a free one ""', () => {

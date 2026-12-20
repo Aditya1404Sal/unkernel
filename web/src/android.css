@@ -337,6 +337,12 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
 	#side > * { translate: none !important; transition: opacity .12s linear !important; }
 }
+/* A stacked landing opens the drawer below the welcome card (its Choose another phone): the card's margin grows with the
+   column (--side-h), which hangs from the card's foot. Without anchors it opens below the landing. */
+@supports (anchor-name: --a) {
+	#android[data-layout="stack"][data-phase="landing"] #welcome { anchor-name: --welcome; margin-bottom: var(--side-h, 0px); }
+	#android[data-layout="stack"][data-phase="landing"] #side { position-anchor: --welcome; top: anchor(bottom, 100%); }
+}
 
 /* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows
    (Screen, Android, Download: uppercase mono labels, mono values); the line of how it works; the requirements and the credits. */
@@ -636,6 +642,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* The welcome card (SaveCards.tsx WelcomeCard), at the top of the landing's column: Delete save quiet at the end of its row. */
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
 .android-welcome-delete { margin-left: auto; }
+.android-welcome-choose { align-self: flex-start; }
 .android-welcome-note { color: var(--color-fg); }
 /* Continue my phone (mockup v10.1 item 2 A): the starfield's green with smaller stars above and below its words, dark on
    the dark look's green (10:1), white on the light look's (5.25:1); .btn:disabled's dim stays. */

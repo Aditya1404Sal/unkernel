@@ -721,3 +721,44 @@ test("M9: a download's status line names the downloaded phone's version", () => 
 	assert.match(fnBody(src, "async function downloadOf("), /downloadBlob\(await fileOfSave\(m, \(part\) => slot\.file\(saved\.slot, part\)\), fileName\(m\), "phone", false, true, v\);/);
 	assert.match(fnBody(src, "async function downloadSaved("), /await downloadOf\(saved, slot, [^\n]*, k\.v\);/);
 });
+
+test("landing: the Continue card's Choose another phone opens the drawer beside the landing, only while its version has two or more saved phones", () => {
+	const cards = component("SaveCards.tsx");
+	const welcome = cards.slice(cards.indexOf("export function WelcomeCard("), cards.indexOf("export function UpdateCard("));
+	assert.match(welcome, /const choosing = useAndroidUi\(\(s\) => choosesAnother\(s\.phones\.groups, s\.savedPhone\?\.android \?\? null\)\);/);
+	assert.match(welcome, /\{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose"[^>]*aria-expanded=\{open\} aria-controls="phones-drawer"[^>]*onClick=\{\(\) => uiPhonesOpen\(!open, true\)\}>\{CHOOSE_PHONE\}<\/button>\}/);
+	assert.equal(literalIds.filter((x) => x === "choose-phone").length, 1);
+	assert.match(readFileSync(`${web}src/wasmdroid-text.ts`, "utf8"), /export const CHOOSE_PHONE = "Choose another phone", START_THIS_ONE = "Start this one";/);
+	assert.match(component("PhonesDrawer.tsx"), /\(document\.getElementById\("phone-name"\) \?\? document\.getElementById\("choose-phone"\)\)\?\.focus\(\{ preventScroll: true \}\);/, "Close gives the focus back to the link on the landing");
+	assert.match(readFileSync(`${web}src/android-side.ts`, "utf8"), /page\.querySelector<HTMLElement>\(page\.dataset\.phase === "landing" \? "#welcome" : "\.android-cc"\)/);
+});
+
+test("landing: Start this one makes the chosen phone the tab's and starts it at once; another tab's phone never starts; a stopped landing reloads into it", () => {
+	const src = page();
+	const start = fnBody(src, "async function startSaved(");
+	assert.match(start, /const got = await claimOpened\(\{ locks: navigator\.locks, phones, fits: pageRuns, open: k\.id, tries: 1 \}\);\n\t\tif \(!got\) return RUNS_OTHER_OPEN;/);
+	assert.ok(start.indexOf("takeKey(got.entry.key, got.held, got.entry.info.name, true);") > start.indexOf("const got = "));
+	assert.ok(start.indexOf("offerSaved(") > start.indexOf("takeKey(got.entry.key"));
+	assert.ok(start.lastIndexOf('choose("continue");') > start.indexOf("offerSaved("), "then Start, as Continue my phone");
+	assert.match(start, /if \(!tabHeld\) \{\n\t\topenHere\(k\);\n\t\treturn null;\n\t\}/, "a landing stopped for good: its reload continues it");
+	assert.ok(start.indexOf("if (androidUi.get().loading || receiveRuns) return START_WAITS;") < start.indexOf("const got = "), "a phone being added takes the tab first");
+	assert.match(src, /\tstart: startSaved,\n/);
+	assert.match(fnBody(src, "function offerLoaded("), /offerSaved\(r, gpu\);/);
+	const drawer = component("PhonesDrawer.tsx");
+	assert.match(drawer, /const target = tab \? openTarget\(row, tab, row\.release, landing\) : "none";/);
+	assert.match(drawer, /\{target === "start" && <button type="button" className="btn btn-sm ph-open" onClick=\{\(\) => void start\(\)\}>\{START_THIS_ONE\}<\/button>\}/);
+	assert.match(drawer, /\{target === "toast" && <button [^\n]*>\{landing \? START_THIS_ONE : OPEN_LABEL\}<\/button>\}/);
+	const other = drawer.slice(drawer.indexOf("const openOther = async () => {"), drawer.indexOf("const made = "));
+	assert.ok(other.indexOf('if (run === "other") return elsewhere(RUNS_OTHER_OPEN);') < other.indexOf('if (fresh === "start") return void start();'), "another tab's phone never starts");
+	assert.ok(other.includes('if (fresh === "start") return void start();'));
+});
+
+test("landing: Delete in the drawer of the phone the Continue card names: the card offers the newest other phone the tab can take, else it goes", () => {
+	const src = page();
+	assert.match(fnBody(src, "async function removeSaved("), /if \(androidUi\.get\(\)\.phase === "landing"\) void cardAfterDelete\(\);/);
+	const after = fnBody(src, "async function cardAfterDelete(");
+	assert.match(after, /offered = null;\n\tcardKey = null;\n\tuiWelcome\(null\);/);
+	assert.match(after, /claimPhone\(\{ v: version, locks: navigator\.locks, fits: pageRuns, open: null, list: /);
+	assert.ok(after.indexOf("offerSaved(") > after.indexOf("takeKey(got.key, got.held, got.pick.entry.info.name, true);"));
+	assert.doesNotMatch(after, /choose\(/, "the card waits for the visitor");
+});

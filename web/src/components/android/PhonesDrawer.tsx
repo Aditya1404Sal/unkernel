@@ -6,8 +6,10 @@
 // hover), its size, its setup and apps lines, and Open, Rename (the name a field in place), Download and Delete (which
 // asks in the row); android.ts does them (phonesApi). Always rendered, inert while hidden; listed again when it opens and
 // on its tick; a row another tab runs is checked against the locks again before its Open, Download or Delete says so.
-// Esc leaves a row's rename or question, else closes it, the focus back on the name label. PhonesToast: the drawer's
-// toast at the window's foot. OpenQuestion: Open here's question while this tab runs a phone.
+// Esc leaves a row's rename or question, else closes it, the focus back on the name label (on the landing, on the
+// Continue card's Choose another phone). On the landing, where nothing runs yet, a phone of the page's version has
+// Start this one instead of Open: it starts in this tab at once. PhonesToast: the drawer's toast at the window's foot.
+// OpenQuestion: Open here's question while this tab runs a phone.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { answerOpenAsk, phonesApi, phonesShown, takePhonesToastLater, uiPhonesOpen, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
 import { nameProblem } from "../../phone-names.ts";
@@ -17,7 +19,7 @@ import { openHref } from "../../tab-phone.ts";
 import {
 	CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
 	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
-	gbText,
+	START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 import { CheckIcon, PhonesIcon } from "../icons.tsx";
@@ -44,16 +46,17 @@ function follow(href: string) {
 	a.click();
 }
 
-/** Closes the drawer; the focus goes to the name label that opens it. */
+/** Closes the drawer; the focus goes to the name label that opens it, or on the landing to Choose another phone. */
 const close = () => {
 	uiPhonesOpen(false);
-	document.getElementById("phone-name")?.focus({ preventScroll: true });
+	(document.getElementById("phone-name") ?? document.getElementById("choose-phone"))?.focus({ preventScroll: true });
 };
 
 export function PhonesDrawer() {
 	const shown = useAndroidUi(phonesShown);
 	const groups = useAndroidUi((s) => s.phones.groups);
 	const tab = useAndroidUi((s) => s.tab);
+	const landing = useAndroidUi((s) => s.phase === "landing");
 	const box = useRef<HTMLElement>(null);
 	const [mode, setMode] = useState<{ key: string; kind: Mode } | null>(null);
 	const [now, setNow] = useState(() => new Date());
@@ -95,7 +98,7 @@ export function PhonesDrawer() {
 					<section key={g.v} className="ph-group" aria-label={`Android ${g.v}`}>
 						<h3 className="cc-group">Android {g.v}</h3>
 						{g.rows.map((r) => (
-							<Row key={rowKey(r)} row={r} tab={tab} now={now} names={g.rows.filter((o) => o !== r).map((o) => o.name)}
+							<Row key={rowKey(r)} row={r} tab={tab} landing={landing} now={now} names={g.rows.filter((o) => o !== r).map((o) => o.name)}
 								mode={mode?.key === rowKey(r) ? mode.kind : null} setMode={(m) => setMode(m && { key: rowKey(r), kind: m })}
 								toDrawer={() => box.current?.focus({ preventScroll: true })} />
 						))}
@@ -113,8 +116,9 @@ function Apps({ line }: { line: string }) {
 	return <p className="ph-apps">{at < 0 ? line : <>{line.slice(0, at)} · <b>{line.slice(at + 3)}</b></>}</p>;
 }
 
-function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
-	row: DrawerRow; tab: TabPhone | null; now: Date; names: readonly string[]; mode: Mode | null; setMode: (m: Mode | null) => void; toDrawer: () => void;
+function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
+	row: DrawerRow; tab: TabPhone | null; landing: boolean; now: Date; names: readonly string[]; mode: Mode | null; setMode: (m: Mode | null) => void;
+	toDrawer: () => void;
 }) {
 	const renameBtn = useRef<HTMLButtonElement>(null), delBtn = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null), no = useRef<HTMLButtonElement>(null);
 	const [value, setValue] = useState(row.name);
@@ -181,13 +185,22 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 		e.stopPropagation();
 		end(mode === "ask" ? delBtn : renameBtn);
 	};
-	const target = tab ? openTarget(row, tab, row.release) : "none";
+	const target = tab ? openTarget(row, tab, row.release, landing) : "none";
+	// Start this one (the landing): the phone starts in this tab, or the toast says why not.
+	const start = async () => {
+		if (busy) return;
+		setBusy(true);
+		const why = await (phonesApi()?.start(row.key) ?? Promise.resolve(null));
+		setBusy(false);
+		if (why) uiPhonesToast(why);
+	};
 	// Open on a row another tab ran: where it runs now decides.
 	const openOther = async () => {
 		const run = await runsNow();
 		if (run === "other") return elsewhere(RUNS_OTHER_OPEN);
 		void phonesApi()?.refresh();
-		const fresh = tab ? openTarget({ ...row, run }, tab, row.release) : "none";
+		const fresh = tab ? openTarget({ ...row, run }, tab, row.release, landing) : "none";
+		if (fresh === "start") return void start();
 		if (fresh === "here") return void phonesApi()?.open(row.key);
 		if (fresh === "new-tab") follow(openHref(location.pathname, row.key.v, row.key.id));
 		else if (fresh === "release") follow(row.href!);
@@ -219,9 +232,10 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 			{row.apps !== null && <Apps line={row.apps} />}
 			<div className="ph-actions">
 				{target === "here" && <button type="button" className="btn btn-sm ph-open" onClick={() => void phonesApi()?.open(row.key)}>{OPEN_LABEL}</button>}
+				{target === "start" && <button type="button" className="btn btn-sm ph-open" onClick={() => void start()}>{START_THIS_ONE}</button>}
 				{target === "new-tab" && <a className="btn btn-sm ph-open" href={openHref(location.pathname, row.key.v, row.key.id)} target="_blank" rel="noopener">{OPEN_LABEL}</a>}
 				{target === "release" && <a className="btn btn-sm ph-open" href={row.href!} target="_blank" rel="noopener" data-help={OPEN_RELEASE_TIP}>{OPEN_LABEL}</a>}
-				{target === "toast" && <button type="button" className="btn btn-sm ph-open" onClick={() => void openOther()}>{OPEN_LABEL}</button>}
+				{target === "toast" && <button type="button" className="btn btn-sm ph-open" onClick={() => void openOther()}>{landing ? START_THIS_ONE : OPEN_LABEL}</button>}
 				{target === "none" && <button type="button" className="btn btn-sm ph-open" aria-disabled="true" data-help={openTip(row)}>{OPEN_LABEL}</button>}
 				<button ref={renameBtn} type="button" className="cc-link ph-rename" onClick={rename}>{RENAME_LABEL}</button>
 				<button type="button" className="cc-link ph-dl" aria-disabled={row.run === "other" || busy || undefined}

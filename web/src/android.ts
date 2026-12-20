@@ -187,7 +187,7 @@ import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, is
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
-import { FILES_ENDED, OPEN_NOT_SAVED, openAskNote, openAskTitle, openMissed, openedHere, tabTitle } from "./wasmdroid-text.ts";
+import { FILES_ENDED, OPEN_NOT_SAVED, OPEN_UNREADABLE_TIP, RUNS_OTHER_OPEN, START_GONE, START_WAITS, openAskNote, openAskTitle, openMissed, openedHere, tabTitle } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { prefetchVersion, switchSet } from "./android-prefetch-version.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -208,7 +208,7 @@ import { PHONES_CHANNEL, PHONE_N_KEY, cpuLock, heldNames, holdLock, holdStore, p
 import { askRename, drawerAtNext, drawerGroups, renameInfo, renamePhone, runsOf, sameKey, setupOf, takeDrawerFlag, type DrawerRow } from "./phones-drawer.ts";
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
-import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab } from "./tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimOpened, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab } from "./tab-phone.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -1272,6 +1272,10 @@ function openOf(): { id: string | null; drawer: boolean } {
 	}
 }
 
+/** This page runs saved phone `e`: its build and memory are this page's (the claims' fits). */
+const pageRuns = (e: PhoneEntry): boolean =>
+	!!served && isSaved(e.saved) && !(saveBuildMismatch(e.saved.manifest, served) ?? memoryRefusal(e.saved.manifest, MEMORY_MIB));
+
 /**
  * The tab runs phone `key` from now (`held`: its lock, taken), named `name`; `saved`: it has a save. Its saved phone and
  * data disk are the tab's; the lock of the phone it ran before goes, and that phone stays as it is.
@@ -1428,9 +1432,67 @@ async function removeSaved(k: PhoneKey): Promise<string | null> {
 		keepTabPhone(null);
 		uiSavedPhone(null);
 		uiSavedCard(null);
+		if (androidUi.get().phase === "landing") void cardAfterDelete();
 	}
 	void refreshPhones();
 	void countDeletes();
+	return null;
+}
+
+/**
+ * The landing's Continue card after the drawer deleted its phone: it offers the newest other phone this tab can take
+ * (claimPhone; the deleted one's lock goes), else it goes, as Delete save's does. It waits for the visitor.
+ */
+async function cardAfterDelete() {
+	offered = null;
+	cardKey = null;
+	uiWelcome(null);
+	if (!tabHeld) return;
+	const got = await claimPhone({ v: version, locks: navigator.locks, fits: pageRuns, open: null, list: () => listPhones(version, { locks: navigator.locks }) })
+		.catch(() => null);
+	if (!got) return;
+	// Nothing else to offer, or the visit went on meanwhile: the claim's lock goes.
+	if (got.pick.kind !== "continue" || !isSaved(got.pick.entry.saved) || androidUi.get().phase !== "landing" || !tabHeld || offered) return got.held.release();
+	const saved = got.pick.entry.saved;
+	takeKey(got.key, got.held, got.pick.entry.info.name, true);
+	offerSaved(saved);
+	facts.saved = { made: saved.manifest.made, bytes: saved.manifest.bytes, release: saved.manifest.release, offered: true };
+}
+
+/**
+ * The landing drawer's Start this one: saved phone `k` becomes the tab's (claimOpened takes its lock, never another's;
+ * the lock of the phone the card offered goes) and starts at once, as Continue my phone does. A landing stopped for
+ * good holds no phone: its reload continues `k` (openHere). Not while a phone is added (a file, a share). A string: why not.
+ */
+async function startSaved(k: PhoneKey): Promise<string | null> {
+	if (androidUi.get().phase !== "landing") return null;
+	// A file that loads or a share received becomes the tab's phone at its end.
+	if (androidUi.get().loading || receiveRuns) return START_WAITS;
+	if (!tabHeld) {
+		openHere(k);
+		return null;
+	}
+	if (!sameKey(tabKey, k)) {
+		const phones = await listPhones(version, { locks: navigator.locks }).catch(() => [] as PhoneEntry[]);
+		const e = phones.find((x) => sameKey(x.key, k));
+		if (!e) return START_GONE;
+		const no = isSaved(e.saved) ? (saveBuildMismatch(e.saved.manifest, served!) ?? memoryRefusal(e.saved.manifest, MEMORY_MIB)) : null;
+		if (!isSaved(e.saved) || no) return no?.message ?? OPEN_UNREADABLE_TIP;
+		const got = await claimOpened({ locks: navigator.locks, phones, fits: pageRuns, open: k.id, tries: 1 });
+		if (!got) return RUNS_OTHER_OPEN;
+		// A phone that started meanwhile keeps the tab.
+		if (androidUi.get().phase !== "landing" || !tabHeld) {
+			got.held.release();
+			return null;
+		}
+		takeKey(got.entry.key, got.held, got.entry.info.name, true);
+		const m = e.saved.manifest;
+		offerSaved(e.saved);
+		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, chosen: true };
+	}
+	uiPhonesOpen(false);
+	status("saved phone", `another saved phone chosen, continuing it (${secs()} s)`);
+	choose("continue");
 	return null;
 }
 
@@ -1471,6 +1533,7 @@ setPhonesApi({
 	rename: renameSaved,
 	download: async (k) => (await downloadSaved(undefined, k, false)) || null,
 	remove: removeSaved,
+	start: startSaved,
 });
 
 /** The tab's shared hold on the version's stored files (holdTheStore), from its first visit's prune until its machine ends. */
@@ -2117,10 +2180,9 @@ async function main() {
 	// starts a new phone by itself: autoStart; Next "continue" continues it at once), its GPU check run beside the
 	// visit; else the pre-v11 phone of another build, whose update or gone card says which kept release runs it
 	// (choiceOf); else a new phone.
-	const fits = (e: PhoneEntry) => isSaved(e.saved) && !(saveBuildMismatch(e.saved.manifest, s) ?? memoryRefusal(e.saved.manifest, MEMORY_MIB));
 	const open = openOf();
 	const claim = await claimPhone({
-		v: version, locks, fits, open: open.id, start: next === "start",
+		v: version, locks, fits: pageRuns, open: open.id, start: next === "start",
 		list: () => listPhones(version, { locks }).catch((e: unknown) => {
 			status("saved phone", `not read: ${firstLine(e)}`);
 			return [];
@@ -3180,8 +3242,8 @@ async function fitsHere(m: SaveManifest, say: (x: string) => void, keep: (gpu: P
 	if (refused) throw refused;
 }
 
-/** A loaded or received phone (`r`, the tab's now) offered on the welcome card with its GPU check, and on the landing continued at once (true). */
-function offerLoaded(r: Saved, gpu: Promise<GpuCheck | null> | undefined): boolean {
+/** Saved phone `r` (the tab's now) on the welcome card, its GPU check begun (`gpu`: a load's own, else here). */
+function offerSaved(r: Saved, gpu?: Promise<GpuCheck | null>) {
 	const m = r.manifest;
 	offered = r;
 	cardKey = tabKey;
@@ -3190,6 +3252,10 @@ function offerLoaded(r: Saved, gpu: Promise<GpuCheck | null> | undefined): boole
 	offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
 	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 	uiWelcome({ note: null });
+}
+/** A loaded or received phone (`r`, the tab's now) offered on the welcome card with its GPU check, and on the landing continued at once (true). */
+function offerLoaded(r: Saved, gpu: Promise<GpuCheck | null> | undefined): boolean {
+	offerSaved(r, gpu);
 	const landing = androidUi.get().phase === "landing";
 	if (landing) choose("continue");
 	return landing;

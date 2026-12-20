@@ -3,7 +3,8 @@
 // Which phone a tab runs: the phone the drawer opened (OPEN_KEY), if no tab runs it; else the newest saved phone of the
 // tab's version that this page runs (build and memory) and no tab runs; else, with the pre-v11 phone of another build,
 // that phone's update card; else a new phone. The pre-v11 phone is never run here. claimPhone takes the pick's lock, so
-// two tabs that start at once never run one phone: the one refused picks again. New phone in a new tab's address
+// two tabs that start at once never run one phone: the one refused picks again; the landing drawer's Start this one
+// takes its phone's lock the same way (claimOpened), never another's. New phone in a new tab's address
 // (newTabHref) asks that tab for a new phone (takeNewTab); the drawer's Open in a new tab's (openHref) names the phone
 // in its fragment (android.html's first script takes it).
 
@@ -43,28 +44,47 @@ export async function newKey(v: AndroidVersion, locks: LockManager, rand?: Param
 	}
 }
 
+/** Saved phone `open` of `phones` when this page runs it (`fits`; never the pre-v11 one). */
+const openedOf = (phones: readonly PhoneEntry[], open: string, fits: (e: PhoneEntry) => boolean): PhoneEntry | undefined =>
+	phones.find((e) => e.key.id === open && e.key.id !== LEGACY && isSaved(e.saved) && fits(e));
+
+/**
+ * Saved phone `open` of `phones` with its lock, when this page runs it (`fits`, not pre-v11) and its lock comes within
+ * `tries` asks, `pauseMs` apart; else null, and no other phone's lock is taken. The landing drawer's Start this one, and
+ * claimPhone's opened phone.
+ */
+export async function claimOpened(o: {
+	locks: LockManager; phones: readonly PhoneEntry[]; fits: (e: PhoneEntry) => boolean; open: string; tries?: number; pauseMs?: number;
+}): Promise<{ entry: PhoneEntry; held: Held } | null> {
+	const { tries = 5, pauseMs = 250 } = o;
+	const opened = openedOf(o.phones, o.open, o.fits);
+	for (let i = 1; opened; i++) {
+		const held = await tryLock(o.locks, phoneLock(opened.key));
+		if (held) return { entry: opened, held };
+		if (i >= tries) break;
+		await new Promise((r) => setTimeout(r, pauseMs));
+	}
+	return null;
+}
+
 /**
  * The tab's phone (pickPhone, the phones that run from heldNames) and its lock: the pick's, taken with tryLock (one
  * another tab took meanwhile is picked again without it), or for "new" and "other-build" a new id's. The opened phone
  * (`open`: a reload's own, which the page before may still hold) is asked `tries` times, `pauseMs` apart, as the
- * number is. `start`: a new phone at once (Next "start"). `phones`: the version's phones as listed.
+ * number is (claimOpened). `start`: a new phone at once (Next "start"). `phones`: the version's phones as listed.
  */
 export async function claimPhone(o: {
 	v: AndroidVersion; locks: LockManager; list: () => Promise<PhoneEntry[]>; fits: (e: PhoneEntry) => boolean; open: string | null; start?: boolean;
 	rand?: Parameters<typeof newPhoneId>[0]; tries?: number; pauseMs?: number;
 }): Promise<{ pick: TabPick; key: PhoneKey; held: Held; phones: PhoneEntry[] }> {
-	const { tries = 5, pauseMs = 250 } = o;
 	const running = new Set(await heldNames(o.locks));
 	const phones = await o.list();
-	const opened = o.start || o.open === null ? undefined : phones.find((e) => e.key.id === o.open && e.key.id !== LEGACY && isSaved(e.saved) && o.fits(e));
-	for (let i = 1; opened; i++) {
-		const held = await tryLock(o.locks, phoneLock(opened.key));
-		if (held) return { pick: { kind: "continue", entry: opened }, key: opened.key, held, phones };
-		if (i >= tries) {
-			running.add(phoneLock(opened.key));
-			break;
-		}
-		await new Promise((r) => setTimeout(r, pauseMs));
+	if (!o.start && o.open !== null) {
+		const got = await claimOpened({ locks: o.locks, phones, fits: o.fits, open: o.open, tries: o.tries, pauseMs: o.pauseMs });
+		if (got) return { pick: { kind: "continue", entry: got.entry }, key: got.entry.key, held: got.held, phones };
+		// Another tab runs it: the newest free phone instead.
+		const was = openedOf(phones, o.open, o.fits);
+		if (was) running.add(phoneLock(was.key));
 	}
 	for (;;) {
 		const pick: TabPick = o.start ? { kind: "new" } : pickPhone({ phones, runs: (k) => running.has(phoneLock(k)), fits: o.fits, open: o.open });

@@ -921,6 +921,10 @@ export const appsText = (count: number, names: readonly string[]) => (count === 
 /** A phone this page cannot read, with the release it names when that could be read. */
 export const phoneUnreadable = (release: string | null) => (release ? `Saved on ${release}: this page cannot read it.` : "This page cannot read it.");
 export const OPEN_LABEL = "Open", RENAME_LABEL = "Rename";
+/** The landing's pick: the Continue card's link to the drawer, and each row's Start there. */
+export const CHOOSE_PHONE = "Choose another phone", START_THIS_ONE = "Start this one";
+export const START_GONE = "This phone is no longer saved in this browser.";
+export const START_WAITS = "A phone is being added to this browser: try again when it is done.";
 export const OPEN_THIS_TIP = "This phone runs in this tab.";
 export const OPEN_GONE_TIP = "No kept release of wasmdroid runs this phone.";
 export const OPEN_UNREADABLE_TIP = "This page cannot read this phone.";

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the side column's growth on a stacked page (src/android-side.ts growSide), on a fake element: its
-// height from where it is to the shown panel's (or 0), then auto at the height's transitionend; reduced motion at once.
+// height from where it is to the shown panel's (or 0), then auto at the height's transitionend; reduced motion at once;
+// and the scroll that brings the slim row (on the landing, the welcome card) to the page's top.
 //
 //   node --test web/test/android-side.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { growSide } from "../src/android-side.ts";
+import { growSide, scrollToRow } from "../src/android-side.ts";
 
 type Ended = { target: unknown; propertyName: string };
 
@@ -80,4 +81,18 @@ test("growSide: switching panels in the open column goes from the going panel's 
 	growSide(side.el, true, false, undefined, 500);
 	growSide(side.el, true, true, undefined, 320);
 	assert.deepEqual(side.set, ["auto", "auto"]);
+});
+
+test("scrollToRow: the stacked page scrolls the slim row to its top; on the landing the welcome card, the drawer under it", () => {
+	const at = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
+	const scrolled: number[] = [];
+	const page = (phase: string) => ({
+		dataset: { phase }, scrollTop: 100,
+		getBoundingClientRect: () => ({ top: 10 }),
+		querySelector: (sel: string) => (sel === ".android-cc" ? at(400) : sel === "#welcome" ? at(250) : null),
+		scrollTo: (o: { top: number }) => void scrolled.push(o.top),
+	}) as unknown as HTMLElement;
+	scrollToRow(page("phone"), true);
+	scrollToRow(page("landing"), true);
+	assert.deepEqual(scrolled, [490, 340]);
 });

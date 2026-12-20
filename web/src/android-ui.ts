@@ -340,8 +340,11 @@ export interface AndroidUi {
 	tab: TabPhone | null;
 	/** The Save card (null: closed). */
 	saveName: SaveNameUi | null;
-	/** The saved-phones drawer: open (it shows while a phone is on the page: phonesShown), its rows by version, its toast. */
-	phones: { open: boolean; groups: readonly DrawerGroup[]; toast: string | null };
+	/**
+	 * The saved-phones drawer: open (it shows while a phone is on the page, or on the landing when its Choose another
+	 * phone opened it, `landing`: phonesShown), its rows by version, its toast.
+	 */
+	phones: { open: boolean; landing: boolean; groups: readonly DrawerGroup[]; toast: string | null };
 	/** Open here's question while this tab runs a phone (OpenQuestion, PhonesDrawer.tsx): the phone to open, its words. */
 	openAsk: { key: PhoneKey; title: string; note: string } | null;
 }
@@ -371,7 +374,7 @@ export const androidUi = createStore<AndroidUi>({
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null, saveName: null,
-	phones: { open: false, groups: [], toast: null }, openAsk: null,
+	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -772,8 +775,11 @@ export const termApi = () => termApiNow;
 export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
 /** The Debug panel shows: open, and not off. */
 export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
-/** The saved-phones drawer shows: open, while a phone is on the page (its label and More are there then). */
-export const phonesShown = (s: AndroidUi) => s.phones.open && s.phase === "phone";
+/**
+ * The saved-phones drawer shows: open, while a phone is on the page (its label and More are there then), or on the
+ * landing when the Continue card's Choose another phone opened it.
+ */
+export const phonesShown = (s: AndroidUi) => s.phones.open && (s.phase === "phone" || (s.phase === "landing" && s.phones.landing));
 /** The side column (#side) is open: it shows the Debug panel or the saved-phones drawer. */
 export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
@@ -791,9 +797,14 @@ export function uiDebugOpen(open: boolean) {
 		return { popover: false, phones: { ...s.phones, open: false }, debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" } };
 	});
 }
-/** Opens the saved-phones drawer (More's popover and the Debug panel close: it takes the side column), or closes it. */
-export function uiPhonesOpen(open: boolean) {
-	androidUi.set((s): Partial<AndroidUi> => (open ? { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: true } } : { phones: { ...s.phones, open: false } }));
+/**
+ * Opens the saved-phones drawer (More's popover and the Debug panel close: it takes the side column), or closes it;
+ * `landing`: from the Continue card, so it shows on the landing too.
+ */
+export function uiPhonesOpen(open: boolean, landing = false) {
+	androidUi.set((s): Partial<AndroidUi> => (open
+		? { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: true, landing } }
+		: { phones: { ...s.phones, open: false, landing: false } }));
 }
 /** The drawer's rows (android.ts, at each refresh). */
 export const uiPhones = (groups: readonly DrawerGroup[]) => androidUi.set((s) => ({ phones: { ...s.phones, groups } }));
@@ -828,6 +839,8 @@ export interface PhonesApi {
 	/** Downloads phone `k` as one file; null once downloaded. */
 	download(k: PhoneKey): Promise<string | null>;
 	remove(k: PhoneKey): Promise<string | null>;
+	/** The landing's Start this one: phone `k` becomes the tab's and starts at once; a string is why not. */
+	start(k: PhoneKey): Promise<string | null>;
 }
 let phonesApiNow: PhonesApi | null = null;
 export const uiOpenAsk = (openAsk: AndroidUi["openAsk"]) => androidUi.set({ openAsk });

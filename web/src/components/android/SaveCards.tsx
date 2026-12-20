@@ -12,6 +12,8 @@
 // fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary,
 // in starlight green) and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
 // (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
+// While its version has two or more saved phones, Choose another phone (#choose-phone) opens the saved-phones drawer
+// beside the landing (PhonesDrawer.tsx), whose Start this one starts another phone than the newest.
 // In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
 // and the save's release, or on an older page whose save is on the newest release that it is newer; Continue on it,
 // #continue-old, primary, and Start a new phone on the latest, #start-latest, which on the latest's own page waits for
@@ -20,9 +22,10 @@
 // (#delete-unreadable, which asks first) and, on a release's own page, the link to the latest page (#open-latest).
 // android.ts wires their buttons. The welcome and update cards' Start buttons wait while a file loads.
 import { useEffect, useRef } from "react";
-import { answerDeleteSave, answerSaveName, newSaveName, saveNameOk, typeSaveName, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
+import { answerDeleteSave, answerSaveName, newSaveName, phonesShown, saveNameOk, typeSaveName, uiPhonesOpen, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
+import { choosesAnother } from "../../phones-drawer.ts";
 import {
-	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
+	CANCEL_LABEL, CHOOSE_PHONE, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
 	SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
@@ -122,6 +125,8 @@ export function WelcomeCard() {
 	const welcome = useAndroidUi((s) => (s.phase === "landing" ? s.welcome : null));
 	const ready = useAndroidUi((s) => s.circle.kind === "ready" && !s.loading);
 	const name = useAndroidUi((s) => s.tab?.name ?? "");
+	const choosing = useAndroidUi((s) => choosesAnother(s.phones.groups, s.savedPhone?.android ?? null));
+	const open = useAndroidUi(phonesShown);
 	if (!saved?.mine || !welcome) return null;
 	return (
 		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
@@ -135,6 +140,8 @@ export function WelcomeCard() {
 				<button id="start-new" type="button" className="btn btn-sm" disabled={!ready}>{START_NEW_LABEL}</button>
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>
+			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-expanded={open} aria-controls="phones-drawer"
+				onClick={() => uiPhonesOpen(!open, true)}>{CHOOSE_PHONE}</button>}
 		</section>
 	);
 }
