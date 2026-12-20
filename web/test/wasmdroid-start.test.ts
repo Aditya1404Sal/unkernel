@@ -455,10 +455,11 @@ test("android.ts: the visits until Start are settleVisit's, `current` is only it
 	assert.ok(fn("async function setVisitFor(").includes("signal: AbortSignal.any([signal, stop.signal])"));
 });
 
-test("android.ts: a visit waits for a running hold prune before it downloads or prunes", () => {
-	const at = visit.indexOf("await holdPrune;");
-	assert.ok(at >= 0, "visitFor awaits holdPrune");
-	for (const later of ["storeItems(", "await prune("]) assert.ok(visit.indexOf(later) > at, later);
+test("android.ts: a visit holds the store, its one prune through holdStore, before it downloads", () => {
+	const at = visit.indexOf("await holdTheStore(");
+	assert.ok(at >= 0, "visitFor holds the store");
+	assert.ok(visit.indexOf("storeItems(") > at, "storeItems(");
+	assert.ok(!visit.includes("await prune("), "no prune of its own");
 });
 
 test("android.ts: a receive's end is the visit's receipt", () => {
@@ -480,7 +481,7 @@ test("android.ts: a throw in the receive's last step still ends its receipt, wit
 });
 
 test("android.ts: a share load that gets its phone asks to keep the browser's storage, as a visit does", () => {
-	const at = recv.indexOf('if (out.kind === "received" && isSaved(saved))');
+	const at = recv.indexOf('if (out.kind === "received" && isSaved(saved) && into.k');
 	assert.ok(at >= 0);
 	const received = recv.slice(at, recv.indexOf("return null;", at));
 	assert.ok(received.includes("void askPersist().then((on) => (facts.persist = on));"));

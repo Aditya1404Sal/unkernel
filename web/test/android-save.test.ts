@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker; Share's too), when a save asks before it
-// replaces the browser's saved phone (saved-phone.ts replaceNeeded; android-ui.ts askReplace), and the save itself
+// Save my phone without a DOM: why a press is refused (android-cpus.ts saveBlocker; Share's too), a save and a load that
+// ask nothing (each tab saves its own phone; a loaded file is a new phone), and the save itself
 // (android-gpu.ts savePhone) on a fake machine, an in-memory OPFS and in-process pool workers: the pieces made from the
 // paused memory in place, the phone going on, its progress, the files and the manifest in the browser's folder, the room refusal
 // that writes nothing, and a failed save that leaves the previous one. And Continue (android-gpu.ts continuePhone): the
@@ -21,10 +21,9 @@ import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { saveBlocker } from "../src/android-cpus.ts";
 import { NoRoom, continuePhone, saveGpuSnapshot, savePhone, type AndroidGpuFacts } from "../src/android-gpu.ts";
 import { NotRestored, checkSaveManifest, notRestored, restoreTwice, type LookSeen, type SaveManifest } from "../src/android-manifest.ts";
-import { androidUi, answerReplace, askReplace } from "../src/android-ui.ts";
 import { VERSIONS } from "../src/android-versions.ts";
 import { servedBuild } from "../src/releases.ts";
-import { isSaved, replaceNeeded, savedPhone, type Saved } from "../src/saved-phone.ts";
+import { isSaved, savedPhone, type Saved } from "../src/saved-phone.ts";
 import { addPhone, newPhoneId, phoneDisk, phoneSlot } from "../src/saved-phones.ts";
 import { handlePiece, replyTransfer, type PieceJob, type PieceReply } from "../src/save-pool-worker.ts";
 import { keptRead, phoneGpuFacts, savedGpuOf } from "../src/wasmdroid-gpu-check.ts";
@@ -32,7 +31,7 @@ import { parseSavedGpu, type GpuCheck, type SavedGpu } from "../src/wasmdroid-re
 import { FINGER_DOWN, SAVE_NOT_HOME, SAVE_RUNNING, SHARE_RUNS, coresNote, roomLine } from "../src/wasmdroid-text.ts";
 import { blobSave, loadFile, readFile } from "../src/wasmdroid-file.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
-import { saveManifest, savedIn } from "./save-manifest.ts";
+import { savedIn } from "./save-manifest.ts";
 
 const CHUNK = 65536, PAGE = 4096;
 /** The fake machine's data disk image (kwsparse: its header, 3 block indices, 3 blocks). */
@@ -62,33 +61,10 @@ test("save refusals", () => {
 	assert.equal(saveBlocker({ ...clear, sharing: false }), undefined);
 });
 
-test("same phone re-saves without a question", () => {
-	assert.equal(replaceNeeded(null, "p"), false);
-	assert.equal(replaceNeeded(saveManifest({ phoneId: "p" }), "p"), false);
-	assert.equal(replaceNeeded(saveManifest({ phoneId: "q" }), "p"), true);
-});
-
-test("askReplace opens the question in the store; answerReplace answers it; a second question answers the first no", async () => {
-	const first = askReplace("today 14:02");
-	assert.equal(androidUi.get().replaceAsk?.when, "today 14:02");
-	assert.equal(androidUi.get().replaceAsk?.android, null, "the visit's own saved phone");
-	const second = askReplace("yesterday 09:00");
-	assert.equal(await first, false);
-	assert.equal(androidUi.get().replaceAsk?.when, "yesterday 09:00");
-	answerReplace(true);
-	assert.equal(await second, true);
-	assert.equal(androidUi.get().replaceAsk, null);
-	answerReplace(false); // nothing open: nothing happens
-	// A loaded file of another version: the question names that version (SaveCards.tsx: replaceAskOf).
-	const other = askReplace("today 09:00", "16");
-	assert.equal(androidUi.get().replaceAsk?.android, "16");
-	answerReplace(false);
-	assert.equal(await other, false);
-	const cards = readFileSync(new URL("../src/components/android/SaveCards.tsx", import.meta.url), "utf8");
-	assert.match(cards, /title=\{replaceAskOf\(ask\?\.android \?\? null\)\}/);
-	// Load from file asks nothing: it adds the file as a new phone.
-	assert.match(androidTs(), /add: \(v, m, put\) => addPhone\(v, m, put, \{ id: newPhoneId\(\) \}\)/);
-	assert.doesNotMatch(androidTs(), /replace: \(made, of\)/);
+test("a save asks nothing: Load from file adds the file as a new phone under a lock of its own", () => {
+	const src = androidTs();
+	assert.match(src, /add: async \(v, m, put\) => \{\n\t*const k = await newKey\(v, navigator\.locks\);\n\t*try \{\n\t*const r = await addPhone\(v, m, put, \{ id: k\.key\.id \}\);/);
+	assert.doesNotMatch(src, /replace: \(made, of\)/);
 });
 
 test("savedGpuOf: the capsets a fresh boot's guest got, as gpu.json holds them", () => {

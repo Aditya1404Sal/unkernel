@@ -125,13 +125,17 @@ const versionsWords = (vs: readonly AndroidVersion[]) => (vs.length < 2 ? vs.joi
 /** The landing's line when other served versions keep a saved phone (`vs`, ascending): where to continue it. */
 export const otherSavesText = (vs: readonly AndroidVersion[]) =>
 	(vs.length === 1 ? `Your Android ${vs[0]} saved phone is kept: switch to ${vs[0]} to continue it.` : `Your Android ${versionsWords(vs)} saved phones are kept: switch to one to continue it.`);
+/** A saved phone the full Delete keeps, by its name (the circle only), and their count (the status line). */
+export const phoneStays = (name: string) => `${name} stays (another tab runs it)`;
+export const savedStay = (n: number) => (n === 1 ? "1 saved phone stays" : `${n} saved phones stay`);
 /**
- * What the circle says after the full Delete: DELETED_TEXT, or what stays of the other versions (deleteOthers): their
- * saved phones, and the files of those another tab runs.
+ * What the circle says after the full Delete: DELETED_TEXT, or what stays: the version's saved phones another tab runs
+ * (`phones`, by name), the other versions' saved phones (deleteOthers), and the files of those another tab runs.
  */
-export function deletedText(o?: { stays: readonly AndroidVersion[]; skipped: readonly AndroidVersion[] }): string {
-	if (!o || (!o.stays.length && !o.skipped.length)) return DELETED_TEXT;
+export function deletedText(o?: { stays: readonly AndroidVersion[]; skipped: readonly AndroidVersion[]; phones?: readonly string[] }): string {
+	if (!o || (!o.stays.length && !o.skipped.length && !o.phones?.length)) return DELETED_TEXT;
 	const out = ["Deleted."];
+	for (const name of o.phones ?? []) out.push(`${phoneStays(name)}.`);
 	if (o.stays.length) out.push(`Your Android ${versionsWords(o.stays)} saved ${o.stays.length === 1 ? "phone stays" : "phones stay"}.`);
 	if (o.skipped.length) out.push(o.skipped.length === 1 ? `Android ${o.skipped[0]} is open in another tab, so its files stay.` : `Android ${versionsWords(o.skipped)} are open in other tabs, so their files stay.`);
 	return out.join(" ");
@@ -154,6 +158,8 @@ export const RESTART_ASK = "Restart Android?";
 export const DELETE_DOWNLOAD_LABEL = "Delete download";
 export const deleteDownloadNote = (bytes: number) => `Stops Android and deletes the ${MB(bytes)} MB this browser keeps for wasmdroid`;
 export const DELETE_OTHER_TAB = "wasmdroid is open in another tab. Close the other wasmdroid tab first, then retry.";
+/** No phone number is free (phone-locks.ts PHONES_MAX): the circle's failed card. */
+export const PHONES_FULL = "8 phones run in this browser already. Close one of their tabs, then retry.";
 export const deleteFailed = (why: string) => `Could not delete: ${why}. Close other wasmdroid tabs, then retry.`;
 export const NO_STORAGE = "This browser refused the page's storage, so it cannot do this. Reload the page instead.";
 /** A download kept in storage (not only in memory) can be deleted. */
@@ -174,13 +180,6 @@ export const SAVE_PHONE_LABEL = "Save my phone";
 /** The card after a save: its title, its facts (savedFacts) and its button. */
 export const SAVED_TITLE = "Saved in this browser";
 export const NOT_NOW = "Not now";
-/** The question before a save that replaces another phone's save (with replaceNote), and its button. */
-export const REPLACE_ASK = "Replace your saved phone?";
-/** REPLACE_ASK naming version `v` (a loaded file's, when it is not the visit's); null: REPLACE_ASK. */
-export const replaceAskOf = (v: AndroidVersion | null) => (v ? `Replace your Android ${v} saved phone?` : REPLACE_ASK);
-/** `when` the saved phone was made (savedWhen); null: a saved phone this page cannot read, with no time it can read. */
-export const replaceNote = (when: string | null) => (when ? `The phone saved ${when} is replaced by this one.` : "The saved phone this page cannot read is replaced by this one.");
-export const REPLACE_LABEL = "Replace";
 /** A save's size: MB under a gigabyte, else GB with one decimal. */
 export const sizeText = (bytes: number) => (bytes < 999.5e6 ? `${MB(bytes)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 /** The saved card's facts: the save's size and the time of day it was made (in `tz`). */

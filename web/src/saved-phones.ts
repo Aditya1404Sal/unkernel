@@ -93,7 +93,7 @@ export async function writeInfo(k: PhoneKey, info: PhoneInfo, root?: FileSystemD
 }
 
 /** The ids of version `v`'s phone folders (none made). */
-async function phoneIds(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<string[]> {
+export async function phoneIds(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<string[]> {
 	const ids: string[] = [];
 	try {
 		for await (const n of ((await phonesFolder(v, root, false)) as ListableDir).keys()) if (PHONE_ID.test(n)) ids.push(n);

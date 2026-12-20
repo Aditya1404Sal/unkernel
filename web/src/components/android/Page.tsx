@@ -8,7 +8,7 @@
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
 // visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a switch of the
-// Android version (AndroidQuestion.tsx), of a save that replaces another phone's and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
+// Android version (AndroidQuestion.tsx) and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
@@ -34,7 +34,7 @@ import { Phone } from "./Phone.tsx";
 import { RelaySheet } from "./RelaySheet.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
-import { DeleteSaveQuestion, ReplaceQuestion } from "./SaveCards.tsx";
+import { DeleteSaveQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
 
 const MOBILE = isMobile();
@@ -89,7 +89,6 @@ export function Page() {
 			<RestartQuestion />
 			<AndroidQuestion />
 			<HelpTip />
-			<ReplaceQuestion />
 			<ShareQuestion />
 			<ReceiveRunningQuestion />
 			<DeleteSaveQuestion />

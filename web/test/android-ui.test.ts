@@ -4,7 +4,8 @@
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
-// (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends), the files
+// (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends; the tab's own
+// start mark), the tab's phone (uiTab, uiPhoneNumber), the files
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
@@ -38,6 +39,7 @@ import {
 	CRASH_ROWS_MAX, PHONE_DEBUG_NONE, crashGroups, debugOff, debugShown, newestCrash, phoneDebugOf, uiCrashes, uiDebugOpen, uiDebugTab, uiPhoneDebug, type AndroidUi, type CrashKind,
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
+import { uiPhoneNumber, uiTab } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -1132,4 +1134,33 @@ test("crashGroups: your app's rows first, then other apps, newest first in each"
 	assert.equal(newestCrash(rows)?.id, 4);
 	assert.equal(newestCrash([crash(7, 10), crash(8, 10)])?.id, 8);
 	assert.equal(newestCrash([]), null);
+});
+
+test("uiTab: sets the tab and debug.phone to its number", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, tab: null }));
+	androidUi.set({ debug: DEBUG_START, tab: null });
+	const tab = { n: 3, v: "17" as const, id: "0123456789abcdef", name: "hallowing-woods-23", saved: false };
+	uiTab(tab);
+	assert.deepEqual(androidUi.get().tab, tab);
+	assert.equal(androidUi.get().debug.phone, 3);
+	// The tab's phone that is saved now; null keeps the number.
+	uiTab({ ...tab, saved: true });
+	assert.equal(androidUi.get().tab?.saved, true);
+	uiTab(null);
+	assert.deepEqual([androidUi.get().tab, androidUi.get().debug.phone], [null, 3]);
+	// The number alone, known before the tab's phone is (main takes it first).
+	uiPhoneNumber(5);
+	assert.equal(androidUi.get().debug.phone, 5);
+});
+
+test("reloadWith: removes the tab's own start mark, startMarkOf its number, never /v10/'s", (t) => {
+	const removed: string[] = [];
+	stubGlobal(t, "sessionStorage", { setItem: () => {} });
+	stubGlobal(t, "localStorage", { removeItem: (k: string) => removed.push(k) });
+	stubGlobal(t, "location", { reload: () => {} });
+	t.after(() => androidUi.set({ debug: DEBUG_START, share: null, toast: null }));
+	androidUi.set({ saving: false, loading: false, receive: null, share: null, noStorage: false });
+	uiPhoneNumber(2);
+	reloadWith("restart");
+	assert.deepEqual(removed, ["wasmdroid.starting:2"]);
 });

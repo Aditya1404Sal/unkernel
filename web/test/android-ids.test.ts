@@ -51,7 +51,7 @@ test("the prefixed ids are files-tab-, res-, look- and relay-os-", () => {
 test("the wired ids are each rendered exactly once", () => {
 	const once = ["android", "start", "delete", "copy-link", "copy-link-text", "retry", "ts", "left", "fb", "row-back", "row-home", "row-apps",
 		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
-		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "replace-ask", "saved-card", "save-room",
+		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "saved-card", "save-room",
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
 		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
 		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-down", "relay-ours", "about-relay", "relay-run", "relay-link", "relay-use-mine",
@@ -103,7 +103,7 @@ test("the landing: Android above Screen when the page serves more than one versi
 	// android.ts names the served versions only, readable saves only, once it has read the visit's own.
 	const page = readFileSync(`${web}src/android.ts`, "utf8");
 	const at = page.indexOf("void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});");
-	assert.ok(at > page.indexOf("const found = await phone.withLock(() => phone.read(), holds);"), "after the visit's own saved phone is read under the lock");
+	assert.ok(at > page.indexOf("const claim = await claimPhone("), "after the tab's phone is claimed");
 });
 
 test("the screen question names the size and says whether a saved phone stays; Restart Android's own question is unchanged", () => {
@@ -208,18 +208,22 @@ test("the Debug panel's bug is Lucide's icon: THIRD-PARTY.md's part on the page 
 test("delete branch: a saved phone that stays is told to the page; deleteStored loops over clearedKeys", () => {
 	const src = readFileSync(`${web}src/android.ts`, "utf8");
 	const branch = src.slice(src.indexOf('if (next === "delete" || next === "delete-download")'));
-	const at = branch.indexOf("phone.read()"), ui = branch.indexOf("uiSavedPhone("), circle = branch.indexOf('setCircle({ kind: "deleted"');
-	assert.ok(at > 0 && at < ui && ui < circle, "uiSavedPhone( sits between phone.read() and the deleted circle");
-	assert.match(branch.slice(at, ui), /isSaved\(kept\)/);
-	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of clearedKeys\(saved, START_MARK\)\)/);
-	assert.match(branch, /if \(!all && out\.kind === "deleted" && kept === null && !othersSaved\) forgetChoices\(/);
-	// The full Delete only: the other served versions, each under its own lock, before this version's lock goes.
-	const others = branch.indexOf("left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));");
-	assert.ok(others > 0 && others < branch.indexOf("releaseLock();") && others < circle, "deleteOthers before the lock goes and the circle");
-	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tleft = await deleteOthers\(/);
+	const at = branch.indexOf("listPhones(version"), ui = branch.indexOf("uiSavedPhone("), circle = branch.indexOf('setCircle({ kind: "deleted"');
+	assert.ok(at > 0 && at < ui && ui < circle, "uiSavedPhone( sits between the version's phones read and the deleted circle");
+	assert.match(branch.slice(at, ui), /isSaved\(newest\.saved\)/);
+	assert.match(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8"), /for \(const k of o\.mark === null \? \(choices \? CHOICE_KEYS : \[\]\) : clearedKeys\(choices, o\.mark\)\)/);
+	assert.match(branch, /if \(!all && out\.kind === "deleted" && !stays && !othersSaved\) forgetChoices\(/);
+	// The full Delete only: the other served versions, each while no tab runs it, before the circle.
+	const others = branch.indexOf("others = await deleteOthers(version, pageVersions, lockIfFree(locks));");
+	assert.ok(others > 0 && others < circle, "deleteOthers before the circle");
+	assert.match(branch, /if \(all && out\.kind === "deleted"\) \{\n\t\t\ttry \{\n\t\t\t\tothers = await deleteOthers\(/);
 	assert.match(branch, /setCircle\(\{ kind: "deleted", \.\.\.\(stays \? \{ saved: true \} : \{\}\), \.\.\.\(leftWords\.length \? \{ others: left \} : \{\}\), \.\.\.\(onlyThis \? \{ download: version \} : \{\}\) \}\)/);
+	// Names go to the circle only: the status line counts them (savedStay).
+	assert.match(branch, /const left = \{ \.\.\.others, skipped, phones: stored\.phones \};/);
+	assert.match(branch, /savedStay\(stored\.phones\.length\)/);
+	assert.ok(!/status\([^;]*stored\.phones\.(?!length)/.test(branch), "no phone name on a status line");
 	// Delete download names the version only on a page of more than one, with no saved phone of it left.
-	assert.match(branch, /const onlyThis = !all && !stays && pageVersions\.length > 1 && \(await othersKeep\(version\)\.catch\(\(\) => false\)\);/);
+	assert.match(branch, /const onlyThis = !all && !stays && !stored\.files && pageVersions\.length > 1 && \(await othersKeep\(version\)\.catch\(\(\) => false\)\);/);
 	const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [readFileSync(`${d}/${e.name}`, "utf8")] : []);
 	const every = [...walk(`${web}src`), ...walk(`${web}test`)];
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
@@ -283,4 +287,101 @@ test("renew: newPhone's set restore passes renew true; continueTo passes false",
 	assert.equal(src.split("renewFor(").length - 1, 2, "no other restore picks its renewal");
 	assert.equal(src.split("phoneRuns(").length - 1, 3, "the function and its two uses");
 	assert.match(body("async function wakeRestored("), /await restoreWake\(vm, \{\n\t\trenew: from\.renew, network: !!net,\n/);
+});
+
+/** android.ts's function `name`'s body (to its closing brace at the line start). */
+const fnBody = (src: string, from: string): string => {
+	const at = src.indexOf(from);
+	assert.ok(at >= 0, from);
+	return src.slice(at, src.indexOf("\n}\n", at));
+};
+const page = () => readFileSync(`${web}src/android.ts`, "utf8");
+
+test("tabs: main takes the phone number before any request to the Worker and shows PHONES_FULL when none is free", () => {
+	const main = fnBody(page(), "async function main(");
+	const normal = main.slice(main.indexOf("const support = await checkSupport();"));
+	const n = normal.indexOf("const n = await tabNumber(locks);");
+	assert.ok(n > 0, "the number in main's own path");
+	for (const req of ["siteGpu()", "startSession(", "openStore(", "claimPhone(", "startPhone(", "sweepDisks("]) assert.ok(normal.indexOf(req) > n, `${req} after the number`);
+	assert.ok(normal.indexOf("webCpuBlocker(") < n, "after the support checks");
+	assert.match(normal.slice(n), /^const n = await tabNumber\(locks\);\n\tif \(n === null\) \{\n\t\tstatus\("stage", `not started: \$\{PHONES_FULL\}`\);\n\t\treturn setCircle\(\{ kind: "failed", text: PHONES_FULL \}\);\n\t\}/);
+	// The number goes into sessionStorage for the reload, and the store has it before the phone is known.
+	const take = fnBody(page(), "async function tabNumber(");
+	assert.match(take, /takePhoneNumber\(\{ locks, last \}\)/);
+	assert.match(take, /sessionStorage\.setItem\(PHONE_N_KEY, String\(got\.n\)\)/);
+	assert.match(take, /uiPhoneNumber\(got\.n\);/);
+	// No one-tab lock any more: the phone's, the store's and the number's.
+	assert.ok(!/\b(takeLock|oneTab)\(/.test(page()));
+	const sweep = normal.indexOf("sweepDisks({ locks })");
+	assert.ok(sweep > n && sweep < normal.indexOf("const claim = await claimPhone("), "the sweep before the claim");
+});
+
+test("tabs: boot() resets only the tab's phone disk; seedData and the continue's seed use it; create() passes every restore through onStore", () => {
+	const src = page();
+	assert.equal(src.split("resetDataDisk(").length - 1, 1, "one reset");
+	assert.match(fnBody(src, "async function boot("), /await resetDataDisk\(disk\);/);
+	assert.equal(src.split("importDataDisk(").length - 1, 2, "two seeds");
+	assert.match(fnBody(src, "async function seedData("), /importDataDisk\(bytes, \{ \.\.\.disk, size: m\.data\.diskSize/);
+	assert.match(fnBody(src, "async function continueSaved("), /importDataDisk\(bytes, \{ \.\.\.disk, size: d\.diskSize/);
+	// The tab's disk is its phone's; plans and saves name the version's.
+	assert.match(fnBody(src, "function takeKey("), /\n\tdisk = phoneDisk\(key\);/);
+	assert.match(src, /const p = planOf\(r\.m, r\.url, PAGE, s, !!net, versionDisk, RES\[res\]\);/);
+	assert.match(src, /gl: s\.gl, disk: versionDisk, store: disk,/);
+	const create = fnBody(src, "async function create(");
+	assert.match(create, /onStore\(restore\.disks, 0, "kwdisk:" \+ disk\.name \+ "-" \+ disk\.version\)/);
+	assert.match(create, /disks: \[\{ kind: "data", template: "bundled", \.\.\.disk \}\]/);
+	assert.match(create, /restore: onDisk, transferRestore: true/);
+});
+
+test("tabs: Start a new phone claims a new id and removes no saved phone", () => {
+	const src = page();
+	const fresh = fnBody(src, "async function newPhone(");
+	assert.match(fresh, /if \(androidUi\.get\(\)\.tab\?\.saved\) await newTabPhone\(\);/);
+	assert.ok(fresh.indexOf("await newTabPhone();") < fresh.indexOf("enterPhone("), "before the phone starts");
+	const tab = fnBody(src, "async function newTabPhone(");
+	assert.match(tab, /const \{ key, held \} = await newKey\(version, navigator\.locks\);/);
+	assert.match(tab, /takeKey\(key, held, madeUpName\(knownNames\), false\);/);
+	for (const body of [fresh, tab]) assert.ok(!/\.remove\(|removePhone\(/.test(body), "nothing removed");
+	// takeKey lets the old phone's lock go only once the new one is held.
+	const take = fnBody(src, "function takeKey(");
+	assert.ok(take.indexOf("tabHeld.release()") > 0);
+	assert.match(src, /start: next === "start"/);
+});
+
+test("tabs: the store prunes only through holdStore", () => {
+	const src = page();
+	assert.equal(src.split("vstore.prune(").length - 1, 1, "one prune");
+	assert.equal(src.split("holdStore({").length - 1, 1);
+	const visit = fnBody(src, "async function visitFor(");
+	assert.match(visit, /await holdTheStore\(plan \? \(\) => prune\(keepOf\(\)\) : async \(\) => \{\}\);/);
+	assert.ok(!/await prune\(/.test(visit), "no second prune");
+	assert.ok(!/\b(holdPrune|visitKeep)\b/.test(src), "the old-save hold's prune is gone");
+	const hold = fnBody(src, "function holdTheStore(");
+	assert.match(hold, /holdStore\(\{ locks: navigator\.locks, v: version, prune \}\)/);
+	// A failed prune is noted (no name) and the store held all the same.
+	assert.match(hold, /return holdLock\(navigator\.locks, storeLock\(version\), "shared"\);/);
+	// Held until the machine ends, with the phone's lock (releaseTab).
+	assert.match(fnBody(src, "function releaseTab("), /storeHeld = null;/);
+});
+
+test("tabs: no askToReplace, replaceNeeded or ReplaceQuestion is left", () => {
+	const walk = (d: string): Array<[string, string]> => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+		e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) && e.name !== "android-ids.test.ts" ? [[e.name, readFileSync(`${d}/${e.name}`, "utf8")] as [string, string]] : []);
+	const gone = ["askToReplace", "replaceNeeded", "ReplaceQuestion", "askReplace", "answerReplace", "replaceAsk", "replaceNote", "REPLACE_ASK", "REPLACE_LABEL", "replace-ask"];
+	for (const [name, text] of [...walk(`${web}src`), ...walk(`${web}test`)])
+		for (const word of gone) assert.ok(!text.includes(word), `${word} in ${name}`);
+	// A received phone is added beside the others: its share asks nothing.
+	assert.match(page(), /replace: async \(\) => true,/);
+});
+
+test("tabs: the start mark is startMarkOf(n)", () => {
+	const src = page();
+	assert.ok(!/\bSTART_MARK\b/.test(src), "android.ts never names /v10/'s mark");
+	const mark = fnBody(src, "function startMark(");
+	assert.match(mark, /localStorage\.setItem\(startMarkOf\(tabN\), JSON\.stringify\(\{ time: Date\.now\(\), stage: "restore", phone: tabKey\.id \}\)\)/);
+	assert.match(mark, /localStorage\.removeItem\(startMarkOf\(tabN\)\)/);
+	assert.match(src, /staleStart\(localStorage\.getItem\(startMarkOf\(n\)\), Date\.now\(\)\)/);
+	assert.ok(!/reloadFor\([^)]*START_MARK/.test(src));
+	assert.match(readFileSync(`${web}src/android-ui.ts`, "utf8"), /reloadFor\(next, sessionStorage, localStorage, startMarkOf\(androidUi\.get\(\)\.debug\.phone\), \(\) => location\.reload\(\)\)/);
+	assert.ok(!/\bSTART_MARK\b/.test(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8")), "deleteStored clears the mark it is given");
 });

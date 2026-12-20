@@ -5,9 +5,9 @@
 // a/ and b/, each holding a save's files and its manifest.json; the pointer file `current` (text a or b) names the
 // slot that is the save and is written last. A new save goes into the other slot, so until its commit the old one is
 // whole, and a tab that closes in the middle leaves the old save. A pointer whose save this page cannot read (another
-// format, a newer release's rules, damage) is a save all the same: read() says so (Unreadable), and nothing replaces it
-// without the replace question. A tab reads and writes saved phones one task at a time (withLock). phoneSlotIn keeps the
-// same slots in a folder of any parent (saved-phones.ts: each phone's own folder).
+// format, a newer release's rules, damage) is a save all the same: read() says so (Unreadable). A tab reads and writes
+// saved phones one task at a time (withLock). phoneSlotIn keeps the same slots in a folder of any parent
+// (saved-phones.ts: each phone's own folder).
 
 import { checkSaveManifest, diskMismatch, type SaveManifest } from "./android-manifest.ts";
 import { isPlainName } from "./android-manifest.ts";
@@ -202,9 +202,6 @@ async function removeDir(p: Place, root?: FileSystemDirectoryHandle): Promise<vo
 		if (!isNotFound(e)) throw e;
 	}
 }
-
-/** Whether a save of phone `phoneId` asks first: the browser's saved phone (`saved`) is another phone's (one phone re-saves without a question). */
-export const replaceNeeded = (saved: Pick<SaveManifest, "phoneId"> | null, phoneId: string): boolean => !!saved && saved.phoneId !== phoneId;
 
 /** Whether the browser has room for `bytes` and 10 % more; free is quota minus usage (0 where the estimate fails). */
 export async function roomFor(bytes: number, est: () => Promise<StorageEstimate> = () => navigator.storage.estimate()): Promise<{ ok: boolean; free: number }> {

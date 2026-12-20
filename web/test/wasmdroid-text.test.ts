@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
 import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
-import { CANCEL_LABEL, NOT_NOW, REPLACE_ASK, REPLACE_LABEL, SAVED_TITLE, SAVE_PHONE_LABEL, replaceAskOf, replaceNote, roomLine, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
+import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phoneStays, roomLine, savedStay, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
 	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
@@ -168,7 +168,9 @@ test("the landing shows the memory texts", () => {
 
 test("a reload during Start leaves no start mark", () => {
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
-	assert.match(src, /addEventListener\("pagehide", \(\) => \{ if \(holdsLock\) startMark\(false\); \}\)/);
+	// Only a tab that took its number has a mark: startMark returns without one.
+	assert.match(src, /addEventListener\("pagehide", \(\) => startMark\(false\)\);/);
+	assert.match(src, /function startMark\(on: boolean\) \{\n\tif \(tabN === null\) return;/);
 });
 
 test("the last-stopped notice is set late only if no Start came, and guarded", () => {
@@ -192,6 +194,12 @@ test("circleWords: the full Delete says what stays of the other versions: their 
 	assert.equal(deletedText({ stays: ["17"], skipped: ["15", "16"] }), "Deleted. Your Android 17 saved phone stays. Android 15 and 16 are open in other tabs, so their files stay.");
 	assert.equal(deletedText({ stays: ["15", "16", "17"], skipped: [] }), "Deleted. Your Android 15, 16 and 17 saved phones stay.");
 	assert.equal(deletedText(), DELETED_TEXT);
+	// A phone another tab runs stays, by its name in the circle only.
+	assert.equal(phoneStays("game host"), "game host stays (another tab runs it)");
+	assert.equal(deletedText({ stays: [], skipped: [], phones: ["game host", "misty-fern-07"] }), "Deleted. game host stays (another tab runs it). misty-fern-07 stays (another tab runs it).");
+	assert.equal(savedStay(1), "1 saved phone stays");
+	assert.equal(savedStay(2), "2 saved phones stay");
+	assert.equal(PHONES_FULL, "8 phones run in this browser already. Close one of their tabs, then retry.");
 	// Delete download's circle is unchanged.
 	assert.deepEqual(circleWords({ kind: "deleted", saved: true, others: { stays: ["16"], skipped: [] } }, now).title, "Deleted the download. Your saved phone stays in this browser.");
 });
@@ -264,10 +272,6 @@ test("the save's words are the copy's", () => {
 	assert.equal(SAVE_PHONE_LABEL, "Save my phone");
 	assert.equal(SAVED_TITLE, "Saved in this browser");
 	assert.equal(NOT_NOW, "Not now");
-	assert.equal(`${REPLACE_ASK} ${replaceNote("today 14:02")}`, "Replace your saved phone? The phone saved today 14:02 is replaced by this one.");
-	assert.equal(replaceAskOf(null), REPLACE_ASK);
-	assert.equal(replaceAskOf("16"), "Replace your Android 16 saved phone?");
-	assert.equal(REPLACE_LABEL, "Replace");
 	assert.equal(CANCEL_LABEL, "Cancel");
 	assert.equal(roomLine(1_234_000_000, 480_400_000), "This browser keeps too little for a save (1.2 GB free, 480 MB needed). Download a copy instead.");
 	assert.equal(savedFacts(297_200_000, new Date("2026-12-09T14:02:40Z"), "UTC"), "297 MB · 14:02");
@@ -327,7 +331,6 @@ test("a loaded file of another release: where it runs, or that none does", () =>
 test("Restart's note, a save without a time, an unreadable save, a newer save, a save that holds", () => {
 	assert.equal(restartNote(false), RESTART_NOTE);
 	assert.equal(restartNote(true), RESTART_NOTE_SAVED);
-	assert.equal(replaceNote(null), "The saved phone this page cannot read is replaced by this one.");
 	assert.equal(deleteUnreadableLine("today 14:02"), "This also deletes the saved phone this page cannot read (today 14:02).");
 	assert.equal(deleteUnreadableLine(null), "This also deletes the saved phone this page cannot read.");
 	assert.equal(unreadableLine("v9"), "Your saved phone is on v9, and this page cannot read it.");
@@ -630,9 +633,10 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	assert.ok(ended > kept && ended < hash.indexOf("receiveWhileRunning(secret)"), "an ended phone reloads with the link, no question");
 	const ask = src.slice(src.indexOf("async function receiveWhileRunning("), src.indexOf('addEventListener("hashchange"'));
 	assert.ok(ask.includes("for (;;)") && ask.includes("SAVE_NOT_HOME") && !/!== "saved"\) return/.test(ask), "a refused save asks again, the link kept");
-	// The replace question closes with the receive.
+	// A receive asks nothing: it adds a new phone, whose lock is let go after the receive's end unless the tab took it.
 	const recv = src.slice(src.indexOf("function startReceive("), src.indexOf("function reloadKeepingShare("));
-	assert.ok(recv.indexOf("answerReplace(false)") > recv.indexOf("await r.done"), "the replace question closed after the receive's end");
+	assert.ok(recv.includes("replace: async () => true,"));
+	assert.ok(recv.lastIndexOf("into.k?.held.release()") > recv.indexOf("await r.done"), "the new phone's lock let go after the receive's end");
 	// The expired text knows whether someone opened the link.
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });

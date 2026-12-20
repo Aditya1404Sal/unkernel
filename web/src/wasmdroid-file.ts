@@ -6,13 +6,13 @@
 // SaveManifest as JSON whose head, pieces and data each carry `offset`: bytes from the file's start), then the files:
 // the head, the pieces in order, the data disk. A file is made of the parts as given and read as slices of itself:
 // only its header and manifest are read into memory, then one part at a time for its SHA-256. A loaded file is added
-// as a new saved phone of its own Android version (its build's: versionOfImage), whatever version the visit runs; a
-// share's save replaces the browser's saved phone only by askToReplace's rule.
+// as a new saved phone of its own Android version (its build's: versionOfImage), whatever version the visit runs, and
+// replaces none.
 
 import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { saveChoice, versionOfImage, type PageBuilds, type Release } from "./releases.ts";
-import { isSaved, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
+import type { SaveWriter, Saved } from "./saved-phone.ts";
 import type { PhoneKey } from "./saved-phones.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
@@ -184,17 +184,6 @@ export class OnRelease extends Error {
 		this.name = "OnRelease";
 		this.release = release;
 	}
-}
-
-/**
- * Whether save `m` may become `phone`'s saved phone: true when it holds no save or this same save (its
- * phoneId and made), else the replace question's answer (`replace`, with when the browser's save was made; null for
- * one this page cannot read and whose time it cannot read either). Writes nothing.
- */
-export async function askToReplace(m: SaveManifest, replace: (made: string | null) => Promise<boolean>, phone: Pick<PhoneSlot, "read">, root?: FileSystemDirectoryHandle): Promise<boolean> {
-	const saved = await phone.read(root);
-	if (!saved || (isSaved(saved) && saved.manifest.phoneId === m.phoneId && saved.manifest.made === m.made)) return true;
-	return replace(isSaved(saved) ? saved.manifest.made : saved.made ?? null);
 }
 
 /**

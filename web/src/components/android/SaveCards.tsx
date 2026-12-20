@@ -6,8 +6,7 @@
 // primary, and Not now, and the line that a copy is private) or, for a save refused for want of room, the room line
 // (#save-room) with Download a copy (#room-download: the same save made into a file, not into the browser), until the
 // next save, and once that copy is made, its link (#copy-file), should the browser have held its download back;
-// android.ts wires the downloads. Over the page, as Restart's question: the question before a save, or a
-// loaded file, that replaces another save (#replace-ask, android-ui.ts askReplace).
+// android.ts wires the downloads.
 // Before Start, at the top of the column (Column.tsx), the welcome card of a visit that finds a saved phone this page
 // continues (#welcome): its facts in mono (when, size, Android, CPUs, screen), the cores line when this computer has
 // fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary,
@@ -20,10 +19,10 @@
 // asks first); for a saved phone this page cannot read, the unreadable card (#unreadable-card) with Delete save
 // (#delete-unreadable, which asks first) and, on a release's own page, the link to the latest page (#open-latest).
 // android.ts wires their buttons. The welcome and update cards' Start buttons wait while a file loads.
-import { answerDeleteSave, answerReplace, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
+import { answerDeleteSave, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import {
-	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, OPEN_LATEST, REPLACE_LABEL,
-	SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, replaceAskOf, replaceNote, roomLine, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
+	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, OPEN_LATEST,
+	SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
@@ -65,14 +64,6 @@ export function SaveCard() {
 			</span>
 			<p className="android-pop-note">{COPY_PRIVATE}</p>
 		</section>
-	);
-}
-
-export function ReplaceQuestion() {
-	const ask = useAndroidUi((s) => s.replaceAsk);
-	return (
-		<Alert id="replace-ask" open={!!ask} title={replaceAskOf(ask?.android ?? null)} msg={ask ? replaceNote(ask.when) : undefined} ok={REPLACE_LABEL} cancel={CANCEL_LABEL} danger
-			onAnswer={answerReplace} />
 	);
 }
 

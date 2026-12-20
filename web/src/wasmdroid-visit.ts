@@ -101,4 +101,4 @@ export type Circle =
 	| { kind: "phone" } | { kind: "inapp" } | { kind: "unsupported"; why: string } | { kind: "checking" }
 	| { kind: "downloading"; got: number; total: number } | { kind: "ready" } | { kind: "starting" } | { kind: "running" }
 	| { kind: "resting"; until: Date } | { kind: "gpu"; brave?: boolean } | { kind: "captcha-failed" } | { kind: "failed"; text: string }
-	| { kind: "deleted"; saved?: boolean; others?: { stays: readonly AndroidVersion[]; skipped: readonly AndroidVersion[] }; download?: AndroidVersion };
+	| { kind: "deleted"; saved?: boolean; others?: { stays: readonly AndroidVersion[]; skipped: readonly AndroidVersion[]; phones?: readonly string[] }; download?: AndroidVersion };

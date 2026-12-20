@@ -24,6 +24,8 @@
 // its dialog (switchProgress) is switchFlow's.
 // The Debug panel's state (debug) is per phone, keyed by the tab's phone number (debug.phone); its sessions write it
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
+// The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
+// has claimed it (tab-phone.ts); the number comes first (uiPhoneNumber), and names the tab's start mark.
 import { useSyncExternalStore } from "react";
 import type { AdbApi } from "./android-adb.ts";
 import type { DebugApi } from "./android-debug.ts";
@@ -42,7 +44,7 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
-import { START_MARK } from "./wasmdroid-report.ts";
+import { startMarkOf } from "./wasmdroid-report.ts";
 import {
 	AFTER_SWITCH, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab, type Kept,
 } from "./wasmdroid-text.ts";
@@ -271,11 +273,6 @@ export interface AndroidUi {
 	saveRoom: { free: number; need: number } | null;
 	/** The room line's copy, as a link to take it by hand (its Blob URL, which android.ts revokes), until the next save. */
 	copyFile: { name: string; url: string; bytes: number } | null;
-	/**
-	 * The question before a save that replaces another phone's save (askReplace) while it is open: when that one was
-	 * saved (null: unknown), its version when it is not the visit's (null: the visit's), and its answer.
-	 */
-	replaceAsk: { when: string | null; android: AndroidVersion | null; resolve: (ok: boolean) => void } | null;
 	/** The browser's saved phone, of any build (Delete names it), else null; once android.ts has read it, and after each save. */
 	savedPhone: SavedPhone | null;
 	/**
@@ -328,7 +325,12 @@ export interface AndroidUi {
 	switchProgress: SwitchProgress | null;
 	/** The Debug panel (DebugUi). */
 	debug: DebugUi;
+	/** The phone this tab runs, once claimed (uiTab), else null. */
+	tab: TabPhone | null;
 }
+
+/** The tab's phone: its number n (adb port, LAN address), version, saved-phone id (never shown), name and whether it is saved. */
+export interface TabPhone { n: number; v: AndroidVersion; id: string; name: string; saved: boolean }
 
 /**
  * Save and switch from `from` to `to`: the save's share made (null: no number) and its end, and the early download of
@@ -346,12 +348,12 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false,
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
-	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, replaceAsk: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } },
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -456,7 +458,7 @@ export function reloadWith(next: Next) {
 	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
 	let ok: boolean;
 	try {
-		ok = reloadFor(next, sessionStorage, localStorage, START_MARK, () => location.reload());
+		ok = reloadFor(next, sessionStorage, localStorage, startMarkOf(androidUi.get().debug.phone), () => location.reload());
 	} catch {
 		ok = false;
 	}
@@ -728,6 +730,10 @@ export function uiDebugTab(tab: DebugTab) {
 	androidUi.set((s) => ({ debug: { ...(tab === "crashes" && debugShown(s) ? withPhone(s, s.debug.phone, { unseen: 0 }) : s.debug), tab } }));
 }
 /** Changes phone `phone`'s Debug state. */
+/** The tab's phone number, known before its phone (takePhoneNumber): the Debug state and the start mark are its. */
+export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n } }));
+/** The tab's phone (null: none); its number is the Debug panel's phone too. */
+export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n } } : {}) }));
 export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
 /** The crash rows a phone keeps, newest last. */
 export const CRASH_ROWS_MAX = 200;
@@ -805,24 +811,6 @@ export function answerCpus(ok: boolean) {
 	const ask = androidUi.get().cpuAsk;
 	if (!ask) return;
 	androidUi.set({ cpuAsk: null });
-	ask.resolve(ok);
-}
-
-/**
- * Asks whether a save replaces another phone's save, saved `when` (savedWhen; null: a save this page cannot read, of no
- * known time), of version `android` when that is not the visit's (a loaded file's), in the page's dialog (SaveCards.tsx
- * ReplaceQuestion).
- */
-export function askReplace(when: string | null, android: AndroidVersion | null = null): Promise<boolean> {
-	// One question at a time: one still open is answered no.
-	androidUi.get().replaceAsk?.resolve(false);
-	return new Promise((resolve) => androidUi.set({ replaceAsk: { when, android, resolve } }));
-}
-/** The replace question's answer: it closes. */
-export function answerReplace(ok: boolean) {
-	const ask = androidUi.get().replaceAsk;
-	if (!ask) return;
-	androidUi.set({ replaceAsk: null });
 	ask.resolve(ok);
 }
 
