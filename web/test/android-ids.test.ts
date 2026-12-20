@@ -594,6 +594,9 @@ test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue)
 	const open = fnBody(src, "async function openSaved(");
 	assert.ok(open.indexOf('if (writesSaved() || shareRuns()) return reloadWith("continue");') < open.indexOf("uiOpenAsk("));
 	assert.match(open, /if \(machineLive && !androidUi\.get\(\)\.ended && tab\) return uiOpenAsk\(\{ key: k, title: openAskTitle\(to\), note: openAskNote\(tab\.name, made, new Date\(\)\) \}\);/);
+	assert.ok(!open.includes("savedPhone"), "the question names the tab's own phone, not the landing card's saved phone");
+	assert.match(open, /tab\.saved/);
+	assert.match(open, /sameKey\(r\.key, \{ v: tab\.v, id: tab\.id \}\)/);
 	const answer = fnBody(src, "async function openAnswer(");
 	assert.match(answer, /if \(save && \(await \(phoneSave\?\.\("save"\) \?\? Promise\.resolve\("refused"\)\)\) !== "saved"\) return uiPhonesToast\(OPEN_NOT_SAVED\);/, "Save and open: the save first, and no open when it was not saved");
 	assert.match(answer, /openHere\(k\);/);

@@ -1504,7 +1504,12 @@ async function openSaved(k: PhoneKey): Promise<void> {
 	if (writesSaved() || shareRuns()) return reloadWith("continue");
 	const ui = androidUi.get(), tab = ui.tab;
 	const to = ui.phones.groups.flatMap((g) => g.rows).find((r) => sameKey(r.key, k))?.name ?? "";
-	const made = ui.savedPhone?.made ? new Date(ui.savedPhone.made) : null;
+	let made: Date | null | "never" = null;
+	if (tab) {
+		const row = tab.saved ? ui.phones.groups.flatMap((g) => g.rows).find((r) => sameKey(r.key, { v: tab.v, id: tab.id })) : null;
+		const at = row?.made ? new Date(row.made) : null;
+		made = !tab.saved ? "never" : at && !Number.isNaN(at.getTime()) ? at : null;
+	}
 	if (machineLive && !androidUi.get().ended && tab) return uiOpenAsk({ key: k, title: openAskTitle(to), note: openAskNote(tab.name, made, new Date()) });
 	openHere(k);
 }

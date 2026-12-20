@@ -227,6 +227,7 @@ test("Open here's question: the running phone ends in this tab, and what changed
 	assert.equal(openAskNote("x", new Date("2026-12-16T16:42:00Z"), now, tz), "x ends in this tab. What changed since its save yesterday at 18:42 is gone.");
 	assert.equal(openAskNote("x", new Date("2026-12-15T19:10:00Z"), now, tz), "x ends in this tab. What changed since its save on 15 Dec at 21:10 is gone.");
 	assert.equal(openAskNote("x", null, now, tz), "x ends in this tab. What changed since its last save is gone.");
+	assert.equal(openAskNote("x", "never", now, tz), "x ends in this tab. It was never saved, so all of it is gone.");
 });
 
 /** BroadcastChannel ends of one name: what one posts the others hear on a microtask, never the poster. */

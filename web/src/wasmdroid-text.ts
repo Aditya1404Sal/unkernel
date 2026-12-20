@@ -942,7 +942,9 @@ export const RUNS_OLDER_PAGE = "Runs in an older wasmdroid page: close that page
 export const openedHere = (name: string) => `Opened in this tab. ${name} stays saved.`;
 /** Open here while this tab runs a phone: the question, as Restart's. */
 export const openAskTitle = (to: string) => `Open ${to} here?`;
-export function openAskNote(name: string, made: Date | null, now: Date, tz?: string): string {
+/** Open here's note: `made` is the running phone's own save time, null when saved at an unknown time, "never" when it has no save. */
+export function openAskNote(name: string, made: Date | null | "never", now: Date, tz?: string): string {
+	if (made === "never") return `${name} ends in this tab. It was never saved, so all of it is gone.`;
 	if (!made) return `${name} ends in this tab. What changed since its last save is gone.`;
 	const at = clock(made, tz), when = savedWhen(made, now, tz);
 	return `${name} ends in this tab. What changed since its save ${when === `today ${at}` ? "" : when.slice(0, -at.length)}at ${at} is gone.`;
