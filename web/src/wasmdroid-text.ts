@@ -157,7 +157,6 @@ export const restartNote = (hasSave: boolean) => (hasSave ? RESTART_NOTE_SAVED :
 export const RESTART_ASK = "Restart Android?";
 export const DELETE_DOWNLOAD_LABEL = "Delete download";
 export const deleteDownloadNote = (bytes: number) => `Stops Android and deletes the ${MB(bytes)} MB this browser keeps for wasmdroid`;
-export const DELETE_OTHER_TAB = "wasmdroid is open in another tab. Close the other wasmdroid tab first, then retry.";
 /** No phone number is free (phone-locks.ts PHONES_MAX): the circle's failed card. */
 export const PHONES_FULL = "8 phones run in this browser already. Close one of their tabs, then retry.";
 export const deleteFailed = (why: string) => `Could not delete: ${why}. Close other wasmdroid tabs, then retry.`;
@@ -717,13 +716,15 @@ export function filesTaken(name: string): string {
 export const FILE_GONE = "it is no longer in the phone, or it is a folder now";
 export const filesUserFailed = (why: string) => `the phone could not be set up for files: ${why}`;
 
-/** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
-export function fileAge(made: Date, now: Date, tz?: string): string {
+/** How long ago `made` was at `now`: `words.now` under a minute, `words.min(n)` under an hour, then savedWhen's words. */
+export function timeAgo(made: Date, now: Date, words: { now: string; min: (n: number) => string }, tz?: string): string {
 	const s = (now.getTime() - made.getTime()) / 1000;
-	if (s < 60) return "just now";
-	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	if (s < 60) return words.now;
+	if (s < 3600) return words.min(Math.floor(s / 60));
 	return savedWhen(made, now, tz);
 }
+/** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
+export const fileAge = (made: Date, now: Date, tz?: string): string => timeAgo(made, now, { now: "just now", min: (n) => `${n} min ago` }, tz);
 
 export type FileTone = "doc" | "image" | "audio" | "video" | "app" | "other";
 const FILE_KINDS: Record<Exclude<FileTone, "other">, readonly string[]> = {
@@ -900,3 +901,37 @@ export const SAVE_CARD_TITLE = "Save this phone", NAME_LABEL = "Name", NEW_NAME 
 export const savedAs = (name: string) => `Saved as ${name}, just now`;
 /** The tab's title while it has a phone. */
 export const tabTitle = (name: string, v: AndroidVersion) => `${name} · Android ${v}`;
+
+/** The saved-phones drawer (PhonesDrawer.tsx), the name label that opens it (PhoneName.tsx) and More's Saved phones. */
+export const PHONES_LABEL = "Saved phones";
+export const PHONE_NAME_TIP = "This phone's name. Opens your saved phones.";
+export const PHONES_EMPTY = "No saved phones. Save this phone, and it shows here.";
+/** Bytes in GB with one decimal, as the drawer shows sizes. */
+export const gbText = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+export const phonesSum = (n: number, bytes: number) => `${n} ${n === 1 ? "phone" : "phones"}, ${gbText(bytes)} on this computer. Newest first.`;
+export const PHONE_SIZE_TIP = "Size on this computer";
+/** When a phone was saved, for timeAgo: "Saved just now", "Saved 2 minutes ago", then savedWhen's words. */
+export const SAVED_AGO_WORDS = { now: "just now", min: (n: number) => (n === 1 ? "1 minute ago" : `${n} minutes ago`) };
+/** Where a phone runs (its chip). */
+export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
+export const cpusText = (n: number) => (n === 1 ? "1 CPU" : `${n} CPUs`);
+export const SETUP_NOT_KNOWN = "Setup not known", SETUP_BEFORE_V11 = "Setup not known (saved before v11)";
+/** The apps line: how many the person installed, and the first names. */
+export const appsText = (count: number, names: readonly string[]) => (count === 0 ? "Your apps: none" : `Your apps: ${count} · ${names.join(", ")}`);
+/** A phone this page cannot read, with the release it names when that could be read. */
+export const phoneUnreadable = (release: string | null) => (release ? `Saved on ${release}: this page cannot read it.` : "This page cannot read it.");
+export const OPEN_LABEL = "Open", RENAME_LABEL = "Rename";
+export const OPEN_THIS_TIP = "This phone runs in this tab.";
+export const OPEN_GONE_TIP = "No kept release of wasmdroid runs this phone.";
+export const OPEN_UNREADABLE_TIP = "This page cannot read this phone.";
+export const OPEN_RELEASE_TIP = "Opens in a new tab, on the release it was saved on.";
+export const DELETE_OTHER_TIP = "It runs in another tab. Close that tab first to delete it.";
+/** The drawer's toasts. */
+export const RUNS_OTHER_OPEN = "Runs in another tab: switch to it there";
+export const RUNS_OTHER_DELETE = "Runs in another tab: close it there first";
+export const opensHere = (name: string) => `Opens in this tab. ${name} stays saved.`;
+/** Rename in the row: its keys, and why it was not renamed when the tab that runs it does not answer. */
+export const RENAME_KEYS = "Enter saves, Esc cancels";
+export const RENAME_NO_ANSWER = "The tab that runs this phone did not answer. Try again.";
+/** Delete's question in the row, around the phone's name. */
+export const DELETE_ROW_ASK = ["Delete ", "? This cannot be undone."] as const;

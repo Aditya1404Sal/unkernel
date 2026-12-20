@@ -65,3 +65,19 @@ test("growSide: opening goes from 0 to the content's height, then auto at transi
 	growSide(side.el, false, false, () => done++);
 	assert.deepEqual([side.height(), done, side.listeners.size], ["0px", 5, 0]);
 });
+
+test("growSide: switching panels in the open column goes from the going panel's height (`from`) to the shown one's, then auto", () => {
+	const side = fakeSide(500);
+	side.el.style.height = "auto";
+	side.set.length = 0;
+	let done = 0;
+	growSide(side.el, true, false, () => done++, 320);
+	assert.deepEqual(side.set, ["320px", "500px"], "from the height it had before the switch, not the new panel's");
+	side.end();
+	assert.deepEqual([side.height(), done], ["auto", 1]);
+	// The same height, or reduced motion: auto at once.
+	side.set.length = 0;
+	growSide(side.el, true, false, undefined, 500);
+	growSide(side.el, true, true, undefined, 320);
+	assert.deepEqual(side.set, ["auto", "auto"]);
+});

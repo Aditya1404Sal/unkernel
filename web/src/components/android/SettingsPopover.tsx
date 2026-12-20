@@ -11,6 +11,8 @@
 //   android.ts's; a starfield and aria-disabled, keeping its focus, while a save runs), which saves the phone into this
 //   browser while it runs on, and
 //   Download (#row-download, beside it: the same save, then its download as one file); each tile's title says what it does;
+// - Saved phones (#saved-phones, with how many): opens or closes the saved-phones drawer (PhonesDrawer.tsx) beside the
+//   phone (stacked: under the slim row, More closing); Esc on it closes the drawer;
 // - New phone in a new tab (#new-tab-phone): a link to this page's version that asks for a new phone (newTabHref),
 //   opened with noopener, so the new tab is its own browsing context group (its own process and main thread);
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
@@ -34,14 +36,14 @@
 // On a stacked page it takes the focus when it opens (Tab goes on into it); Esc, or a press outside it (not on More, not
 // in one of the page's dialogs), closes it; a press on the phone that closes it goes no further (Android gets no tap
 // from it).
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
-import { androidUi, pageTheme, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, pageTheme, phonesShown, reloadWith, saveLabel, uiPhonesOpen, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
-import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
-import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
+import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, PHONES_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
+import { ChevronIcon, DiskIcon, DownloadIcon, PhonesIcon, RebootIcon, ShareIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
@@ -134,7 +136,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 						disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
 				)}
 			</div>
-			<div className="cc-restart">
+			<SavedPhones />
+			<div className="cc-newtab">
 				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android)} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
 				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
 			</div>
@@ -217,5 +220,21 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 				)}
 			</div>
 		</div>
+	);
+}
+
+/** Saved phones: opens or closes the drawer, with how many phones it lists. */
+function SavedPhones() {
+	const open = useAndroidUi(phonesShown);
+	const count = useAndroidUi((s) => s.phones.groups.reduce((n, g) => n + g.rows.length, 0));
+	const key = (e: ReactKeyboardEvent) => {
+		if (e.key !== "Escape" || !open) return;
+		e.preventDefault();
+		uiPhonesOpen(false);
+	};
+	return (
+		<button id="saved-phones" type="button" className="cc-phones" onKeyDown={key} aria-expanded={open} aria-controls="phones-drawer" onClick={() => uiPhonesOpen(!open)}>
+			<PhonesIcon size={16} />{PHONES_LABEL}<span className="cc-phones-n">{count}</span><ChevronIcon size={14} />
+		</button>
 	);
 }

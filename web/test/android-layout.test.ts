@@ -4,14 +4,15 @@
 // running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
 // the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the settings' Phone card and
 // Internet choices; the root terminal's sheet and panel (the keyboard, the theme's palettes); and the side column with
-// the Debug panel (its track, gaps and motion; the Debug tile and its badge).
+// the Debug panel (its track, gaps and motion; the Debug tile and its badge); the saved-phones drawer, which takes turns
+// with Debug there, and the phone's name label in the stage's top edge (its band in the phone's height).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_PAD_Y, chooseLayout, nativeSize,
+	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_PAD_TOP, STAGE_PAD_Y, chooseLayout, nativeSize,
 	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX, wideStageWidth, widePhoneHeight,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -29,7 +30,10 @@ test("common laptop windows are wide", () => {
 });
 
 test("a narrow or portrait window stacks", () => {
-	assert.deepEqual(chooseLayout({ w: 901, h: 800 }, S), { layout: "stack", column: 0 });
+	assert.deepEqual(chooseLayout({ w: 880, h: 800 }, S), { layout: "stack", column: 0 });
+	// The name label's band takes as much height from a stacked phone as from a wide one: at 901x800 the wide phone, held
+	// by the window's width, is the larger now.
+	assert.deepEqual(chooseLayout({ w: 901, h: 800 }, S), { layout: "wide", column: 342 });
 	assert.equal(chooseLayout({ w: 800, h: 1200 }, S).layout, "stack");
 });
 
@@ -81,6 +85,11 @@ test("below 640 px the page always stacks", () => {
 // button row under it; measured in Chrome, 2026-12-09), and the window's width less 32 px (the window's width below
 // 640 px, edge to edge).
 const TODAY_OVERHEAD = 84.5;
+/** The name label's band (the owner's pick, layout B: the phone about 19 px narrower): the stage's top padding over its bottom one. */
+const labelBand = (win: { w: number; h: number }, screen: { w: number; h: number }) => {
+	if (chooseLayout(win, screen).layout === "wide") return STAGE_PAD_TOP - STAGE_PAD_Y;
+	return win.w < STACK_BELOW ? RUN_PAD_TOP - EDGE_PAD_Y : RUN_PAD_TOP - RUN_PAD_Y;
+};
 const today = (win: { w: number; h: number }, screen: { w: number; h: number }) =>
 	Math.min(screen.h, win.h - TODAY_OVERHEAD, ((win.w < STACK_BELOW ? win.w : win.w - 32) * screen.h) / screen.w);
 const chosenHeight = (win: { w: number; h: number }, screen: { w: number; h: number }) => {
@@ -88,24 +97,25 @@ const chosenHeight = (win: { w: number; h: number }, screen: { w: number; h: num
 	return layout === "wide" ? widePhoneHeight(win, screen, column) : stackedPhoneHeight(win, screen);
 };
 
-test("not smaller than today: the chosen layout's running phone is at least what the page before it drew", () => {
+test("not smaller than today: the chosen layout's running phone is at least what the page before it drew, less the name label's band", () => {
 	for (const screen of [S, S2, nativeSize(S, 2), nativeSize(S2, 2)]) {
 		for (let w = 320; w <= 2400; w += 10) {
 			for (let h = 400; h <= 1500; h += 10) {
 				const win = { w, h };
-				assert.ok(chosenHeight(win, screen) >= today(win, screen) - 1e-9, `${JSON.stringify(win)} ${JSON.stringify(screen)}`);
+				assert.ok(chosenHeight(win, screen) >= today(win, screen) - labelBand(win, screen) - 1e-9, `${JSON.stringify(win)} ${JSON.stringify(screen)}`);
 			}
 		}
 	}
 });
 
-test("the five windows of the plan draw the measured old sizes or more", () => {
-	// [window, layout, old #fb height] (Task 6's old running page).
-	const rows: Array<[number, number, "wide" | "stack", number]> = [[1440, 900, "wide", 815.5], [1280, 720, "wide", 635.5], [1366, 768, "wide", 683.5], [901, 800, "stack", 715.5], [390, 844, "stack", 693.3]];
+test("the five windows of the plan draw the measured old sizes or more, less the name label's band", () => {
+	// [window, layout, old #fb height] (Task 6's old running page); 901x800 stacked until the label came.
+	const rows: Array<[number, number, "wide" | "stack", number]> = [[1440, 900, "wide", 815.5], [1280, 720, "wide", 635.5], [1366, 768, "wide", 683.5], [901, 800, "wide", 715.5], [390, 844, "stack", 693.3]];
 	for (const [w, h, layout, old] of rows) {
 		assert.equal(chooseLayout({ w, h }, S).layout, layout, `${w}x${h}`);
-		assert.ok(chosenHeight({ w, h }, S) >= old, `${w}x${h}: ${chosenHeight({ w, h }, S)} < ${old}`);
+		assert.ok(chosenHeight({ w, h }, S) >= old - labelBand({ w, h }, S), `${w}x${h}: ${chosenHeight({ w, h }, S)} < ${old} - ${labelBand({ w, h }, S)}`);
 	}
+	assert.equal(chosenHeight({ w: 390, h: 844 }, S).toFixed(1), "693.3", "a phone-sized window keeps its phone: its width holds it");
 });
 
 // android.css as text: the declarations of the first rule with exactly the selector `sel` at or after `from`.
@@ -603,9 +613,11 @@ test("layout: the stage's width leaves the side track and two gaps (0 + 2 × 24 
 	assert.equal(wideStageWidth(1440, 420, true), 1440 - 2 * GUTTER - 420 - (440 + 2 * 20));
 	const win = { w: 1440, h: 900 };
 	// Closed, as v10.1 drew it (one 48 px gap); open, the side track and the 24 px stage sides.
-	assert.equal(widePhoneHeight(win, S, 420), phoneHeight({ w: 1440 - 2 * GUTTER - 48 - 420 - 2 * stagePadX(1440), h: 900 - 2 * GUTTER - 2 * STAGE_PAD_Y }, S));
-	assert.equal(widePhoneHeight(win, S, 420, true), phoneHeight({ w: wideStageWidth(1440, 420, true) - 2 * SIDE_STAGE_PX, h: 900 - 2 * GUTTER - 2 * STAGE_PAD_Y }, S));
-	assert.ok(widePhoneHeight(win, S, 420, true) < widePhoneHeight(win, S, 420), "a smaller phone while the panel shows");
+	assert.equal(widePhoneHeight(win, S, 420), phoneHeight({ w: 1440 - 2 * GUTTER - 48 - 420 - 2 * stagePadX(1440), h: 900 - 2 * GUTTER - STAGE_PAD_TOP - STAGE_PAD_Y }, S));
+	assert.equal(widePhoneHeight(win, S, 420, true), phoneHeight({ w: wideStageWidth(1440, 420, true) - 2 * SIDE_STAGE_PX, h: 900 - 2 * GUTTER - STAGE_PAD_TOP - STAGE_PAD_Y }, S));
+	// At 1440x900 the window's height holds the phone either way; at 1280x800 the panel's track narrows it.
+	assert.ok(widePhoneHeight(win, S, 420, true) <= widePhoneHeight(win, S, 420));
+	assert.ok(widePhoneHeight({ w: 1280, h: 800 }, S, 420, true) < widePhoneHeight({ w: 1280, h: 800 }, S, 420), "a smaller phone while the panel shows");
 	assert.deepEqual(chooseLayout(win, S), { layout: "wide", column: 420 });
 });
 
@@ -626,8 +638,8 @@ test("layout: with the side column open, the page stays wide while the phone kee
 		assert.deepEqual(x.open, x.closed, `${w}x${h} open: wide with the same column`);
 		assert.equal(x.open.layout, "wide");
 	}
-	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420, true)), 533, "1280x800: 533 of 728 px");
-	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420)), 728);
+	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420, true)), 533, "1280x800: 533 of 694 px");
+	assert.equal(Math.round(widePhoneHeight({ w: 1280, h: 800 }, S, 420)), 694);
 	// Every window: open, the closed layout when wide and the phone keeps SIDE_KEEP of its height; else stacked.
 	for (let w = 640; w <= 2600; w += 40) {
 		for (let h = 400; h <= 1600; h += 40) {
@@ -666,4 +678,58 @@ test("debug: on touch the panel's tabs are touch-sized", () => {
 	const at = css.indexOf("@media (pointer: coarse) {\n", css.indexOf(".dbg-tabs .android-seg-item {"));
 	assert.ok(at > 0, "a coarse-pointer block after the tabs' rule");
 	assert.equal(decls(".dbg-tabs .android-seg-item", at).height, "calc(var(--hit) - 6px)");
+});
+
+test("phones: the drawer and Debug share #side; switching cross-fades, one out in 140 ms while the other comes in", () => {
+	const page = tsxSrc("Page.tsx");
+	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><\/div>/, "the drawer is the column's second panel");
+	assert.match(page, /data-phones=\{phones \? "open" : undefined\}/);
+	assert.match(tsxSrc("PhonesDrawer.tsx"), /<section id="phones-drawer" className="ph"[^>]*data-on=\{shown \|\| undefined\} inert=\{!shown\}/);
+	// The one going fades out in 140 ms while the shown one fades in (200 ms, 40 ms late) in the same 440 px box.
+	assert.equal(decls("#side > *").transition, "opacity .14s ease-in, translate .24s cubic-bezier(.4, 0, 1, 1), visibility 0s linear .24s");
+	assert.equal(decls("#side > [data-on]").transition, "opacity .2s ease-out .04s, translate .24s cubic-bezier(0, 0, .2, 1)");
+	assert.equal(decls('#android[data-layout="wide"] #side > *').width, `${SIDE_W}px`);
+	// The column stays open while they switch (either one opens it), so its track does not move; stacked, its height goes
+	// from the going panel's to the shown one's.
+	assert.match(readFileSync(new URL("../src/android-ui.ts", import.meta.url), "utf8"), /export const sideOpen = \(s: AndroidUi\) => debugShown\(s\) \|\| phonesShown\(s\);/);
+	assert.match(page, /growSide\(el, true, reduced, undefined, lastH\.current\)/);
+	// Wide, the list scrolls in the column; stacked, the page scrolls.
+	assert.equal(decls(".ph-body")["overflow-y"], "auto");
+	assert.equal(decls('#android[data-layout="stack"] .ph-body').overflow, "visible");
+});
+
+test("phones: the label sits centred in the stage's top edge, the stage's top padding 54 px (46 px stacked)", () => {
+	const label = decls("#phone-name");
+	assert.deepEqual([label.position, label.top, label.left, label.translate, label.height], ["absolute", "12px", "50%", "-50% 0", "32px"]);
+	assert.match(label["max-width"] ?? "", /^calc\(100% - 120px\)$/, "clear of the state dot");
+	assert.equal(decls("#android")["--stage-pt"], `${STAGE_PAD_TOP}px`);
+	assert.equal(decls("#left").padding, "var(--stage-pt) var(--stage-px) var(--stage-py)");
+	assert.equal(decls('#android[data-layout="stack"]')["--stage-pt"], `${STAGE_PAD_Y}px`, "a stacked page before Start has no label");
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"]')["--stage-pt"], `${RUN_PAD_TOP}px`);
+	assert.deepEqual([STAGE_PAD_TOP, RUN_PAD_TOP], [54, 46]);
+	const stacked = decls('#android[data-layout="stack"][data-phase="phone"] #phone-name');
+	assert.deepEqual([stacked.top, stacked.height], ["8px", "30px"]);
+	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] #phone-name', narrowAt())["max-width"], "calc(100% - 24px)", "below 640 px the state dot is in the slim row");
+	assert.equal(decls("#android #left:fullscreen #phone-name").display, "none", "full screen shows the phone alone");
+	assert.match(tsxSrc("Phone.tsx"), /<StageDot where="corner" \/>\s*<PhoneName \/>/);
+});
+
+test("layout: the label's band is in the stage's height (54 px over a wide stage, 46 px over a running stacked one), so the phone never overflows its stage", () => {
+	const win = { w: 1440, h: 900 };
+	assert.equal(widePhoneHeight(win, S, 420), phoneHeight({ w: wideStageWidth(1440, 420, false) - 2 * stagePadX(1440), h: 900 - 2 * GUTTER - STAGE_PAD_TOP - STAGE_PAD_Y }, S));
+	assert.equal(stackedPhoneHeight({ w: 390, h: 844 }, S), phoneHeight({ w: 390, h: 844 - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, S));
+	assert.equal(stackedPhoneHeight({ w: 900, h: 800 }, S), Math.max(
+		phoneHeight({ w: 900 - 2 * GUTTER - 2 * stagePadX(900), h: 800 - 2 * GUTTER - LANDING_PEEK - 2 * STAGE_PAD_Y }, S),
+		phoneHeight({ w: 900 - 2 * RUN_GUTTER - 2 * RUN_PAD_X, h: 800 - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H }, S),
+	));
+	// Every window: the chosen phone and its stage's paddings fit the window's height.
+	for (const screen of [S, S2, nativeSize(S, 2)]) {
+		for (let w = 320; w <= 2400; w += 20) {
+			for (let h = 400; h <= 1500; h += 20) {
+				const { layout, column } = chooseLayout({ w, h }, screen);
+				if (layout === "wide") assert.ok(widePhoneHeight({ w, h }, screen, column) + STAGE_PAD_TOP + STAGE_PAD_Y + 2 * GUTTER <= h + 1e-9, `${w}x${h}`);
+				else if (w < STACK_BELOW) assert.ok(phoneHeight({ w, h: h - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, screen) + RUN_PAD_TOP + EDGE_PAD_Y + EDGE_ROW_H <= h + 1e-9, `${w}x${h}`);
+			}
+		}
+	}
 });

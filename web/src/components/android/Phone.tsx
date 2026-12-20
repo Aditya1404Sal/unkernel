@@ -7,7 +7,8 @@
 // wide page nothing jumps at Start; a stacked one draws the running phone larger (narrower edges, edge to edge below
 // 640 px, and no room left under the stage for the headline).
 // #left is the stage the APK drop outlines (android-apk.ts toggles #android's `drop` class) and what Full screen shows.
-// On it the phone's state as a dot in its top left corner (StageDot.tsx), the files portal and its move
+// On it the phone's state as a dot in its top left corner (StageDot.tsx), the phone's name centred in its top edge
+// (PhoneName.tsx, which opens the saved-phones drawer), the files portal and its move
 // (FilesPortal.tsx), the HUD after a Save (#files-hud-stage) and the HUD's live region (#files-live); on the screen, the
 // HUD after files went in (#files-hud; FilesHud.tsx).
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
@@ -20,6 +21,7 @@ import { RES } from "../../wasmdroid-visit.ts";
 import { Circle } from "./Circle.tsx";
 import { FilesHud, FilesLive } from "./FilesHud.tsx";
 import { FilesPortal } from "./FilesPortal.tsx";
+import { PhoneName } from "./PhoneName.tsx";
 import { StageDot } from "./StageDot.tsx";
 
 export function Phone() {
@@ -40,6 +42,7 @@ export function Phone() {
 				</div>
 			</div>
 			<StageDot where="corner" />
+			<PhoneName />
 			<FilesPortal />
 			<FilesHud where="stage" />
 			<FilesLive />

@@ -4,7 +4,8 @@
 // tab's version that this page runs (build and memory) and no tab runs; else, with the pre-v11 phone of another build,
 // that phone's update card; else a new phone. The pre-v11 phone is never run here. claimPhone takes the pick's lock, so
 // two tabs that start at once never run one phone: the one refused picks again. New phone in a new tab's address
-// (newTabHref) asks that tab for a new phone (takeNewTab).
+// (newTabHref) asks that tab for a new phone (takeNewTab); the drawer's Open in a new tab's (openHref) names the phone
+// in its fragment (takeOpen).
 
 import type { AndroidVersion } from "./android-versions.ts";
 import { PHONE_N_KEY, heldNames, tryLock, type Held } from "./phone-locks.ts";
@@ -93,6 +94,31 @@ export function takeNewTab(g: {
 		for (const k of [PHONE_N_KEY, TAB_PHONE_KEY, OPEN_KEY]) g.sessionStorage.removeItem(k);
 	} catch { /* no session storage: nothing was copied */ }
 	return true;
+}
+
+/**
+ * The drawer's Open in a new tab: version `v` of page `path`, the phone's id in the fragment (which never reaches a
+ * server), read by the new tab once (takeOpen).
+ */
+export const openHref = (path: string, v: AndroidVersion, id: string): string => `${path}?android=${v}#open=${id}`;
+
+/**
+ * The phone this load's address opens (openHref's #open=<id>): read once, taken out of the address bar, any copy of
+ * another tab's number, phone or opened phone dropped from sessionStorage, and the id put in OPEN_KEY; else null.
+ */
+export function takeOpen(g: {
+	location: { href: string }; history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
+	sessionStorage: Pick<Storage, "removeItem" | "setItem">;
+}): string | null {
+	const url = new URL(g.location.href);
+	const id = /^#open=([0-9a-f]{16})$/.exec(url.hash)?.[1];
+	if (!id) return null;
+	g.history.replaceState(g.history.state, "", url.pathname + url.search);
+	try {
+		for (const k of [PHONE_N_KEY, TAB_PHONE_KEY, OPEN_KEY]) g.sessionStorage.removeItem(k);
+		g.sessionStorage.setItem(OPEN_KEY, id);
+	} catch { /* no session storage: the tab picks the newest free phone */ }
+	return id;
 }
 
 /** A new phone's lock (a loaded or received phone's), from its claim until the tab takes it or the flow lets it go. */

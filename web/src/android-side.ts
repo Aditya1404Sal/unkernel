@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The side column's motion on a stacked page (#side under the slim row): growSide grows it to the shown panel's height
-// (or 0), then auto; scrollToRow brings the slim row and the panel into view. The wide page's is android.css's.
+// (or 0), then auto, and from one panel's height to the other's when they switch; scrollToRow brings the slim row and the
+// panel into view. The wide page's is android.css's.
 
 /** The listener of a growth still under way, per element: a new growth takes its place. */
 const pending = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();
 
-/** Grows #side (`el`) to its shown panel's height (`open`) or to 0; `done` runs once it is there. */
-export function growSide(el: HTMLElement, open: boolean, reduced: boolean, done?: () => void): void {
+/**
+ * Grows #side (`el`) to its shown panel's height (`open`) or to 0; `done` runs once it is there. `from`: the height to
+ * start at, where the column already took the shown panel's (a switch between its panels: the one going's height).
+ */
+export function growSide(el: HTMLElement, open: boolean, reduced: boolean, done?: () => void, from = el.offsetHeight): void {
 	const was = pending.get(el);
 	if (was) el.removeEventListener("transitionend", was);
 	pending.delete(el);
-	const from = el.offsetHeight;
 	const to = open ? (el.querySelector<HTMLElement>(":scope > [data-on]")?.offsetHeight ?? 0) : 0;
 	if (reduced || from === to) {
 		el.style.height = open ? "auto" : "0px";

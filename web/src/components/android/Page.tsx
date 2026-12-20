@@ -2,18 +2,19 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
 // phone on its green stage (Phone.tsx, the circle in its screen before Start), the side column (#side: the Debug panel,
-// DebugPanel.tsx; #android's data-side while it is open, data-debug while it shows Debug) and the column (Column.tsx:
+// DebugPanel.tsx, or the saved-phones drawer, PhonesDrawer.tsx, one at a time; #android's data-side while it is open,
+// data-debug while it shows Debug, data-phones while it shows the drawer) and the column (Column.tsx:
 // the landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
-// visit that cannot run Android. The toast; the questions of a CPU change, of Restart Android, of a switch of the
+// visit that cannot run Android. The toast and the drawer's; the questions of a CPU change, of Restart Android, of a switch of the
 // Android version (AndroidQuestion.tsx) and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { growSide, scrollToRow } from "../../android-side.ts";
-import { androidUi, debugShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, debugShown, phonesShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
 import { reducedMotion } from "../../hooks.ts";
 import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
@@ -31,6 +32,7 @@ import { DebugPanel } from "./DebugPanel.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
 import { HelpTip } from "./HelpTip.tsx";
 import { Phone } from "./Phone.tsx";
+import { PhonesDrawer, PhonesToast } from "./PhonesDrawer.tsx";
 import { RelaySheet } from "./RelaySheet.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
@@ -52,6 +54,7 @@ export function Page() {
 	const res = useAndroidUi((s) => s.ran ?? s.res);
 	const side = useAndroidUi(sideOpen);
 	const debug = useAndroidUi(debugShown);
+	const phones = useAndroidUi(phonesShown);
 	const page = useRef<HTMLDivElement>(null);
 	// The wide grid eases only while the side column opens or closes (data-moving), not on a resize or full screen.
 	const [moving, setMoving] = useState(false);
@@ -79,12 +82,13 @@ export function Page() {
 	}, [res, side]);
 	return (
 		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-side={side ? "open" : undefined} data-debug={debug ? "open" : undefined}
-			data-moving={moving || undefined} style={{ "--col": `${column}px` } as CSSProperties}>
+			data-phones={phones ? "open" : undefined} data-moving={moving || undefined} style={{ "--col": `${column}px` } as CSSProperties}>
 			<Notes />
 			<Phone />
 			<Side />
 			<Column />
 			<Toast />
+			<PhonesToast />
 			<CpuQuestion />
 			<RestartQuestion />
 			<AndroidQuestion />
@@ -100,16 +104,21 @@ export function Page() {
 	);
 }
 
-/** The side column (#side): wide, android.css grows its track; stacked, growSide grows it under the slim row. */
+/**
+ * The side column (#side): wide, android.css grows its track; stacked, growSide grows it under the slim row, and from
+ * one panel's height to the other's when they switch (lastH: its height before the change, as the observer saw it).
+ */
 function Side() {
-	const open = useAndroidUi(sideOpen);
+	const which = useAndroidUi((s) => (debugShown(s) ? "debug" : phonesShown(s) ? "phones" : null));
+	const open = which !== null;
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const ref = useRef<HTMLDivElement>(null);
-	const was = useRef<{ open: boolean; stack: boolean } | null>(null);
+	const was = useRef<{ which: typeof which; stack: boolean } | null>(null);
+	const lastH = useRef(0);
 	useLayoutEffect(() => {
 		const el = ref.current!, page = el.parentElement!;
 		const prev = was.current;
-		was.current = { open, stack };
+		was.current = { which, stack };
 		if (!stack) return void (el.style.height = "");
 		// A page that turns stacked (or starts so) takes its height at once; open, the row and the panel come into view.
 		if (!prev?.stack) {
@@ -117,23 +126,27 @@ function Side() {
 			if (open && prev) scrollToRow(page, reducedMotion());
 			return;
 		}
-		if (prev.open === open) return;
+		if (prev.which === which) return;
 		const reduced = reducedMotion();
-		growSide(el, open, reduced, open ? () => scrollToRow(page, reduced) : undefined);
+		if (prev.which !== null && open) return growSide(el, true, reduced, undefined, lastH.current);
+		growSide(el, open, reduced, open ? () => scrollToRow(page, reduced) : undefined, lastH.current);
 		if (!open) page.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-	}, [open, stack]);
+	}, [which, open, stack]);
 	// Its height is #android's --side-h on a stacked page, so the legal footer hangs under it.
 	useEffect(() => {
 		const el = ref.current!, page = el.parentElement!;
 		if (!stack) return;
-		const ro = new ResizeObserver(() => page.style.setProperty("--side-h", `${el.offsetHeight}px`));
+		const ro = new ResizeObserver(() => {
+			lastH.current = el.offsetHeight;
+			page.style.setProperty("--side-h", `${el.offsetHeight}px`);
+		});
 		ro.observe(el);
 		return () => {
 			ro.disconnect();
 			page.style.removeProperty("--side-h");
 		};
 	}, [stack]);
-	return <div id="side" ref={ref}><DebugPanel /></div>;
+	return <div id="side" ref={ref}><DebugPanel /><PhonesDrawer /></div>;
 }
 
 /**

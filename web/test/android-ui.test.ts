@@ -10,7 +10,8 @@
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
-// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), with Node's
+// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the saved-phones
+// drawer's (uiPhonesOpen: it and Debug take turns in the side column; its rows and toast), with Node's
 // mock timers for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
@@ -43,6 +44,7 @@ import {
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
+import { PHONES_TOAST_MS, phonesApi, phonesShown, setPhonesApi, sideOpen, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -187,10 +189,10 @@ test("setLayout: the layout rule's choice in the store; a call with the same cho
 	setLayout({ w: 1440, h: 900 }, S);
 	setLayout({ w: 1600, h: 900 }, S);
 	assert.equal(calls, 0, "the same choice from the same or another window");
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0]);
 	assert.equal(calls, 1);
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.equal(calls, 1);
 	off();
 	androidUi.set({ popover: true });
@@ -199,7 +201,7 @@ test("setLayout: the layout rule's choice in the store; a call with the same cho
 	androidUi.set({ popover: true });
 	setLayout({ w: 1440, h: 900 }, S);
 	assert.equal(androidUi.get().popover, true, "no change of layout, no change of the popover");
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.equal(androidUi.get().popover, true, "turning stacked keeps it");
 	androidUi.set({ popover: false });
 });
@@ -439,14 +441,14 @@ test("setLayout: a page that turns stacked closes an idle portal and keeps a tra
 	openPortal("tile");
 	setLayout({ w: 1600, h: 900 }, S);
 	assert.equal(androidUi.get().portal.kind, "open", "still wide: no change");
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual(androidUi.get().portal, { kind: "closed" }, "turned stacked: the idle portal closes");
 	openPortal("drag");
 	setLayout({ w: 1440, h: 900 }, S);
 	assert.equal(androidUi.get().portal.kind, "open", "turning wide keeps it");
 	const t: PortalUi = { kind: "in", step: "beam", name: "a.pdf", size: 10, i: 1, n: 1, got: 10, ring: false };
 	uiPortal(t);
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.equal(androidUi.get().portal, t, "a transfer's portal stays");
 	uiPortal({ kind: "closed" });
 });
@@ -612,10 +614,10 @@ test("setLayout across the line hides the terminal and tells the controller", (t
 	showTerm();
 	let sets = 0;
 	const off = androidUi.subscribe(() => sets++);
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	off();
 	assert.deepEqual([androidUi.get().layout, androidUi.get().term.shown, calls, sets], ["stack", false, ["stack"], 1]);
-	setLayout({ w: 901, h: 800 }, S);
+	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual(calls, ["stack"], "the same layout again: no call");
 	showTerm();
 	setLayout({ w: 1440, h: 900 }, S);
@@ -1247,4 +1249,45 @@ test("uiTabName: renames the tab's phone, nothing without one", (t) => {
 	uiTab({ n: 0, v: "17", id: "0123456789abcdef", name: "hallowing-woods-23", saved: false });
 	uiTabName("game host");
 	assert.deepEqual(androidUi.get().tab, { n: 0, v: "17", id: "0123456789abcdef", name: "game host", saved: false });
+});
+
+test("phones: opening the drawer closes Debug and opening Debug closes the drawer", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, popover: false, phase: "landing", phones: { ...androidUi.get().phones, open: false, toast: null } }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", popover: true });
+	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get())], [false, false, false]);
+	uiPhonesOpen(true);
+	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get()), androidUi.get().popover], [true, true, true, false], "More's popover closes");
+	uiDebugOpen(true);
+	assert.deepEqual([androidUi.get().phones.open, debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	uiPhonesOpen(true);
+	assert.deepEqual([androidUi.get().phones.open, androidUi.get().debug.open, sideOpen(androidUi.get())], [true, false, true], "and gives it back");
+	uiPhonesOpen(false);
+	assert.deepEqual([androidUi.get().phones.open, sideOpen(androidUi.get())], [false, false]);
+	// The drawer shows only while a phone is on the page (the label and More are there then); its state waits.
+	uiPhonesOpen(true);
+	androidUi.set({ phase: "landing" });
+	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, false]);
+	androidUi.set({ phase: "phone", ended: true });
+	assert.equal(phonesShown(androidUi.get()), true, "after Off its phones still open in other tabs");
+});
+
+test("phones: the rows, the drawer's toast for a while, and its actions' session", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	t.after(() => {
+		androidUi.set({ phones: { ...androidUi.get().phones, groups: [], toast: null } });
+		setPhonesApi(null);
+	});
+	const rows = [{ v: "17" as const, rows: [] }];
+	uiPhones(rows);
+	assert.equal(androidUi.get().phones.groups, rows);
+	uiPhonesToast("Runs in another tab: switch to it there");
+	assert.equal(androidUi.get().phones.toast, "Runs in another tab: switch to it there");
+	t.mock.timers.tick(PHONES_TOAST_MS - 1);
+	assert.notEqual(androidUi.get().phones.toast, null);
+	t.mock.timers.tick(1);
+	assert.equal(androidUi.get().phones.toast, null);
+	assert.equal(phonesApi(), null);
+	const api: PhonesApi = { refresh: async () => {}, open: async () => {}, rename: async () => null, download: async () => null, remove: async () => null };
+	setPhonesApi(api);
+	assert.equal(phonesApi(), api);
 });

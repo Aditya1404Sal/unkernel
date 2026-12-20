@@ -6,15 +6,29 @@
 // and the CPUs a running phone uses. The browser frees them all when a tab closes or crashes.
 
 import { ADB_PHONES } from "./adb-wire.ts";
-import { lockOf, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 
 /** Phone numbers 0..7, all versions together: the relay's phones are the same rule. */
 export const PHONES_MAX = ADB_PHONES;
 /** sessionStorage: the tab's last number, asked first again by its reload. */
 export const PHONE_N_KEY = "wasmdroid.phone-n";
 export const LAN_CHANNEL = "wasmdroid.lan", PHONES_CHANNEL = "wasmdroid.phones";
-/** What a tab tells the others on PHONES_CHANNEL after a save, a rename or a delete of saved phone `id`. */
-export type PhonesMessage = { kind: "saved" | "renamed" | "deleted"; v: AndroidVersion; id: string; name?: string };
+/**
+ * What a tab tells the others on PHONES_CHANNEL after a save, a rename or a delete of saved phone `id`; and "rename", a
+ * tab asking the tab that runs `id` to rename it (that tab writes it under its own lock, then says "renamed").
+ */
+export type PhonesMessage = { kind: "saved" | "renamed" | "deleted"; v: AndroidVersion; id: string; name?: string } | { kind: "rename"; v: AndroidVersion; id: string; name: string };
+
+const MESSAGE_KINDS: readonly string[] = ["saved", "renamed", "deleted", "rename"];
+/** `x` as a PhonesMessage, else null (another page's or a malformed message). */
+export function phonesMessage(x: unknown): PhonesMessage | null {
+	if (typeof x !== "object" || x === null) return null;
+	const m = x as Record<string, unknown>;
+	if (!MESSAGE_KINDS.includes(m.kind as string) || !ANDROID_VERSIONS.includes(m.v as AndroidVersion) || typeof m.id !== "string") return null;
+	if (m.name !== undefined && typeof m.name !== "string") return null;
+	if (m.kind === "rename" && typeof m.name !== "string") return null;
+	return m as PhonesMessage;
+}
 
 export const phoneNumberLock = (n: number) => `wasmdroid.phone:${n}`;
 export const storeLock = (v: AndroidVersion) => `wasmdroid.store:${v}`;

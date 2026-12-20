@@ -26,9 +26,14 @@
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
 // has claimed it (tab-phone.ts); the number comes first (uiPhoneNumber), and names the tab's start mark.
+// The saved-phones drawer (phones: open, its rows, its toast) shares the side column with the Debug panel, one at a
+// time (uiPhonesOpen, uiDebugOpen); android.ts sets its rows (uiPhones) and its actions (setPhonesApi), which
+// PhonesDrawer.tsx calls through phonesApi.
 import { useSyncExternalStore } from "react";
 import type { AdbApi } from "./android-adb.ts";
 import type { DebugApi } from "./android-debug.ts";
+import type { DrawerGroup } from "./phones-drawer.ts";
+import type { PhoneKey } from "./saved-phones.ts";
 import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
 import type { SharedFile } from "./android-files.ts";
@@ -335,6 +340,8 @@ export interface AndroidUi {
 	tab: TabPhone | null;
 	/** The Save card (null: closed). */
 	saveName: SaveNameUi | null;
+	/** The saved-phones drawer: open (it shows while a phone is on the page: phonesShown), its rows by version, its toast. */
+	phones: { open: boolean; groups: readonly DrawerGroup[]; toast: string | null };
 }
 
 /** The tab's phone: its number n (adb port, LAN address), version, saved-phone id (never shown), name and whether it is saved. */
@@ -362,6 +369,7 @@ export const androidUi = createStore<AndroidUi>({
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null, saveName: null,
+	phones: { open: false, groups: [], toast: null },
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -753,8 +761,10 @@ export const termApi = () => termApiNow;
 export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
 /** The Debug panel shows: open, and not off. */
 export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
-/** The side column (#side) is open: it shows the Debug panel. */
-export const sideOpen = (s: AndroidUi) => debugShown(s);
+/** The saved-phones drawer shows: open, while a phone is on the page (its label and More are there then). */
+export const phonesShown = (s: AndroidUi) => s.phones.open && s.phase === "phone";
+/** The side column (#side) is open: it shows the Debug panel or the saved-phones drawer. */
+export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
 /** The Crashes tab shows phone `phone`'s rows. */
@@ -762,14 +772,43 @@ const crashesShow = (s: AndroidUi, phone: number) => debugShown(s) && s.debug.ta
 /** The debug state with phone `phone`'s changed by `patch`. */
 const withPhone = (s: AndroidUi, phone: number, patch: Partial<PhoneDebug>): DebugUi =>
 	({ ...s.debug, phones: { ...s.debug.phones, [phone]: { ...phoneDebugOf(s, phone), ...patch } } });
-/** Opens the panel on Crashes (its badge cleared; More's popover closes), unless it is off; or closes it. */
+/** Opens the panel on Crashes (its badge cleared; More's popover and the drawer close), unless it is off; or closes it. */
 export function uiDebugOpen(open: boolean) {
 	androidUi.set((s): Partial<AndroidUi> => {
 		if (!open) return { debug: { ...s.debug, open: false } };
 		if (debugOff(s)) return {};
-		return { popover: false, debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" } };
+		return { popover: false, phones: { ...s.phones, open: false }, debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" } };
 	});
 }
+/** Opens the saved-phones drawer (More's popover and the Debug panel close: it takes the side column), or closes it. */
+export function uiPhonesOpen(open: boolean) {
+	androidUi.set((s): Partial<AndroidUi> => (open ? { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: true } } : { phones: { ...s.phones, open: false } }));
+}
+/** The drawer's rows (android.ts, at each refresh). */
+export const uiPhones = (groups: readonly DrawerGroup[]) => androidUi.set((s) => ({ phones: { ...s.phones, groups } }));
+/** How long the drawer's toast shows. */
+export const PHONES_TOAST_MS = 2800;
+let phonesToastTimer: ReturnType<typeof setTimeout> | undefined;
+/** The drawer's toast at the window's foot, for PHONES_TOAST_MS. */
+export function uiPhonesToast(toast: string) {
+	androidUi.set((s) => ({ phones: { ...s.phones, toast } }));
+	clearTimeout(phonesToastTimer);
+	phonesToastTimer = setTimeout(() => androidUi.set((s) => (s.phones.toast === toast ? { phones: { ...s.phones, toast: null } } : {})), PHONES_TOAST_MS);
+}
+/** The drawer's actions (android.ts makes them): a string is why it was refused, shown in the row or as the toast. */
+export interface PhonesApi {
+	/** Lists every served version's saved phones again (uiPhones). */
+	refresh(): Promise<void>;
+	/** Open in this tab: the tab reloads into phone `k` (its own stays saved). */
+	open(k: PhoneKey): Promise<void>;
+	rename(k: PhoneKey, name: string): Promise<string | null>;
+	/** Downloads phone `k` as one file; null once downloaded. */
+	download(k: PhoneKey): Promise<string | null>;
+	remove(k: PhoneKey): Promise<string | null>;
+}
+let phonesApiNow: PhonesApi | null = null;
+export const setPhonesApi = (api: PhonesApi | null) => void (phonesApiNow = api);
+export const phonesApi = () => phonesApiNow;
 /** Shows a tab; the Crashes tab clears the badge while the panel shows. */
 export function uiDebugTab(tab: DebugTab) {
 	androidUi.set((s) => ({ debug: { ...(tab === "crashes" && debugShown(s) ? withPhone(s, s.debug.phone, { unseen: 0 }) : s.debug), tab } }));

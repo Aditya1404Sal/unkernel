@@ -5,7 +5,7 @@
 //   node --test web/test/saved-phone.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NoStore, otherSaves, roomFor, savedIdle, savedPhone, savesOf, type Saved } from "../src/saved-phone.ts";
+import { NoStore, roomFor, savedIdle, savedPhone, type Saved } from "../src/saved-phone.ts";
 import { deleteAll } from "../src/wasmdroid-store.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest, savedIn } from "./save-manifest.ts";
@@ -243,30 +243,3 @@ test("a version's folder holds only its own data disk's saves", async () => {
 	assert.ok(r && "unreadable" in r && /kwdisk:android16-gpu1, not Android 17's kwdisk:android-gpu1/.test(r.unreadable), JSON.stringify(r));
 });
 
-test("otherSaves: a saved phone of another version counts, readable or not; the version's own does not", async () => {
-	const { root, tree } = fakeOpfs();
-	assert.equal(await otherSaves("17", root), false);
-	await save(root, "A");
-	assert.equal(await otherSaves("17", root), false, "17's own");
-	assert.equal(await otherSaves("16", root), true);
-	await save16(savedPhone("16").begin, root, "S");
-	(tree.get("wasmdroid-saved-16") as Map<string, unknown>).set("current", new TextEncoder().encode("c"));
-	await savedPhone("17").remove(root);
-	assert.equal(await otherSaves("17", root), true, "16's, which no page reads");
-	assert.equal(await otherSaves("15", root), true);
-});
-
-test("savesOf: the other versions of `among` with a saved phone, ascending; `readable`: only one that reads whole", async () => {
-	const { root, tree } = fakeOpfs();
-	assert.deepEqual(await savesOf("17", ["16", "17"], { root }), []);
-	await save(root, "A");
-	await save16(savedPhone("16").begin, root, "S");
-	assert.deepEqual(await savesOf("17", ["16", "17"], { root }), ["16"]);
-	assert.deepEqual(await savesOf("16", ["17", "16"], { root }), ["17"]);
-	assert.deepEqual(await savesOf("15", ["15", "16", "17"], { root }), ["16", "17"]);
-	assert.deepEqual(await savesOf("17", ["17"], { root }), [], "a version not among them is left out");
-	// 16's pointer to no slot: a saved phone this page cannot read, counted unless `readable`.
-	(tree.get("wasmdroid-saved-16") as Map<string, unknown>).set("current", new TextEncoder().encode("c"));
-	assert.deepEqual(await savesOf("17", ["16", "17"], { root }), ["16"]);
-	assert.deepEqual(await savesOf("17", ["16", "17"], { readable: true, root }), []);
-});

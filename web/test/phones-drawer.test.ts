@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The saved-phones drawer (src/phones-drawer.ts): its rows by Android version, newest first, with where each runs; the
+// totals line; when a phone was saved (relative, and exact on hover); the setup written at each save (setupOf) and its
+// line; the apps line; what Open does; the drawer opened again after Open's reload; and a rename: this tab's own at
+// once, a free phone under its lock, one another tab runs asked of that tab over the phones channel.
+//
+//   node --test web/test/phones-drawer.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { lockOf } from "../src/android-versions.ts";
+import { PHONE_DEBUG_NONE, type AppRef, type DeviceUi } from "../src/android-ui.ts";
+import { savedLock, type PhonesMessage } from "../src/phone-locks.ts";
+import {
+	DRAWER_KEY, askRename, appsLine, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag, type DrawerRow,
+} from "../src/phones-drawer.ts";
+import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
+import { RENAME_NO_ANSWER, fileAge } from "../src/wasmdroid-text.ts";
+import { fakeLocks, hold, settle } from "./fake-locks.ts";
+import { fakeOpfs } from "./fake-opfs.ts";
+import { saveManifest } from "./save-manifest.ts";
+
+const A = "00000000000000a0", B = "00000000000000b0", C = "00000000000000c0", D = "00000000000000d0";
+
+const SETUP_A: PhoneSetup = { android: "17", screen: "1440p", cpus: 4, language: "English (United States)", zone: "Same as this computer (Europe/Helsinki)", location: null, apps: { count: 3, names: ["Etar", "debug-check", "Fossify Gallery"] } };
+const SETUP_B: PhoneSetup = { android: "17", screen: "Small phone 720 × 1280", cpus: 4, language: "Deutsch (Deutschland)", zone: "Helsinki", location: "London", apps: { count: 1, names: ["debug-check"] } };
+
+/** A listed phone by hand: saved at `made` with `bytes`, or (`made` null) one this page cannot read. */
+const entry = (k: PhoneKey, name: string, made: string | null, bytes = 1.4e9, setup: PhoneSetup | null = null): PhoneEntry => ({
+	key: k, info: { name, setup },
+	saved: made === null ? { unreadable: "damaged", release: "v12" } : { manifest: saveManifest({ made, bytes }), slot: "a" },
+});
+
+test("drawerGroups: 17, 16, 15, rows newest first, chips from runs", () => {
+	const legacy = entry({ v: "15", id: LEGACY }, "amber-meadow-58", "2026-12-09T17:30:00Z", 0.9e9);
+	const a = entry({ v: "17", id: A }, "hallowing-woods-23", "2026-12-17T16:52:00Z", 1.4e9, SETUP_A);
+	const b = entry({ v: "17", id: B }, "quiet-river-07", "2026-12-16T18:42:00Z", 1.1e9, SETUP_B);
+	const c = entry({ v: "17", id: C }, "game host", "2026-12-15T21:10:00Z", 2.0e9);
+	const d = entry({ v: "16", id: D }, "mossy-fern-41", "2026-12-12T09:05:00Z", 1.2e9);
+	const runs = (k: PhoneKey) => (k.id === A ? "this" : k.id === B ? "other" : "") as DrawerRow["run"];
+	const groups = drawerGroups([legacy, c, d, a, b], runs);
+	assert.deepEqual(groups.map((g) => g.v), ["17", "16", "15"]);
+	assert.deepEqual(groups[0]!.rows.map((r) => r.name), ["hallowing-woods-23", "quiet-river-07", "game host"], "newest first");
+	assert.deepEqual(groups[0]!.rows.map((r) => r.run), ["this", "other", ""]);
+	const [ra] = groups[0]!.rows;
+	assert.deepEqual([ra!.key, ra!.made, ra!.bytes, ra!.unreadable], [{ v: "17", id: A }, "2026-12-17T16:52:00Z", 1.4e9, null]);
+	assert.equal(ra!.setup, "Android 17 · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(ra!.apps, "Your apps: 3 · Etar, debug-check, Fossify Gallery");
+	assert.equal(groups[2]!.rows[0]!.setup, "Android 15 · Setup not known (saved before v11)", "the pre-v11 phone");
+	assert.equal(groups[2]!.rows[0]!.apps, null);
+	assert.equal(groups[0]!.rows[2]!.setup, "Android 17 · Setup not known", "a v11 phone with no setup (a loaded file)");
+	// A version without phones is left out; one this page cannot read says so, and has no Open of its own.
+	const two = drawerGroups([a, legacy], () => "");
+	assert.deepEqual(two.map((g) => g.v), ["17", "15"]);
+	const odd = drawerGroups([entry({ v: "16", id: D }, "x", null)], () => "")[0]!.rows[0]!;
+	assert.deepEqual([odd.made, odd.bytes, odd.release], [null, null, "gone"]);
+	assert.match(odd.unreadable ?? "", /v12/);
+	// Which page runs each: this one by default, else what `release` says (another release's page by its address).
+	assert.equal(ra!.release, "this");
+	const old = drawerGroups([legacy], () => "", () => ({ release: "other", href: "/v10/?android=15" }))[0]!.rows[0]!;
+	assert.deepEqual([old.release, old.href], ["other", "/v10/?android=15"]);
+	assert.deepEqual(drawerGroups([], () => ""), []);
+});
+
+test('drawerSum: "1 phone, 0.9 GB on this computer. Newest first." and "5 phones, 6.6 GB on this computer. Newest first."', () => {
+	assert.equal(drawerSum(1, 0.9e9), "1 phone, 0.9 GB on this computer. Newest first.");
+	assert.equal(drawerSum(5, 6.6e9), "5 phones, 6.6 GB on this computer. Newest first.");
+});
+
+test("savedAgo: just now, 2 minutes, today, yesterday, a date, and a date of another year with its year", () => {
+	const now = new Date("2026-12-17T16:54:00Z"), at = (iso: string) => savedAgo(new Date(iso), now, "UTC");
+	assert.equal(at("2026-12-17T16:53:30Z"), "Saved just now");
+	assert.equal(at("2026-12-17T16:53:00Z"), "Saved 1 minute ago");
+	assert.equal(at("2026-12-17T16:52:00Z"), "Saved 2 minutes ago");
+	assert.equal(at("2026-12-17T15:55:00Z"), "Saved 59 minutes ago");
+	assert.equal(at("2026-12-17T09:05:00Z"), "Saved today 09:05");
+	assert.equal(at("2026-12-16T18:42:00Z"), "Saved yesterday 18:42");
+	assert.equal(at("2026-12-15T21:10:00Z"), "Saved 15 Dec 21:10");
+	assert.equal(at("2025-12-15T21:10:00Z"), "Saved 15 Dec 2025 21:10");
+	// One helper for the time words: a file's age keeps its own.
+	assert.equal(fileAge(new Date("2026-12-17T16:52:00Z"), now, "UTC"), "2 min ago");
+	assert.equal(fileAge(new Date("2026-12-15T21:10:00Z"), now, "UTC"), "on 15 Dec 21:10");
+	const src = readFileSync(new URL("../src/phones-drawer.ts", import.meta.url), "utf8");
+	assert.match(src, /timeAgo\(/);
+	assert.ok(!/3600|864e5|getTime\(\)/.test(src), "no second copy of the time logic");
+});
+
+test("exactTime: Thursday 17 December 2026, 16:52", () => {
+	assert.equal(exactTime(new Date("2026-12-17T16:52:00Z"), "UTC"), "Thursday 17 December 2026, 16:52");
+	assert.equal(exactTime(new Date("2026-12-09T05:30:00Z"), "UTC"), "Wednesday 9 December 2026, 05:30");
+});
+
+const READ: DeviceUi = { ...PHONE_DEBUG_NONE.device, read: true };
+const PAIRS: [string, string][] = [["android", "17"], ["language", "de-DE"], ["zone", "Europe/Helsinki"], ["user_apps", "org.fossify.gallery:7 at.bitfire.etar:4 com.example.debugcheck:1 org.x.y:2"]];
+const APPS: AppRef[] = [{ pkg: "at.bitfire.etar", uid: 10100, label: "Etar" }, { pkg: "org.fossify.gallery", uid: 10101, label: "Fossify Gallery" }, { pkg: "org.x.y", uid: 10102, label: null }];
+const setup = (device: Partial<DeviceUi>, o: { res?: "1080" | "1440"; pairs?: [string, string][] | { error: string } } = {}) =>
+	setupOf({ v: "17", res: o.res ?? "1080", cpus: 4, device: { ...READ, ...device }, pairs: o.pairs ?? PAIRS, apps: APPS, pageZone: "Europe/Helsinki" });
+
+test("setupOf: each screen pick's words, a language and a zone by their labels, auto with the page's zone, a city, a custom location, apps by label then package, no apps on an error", () => {
+	assert.equal(setup({ screen: { preset: "small" } }).screen, "Small phone 720 × 1280");
+	assert.equal(setup({ screen: { preset: "large" } }).screen, "Large phone 1440 × 3120");
+	assert.equal(setup({ screen: { preset: "tablet" } }).screen, "Tablet 1600 × 2560");
+	assert.equal(setup({ screen: { preset: "custom", w: 900, h: 1600, dpi: 300 } }).screen, "Custom 900 × 1600");
+	assert.equal(setup({ screen: { preset: "this" } }).screen, "1080p");
+	assert.equal(setup({ screen: { preset: "this" } }, { res: "1440" }).screen, "1440p");
+	// The language is the phone's own (the status's), by its label, else its tag.
+	assert.equal(setup({ lang: "en-US" }).language, "Deutsch (Deutschland)");
+	assert.equal(setup({}, { pairs: [["language", "pt-BR"]] }).language, "pt-BR");
+	assert.equal(setup({ tz: "Europe/Helsinki" }).zone, "Helsinki");
+	assert.equal(setup({ tz: "UTC" }).zone, "UTC");
+	assert.equal(setup({ tz: "auto" }).zone, "Same as this computer (Europe/Helsinki)");
+	assert.equal(setup({ tz: "Europe/Paris" }).zone, "Europe/Paris", "a zone the panel has no label for");
+	assert.equal(setup({ loc: { kind: "off" } }).location, null);
+	assert.equal(setup({ loc: { kind: "city", city: "London, United Kingdom" } }).location, "London");
+	assert.equal(setup({ loc: { kind: "custom", lat: 60.1, lon: 24.9 } }).location, "60.1, 24.9");
+	const s = setup({});
+	assert.deepEqual([s.android, s.cpus], ["17", 4]);
+	assert.deepEqual(s.apps, { count: 4, names: ["Fossify Gallery", "Etar", "com.example.debugcheck"] }, "a label where the panel knows the app, else its package; three at most");
+	assert.deepEqual(setup({}, { pairs: [["language", "en-US"]] }).apps, { count: 0, names: [] }, "no user_apps line: none");
+	assert.equal(setup({}, { pairs: { error: "no answer within 10 s" } }).apps, null, "not known");
+	// Without the status the language is the panel's read; unread device values are left out, never the default picks.
+	assert.equal(setup({ lang: "fr-FR" }, { pairs: { error: "x" } }).language, "Français (France)");
+	const unread = setup({ read: false, screen: { preset: "this" }, tz: "auto", loc: { kind: "off" } });
+	assert.deepEqual([unread.screen, unread.zone, unread.location, unread.language], ["", "", null, "Deutsch (Deutschland)"]);
+	assert.equal(setupLine(unread, "17"), "Android 17 · 4 CPUs · Deutsch (Deutschland)");
+});
+
+test("setupLine: the mockup's three lines", () => {
+	assert.equal(setupLine(SETUP_A, "17"), "Android 17 · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(setupLine(SETUP_B, "17"), "Android 17 · Small phone 720 × 1280 · 4 CPUs · Deutsch (Deutschland) · Helsinki · location London");
+	assert.equal(setupLine(null, "15"), "Android 15 · Setup not known (saved before v11)");
+	assert.equal(setupLine(null, "17", false), "Android 17 · Setup not known");
+	assert.equal(setupLine({ ...SETUP_A, cpus: 1 }, "17"), "Android 17 · 1440p · 1 CPU · English (United States) · Same as this computer (Europe/Helsinki)");
+});
+
+test("appsLine: 3 apps, none, not known", () => {
+	assert.equal(appsLine(SETUP_A), "Your apps: 3 · Etar, debug-check, Fossify Gallery");
+	assert.equal(appsLine({ ...SETUP_A, apps: { count: 0, names: [] } }), "Your apps: none");
+	assert.equal(appsLine({ ...SETUP_A, apps: null }), null);
+	assert.equal(appsLine(null), null);
+	assert.equal(appsLine({ ...SETUP_A, apps: { count: 5, names: ["a", "b", "c"] } }), "Your apps: 5 · a, b, c");
+});
+
+test("openTarget: none on this tab's row; the toast on another tab's; here for a saved tab of the same version; else a new tab; another release's page", () => {
+	const row = (run: DrawerRow["run"], v: "17" | "16" = "17", unreadable: string | null = null): DrawerRow =>
+		({ key: { v, id: A }, name: "x", made: null, bytes: null, setup: "", apps: null, run, unreadable, release: "this", href: null, known: true });
+	const saved17 = { v: "17" as const, saved: true }, unsaved17 = { v: "17" as const, saved: false };
+	assert.equal(openTarget(row("this"), saved17, "this"), "none");
+	assert.equal(openTarget(row("other"), saved17, "this"), "toast");
+	assert.equal(openTarget(row(""), saved17, "this"), "here");
+	assert.equal(openTarget(row(""), unsaved17, "this"), "new-tab", "an unsaved phone is never reloaded away");
+	assert.equal(openTarget(row("", "16"), saved17, "this"), "new-tab", "another version");
+	assert.equal(openTarget(row(""), saved17, "other"), "release");
+	assert.equal(openTarget(row("other"), saved17, "other"), "toast", "it runs elsewhere first");
+	assert.equal(openTarget(row(""), saved17, "gone"), "none");
+	assert.equal(openTarget(row("", "17", "This page cannot read it."), saved17, "gone"), "none");
+});
+
+test('runsOf: this tab\'s lock is "this", another held one "other", a free one ""', () => {
+	const held = [savedLock("17", A), savedLock("17", B), lockOf("16"), "wasmdroid.phone:0", "wasmdroid.store:17"];
+	const runs = runsOf(held, { v: "17", id: A });
+	assert.equal(runs({ v: "17", id: A }), "this");
+	assert.equal(runs({ v: "17", id: B }), "other");
+	assert.equal(runs({ v: "17", id: C }), "");
+	assert.equal(runs({ v: "16", id: A }), "", "the same id of another version");
+	assert.equal(runs({ v: "16", id: LEGACY }), "other", "a /v10/ tab runs the pre-v11 phone (lockOf)");
+	assert.equal(runs({ v: "15", id: LEGACY }), "");
+	assert.equal(runsOf(held, null)({ v: "17", id: A }), "other", "a tab whose lock went");
+});
+
+test("drawer flag: Open here's reload opens the drawer once at the next load", () => {
+	const store = new Map<string, string>();
+	const s = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+	assert.equal(takeDrawerFlag(s), false);
+	drawerAtNext(s);
+	assert.equal(store.get(DRAWER_KEY), "1");
+	assert.equal(takeDrawerFlag(s), true);
+	assert.equal(takeDrawerFlag(s), false, "once");
+	const refused = { getItem: () => { throw new Error("refused"); }, setItem: () => { throw new Error("refused"); }, removeItem: () => { throw new Error("refused"); } };
+	assert.equal(takeDrawerFlag(refused), false);
+	drawerAtNext(refused);
+});
+
+/** BroadcastChannel ends of one name: what one posts the others hear on a microtask, never the poster. */
+function channels(n: number) {
+	type L = (e: { data: unknown }) => void;
+	const ends = Array.from({ length: n }, () => {
+		const ls = new Set<L>();
+		const end = {
+			posted: [] as unknown[],
+			addEventListener: (_: "message", f: L) => void ls.add(f),
+			removeEventListener: (_: "message", f: L) => void ls.delete(f),
+			postMessage(data: unknown) {
+				end.posted.push(data);
+				for (const o of ends) if (o !== end) queueMicrotask(() => { for (const f of [...o.ls]) f({ data: structuredClone(data) }); });
+			},
+			ls,
+		};
+		return end;
+	});
+	return ends;
+}
+
+test("renamePhone: this tab's own at once, a free phone under its lock with its setup kept, one another tab runs asked of that tab", async () => {
+	const { root } = fakeOpfs();
+	const locks = fakeLocks();
+	const k = { v: "17" as const, id: A };
+	await writeInfo(k, { name: "old", setup: SETUP_A }, root);
+	let own: string | null = null;
+	const asked: Array<[PhoneKey, string]> = [];
+	const o = (answer: boolean) => ({ mine: { v: "17" as const, id: B }, own: async (n: string) => void (own = n), ask: async (x: PhoneKey, n: string) => (asked.push([x, n]), answer), locks, root });
+	// A free phone: written under its own lock, the setup as it was.
+	assert.equal(await renamePhone(k, "new name", o(true)), null);
+	assert.deepEqual(await readInfo(k, root), { name: "new name", setup: SETUP_A });
+	assert.ok(locks.asked.includes(`${savedLock("17", A)} exclusive ifAvailable`));
+	assert.deepEqual([own, asked], [null, []]);
+	// This tab's own: its own write, no lock asked.
+	const n = locks.asked.length;
+	assert.equal(await renamePhone({ v: "17", id: B }, "mine now", o(true)), null);
+	assert.deepEqual([own, locks.asked.length], ["mine now", n]);
+	// Another tab runs it: that tab is asked; no answer is a sentence, and nothing is written here.
+	const release = await hold(locks, savedLock("17", A));
+	assert.equal(await renamePhone(k, "asked", o(true)), null);
+	assert.deepEqual(asked, [[k, "asked"]]);
+	assert.equal(await renamePhone(k, "asked again", o(false)), RENAME_NO_ANSWER);
+	assert.equal((await readInfo(k, root))?.name, "new name");
+	release();
+	// The pre-v11 phone's name is legacy.json, under lockOf(v).
+	await writeInfo({ v: "16", id: LEGACY }, { name: "pre", setup: null }, root);
+	assert.equal(await renamePhone({ v: "16", id: LEGACY }, "pre renamed", o(true)), null);
+	assert.equal((await readInfo({ v: "16", id: LEGACY }, root))?.name, "pre renamed");
+	assert.ok(locks.asked.includes(`${lockOf("16")} exclusive ifAvailable`));
+});
+
+test("askRename: asks on the phones channel and waits for that tab's renamed answer; none in time is false", async (t) => {
+	const [here, there, third] = channels(3);
+	const k = { v: "17" as const, id: A };
+	// The tab that runs it answers once it has written the name.
+	there!.addEventListener("message", (e) => {
+		const m = e.data as PhonesMessage;
+		if (m.kind === "rename" && m.id === A) there!.postMessage({ kind: "renamed", v: m.v, id: m.id, name: m.name } satisfies PhonesMessage);
+	});
+	assert.equal(await askRename(here!, k, "work phone", 1000), true);
+	assert.deepEqual(here!.posted, [{ kind: "rename", v: "17", id: A, name: "work phone" }]);
+	assert.equal(here!.ls.size, 0, "it stops listening");
+	// Another phone's answer, or another name's, is not this one's.
+	third!.addEventListener("message", (e) => {
+		const m = e.data as PhonesMessage;
+		if (m.kind === "rename") third!.postMessage({ kind: "renamed", v: m.v, id: B, name: m.name } satisfies PhonesMessage);
+	});
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const late = askRename(here!, { v: "17", id: C }, "nobody", 3000);
+	await settle();
+	t.mock.timers.tick(3000);
+	assert.equal(await late, false);
+	assert.equal(here!.ls.size, 0);
+});

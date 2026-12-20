@@ -11,7 +11,7 @@
 
 import { checkSaveManifest, diskMismatch, type SaveManifest } from "./android-manifest.ts";
 import { isPlainName } from "./android-manifest.ts";
-import { ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
+import { VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { releaseName } from "./releases.ts";
 import { opfsBlocker } from "../../js/web/opfs.ts";
 
@@ -135,7 +135,7 @@ function factsOf(m: unknown): Omit<Unreadable, "unreadable"> {
 async function readIn(p: Place, v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Saved | Unreadable | null> {
 	let dir: FileSystemDirectoryHandle;
 	try {
-		// A read makes no folder: another version's is only looked at (otherSaves).
+		// A read makes no folder: another version's is only looked at.
 		dir = await top(p, root, false);
 	} catch {
 		return null;
@@ -268,26 +268,6 @@ export function savedPhone(v: AndroidVersion): PhoneSlot {
 /** savedPhone's slots a/b and `current`, in folder `dir` of `parent`; its methods ignore their `root` (the parent given wins). */
 export function phoneSlotIn(o: { dir: string; parent: () => Promise<FileSystemDirectoryHandle>; v: AndroidVersion; lock: string }): PhoneSlot {
 	return slotAt({ dir: o.dir, parent: () => o.parent() }, o.v, o.lock);
-}
-
-/** Whether a version other than `v` has a saved phone in this browser, one this page reads or not. */
-export async function otherSaves(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<boolean> {
-	for (const o of ANDROID_VERSIONS) if (o !== v && (await savedPhone(o).read(root)) !== null) return true;
-	return false;
-}
-
-/**
- * The versions of `among` but `v` whose saved phone this browser keeps, ascending: one this page reads or not (as
- * otherSaves), or with `readable` only one that reads whole (a version's page can continue it).
- */
-export async function savesOf(v: AndroidVersion, among: readonly AndroidVersion[], o: { readable?: boolean; root?: FileSystemDirectoryHandle } = {}): Promise<AndroidVersion[]> {
-	const out: AndroidVersion[] = [];
-	for (const x of ANDROID_VERSIONS) {
-		if (x === v || !among.includes(x)) continue;
-		const r = await savedPhone(x).read(o.root);
-		if (r !== null && (!o.readable || isSaved(r))) out.push(x);
-	}
-	return out;
 }
 
 /** Settles once every saved-phone task this tab has started (withLock) has settled: the lock may go after it. */
