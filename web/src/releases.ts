@@ -114,6 +114,9 @@ export function releaseHref(path: string, search: string, android: AndroidVersio
 	return `${path}?${[...kept, `android=${android}`].join("&")}`;
 }
 
+/** Whether this page sends the visit to the latest release: it has no phone of this build and memory, no share link and no file to load. */
+export const leavesForLatest = (o: { mine: boolean; share: boolean; load: boolean }): boolean => !o.mine && !o.share && !o.load;
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** /releases.json as the page reads it; throws "the releases list ..." when it or an entry is out of shape. */

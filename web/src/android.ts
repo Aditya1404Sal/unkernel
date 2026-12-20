@@ -171,7 +171,7 @@ import {
 	type CpuCounts, type CpuWish, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
-import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
+import { RELEASE, fetchReleases, leavesForLatest, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, lockOf, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
 import { FILES_ENDED } from "./wasmdroid-text.ts";
@@ -185,7 +185,7 @@ import {
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedWhen, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, askToReplace, blobSave, fileName, fileOfSave, loadFile, readFile, type LoadContext } from "./wasmdroid-file.ts";
-import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, forgetChoices, lockIfFree, othersKeep, reloadFor, takeNext, type OthersLeft } from "./wasmdroid-delete.ts";
+import { NEXT_KEY, autoStart, deleteOthers, deletePathOutcome, deleteStored, forgetChoices, lockIfFree, othersKeep, reloadFor, storeFree, takeNext, type OthersLeft } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { START_MARK, gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
@@ -918,6 +918,10 @@ let holdPrune: Promise<void> = Promise.resolve();
 /** The last visit's switch file removed (SetRestorer.drop), when that visit ended without its restore. */
 let tempDrop: Promise<void> = Promise.resolve();
 
+/** Prunes the store to `keep` unless a newer page's tab runs a phone of this version (its store lock is held). */
+const pruneStore = (keep: StoreItem[]) =>
+	storeFree(navigator.locks, version, () => vstore.prune(keep)).then((r) => { if (r === "held") log("[host] android: a newer tab runs this version's phone: nothing pruned"); });
+
 /** An event of the old-save hold (facts.oldHold); when it ends the hold, the store prunes to the visit that stands. */
 function oldSave(ev: OldHoldEvent) {
 	const was = oldHold;
@@ -925,7 +929,7 @@ function oldSave(ev: OldHoldEvent) {
 	facts.oldHold = oldHold;
 	if (was === "none" || oldHold !== "none" || !visitKeep) return;
 	const keep = visitKeep;
-	holdPrune = vstore.prune(keep).then(
+	holdPrune = pruneStore(keep).then(
 		() => log(`[host] android: the old saved phone's hold ended (${ev}): the store keeps this visit's files only`),
 		(e: unknown) => log(`[host] android: the old saved phone's hold ended (${ev}), and the store's prune failed: ${firstLine(e)}`));
 }
@@ -1411,7 +1415,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	const keepOf = (): StoreItem[] => [...items, ...allPieces, ...(set ? setKeep(set.idx) : []), ...(set?.plan.kind === "diff" ? [set.plan.temp] : [])];
 	const prune = async (keep: StoreItem[]) => {
 		const k = pruneKeep(keep, oldHold);
-		if (k) await vstore.prune(k);
+		if (k) await pruneStore(k);
 		else log(`[host] android: a saved phone of another build holds the stored files (${oldHold}): nothing pruned`);
 	};
 	let shown = 0;
@@ -1487,9 +1491,9 @@ const ringContinues = () => !!androidUi.get().welcome && !!offered;
 document.addEventListener("click", (e) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (t?.closest("#android-report-open")) { if (!androidUi.get().error) report("a problem with the running phone"); }
-	else if (t?.closest("#start")) choose(ringContinues() ? "continue" : "new");
+	else if (t?.closest("#start")) { if (ringContinues()) choose("continue"); else toLatest(); }
 	else if (t?.closest("#continue-saved")) choose("continue");
-	else if (t?.closest("#start-new")) choose("new");
+	else if (t?.closest("#start-new")) toLatest();
 	else if (t?.closest("#delete-saved") || t?.closest("#delete-gone") || t?.closest("#delete-unreadable")) void deleteSavePressed();
 	else if (t?.closest("#continue-old")) continueOld();
 	else if (t?.closest("#start-latest")) startLatest();
@@ -1547,14 +1551,18 @@ async function deleteSavePressed() {
  * Goes to a release's page (`path`, on this site: another release's, or this one's for a phone of another version) on
  * Android `v`, whose load does `next` at once; without session storage it just goes there, where its card waits.
  */
-function toRelease(next: "continue" | "start", path: string, v: AndroidVersion) {
+function toRelease(next: "continue" | "start", path: string, v: AndroidVersion, drop: readonly string[] = []) {
 	status("saved phone", `to ${path}, Android ${v} (${next})`);
-	const go = () => location.assign(releaseHref(path, location.search, v));
+	const go = () => location.assign(releaseHref(path, location.search, v, drop));
 	try {
 		if (reloadFor(next, sessionStorage, localStorage, go)) return;
 	} catch { /* no storage: the plain visit */ }
 	go();
 }
+/** Params a new phone on the latest release's page must not inherit. */
+const LATEST_DROP = ["fresh", "restore", "start", "load"];
+/** This page starts no new phone: the latest release's page does, at once (Next "start"). */
+const toLatest = () => toRelease("start", "/", version, LATEST_DROP);
 /** The update card's Continue on the save's release: that release's page continues it at once. */
 function continueOld() {
 	const c = androidUi.get().oldSave?.choice;
@@ -1634,15 +1642,17 @@ async function main() {
 		}
 		// Another version's saved phone keeps the visitor's choices (no other version's saved phone is touched).
 		const othersSaved = await otherSaves(version);
+		let storeHeld = false;
 		const removal = await phone.withLock(() => deleteStored(localStorage, { saved: all, android: version, othersSaved }), holds)
-			.then((r) => (r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }), (e) => ({ ok: false as const, why: firstLine(e) }));
+			.then((r) => { storeHeld = r === "held"; return r === "other-tab" ? { ok: false as const, why: OTHER_TAB_SAVED } : { ok: true as const }; }, (e) => ({ ok: false as const, why: firstLine(e) }));
 		let out = deletePathOutcome("held", removal);
 		// The full Delete also removes the other served versions' downloads and data disks, each under its own lock (one
 		// another tab runs is skipped); their saved phones stay, and the circle says what stays.
-		let left: OthersLeft = { stays: [], skipped: [] };
+		let left: OthersLeft = { stays: [], skipped: storeHeld ? [version] : [] };
 		if (all && out.kind === "deleted") {
 			try {
-				left = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));
+				const others = await deleteOthers(version, pageVersions, lockIfFree(navigator.locks));
+				left = { stays: others.stays, skipped: [...left.skipped, ...others.skipped] };
 			} catch (e) {
 				out = { kind: "failed", why: firstLine(e) };
 			}
@@ -1665,7 +1675,7 @@ async function main() {
 			// Delete download touches this version only: on a page of more than one, it says so when another version keeps
 			// something (othersKeep); else, and on 17's page alone, nothing is kept, as before.
 			const onlyThis = !all && !stays && pageVersions.length > 1 && (await othersKeep(version).catch(() => false));
-			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}${onlyThis ? "; other versions' files stay" : ""}`);
+			status("stage", all ? ["deleted what wasmdroid kept in this browser", ...leftWords].join("; ") : `deleted the download${stays ? "; the saved phone stays" : ""}${onlyThis ? "; other versions' files stay" : ""}${leftWords.length ? `; ${leftWords.join("; ")}` : ""}`);
 			return setCircle({ kind: "deleted", ...(stays ? { saved: true } : {}), ...(leftWords.length ? { others: left } : {}), ...(onlyThis ? { download: version } : {}) });
 		}
 		again();
@@ -1756,6 +1766,14 @@ async function main() {
 	// Another build or memory than this page's: another release's phone (saveChoice).
 	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
 	const how = autoStart(next, q, !!saved && !other);
+	// This release continues only its own phones: a visit with none, a new phone asked for by flag or link, goes to the latest release.
+	const mine = !!saved && !other;
+	if (leavesForLatest({ mine, share: shareAtLoad, load: q.get("load") === "1" })) {
+		status("saved phone", "to the latest release (no phone of this release here)");
+		if (next === "start" || next === "restart") return toLatest();
+		return location.replace(releaseHref("/", location.search, version, LATEST_DROP));
+	}
+	if (!shareAtLoad && (next === "start" || q.get("fresh") === "1")) return toLatest();
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
 		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });

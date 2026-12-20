@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryRefusal, saveBuildMismatch, type AndroidPage, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, leavesForLatest, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -261,4 +261,14 @@ test("RELEASE_CHANGES: what v10 brings, in plain words", () => {
 		"Choose Android 15, 16 or 17 before Start.",
 		"Each Android version keeps its own saved phone in this browser.",
 	]);
+});
+
+test("leavesForLatest: no phone of this build, no share link and no ?load=1 → leave", () => {
+	assert.equal(leavesForLatest({ mine: false, share: false, load: false }), true);
+});
+
+test("leavesForLatest: a phone of this build, a share link or ?load=1 → stay", () => {
+	assert.equal(leavesForLatest({ mine: true, share: false, load: false }), false);
+	assert.equal(leavesForLatest({ mine: false, share: true, load: false }), false);
+	assert.equal(leavesForLatest({ mine: false, share: false, load: true }), false);
 });

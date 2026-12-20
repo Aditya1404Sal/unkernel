@@ -9,7 +9,7 @@ import { deleteAll } from "./wasmdroid-store.ts";
 import { dataDiskStored, resetDataDisk } from "../../js/web/disk.ts";
 import { opfsBlocker } from "../../js/web/opfs.ts";
 import { CPUS_KEY, type Disk } from "./android-manifest.ts";
-import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, storeLockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
 import { START_MARK } from "./wasmdroid-report.ts";
@@ -95,14 +95,21 @@ export function deletePathOutcome(lock: "held" | "refused", removal: { ok: true 
 	return { kind: "failed", why: removal?.why ?? "no removal" };
 }
 
+/** Runs `f` under version `v`'s store lock, taken exclusively when free; "held" (f not run) while a newer page's tab runs a phone of `v`. Without Web Locks, at once. */
+export async function storeFree<T>(locks: Pick<LockManager, "request"> | undefined, v: AndroidVersion, f: () => Promise<T>): Promise<T | "held"> {
+	if (!locks) return f();
+	return locks.request(storeLockOf(v), { mode: "exclusive", ifAvailable: true }, async (l) => (l ? f() : "held" as const));
+}
+
 /**
  * Removes version `android`'s stored files, data disk and start mark, with `saved` its saved phone first and, unless another
- * version keeps one (`othersSaved`), the choices; other versions' files stay. The caller holds its lock. `seams`: for the tests.
+ * version keeps one (`othersSaved`), the choices; other versions' files stay. The caller holds its lock. Gives "held" when
+ * a newer page's tab holds the version's store, whose files then stay. `seams`: for the tests.
  */
 export async function deleteStored(local: Pick<Storage, "removeItem">, o: { saved: boolean; android: AndroidVersion; othersSaved: boolean },
-	seams: { root?: FileSystemDirectoryHandle; resetDisk?: (d: Disk) => Promise<void> } = {}): Promise<void> {
+	seams: { root?: FileSystemDirectoryHandle; resetDisk?: (d: Disk) => Promise<void>; locks?: Pick<LockManager, "request"> } = {}): Promise<"held" | null> {
 	if (o.saved) await savedPhone(o.android).remove(seams.root);
-	await deleteAll(o.android, seams.root);
+	const files = await storeFree(seams.locks ?? globalThis.navigator?.locks, o.android, () => deleteAll(o.android, seams.root));
 	await (seams.resetDisk ?? resetDataDisk)({ ...VERSIONS[o.android].disk });
 	const saved = o.saved && !o.othersSaved;
 	for (const k of clearedKeys(saved)) {
@@ -112,6 +119,7 @@ export async function deleteStored(local: Pick<Storage, "removeItem">, o: { save
 			// a refused removal leaves that key
 		}
 	}
+	return files === "held" ? "held" : null;
 }
 
 /** What the full Delete leaves of the other versions: their saved phones (`stays`), and the served ones another tab runs (`skipped`: all their files stay). */
@@ -125,8 +133,7 @@ export const lockIfFree = (locks: Pick<LockManager, "request"> | undefined) => a
 	}
 	return locks.request(lockOf(o), { ifAvailable: true }, async (l) => {
 		if (!l) return false;
-		await f();
-		return true;
+		return (await storeFree(locks, o, f)) !== "held";
 	});
 };
 

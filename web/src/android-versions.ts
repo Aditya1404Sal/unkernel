@@ -102,6 +102,9 @@ export const linkChoices = (v: AndroidVersion, linked: boolean, stored: { res: s
 /** A version's one-tab lock (Web Locks): its data disk's store name, so 17's stays kwdisk:android. */
 export const lockOf = (v: AndroidVersion) => `kwdisk:${VERSIONS[v].disk.name}`;
 
+/** The lock a tab holds exclusively while it removes a version's stored files (a newer page's tab holds it while its phone runs). */
+export const storeLockOf = (v: AndroidVersion) => "wasmdroid.store:" + v;
+
 /** A fresh boot's minutes per version, where measured (the Screen note says them). */
 export const FRESH_BOOT_MIN: Partial<Record<AndroidVersion, number>> = { "15": 1, "16": 1 };
 
