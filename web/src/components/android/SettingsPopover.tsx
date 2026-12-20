@@ -10,6 +10,8 @@
 //   android.ts's; a starfield and aria-disabled, keeping its focus, while a save runs), which saves the phone into this
 //   browser while it runs on, and
 //   Download (#row-download, beside it: the same save, then its download as one file); each tile's title says what it does;
+// - New phone in a new tab (#new-tab-phone): a link to this page's version that asks for a new phone (newTabHref),
+//   opened with noopener, so the new tab is its own browsing context group (its own process and main thread);
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
 // - the settings (.cc-settings, one item of the wide grid): the group Phone, a card of rows, a label and its control at
@@ -35,6 +37,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "r
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
+import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
 import { ChevronIcon, DiskIcon, DownloadIcon, RebootIcon, ShareIcon } from "../icons.tsx";
@@ -108,6 +111,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const report = useAndroidUi((s) => s.report);
 	const canSave = useAndroidUi((s) => s.canSave);
+	const android = useAndroidUi((s) => s.android);
 	const saving = useAndroidUi((s) => s.saving);
 	const saveProgress = useAndroidUi((s) => s.saveProgress);
 	const save = saveLabel(saving, saveProgress);
@@ -129,7 +133,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 				)}
 			</div>
 			<div className="cc-restart">
-				<button id="new-tab-phone" type="button" className="btn btn-sm android-key cc-tile">{NEW_TAB_PHONE}</button>
+				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android)} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
 				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
 			</div>
 			<hr className="cc-rule cc-rule-1" />

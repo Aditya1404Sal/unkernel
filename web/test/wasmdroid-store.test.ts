@@ -92,6 +92,27 @@ test("put then has and response give the bytes", async () => {
 	}
 });
 
+test("each tab writes its own temporary file (openStore's tag); a file another tab stored meanwhile is kept, not moved over", async () => {
+	const { files, dir } = fakeDir();
+	const one = await openStore("17", fakeRoot(dir), { tag: 0 }), two = await openStore("17", fakeRoot(dir), { tag: 1 });
+	const d = data(3000, 7), item = itemOf("kernel", d), name = fileNameOf(item);
+	// Tab 0's download waits after its first part.
+	let more!: () => void;
+	const gate = new Promise<void>((r) => { more = r; });
+	const slow = new ReadableStream<Uint8Array>({ async start(c) { c.enqueue(d.subarray(0, 1000)); await gate; c.enqueue(d.subarray(1000)); c.close(); } });
+	const first = one.put(item, slow, () => {});
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual([...files.keys()], [`${name}.0.tmp`]);
+	await two.put(item, stream(d), () => {});
+	assert.deepEqual([...files.keys()].sort(), [name, `${name}.0.tmp`].sort(), "tab 1 stored it beside tab 0's own temporary file");
+	const stored = files.get(name);
+	more();
+	await first;
+	assert.deepEqual([...files.keys()], [name], "tab 0's temporary file goes");
+	assert.equal(files.get(name), stored, "the file tab 1 stored is not moved over");
+	assert.equal(await one.has(item), true);
+});
+
 test("put with a wrong sha256 rejects and leaves no file", async () => {
 	for (const { name, store, files } of await stores()) {
 		const d = data(500, 3), item = itemOf("data", d);

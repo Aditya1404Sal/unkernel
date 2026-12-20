@@ -117,8 +117,11 @@ export async function removeQuietly(dir: FileSystemDirectoryHandle, name: string
 	}
 }
 
-/** The store over OPFS folder `dir`, named `name` under the root. */
-function opfsStore(dir: FileSystemDirectoryHandle, name: string): Store {
+/**
+ * The store over OPFS folder `dir`, named `name` under the root. `tag`: the tab's number, in its temporary files'
+ * names, so two tabs that download one file at once never write the same temporary file.
+ */
+function opfsStore(dir: FileSystemDirectoryHandle, name: string, tag?: number): Store {
 	const sizeOf = async (name: string) => {
 		try {
 			return (await (await dir.getFileHandle(name)).getFile()).size;
@@ -134,7 +137,7 @@ function opfsStore(dir: FileSystemDirectoryHandle, name: string): Store {
 		},
 		async put(item, body, onBytes, signal) {
 			const name = fileNameOf(item);
-			const tmp = name + TMP;
+			const tmp = tag === undefined ? name + TMP : `${name}.${tag}${TMP}`;
 			try {
 				const handle = await dir.getFileHandle(tmp, { create: true }) as MovableFile;
 				const out = await handle.createWritable();
@@ -146,6 +149,11 @@ function opfsStore(dir: FileSystemDirectoryHandle, name: string): Store {
 				}
 				await out.close();
 				await verify(item, await handle.getFile());
+				// Another tab stored it meanwhile: its file stays, which a page may read already.
+				if ((await sizeOf(name)) === item.bytes) {
+					await dir.removeEntry(tmp);
+					return;
+				}
 				if (typeof handle.move === "function") {
 					await handle.move(name);
 				} else {
@@ -185,12 +193,15 @@ function opfsStore(dir: FileSystemDirectoryHandle, name: string): Store {
 	};
 }
 
-/** Version `v`'s store over its OPFS folder (under `root`, default the OPFS root; 17's is "wasmdroid"), else memoryStore(). The set worker keeps a switch's temporary file there too. */
-export async function openStore(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<Store> {
+/**
+ * Version `v`'s store over its OPFS folder (under `root`, default the OPFS root; 17's is "wasmdroid"), else
+ * memoryStore(); `o.tag`: the tab's number (opfsStore). The set worker keeps a switch's temporary file there too.
+ */
+export async function openStore(v: AndroidVersion, root?: FileSystemDirectoryHandle, o: { tag?: number } = {}): Promise<Store> {
 	const name = VERSIONS[v].storeDir;
 	try {
 		if (!root && opfsBlocker()) return memoryStore();
-		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }), name);
+		return opfsStore(await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }), name, o.tag);
 	} catch {
 		return memoryStore();
 	}

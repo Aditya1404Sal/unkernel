@@ -215,6 +215,15 @@ test("switchTemp: key switch with the target's sha256", () => {
 	assert.equal(fileNameOf(t), `switch-${"c".repeat(16)}.bin`);
 });
 
+test("switchTemp and planSet with a tab's number: the switch file is that tab's own, switch-<n>-<sha16>.bin", async () => {
+	const t = switchTemp({ key: "full-1440-4", url: `${L}1440/light/full.kwpset`, bytes: 9, sha256: sha("c") }, 2);
+	assert.equal(t.key, "switch-2");
+	assert.equal(fileNameOf(t), `switch-2-${"c".repeat(16)}.bin`);
+	const plan = await planSet(idx(), "1080-8", storeOf(true, "full-1080-4"), plenty, 3);
+	assert.equal(plan.kind, "diff");
+	if (plan.kind === "diff") assert.equal(fileNameOf(plan.temp), `switch-3-${"b".repeat(16)}.bin`);
+});
+
 test("plainPlan names the manifest's snapshot and data beside it", () => {
 	const m = {
 		snapshot: { file: "home.kwsnap.gz", encoding: "gzip", size: 300, rawSize: 900, sha256: sha("c") },

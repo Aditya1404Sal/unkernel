@@ -9,9 +9,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { PHONE_N_KEY } from "../src/phone-locks.ts";
-import { TAB_PHONE_KEY, openPhoneTab } from "../src/tab-phone.ts";
-import { NEXT_KEY } from "../src/wasmdroid-delete.ts";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -103,9 +100,9 @@ test("the landing: Android above Screen when the page serves more than one versi
 	assert.match(src, /const screenRow = phase === "landing" && has1440 && \(\n\t\t<div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/>\{freshNote && <p className="android-pop-note">\{freshNote\}<\/p>\}<\/div>\n\t\);/);
 	assert.match(src, /<span className="cc-label">Android<\/span><AndroidSwitch \/>\{otherSaves\.length > 0 && <p className="android-pop-note">\{otherSavesText\(otherSaves\)\}<\/p>\}/);
 	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch on the landing");
-	// android.ts names the served versions only, readable saves only, once it has read the visit's own.
+	// android.ts names the served versions only, readable saves only (pre-v11 or not), once it has read the visit's own.
 	const page = readFileSync(`${web}src/android.ts`, "utf8");
-	const at = page.indexOf("void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});");
+	const at = page.indexOf("void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});");
 	assert.ok(at > page.indexOf("const claim = await claimPhone("), "after the tab's phone is claimed");
 });
 
@@ -315,8 +312,10 @@ test("tabs: main takes the phone number before any request to the Worker and sho
 	assert.match(take, /uiPhoneNumber\(got\.n\);/);
 	// No one-tab lock any more: the phone's, the store's and the number's.
 	assert.ok(!/\b(takeLock|oneTab)\(/.test(page()));
-	const sweep = normal.indexOf("sweepDisks({ locks })");
-	assert.ok(sweep > n && sweep < normal.indexOf("const claim = await claimPhone("), "the sweep before the claim");
+	// The sweep runs beside the load, after the claim: the claimed phone's lock keeps its disk.
+	const sweep = normal.indexOf("void sweepDisks({ locks }).then(");
+	assert.ok(sweep > normal.indexOf("const claim = await claimPhone("), "the sweep after the claim");
+	assert.ok(!normal.includes("await sweepDisks("), "not awaited");
 });
 
 test("tabs: boot() resets only the tab's phone disk; seedData and the continue's seed use it; create() passes every restore through onStore", () => {
@@ -331,7 +330,7 @@ test("tabs: boot() resets only the tab's phone disk; seedData and the continue's
 	assert.match(src, /const p = planOf\(r\.m, r\.url, PAGE, s, !!net, versionDisk, RES\[res\]\);/);
 	assert.match(src, /gl: s\.gl, disk: versionDisk, store: disk,/);
 	const create = fnBody(src, "async function create(");
-	assert.match(create, /onStore\(restore\.disks, 0, "kwdisk:" \+ disk\.name \+ "-" \+ disk\.version\)/);
+	assert.match(create, /onStore\(restore\.disks, 0, storeOf\(disk\)\)/);
 	assert.match(create, /disks: \[\{ kind: "data", template: "bundled", \.\.\.disk \}\]/);
 	assert.match(create, /restore: onDisk, transferRestore: true/);
 });
@@ -402,17 +401,91 @@ test("#new-tab-phone and #phones-warn rendered once", () => {
 	assert.equal(all(components, /\bid="(phones-warn)"/g).length, 1);
 });
 
-test("tabs: New phone in a new tab sets Next \"start\" for the new tab only", () => {
-	assert.match(page(), /\$<HTMLButtonElement>\("new-tab-phone"\)\.onclick = \(\) => openPhoneTab\(sessionStorage, /);
-	assert.match(page(), /window\.open\(`\$\{location\.pathname\}\?android=\$\{version\}`\)/);
-	// The copy window.open makes: Next "start" and no number or phone of this tab; this tab keeps its own.
-	const store = new Map<string, string>([["other", "x"], [PHONE_N_KEY, "1"], [TAB_PHONE_KEY, "abc"]]);
-	const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-	let copy: Map<string, string> | null = null;
-	openPhoneTab(session, () => { copy = new Map(store); });
-	assert.deepEqual([...copy!].sort(), [["other", "x"], [NEXT_KEY, "start"]]);
-	assert.deepEqual([...store].sort(), [["other", "x"], [PHONE_N_KEY, "1"], [TAB_PHONE_KEY, "abc"]]);
-	assert.throws(() => openPhoneTab(session, () => { throw new Error("blocked"); }), /blocked/);
-	assert.equal(store.has(NEXT_KEY), false);
-	assert.equal(store.get(PHONE_N_KEY), "1");
+test("tabs: New phone in a new tab is a link of its own browsing context group whose address asks for a new phone, read once", () => {
+	const pop = readFileSync(`${web}src/components/android/SettingsPopover.tsx`, "utf8");
+	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
+	const src = page();
+	assert.ok(!src.includes("new-tab-phone") && !src.includes("openPhoneTab") && !src.includes("window.open("), "no wiring: a link works with or without a machine");
+	// Taken out of the address bar before the page reads it; Next "start" for that load only.
+	assert.ok(src.indexOf("const newTab = takeNewTab(globalThis);") < src.indexOf("const q = new URLSearchParams(location.search);"));
+	assert.match(fnBody(src, "async function main("), /const next = \(\(\) => \{ try \{ const n = takeNext\(sessionStorage\); return newTab \? "start" : n; \} catch \{ return newTab \? "start" : null; \} \}\)\(\);/);
+});
+
+test("C1: the circle's Delete question counts every saved phone it removes, and offers Download a copy first only for one it can read", () => {
+	const circle = readFileSync(`${web}src/components/android/Circle.tsx`, "utf8");
+	assert.match(circle, /const deletes = useAndroidUi\(\(s\) => s\.deletes\);/);
+	assert.match(circle, /\{noStorage \? NO_STORAGE : deleteAsk\(kept!\.bytes\)\}\{!noStorage && deletes && deletes\.count > 0 && ` \$\{deleteSavesLine\(deletes, android, new Date\(\)\)\}`\}/);
+	assert.match(circle, /\{!noStorage && deletes\?\.count === 1 && deletes\.readable && <button id="download-first"/);
+	assert.ok(!/deleteSavedLine|deleteUnreadableLine/.test(circle), "one wording, deleteSavesLine's");
+	const src = page();
+	const count = fnBody(src, "async function countDeletes(");
+	assert.match(count, /deletesOf\(version, \{ locks: navigator\.locks, mine: tabHeld \? tabKey : null \}\)/);
+	assert.match(count, /deleteKey = d\?\.count === 1 \? d\.one!\.key : null;/);
+	// Counted at the claim, and again when Delete asks.
+	const main = fnBody(src, "async function main(");
+	assert.ok(main.indexOf("void countDeletes();") > main.indexOf("const claim = await claimPhone("));
+	assert.match(src, /androidUi\.subscribe\(\(\) => \{\n\tconst ask = androidUi\.get\(\)\.confirmDelete === "circle";\n\tif \(ask && !asking\) void countDeletes\(\);\n\tasking = ask;\n\}\);/);
+});
+
+test("C2: Download a copy first downloads the phone the question names, read under that phone's own lock", () => {
+	const src = page();
+	assert.match(src, /else if \(t\?\.closest\("#download-first"\)\) void downloadSaved\(undefined, deleteKey\);/);
+	const dl = fnBody(src, "async function downloadSaved(");
+	assert.match(dl, /const k = key \?\? tabKey;/);
+	assert.match(dl, /k\.id === tabKey\.id \? phone\.withLock\(\(\) => read\(phone\), holds\) : freePhone\(navigator\.locks, k, read\)/);
+	assert.match(dl, /r === "other-tab" \|\| r === "held" \? OTHER_TAB_SAVED : r/);
+	assert.match(dl, /uiToast\(\{ msg: why \}\);/);
+	assert.match(fnBody(src, "async function downloadOf("), /fileOfSave\(saved\.manifest, \(name\) => slot\.file\(saved\.slot, name\)\)/);
+});
+
+test("I2: a landing that stops for good lets the tab's phone and stored files go; one that waits at Start keeps them", () => {
+	const src = page();
+	assert.match(fnBody(src, "function stopsLanding("), /\n\tletTabGo\(\);/);
+	assert.match(fnBody(src, "function refuse("), /\n\tletTabGo\(\);/);
+	const tail = src.slice(src.indexOf("main().catch((e: unknown) => {"));
+	assert.match(tail.slice(0, tail.indexOf("\n});")), /\n\tletTabGo\(\);/);
+	assert.match(fnBody(src, "function letTabGo("), /if \(!machineLive\) releaseTab\(\);/);
+	const runs = fnBody(src, "function phoneRuns(");
+	assert.match(runs, /machineLive = true;/);
+	assert.match(runs, /void releaseAfter\(vm\.exited, savedIdle, \(\) => \{\n\t\tmachineLive = false;\n\t\treleaseLock\(\);/);
+});
+
+test("I3: the landing names the other versions that keep a phone it can read, v11 phones too", () => {
+	const main = fnBody(page(), "async function main(");
+	assert.match(main, /void phonesKept\(version, undefined, \{ readable: true, among: pageVersions \}\)\.then\(uiOtherSaves, \(\) => \{\}\);/);
+	assert.ok(!main.includes("savesOf("));
+});
+
+test("M2: the phones' warning is counted again whenever the tab is shown, from the locks held then", () => {
+	const src = page();
+	assert.match(src, /document\.addEventListener\("visibilitychange", \(\) => \{ if \(!document\.hidden\) void phonesCheck\(\); \}\);/);
+	assert.match(fnBody(src, "async function phonesCheck("), /checkPhones\(\{ locks: navigator\.locks, cores: navigator\.hardwareConcurrency, memGb: mem, show: uiPhonesWarn \}\)/);
+});
+
+test("M3, M4: a reload's own phone is asked again; the store's temporary files and the switch file are the tab's own", () => {
+	const main = fnBody(page(), "async function main(");
+	assert.match(main, /vstore = await openStore\(version, undefined, \{ tag: n \}\);/);
+	assert.match(page(), /planSet\(idx, id, vstore, storageRoom, tabN \?\? undefined\)/);
+});
+
+test("M6: a loaded file's name never reaches the facts, a status line or the log", () => {
+	const load = fnBody(page(), "async function loadSaveFile(");
+	assert.ok(!load.includes("f.name"), "only its size and version");
+	assert.match(load, /facts\.load = \{ outcome: "loaded", bytes: f\.size, ms: Math\.round\(performance\.now\(\) - t0\), android: r\.android \};/);
+	assert.match(load, /const loaded = `loaded a file of \$\{sizeText\(f\.size\)\} \(Android \$\{r\.android\}\), in \$\{sec\(performance\.now\(\) - t0\)\} s`;/);
+	assert.match(load, /facts\.load = \{ outcome: "refused", bytes: f\.size, why \};/);
+});
+
+test("M7: a loaded or received phone's new lock is a phoneClaim: taken by the tab, or let go when the flow ends without it", () => {
+	const src = page();
+	const load = fnBody(src, "async function loadSaveFile(");
+	assert.match(load, /const added = phoneClaim\(\);/);
+	assert.match(load, /added\.keep\(k\.held\);/);
+	assert.match(load, /takeKey\(r\.key, added\.take\(\), r\.name, true\);/);
+	assert.match(load, /\} finally \{\n\t\tadded\.drop\(\);/);
+	const recv = src.slice(src.indexOf("function startReceive("), src.indexOf("function reloadKeepingShare("));
+	assert.match(recv, /const claim = phoneClaim\(\);/);
+	assert.match(recv, /takeKey\(into\.k\.key, claim\.take\(\), /);
+	assert.match(recv, /\n\t\tclaim\.drop\(\);\n/);
+	assert.ok(!/into\.k\?\.held\.release\(\)|added\.held/.test(src));
 });

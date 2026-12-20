@@ -12,8 +12,9 @@
 // (Turnstile, then POST /session: the cookie the big files need; a local run posts the local token instead) -> the download into the browser's storage (the
 // circle: wasmdroid-store.ts, wasmdroid-flow.ts) -> Start -> the restore from the stored files. ?start=1 presses Start
 // by itself (a change of the CPUs or of the running phone's screen reloads with the same press, Next "start"; Restart
-// Android with Next "restart", the same unless there is a saved phone; the Delete button reloads to a load that removes
-// the stored files, the data disk, the page's keys and the saved phone, and stops there, and Advanced's Delete download
+// Android with Next "restart", the same unless there is a saved phone; the Delete button, whose question counts the
+// saved phones it removes (countDeletes), reloads to a load that removes the stored files, the data disk, the tab's
+// keys and every saved phone of the version no other tab runs, and stops there, and Advanced's Delete download
 // to one that removes the files, the data disk and the start mark and keeps the saved phone, the Theme, CPUs and screen: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
 // the session, and presses Start by itself unless ?start=0). Each tab runs its own phone under that phone's lock
 // (tab-phone.ts claimPhone: the opened one, else the newest saved one no other tab runs, else a new one). A tab whose
@@ -169,7 +170,7 @@ import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -178,7 +179,7 @@ import {
 	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus,
-	type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
+	storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
@@ -195,16 +196,16 @@ import {
 	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedStay, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, blobSave, fileName, fileOfSave, loadFile, type LoadContext } from "./wasmdroid-file.ts";
-import { NEXT_KEY, autoStart, deleteOthers, deleteStored, forgetChoices, lockIfFree, othersKeep, phonesKept, reloadFor, takeNext, type OthersLeft, type StoredLeft } from "./wasmdroid-delete.ts";
+import { NEXT_KEY, autoStart, deleteOthers, deleteStored, deletesOf, forgetChoices, lockIfFree, othersKeep, phonesKept, reloadFor, takeNext, type OthersLeft, type StoredLeft } from "./wasmdroid-delete.ts";
 import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, savedGpuUrl } from "./wasmdroid-gpu-check.ts";
 import { gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, startMarkOf, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
-import { isSaved, savedIdle, savesOf, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
-import { addPhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
-import { PHONE_N_KEY, cpuLock, heldNames, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held } from "./phone-locks.ts";
-import { phonesBudget, phonesWarning } from "./phones-budget.ts";
+import { isSaved, savedIdle, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
+import { addPhone, freePhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
+import { PHONE_N_KEY, cpuLock, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held } from "./phone-locks.ts";
+import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
-import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, openPhoneTab } from "./tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab } from "./tab-phone.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -213,6 +214,8 @@ import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, ty
 // anything of another origin loads (the human check), and kept in this variable only.
 let shareSecret: string | null = takeShareSecret(globalThis);
 
+// New phone in a new tab's address (newTabHref): a new phone at once, read here once and taken out of the address bar.
+const newTab = takeNewTab(globalThis);
 const q = new URLSearchParams(location.search);
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
 const PAGE = new URL(location.href);
@@ -225,7 +228,7 @@ const withLimitHint = (text: string) => {
 const pageVersions: readonly AndroidVersion[] = android ? servedVersions(android) : [DEFAULT_ANDROID];
 /**
  * The Android version this load runs (versionOf: ?android=, a share link's 17, the stored choice, else 17), chosen once:
- * every per-version name below is its (served, the data disk, the saved phone, the store, the one-tab lock).
+ * every per-version name below is its (served, the data disks, the saved phones, the store and its lock).
  */
 const visitVersion = versionOf({
 	param: q.get("android"), share: shareSecret !== null, served: pageVersions,
@@ -373,6 +376,10 @@ let tabN: number | null = null;
 let knownNames: string[] = [];
 /** The saved phone the welcome card, or the update or gone card, offers (Delete save's), else null. */
 let cardKey: PhoneKey | null = null;
+/** The one saved phone the circle's Delete question names (countDeletes), Download a copy first's; else null. */
+let deleteKey: PhoneKey | null = null;
+/** A machine of this tab runs (phoneRuns until its end): its phone and stored files stay held. */
+let machineLive = false;
 /** A file may load (loadSaveFile): main() has read the saved phone under the lock, and the visit goes on to Start. */
 let loadOpen = false;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
@@ -898,7 +905,7 @@ async function setVisitFor(r: Restore, res: Res, signal: AbortSignal): Promise<S
 	if (!e) throw new NotRestored("manifest", `the sets index ${url.pathname} has no set ${id}`);
 	if (e.manifest.href !== r.url.href || e.full.sha256 !== r.m.snapshot.sha256 || e.data.sha256 !== r.m.data.sha256)
 		throw new NotRestored("manifest", `the manifest ${r.url.pathname} is not set ${id} of the sets index ${url.pathname} (${e.manifest.pathname}, its files)`);
-	const plan = await planSet(idx, id, vstore, storageRoom);
+	const plan = await planSet(idx, id, vstore, storageRoom, tabN ?? undefined);
 	signal.throwIfAborted();
 	const stop = new AbortController();
 	const v: SetVisit = { idx, id, plan, stop, signal: AbortSignal.any([signal, stop.signal]) };
@@ -1075,7 +1082,7 @@ let started = 0;
 async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel> {
 	mark("create");
 	// A restore is told the tab's phone's store: a set's record names the version's, a loaded file's another phone's.
-	const onDisk = restore && { ...restore, disks: onStore(restore.disks, 0, "kwdisk:" + disk.name + "-" + disk.version) };
+	const onDisk = restore && { ...restore, disks: onStore(restore.disks, 0, storeOf(disk)) };
 	started++;
 	const sound = soundOf(restore, soundSink);
 	soundStatus(sound, restore);
@@ -1113,8 +1120,10 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 /** The page's warning from the CPU locks held in this browser profile: the running phones against this computer. */
 async function phonesCheck() {
 	const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-	uiPhonesWarn(phonesWarning({ ...phonesBudget(await heldNames(navigator.locks)), cores: navigator.hardwareConcurrency, memGb: mem }));
+	await checkPhones({ locks: navigator.locks, cores: navigator.hardwareConcurrency, memGb: mem, show: uiPhonesWarn });
 }
+// Other tabs' phones start and end meanwhile: counted again whenever this tab is shown.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void phonesCheck(); });
 
 /** A fresh boot on a reset data disk: the plain link, or instead of a restore (`instead`: why). */
 async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
@@ -1303,6 +1312,13 @@ function releaseTab() {
 	void storeHeld?.then((h) => h.release());
 	storeHeld = null;
 }
+/**
+ * The landing stopped for good with no machine (a failed human check, the daily limit, a GPU refusal, a stopped
+ * download, a start that failed; Retry reloads): the tab's phone and stored files go to the other tabs.
+ */
+function letTabGo() {
+	if (!machineLive) releaseTab();
+}
 
 /**
  * The pause before a restore's second try (retriesOf): a first try that failed in the kernel worker has it ended
@@ -1438,6 +1454,7 @@ function startMark(on: boolean) {
 
 /** The circle for a download that stopped (Refused), in the words of its kind. */
 function refuse(e: Refused) {
+	letTabGo();
 	const kind = e.kind === "forbidden" && lastRenew === "resting" ? "resting" : e.kind;
 	status("stage", `download stopped: ${e.message}`);
 	if (kind === "resting") return setCircle({ kind: "resting", until: restingUntil(new Date()) });
@@ -1619,7 +1636,7 @@ document.addEventListener("click", (e) => {
 	else if (t?.closest("#start-latest")) startLatest();
 	else if (t?.closest("#saved-download")) void downloadSaved(androidUi.get().savedCard?.made);
 	else if (t?.closest("#room-download")) void phoneSave?.("copy");
-	else if (t?.closest("#download-first")) void downloadSaved();
+	else if (t?.closest("#download-first")) void downloadSaved(undefined, deleteKey);
 	else if (t?.closest("#retry")) reloadKeepingShare();
 	else if (t?.closest("#copy-link")) void copyLink(PAGE.href, navigator.clipboard).then((ok) => androidUi.set({ copyText: ok ? null : PAGE.href }));
 	else if (t?.closest("#boot-fresh")) location.href = freshHref(PAGE);
@@ -1643,6 +1660,20 @@ androidUi.subscribe(() => {
 	if (res === chosen) return;
 	chosen = res;
 	onResChosen(res);
+});
+
+/** What the circle's Delete would remove (deletesOf: the tab's own phone with it), for its question; deleteKey: the one it names. */
+async function countDeletes() {
+	const d = await deletesOf(version, { locks: navigator.locks, mine: tabHeld ? tabKey : null }).catch(() => null);
+	deleteKey = d?.count === 1 ? d.one!.key : null;
+	uiDeletes(d && { count: d.count, bytes: d.bytes, made: d.one?.made ?? null, readable: d.one?.readable ?? false });
+}
+// Counted again when Delete asks: another tab may have started or ended a phone, or a file or share added one.
+let asking = false;
+androidUi.subscribe(() => {
+	const ask = androidUi.get().confirmDelete === "circle";
+	if (ask && !asking) void countDeletes();
+	asking = ask;
 });
 
 /**
@@ -1752,7 +1783,7 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
 async function main() {
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
-	const next = (() => { try { return takeNext(sessionStorage); } catch { return null; } })();
+	const next = (() => { try { const n = takeNext(sessionStorage); return newTab ? "start" : n; } catch { return newTab ? "start" : null; } })();
 	if (next === "delete" || next === "delete-download") {
 		// The circle's Delete removes the saved phones too; Advanced's Delete download keeps them.
 		const all = next === "delete";
@@ -1847,9 +1878,6 @@ async function main() {
 		status("stage", `not started: ${PHONES_FULL}`);
 		return setCircle({ kind: "failed", text: PHONES_FULL });
 	}
-	// The data disks of saved phones no tab runs (a saved phone's is seeded again at its continue).
-	const swept = await sweepDisks({ locks });
-	if (swept.length) log(`[host] android: the data disks of ${swept.length} saved phones no tab runs were removed`);
 	// A visit that restores a set checks the GPU against the one the set was saved on, while the human check runs; a
 	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
 	// the shared phone's own check decides.
@@ -1878,7 +1906,7 @@ async function main() {
 			});
 		}
 	} catch { /* no storage: no notice */ }
-	vstore = await openStore(version);
+	vstore = await openStore(version, undefined, { tag: n });
 	// The tab's phone (tab-phone.ts), each with its own lock, id and data disk: the one a page left to open, else the
 	// newest saved phone of this page's build and memory that no tab runs, offered on the welcome card (unless the load
 	// starts a new phone by itself: autoStart; Next "continue" continues it at once), its GPU check run beside the
@@ -1896,8 +1924,15 @@ async function main() {
 	const entry = claim.pick.kind === "new" ? null : claim.pick.entry;
 	takeKey(claim.key, claim.held, claim.pick.kind === "continue" ? claim.pick.entry.info.name : madeUpName(knownNames), claim.pick.kind === "continue");
 	facts.tab = { n, pick: claim.pick.kind, phones: claim.phones.length };
-	// Another served version's saved phone: the landing says where it is (a page of 17 alone has none to name).
-	void savesOf(version, pageVersions, { readable: true }).then(uiOtherSaves, () => {});
+	// The data disks of saved phones no tab runs, beside the load: the claimed phone's lock keeps its own, and a saved
+	// phone's is seeded again at its continue.
+	void sweepDisks({ locks }).then((swept) => {
+		if (swept.length) log(`[host] android: the data disks of ${swept.length} saved phones no tab runs were removed`);
+	}, () => {});
+	// What the circle's Delete would remove, for its question (counted again when Delete asks).
+	void countDeletes();
+	// Another served version's saved phone, pre-v11 or not: the landing says where it is (a page of 17 alone has none).
+	void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});
 	const saved = entry && isSaved(entry.saved) ? entry.saved : null;
 	// Another build or memory than this page's: another release's phone (saveChoice).
 	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
@@ -2000,6 +2035,7 @@ function closeLoad() {
 /** The visit stops at the circle `c`, and no file loads after it. */
 function stopsLanding(c: Parameters<typeof setCircle>[0]) {
 	closeLoad();
+	letTabGo();
 	setCircle(c);
 }
 
@@ -2158,7 +2194,9 @@ function phoneRuns(vm: WorkerKernel, s: Served, from: Restored | undefined, id: 
 	night.android = from ? from.night : null;
 	// The machine ended (a save stops it): its phone and the stored files are free for another tab once no save still
 	// writes the phone's save and no share still sends it (savedIdle: the saved-phone tasks).
-	void vm.exited.then(() => savedIdle()).then(() => {
+	machineLive = true;
+	void releaseAfter(vm.exited, savedIdle, () => {
+		machineLive = false;
 		releaseLock();
 		log("[host] android: the machine has ended; another tab may run its phone now");
 	});
@@ -2571,28 +2609,33 @@ function keepCopy(link: { name: string; url: string; bytes: number } | null) {
 	uiCopyFile(link);
 }
 
-/** The browser's saved phone (in `slot`) as one .wasmdroid file, downloaded; its parts are the stored files, not read into memory. */
-async function downloadOf(saved: Saved) {
-	downloadBlob(await fileOfSave(saved.manifest, (name) => phone.file(saved.slot, name)), fileName(saved.manifest));
+/** A saved phone (`saved`, in `slot`, default the tab's) as one .wasmdroid file, downloaded; its parts are the stored files, not read into memory. */
+async function downloadOf(saved: Saved, slot: PhoneSlot = phone) {
+	downloadBlob(await fileOfSave(saved.manifest, (name) => slot.file(saved.slot, name)), fileName(saved.manifest));
 }
 
 /**
  * Download a copy (the saved card's: only the save `made` then, which the card shows), and Delete's Download a copy
- * first (any build): the browser's saved phone, read under the phone's lock, downloaded as one file. Why there is none
- * goes on the status line `download`.
+ * first (`key`: the one phone its question names, of any build, the pre-v11 one too): that phone's save, read under its
+ * lock (the tab's own under the lock it holds; another's while no tab runs it), downloaded as one file. Why there is
+ * none goes on the status line `download` and in a toast.
  */
-async function downloadSaved(made?: string) {
-	const why = await phone.withLock(async () => {
-		const saved = await phone.read();
+async function downloadSaved(made?: string, key?: PhoneKey | null) {
+	const k = key ?? tabKey;
+	const read = async (slot: PhoneSlot) => {
+		const saved = await slot.read();
 		if (!saved) return NO_SAVED_PHONE;
 		if (!isSaved(saved)) return SAVED_UNREADABLE;
 		if (made !== undefined && saved.manifest.made !== made) return SAVED_CHANGED;
-		await downloadOf(saved);
+		await downloadOf(saved, slot);
 		return "";
-	}, holds).then((r) => (r === "other-tab" ? OTHER_TAB_SAVED : r), (e: unknown) => firstLine(e));
+	};
+	const why = await (k.id === tabKey.id ? phone.withLock(() => read(phone), holds) : freePhone(navigator.locks, k, read))
+		.then((r) => (r === "other-tab" || r === "held" ? OTHER_TAB_SAVED : r), (e: unknown) => firstLine(e));
 	if (why) {
 		log(`[host] android: the saved phone was not downloaded: ${why}`);
 		status("download", `not downloaded: ${why} (${secs()} s)`);
+		uiToast({ msg: why });
 	}
 }
 
@@ -2743,8 +2786,6 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		if (!androidUi.get().saving) void run("save");
 	};
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
-	// A second phone runs in its own tab, which starts it at once.
-	$<HTMLButtonElement>("new-tab-phone").onclick = () => openPhoneTab(sessionStorage, () => void window.open(`${location.pathname}?android=${version}`));
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
 	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
 		if (await askShare()) void run("share");
@@ -2774,8 +2815,8 @@ async function loadSaveFile(f: File) {
 	uiLoad({ loading: true, loadNote: null, loadRelease: null });
 	let gpu: Promise<GpuCheck | null> | undefined;
 	const fits = (m: SaveManifest) => fitsHere(m, say, (g) => { gpu = g; });
-	// The added phone's lock, held from before its first byte until it is the tab's or another page's.
-	const added: { held?: Held } = {};
+	// The added phone's lock, held from before its first byte until it is the tab's; else let go at the end.
+	const added = phoneClaim();
 	try {
 		const ctx: LoadContext = {
 			builds, memoryMiB: MEMORY_MIB, releases, fits, stage: say,
@@ -2783,7 +2824,7 @@ async function loadSaveFile(f: File) {
 				const k = await newKey(v, navigator.locks);
 				try {
 					const r = await addPhone(v, m, put, { id: k.key.id });
-					added.held = k.held;
+					added.keep(k.held);
 					return r;
 				} catch (e) {
 					k.held.release();
@@ -2794,13 +2835,13 @@ async function loadSaveFile(f: File) {
 		const r = await loadFile(f, ctx);
 		const m = r.saved.manifest;
 		mark("loaded");
-		facts.load = { outcome: "loaded", file: f.name, bytes: f.size, ms: Math.round(performance.now() - t0), android: r.android };
+		facts.load = { outcome: "loaded", bytes: f.size, ms: Math.round(performance.now() - t0), android: r.android };
 		facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: true, loaded: true };
-		const loaded = `loaded ${f.name}, ${sizeText(f.size)}, in ${sec(performance.now() - t0)} s`;
+		// The file's name may hold the phone's: only its size and version.
+		const loaded = `loaded a file of ${sizeText(f.size)} (Android ${r.android}), in ${sec(performance.now() - t0)} s`;
 		// A phone that started meanwhile runs on as it is, and is never reloaded away: the loaded one stays saved.
 		const landing = androidUi.get().phase === "landing";
 		if (r.android !== version || !landing) {
-			added.held?.release();
 			if (r.android !== version && landing) {
 				say(`${loaded}; continuing it on Android ${r.android}`);
 				openNext(r.key.id);
@@ -2808,16 +2849,17 @@ async function loadSaveFile(f: File) {
 			} else say(`${loaded}; it is saved in this browser`);
 			return;
 		}
-		takeKey(r.key, added.held!, r.name, true);
+		takeKey(r.key, added.take(), r.name, true);
 		offerLoaded(r.saved, gpu);
 		say(`${loaded}; continuing it`);
 	} catch (e) {
 		const why = firstLine(e);
-		facts.load = { outcome: "refused", file: f.name, why };
-		log(`[host] android: the file ${f.name} was not loaded: ${why}`);
+		facts.load = { outcome: "refused", bytes: f.size, why };
+		log(`[host] android: a file of ${sizeText(f.size)} was not loaded: ${why}`);
 		say(`refused: ${why}`);
 		uiLoad({ loadNote: fileRefused(why), loadRelease: e instanceof OnRelease ? { id: e.release.id, path: e.release.path } : null });
 	} finally {
+		added.drop();
 		uiLoad({ loading: false });
 	}
 }
@@ -2950,8 +2992,9 @@ function startReceive(): boolean {
 	uiUnreadable(null);
 	uiLoad({ canLoad: false });
 	let gpu: Promise<GpuCheck | null> | undefined;
-	// The checked manifest, the new phone's id and lock (from its writer on, until it is the tab's), and its writer.
-	const into: { m?: SaveManifest; k?: { key: PhoneKey; held: Held }; w?: SaveWriter & { readonly name: string | null } } = {};
+	// The checked manifest, the new phone's id and its writer; its lock (`claim`) from its writer on, until it is the tab's.
+	const into: { m?: SaveManifest; k?: { key: PhoneKey }; w?: SaveWriter & { readonly name: string | null } } = {};
+	const claim = phoneClaim();
 	const got = phone.withLock(async () => {
 		const r = shareReceive({
 			env: browserEnv, page: PAGE, secret,
@@ -2965,8 +3008,10 @@ function startReceive(): boolean {
 			// A received phone is added beside the others: nothing to ask.
 			replace: async () => true,
 			writer: async () => {
-				into.k = await newKey(version, navigator.locks);
-				return (into.w = await newPhoneWriter(version, into.k.key.id, into.m ?? {}));
+				const k = await newKey(version, navigator.locks);
+				claim.keep(k.held);
+				into.k = { key: k.key };
+				return (into.w = await newPhoneWriter(version, k.key.id, into.m ?? {}));
 			},
 			// A link works once in this browser: the room ids of links it opened, a day each.
 			used: usedRooms({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }),
@@ -3000,8 +3045,7 @@ function startReceive(): boolean {
 			// The browser is asked to keep its storage for the received phone, as a visit asks (a share load runs none).
 			void askPersist().then((on) => (facts.persist = on));
 			// The tab's phone is the received one now; the phone it had stays as it is.
-			takeKey(into.k.key, into.k.held, into.w?.name ?? madeUpName(knownNames), true);
-			into.k = undefined;
+			takeKey(into.k.key, claim.take(), into.w?.name ?? madeUpName(knownNames), true);
 			offerLoaded(saved, gpu);
 			return null;
 		}
@@ -3016,7 +3060,7 @@ function startReceive(): boolean {
 		return { stage: "ended", text: shareEndText("get", "broken") } as const;
 	}).then((card) => {
 		// A receive that brought no phone to this tab: the new id it took goes (a phone it wrote stays saved).
-		into.k?.held.release();
+		claim.drop();
 		receiveRuns = false;
 		shareEnd = null;
 		uiReceive(card);
@@ -3330,6 +3374,7 @@ addEventListener("pagehide", () => startMark(false));
 
 uiMachineRan();
 main().catch((e: unknown) => {
+	letTabGo();
 	status("stage", `failed: ${(e as Error).message}`);
 	page.error = hideRelay(String((e as Error)?.stack ?? e), relay.use, location.host);
 	startMark(false);

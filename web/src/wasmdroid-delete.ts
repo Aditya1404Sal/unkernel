@@ -5,8 +5,8 @@
 // of the page's other versions' downloads and data disks). Several tabs may run phones: a removal takes only what no
 // tab runs, each saved phone under its own lock and the stored files under the store's and /v10/'s one-tab lock.
 
-import { savedPhone } from "./saved-phone.ts";
-import { LEGACY, listPhones, phoneIds, phoneLock, phoneSlot, removePhone } from "./saved-phones.ts";
+import { isSaved, savedPhone, type Saved, type Unreadable } from "./saved-phone.ts";
+import { LEGACY, listPhones, phoneIds, phoneLock, phoneSlot, removePhone, type PhoneKey } from "./saved-phones.ts";
 import { deleteAll } from "./wasmdroid-store.ts";
 import { dataDiskStored, resetDataDisk } from "../../js/web/disk.ts";
 import { opfsBlocker } from "../../js/web/opfs.ts";
@@ -14,7 +14,7 @@ import { CPUS_KEY, type Disk } from "./android-manifest.ts";
 import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
-import { storeLock, whileFree } from "./phone-locks.ts";
+import { heldNames, storeLock, whileFree } from "./phone-locks.ts";
 import { RES_KEY } from "./wasmdroid.ts";
 import { RELAY_KEY } from "./wasmdroid-relay.ts";
 
@@ -140,18 +140,45 @@ export async function deleteStored(local: Pick<Storage, "removeItem">, o: { save
 	return left;
 }
 
-/** Whether version `v` keeps a saved phone here, one this page reads or not: the pre-v11 one, or one of its own folder. */
-async function keepsPhones(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<boolean> {
-	if ((await savedPhone(v).read(root)) !== null) return true;
-	for (const id of await phoneIds(v, root)) if ((await phoneSlot({ v, id }, root).read()) !== null) return true;
+/**
+ * Whether version `v` keeps a saved phone here: the pre-v11 one or one of its own folder, one this page reads or not,
+ * or with `readable` only one that reads whole.
+ */
+async function keepsPhones(v: AndroidVersion, root?: FileSystemDirectoryHandle, readable = false): Promise<boolean> {
+	const kept = (r: Saved | Unreadable | null) => (readable ? isSaved(r) : r !== null);
+	if (kept(await savedPhone(v).read(root))) return true;
+	for (const id of await phoneIds(v, root)) if (kept(await phoneSlot({ v, id }, root).read())) return true;
 	return false;
 }
 
-/** The versions but `v` that keep a saved phone here (keepsPhones), ascending. */
-export async function phonesKept(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<AndroidVersion[]> {
+/** The versions but `v` (of `among`, default all) that keep a saved phone here (keepsPhones, `readable`), ascending. */
+export async function phonesKept(v: AndroidVersion, root?: FileSystemDirectoryHandle, o: { readable?: boolean; among?: readonly AndroidVersion[] } = {}): Promise<AndroidVersion[]> {
 	const out: AndroidVersion[] = [];
-	for (const o of ANDROID_VERSIONS) if (o !== v && (await keepsPhones(o, root))) out.push(o);
+	for (const x of ANDROID_VERSIONS) if (x !== v && (!o.among || o.among.includes(x)) && (await keepsPhones(x, root, o.readable))) out.push(x);
 	return out;
+}
+
+/** What the circle's Delete removes of the saved phones: how many, their bytes, and the one when it is one. */
+export interface DeleteCount { count: number; bytes: number; one: { key: PhoneKey; made: string | null; bytes: number | null; readable: boolean } | null }
+
+/**
+ * What the circle's Delete would remove of version `v`'s saved phones (deleteStored): each one no other tab runs, of
+ * any build, read or not, the pre-v11 one too; this tab's own (`mine`) goes with it, as the Delete's reload lets it go.
+ */
+export async function deletesOf(v: AndroidVersion, o: { locks: LockManager; mine: PhoneKey | null; root?: FileSystemDirectoryHandle }): Promise<DeleteCount> {
+	const running = new Set(await heldNames(o.locks));
+	const phones = (await listPhones(v, { root: o.root, locks: o.locks }))
+		.filter((e) => (o.mine !== null && e.key.v === o.mine.v && e.key.id === o.mine.id) || !running.has(phoneLock(e.key)));
+	const bytesOf = (e: (typeof phones)[number]) => (isSaved(e.saved) ? e.saved.manifest.bytes : e.saved.bytes ?? null);
+	const only = phones.length === 1 ? phones[0]! : null;
+	return {
+		count: phones.length,
+		bytes: phones.reduce((n, e) => n + (bytesOf(e) ?? 0), 0),
+		one: only && {
+			key: only.key, bytes: bytesOf(only), readable: isSaved(only.saved),
+			made: (isSaved(only.saved) ? only.saved.manifest.made : only.saved.made) ?? null,
+		},
+	};
 }
 
 /** What the full Delete leaves of the other versions: their saved phones (`stays`), and the served ones another tab runs (`skipped`: all their files stay). */

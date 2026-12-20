@@ -4,6 +4,7 @@
 // phone.json), data disk and lock; the pre-v11 phone (LEGACY) keeps savedDir, the version's disk and lockOf(v).
 
 import type { Disk, SaveManifest } from "./android-manifest.ts";
+export { storeOf } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { savedLock, whileFree } from "./phone-locks.ts";
 import { cleanName, madeUpName, uniqueName } from "./phone-names.ts";
@@ -32,10 +33,10 @@ function idOf(k: PhoneKey): string {
 	return k.id;
 }
 
-/** A phone's data disk: the store kwdisk:<name>-<version>-<id>; the pre-v11 phone's is the version's. */
+/** A phone's data disk: its id the disk's instance, the store kwdisk:<name>-<version>-<id>; the pre-v11 phone's is the version's. */
 export const phoneDisk = (k: PhoneKey): Disk => {
 	const d = VERSIONS[k.v].disk;
-	return k.id === LEGACY ? d : { name: d.name, version: `${d.version}-${k.id}` };
+	return k.id === LEGACY ? d : { name: d.name, version: d.version, instance: k.id };
 };
 
 /** A phone's lock, held while a tab runs it. */
@@ -50,6 +51,11 @@ async function phonesFolder(v: AndroidVersion, root: FileSystemDirectoryHandle |
 export function phoneSlot(k: PhoneKey, root?: FileSystemDirectoryHandle): PhoneSlot {
 	if (idOf(k) === LEGACY) return phoneSlotIn({ dir: VERSIONS[k.v].savedDir, parent: () => opfsRoot(root), v: k.v, lock: lockOf(k.v) });
 	return phoneSlotIn({ dir: k.id, parent: () => phonesFolder(k.v, root, true), v: k.v, lock: phoneLock(k) });
+}
+
+/** Runs `f` on phone `k`'s save while no tab runs it (its lock, the pre-v11 one's lockOf), else "held". */
+export function freePhone<T>(locks: Pick<LockManager, "request"> | undefined, k: PhoneKey, f: (slot: PhoneSlot) => Promise<T>, root?: FileSystemDirectoryHandle): Promise<T | "held"> {
+	return whileFree(locks, [phoneLock(k)], () => f(phoneSlot(k, root)));
 }
 
 /** A phone's setup when it was saved, as the drawer shows it. */
@@ -183,8 +189,12 @@ export async function newPhoneWriter(v: AndroidVersion, id: string, m: Pick<Save
 			await writeInfo(k, { name: chosen, setup: null }, root);
 			name = chosen;
 		},
-		// Once committed the phone is saved: an abort keeps it.
-		abort: async () => { if (!committed) await save.abort(); },
+		// Once committed the phone is saved: an abort keeps it; before, its folder goes with it.
+		async abort() {
+			if (committed) return;
+			await save.abort();
+			await removePhone(k, root);
+		},
 	};
 }
 

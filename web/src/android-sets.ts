@@ -96,15 +96,15 @@ export function plainPlan(m: Manifest, manifestUrl: URL): SetPlan {
 /** Storage a switch leaves free beyond the rebuilt base and the diff. */
 export const SWITCH_ROOM_MARGIN = 128 * 1048576;
 
-/** The rebuild's temporary file for a switch to `target` (a full set): `switch-<sha16>.bin`. Not a download. */
-export const switchTemp = (target: StoreItem): StoreItem => ({ key: "switch", url: "", bytes: 0, sha256: target.sha256 });
+/** The rebuild's temporary file for a switch to `target` (a full set): `switch-<sha16>.bin`, a tab's (`tag`) `switch-<tag>-<sha16>.bin`. Not a download. */
+export const switchTemp = (target: StoreItem, tag?: number): StoreItem => ({ key: tag === undefined ? "switch" : `switch-${tag}`, url: "", bytes: 0, sha256: target.sha256 });
 
 /**
  * The plan for set `target`: its full set when the store holds it; else, in a persistent store, the smallest listed
  * diff to it from a full set the store holds, when `room()` gives at least that base's pages × 4096 + the diff's bytes
- * + SWITCH_ROOM_MARGIN; else its full set.
+ * + SWITCH_ROOM_MARGIN; else its full set. `tag`: the tab's number, in the switch file's name (switchTemp).
  */
-export async function planSet(idx: SetsIndex, target: SetId, store: Pick<Store, "has" | "persistent">, room: () => Promise<number | null>): Promise<SetPlan> {
+export async function planSet(idx: SetsIndex, target: SetId, store: Pick<Store, "has" | "persistent">, room: () => Promise<number | null>, tag?: number): Promise<SetPlan> {
 	const entry = idx.sets.get(target);
 	if (!entry) throw new NotRestored("manifest", `the sets index ${idx.url.pathname} has no set ${target}`);
 	const full: SetPlan = { kind: "full", set: entry.full, data: entry.data };
@@ -118,7 +118,7 @@ export async function planSet(idx: SetsIndex, target: SetId, store: Pick<Store, 
 	if (!best) return full;
 	const free = await room();
 	if (free === null || free < best.base.pages * 4096 + best.item.bytes + SWITCH_ROOM_MARGIN) return full;
-	return { kind: "diff", set: best.item, base: best.base, data: entry.data, temp: switchTemp(entry.full) };
+	return { kind: "diff", set: best.item, base: best.base, data: entry.data, temp: switchTemp(entry.full, tag) };
 }
 
 /** Every full set, data disk and diff the index names: the set files the store keeps across visits. */

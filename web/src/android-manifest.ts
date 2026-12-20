@@ -293,7 +293,11 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 /** Android's two looks: dark is night mode yes, light is night mode no. */
 export type Scheme = "dark" | "light";
 
-export type Disk = { readonly name: string; readonly version: string };
+export type Disk = { readonly name: string; readonly version: string; readonly instance?: string };
+/** A data disk's IndexedDB store, kwdisk:<name>-<version>[-<instance>], as a snapshot's record names it. */
+export const storeOf = (d: Disk): string => `kwdisk:${d.name}-${d.version}${d.instance ? `-${d.instance}` : ""}`;
+/** storeOf for a message: an instance (a phone's id, never shown) as <phone>. */
+export const storeShown = (d: Disk): string => `kwdisk:${d.name}-${d.version}${d.instance ? "-<phone>" : ""}`;
 /** A data disk's IndexedDB store, as a message names it (kwdisk:android-gpu1). */
 const diskName = (d: { name?: unknown; version?: unknown }) => `kwdisk:${String(d.name)}-${String(d.version)}`;
 const sameDisk = (d: { name?: unknown; version?: unknown }, to: Disk) => d.name === to.name && d.version === to.version;

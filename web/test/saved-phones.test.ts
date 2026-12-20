@@ -3,7 +3,8 @@
 // The saved phones of this browser (src/saved-phones.ts), several per version: each one's id, data disk, lock and
 // folder (wasmdroid-phones-<v>/<id>/, beside savedDir), the list of a version's phones with their names (a missing
 // name made up once, under the phone's lock), a phone's removal, a loaded phone added beside the others under a name
-// of its own, and the sweep of the data disks no tab runs.
+// of its own (and nothing of it left when it ends before its commit), a phone read under its own lock (freePhone), and
+// the sweep of the data disks no tab runs.
 //
 //   node --test web/test/saved-phones.test.ts
 import test from "node:test";
@@ -13,10 +14,10 @@ import { savedLock } from "../src/phone-locks.ts";
 import { NAME_OK } from "../src/phone-names.ts";
 import { isSaved, isUnreadable, savedPhone, type SaveWriter } from "../src/saved-phone.ts";
 import {
-	LEGACY, addPhone, listPhones, newPhoneId, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, removePhone, sweepDisks, writeInfo,
+	LEGACY, addPhone, freePhone, listPhones, newPhoneId, newPhoneWriter, phoneDisk, phoneIds, phoneLock, phoneSlot, removePhone, storeOf, sweepDisks, writeInfo,
 	type PhoneKey, type PhoneSetup,
 } from "../src/saved-phones.ts";
-import { fakeLocks, heldNow, hold } from "./fake-locks.ts";
+import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { fakeSave } from "./save-manifest.ts";
 
@@ -47,9 +48,9 @@ test("newPhoneId: 16 lowercase hex from the randomness given", () => {
 	assert.notEqual(x, y);
 });
 
-test("phoneDisk: a phone's store is kwdisk:<name>-<version>-<id>; the pre-v11 phone keeps kwdisk:<name>-<version>", () => {
-	const store = (k: PhoneKey) => `kwdisk:${phoneDisk(k).name}-${phoneDisk(k).version}`;
-	assert.deepEqual(phoneDisk({ v: "17", id: A }), { name: "android", version: `gpu1-${A}` });
+test("phoneDisk: a phone's store is kwdisk:<name>-<version>-<id>, its id the disk's instance; the pre-v11 phone keeps kwdisk:<name>-<version>", () => {
+	const store = (k: PhoneKey) => storeOf(phoneDisk(k));
+	assert.deepEqual(phoneDisk({ v: "17", id: A }), { name: "android", version: "gpu1", instance: A });
 	assert.equal(store({ v: "17", id: A }), `kwdisk:android-gpu1-${A}`);
 	assert.equal(store({ v: "16", id: A }), `kwdisk:android16-gpu1-${A}`);
 	assert.equal(store({ v: "15", id: B }), `kwdisk:android15-gpu1-${B}`);
@@ -267,6 +268,43 @@ test("addPhone: a file with no name or a bad one gets a made-up name; no phone i
 	assert.match(w.name ?? "", /^[a-z]+-[a-z]+-\d\d$/);
 	await w.abort();
 	assert.ok(isSaved(await phoneSlot({ v, id: C }, root).read()), "an abort after the commit keeps the phone");
+});
+
+test("newPhoneWriter: a receive or load that ends before its commit leaves no folder of its id; other phones stay", async () => {
+	const { root } = fakeOpfs();
+	const v: AndroidVersion = "17", f = fakeSave({ phoneId: "N" });
+	await saved({ v, id: A }, root, fakeSave({ phoneId: "A" }));
+	const w = await newPhoneWriter(v, C, f.m, root);
+	const [first] = f.parts;
+	await w.put(first![0], first![1]);
+	assert.deepEqual(await phoneIds(v, root), [C, A].sort(), "the folder exists while it is written");
+	await w.abort();
+	assert.deepEqual(await phoneIds(v, root), [A]);
+	await assert.rejects(addPhone(v, f.m, async (s) => { await s.put("head.bin", new Uint8Array(10)); }, { id: B, root }), /incomplete/);
+	assert.deepEqual(await phoneIds(v, root), [A]);
+	assert.ok(isSaved(await phoneSlot({ v, id: A }, root).read()));
+});
+
+test("freePhone: a phone read under its own lock, the pre-v11 one under lockOf(v); \"held\" while another tab has it", async () => {
+	const { root } = fakeOpfs();
+	const locks = fakeLocks();
+	await saved({ v: "17", id: LEGACY }, root, fakeSave({ phoneId: "L" }));
+	await saved({ v: "17", id: A }, root, fakeSave({ phoneId: "A" }));
+	const read = (k: PhoneKey) => freePhone(locks, k, async (slot) => {
+		const r = await slot.read();
+		return isSaved(r) ? r.manifest.phoneId : null;
+	}, root);
+	assert.equal(await read({ v: "17", id: LEGACY }), "L", "the pre-v11 phone's own slot");
+	assert.equal(await read({ v: "17", id: A }), "A");
+	const v10 = await hold(locks, lockOf("17"));
+	assert.equal(await read({ v: "17", id: LEGACY }), "held");
+	assert.equal(await read({ v: "17", id: A }), "A");
+	v10();
+	await settle();
+	const tab = await hold(locks, savedLock("17", A));
+	assert.equal(await read({ v: "17", id: A }), "held");
+	assert.equal(await read({ v: "17", id: LEGACY }), "L");
+	tab();
 });
 
 test("sweepDisks: deletes per-phone disks whose lock is free; keeps a running phone's and every pre-v11 disk", async () => {

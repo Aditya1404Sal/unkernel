@@ -26,6 +26,19 @@ test("madeUpName: two words from the lists and a two-digit number 01–99, from 
 	}
 });
 
+test("madeUpName: the number is n % 99 + 1: 99 gives 01, 197 gives 99, the largest n 04", () => {
+	assert.equal(madeUpName([], fixed(0, 0, 99)), "hallowing-woods-01");
+	assert.equal(madeUpName([], fixed(0, 0, 197)), "hallowing-woods-99");
+	assert.equal(madeUpName([], fixed(0, 0, 0xffffffff)), "hallowing-woods-04");
+});
+
+test("the name rule: underscores pass, alone or within a name", () => {
+	for (const ok of ["game_host", "_", "a_b-c d"]) {
+		assert.deepEqual(nameProblem(ok, "17", []), { name: ok }, ok);
+		assert.equal(cleanName(ok), ok);
+	}
+});
+
 test("madeUpName: never a taken name, compared ignoring case", () => {
 	let calls = 0;
 	const rand = (x: Uint32Array<ArrayBuffer>) => {

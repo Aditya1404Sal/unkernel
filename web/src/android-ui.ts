@@ -279,9 +279,11 @@ export interface AndroidUi {
 	savedPhone: SavedPhone | null;
 	/**
 	 * A saved phone this page cannot read (saved-phone.ts Unreadable: what could be read of it), else null: the landing's
-	 * card says so and offers Delete save, Delete names it, and a save or a loaded file asks before it replaces it.
+	 * card says so and offers Delete save.
 	 */
 	unreadableSave: { release: string | null; made: string | null } | null;
+	/** What the circle's Delete removes of the saved phones (deletesOf): how many, their bytes, the one's time and whether it reads; null: not counted. */
+	deletes: { count: number; bytes: number; made: string | null; readable: boolean } | null;
 	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
 	welcome: { note: string | null } | null;
 	/**
@@ -350,7 +352,7 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
 	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
-	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
@@ -501,6 +503,7 @@ export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ s
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
+export const uiDeletes = (deletes: AndroidUi["deletes"]) => androidUi.set({ deletes });
 /** A share's card that still sends (not sent, not ended), and a receive that still runs (not ended). */
 const sends = (share: ShareUi | null) => !!share && share.stage !== "sent" && share.stage !== "ended";
 const arrives = (receive: ReceiveUi | null) => !!receive && receive.stage !== "ended";

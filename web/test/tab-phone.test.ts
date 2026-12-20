@@ -2,15 +2,17 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Which phone a tab runs (src/tab-phone.ts): the drawer's phone, else the newest saved phone of the version that this
 // page runs and no tab runs, else the pre-v11 phone of another build's update card, else a new phone; and the claim of
-// its lock, so two tabs that start at once never run one phone.
+// its lock, so two tabs that start at once never run one phone (a reload's own phone asked again a few times). A new
+// tab's address that asks for a new phone (newTabHref, takeNewTab), a new phone's lock until the tab takes it
+// (phoneClaim), and the tab's phone let go at the machine's end once its saves settled (releaseAfter).
 //
 //   node --test web/test/tab-phone.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lockOf } from "../src/android-versions.ts";
-import { savedLock } from "../src/phone-locks.ts";
+import { PHONE_N_KEY, savedLock } from "../src/phone-locks.ts";
 import { LEGACY, phoneLock, type PhoneEntry, type PhoneKey } from "../src/saved-phones.ts";
-import { claimPhone, pickPhone, type TabPick } from "../src/tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, newTabHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -116,4 +118,81 @@ test("claimPhone: a new phone gets a new id and holds its lock", async () => {
 	assert.ok(!(await heldNow(locks)).some((l) => l.startsWith(lockOf("17"))));
 	for (const h of [r.held, s.held, o.held]) h.release();
 	other();
+});
+
+test("claimPhone: the opened phone the page before still holds (a reload) is asked again a few times, then continued", async () => {
+	const locks = fakeLocks();
+	const before = await hold(locks, savedLock("17", A));
+	setTimeout(before, 30);
+	const r = await claimPhone({ v: "17", locks, list: async () => [OLD, NEW], fits: all, open: A, pauseMs: 20 });
+	assert.equal(idOf(r.pick), `continue ${A}`);
+	r.held.release();
+	await settle();
+	// Another tab runs it all along: after the tries, the newest free phone.
+	const other = await hold(locks, savedLock("17", A));
+	const t0 = Date.now();
+	const s = await claimPhone({ v: "17", locks, list: async () => [OLD, NEW], fits: all, open: A, tries: 3, pauseMs: 10 });
+	assert.equal(idOf(s.pick), `continue ${B}`);
+	assert.ok(Date.now() - t0 >= 20, "two pauses");
+	// No opened phone: no pause, even when the only phone runs elsewhere.
+	const t1 = Date.now();
+	const u = await claimPhone({ v: "17", locks, list: async () => [OLD], fits: all, open: null, tries: 3, pauseMs: 1000, rand: ids(C) });
+	assert.equal(idOf(u.pick), "new");
+	assert.ok(Date.now() - t1 < 500);
+	for (const h of [s.held, u.held]) h.release();
+	other();
+});
+
+/** A Storage over map `m`. */
+const storageOf = (m: Map<string, string>) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+
+test("New phone in a new tab: the address asks for a new phone, read once and taken out of the address bar with any copy of this tab's keys", () => {
+	assert.equal(newTabHref("/v11/", "16"), "/v11/?android=16&new=1");
+	const session = new Map([[PHONE_N_KEY, "1"], [TAB_PHONE_KEY, A], [OPEN_KEY, B], ["other", "x"]]);
+	const replaced: Array<[unknown, string]> = [];
+	const history = { state: { s: 1 }, replaceState: (state: unknown, _t: string, url: string) => void replaced.push([state, url]) };
+	const g = (href: string) => ({ location: { href }, history, sessionStorage: storageOf(session) });
+	assert.equal(takeNewTab(g("https://wasmdroid.dev/v11/?android=16&new=1#x")), true);
+	assert.deepEqual(replaced, [[{ s: 1 }, "/v11/?android=16#x"]]);
+	assert.deepEqual([...session], [["other", "x"]], "a copied number, phone or open phone goes");
+	// A plain load, or another value: nothing changes.
+	session.set(PHONE_N_KEY, "1");
+	assert.equal(takeNewTab(g("https://wasmdroid.dev/v11/?android=16")), false);
+	assert.equal(takeNewTab(g("https://wasmdroid.dev/v11/?new=0")), false);
+	assert.equal(replaced.length, 1);
+	assert.equal(session.get(PHONE_N_KEY), "1");
+});
+
+test("phoneClaim: a new phone's lock is held until the tab takes it or lets it go, and let go once", async () => {
+	const locks = fakeLocks();
+	const a = phoneClaim();
+	a.keep((await newKey("17", locks, ids(A))).held);
+	a.drop();
+	a.drop();
+	await settle();
+	assert.deepEqual(await heldNow(locks), [], "a flow that ends without the phone lets it go");
+	const b = phoneClaim();
+	b.keep((await newKey("17", locks, ids(B))).held);
+	const h = b.take();
+	b.drop();
+	await settle();
+	assert.deepEqual(await heldNow(locks), [`${savedLock("17", B)} exclusive`], "taken: the tab's now, a later drop leaves it");
+	h.release();
+	assert.throws(() => phoneClaim().take(), /no phone/);
+});
+
+test("releaseAfter: the machine's end lets the tab's phone go only once its saves have settled", async () => {
+	let exit!: () => void, idle!: () => void;
+	const exited = new Promise<void>((r) => { exit = r; });
+	const saves = new Promise<void>((r) => { idle = r; });
+	let released = 0;
+	const done = releaseAfter(exited, () => saves, () => { released++; });
+	await settle();
+	assert.equal(released, 0);
+	exit();
+	await settle();
+	assert.equal(released, 0, "a save still writes the phone");
+	idle();
+	await done;
+	assert.equal(released, 1);
 });

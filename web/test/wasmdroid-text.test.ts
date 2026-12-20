@@ -14,7 +14,7 @@ import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phon
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
 	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
-	deleteSavedLine, welcomeFacts,
+	deleteSavedLine, deleteSavesLine, welcomeFacts,
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
@@ -240,6 +240,17 @@ test("the welcome card's, the delete confirms' and the other tab's words are the
 	assert.equal(OTHER_TAB_SAVED, "Another tab runs your saved phone. Close it, then try again.");
 	assert.equal(continueFailed("this browser could not allocate the machine's memory (Array buffer allocation failed)"),
 		"Your phone could not continue here: this browser could not allocate the machine's memory (Array buffer allocation failed). It stays saved in this browser.");
+});
+
+test("deleteSavesLine: the circle's Delete question names every saved phone it removes: one as before, several by count and size, none: nothing", () => {
+	const at = "2026-12-20T09:58:00Z", now = new Date("2026-12-20T10:00:00Z");
+	assert.equal(deleteSavesLine({ count: 0, bytes: 0, made: null, readable: false }, "17", now), "");
+	assert.equal(deleteSavesLine({ count: 1, bytes: 297_200_000, made: at, readable: true }, "17", now), deleteSavedLine(savedWhen(new Date(at), now), 297_200_000));
+	assert.equal(deleteSavesLine({ count: 1, bytes: 0, made: null, readable: false }, "17", now), "This also deletes the saved phone this page cannot read.");
+	assert.equal(deleteSavesLine({ count: 1, bytes: 0, made: at, readable: false }, "17", now), deleteUnreadableLine(savedWhen(new Date(at), now)));
+	assert.equal(deleteSavesLine({ count: 3, bytes: 2_900_000_000, made: null, readable: false }, "17", now), "This also deletes your 3 saved phones of Android 17 (2.9 GB).");
+	assert.equal(deleteSavesLine({ count: 2, bytes: 414_000_000, made: null, readable: false }, "16", now), "This also deletes your 2 saved phones of Android 16 (414 MB).");
+	assert.equal(deleteSavesLine({ count: 2, bytes: 0, made: null, readable: false }, "15", now), "This also deletes your 2 saved phones of Android 15.");
 });
 
 test("deleteAsk and deleteDownloadNote name the megabytes", () => {
@@ -637,7 +648,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	// A receive asks nothing: it adds a new phone, whose lock is let go after the receive's end unless the tab took it.
 	const recv = src.slice(src.indexOf("function startReceive("), src.indexOf("function reloadKeepingShare("));
 	assert.ok(recv.includes("replace: async () => true,"));
-	assert.ok(recv.lastIndexOf("into.k?.held.release()") > recv.indexOf("await r.done"), "the new phone's lock let go after the receive's end");
+	assert.ok(recv.lastIndexOf("claim.drop()") > recv.indexOf("await r.done"), "the new phone's lock let go after the receive's end");
 	// The expired text knows whether someone opened the link.
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });

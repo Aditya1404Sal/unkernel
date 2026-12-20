@@ -3,15 +3,15 @@
 // Which phone a tab runs: the phone the drawer opened (OPEN_KEY), if no tab runs it; else the newest saved phone of the
 // tab's version that this page runs (build and memory) and no tab runs; else, with the pre-v11 phone of another build,
 // that phone's update card; else a new phone. The pre-v11 phone is never run here. claimPhone takes the pick's lock, so
-// two tabs that start at once never run one phone: the one refused picks again.
+// two tabs that start at once never run one phone: the one refused picks again. New phone in a new tab's address
+// (newTabHref) asks that tab for a new phone (takeNewTab).
 
 import type { AndroidVersion } from "./android-versions.ts";
 import { PHONE_N_KEY, heldNames, tryLock, type Held } from "./phone-locks.ts";
 import { isSaved } from "./saved-phone.ts";
-import { NEXT_KEY } from "./wasmdroid-delete.ts";
 import { LEGACY, newPhoneId, phoneLock, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
 
-/** sessionStorage: the phone id the drawer opened (a tab window.open makes gets a copy). */
+/** sessionStorage: the phone id the drawer opened. */
 export const OPEN_KEY = "wasmdroid.open";
 /** sessionStorage: the saved phone this tab runs, which its reload continues first when the drawer opened none. */
 export const TAB_PHONE_KEY = "wasmdroid.tab-phone";
@@ -44,15 +44,27 @@ export async function newKey(v: AndroidVersion, locks: LockManager, rand?: Param
 
 /**
  * The tab's phone (pickPhone, the phones that run from heldNames) and its lock: the pick's, taken with tryLock (one
- * another tab took meanwhile is picked again without it), or for "new" and "other-build" a new id's. `start`: a new
- * phone at once (Next "start"). `phones`: the version's phones as listed.
+ * another tab took meanwhile is picked again without it), or for "new" and "other-build" a new id's. The opened phone
+ * (`open`: a reload's own, which the page before may still hold) is asked `tries` times, `pauseMs` apart, as the
+ * number is. `start`: a new phone at once (Next "start"). `phones`: the version's phones as listed.
  */
 export async function claimPhone(o: {
 	v: AndroidVersion; locks: LockManager; list: () => Promise<PhoneEntry[]>; fits: (e: PhoneEntry) => boolean; open: string | null; start?: boolean;
-	rand?: Parameters<typeof newPhoneId>[0];
+	rand?: Parameters<typeof newPhoneId>[0]; tries?: number; pauseMs?: number;
 }): Promise<{ pick: TabPick; key: PhoneKey; held: Held; phones: PhoneEntry[] }> {
+	const { tries = 5, pauseMs = 250 } = o;
 	const running = new Set(await heldNames(o.locks));
 	const phones = await o.list();
+	const opened = o.start || o.open === null ? undefined : phones.find((e) => e.key.id === o.open && e.key.id !== LEGACY && isSaved(e.saved) && o.fits(e));
+	for (let i = 1; opened; i++) {
+		const held = await tryLock(o.locks, phoneLock(opened.key));
+		if (held) return { pick: { kind: "continue", entry: opened }, key: opened.key, held, phones };
+		if (i >= tries) {
+			running.add(phoneLock(opened.key));
+			break;
+		}
+		await new Promise((r) => setTimeout(r, pauseMs));
+	}
 	for (;;) {
 		const pick: TabPick = o.start ? { kind: "new" } : pickPhone({ phones, runs: (k) => running.has(phoneLock(k)), fits: o.fits, open: o.open });
 		if (pick.kind !== "continue") return { pick, ...await newKey(o.v, o.locks, o.rand, phones.map((e) => e.key.id)), phones };
@@ -62,19 +74,48 @@ export async function claimPhone(o: {
 	}
 }
 
+/** New phone in a new tab's address: version `v` of page `path`, asking for a new phone (takeNewTab). */
+export const newTabHref = (path: string, v: AndroidVersion): string => `${path}?android=${v}&new=1`;
+
 /**
- * Opens `url` in a new tab that starts a new phone at once. window.open hands the new tab a copy of sessionStorage, so
- * the tab's own number and phone are taken out for the call (else the copy asks for them) and put back, and Next
- * "start" stays in the copy only.
+ * Whether this load's address asks for a new phone (newTabHref's new=1): read once, taken out of the address bar, and
+ * any copy of another tab's number, phone or opened phone dropped from sessionStorage.
  */
-export function openPhoneTab(session: Pick<Storage, "getItem" | "setItem" | "removeItem">, open: () => void): void {
-	const kept = [PHONE_N_KEY, TAB_PHONE_KEY].map((k) => [k, session.getItem(k)] as const);
-	for (const [k] of kept) session.removeItem(k);
-	session.setItem(NEXT_KEY, "start");
+export function takeNewTab(g: {
+	location: { href: string }; history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
+	sessionStorage: Pick<Storage, "removeItem">;
+}): boolean {
+	const url = new URL(g.location.href);
+	if (url.searchParams.get("new") !== "1") return false;
+	url.searchParams.delete("new");
+	g.history.replaceState(g.history.state, "", url.pathname + url.search + url.hash);
 	try {
-		open();
-	} finally {
-		session.removeItem(NEXT_KEY);
-		for (const [k, v] of kept) if (v !== null) session.setItem(k, v);
-	}
+		for (const k of [PHONE_N_KEY, TAB_PHONE_KEY, OPEN_KEY]) g.sessionStorage.removeItem(k);
+	} catch { /* no session storage: nothing was copied */ }
+	return true;
+}
+
+/** A new phone's lock (a loaded or received phone's), from its claim until the tab takes it or the flow lets it go. */
+export function phoneClaim(): { keep(h: Held): void; take(): Held; drop(): void } {
+	let held: Held | null = null;
+	return {
+		keep: (h) => { held = h; },
+		take() {
+			if (!held) throw new Error("no phone was claimed");
+			const h = held;
+			held = null;
+			return h;
+		},
+		drop() {
+			held?.release();
+			held = null;
+		},
+	};
+}
+
+/** At the machine's end (`exited`), `release` once every saved-phone task has settled (`idle`). */
+export async function releaseAfter(exited: Promise<unknown>, idle: () => Promise<void>, release: () => void): Promise<void> {
+	await exited;
+	await idle();
+	release();
 }

@@ -261,6 +261,16 @@ export const deleteSavedLine = (when: string, bytes: number) => `This also delet
 /** deleteSavedLine for a saved phone this page cannot read (`when` it was made, if that could be read). */
 export const deleteUnreadableLine = (when: string | null) => `This also deletes the saved phone this page cannot read${when ? ` (${when})` : ""}.`;
 /**
+ * The circle's Delete question's line for the saved phones it removes (`d`: how many, their bytes, and the one's time
+ * and whether this page reads it): one as deleteSavedLine or deleteUnreadableLine says it, several by count and size.
+ */
+export function deleteSavesLine(d: { count: number; bytes: number; made: string | null; readable: boolean }, v: string, now: Date): string {
+	if (d.count === 0) return "";
+	const when = d.made ? savedWhen(new Date(d.made), now) : null;
+	if (d.count === 1) return d.readable && when ? deleteSavedLine(when, d.bytes) : deleteUnreadableLine(when);
+	return `This also deletes your ${d.count} saved phones of Android ${v}${d.bytes > 0 ? ` (${sizeText(d.bytes)})` : ""}.`;
+}
+/**
  * The card of a visit whose browser holds a saved phone this page cannot read (another format, a newer release's, a
  * damaged one): the release it names, when that could be read. Delete save goes with it, and on a release's own page
  * (not the site's root) the link to the latest page.

@@ -20,7 +20,7 @@ import { decodeHead, headParts, pieceRanges, snapshotOf } from "../../js/core/sn
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import {
 	DATA_RAW_MAX, HEAD_RAW_MAX, MiB, NotRestored, SAVE_FORMAT, SNAPSHOT_FORMAT, alongside, buildIdOf, checkSaveManifest, dataRawBytes, quietForSnapshot, readScheme,
-	savedSnapshotMismatch, schemeRefusal, sha256Hex, short, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme,
+	savedSnapshotMismatch, schemeRefusal, sha256Hex, short, storeOf, storeShown, type GpuManifestPart, type LookSeen, type ManifestFile, type Night, type QuietLimits, type SaveManifest, type Scheme,
 	type Disk, type Served,
 } from "./android-manifest.ts";
 import { DamagedPiece, packPieces, poolSize, unpackPieces } from "./save-pool.ts";
@@ -161,13 +161,13 @@ function gzipBytes(parts: Uint8Array[], onBytes: (n: number) => void = () => {})
 	return new Response(src.pipeThrough(new CompressionStream("gzip"))).blob();
 }
 
-/** The data disk's record in a snapshot (store kwdisk:<name>-<version> of ctx.store, else ctx.disk): its uid and size from the store's identity. */
+/** The data disk's record in a snapshot (storeOf ctx.store, else ctx.disk): its uid and size from the store's identity. */
 function dataDiskOf(snap: KernelSnapshot, ctx: Pick<GpuSaveContext, "disk" | "store">): { uid: string; gen: number; size: number } {
 	const disk = ctx.store ?? ctx.disk;
-	const name = `kwdisk:${disk.name}-${disk.version}`;
-	const d = snap.disks.find((x) => x.name === name);
+	const d = snap.disks.find((x) => x.name === storeOf(disk));
 	const m = d && / size=(\d+) bs=4096 uid=([0-9a-f]+)$/.exec(d.identity);
-	if (!d || !m) throw new Error(`the snapshot has no data disk ${name} with a uid (${JSON.stringify(snap.disks.map((x) => x.identity))})`);
+	// The message names no phone's store: a phone's id is never shown.
+	if (!d || !m) throw new Error(`the snapshot has no data disk ${storeShown(disk)} with a uid (it records ${snap.disks.length} disks)`);
 	return { uid: m[2]!, gen: d.gen, size: Number(m[1]) };
 }
 

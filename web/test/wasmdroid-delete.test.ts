@@ -9,9 +9,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Disk } from "../src/android-manifest.ts";
 import { ANDROID_KEY, lockOf } from "../src/android-versions.ts";
-import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, forgetChoices, lockIfFree, NEXT_KEY, autoStart, othersKeep, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
+import { CHOICE_KEYS, clearedKeys, deleteOthers, deleteStored, deletesOf, forgetChoices, lockIfFree, NEXT_KEY, autoStart, othersKeep, phonesKept, reloadFor, resetKept, takeNext, type Next } from "../src/wasmdroid-delete.ts";
 import { savedLock, storeLock } from "../src/phone-locks.ts";
-import { LEGACY, phoneSlot, writeInfo, type PhoneKey } from "../src/saved-phones.ts";
+import { LEGACY, listPhones, phoneSlot, writeInfo, type PhoneKey } from "../src/saved-phones.ts";
 import { fakeSave } from "./save-manifest.ts";
 import { START_MARK, startMarkOf } from "../src/wasmdroid-report.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
@@ -402,4 +402,83 @@ test("othersKeep: Delete download names the other versions only when one keeps s
 	assert.equal(await othersKeep("16", { root, stored: cannotList }), true, "17's store folder");
 	tree.delete("wasmdroid");
 	assert.equal(await othersKeep("16", { root, stored: cannotList }), false);
+});
+
+/** A browser with three saved phones of 17: P1 (read whole), P2 (a save this page cannot read) and the pre-v11 one. */
+async function threePhones() {
+	const b = browser();
+	const p1 = fakeSave({ made: "2026-12-18T08:00:00Z" }), legacy = fakeSave({ made: "2026-12-01T08:00:00Z" });
+	for (const [k, f] of [[{ v: "17", id: P1 }, p1], [{ v: "17", id: LEGACY }, legacy]] as const) {
+		const w = await phoneSlot(k, b.root).begin();
+		for (const [n, bytes] of f.parts) await w.put(n, bytes);
+		await w.commit(f.m);
+	}
+	const enc = (t: string) => new TextEncoder().encode(t);
+	(b.tree.get("wasmdroid-phones-17") as Map<string, unknown>).set(P2, new Map<string, unknown>([["current", enc("a")], ["a", new Map([["manifest.json", enc("{ not json")]])]]));
+	return { ...b, bytes: p1.m.bytes + legacy.m.bytes, legacy };
+}
+
+test("deletesOf: the Delete question counts what deleteStored removes: every saved phone no other tab runs, read or not, the pre-v11 one too", async () => {
+	const b = await threePhones();
+	const locks = fakeLocks();
+	// This tab runs P1: its phone goes too, as the Delete's reload lets it go.
+	const mine = await hold(locks, savedLock("17", P1));
+	const d = await deletesOf("17", { locks, mine: { v: "17", id: P1 }, root: b.root });
+	assert.deepEqual([d.count, d.bytes, d.one], [3, b.bytes, null]);
+	mine();
+	await settle();
+	const before = (await listPhones("17", { root: b.root, locks })).length;
+	await deleteStored(b.local, { saved: true, android: "17", othersSaved: false, mark: startMarkOf(0), locks }, b.seams);
+	assert.equal(before - (await listPhones("17", { root: b.root, locks })).length, d.count, "the count is what went");
+	assert.equal(before, 3);
+	// Another tab runs P2 (unreadable here, run by another build's page): it is not counted, and it stays.
+	const c = await threePhones();
+	const other = await hold(locks, savedLock("17", P2));
+	const e = await deletesOf("17", { locks, mine: null, root: c.root });
+	assert.deepEqual([e.count, e.bytes], [2, c.bytes]);
+	await deleteStored(c.local, { saved: true, android: "17", othersSaved: false, mark: startMarkOf(0), locks }, c.seams);
+	assert.deepEqual((await listPhones("17", { root: c.root, locks })).map((x) => x.key.id), [P2]);
+	other();
+	await settle();
+});
+
+test("deletesOf: one phone to remove names it, for the one-phone question and Download a copy first; none: count 0", async () => {
+	const locks = fakeLocks();
+	const b = await threePhones();
+	// /v10/ runs the pre-v11 phone and another tab P1: only P2, a save this page cannot read, goes.
+	const v10 = await hold(locks, lockOf("17")), tab = await hold(locks, savedLock("17", P1));
+	const one = await deletesOf("17", { locks, mine: null, root: b.root });
+	assert.equal(one.count, 1);
+	assert.deepEqual(one.one && { id: one.one.key.id, readable: one.one.readable, made: one.one.made, bytes: one.one.bytes }, { id: P2, readable: false, made: null, bytes: null });
+	tab();
+	await settle();
+	// Only the pre-v11 phone, of another build here: it is the one named, read whole.
+	const legacyOnly = await deletesOf("17", { locks, mine: null, root: (await (async () => {
+		const x = await threePhones();
+		(x.tree.get("wasmdroid-phones-17") as Map<string, unknown>).clear();
+		return x;
+	})()).root });
+	assert.equal(legacyOnly.count, 0, "lockOf is held: the pre-v11 phone stays");
+	v10();
+	await settle();
+	const x = await threePhones();
+	(x.tree.get("wasmdroid-phones-17") as Map<string, unknown>).clear();
+	const l = await deletesOf("17", { locks, mine: null, root: x.root });
+	assert.equal(l.count, 1);
+	assert.deepEqual(l.one && { id: l.one.key.id, readable: l.one.readable, made: l.one.made, bytes: l.one.bytes }, { id: LEGACY, readable: true, made: x.legacy.m.made, bytes: x.legacy.m.bytes });
+	assert.deepEqual(await deletesOf("17", { locks, mine: null, root: browser().root }), { count: 0, bytes: 0, one: null });
+});
+
+test("phonesKept with readable and among: the landing names the versions whose phone reads whole, a v11 phone too", async () => {
+	const { root, tree } = fakeOpfs();
+	// 16: one v11 phone, read whole. 15: only a pre-v11 save this page cannot read. 17 is the visit's.
+	const f = fakeSave({ data: { ...fakeSave().m.data, name: "android16" } });
+	const w = await phoneSlot({ v: "16", id: P1 }, root).begin();
+	for (const [n, bytes] of f.parts) await w.put(n, bytes);
+	await w.commit(f.m);
+	tree.set("wasmdroid-saved-15", new Map([["current", new TextEncoder().encode("x")]]));
+	assert.deepEqual(await phonesKept("17", root), ["15", "16"], "any save, read or not");
+	assert.deepEqual(await phonesKept("17", root, { readable: true }), ["16"]);
+	assert.deepEqual(await phonesKept("17", root, { readable: true, among: ["17"] }), [], "a page of 17 alone names none");
+	assert.deepEqual(await phonesKept("16", root, { readable: true }), []);
 });

@@ -5,7 +5,7 @@
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends; the tab's own
-// start mark), the tab's phone (uiTab, uiPhoneNumber), the files
+// start mark), the tab's phone (uiTab, uiPhoneNumber), what the circle's Delete removes (uiDeletes), the files
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
@@ -41,7 +41,7 @@ import {
 	CRASH_ROWS_MAX, PHONE_DEBUG_NONE, crashGroups, debugOff, debugShown, newestCrash, phoneDebugOf, uiCrashes, uiDebugOpen, uiDebugTab, uiPhoneDebug, type AndroidUi, type CrashKind,
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
-import { uiPhoneNumber, uiTab } from "../src/android-ui.ts";
+import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -1181,4 +1181,13 @@ test("phonesWarn: shown and cleared", (t) => {
 	assert.match(androidUi.get().phonesWarn ?? "", /^These 3 phones/);
 	uiPhonesWarn(null);
 	assert.equal(androidUi.get().phonesWarn, null);
+});
+
+test("uiDeletes: what the circle's Delete removes, for its question, set and cleared", (t) => {
+	t.after(() => uiDeletes(null));
+	assert.equal(androidUi.get().deletes, null);
+	uiDeletes({ count: 3, bytes: 2_900_000_000, made: null, readable: false });
+	assert.deepEqual(androidUi.get().deletes, { count: 3, bytes: 2_900_000_000, made: null, readable: false });
+	uiDeletes(null);
+	assert.equal(androidUi.get().deletes, null);
 });
