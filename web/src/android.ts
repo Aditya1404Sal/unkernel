@@ -171,7 +171,7 @@ import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -186,7 +186,7 @@ import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, is
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
-import { FILES_ENDED } from "./wasmdroid-text.ts";
+import { FILES_ENDED, tabTitle } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { prefetchVersion, switchSet } from "./android-prefetch-version.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -202,8 +202,8 @@ import { checkGpuAgainst, keptRead, phoneGpuFacts, readSavedGpu, savedGpuOf, sav
 import { gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleStart, startMarkOf, type GpuCheck, type ReportFacts, type SavedGpu } from "./wasmdroid-report.ts";
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, savedIdle, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
-import { addPhone, freePhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
-import { PHONE_N_KEY, cpuLock, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held } from "./phone-locks.ts";
+import { addPhone, freePhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, readInfo, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
+import { PHONES_CHANNEL, PHONE_N_KEY, cpuLock, holdLock, holdStore, storeLock, takePhoneNumber, whileFree, type Held, type PhonesMessage } from "./phone-locks.ts";
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
 import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab } from "./tab-phone.ts";
@@ -426,7 +426,7 @@ const files = filesFlow({
 	busy: () => (androidUi.get().ended || saveState() === "saved" ? FILES_ENDED : phoneSaving || saveState() === "running" ? SAVE_RUNS : undefined),
 	dataBlocks: filesDataBlocks,
 	download: (blob, name) => {
-		const url = downloadBlob(blob, name, true, false);
+		const url = downloadBlob(blob, name, "file", true, false);
 		return () => URL.revokeObjectURL(url);
 	},
 	reduced: reducedMotion,
@@ -441,7 +441,7 @@ const term = termSession({ ui: uiTerm, status: (v) => status("term", v), sink: a
 setTermApi(term);
 page.term = term.runs;
 // The Debug panel's session: its readers start with the phone and the panel; log text stays in the store and its files.
-const debug = debugSession({ save: (blob, name) => void downloadBlob(blob, name, false, false) });
+const debug = debugSession({ save: (blob, name) => void downloadBlob(blob, name, "log", false, false) });
 setDebugApi(debug);
 page.debug = debug.runs;
 // The Debug panel's network speed: the running machine's worker holds the shape; the tab's phone is the store's.
@@ -455,7 +455,7 @@ setDeviceApi(deviceSession);
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
 	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
-	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, false, false), name: () => null, lan: () => null,
+	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => null,
 });
 setStatusApi(statusSession);
 // adb through the person's relay: looked for only on Allow adb and Check again; the tab's phone is the store's.
@@ -1281,13 +1281,18 @@ async function newTabPhone() {
 	takeKey(key, held, madeUpName(knownNames), false);
 }
 
-/** The tab's phone has a save now: its name is kept beside it (phone.json) and the tab's reload continues it. */
-async function tabSaved() {
+/** Tabs tell each other of a save, a rename or a delete of a saved phone (PhonesMessage). */
+const phonesChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(PHONES_CHANNEL);
+
+/** The tab's phone has a save now, named `name`: kept beside it (phone.json, its setup as it was) and told to the other tabs; the tab's reload continues it. */
+async function tabSaved(name: string) {
 	const tab = androidUi.get().tab;
 	if (!tab) return;
-	await writeInfo(tabKey, { name: tab.name, setup: null }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
-	if (!tab.saved) uiTab({ ...tab, saved: true });
+	await writeInfo(tabKey, { name, setup: (await readInfo(tabKey).catch(() => null))?.setup ?? null }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
+	uiTabName(name);
+	if (!tab.saved) uiTab({ ...androidUi.get().tab!, saved: true });
 	keepTabPhone(tabKey.id);
+	phonesChannel?.postMessage({ kind: "saved", v: tabKey.v, id: tabKey.id, name } satisfies PhonesMessage);
 }
 
 /** The tab's shared hold on the version's stored files (holdTheStore), from its first visit's prune until its machine ends. */
@@ -1668,6 +1673,13 @@ androidUi.subscribe(() => {
 	if (res === chosen) return;
 	chosen = res;
 	onResChosen(res);
+});
+
+// The tab's title: its phone's name and Android version, "wasmdroid" before it has a phone.
+androidUi.subscribe(() => {
+	const t = androidUi.get().tab;
+	const title = t ? tabTitle(t.name, version) : "wasmdroid";
+	if (document.title !== title) document.title = title;
 });
 
 /** What the circle's Delete would remove (deletesOf: the tab's own phone with it), for its question; deleteKey: the one it names. */
@@ -2588,22 +2600,23 @@ const sec = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
 /** A press of a save: Save my phone, the Download tile (then its download), the room line's copy (a file only), Share (then the share). */
 type SaveKind = "save" | "download" | "copy" | "share";
 /** The running phone's save (phoneSaves), resolving to its outcome ("saved" when saved; `onProgress` too gets its share made); null while no phone can save. */
-let phoneSave: ((kind: SaveKind, onProgress?: (fraction: number | null) => void) => Promise<string>) | null = null;
+let phoneSave: ((kind: SaveKind, onProgress?: (fraction: number | null) => void, name?: string) => Promise<string>) | null = null;
 
 /**
  * `blob` downloaded as `name` (a Blob URL clicked as an <a download>, revoked a minute later unless `keep`: the caller
- * revokes it); the status line `download` says so unless `line` is false. Gives the URL.
+ * revokes it); the status line `download` says its size and the version, unless `line` is false. The facts keep its
+ * `kind` and size, never `name`, which may hold the phone's name. Gives the URL.
  */
-function downloadBlob(blob: Blob, name: string, keep = false, line = true): string {
+function downloadBlob(blob: Blob, name: string, kind: "phone" | "status" | "log" | "file", keep = false, line = true): string {
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement("a");
 	a.href = url;
 	a.download = name;
 	a.click();
 	if (!keep) setTimeout(() => URL.revokeObjectURL(url), 60000);
-	record("downloads", { name, bytes: blob.size, at: Math.round(performance.now()) });
+	record("downloads", { kind, bytes: blob.size, at: Math.round(performance.now()) });
 	// The files portal's downloads give no line: the COPY_PRIVATE toast is about a saved phone.
-	if (line) status("download", `downloading ${name}, ${sizeText(blob.size)} (${secs()} s)`);
+	if (line) status("download", `downloading a copy of the phone (Android ${version}), ${sizeText(blob.size)} (${secs()} s)`);
 	return url;
 }
 
@@ -2617,9 +2630,10 @@ function keepCopy(link: { name: string; url: string; bytes: number } | null) {
 	uiCopyFile(link);
 }
 
-/** A saved phone (`saved`, in `slot`, default the tab's) as one .wasmdroid file, downloaded; its parts are the stored files, not read into memory. */
-async function downloadOf(saved: Saved, slot: PhoneSlot = phone) {
-	downloadBlob(await fileOfSave(saved.manifest, (name) => slot.file(saved.slot, name)), fileName(saved.manifest));
+/** A saved phone (`saved`, in `slot`, default the tab's) as one .wasmdroid file named `name` (null: as saved), downloaded; its parts are the stored files, not read into memory. */
+async function downloadOf(saved: Saved, slot: PhoneSlot = phone, name: string | null = null) {
+	const m = { ...saved.manifest, ...(name ? { name } : {}) };
+	downloadBlob(await fileOfSave(m, (part) => slot.file(saved.slot, part)), fileName(m), "phone");
 }
 
 /**
@@ -2635,7 +2649,7 @@ async function downloadSaved(made?: string, key?: PhoneKey | null) {
 		if (!saved) return NO_SAVED_PHONE;
 		if (!isSaved(saved)) return SAVED_UNREADABLE;
 		if (made !== undefined && saved.manifest.made !== made) return SAVED_CHANGED;
-		await downloadOf(saved, slot);
+		await downloadOf(saved, slot, k.id === tabKey.id ? androidUi.get().tab?.name ?? null : (await readInfo(k).catch(() => null))?.name ?? null);
 		return "";
 	};
 	const why = await (k.id === tabKey.id ? phone.withLock(() => read(phone), holds) : freePhone(navigator.locks, k, read))
@@ -2671,7 +2685,9 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	let atHome = false;
 	void home.then(() => { atHome = true; });
 	uiCanSave(true);
-	const run = async (kind: SaveKind, onProgress?: (fraction: number | null) => void): Promise<string> => {
+	const run = async (kind: SaveKind, onProgress?: (fraction: number | null) => void, name?: string): Promise<string> => {
+		// The name the save carries: the card's, else the tab's own (Download, Share, a copy).
+		const named = name ?? androidUi.get().tab!.name;
 		const progress = onProgress ? (x: number | null) => { uiSaveProgress(x); onProgress(x); } : uiSaveProgress;
 		// A wheel step's swipe ends here; a finger still down refuses the save.
 		touch.end();
@@ -2718,14 +2734,14 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: progress });
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: progress });
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
 				uiSaveRoom(null);
 				download = async () => {
 					const file = await copy.file(), name = fileName(m);
-					keepCopy({ name, url: downloadBlob(file, name, true), bytes: file.size });
+					keepCopy({ name, url: downloadBlob(file, name, "phone", true), bytes: file.size });
 				};
 			} else {
 				// The tab's phone's save is read and written under its lock (this tab's while its phone runs).
@@ -2742,10 +2758,10 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
-						...saveContext(s), release: RELEASE, phoneId, gpuSaved, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
+						...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn, beforeSnapshot,
 					}, f, { onProgress: progress });
 					mark(`phone_saved_${n}`);
-					await tabSaved();
+					await tabSaved(named);
 					Object.assign(save, { outcome: "saved", bytes: m.bytes, pieces: m.pieces.length });
 					status("save", `saved in this browser in ${said(m)}`);
 					uiSavedCard({ bytes: m.bytes, made: m.made });
@@ -2791,7 +2807,13 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 	};
 	// aria-disabled while a save runs: a click then does nothing.
 	$<HTMLButtonElement>("row-save").onclick = () => {
-		if (!androidUi.get().saving) void run("save");
+		const tab = androidUi.get().tab;
+		if (androidUi.get().saving || !tab) return;
+		if (androidUi.get().saveName) return answerSaveName(false);
+		// The version's other saved phones' names, read now: the card checks each keystroke against them.
+		void listPhones(version, { locks: navigator.locks }).then((all) => all.filter((e) => e.key.id !== tabKey.id).map((e) => e.info.name), () => [] as string[]).then((taken) => {
+			openSaveName({ name: tab.name, v: version, taken, answer: (name) => { if (name !== null) void run("save", undefined, name); } });
+		});
 	};
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
@@ -2940,7 +2962,7 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 	// Someone opened the link: an expiry after that is Send not pressed.
 	let joined = false;
 	const s = shareSend({
-		env: browserEnv, page: PAGE, base: PAGE_BASE, android: version, manifest: saved.manifest, part: (n) => phone.file(saved.slot, n),
+		env: browserEnv, page: PAGE, base: PAGE_BASE, android: version, manifest: { ...saved.manifest, name: androidUi.get().tab!.name }, part: (n) => phone.file(saved.slot, n),
 		ui: (st) => {
 			if (st.stage !== "waiting") joined = true;
 			// Someone opened the link: a toast that stays, and the card in view on a stacked page.

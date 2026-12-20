@@ -377,7 +377,7 @@ test("the starfield: a --color-ok fill, its stars still under reduced motion, an
 test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its clicks ignored); the dialog's starfields are progressbars, the stars hidden", () => {
 	const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 	assert.doesNotMatch(source("components/android/SettingsPopover.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\}/, "not disabled while saving");
-	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = \(\) => \{\n\t\tif \(!androidUi\.get\(\)\.saving\) void run\("save"\);\n\t\};/);
+	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = \(\) => \{\n\t\tconst tab = androidUi\.get\(\)\.tab;\n\t\tif \(androidUi\.get\(\)\.saving \|\| !tab\) return;/);
 	const star = source("components/android/Starfield.tsx");
 	assert.match(star, /const aria = label === undefined \? \{ "aria-hidden": true \} : barAria\(label, value, done\);/);
 	assert.match(star, /<span className="cc-starfield" \{\.\.\.aria\}/);

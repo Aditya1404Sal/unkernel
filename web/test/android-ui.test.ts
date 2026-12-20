@@ -22,6 +22,7 @@ import {
 	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiPhonesWarn, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
+import { answerSaveName, checkSaveName, newSaveName, openSaveName, saveNameOk, typeSaveName, uiSaveName, uiTabName } from "../src/android-ui.ts";
 import { adbPortShown } from "../src/android-adb.ts";
 import { adbConnectCommand } from "../src/wasmdroid-text.ts";
 import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
@@ -1190,4 +1191,60 @@ test("uiDeletes: what the circle's Delete removes, for its question, set and cle
 	assert.deepEqual(androidUi.get().deletes, { count: 3, bytes: 2_900_000_000, made: null, readable: false });
 	uiDeletes(null);
 	assert.equal(androidUi.get().deletes, null);
+});
+
+const SAVE_TAKEN = ["quiet-river-07", "game host"];
+
+test("saveName: the card opens with the tab's name; a rule-breaking value sets rule, a taken one the sentence, and Save is refused for both", (t) => {
+	t.after(() => androidUi.set({ saveName: null }));
+	const answers: Array<string | null> = [];
+	const say = (n: string | null): void => { answers.push(n); };
+	openSaveName({ name: "hallowing-woods-23", v: "17", taken: SAVE_TAKEN, answer: say });
+	assert.deepEqual(androidUi.get().saveName, { value: "hallowing-woods-23", rule: false, taken: null });
+	typeSaveName("bad/name");
+	assert.deepEqual(androidUi.get().saveName, { value: "bad/name", rule: true, taken: null });
+	assert.equal(saveNameOk(androidUi.get().saveName), false);
+	answerSaveName(true);
+	assert.deepEqual(answers, [], "refused: the card stays");
+	assert.equal(androidUi.get().saveName?.value, "bad/name");
+	typeSaveName(" Game Host ");
+	assert.deepEqual(androidUi.get().saveName, { value: " Game Host ", rule: false, taken: "Another saved phone of Android 17 has this name." });
+	answerSaveName(true);
+	assert.deepEqual(answers, []);
+	assert.deepEqual(checkSaveName("", "17", []), { value: "", rule: true, taken: null });
+	typeSaveName(" my phone ");
+	assert.equal(saveNameOk(androidUi.get().saveName), true);
+	answerSaveName(true);
+	assert.deepEqual(answers, ["my phone"], "the trimmed name");
+	assert.equal(androidUi.get().saveName, null);
+	// Cancel answers null and closes.
+	openSaveName({ name: "a", v: "17", taken: [], answer: say });
+	answerSaveName(false);
+	assert.deepEqual([answers.at(-1), androidUi.get().saveName], [null, null]);
+	uiSaveName({ value: "x", rule: false, taken: null });
+	assert.equal(androidUi.get().saveName?.value, "x");
+});
+
+test("saveName: New name gives a made-up name none of the version's phones has", (t) => {
+	t.after(() => androidUi.set({ saveName: null }));
+	openSaveName({ name: "hallowing-woods-23", v: "17", taken: ["hallowing-woods-24", "quiet-river-07"], answer: () => {} });
+	// The first made-up name is the field's own value: skipped; the second is taken: skipped; the third is new.
+	const seq = [[0, 0, 22], [0, 0, 23], [1, 1, 5]];
+	let at = 0;
+	newSaveName((a) => { a.set(seq[at++]!); return a; });
+	assert.equal(at, 3, "tried until a name the field and the others do not have");
+	assert.deepEqual(androidUi.get().saveName, { value: "quiet-river-06", rule: false, taken: null });
+	newSaveName();
+	assert.match(androidUi.get().saveName!.value, /^[a-z]+-[a-z]+-\d\d$/);
+	assert.equal(saveNameOk(androidUi.get().saveName), true);
+});
+
+test("uiTabName: renames the tab's phone, nothing without one", (t) => {
+	t.after(() => androidUi.set({ tab: null }));
+	androidUi.set({ tab: null });
+	uiTabName("x");
+	assert.equal(androidUi.get().tab, null);
+	uiTab({ n: 0, v: "17", id: "0123456789abcdef", name: "hallowing-woods-23", saved: false });
+	uiTabName("game host");
+	assert.deepEqual(androidUi.get().tab, { n: 0, v: "17", id: "0123456789abcdef", name: "game host", saved: false });
 });

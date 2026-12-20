@@ -105,6 +105,8 @@ export interface GpuSaveContext {
 	gl: Served["gl"];
 	/** The visit's data disk (its version's), which the manifest names. */
 	disk: Disk;
+	/** The phone's name, which the manifest carries (a file or a share of the save then holds it). */
+	name?: string;
 	/** The phone's own data disk, which the snapshot holds (default `disk`). */
 	store?: Disk;
 	screen: { width: number; height: number; dpi: number };
@@ -456,7 +458,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 			format: SAVE_FORMAT, release: ctx.release,
 			build: { kernel: point.build, image: ctx.distro.sha256, virgl: ctx.gl.virgl.sha256, glue: ctx.gl.glue.sha256 },
 			phoneId: ctx.phoneId, made: point.made, cpus: point.cpus, memoryMiB: point.memoryMiB, display: ctx.screen,
-			...(scheme ? { scheme } : {}), gpuSaved: ctx.gpuSaved, head, pieces, data: dataFile, kernel: ctx.kernel, distro: ctx.distro,
+			...(scheme ? { scheme } : {}), gpuSaved: ctx.gpuSaved, head, pieces, data: dataFile, kernel: ctx.kernel, distro: ctx.distro, ...(ctx.name ? { name: ctx.name } : {}),
 			gpu: gpuManifestPart(gpu, ctx.gl, { homeMs: Math.round(ctx.homeMs), saveMs: since() }), bytes,
 		} satisfies SaveManifest);
 		await save.commit(manifest);

@@ -230,7 +230,7 @@ test("circleWords: with a saved phone to continue, the ring reads Continue", () 
 
 test("the welcome card's, the delete confirms' and the other tab's words are the copy's", () => {
 	assert.equal(WELCOME_TITLE, "Welcome back. Your phone is saved in this browser.");
-	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
+	assert.equal(welcomeFacts("hallowing-woods-23", "today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "hallowing-woods-23 · today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
 	assert.equal(WELCOME_ASK, "Continue where you left off?");
 	assert.equal(CONTINUE_LABEL, "Continue my phone");
 	assert.equal(START_NEW_LABEL, "Start a new phone");
@@ -1134,8 +1134,8 @@ test("the About sheet's Aurora note says unofficial and links Legal", () => {
 });
 
 test("welcomeFacts names the version", () => {
-	assert.equal(welcomeFacts("today 14:02", 1_234_000_000, 4, 1440, 2560, "16"), "today 14:02 · 1.2 GB · Android 16 · 4 CPUs · 1440x2560");
-	assert.match(welcomeFacts("yesterday 09:00", 1, 4, 1440, 2560, "15"), / · Android 15 · /);
+	assert.equal(welcomeFacts("quiet-river-07", "today 14:02", 1_234_000_000, 4, 1440, 2560, "16"), "quiet-river-07 · today 14:02 · 1.2 GB · Android 16 · 4 CPUs · 1440x2560");
+	assert.match(welcomeFacts("quiet-river-07", "yesterday 09:00", 1, 4, 1440, 2560, "15"), / · Android 15 · /);
 });
 
 test("the note of each version", () => {
@@ -1216,4 +1216,22 @@ test("the new-tab and phones-budget words are verbatim", () => {
 	assert.equal(NEW_TAB_NOTE, "Each tab runs its own phone. To watch two at once, put their windows side by side.");
 	assert.equal(cpusWarning(3, 20, 18), "These 3 phones use 20 CPUs, and this computer has 18: each runs slower.");
 	assert.equal(memoryWarning(4, 12, 8), "These 4 phones need about 12 GB of memory, and Chrome reports 8 GB here: a phone may stop.");
+});
+
+import { NAME_LABEL, NEW_NAME, SAVE_CARD_NOTE, SAVE_CARD_TITLE, savedAs, tabTitle } from "../src/wasmdroid-text.ts";
+test("the Save card's texts and savedAs are the copy's", () => {
+	assert.equal(SAVE_CARD_TITLE, "Save this phone");
+	assert.equal(NAME_LABEL, "Name");
+	assert.equal(NEW_NAME, "New name");
+	assert.equal(SAVE_CARD_NOTE, "Saved in this browser, with its apps and files. Saving again keeps one save per phone.");
+	assert.equal(savedAs("hallowing-woods-23"), "Saved as hallowing-woods-23, just now");
+});
+
+test("tabTitle: hallowing-woods-23 · Android 17", () => {
+	assert.equal(tabTitle("hallowing-woods-23", "17"), "hallowing-woods-23 · Android 17");
+	assert.equal(tabTitle("game host", "15"), "game host · Android 15");
+});
+
+test("welcomeFacts: the name first", () => {
+	assert.equal(welcomeFacts("game host", "today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "game host · today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
 });

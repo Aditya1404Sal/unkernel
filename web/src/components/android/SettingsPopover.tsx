@@ -5,6 +5,7 @@
 // row (style.css .popover; in the light theme its tint opaque, android.css, as the phone under it is black), a bottom
 // sheet below 640 px. It stays mounted while closed (hidden), so the controls android.ts takes by id at its load exist
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
+// - the Save card (SaveCards.tsx SaveNameCard: the phone's name, opened by Save my phone);
 // - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
 //   android.ts's; a starfield and aria-disabled, keeping its focus, while a save runs), which saves the phone into this
@@ -49,7 +50,7 @@ import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RelayRow } from "./RelayRow.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
-import { SaveCard } from "./SaveCards.tsx";
+import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
 import { StarLabel, Starfield } from "./Starfield.tsx";
 
@@ -121,6 +122,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 		<div ref={box} id="android-settings" role={stack ? "dialog" : undefined} aria-label={stack ? "Settings" : undefined} hidden={stack && !open} tabIndex={stack ? -1 : undefined}
 			className="popover">
 			{children}
+			<SaveNameCard />
 			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>

@@ -78,7 +78,7 @@ function setupOf(x: unknown): PhoneSetup | null {
 }
 
 /** A phone's stored info, else null (none, or not a name by the rule). */
-async function readInfo(k: PhoneKey, root?: FileSystemDirectoryHandle): Promise<PhoneInfo | null> {
+export async function readInfo(k: PhoneKey, root?: FileSystemDirectoryHandle): Promise<PhoneInfo | null> {
 	try {
 		const phones = await phonesFolder(k.v, root, false);
 		const text = k.id === LEGACY ? await readText(phones, LEGACY_INFO) : await readText(await phones.getDirectoryHandle(idOf(k)), INFO);

@@ -837,7 +837,7 @@ test("android.ts keeps a files download's URL for the flow to revoke", () => {
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	const at = src.indexOf("const files = filesFlow({");
 	const opts = src.slice(at, src.indexOf("});", at));
-	assert.match(opts, /download: \(blob, name\) => \{\n\s*const url = downloadBlob\(blob, name, true, false\);\n\s*return \(\) => URL\.revokeObjectURL\(url\);/);
+	assert.match(opts, /download: \(blob, name\) => \{\n\s*const url = downloadBlob\(blob, name, "file", true, false\);\n\s*return \(\) => URL\.revokeObjectURL\(url\);/);
 });
 
 test("list: a tab switched while its list loads: the late answer is dropped; the newest request wins", async (t) => {

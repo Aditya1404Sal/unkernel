@@ -19,16 +19,54 @@
 // asks first); for a saved phone this page cannot read, the unreadable card (#unreadable-card) with Delete save
 // (#delete-unreadable, which asks first) and, on a release's own page, the link to the latest page (#open-latest).
 // android.ts wires their buttons. The welcome and update cards' Start buttons wait while a file loads.
-import { answerDeleteSave, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
+import { useEffect, useRef } from "react";
+import { answerDeleteSave, answerSaveName, newSaveName, saveNameOk, typeSaveName, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import {
-	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NOT_NOW, OPEN_LATEST,
-	SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
+	CANCEL_LABEL, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
+	SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
 import { Alert } from "../Dialog.tsx";
 import { StarSky } from "./Starfield.tsx";
 
+/** Save my phone's card: the phone's name in a field, selected; Save (Enter) saves under it, Cancel (Esc) closes. */
+export function SaveNameCard() {
+	const f = useAndroidUi((s) => s.saveName);
+	const input = useRef<HTMLInputElement>(null);
+	const open = f !== null;
+	useEffect(() => {
+		if (!open) return;
+		input.current?.focus();
+		input.current?.select();
+	}, [open]);
+	if (!f) return null;
+	return (
+		<section id="save-name" aria-labelledby="save-name-title" className="android-note cc-savecard ph-savecard">
+			<h2 id="save-name-title" className="android-note-title">{SAVE_CARD_TITLE}</h2>
+			<label className="ph-label" htmlFor="save-name-field">{NAME_LABEL}</label>
+			<div className="ph-namefield">
+				<input id="save-name-field" ref={input} className="field ph-input" type="text" value={f.value} autoComplete="off" spellCheck={false}
+					aria-invalid={f.rule || f.taken !== null || undefined} aria-describedby="save-name-rule save-name-err"
+					onChange={(e) => typeSaveName(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") answerSaveName(true);
+						else if (e.key === "Escape") { e.stopPropagation(); answerSaveName(false); }
+					}} />
+				<button id="save-name-new" type="button" className="btn btn-sm" onClick={() => newSaveName()}>{NEW_NAME}</button>
+			</div>
+			<p id="save-name-rule" className="ph-rule" data-bad={f.rule || undefined}>{NAME_RULE_TEXT}</p>
+			<p id="save-name-err" className="ph-err" aria-live="polite">{f.taken}</p>
+			<p className="android-pop-note">{SAVE_CARD_NOTE}</p>
+			<span className="cc-savecard-actions">
+				<button id="save-name-save" type="button" className="btn btn-sm btn-primary" disabled={!saveNameOk(f)} onClick={() => answerSaveName(true)}>{SAVE_LABEL}</button>
+				<button id="save-name-cancel" type="button" className="btn btn-sm" onClick={() => answerSaveName(false)}>{CANCEL_LABEL}</button>
+			</span>
+		</section>
+	);
+}
+
 export function SaveCard() {
+	const name = useAndroidUi((s) => s.tab?.name ?? null);
 	const card = useAndroidUi((s) => s.savedCard);
 	const room = useAndroidUi((s) => s.saveRoom);
 	const copy = useAndroidUi((s) => s.copyFile);
@@ -56,6 +94,7 @@ export function SaveCard() {
 	return (
 		<section id="saved-card" aria-labelledby="saved-card-title" className="android-note cc-savecard">
 			<h2 id="saved-card-title" className="android-note-title">{SAVED_TITLE}</h2>
+			{name !== null && <p className="cc-facts ph-saved">{savedAs(name)}</p>}
 			<p className="cc-facts">{savedFacts(card.bytes, new Date(card.made))}</p>
 			<p>{DOWNLOAD_ASK}</p>
 			<span className="cc-savecard-actions">
@@ -71,11 +110,12 @@ export function WelcomeCard() {
 	const saved = useAndroidUi((s) => s.savedPhone);
 	const welcome = useAndroidUi((s) => (s.phase === "landing" ? s.welcome : null));
 	const ready = useAndroidUi((s) => s.circle.kind === "ready" && !s.loading);
+	const name = useAndroidUi((s) => s.tab?.name ?? "");
 	if (!saved?.mine || !welcome) return null;
 	return (
 		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
 			<h2 id="welcome-title" className="android-note-title">{WELCOME_TITLE}</h2>
-			<p className="cc-facts">{welcomeFacts(savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android)}</p>
+			<p className="cc-facts">{welcomeFacts(name, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android)}</p>
 			{saved.slower && <p>{saved.slower}</p>}
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
 			<p>{WELCOME_ASK}</p>

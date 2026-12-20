@@ -436,7 +436,7 @@ test("C2: Download a copy first downloads the phone the question names, read und
 	assert.match(dl, /k\.id === tabKey\.id \? phone\.withLock\(\(\) => read\(phone\), holds\) : freePhone\(navigator\.locks, k, read\)/);
 	assert.match(dl, /r === "other-tab" \|\| r === "held" \? OTHER_TAB_SAVED : r/);
 	assert.match(dl, /uiToast\(\{ msg: why \}\);/);
-	assert.match(fnBody(src, "async function downloadOf("), /fileOfSave\(saved\.manifest, \(name\) => slot\.file\(saved\.slot, name\)\)/);
+	assert.match(fnBody(src, "async function downloadOf("), /fileOfSave\(m, \(part\) => slot\.file\(saved\.slot, part\)\)/);
 });
 
 test("I2: a landing that stops for good lets the tab's phone and stored files go; one that waits at Start keeps them", () => {
@@ -489,4 +489,48 @@ test("M7: a loaded or received phone's new lock is a phoneClaim: taken by the ta
 	assert.match(recv, /takeKey\(into\.k\.key, claim\.take\(\), /);
 	assert.match(recv, /\n\t\tclaim\.drop\(\);\n/);
 	assert.ok(!/into\.k\?\.held\.release\(\)|added\.held/.test(src));
+});
+
+test("#save-name rendered once; the save passes the card's name into the manifest and phone.json", () => {
+	assert.equal(components.join("\n").match(/\bid="save-name"/g)?.length, 1);
+	const src = page();
+	const saves = fnBody(src, "function phoneSaves(");
+	// Save my phone opens the card; its Save runs the save with the card's name.
+	assert.match(saves, /\$<HTMLButtonElement>\("row-save"\)\.onclick = [^]*?openSaveName\(/);
+	assert.match(saves, /answer: \(name\) => \{ if \(name !== null\) void run\("save", undefined, name\); \}/);
+	assert.match(saves, /const named = name \?\? androidUi\.get\(\)\.tab!\.name;/);
+	assert.match(saves, /name: named,/, "into savePhone's context, so into the manifest");
+	assert.match(saves, /await tabSaved\(named\);/);
+	const saved = fnBody(src, "async function tabSaved(");
+	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null \}\)/, "one write, the kept setup stays");
+	assert.match(saved, /uiTabName\(name\);/);
+	assert.match(saved, /phonesChannel\?\.postMessage\(\{ kind: "saved", v: tabKey\.v, id: tabKey\.id, name \} satisfies PhonesMessage\)/);
+	assert.match(readFileSync(`${web}src/android-gpu.ts`, "utf8"), /\.\.\.\(ctx\.name \? \{ name: ctx\.name \} : \{\}\)/, "the manifest's name");
+	assert.match(component("SaveCards.tsx"), /savedAs\(/);
+});
+
+test("names: Download, Share and Download status carry the tab's name", () => {
+	const src = page();
+	assert.match(src, /name: \(\) => androidUi\.get\(\)\.tab\?\.name \?\? null,/, "the status file's name");
+	assert.ok(!/name: \(\) => null/.test(src));
+	assert.match(fnBody(src, "async function downloadOf("), /const m = \{ \.\.\.saved\.manifest, \.\.\.\(name \? \{ name \} : \{\}\) \};[^]*fileName\(m\)/);
+	assert.match(fnBody(src, "async function sendSaved("), /manifest: \{ \.\.\.saved\.manifest, name: androidUi\.get\(\)\.tab!\.name \}/);
+	assert.match(src, /const title = t \? tabTitle\(t\.name, version\) : "wasmdroid";\n\tif \(document\.title !== title\) document\.title = title;/);
+});
+
+test("names: a phone's name never reaches a status line, the facts, a report or a server", () => {
+	const src = page();
+	const lines = src.split("\n").filter((l) => /\b(status|record|log|say|setLine)\(/.test(l) || /\bfacts\.\w+ =/.test(l));
+	for (const l of lines) assert.ok(!/tab\??\.name|tabTitle|document\.title|\bnamed\b/.test(l), l);
+	// Every download's fact is its kind and size, no file name; its status line says the size and the version.
+	assert.match(fnBody(src, "function downloadBlob("), /record\("downloads", \{ kind, bytes: blob\.size, at: Math\.round\(performance\.now\(\)\) \}\);/);
+	assert.ok(!/record\("downloads", \{[^}]*name/.test(src));
+	assert.match(fnBody(src, "function downloadBlob("), /status\("download", `downloading a copy of the phone \(Android \$\{version\}\), \$\{sizeText\(blob\.size\)\} \(\$\{secs\(\)\} s\)`\);/);
+	// The failure report and its facts have no name and no title.
+	const facts = fnBody(src, "function reportFacts(");
+	assert.ok(!/\bname\b|tab|title/.test(facts.replace("hideRelay(what", "")));
+	const report = readFileSync(`${web}src/wasmdroid-report.ts`, "utf8");
+	assert.ok(!/document\.title|tab\??\.name|tabTitle/.test(report));
+	// Nothing sends the title or the name to the Worker.
+	assert.ok(!/(fetch|sendBeacon)\([^)]*(document\.title|tab\??\.name)/.test(src));
 });

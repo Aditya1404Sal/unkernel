@@ -364,3 +364,11 @@ test("a 16 file with kwdisk:android is refused before any write", async () => {
 	assert.equal(anyPhones(tree as Map<string, unknown>), false);
 	assert.deepEqual(await slotHashes(root), before);
 });
+
+test("fileName: wasmdroid-<name with dashes>-<release>[-a<v>]-<day>.wasmdroid; a save without a name keeps v10.1's form", () => {
+	const m = { release: "v10", made: "2026-12-13T10:42:00Z" };
+	assert.equal(fileName(saveManifest({ ...m, name: "hallowing-woods-23" }), "UTC"), "wasmdroid-hallowing-woods-23-v10-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest({ ...m, name: "game host" }), "UTC"), "wasmdroid-game-host-v10-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest({ ...m, name: "game host", data: D16 }), "UTC"), "wasmdroid-game-host-v10-a16-2026-12-13.wasmdroid");
+	assert.equal(fileName(saveManifest(m), "UTC"), "wasmdroid-v10-2026-12-13.wasmdroid");
+});

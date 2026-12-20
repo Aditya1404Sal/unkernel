@@ -38,6 +38,7 @@ import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY } from "./android-manifest.ts";
+import { madeUpName, nameProblem } from "./phone-names.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, oneSet, type AndroidVersion } from "./android-versions.ts";
 import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
@@ -332,6 +333,8 @@ export interface AndroidUi {
 	debug: DebugUi;
 	/** The phone this tab runs, once claimed (uiTab), else null. */
 	tab: TabPhone | null;
+	/** The Save card (null: closed). */
+	saveName: SaveNameUi | null;
 }
 
 /** The tab's phone: its number n (adb port, LAN address), version, saved-phone id (never shown), name and whether it is saved. */
@@ -358,7 +361,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null,
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null, saveName: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -499,6 +502,41 @@ export const barAria = (label: string, value: number | null, done = false) => ({
 export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
 /** Save my phone's label while a save runs ("Saving… 60%"), else null: its own. */
 export const saveLabel = (saving: boolean, progress: number | null) => (saving ? busyLabel(SAVING_LABEL, progress) : null);
+/** The Save card's field: its value, whether it breaks the name rule, and the sentence when another saved phone of the version has it. */
+export interface SaveNameUi { value: string; rule: boolean; taken: string | null }
+export const uiSaveName = (saveName: SaveNameUi | null) => androidUi.set({ saveName });
+/** The tab's phone is named `name` (the title, the label, the next save). */
+export const uiTabName = (name: string) => androidUi.set((s) => (s.tab ? { tab: { ...s.tab, name } } : {}));
+export function checkSaveName(value: string, v: AndroidVersion, taken: readonly string[]): SaveNameUi {
+	const p = nameProblem(value, v, taken);
+	return { value, rule: "rule" in p, taken: "taken" in p ? p.taken : null };
+}
+export const saveNameOk = (s: SaveNameUi | null): boolean => !!s && !s.rule && s.taken === null;
+
+/** The open Save card's question: the version, the other saved phones' names and who gets the answer. */
+let askedName: { v: AndroidVersion; taken: readonly string[]; answer: (name: string | null) => void } | null = null;
+/** Opens the Save card on `name`; `answer` gets the trimmed name when saved, null when cancelled. */
+export function openSaveName(o: { name: string; v: AndroidVersion; taken: readonly string[]; answer: (name: string | null) => void }) {
+	askedName = o;
+	uiSaveName(checkSaveName(o.name, o.v, o.taken));
+}
+export function typeSaveName(value: string) {
+	if (askedName) uiSaveName(checkSaveName(value, askedName.v, askedName.taken));
+}
+/** New name: a made-up name that neither the version's other phones nor the field's value has. */
+export function newSaveName(rand?: Parameters<typeof madeUpName>[1]) {
+	const field = androidUi.get().saveName;
+	if (askedName) typeSaveName(madeUpName(field ? [...askedName.taken, field.value] : askedName.taken, rand));
+}
+/** Save (a good name only) or Cancel: the card closes and `answer` is told. */
+export function answerSaveName(save: boolean) {
+	const asked = askedName, field = androidUi.get().saveName;
+	if (!asked) return;
+	if (save && !saveNameOk(field)) return;
+	askedName = null;
+	uiSaveName(null);
+	asked.answer(save ? field!.value.trim() : null);
+}
 export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set({ savedCard });
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });

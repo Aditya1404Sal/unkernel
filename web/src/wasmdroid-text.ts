@@ -244,9 +244,9 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 
 /** The welcome card (SaveCards.tsx WelcomeCard): a visit that finds a saved phone this page continues. */
 export const WELCOME_TITLE = "Welcome back. Your phone is saved in this browser.";
-/** The welcome card's facts: when the phone was saved (savedWhen), its size, its Android version, its CPUs and screen. */
-export const welcomeFacts = (when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion) =>
-	`${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs · ${width}x${height}`;
+/** The welcome card's facts: the phone's name, when it was saved (savedWhen), its size, its Android version, its CPUs and screen. */
+export const welcomeFacts = (name: string, when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion) =>
+	`${name} · ${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs · ${width}x${height}`;
 export const WELCOME_ASK = "Continue where you left off?";
 export const CONTINUE_LABEL = "Continue my phone";
 export const START_NEW_LABEL = "Start a new phone";
@@ -893,3 +893,10 @@ export const NEW_TAB_NOTE = "Each tab runs its own phone. To watch two at once, 
 /** The page's warning when the running phones use more CPUs than this computer has, or more memory than it reports. */
 export const cpusWarning = (phones: number, cpus: number, cores: number) => `These ${phones} phones use ${cpus} CPUs, and this computer has ${cores}: each runs slower.`;
 export const memoryWarning = (phones: number, needGb: number, memGb: number) => `These ${phones} phones need about ${needGb} GB of memory, and Chrome reports ${memGb} GB here: a phone may stop.`;
+
+/** The Save card (SaveCards.tsx SaveNameCard): where Save my phone asks for the phone's name. */
+export const SAVE_CARD_TITLE = "Save this phone", NAME_LABEL = "Name", NEW_NAME = "New name", SAVE_CARD_NOTE = "Saved in this browser, with its apps and files. Saving again keeps one save per phone.";
+/** The saved card's first line. */
+export const savedAs = (name: string) => `Saved as ${name}, just now`;
+/** The tab's title while it has a phone. */
+export const tabTitle = (name: string, v: AndroidVersion) => `${name} · Android ${v}`;

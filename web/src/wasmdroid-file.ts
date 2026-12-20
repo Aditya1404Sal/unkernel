@@ -13,6 +13,7 @@ import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildM
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { saveChoice, versionOfImage, type PageBuilds, type Release } from "./releases.ts";
 import type { SaveWriter, Saved } from "./saved-phone.ts";
+import { nameForFile } from "./phone-names.ts";
 import type { PhoneKey } from "./saved-phones.ts";
 import { dayOf, fileGone, fileOnRelease } from "./wasmdroid-text.ts";
 
@@ -36,7 +37,7 @@ export const partsOf = (m: SaveManifest) => [{ what: "head", f: m.head as Manife
 export const isSaveFile = (name: string) => name.toLowerCase().endsWith(FILE_EXT);
 
 /**
- * wasmdroid-<release>-<YYYY-MM-DD>.wasmdroid: the save's day in `tz` (default this browser's), the release as a plain
+ * wasmdroid-[<name>-]<release>-<YYYY-MM-DD>.wasmdroid: the phone's name (its spaces as dashes) when the save has one, the save's day in `tz` (default this browser's), the release as a plain
  * name; a save of another version than 17 (its data disk's) has -a<version> after the release, so 17's names stay.
  */
 export function fileName(m: SaveManifest, tz?: string): string {
@@ -44,7 +45,8 @@ export function fileName(m: SaveManifest, tz?: string): string {
 	const day = Number.isNaN(made.getTime()) ? "undated" : dayOf(made, tz);
 	const v = ANDROID_VERSIONS.find((x) => VERSIONS[x].disk.name === m.data.name && VERSIONS[x].disk.version === m.data.version);
 	const of = v && v !== DEFAULT_ANDROID ? `-a${v}` : "";
-	return `wasmdroid-${m.release.replace(/[^\w.-]+/g, "-").slice(0, 32)}${of}-${day}${FILE_EXT}`;
+	const named = m.name ? `${nameForFile(m.name)}-` : "";
+	return `wasmdroid-${named}${m.release.replace(/[^\w.-]+/g, "-").slice(0, 32)}${of}-${day}${FILE_EXT}`;
 }
 
 /**
