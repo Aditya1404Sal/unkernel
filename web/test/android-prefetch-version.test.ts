@@ -20,7 +20,7 @@ import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
 const PAGE = new URL("https://wasmdroid.dev/v10/");
-const SETS_URL = "https://wasmdroid.dev/lineage/v10/16/sets.json";
+const SETS_URL = "https://wasmdroid.dev/lineage/v11/16/sets.json";
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const bytes = (n: number, fill: number) => new Uint8Array(new ArrayBuffer(n)).fill(fill);
 /** 16's first-visit files by store key. */
