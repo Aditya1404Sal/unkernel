@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryRefusal, saveBuildMismatch, type AndroidPage, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_MEMORY_MIB, fetchReleases, loadHref, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -269,4 +269,8 @@ test("saveChoice: a v10 save gets the update to v10 when the page serves v11's b
 	const N17 = { ...B17, kernel: "7c0657fbb826" }, builds: PageBuilds = { "17": N17 };
 	const v10 = release("v10", B17), v11 = release("v11", N17);
 	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B17 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "17" });
+});
+
+test("loadHref: another release's file link opens it with ?load=1", () => {
+	assert.equal(loadHref("/v10/"), "/v10/?load=1");
 });

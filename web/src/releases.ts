@@ -115,6 +115,9 @@ export function releaseHref(path: string, search: string, android: AndroidVersio
 	return `${path}?${[...kept, `android=${android}`].join("&")}`;
 }
 
+/** Another release's page (`path`, /<id>/) ready to load a phone file: ?load=1 keeps it from leaving for the latest release. */
+export const loadHref = (path: string) => path + "?load=1";
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** /releases.json as the page reads it; throws "the releases list ..." when it or an entry is out of shape. */

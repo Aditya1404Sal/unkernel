@@ -14,6 +14,7 @@
 import { useAndroidUi } from "../../android-ui.ts";
 import { FOOT, HEADLINE, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
+import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { BrandRow } from "./BrandRow.tsx";
@@ -53,7 +54,7 @@ export function Landing() {
 					</div>
 					<input id="loadfile" type="file" accept={FILE_EXT} hidden />
 					{loadNote && <p role="alert" className="android-welcome-note">{loadNote}</p>}
-					{loadRelease && <a id="load-release" className="cc-link" href={loadRelease.path}>{openRelease(loadRelease.id)}</a>}
+					{loadRelease && <a id="load-release" className="cc-link" href={loadHref(loadRelease.path)}>{openRelease(loadRelease.id)}</a>}
 				</div>
 			</header>
 			<hr className="android-col-rule" />
