@@ -347,6 +347,24 @@ export function snapshotDiskMismatch(saved: DiskSnapshotState[], disks: BlockDev
 	return null;
 }
 
+/** A disk kept in an IndexedDB or OPFS store (web/disk.ts): `store kwdisk:<id> <id> size=S bs=B uid=U`. */
+const STORE_RECORD = /^store kwdisk:(\S+) (\S+)( size=\d+ bs=\d+ uid=\S+)$/;
+
+/**
+ * Disk `index`'s record as the same disk kept in store `store` ("kwdisk:<name>-<version>-<id>"): its names
+ * rewritten, its size, uid and generation kept; throws on a record of another form.
+ */
+export function onStore(disks: readonly DiskSnapshotState[], index: number, store: string): DiskSnapshotState[] {
+	const d = disks[index];
+	if (!d) throw new Error(`the snapshot has no disk ${diskName(index)}`);
+	const m = STORE_RECORD.exec(d.identity);
+	if (!m || m[1] !== m[2] || d.name !== `kwdisk:${m[1]}`) throw new Error(`disk ${diskName(index)} (${d.name}) is not kept in a kwdisk store`);
+	if (!/^kwdisk:\S+$/.test(store)) throw new Error(`${JSON.stringify(store)} is not a kwdisk store`);
+	const out = disks.slice();
+	out[index] = { ...d, name: store, identity: `store ${store} ${store.slice("kwdisk:".length)}${m[3]}` };
+	return out;
+}
+
 /** The kernel's page: one bit of a free-page map (KernelSnapshot.freePages). */
 export const PAGE = 4096;
 /** The memory's unit in a snapshot file: each chunk record holds one. */

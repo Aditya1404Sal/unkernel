@@ -634,12 +634,21 @@ async function openOpfsDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VER
 	}
 }
 
+/** A phone's own store of a format: kwdisk:<name>-<version>-<16 hex>. */
+const PHONE_TAIL = /-[0-9a-f]{16}$/;
+
+/** Whether IndexedDB database `db` is a data disk of `name` in another format than `version` (another phone's store of the same format is not). */
+export function otherFormatStore(db: string, name: string, version: string): boolean {
+	const prefix = `kwdisk:${name}-`;
+	return db.startsWith(prefix) && db.slice(prefix.length).replace(PHONE_TAIL, "") !== version.replace(PHONE_TAIL, "");
+}
+
 /** Log saved data disks of other format versions (kept, never attached). */
 async function warnOtherVersions(name: string, version: string, log: (msg: string) => void): Promise<void> {
 	if (typeof indexedDB?.databases !== "function") return;
 	try {
 		for (const db of await indexedDB.databases()) {
-			if (db.name?.startsWith(`kwdisk:${name}-`) && db.name !== `kwdisk:${name}-${version}`)
+			if (db.name !== undefined && otherFormatStore(db.name, name, version))
 				log(`[host] data disk: IndexedDB also has ${db.name}, saved by another format version; it is kept but not attached`);
 		}
 	} catch {}
