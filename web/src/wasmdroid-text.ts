@@ -925,11 +925,29 @@ export const OPEN_THIS_TIP = "This phone runs in this tab.";
 export const OPEN_GONE_TIP = "No kept release of wasmdroid runs this phone.";
 export const OPEN_UNREADABLE_TIP = "This page cannot read this phone.";
 export const OPEN_RELEASE_TIP = "Opens in a new tab, on the release it was saved on.";
+export const OPEN_LEGACY_TIP = "This page does not open phones saved before v11.";
+export const DOWNLOAD_OTHER_TIP = "It runs in another tab. Download it there, or close that tab first.";
 export const DELETE_OTHER_TIP = "It runs in another tab. Close that tab first to delete it.";
 /** The drawer's toasts. */
 export const RUNS_OTHER_OPEN = "Runs in another tab: switch to it there";
 export const RUNS_OTHER_DELETE = "Runs in another tab: close it there first";
-export const opensHere = (name: string) => `Opens in this tab. ${name} stays saved.`;
+export const RUNS_OTHER_DOWNLOAD = "Runs in another tab: download it there";
+/** A pre-v11 phone held by a page of an older release (lockOf), which renames, downloads or deletes nothing for the drawer. */
+export const RUNS_OLDER_PAGE = "Runs in an older wasmdroid page: close that page first";
+/** After Open here's reload, at the drawer's first showing. */
+export const openedHere = (name: string) => `Opened in this tab. ${name} stays saved.`;
+/** Open here while this tab runs a phone: the question, as Restart's. */
+export const openAskTitle = (to: string) => `Open ${to} here?`;
+export function openAskNote(name: string, made: Date | null, now: Date, tz?: string): string {
+	if (!made) return `${name} ends in this tab. What changed since its last save is gone.`;
+	const at = clock(made, tz), when = savedWhen(made, now, tz);
+	return `${name} ends in this tab. What changed since its save ${when === `today ${at}` ? "" : when.slice(0, -at.length)}at ${at} is gone.`;
+}
+export const SAVE_AND_OPEN = "Save and open";
+export const OPEN_NOT_SAVED = "This phone was not saved, so the other one did not open.";
+/** A load whose opened phone (the drawer's) this tab could not take: `name` when it is still saved. */
+export const openMissed = (name: string | null) =>
+	name ? `${name} runs in another tab, so this tab did not open it.` : "The phone you opened is no longer saved in this browser.";
 /** Rename in the row: its keys, and why it was not renamed when the tab that runs it does not answer. */
 export const RENAME_KEYS = "Enter saves, Esc cancels";
 export const RENAME_NO_ANSWER = "The tab that runs this phone did not answer. Try again.";

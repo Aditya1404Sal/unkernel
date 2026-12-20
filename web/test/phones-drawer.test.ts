@@ -3,7 +3,8 @@
 // The saved-phones drawer (src/phones-drawer.ts): its rows by Android version, newest first, with where each runs; the
 // totals line; when a phone was saved (relative, and exact on hover); the setup written at each save (setupOf) and its
 // line; the apps line; what Open does; the drawer opened again after Open's reload; and a rename: this tab's own at
-// once, a free phone under its lock, one another tab runs asked of that tab over the phones channel.
+// once, a free phone under its lock, one another tab runs asked of that tab over the phones channel (which answers at
+// once, and says renamed once written); a pre-v11 phone an older page runs says so; Open here's question.
 //
 //   node --test web/test/phones-drawer.test.ts
 import test from "node:test";
@@ -13,10 +14,10 @@ import { lockOf } from "../src/android-versions.ts";
 import { PHONE_DEBUG_NONE, type AppRef, type DeviceUi } from "../src/android-ui.ts";
 import { savedLock, type PhonesMessage } from "../src/phone-locks.ts";
 import {
-	DRAWER_KEY, askRename, appsLine, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag, type DrawerRow,
+	DRAWER_KEY, askRename, appsLine, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, openTip, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag, type DrawerRow,
 } from "../src/phones-drawer.ts";
 import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
-import { RENAME_NO_ANSWER, fileAge } from "../src/wasmdroid-text.ts";
+import { OPEN_LEGACY_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
 import { fakeLocks, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
@@ -155,6 +156,12 @@ test("openTarget: none on this tab's row; the toast on another tab's; here for a
 	assert.equal(openTarget(row("other"), saved17, "other"), "toast", "it runs elsewhere first");
 	assert.equal(openTarget(row(""), saved17, "gone"), "none");
 	assert.equal(openTarget(row("", "17", "This page cannot read it."), saved17, "gone"), "none");
+	// A pre-v11 phone whose build this page serves (a dev page) is never run here: no Open, with why.
+	const legacy: DrawerRow = { ...row(""), key: { v: "17", id: LEGACY } };
+	assert.equal(openTarget(legacy, saved17, "this"), "none");
+	assert.equal(openTarget(legacy, unsaved17, "this"), "none");
+	assert.equal(openTip(legacy), OPEN_LEGACY_TIP);
+	assert.equal(openTarget(legacy, saved17, "other"), "release", "its own release's page");
 });
 
 test('runsOf: this tab\'s lock is "this", another held one "other", a free one ""', () => {
@@ -169,17 +176,32 @@ test('runsOf: this tab\'s lock is "this", another held one "other", a free one "
 	assert.equal(runsOf(held, null)({ v: "17", id: A }), "other", "a tab whose lock went");
 });
 
-test("drawer flag: Open here's reload opens the drawer once at the next load", () => {
+test("drawer flag: Open here's reload opens the drawer once at the next load, with the toast it carries", () => {
 	const store = new Map<string, string>();
 	const s = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-	assert.equal(takeDrawerFlag(s), false);
+	assert.equal(takeDrawerFlag(s), null);
 	drawerAtNext(s);
-	assert.equal(store.get(DRAWER_KEY), "1");
-	assert.equal(takeDrawerFlag(s), true);
-	assert.equal(takeDrawerFlag(s), false, "once");
+	assert.deepEqual(takeDrawerFlag(s), { toast: null });
+	assert.equal(takeDrawerFlag(s), null, "once");
+	drawerAtNext(s, openedHere("hallowing-woods-23"));
+	assert.ok(store.has(DRAWER_KEY));
+	assert.deepEqual(takeDrawerFlag(s), { toast: "Opened in this tab. hallowing-woods-23 stays saved." });
+	assert.equal(store.has(DRAWER_KEY), false);
+	// Something else under the key opens the drawer with no toast.
+	store.set(DRAWER_KEY, "{nope");
+	assert.deepEqual(takeDrawerFlag(s), { toast: null });
 	const refused = { getItem: () => { throw new Error("refused"); }, setItem: () => { throw new Error("refused"); }, removeItem: () => { throw new Error("refused"); } };
-	assert.equal(takeDrawerFlag(refused), false);
-	drawerAtNext(refused);
+	assert.equal(takeDrawerFlag(refused), null);
+	drawerAtNext(refused, "x");
+});
+
+test("Open here's question: the running phone ends in this tab, and what changed since its save is gone", () => {
+	const tz = "Europe/Helsinki", now = new Date("2026-12-17T15:00:00Z");
+	assert.equal(openAskTitle("game host"), "Open game host here?");
+	assert.equal(openAskNote("hallowing-woods-23", new Date("2026-12-17T14:52:00Z"), now, tz), "hallowing-woods-23 ends in this tab. What changed since its save at 16:52 is gone.");
+	assert.equal(openAskNote("x", new Date("2026-12-16T16:42:00Z"), now, tz), "x ends in this tab. What changed since its save yesterday at 18:42 is gone.");
+	assert.equal(openAskNote("x", new Date("2026-12-15T19:10:00Z"), now, tz), "x ends in this tab. What changed since its save on 15 Dec at 21:10 is gone.");
+	assert.equal(openAskNote("x", null, now, tz), "x ends in this tab. What changed since its last save is gone.");
 });
 
 /** BroadcastChannel ends of one name: what one posts the others hear on a microtask, never the poster. */
@@ -231,6 +253,23 @@ test("renamePhone: this tab's own at once, a free phone under its lock with its 
 	assert.equal(await renamePhone({ v: "16", id: LEGACY }, "pre renamed", o(true)), null);
 	assert.equal((await readInfo({ v: "16", id: LEGACY }, root))?.name, "pre renamed");
 	assert.ok(locks.asked.includes(`${lockOf("16")} exclusive ifAvailable`));
+	// Held, the pre-v11 phone runs in an older page, which renames nothing: no tab is asked.
+	const older = await hold(locks, lockOf("16"));
+	const before = asked.length;
+	assert.equal(await renamePhone({ v: "16", id: LEGACY }, "never", o(true)), RUNS_OLDER_PAGE);
+	assert.equal(asked.length, before);
+	older();
+});
+
+test("askRename: the running tab's answer at once (renaming) is enough; a busy tab's later renamed lands as well", async () => {
+	const [here, there] = channels(2);
+	const k = { v: "17" as const, id: A };
+	there!.addEventListener("message", (e) => {
+		const m = e.data as PhonesMessage;
+		if (m.kind === "rename") there!.postMessage({ kind: "renaming", v: m.v, id: m.id, name: m.name } satisfies PhonesMessage);
+	});
+	assert.equal(await askRename(here!, k, "busy phone", 1000), true);
+	assert.equal(here!.ls.size, 0);
 });
 
 test("askRename: asks on the phones channel and waits for that tab's renamed answer; none in time is false", async (t) => {

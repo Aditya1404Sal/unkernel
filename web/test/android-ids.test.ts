@@ -500,9 +500,9 @@ test("#save-name rendered once; the save passes the card's name into the manifes
 	assert.match(saves, /answer: \(name\) => \{ if \(name !== null\) void run\("save", undefined, name\); \}/);
 	assert.match(saves, /const named = name \?\? androidUi\.get\(\)\.tab!\.name;/);
 	assert.match(saves, /name: named,/, "into savePhone's context, so into the manifest");
-	assert.match(saves, /await tabSaved\(named, await setupOfSave\(setupRead, m\)\);/);
+	assert.match(saves, /await tabSaved\(named\);/);
 	const saved = fnBody(src, "async function tabSaved(");
-	assert.match(saved, /writeInfo\(tabKey, \{ name, setup \}\)/, "one write: the name and the setup read at this save");
+	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null \}\)/, "the name at once, the setup as it was until keepSetup's");
 	assert.match(saved, /uiTabName\(name\);/);
 	assert.match(saved, /phonesChannel\?\.postMessage\(\{ kind: "saved", v: tabKey\.v, id: tabKey\.id, name \} satisfies PhonesMessage\)/);
 	assert.match(readFileSync(`${web}src/android-gpu.ts`, "utf8"), /\.\.\.\(ctx\.name \? \{ name: ctx\.name \} : \{\}\)/, "the manifest's name");
@@ -525,7 +525,7 @@ test("names: a phone's name never reaches a status line, the facts, a report or 
 	// Every download's fact is its kind and size, no file name; its status line says the size and the version.
 	assert.match(fnBody(src, "function downloadBlob("), /record\("downloads", \{ kind, bytes: blob\.size, at: Math\.round\(performance\.now\(\)\) \}\);/);
 	assert.ok(!/record\("downloads", \{[^}]*name/.test(src));
-	assert.match(fnBody(src, "function downloadBlob("), /status\("download", `downloading a copy of the phone \(Android \$\{version\}\), \$\{sizeText\(blob\.size\)\} \(\$\{secs\(\)\} s\)`\);/);
+	assert.match(fnBody(src, "function downloadBlob("), /status\("download", `downloading a copy of the phone \(Android \$\{v\}\), \$\{sizeText\(blob\.size\)\} \(\$\{secs\(\)\} s\)`\);/);
 	// The failure report and its facts have no name and no title.
 	const facts = fnBody(src, "function reportFacts(");
 	assert.ok(!/\bname\b|tab|title/.test(facts.replace("hideRelay(what", "")));
@@ -549,7 +549,7 @@ test("#phones-drawer, #phone-name and #saved-phones rendered once", () => {
 	assert.match(pop, /<span className="cc-phones-n">\{count\}<\/span>/);
 });
 
-test("phones: a save reads the phone's status once right after its goesOn and writes the setup with the name", () => {
+test("phones: a save reads the phone's status once right after its goesOn; the save ends first, then its setup is written under the phone's lock", () => {
 	const src = page();
 	const saves = fnBody(src, "function phoneSaves(");
 	// Once the phone runs again (goesOn), not before the snapshot: the read runs beside the data disk's compression; a
@@ -563,13 +563,19 @@ test("phones: a save reads the phone's status once right after its goesOn and wr
 	const inputs = fnBody(src, "async function setupInputs(");
 	assert.match(inputs, /readPhoneStatus\(vm, \{ pkg: null \}\)/, "no app-under-test keys");
 	assert.match(inputs, /device\.read \? null : deviceSession\.read\(\)\.catch\(\(\) => \{\}\)/, "the device values read first when unread");
-	// One phone.json write per save: the name with setupOf's answer.
-	assert.match(saves, /await tabSaved\(named, await setupOfSave\(setupRead, m\)\);/);
 	assert.match(fnBody(src, "async function setupOfSave("), /setupOf\(\{ v: version, res: ui\.ran \?\? ui\.res, cpus: m\.cpus, \.\.\.got, pageZone: Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone \}\)/);
-	const saved = fnBody(src, "async function tabSaved(");
-	assert.match(saved, /await writeInfo\(tabKey, \{ name, setup \}\)/);
-	assert.ok(!/readInfo\(/.test(saved), "no second read or write of phone.json");
-	assert.equal(saved.split("writeInfo(").length - 1, 1);
+	// The save does not wait for the read: it ends (uiSaving false), then keepSetup writes the setup.
+	assert.ok(!/await setupOfSave\(/.test(saves), "the save never awaits the read");
+	const end = saves.indexOf("uiSaving(false);"), keep = saves.indexOf("if (setupRead && keptM) setupKept = keepSetup(setupRead, keptM, n, k0, slot0);");
+	assert.ok(end > 0 && keep > end, "after the save's end");
+	const keepBody = fnBody(src, "async function keepSetup(");
+	assert.match(keepBody, /const setup = await setupOfSave\(read, m\);/);
+	assert.match(keepBody, /slot\.withLock\(async \(\) => \{/, "under the phone's lock");
+	assert.match(keepBody, /if \(info && n === setupSave\) await writeInfo\(k, \{ name: info\.name, setup \}\);/, "the name as it is then; only the newest save's, and never a deleted phone's");
+	// A reload right after a save waits for it: Save and open, Save and switch.
+	assert.match(fnBody(src, "async function openAnswer("), /if \(save\) await setupKept;\n\topenHere\(k\);/);
+	assert.match(fnBody(src, "async function saveAndSwitch("), /const r = await save\("save", onProgress\);\n\t\t\tawait setupKept;\n\t\t\treturn r;/);
+	assert.match(fnBody(src, "async function receiveWhileRunning("), /=== "saved"\) \{\n\t\t\tawait setupKept;\n\t\t\treturn reloadKeepingShare\(\);/);
 });
 
 test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue) and the drawer opens again at that load", () => {
@@ -578,8 +584,24 @@ test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue)
 	const hold = here.indexOf('if (writesSaved() || shareRuns()) return reloadWith("continue");');
 	assert.ok(hold > 0 && hold < here.indexOf("openNext(k.id);"), "a save or a share holds it (reloadWith's toast), and nothing is left for the next load");
 	assert.ok(here.indexOf("openNext(k.id);") < here.lastIndexOf('reloadWith("continue");'), "the phone first, then the reload");
-	assert.match(here, /drawerAtNext\(sessionStorage\);/);
-	assert.match(src, /try \{ if \(takeDrawerFlag\(sessionStorage\)\) uiPhonesOpen\(true\); \} catch \{ \/\* no session storage: the drawer stays closed \*\/ \}/);
+	// The toast is carried across the reload, after the hold's check.
+	assert.ok(here.indexOf("drawerAtNext(sessionStorage, openedHere(") > hold);
+	assert.match(src, /const d = takeDrawerFlag\(sessionStorage\);\n\tif \(d\) \{\n\t\tuiPhonesOpen\(true\);\n\t\tif \(d\.toast\) phonesToastLater\(d\.toast\);\n\t\}/);
+	const drawer = component("PhonesDrawer.tsx");
+	assert.ok(!/opensHere\(/.test(drawer), "the drawer says nothing before the reload");
+	assert.match(drawer, /const later = takePhonesToastLater\(\);\n\t\tif \(later\) uiPhonesToast\(later\);/);
+	// While this tab runs a phone, Open asks first (Save and open, Open, Cancel); a save or a share holds it before.
+	const open = fnBody(src, "async function openSaved(");
+	assert.ok(open.indexOf('if (writesSaved() || shareRuns()) return reloadWith("continue");') < open.indexOf("uiOpenAsk("));
+	assert.match(open, /if \(machineLive && !androidUi\.get\(\)\.ended && tab\) return uiOpenAsk\(\{ key: k, title: openAskTitle\(to\), note: openAskNote\(tab\.name, made, new Date\(\)\) \}\);/);
+	const answer = fnBody(src, "async function openAnswer(");
+	assert.match(answer, /if \(save && \(await \(phoneSave\?\.\("save"\) \?\? Promise\.resolve\("refused"\)\)\) !== "saved"\) return uiPhonesToast\(OPEN_NOT_SAVED\);/, "Save and open: the save first, and no open when it was not saved");
+	assert.match(answer, /openHere\(k\);/);
+	assert.match(drawer, /<AlertButton id="open-ask-cancel" title="Cancel \(Esc\)" onClick=\{\(\) => answerOpenAsk\(null\)\}>\{CANCEL_LABEL\}<\/AlertButton>/);
+	assert.match(drawer, /<AlertButton id="open-ask-open" onClick=\{\(\) => answerOpenAsk\("open"\)\}>\{OPEN_LABEL\}<\/AlertButton>/);
+	assert.match(drawer, /<AlertButton id="open-ask-save" kind="primary" autoFocus onClick=\{\(\) => answerOpenAsk\("save"\)\}>\{SAVE_AND_OPEN\}<\/AlertButton>/);
+	assert.match(drawer, /<Dialog id="open-ask" open=\{!!ask\} onCancel=\{\(\) => answerOpenAsk\(null\)\}/);
+	assert.match(component("Page.tsx"), /<OpenQuestion \/>/);
 });
 
 test("phones: Open in a new tab is a link of its own browsing context group whose fragment names the phone, read once at the new tab's load", () => {
@@ -587,8 +609,8 @@ test("phones: Open in a new tab is a link of its own browsing context group whos
 	assert.match(drawer, /<a className="btn btn-sm ph-open" href=\{openHref\(location\.pathname, row\.key\.v, row\.key\.id\)\} target="_blank" rel="noopener">/);
 	assert.match(drawer, /<a className="btn btn-sm ph-open" href=\{row\.href!\} target="_blank" rel="noopener"/, "another release's page, as a link too");
 	for (const f of [page(), drawer]) assert.ok(!f.includes("window.open("), "no window.open");
-	const src = page();
-	assert.ok(src.indexOf("takeOpen(globalThis);") > 0 && src.indexOf("takeOpen(globalThis);") < src.indexOf("const q = new URLSearchParams(location.search);"), "before the page reads its address");
+	// The fragment is android.html's first script's (tab-phone.test.ts): the page reads OPEN_KEY only.
+	assert.ok(!/takeOpen/.test(page()) && !/takeOpen/.test(readFileSync(`${web}src/tab-phone.ts`, "utf8")));
 });
 
 test("phones: a rename is this tab's own write under its lock, a free phone's under that lock, or asked of the tab that runs it, which answers renamed", () => {
@@ -598,11 +620,16 @@ test("phones: a rename is this tab's own write under its lock, a free phone's un
 	assert.match(own, /uiTabName\(name\);/);
 	assert.match(own, /phonesChannel\?\.postMessage\(\{ kind: "renamed", v: tabKey\.v, id: tabKey\.id, name \} satisfies PhonesMessage\);/);
 	const hear = src.slice(src.indexOf('phonesChannel?.addEventListener("message", '), src.indexOf("\n});\n", src.indexOf('phonesChannel?.addEventListener("message", ')));
-	assert.match(hear, /if \(m\.kind === "rename"\) \{ if \(mine && tabHeld && androidUi\.get\(\)\.tab\?\.saved\) void renameOwn\(m\.name\); return; \}/);
+	// The running tab answers at once, then writes when its lock's queue gets there, and says renamed.
+	assert.match(hear, /if \(m\.kind === "rename"\) \{\n\t\tif \(mine && tabHeld && androidUi\.get\(\)\.tab\?\.saved\) \{\n\t\t\tphonesChannel\?\.postMessage\(\{ kind: "renaming", v: m\.v, id: m\.id, name: m\.name \} satisfies PhonesMessage\);\n\t\t\tvoid renameOwn\(m\.name\);\n\t\t\}\n\t\treturn;\n\t\}/);
 	assert.match(hear, /if \(m\.kind === "renamed" && mine && m\.name\) uiTabName\(m\.name\);/);
 	assert.match(hear, /void refreshPhones\(\);/);
 	const rename = fnBody(src, "async function renameSaved(");
-	assert.match(rename, /renamePhone\(k, name, \{ mine: tabHeld \? tabKey : null, own: renameOwn, ask: \(x, n\) => \(phonesChannel \? askRename\(phonesChannel, x, n\) : Promise\.resolve\(false\)\), locks: navigator\.locks \}\)/);
+	assert.match(rename, /const own = !!tabHeld && sameKey\(tabKey, k\);/);
+	assert.match(rename, /renamePhone\(k, name, \{ mine: own \? tabKey : null, own: renameOwn, ask: \(x, n\) => \(phonesChannel \? askRename\(phonesChannel, x, n\) : Promise\.resolve\(false\)\), locks: navigator\.locks \}\)/);
+	// Not renameOwn's (which says so itself): the other tabs are told and the rows listed again; this tab's own phone,
+	// whose lock went (Off), takes the name too.
+	assert.match(rename, /if \(why\) return why;\n\tif \(sameKey\(tabKey, k\)\) uiTabName\(name\);\n\tif \(!own\) \{\n\t\tphonesChannel\?\.postMessage\(\{ kind: "renamed", v: k\.v, id: k\.id, name \} satisfies PhonesMessage\);\n\t\tvoid refreshPhones\(\);\n\t\}/);
 });
 
 test("phones: Delete removes a phone under its lock (this tab's own at once) and tells the other tabs; this tab's own runs on unsaved", () => {
@@ -612,6 +639,7 @@ test("phones: Delete removes a phone under its lock (this tab's own at once) and
 	assert.match(del, /phonesChannel\?\.postMessage\(\{ kind: "deleted", v: k\.v, id: k\.id \} satisfies PhonesMessage\);/);
 	assert.match(del, /uiTab\(\{ \.\.\.tab, saved: false \}\);/);
 	assert.match(del, /keepTabPhone\(null\);/);
+	assert.match(del, /if \(sameKey\(tabKey, k\) && tab\) \{/, "this tab's phone, its lock held or gone (Off)");
 });
 
 test("phones: the drawer makes the pre-drawer leftovers go; a landing that let its phone go offers no Continue for it", () => {
@@ -621,4 +649,75 @@ test("phones: the drawer makes the pre-drawer leftovers go; a landing that let i
 	const go = fnBody(page(), "function letTabGo(");
 	assert.match(go, /if \(!machineLive\) releaseTab\(\);/);
 	assert.match(go, /if \(!tabHeld\) \{\n\t\toffered = null;\n\t\tuiWelcome\(null\);\n\t\}/);
+});
+
+test("I1: Save my phone's card closes the saved card, the room line and the copy link when it opens", () => {
+	const saves = fnBody(page(), "function phoneSaves(");
+	const click = saves.slice(saves.indexOf('$<HTMLButtonElement>("row-save").onclick = '), saves.indexOf('$<HTMLButtonElement>("row-download")'));
+	for (const x of ["keepCopy(null);", "uiSaveRoom(null);", "uiSavedCard(null);"]) assert.ok(click.indexOf(x) > 0 && click.indexOf(x) < click.indexOf("openSaveName("), x);
+});
+
+test("M7: the Save card is refused at its opening and at its Save while a save cannot run; another save closes it; the focus goes back to Save my phone", () => {
+	const saves = fnBody(page(), "function phoneSaves(");
+	assert.match(saves, /const blockedNow = \(\) => saveBlocker\(\{ home: atHome, /);
+	assert.match(saves, /const blocked = blockedNow\(\);\n\t\tif \(blocked\) \{/, "run's own check");
+	const click = saves.slice(saves.indexOf('$<HTMLButtonElement>("row-save").onclick = '), saves.indexOf('$<HTMLButtonElement>("row-download")'));
+	assert.ok(click.indexOf("const why = blockedNow();") < click.indexOf("openSaveName("));
+	assert.match(click, /if \(why\) return refused\(why\);/);
+	assert.match(click, /blocked: blockedNow,/, "and again at its Save");
+	assert.match(saves, /if \(androidUi\.get\(\)\.saveName\) answerSaveName\(false\);/, "a Download, a Share or a copy closes it");
+	const cards = component("SaveCards.tsx");
+	assert.match(cards, /<button id="save-name-new" type="button" className="btn btn-sm" onClick=\{\(\) => newSaveName\(\)\}><NewNameIcon size=\{14\} \/>\{NEW_NAME\}<\/button>/);
+	assert.match(cards, /<p id="save-name-err" className="ph-err" aria-live="polite">\{f\.taken \?\? f\.refused\}<\/p>/);
+	assert.match(cards, /document\.getElementById\("row-save"\)\?\.focus\(\{ preventScroll: true \}\)/);
+	assert.match(component("SettingsPopover.tsx"), /<button id="row-save" [^>]*aria-expanded=\{naming\}/);
+	assert.match(readFileSync(`${web}src/components/icons.tsx`, "utf8"), /export const NewNameIcon = \(p: P\) => <Icon \{\.\.\.p\}><path d="M16 3\.5h4\.5V8M4 20 20\.5 3\.5M20\.5 16v4\.5H16M14\.5 14\.5l6 6M4 4l5 5" \/><\/Icon>;/);
+});
+
+test("I3: tabs say when a phone starts or stops running; the drawer lists again on its tick and checks the locks before it refuses", () => {
+	const src = page();
+	assert.match(fnBody(src, "function postRuns("), /phonesChannel\?\.postMessage\(\{ kind: "runs", v: k\.v, id: k\.id \} satisfies PhonesMessage\);/);
+	assert.match(fnBody(src, "function takeKey("), /postRuns\(key\);/);
+	assert.match(fnBody(src, "function releaseTab("), /postRuns\(tabKey\);/);
+	assert.match(src, /addEventListener\("pagehide", \(\) => \{ if \(tabHeld\) postRuns\(tabKey\); \}\);/);
+	const hear = src.slice(src.indexOf('phonesChannel?.addEventListener("message", '), src.indexOf("\n});\n", src.indexOf('phonesChannel?.addEventListener("message", ')));
+	assert.match(hear, /if \(m\.kind === "runs"\) setTimeout\(\(\) => void refreshPhones\(\), RUNS_SETTLE_MS\);/, "a closing tab still holds its lock at pagehide");
+	assert.match(src, /runs: async \(k\) => runsOf\(await heldNames\(navigator\.locks\)\.catch\(\(\) => \[\] as string\[\]\), tabHeld \? tabKey : null\)\(k\),/);
+	const drawer = component("PhonesDrawer.tsx");
+	assert.match(drawer, /const t = setInterval\(\(\) => \{\n\t\t\tsetNow\(new Date\(\)\);\n\t\t\tvoid phonesApi\(\)\?\.refresh\(\);\n\t\t\}, TICK_MS\);/);
+	assert.equal(drawer.split("await runsNow()").length - 1, 3, "Open, Download and Delete check again first");
+});
+
+test("I3: a load whose opened phone could not be taken says so, and continues no other phone by itself", () => {
+	const main = fnBody(page(), "async function main(");
+	assert.match(main, /const open = openOf\(\);/);
+	assert.match(main, /const missed = open\.drawer && claim\.key\.id !== open\.id;/);
+	assert.match(main, /status\("saved phone", runsElsewhere \? "the phone you opened runs in another tab" : "the phone you opened is not saved in this browser now"\);/);
+	assert.match(main, /uiToast\(\{ msg: openMissed\(missedName\), stay: true \}\);/);
+	assert.match(main, /const how = missed && how0 === "continue" \? "card" : how0;/);
+	assert.match(fnBody(page(), "function openOf("), /return open !== null \? \{ id: open, drawer: true \} : \{ id: sessionStorage\.getItem\(TAB_PHONE_KEY\), drawer: false \};/);
+});
+
+test("M2, M3, M5: an Another-tab row's Download is dimmed with why; a pre-v11 phone an older page runs says so", () => {
+	const drawer = component("PhonesDrawer.tsx");
+	assert.match(drawer, /<button type="button" className="cc-link ph-dl" aria-disabled=\{row\.run === "other" \|\| busy \|\| undefined\}[^>]*data-help=\{row\.run === "other" \? DOWNLOAD_OTHER_TIP : undefined\}/);
+	assert.match(drawer, /const elsewhere = \(what: string\) => uiPhonesToast\(row\.key\.id === LEGACY \? RUNS_OLDER_PAGE : what\);/);
+	assert.match(drawer, /data-help=\{openTip\(row\)\}/);
+});
+
+test("M4: a loaded file and a received share tell the other tabs of the phone they add, and list again", () => {
+	const src = page();
+	assert.match(fnBody(src, "function phoneSavedHere("), /phonesChannel\?\.postMessage\(\{ kind: "saved", v: k\.v, id: k\.id, \.\.\.\(name \? \{ name \} : \{\}\) \} satisfies PhonesMessage\);\n\tvoid refreshPhones\(\);/);
+	const load = fnBody(src, "async function loadSaveFile(");
+	assert.ok(load.indexOf("phoneSavedHere(r.key, r.name);") > load.indexOf("const r = await loadFile(f, ctx);"));
+	const recv = src.slice(src.indexOf("function startReceive("), src.indexOf("function reloadKeepingShare("));
+	assert.match(recv, /if \(out\.kind === "received" && isSaved\(saved\) && into\.k\) phoneSavedHere\(into\.k\.key, into\.w\?\.name \?\? undefined\);/);
+});
+
+test("M9: a download's status line names the downloaded phone's version", () => {
+	const src = page();
+	assert.match(fnBody(src, "function downloadBlob("), /status\("download", `downloading a copy of the phone \(Android \$\{v\}\), /);
+	assert.match(src, /function downloadBlob\(blob: Blob, name: string, kind: "phone" \| "status" \| "log" \| "file", keep = false, line = true, v: AndroidVersion = version\): string \{/);
+	assert.match(fnBody(src, "async function downloadOf("), /downloadBlob\(await fileOfSave\(m, \(part\) => slot\.file\(saved\.slot, part\)\), fileName\(m\), "phone", false, true, v\);/);
+	assert.match(fnBody(src, "async function downloadSaved("), /await downloadOf\(saved, slot, [^\n]*, k\.v\);/);
 });

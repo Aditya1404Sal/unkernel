@@ -44,7 +44,7 @@ import {
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
-import { PHONES_TOAST_MS, phonesApi, phonesShown, setPhonesApi, sideOpen, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
+import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -1227,6 +1227,26 @@ test("saveName: the card opens with the tab's name; a rule-breaking value sets r
 	assert.equal(androidUi.get().saveName?.value, "x");
 });
 
+test("saveName: a save that cannot run now keeps the card and its name, and says why in it; typing clears it", (t) => {
+	t.after(() => androidUi.set({ saveName: null }));
+	const answers: Array<string | null> = [];
+	let why: string | null = "Wait until Android's home screen shows, then save.";
+	openSaveName({ name: "my phone", v: "17", taken: [], answer: (n) => void answers.push(n), blocked: () => why });
+	answerSaveName(true);
+	assert.equal(answers.length, 0, "not answered");
+	assert.deepEqual(androidUi.get().saveName, { value: "my phone", rule: false, taken: null, refused: why });
+	typeSaveName("my phone 2");
+	assert.deepEqual(androidUi.get().saveName, { value: "my phone 2", rule: false, taken: null });
+	why = null;
+	answerSaveName(true);
+	assert.deepEqual([answers, androidUi.get().saveName], [["my phone 2"], null]);
+	// Cancel is never refused.
+	why = "busy";
+	openSaveName({ name: "a", v: "17", taken: [], answer: (n) => void answers.push(n), blocked: () => why });
+	answerSaveName(false);
+	assert.deepEqual([answers.at(-1), androidUi.get().saveName], [null, null]);
+});
+
 test("saveName: New name gives a made-up name none of the version's phones has", (t) => {
 	t.after(() => androidUi.set({ saveName: null }));
 	openSaveName({ name: "hallowing-woods-23", v: "17", taken: ["hallowing-woods-24", "quiet-river-07"], answer: () => {} });
@@ -1287,7 +1307,35 @@ test("phones: the rows, the drawer's toast for a while, and its actions' session
 	t.mock.timers.tick(1);
 	assert.equal(androidUi.get().phones.toast, null);
 	assert.equal(phonesApi(), null);
-	const api: PhonesApi = { refresh: async () => {}, open: async () => {}, rename: async () => null, download: async () => null, remove: async () => null };
+	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async () => {}, rename: async () => null, download: async () => null, remove: async () => null };
 	setPhonesApi(api);
 	assert.equal(phonesApi(), api);
+	// A toast for the drawer's next showing (Open here's, carried across the reload), taken once.
+	assert.equal(takePhonesToastLater(), null);
+	phonesToastLater("Opened in this tab. x stays saved.");
+	assert.equal(takePhonesToastLater(), "Opened in this tab. x stays saved.");
+	assert.equal(takePhonesToastLater(), null);
+});
+
+test("phones: Open here's question: Save and open saves, then opens; Open opens; Cancel keeps the phone", (t) => {
+	const opened: Array<[string, boolean]> = [];
+	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async (k, save) => void opened.push([k.id, save]), rename: async () => null, download: async () => null, remove: async () => null };
+	setPhonesApi(api);
+	t.after(() => {
+		setPhonesApi(null);
+		androidUi.set({ openAsk: null });
+	});
+	const ask = { key: { v: "17" as const, id: "00000000000000a0" }, title: "Open game host here?", note: "x ends in this tab. What changed since its save at 16:52 is gone." };
+	uiOpenAsk(ask);
+	assert.equal(androidUi.get().openAsk, ask);
+	answerOpenAsk("save");
+	assert.deepEqual([opened, androidUi.get().openAsk], [[["00000000000000a0", true]], null]);
+	uiOpenAsk(ask);
+	answerOpenAsk("open");
+	assert.deepEqual(opened.at(-1), ["00000000000000a0", false]);
+	uiOpenAsk(ask);
+	answerOpenAsk(null);
+	assert.deepEqual([opened.length, androidUi.get().openAsk], [2, null], "Cancel: nothing opens");
+	answerOpenAsk("open");
+	assert.equal(opened.length, 2, "no question, no answer");
 });

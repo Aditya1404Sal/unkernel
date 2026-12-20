@@ -90,6 +90,8 @@ export const CloseIcon = (p: P) => <Icon {...p}><path d="M6.5 6.5l11 11M17.5 6.5
 export const ChevronIcon = (p: P) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>;
 /** Two phones, one behind the other: the saved phones. */
 export const PhonesIcon = (p: P) => <Icon {...p}><rect x="8.5" y="2.5" width="11" height="17" rx="2.2" /><path d="M5.5 6.5v12a3 3 0 0 0 3 3h7" /></Icon>;
+/** Two crossing arrows: the Save card's New name. */
+export const NewNameIcon = (p: P) => <Icon {...p}><path d="M16 3.5h4.5V8M4 20 20.5 3.5M20.5 16v4.5H16M14.5 14.5l6 6M4 4l5 5" /></Icon>;
 /** An arrow pointing left: Back (the android page's dock). */
 export const BackIcon = (p: P) => <Icon {...p}><path d="M19.5 12h-15M10.5 6l-6 6 6 6" /></Icon>;
 /** A house, as the Docs window's Home (Docs.tsx): Home (the android page's dock). */

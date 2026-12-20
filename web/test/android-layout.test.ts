@@ -733,3 +733,14 @@ test("layout: the label's band is in the stage's height (54 px over a wide stage
 		}
 	}
 });
+
+test("the Save card has its own row of the wide grid, above the saved card's, so the two never lie on each other", () => {
+	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"namecard namecard" "savecard savecard"/);
+	assert.equal(decls('#android[data-layout="wide"] .cc-namecard')["grid-area"], "namecard");
+	assert.equal(decls('#android[data-layout="wide"] .cc-savecard')["grid-area"], "savecard");
+	assert.equal(decls(".cc-namecard").display, "flex");
+	const cards = tsxSrc("SaveCards.tsx");
+	assert.match(cards, /<section id="save-name" aria-labelledby="save-name-title" className="android-note cc-namecard ph-savecard">/);
+	// The cards of the savecard area (the saved card, the room line, the copy link, a share's) show one at a time.
+	assert.ok(!/id="save-name"[^\n]*cc-savecard/.test(cards), "the Save card is not one of them");
+});

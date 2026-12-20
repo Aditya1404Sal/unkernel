@@ -4,23 +4,27 @@
 // panel): its head (Saved phones and Close), the totals, then every saved phone by Android version, newest first
 // (android-ui.ts phones.groups, which android.ts lists), each with where it runs, when it was saved (the exact time on
 // hover), its size, its setup and apps lines, and Open, Rename (the name a field in place), Download and Delete (which
-// asks in the row); android.ts does them (phonesApi). Always rendered, inert while hidden; Esc leaves a row's rename or
-// question, else closes it, the focus back on the name label. PhonesToast: the drawer's toast at the window's foot.
+// asks in the row); android.ts does them (phonesApi). Always rendered, inert while hidden; listed again when it opens and
+// on its tick; a row another tab runs is checked against the locks again before its Open, Download or Delete says so.
+// Esc leaves a row's rename or question, else closes it, the focus back on the name label. PhonesToast: the drawer's
+// toast at the window's foot. OpenQuestion: Open here's question while this tab runs a phone.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { phonesApi, phonesShown, uiPhonesOpen, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
+import { answerOpenAsk, phonesApi, phonesShown, takePhonesToastLater, uiPhonesOpen, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
 import { nameProblem } from "../../phone-names.ts";
-import { drawerSum, exactTime, openTarget, savedAgo, type DrawerRow } from "../../phones-drawer.ts";
+import { drawerSum, exactTime, openTarget, openTip, savedAgo, type DrawerRow } from "../../phones-drawer.ts";
+import { LEGACY } from "../../saved-phones.ts";
 import { openHref } from "../../tab-phone.ts";
 import {
-	CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_GONE_TIP, OPEN_LABEL, OPEN_RELEASE_TIP,
-	OPEN_THIS_TIP, OPEN_UNREADABLE_TIP, PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OTHER_DELETE, RUNS_OTHER_OPEN, SAVE_LABEL,
-	gbText, opensHere,
+	CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
+	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
+	gbText,
 } from "../../wasmdroid-text.ts";
+import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 import { CheckIcon, PhonesIcon } from "../icons.tsx";
 
 /** How long Download's "Downloaded" look stays. */
 const DONE_MS = 1400;
-/** How often the rows' "Saved … ago" moves on while the drawer shows. */
+/** How often the drawer lists again (where each phone runs) and its "Saved … ago" moves on, while it shows. */
 const TICK_MS = 30_000;
 
 type Mode = "edit" | "ask";
@@ -30,6 +34,15 @@ const focusSoon = (el: RefObject<HTMLElement | null>, select = false) => request
 	el.current?.focus({ preventScroll: true });
 	if (select && el.current instanceof HTMLInputElement) el.current.select();
 });
+
+/** Follows `href` in a new tab of its own browsing context group, as the rows' Open links do. */
+function follow(href: string) {
+	const a = document.createElement("a");
+	a.href = href;
+	a.target = "_blank";
+	a.rel = "noopener";
+	a.click();
+}
 
 /** Closes the drawer; the focus goes to the name label that opens it. */
 const close = () => {
@@ -44,13 +57,19 @@ export function PhonesDrawer() {
 	const box = useRef<HTMLElement>(null);
 	const [mode, setMode] = useState<{ key: string; kind: Mode } | null>(null);
 	const [now, setNow] = useState(() => new Date());
-	// Opened: listed again, the times now, the focus in it; closed, a rename or question in a row ends.
+	// Opened: listed again, the times now, the focus in it, and the toast Open here's reload carried; listed again on its
+	// tick; closed, a rename or question in a row ends.
 	useEffect(() => {
 		if (!shown) return setMode(null);
 		void phonesApi()?.refresh();
 		setNow(new Date());
+		const later = takePhonesToastLater();
+		if (later) uiPhonesToast(later);
 		const f = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }));
-		const t = setInterval(() => setNow(new Date()), TICK_MS);
+		const t = setInterval(() => {
+			setNow(new Date());
+			void phonesApi()?.refresh();
+		}, TICK_MS);
 		return () => {
 			cancelAnimationFrame(f);
 			clearInterval(t);
@@ -126,8 +145,12 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 		}
 		end(renameBtn);
 	};
+	// A row's "Another tab" may be old (that tab closed): the locks are read again before it is said.
+	const runsNow = () => phonesApi()?.runs(row.key) ?? Promise.resolve(row.run);
+	const elsewhere = (what: string) => uiPhonesToast(row.key.id === LEGACY ? RUNS_OLDER_PAGE : what);
 	const download = async () => {
 		if (busy) return;
+		if (row.run === "other" && (await runsNow()) === "other") return elsewhere(RUNS_OTHER_DOWNLOAD);
 		setBusy(true);
 		const why = await (phonesApi()?.download(row.key) ?? Promise.resolve(null));
 		setBusy(false);
@@ -135,8 +158,8 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 		setDone(true);
 		setTimeout(() => setDone(false), DONE_MS);
 	};
-	const ask = () => {
-		if (row.run === "other") return uiPhonesToast(RUNS_OTHER_DELETE);
+	const ask = async () => {
+		if (row.run === "other" && (await runsNow()) === "other") return elsewhere(RUNS_OTHER_DELETE);
 		setMode("ask");
 		focusSoon(no);
 	};
@@ -159,9 +182,15 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 		end(mode === "ask" ? delBtn : renameBtn);
 	};
 	const target = tab ? openTarget(row, tab, row.release) : "none";
-	const openHere = () => {
-		if (tab) uiPhonesToast(opensHere(tab.name));
-		void phonesApi()?.open(row.key);
+	// Open on a row another tab ran: where it runs now decides.
+	const openOther = async () => {
+		const run = await runsNow();
+		if (run === "other") return elsewhere(RUNS_OTHER_OPEN);
+		void phonesApi()?.refresh();
+		const fresh = tab ? openTarget({ ...row, run }, tab, row.release) : "none";
+		if (fresh === "here") return void phonesApi()?.open(row.key);
+		if (fresh === "new-tab") follow(openHref(location.pathname, row.key.v, row.key.id));
+		else if (fresh === "release") follow(row.href!);
 	};
 	const made = row.made === null ? null : new Date(row.made);
 	return (
@@ -189,20 +218,18 @@ function Row({ row, tab, now, names, mode, setMode, toDrawer }: {
 			{row.unreadable !== null && <p className="ph-setup" data-unknown>{row.unreadable}</p>}
 			{row.apps !== null && <Apps line={row.apps} />}
 			<div className="ph-actions">
-				{target === "here" && <button type="button" className="btn btn-sm ph-open" onClick={openHere}>{OPEN_LABEL}</button>}
+				{target === "here" && <button type="button" className="btn btn-sm ph-open" onClick={() => void phonesApi()?.open(row.key)}>{OPEN_LABEL}</button>}
 				{target === "new-tab" && <a className="btn btn-sm ph-open" href={openHref(location.pathname, row.key.v, row.key.id)} target="_blank" rel="noopener">{OPEN_LABEL}</a>}
 				{target === "release" && <a className="btn btn-sm ph-open" href={row.href!} target="_blank" rel="noopener" data-help={OPEN_RELEASE_TIP}>{OPEN_LABEL}</a>}
-				{target === "toast" && <button type="button" className="btn btn-sm ph-open" onClick={() => uiPhonesToast(RUNS_OTHER_OPEN)}>{OPEN_LABEL}</button>}
-				{target === "none" && (
-					<button type="button" className="btn btn-sm ph-open" aria-disabled="true"
-						data-help={row.run === "this" ? OPEN_THIS_TIP : row.unreadable !== null ? OPEN_UNREADABLE_TIP : OPEN_GONE_TIP}>{OPEN_LABEL}</button>
-				)}
+				{target === "toast" && <button type="button" className="btn btn-sm ph-open" onClick={() => void openOther()}>{OPEN_LABEL}</button>}
+				{target === "none" && <button type="button" className="btn btn-sm ph-open" aria-disabled="true" data-help={openTip(row)}>{OPEN_LABEL}</button>}
 				<button ref={renameBtn} type="button" className="cc-link ph-rename" onClick={rename}>{RENAME_LABEL}</button>
-				<button type="button" className="cc-link ph-dl" aria-disabled={busy || undefined} onClick={() => void download()}>
+				<button type="button" className="cc-link ph-dl" aria-disabled={row.run === "other" || busy || undefined}
+					data-help={row.run === "other" ? DOWNLOAD_OTHER_TIP : undefined} onClick={() => void download()}>
 					{done ? <><CheckIcon size={13} />{DOWNLOADED_LABEL}</> : DOWNLOAD_LABEL}
 				</button>
 				<button ref={delBtn} type="button" className="cc-link ph-del" aria-disabled={row.run === "other" || undefined}
-					data-help={row.run === "other" ? DELETE_OTHER_TIP : undefined} onClick={ask}>{DELETE_LABEL}</button>
+					data-help={row.run === "other" ? DELETE_OTHER_TIP : undefined} onClick={() => void ask()}>{DELETE_LABEL}</button>
 			</div>
 			<div className="ph-editbar">
 				<button type="button" className="btn btn-sm btn-primary ph-save" aria-disabled={!("name" in problem) || busy || undefined} onClick={() => void save()}>{SAVE_LABEL}</button>
@@ -232,5 +259,22 @@ export function PhonesToast() {
 			</svg>
 			<span className="ph-toast-text">{last.current}</span>
 		</div>
+	);
+}
+
+/** Open here's question while this tab runs a phone (android-ui.ts openAsk): Save and open, Open, or Cancel (Esc). */
+export function OpenQuestion() {
+	const ask = useAndroidUi((s) => s.openAsk);
+	return (
+		<Dialog id="open-ask" open={!!ask} onCancel={() => answerOpenAsk(null)} labelledBy="open-ask-title" describedBy="open-ask-msg">
+			{ask && (
+				<AlertContent id="open-ask" icon="caution" title={ask.title} msg={ask.note}
+					actions={<>
+						<AlertButton id="open-ask-cancel" title="Cancel (Esc)" onClick={() => answerOpenAsk(null)}>{CANCEL_LABEL}</AlertButton>
+						<AlertButton id="open-ask-open" onClick={() => answerOpenAsk("open")}>{OPEN_LABEL}</AlertButton>
+						<AlertButton id="open-ask-save" kind="primary" autoFocus onClick={() => answerOpenAsk("save")}>{SAVE_AND_OPEN}</AlertButton>
+					</>} />
+			)}
+		</Dialog>
 	);
 }

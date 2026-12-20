@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The saved-phones drawer's rows (PhonesDrawer.tsx): every saved phone of the served versions, by version (17, 16, 15),
 // newest first, with when it was saved, its setup at that save (setupOf, which android.ts writes beside the save), its
-// apps, its size and where it runs (runsOf: from the phones' locks); what its Open does (openTarget); the drawer opened
-// again by Open's reload (drawerAtNext); and a rename, which only the tab that holds a phone's lock writes (renamePhone,
-// askRename over PHONES_CHANNEL).
+// apps, its size and where it runs (runsOf: from the phones' locks); what its Open does (openTarget, openTip); the drawer
+// opened again by Open's reload, with its toast (drawerAtNext); and a rename, which only the tab that holds a phone's
+// lock writes (renamePhone, askRename over PHONES_CHANNEL).
 
 import { LANGUAGES, SCREENS, ZONES } from "./android-device.ts";
 import type { AppRef, DeviceUi, ScreenPick } from "./android-ui.ts";
@@ -13,7 +13,8 @@ import { phonesMessage, whileFree, type PhonesMessage } from "./phone-locks.ts";
 import { isSaved, isUnreadable } from "./saved-phone.ts";
 import { LEGACY, phoneLock, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "./saved-phones.ts";
 import {
-	RENAME_NO_ANSWER, SAVED_AGO_WORDS, SCREEN_NAMES, SETUP_BEFORE_V11, SETUP_NOT_KNOWN, ZONE_LABELS, appsText, clock, cpusText, phoneUnreadable, phonesSum, timeAgo,
+	OPEN_GONE_TIP, OPEN_LEGACY_TIP, OPEN_THIS_TIP, OPEN_UNREADABLE_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, SAVED_AGO_WORDS, SCREEN_NAMES, SETUP_BEFORE_V11, SETUP_NOT_KNOWN, ZONE_LABELS, appsText, clock, cpusText,
+	phoneUnreadable, phonesSum, timeAgo,
 } from "./wasmdroid-text.ts";
 import type { Res } from "./wasmdroid-visit.ts";
 
@@ -110,16 +111,21 @@ export const appsLine = (s: PhoneSetup | null): string | null => (s?.apps ? apps
 
 /**
  * What a row's Open does for the tab (`tab`: its version, whether its phone is saved) and the page that runs the row's
- * phone: nothing for this tab's own or one no page runs; another tab's says so; another release's page; here when this
- * tab's phone is saved and of the same version (a reload, which loses nothing saved), else a new tab.
+ * phone: nothing for this tab's own or one no page runs (nor for a pre-v11 phone, which this page never runs); another
+ * tab's says so; another release's page; here when this tab's phone is saved and of the same version (a reload, which
+ * loses nothing saved), else a new tab.
  */
 export function openTarget(row: DrawerRow, tab: { v: AndroidVersion; saved: boolean }, release: DrawerRow["release"]): "none" | "toast" | "here" | "new-tab" | "release" {
 	if (row.run === "this") return "none";
 	if (row.run === "other") return "toast";
 	if (row.unreadable !== null || release === "gone") return "none";
 	if (release === "other") return "release";
+	if (row.key.id === LEGACY) return "none";
 	return tab.saved && tab.v === row.key.v ? "here" : "new-tab";
 }
+/** Why a row's Open does nothing (openTarget "none"). */
+export const openTip = (row: DrawerRow): string =>
+	row.run === "this" ? OPEN_THIS_TIP : row.unreadable !== null ? OPEN_UNREADABLE_TIP : row.release === "gone" ? OPEN_GONE_TIP : OPEN_LEGACY_TIP;
 
 /** Where a phone runs, from the held locks' names: "this" for the tab's own (`mine`, while it holds its lock), "other", or "". */
 export const runsOf = (held: readonly string[], mine: PhoneKey | null) => {
@@ -127,21 +133,28 @@ export const runsOf = (held: readonly string[], mine: PhoneKey | null) => {
 	return (k: PhoneKey): DrawerRow["run"] => (!names.has(phoneLock(k)) ? "" : sameKey(mine, k) ? "this" : "other");
 };
 
-/** sessionStorage: the next load of this tab opens the drawer (Open here's reload). */
+/** sessionStorage: the next load of this tab opens the drawer (Open here's reload), with the toast it shows then. */
 export const DRAWER_KEY = "wasmdroid.drawer";
-export function drawerAtNext(store: Pick<Storage, "setItem">): void {
+export function drawerAtNext(store: Pick<Storage, "setItem">, toast: string | null = null): void {
 	try {
-		store.setItem(DRAWER_KEY, "1");
+		store.setItem(DRAWER_KEY, JSON.stringify({ toast }));
 	} catch { /* no session storage: the next load opens it closed */ }
 }
-/** Whether this load opens the drawer: the flag, read once. */
-export function takeDrawerFlag(store: Pick<Storage, "getItem" | "removeItem">): boolean {
+/** Whether this load opens the drawer, and its toast: the flag, read once; null when not. */
+export function takeDrawerFlag(store: Pick<Storage, "getItem" | "removeItem">): { toast: string | null } | null {
+	let raw: string | null;
 	try {
-		const on = store.getItem(DRAWER_KEY) === "1";
+		raw = store.getItem(DRAWER_KEY);
 		store.removeItem(DRAWER_KEY);
-		return on;
 	} catch {
-		return false;
+		return null;
+	}
+	if (raw === null) return null;
+	try {
+		const toast = (JSON.parse(raw) as { toast?: unknown })?.toast;
+		return { toast: typeof toast === "string" ? toast : null };
+	} catch {
+		return { toast: null };
 	}
 }
 
@@ -154,7 +167,7 @@ export async function renameInfo(k: PhoneKey, name: string, root?: FileSystemDir
 /**
  * Renames saved phone `k` (a name already checked): this tab's own (`mine`) by `own`, under the lock it holds (its
  * string: why not); a free one under its own lock; one another tab runs by asking that tab (`ask`), which writes it
- * under its lock. A string: why not.
+ * under its lock; the pre-v11 phone a page of an older release runs, not at all. A string: why not.
  */
 export async function renamePhone(k: PhoneKey, name: string, o: {
 	mine: PhoneKey | null; own: (name: string) => Promise<string | null | void>; ask: (k: PhoneKey, name: string) => Promise<boolean>;
@@ -162,6 +175,7 @@ export async function renamePhone(k: PhoneKey, name: string, o: {
 }): Promise<string | null> {
 	if (sameKey(o.mine, k)) return (await o.own(name)) ?? null;
 	if ((await whileFree(o.locks, [phoneLock(k)], () => renameInfo(k, name, o.root))) !== "held") return null;
+	if (k.id === LEGACY) return RUNS_OLDER_PAGE;
 	return (await o.ask(k, name)) ? null : RENAME_NO_ANSWER;
 }
 
@@ -173,12 +187,12 @@ export type PhonesChannel = Pick<BroadcastChannel, "postMessage"> & {
 /** How long a rename waits for the tab that runs the phone. */
 export const RENAME_MS = 5000;
 
-/** Asks the tab that runs `k` to rename it `name`: true once that tab says "renamed", false after `ms`. */
+/** Asks the tab that runs `k` to rename it `name`: true once that tab answers ("renaming" at once, or "renamed"), false after `ms`. */
 export function askRename(ch: PhonesChannel, k: PhoneKey, name: string, ms = RENAME_MS): Promise<boolean> {
 	return new Promise((resolve) => {
 		const hear = (e: { data: unknown }) => {
 			const m = phonesMessage(e.data);
-			if (m?.kind === "renamed" && m.v === k.v && m.id === k.id && m.name === name) done(true);
+			if ((m?.kind === "renaming" || m?.kind === "renamed") && m.v === k.v && m.id === k.id && m.name === name) done(true);
 		};
 		const timer = setTimeout(() => done(false), ms);
 		const done = (ok: boolean) => {

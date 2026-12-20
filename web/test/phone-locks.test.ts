@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ADB_PHONES } from "../src/adb-wire.ts";
 import { lockOf } from "../src/android-versions.ts";
-import { LAN_CHANNEL, PHONES_CHANNEL, PHONES_MAX, PHONE_N_KEY, cpuLock, heldNames, holdStore, lanAddress, phoneNumberLock, savedLock, storeLock, takePhoneNumber, whileFree } from "../src/phone-locks.ts";
+import { LAN_CHANNEL, PHONES_CHANNEL, PHONES_MAX, PHONE_N_KEY, cpuLock, heldNames, holdStore, lanAddress, phoneNumberLock, phonesMessage, savedLock, storeLock, takePhoneNumber, whileFree } from "../src/phone-locks.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 
 test("fakeLocks: shared requests together, an exclusive one alone, in the order asked; ifAvailable never waits", async () => {
@@ -194,4 +194,16 @@ test("lock and channel names: the phone, store, saved-phone and CPU locks; the t
 	assert.equal(cpuLock(1, 8), "wasmdroid.cpus:1:8");
 	assert.equal(PHONE_N_KEY, "wasmdroid.phone-n");
 	assert.deepEqual([LAN_CHANNEL, PHONES_CHANNEL], ["wasmdroid.lan", "wasmdroid.phones"]);
+});
+
+test("phonesMessage: a save, a rename asked, answered at once and done, a delete, and where a phone runs (its version and id only)", () => {
+	const id = "00000000000000a0";
+	for (const m of [
+		{ kind: "saved", v: "17", id, name: "a" }, { kind: "rename", v: "16", id, name: "b" }, { kind: "renaming", v: "17", id, name: "b" },
+		{ kind: "renamed", v: "17", id, name: "b" }, { kind: "deleted", v: "15", id }, { kind: "runs", v: "17", id },
+	]) assert.deepEqual(phonesMessage(m), m, m.kind);
+	for (const bad of [null, "runs", { kind: "runs", v: "14", id }, { kind: "runs", v: "17" }, { kind: "rename", v: "17", id }, { kind: "renaming", v: "17", id }, { kind: "other", v: "17", id }, { kind: "saved", v: "17", id, name: 3 }])
+		assert.equal(phonesMessage(bad), null, JSON.stringify(bad));
+	// "runs" carries no name.
+	assert.deepEqual(phonesMessage({ kind: "runs", v: "17", id, name: "x" }), null);
 });

@@ -4,8 +4,8 @@
 // page runs and no tab runs, else the pre-v11 phone of another build's update card, else a new phone; and the claim of
 // its lock, so two tabs that start at once never run one phone (a reload's own phone asked again a few times). A new
 // tab's address that asks for a new phone (newTabHref, takeNewTab), a new phone's lock until the tab takes it
-// (phoneClaim), the drawer's Open in a new tab (openHref: the phone's id in the fragment, which never reaches a server;
-// takeOpen), and the tab's phone let go at the machine's end once its saves settled (releaseAfter).
+// (phoneClaim), the drawer's Open in a new tab (openHref: the phone's id in the fragment, which never reaches a server,
+// taken by android.html's first script), and the tab's phone let go at the machine's end once its saves settled (releaseAfter).
 //
 //   node --test web/test/tab-phone.test.ts
 import test from "node:test";
@@ -13,7 +13,9 @@ import assert from "node:assert/strict";
 import { lockOf } from "../src/android-versions.ts";
 import { PHONE_N_KEY, savedLock } from "../src/phone-locks.ts";
 import { LEGACY, phoneLock, type PhoneEntry, type PhoneKey } from "../src/saved-phones.ts";
-import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, takeOpen, type TabPick } from "../src/tab-phone.ts";
+import { readFileSync } from "node:fs";
+import { runInContext, runInNewContext } from "node:vm";
+import { OPEN_KEY, TAB_PHONE_KEY, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -164,23 +166,49 @@ test("New phone in a new tab: the address asks for a new phone, read once and ta
 	assert.equal(session.get(PHONE_N_KEY), "1");
 });
 
-test("the drawer's Open in a new tab: the phone's id in the address's fragment, read once into OPEN_KEY and taken out of the address bar with any copy of this tab's keys", () => {
+/**
+ * android.html's first script run in a vm context at https://wasmdroid.dev/v11/?android=16 with `hash`, over a
+ * sessionStorage of `session` (`refused`: each call throws): its replaceState calls, its window.stop() and
+ * location.replace() calls (`nav`) and the context.
+ */
+function firstScript(hash: string, session: Map<string, string>, refused = false) {
+	const html = readFileSync(new URL("../android.html", import.meta.url), "utf8");
+	const at = html.indexOf("<script>");
+	const code = html.slice(at + "<script>".length, html.indexOf("</script>", at));
+	const replaced: unknown[][] = [], nav: string[][] = [], state = { page: 1 };
+	const no = () => { throw new DOMException("denied", "SecurityError"); };
+	const sessionStorage = refused ? { getItem: no, setItem: no, removeItem: no } : storageOf(session);
+	const location = { hash, origin: "https://wasmdroid.dev", pathname: "/v11/", search: "?android=16", replace: (u: string) => void nav.push(["replace", u]) };
+	const ctx: Record<string, unknown> = { location, sessionStorage, history: { state, replaceState: (...a: unknown[]) => void replaced.push(a) }, stop: () => void nav.push(["stop"]) };
+	ctx.window = ctx;
+	runInNewContext(code, ctx);
+	const statics = runInContext("[RegExp.input, RegExp.lastMatch, RegExp.$1].join(' ')", ctx) as string;
+	return { ctx, replaced, nav, state, statics };
+}
+
+test("the drawer's Open in a new tab: the phone's id in the fragment, which android.html's first script puts in OPEN_KEY before any other script, then loads the address without it", () => {
 	assert.equal(openHref("/v11/", "16", A), `/v11/?android=16#open=${A}`);
+	// A copied number, phone or opened phone goes; the opened phone is OPEN_KEY; this load stops and the same address
+	// loads again without the fragment (the hop, as #get='s), so the load's URL in the browser's records has no id.
 	const session = new Map([[PHONE_N_KEY, "1"], [TAB_PHONE_KEY, B], [OPEN_KEY, B], ["other", "x"]]);
-	const replaced: Array<[unknown, string]> = [];
-	const history = { state: { s: 1 }, replaceState: (state: unknown, _t: string, url: string) => void replaced.push([state, url]) };
-	const g = (href: string) => ({ location: { href }, history, sessionStorage: storageOf(session) });
-	assert.equal(takeOpen(g(`https://wasmdroid.dev/v11/?android=16#open=${A}`)), A);
-	assert.deepEqual(replaced, [[{ s: 1 }, "/v11/?android=16"]], "the fragment leaves the address");
-	assert.deepEqual([...session].sort(), [["other", "x"], [OPEN_KEY, A]], "a copied number or phone goes; the opened phone is OPEN_KEY");
-	// Read once: the address no longer has it; and anything but a phone id is left as it is.
-	assert.equal(takeOpen(g("https://wasmdroid.dev/v11/?android=16")), null);
-	for (const hash of ["#open=legacy", "#open=xyz", `#open=${A}0`, "#get=AAAAAAAAAAAAAAAAAAAAAA", ""]) assert.equal(takeOpen(g(`https://wasmdroid.dev/v11/${hash}`)), null, hash);
-	assert.equal(replaced.length, 1);
-	// No session storage: the address still loses the id.
-	const refused = { getItem: () => null, setItem: () => { throw new Error("refused"); }, removeItem: () => { throw new Error("refused"); } };
-	assert.equal(takeOpen({ location: { href: `https://wasmdroid.dev/?android=17#open=${B}` }, history, sessionStorage: refused }), B);
-	assert.deepEqual(replaced.at(-1), [{ s: 1 }, "/?android=17"]);
+	const a = firstScript(`#open=${A}`, session);
+	assert.deepEqual(a.replaced, [[a.state, "", "/v11/?android=16"]], "out of the address bar at once");
+	assert.deepEqual([...session].sort(), [["other", "x"], [OPEN_KEY, A]]);
+	assert.deepEqual(a.nav, [["stop"], ["replace", "https://wasmdroid.dev/v11/?android=16"]]);
+	assert.equal(a.statics.includes(A), false, "RegExp's legacy statics keep no id");
+	assert.equal(Object.values(a.ctx).includes(A), false);
+	// The load after the hop, and any other fragment: nothing taken, nothing changed.
+	for (const hash of ["", "#open=legacy", "#open=xyz", `#open=${A}0`]) {
+		const before = new Map([[OPEN_KEY, A], [TAB_PHONE_KEY, B], ["other", "x"]]);
+		const b = firstScript(hash, before);
+		assert.deepEqual([b.replaced, b.nav], [[], []], hash);
+		assert.deepEqual([...before].sort(), [["other", "x"], [OPEN_KEY, A], [TAB_PHONE_KEY, B]].sort(), hash);
+	}
+	// No session storage: the id leaves the address and the load all the same (the tab picks as it would).
+	const c = firstScript(`#open=${A}`, new Map(), true);
+	assert.deepEqual(c.replaced, [[c.state, "", "/v11/?android=16"]]);
+	assert.deepEqual(c.nav, [["stop"], ["replace", "https://wasmdroid.dev/v11/?android=16"]]);
+	assert.equal(c.statics.includes(A), false);
 });
 
 test("phoneClaim: a new phone's lock is held until the tab takes it or lets it go, and let go once", async () => {

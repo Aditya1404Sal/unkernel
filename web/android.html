@@ -7,7 +7,8 @@
   scripts/kernel.ts androidSource()).
   The page is drawn by React (src/android-main.tsx, src/components/android/) in unkernel.dev's look (src/style.css).
   The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts):
-  it keeps it in sessionStorage, stops this load and loads the same URL without it (the hop), then hands it over.
+  it keeps it in sessionStorage, stops this load and loads the same URL without it (the hop), then hands it over. It
+  takes the drawer's Open in a new tab's phone id (#open=, src/tab-phone.ts openHref) the same way, into OPEN_KEY.
   Two module scripts, so that the browser downloads both at once: src/android-main.tsx draws the page, then
   src/android.ts, which takes the page's elements by id, runs (module scripts run in their order here).
 -->
@@ -36,6 +37,19 @@
 				/^/.exec(""); // RegExp's legacy statics ($1, lastMatch, input) keep no secret.
 				if (!s) return;
 				Object.defineProperty(window, "__wasmdroidTakeShare", { configurable: true, value() { delete window.__wasmdroidTakeShare; const t = s; s = null; return t; } });
+			})();
+			// The drawer's Open in a new tab (#open=<phone id>): the id goes to OPEN_KEY (wasmdroid.open), a copy of another
+			// tab's number and phone dropped, and the same URL loads again without it (the hop, as above).
+			(() => {
+				const m = /^#open=([0-9a-f]{16})$/.exec(location.hash);
+				if (!m) return;
+				try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+				try {
+					for (const k of ["wasmdroid.phone-n", "wasmdroid.tab-phone", "wasmdroid.open"]) sessionStorage.removeItem(k);
+					sessionStorage.setItem("wasmdroid.open", m[1]);
+				} catch {}
+				/^/.exec(""); // RegExp's legacy statics keep no id.
+				try { window.stop(); location.replace(location.origin + location.pathname + location.search); } catch {}
 			})();
 		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

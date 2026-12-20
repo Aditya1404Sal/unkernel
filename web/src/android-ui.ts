@@ -342,6 +342,8 @@ export interface AndroidUi {
 	saveName: SaveNameUi | null;
 	/** The saved-phones drawer: open (it shows while a phone is on the page: phonesShown), its rows by version, its toast. */
 	phones: { open: boolean; groups: readonly DrawerGroup[]; toast: string | null };
+	/** Open here's question while this tab runs a phone (OpenQuestion, PhonesDrawer.tsx): the phone to open, its words. */
+	openAsk: { key: PhoneKey; title: string; note: string } | null;
 }
 
 /** The tab's phone: its number n (adb port, LAN address), version, saved-phone id (never shown), name and whether it is saved. */
@@ -369,7 +371,7 @@ export const androidUi = createStore<AndroidUi>({
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null, saveName: null,
-	phones: { open: false, groups: [], toast: null },
+	phones: { open: false, groups: [], toast: null }, openAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -510,8 +512,11 @@ export const barAria = (label: string, value: number | null, done = false) => ({
 export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
 /** Save my phone's label while a save runs ("Saving… 60%"), else null: its own. */
 export const saveLabel = (saving: boolean, progress: number | null) => (saving ? busyLabel(SAVING_LABEL, progress) : null);
-/** The Save card's field: its value, whether it breaks the name rule, and the sentence when another saved phone of the version has it. */
-export interface SaveNameUi { value: string; rule: boolean; taken: string | null }
+/**
+ * The Save card's field: its value, whether it breaks the name rule, the sentence when another saved phone of the
+ * version has it, and why its Save could not run (`refused`, until the next keystroke).
+ */
+export interface SaveNameUi { value: string; rule: boolean; taken: string | null; refused?: string }
 export const uiSaveName = (saveName: SaveNameUi | null) => androidUi.set({ saveName });
 /** The tab's phone is named `name` (the title, the label, the next save). */
 export const uiTabName = (name: string) => androidUi.set((s) => (s.tab ? { tab: { ...s.tab, name } } : {}));
@@ -521,10 +526,14 @@ export function checkSaveName(value: string, v: AndroidVersion, taken: readonly 
 }
 export const saveNameOk = (s: SaveNameUi | null): boolean => !!s && !s.rule && s.taken === null;
 
-/** The open Save card's question: the version, the other saved phones' names and who gets the answer. */
-let askedName: { v: AndroidVersion; taken: readonly string[]; answer: (name: string | null) => void } | null = null;
-/** Opens the Save card on `name`; `answer` gets the trimmed name when saved, null when cancelled. */
-export function openSaveName(o: { name: string; v: AndroidVersion; taken: readonly string[]; answer: (name: string | null) => void }) {
+/** The open Save card's question: the version, the other saved phones' names, who gets the answer, why a save cannot run now. */
+type AskedName = { v: AndroidVersion; taken: readonly string[]; answer: (name: string | null) => void; blocked?: () => string | null | undefined };
+let askedName: AskedName | null = null;
+/**
+ * Opens the Save card on `name`; `answer` gets the trimmed name when saved, null when cancelled. `blocked`: why a save
+ * cannot run now; Save then keeps the card, its name and the reason.
+ */
+export function openSaveName(o: { name: string } & AskedName) {
 	askedName = o;
 	uiSaveName(checkSaveName(o.name, o.v, o.taken));
 }
@@ -541,6 +550,8 @@ export function answerSaveName(save: boolean) {
 	const asked = askedName, field = androidUi.get().saveName;
 	if (!asked) return;
 	if (save && !saveNameOk(field)) return;
+	const refused = save ? asked.blocked?.() : null;
+	if (refused) return uiSaveName({ ...field!, refused });
 	askedName = null;
 	uiSaveName(null);
 	asked.answer(save ? field!.value.trim() : null);
@@ -795,18 +806,38 @@ export function uiPhonesToast(toast: string) {
 	clearTimeout(phonesToastTimer);
 	phonesToastTimer = setTimeout(() => androidUi.set((s) => (s.phones.toast === toast ? { phones: { ...s.phones, toast: null } } : {})), PHONES_TOAST_MS);
 }
+/** A toast for the drawer's next showing (Open here's, carried across its reload), taken once (takePhonesToastLater). */
+let toastLater: string | null = null;
+export const phonesToastLater = (toast: string) => void (toastLater = toast);
+export function takePhonesToastLater(): string | null {
+	const t = toastLater;
+	toastLater = null;
+	return t;
+}
 /** The drawer's actions (android.ts makes them): a string is why it was refused, shown in the row or as the toast. */
 export interface PhonesApi {
 	/** Lists every served version's saved phones again (uiPhones). */
 	refresh(): Promise<void>;
-	/** Open in this tab: the tab reloads into phone `k` (its own stays saved). */
+	/** Where phone `k` runs now, from the locks read again (a row's may be old). */
+	runs(k: PhoneKey): Promise<"this" | "other" | "">;
+	/** Open in this tab: asks first while this tab runs a phone (uiOpenAsk), else openHere. */
 	open(k: PhoneKey): Promise<void>;
+	/** The tab reloads into phone `k` (its own stays saved); `save`: Save my phone first, and no reload unless it saved. */
+	openHere(k: PhoneKey, save: boolean): Promise<void>;
 	rename(k: PhoneKey, name: string): Promise<string | null>;
 	/** Downloads phone `k` as one file; null once downloaded. */
 	download(k: PhoneKey): Promise<string | null>;
 	remove(k: PhoneKey): Promise<string | null>;
 }
 let phonesApiNow: PhonesApi | null = null;
+export const uiOpenAsk = (openAsk: AndroidUi["openAsk"]) => androidUi.set({ openAsk });
+/** Open here's question answered: Save and open ("save"), Open ("open"), or Cancel or Esc (null), which keeps the phone. */
+export function answerOpenAsk(choice: "save" | "open" | null) {
+	const ask = androidUi.get().openAsk;
+	if (!ask) return;
+	androidUi.set({ openAsk: null });
+	if (choice) void phonesApiNow?.openHere(ask.key, choice === "save");
+}
 export const setPhonesApi = (api: PhonesApi | null) => void (phonesApiNow = api);
 export const phonesApi = () => phonesApiNow;
 /** Shows a tab; the Crashes tab clears the badge while the panel shows. */

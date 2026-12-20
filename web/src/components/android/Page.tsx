@@ -9,7 +9,7 @@
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
 // #saved (a Save's three files and how to restore them), the notice that the relay of the person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning (#low-memory) and the card of a
 // visit that cannot run Android. The toast and the drawer's; the questions of a CPU change, of Restart Android, of a switch of the
-// Android version (AndroidQuestion.tsx) and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
+// Android version (AndroidQuestion.tsx), of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); and the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
@@ -32,7 +32,7 @@ import { DebugPanel } from "./DebugPanel.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
 import { HelpTip } from "./HelpTip.tsx";
 import { Phone } from "./Phone.tsx";
-import { PhonesDrawer, PhonesToast } from "./PhonesDrawer.tsx";
+import { OpenQuestion, PhonesDrawer, PhonesToast } from "./PhonesDrawer.tsx";
 import { RelaySheet } from "./RelaySheet.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
@@ -92,6 +92,7 @@ export function Page() {
 			<CpuQuestion />
 			<RestartQuestion />
 			<AndroidQuestion />
+			<OpenQuestion />
 			<HelpTip />
 			<ShareQuestion />
 			<ReceiveRunningQuestion />

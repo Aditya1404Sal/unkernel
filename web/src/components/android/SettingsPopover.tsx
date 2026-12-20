@@ -5,7 +5,7 @@
 // row (style.css .popover; in the light theme its tint opaque, android.css, as the phone under it is black), a bottom
 // sheet below 640 px. It stays mounted while closed (hidden), so the controls android.ts takes by id at its load exist
 // from the first paint. Top to bottom: the brand row and the state line (its children, ControlPanel.tsx);
-// - the Save card (SaveCards.tsx SaveNameCard: the phone's name, opened by Save my phone);
+// - the Save card (SaveCards.tsx SaveNameCard: the phone's name, opened by Save my phone, which says so: aria-expanded);
 // - the card after a save, or the room line of one refused (SaveCards.tsx SaveCard);
 // - Save my phone (#row-save, the primary tile on a wide page; shown in a session that can save, its click
 //   android.ts's; a starfield and aria-disabled, keeping its focus, while a save runs), which saves the phone into this
@@ -116,6 +116,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const canSave = useAndroidUi((s) => s.canSave);
 	const android = useAndroidUi((s) => s.android);
 	const saving = useAndroidUi((s) => s.saving);
+	const naming = useAndroidUi((s) => s.saveName !== null);
 	const saveProgress = useAndroidUi((s) => s.saveProgress);
 	const save = saveLabel(saving, saveProgress);
 	const ended = useAndroidUi((s) => s.ended);
@@ -128,7 +129,8 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<ShareCard />
 			<SaveCard />
 			<div className="cc-save" hidden={!canSave}>
-				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}>
+				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}
+					aria-expanded={naming}>
 					{saving && <Starfield value={saveProgress} />}<DiskIcon size={16} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
 				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
 				{!LOCAL_RUN && (

@@ -14,19 +14,24 @@ export const PHONES_MAX = ADB_PHONES;
 export const PHONE_N_KEY = "wasmdroid.phone-n";
 export const LAN_CHANNEL = "wasmdroid.lan", PHONES_CHANNEL = "wasmdroid.phones";
 /**
- * What a tab tells the others on PHONES_CHANNEL after a save, a rename or a delete of saved phone `id`; and "rename", a
- * tab asking the tab that runs `id` to rename it (that tab writes it under its own lock, then says "renamed").
+ * What a tab tells the others on PHONES_CHANNEL after a save, a rename or a delete of saved phone `id`; "rename", a tab
+ * asking the tab that runs `id` to rename it (that tab answers "renaming" at once, writes it under its own lock, then
+ * says "renamed"); and "runs", that a tab took or let go a phone's lock (its version and id only).
  */
-export type PhonesMessage = { kind: "saved" | "renamed" | "deleted"; v: AndroidVersion; id: string; name?: string } | { kind: "rename"; v: AndroidVersion; id: string; name: string };
+export type PhonesMessage =
+	| { kind: "saved" | "renamed" | "deleted"; v: AndroidVersion; id: string; name?: string }
+	| { kind: "rename" | "renaming"; v: AndroidVersion; id: string; name: string }
+	| { kind: "runs"; v: AndroidVersion; id: string };
 
-const MESSAGE_KINDS: readonly string[] = ["saved", "renamed", "deleted", "rename"];
+const MESSAGE_KINDS: readonly string[] = ["saved", "renamed", "deleted", "rename", "renaming", "runs"];
 /** `x` as a PhonesMessage, else null (another page's or a malformed message). */
 export function phonesMessage(x: unknown): PhonesMessage | null {
 	if (typeof x !== "object" || x === null) return null;
 	const m = x as Record<string, unknown>;
 	if (!MESSAGE_KINDS.includes(m.kind as string) || !ANDROID_VERSIONS.includes(m.v as AndroidVersion) || typeof m.id !== "string") return null;
+	if (m.kind === "runs") return m.name === undefined ? (m as PhonesMessage) : null;
 	if (m.name !== undefined && typeof m.name !== "string") return null;
-	if (m.kind === "rename" && typeof m.name !== "string") return null;
+	if ((m.kind === "rename" || m.kind === "renaming") && typeof m.name !== "string") return null;
 	return m as PhonesMessage;
 }
 
