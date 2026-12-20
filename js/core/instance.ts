@@ -1093,7 +1093,7 @@ export class KernelInstance implements KernelHandle {
 			jitCpus: k.cpus > 1 ? k.jitStatsPerCpu() : undefined,
 			kwemu: k.jit.kwemuStats(),
 			kwemuCpus: k.cpus > 1 ? k.kwemuStatsPerCpu() : undefined,
-			net: this.net instanceof NetStack ? { ...this.net.stats, ...(this.net.stats.tunnel && { tunnel: { ...this.net.stats.tunnel } }) } : undefined,
+			net: this.net instanceof NetStack ? { ...this.net.stats, ...(this.net.stats.tunnel && { tunnel: { ...this.net.stats.tunnel } }), ...(this.net.stats.lan && { lan: { ...this.net.stats.lan } }) } : undefined,
 			display: k.display.enabled ? { ...k.display.stats } : undefined,
 			evdev: k.evdev.enabled ? { ...k.evdev.stats } : undefined,
 			sound: k.sound.enabled ? { ...k.sound.stats } : undefined,

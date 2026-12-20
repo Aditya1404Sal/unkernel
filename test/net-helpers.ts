@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createServer, type AddressInfo } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { NetStack, ip4, type NetBackend } from "../js/core/net.ts";
+import type { LanLink } from "../js/core/net-lan.ts";
 import { wispBackend, type WispBackend } from "../js/core/net-wisp.ts";
 import { acceptWebSocket, type TestWebSocket } from "./ws-server.ts";
 
@@ -44,14 +45,14 @@ export function udp(sport: number, dst: number, dport: number, payload: Uint8Arr
 }
 
 export function tcp(sport: number, dst: number, dport: number, seq: number, ack: number, flags: number,
-	payload = new Uint8Array(0), opts: number[] = []): Uint8Array {
+	payload = new Uint8Array(0), opts: number[] = [], src = GUEST): Uint8Array {
 	const hl = 20 + opts.length;
 	const t = new Uint8Array(hl + payload.length);
 	const dv = new DataView(t.buffer);
 	dv.setUint16(0, sport); dv.setUint16(2, dport); dv.setUint32(4, seq); dv.setUint32(8, ack);
 	t[12] = (hl / 4) << 4; t[13] = flags; dv.setUint16(14, 65535);
 	t.set(opts, 20); t.set(payload, hl);
-	return ipv4(6, GUEST, dst, t);
+	return ipv4(6, src, dst, t);
 }
 
 export interface Parsed {
@@ -71,7 +72,8 @@ export interface Parsed {
 	payload: Uint8Array;
 }
 
-export function parse(f: Uint8Array): Parsed {
+/** `l4sums` false: TCP and UDP checksums are not checked (packets another guest sent, partial as its offload left them). */
+export function parse(f: Uint8Array, l4sums = true): Parsed {
 	const dv = new DataView(f.buffer, f.byteOffset, f.byteLength);
 	const r: Parsed = { type: dv.getUint16(12), f, dv, payload: new Uint8Array(0) };
 	if (r.type === 0x0800) {
@@ -80,14 +82,14 @@ export function parse(f: Uint8Array): Parsed {
 		const l4 = 34, len = dv.getUint16(16) - 20;
 		if (r.proto === 6) {
 			const ps = (r.src >>> 16) + (r.src & 0xffff) + (r.dst >>> 16) + (r.dst & 0xffff) + 6 + len;
-			assert.equal(csum(f, l4, len, ps), 0, "tcp checksum");
+			if (l4sums) assert.equal(csum(f, l4, len, ps), 0, "tcp checksum");
 			r.sport = dv.getUint16(l4); r.dport = dv.getUint16(l4 + 2);
 			r.seq = dv.getUint32(l4 + 4); r.ack = dv.getUint32(l4 + 8); r.flags = f[l4 + 13];
 			r.win = dv.getUint16(l4 + 14);
 			r.payload = f.subarray(l4 + (f[l4 + 12]! >> 4) * 4, l4 + len);
 		} else if (r.proto === 17) {
 			const ps = (r.src >>> 16) + (r.src & 0xffff) + (r.dst >>> 16) + (r.dst & 0xffff) + 17 + len;
-			if (dv.getUint16(l4 + 6)) assert.equal(csum(f, l4, len, ps), 0, "udp checksum");
+			if (l4sums && dv.getUint16(l4 + 6)) assert.equal(csum(f, l4, len, ps), 0, "udp checksum");
 			r.sport = dv.getUint16(l4); r.dport = dv.getUint16(l4 + 2);
 			r.payload = f.subarray(l4 + 8, l4 + dv.getUint16(l4 + 4));
 		} else if (r.proto === 1) {
@@ -98,10 +100,11 @@ export function parse(f: Uint8Array): Parsed {
 	return r;
 }
 
-export function mkStack(backend: Partial<NetBackend>): { stack: NetStack; out: Parsed[] } {
+/** A stack whose output is parsed; `guest` and `lan` as NetStackOptions', `l4sums` as parse()'s. */
+export function mkStack(backend: Partial<NetBackend>, o: { guest?: string; lan?: LanLink; l4sums?: boolean } = {}): { stack: NetStack; out: Parsed[] } {
 	const out: Parsed[] = [];
-	const stack = new NetStack({ backend: backend as NetBackend, hostLoopback: true });
-	stack.output = (f) => out.push(parse(f));
+	const stack = new NetStack({ backend: backend as NetBackend, hostLoopback: true, guest: o.guest, lan: o.lan });
+	stack.output = (f) => out.push(parse(f, o.l4sums ?? true));
 	return { stack, out };
 }
 

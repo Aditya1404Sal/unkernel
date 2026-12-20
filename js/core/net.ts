@@ -16,7 +16,8 @@
 //   10.0.2.2      gateway (TCP and UDP to it go to the host's loopback
 //                 with hostLoopback)
 //   10.0.2.3      DNS server (A queries resolved by the backend)
-//   10.0.2.15     the guest (handed out by DHCP)
+//   10.0.2.15     the guest (handed out by DHCP; NetStackOptions.guest
+//                 gives another)
 //
 // UDP other than DHCP and DNS goes to the backend's udp() as flows (guest
 // port, remote address and port), each closed after UDP_IDLE_MS without a
@@ -44,13 +45,21 @@
 // the backends' name addresses (198.18.0.0/15, 198.51.100.0/24) handed
 // out before are refused then.
 //
+// With a LAN link (net-lan.ts: the phones of one browser), the guest's
+// packets to the other phones' addresses (10.0.2.15-22), the subnet's
+// broadcast, 255.255.255.255 and multicast go to the link as the guest
+// sent them, partial checksums and TSO sizes included (DHCP stays here,
+// IGMP is dropped), and the link's packets for the guest reach it the
+// same way.
+//
 // Not implemented: IPv6, IP fragments (so no datagram larger than the MTU
-// leaves the guest; the tunnel passes them), ICMP other than echo, TCP
-// options beyond MSS and window scale (no SACK, no timestamps), inbound
-// connections and datagrams (except through a tunnel).
+// leaves the guest; the tunnel and the LAN pass them), ICMP other than
+// echo, TCP options beyond MSS and window scale (no SACK, no timestamps),
+// inbound connections and datagrams (except through a tunnel or the LAN).
 
 import type { Kernel, NetDevice } from "./kernel.ts";
 import { fold, sum16 } from "./net-checksum.ts";
+import { lanBroadcast, lanPeerOf, type LanLink } from "./net-lan.ts";
 import { FRAG_NEEDED, RewrittenFlows, TUNNEL_MTU, newTunnelStats, tunnelEgress, tunnelIngress, tunnelPass, type NetTunnelStats } from "./net-tunnel.ts";
 import { errorText } from "./output.ts";
 
@@ -195,6 +204,10 @@ export interface NetStackOptions {
 	mtu?: number;
 	/** The guest's MAC address, default 52:54:00:12:34:56. */
 	mac?: string;
+	/** The guest's address, default 10.0.2.15 (DHCP hands it out). */
+	guest?: string;
+	/** The LAN between the phones of one browser (net-lan.ts); closed by close(). */
+	lan?: LanLink;
 }
 
 export interface NetStats {
@@ -206,10 +219,12 @@ export interface NetStats {
 	dns: number;
 	/** With a tunnel: its path's counters. */
 	tunnel?: NetTunnelStats;
+	/** With a LAN link: guest packets handed to it, its packets taken for the guest, and its packets that were not for the guest. */
+	lan?: { tx: number; rx: number; dropped: number };
 }
 
 const ETH_ARP = 0x0806, ETH_IP = 0x0800;
-const PROTO_ICMP = 1, PROTO_TCP = 6, PROTO_UDP = 17;
+const PROTO_ICMP = 1, PROTO_IGMP = 2, PROTO_TCP = 6, PROTO_UDP = 17;
 const FIN = 1, SYN = 2, RST = 4, PSH = 8, ACK = 16;
 
 export const ip4 = (s: string): number => s.split(".").reduce((a, b) => ((a << 8) | Number(b)) >>> 0, 0);
@@ -588,6 +603,8 @@ export class NetStack implements NetDevice {
 	backend: NetBackend;
 	/** The layer-3 tunnel beside the backend, if any. */
 	tunnel: NetTunnel | undefined;
+	/** The LAN between the phones of one browser, if any. */
+	lan: LanLink | undefined;
 	/** The tunnel flows whose guest side is 10.0.2.15 (they stay rewritten once the guest owns the tunnel address). */
 	rewritten = new RewrittenFlows();
 	log: ((msg: string) => void) | undefined;
@@ -630,7 +647,7 @@ export class NetStack implements NetDevice {
 		this.mask = ip4("255.255.255.0");
 		this.gw = ip4("10.0.2.2");
 		this.dns = ip4("10.0.2.3");
-		this.guest = ip4("10.0.2.15");
+		this.guest = ip4(opts.guest ?? "10.0.2.15");
 		this.tcp = new Map();
 		this.udp = new Map();
 		this.udpSweep = null;
@@ -642,6 +659,11 @@ export class NetStack implements NetDevice {
 		if (this.tunnel) {
 			this.stats.tunnel = newTunnelStats();
 			this.tunnel.onPacket = (ip) => this.tunnelInput(ip);
+		}
+		this.lan = opts.lan;
+		if (this.lan) {
+			this.stats.lan = { tx: 0, rx: 0, dropped: 0 };
+			this.lan.onPacket = (ip) => this.lanInput(ip);
 		}
 	}
 
@@ -660,8 +682,9 @@ export class NetStack implements NetDevice {
 		}
 	}
 
-	/** Reset every TCP connection and drop every UDP flow (the backend and the tunnel stay usable; the tunnel's packets are no longer taken). */
+	/** Reset every TCP connection and drop every UDP flow and close the LAN link (the backend and the tunnel stay usable; the tunnel's packets are no longer taken). */
 	close(): void {
+		this.lan?.close();
 		if (this.tunnel?.onPacket) this.tunnel.onPacket = null;
 		for (const fw of this.dnsForwards.values()) clearTimeout(fw.timer);
 		this.dnsForwards.clear();
@@ -740,6 +763,10 @@ export class NetStack implements NetDevice {
 		const l4 = 14 + ihl;
 		const end = Math.min(f.length, total ? 14 + total : f.length);
 		if (end < l4) return;
+		if (this.lan && src === this.guest && proto !== PROTO_IGMP) {
+			const to = this.lanTo(dv, dst, proto, l4, end);
+			if (to !== null) return this.lanOutput(this.lan, f, end, to);
+		}
 		const t = this.tunnel;
 		// The stack's own ranges never go to the tunnel; the rest it claims does, up or not, from
 		// 10.0.2.15 (rewritten) or from the tunnel address itself (as it is), and from nothing else.
@@ -765,6 +792,57 @@ export class NetStack implements NetDevice {
 		if (proto === PROTO_TCP) this.tcpInput(f, dv, src, dst, l4, end);
 		else if (proto === PROTO_UDP) this.udpInput(f, dv, src, dst, l4, end);
 		else if (proto === PROTO_ICMP) this.icmpInput(f, dv, src, dst, l4, end);
+	}
+
+	// --- the LAN ------------------------------------------------------------------
+
+	/** Where a guest packet goes on the LAN: a phone's number, -1 for every phone, or null (not the LAN's: DHCP stays here). */
+	lanTo(dv: DataView, dst: number, proto: number | undefined, l4: number, end: number): number | null {
+		if (dst === this.guest) return null;
+		const peer = lanPeerOf(dst);
+		if (peer !== null) return peer;
+		if (!lanBroadcast(dst)) return null;
+		const first = (dv.getUint16(20) & 0x1fff) === 0;
+		return proto === PROTO_UDP && first && end - l4 >= 4 && dv.getUint16(l4 + 2) === 67 ? null : -1;
+	}
+
+	/** A guest packet onto the LAN as it was sent (checksums partial, TSO sizes), its own copy trimmed to its length. */
+	lanOutput(lan: LanLink, f: Uint8Array, end: number, to: number): void {
+		this.guestMac = f.slice(6, 12);
+		lan.send(f.slice(14, end), to);
+		this.stats.lan!.tx++;
+	}
+
+	/**
+	 * A LAN packet: to the guest as it is, if it comes from another phone's
+	 * address and is for the guest's, the broadcast or a multicast group;
+	 * else dropped.
+	 */
+	lanInput(ip: Uint8Array): void {
+		const st = this.stats.lan!;
+		const ihl = (ip[0]! & 15) * 4;
+		const total = ip.length >= 20 ? Math.min(ip.length, (ip[2]! << 8) | ip[3]!) : 0;
+		let mac: Uint8Array | null = null;
+		if (ip[0]! >> 4 === 4 && ihl >= 20 && total >= ihl) {
+			const src = ((ip[12]! << 24) | (ip[13]! << 16) | (ip[14]! << 8) | ip[15]!) >>> 0;
+			const dst = ((ip[16]! << 24) | (ip[17]! << 16) | (ip[18]! << 8) | ip[19]!) >>> 0;
+			if (lanPeerOf(src) !== null && src !== this.guest) {
+				if (dst === this.guest) mac = this.guestMac;
+				else if (dst >>> 28 === 14) mac = Uint8Array.of(1, 0, 0x5e, (dst >>> 16) & 0x7f, (dst >>> 8) & 255, dst & 255);
+				else if (lanBroadcast(dst)) mac = Uint8Array.of(255, 255, 255, 255, 255, 255);
+			}
+		}
+		if (!mac) {
+			st.dropped++;
+			return;
+		}
+		const fr = new Uint8Array(14 + total);
+		fr.set(mac, 0);
+		fr.set(this.gwMac, 6);
+		fr[12] = 0x08; fr[13] = 0x00;
+		fr.set(ip.subarray(0, total), 14);
+		st.rx++;
+		this.emit(fr);
 	}
 
 	// --- the tunnel ---------------------------------------------------------------

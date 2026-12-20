@@ -29,13 +29,16 @@
 //          `tailscale`: a Tailscale node as a layer-3 tunnel beside the
 //          backend (tailscale/client.ts, imported only then, on the
 //          caller's thread: in worker mode the worker's NetStack passes the
-//          tunnel's packets to the owner, net-tunnel.ts RemoteTunnel)
+//          tunnel's packets to the owner, net-tunnel.ts RemoteTunnel), and
+//          `lan`: a LAN with the browser's other phones over a
+//          BroadcastChannel opened where the spec is built (net-lan.ts)
 
 import { BaseDisk, CowDisk, F_RO, HttpBase, type BlockDevice, type CowDiskStats } from "./block.ts";
 import { OpfsDisk, type OpfsDiskStats } from "./opfs-disk.ts";
 import { RemapBase } from "./remap.ts";
 import { BootError } from "./load.ts";
-import { NetStack, type NetBackend, type NetTunnel } from "./net.ts";
+import { NetStack, ip4, ip4str, type NetBackend, type NetTunnel } from "./net.ts";
+import { LAN_PEERS, LanLink, lanPeerOf, type LanChannel } from "./net-lan.ts";
 import type { ControlState } from "./tailscale/control.ts";
 import type { TailscaleClient, TailscaleEvent } from "./tailscale/client.ts";
 import { fetchRoutes } from "./net-fetch.ts";
@@ -139,6 +142,10 @@ export interface NetSpec extends SpecCommon {
 	 * createKernel's `onTailscale`.
 	 */
 	tailscale?: TailscaleSpec;
+	/** The guest's address, default 10.0.2.15, or with `lan` 10.0.2.(15 + n) (DHCP hands it out). */
+	guest?: string;
+	/** Phone `n` (0 to LAN_PEERS - 1) on a LAN with the browser's other phones, over the BroadcastChannel `channel`. */
+	lan?: { channel: string; n: number };
 }
 
 /** A Tailscale node for the guest (NetSpec.tailscale; tailscale/client.ts TailscaleClientOptions). */
@@ -280,17 +287,29 @@ export function buildNet(spec: NetSpec, registry: DeviceRegistry | undefined, ct
 	try {
 		if (!make) throw new BootError("support", `network backend "${spec.backend.kind}" is not available on this platform`);
 		if (spec.tailscale && !tunnel) throw new BootError("support", "net.tailscale: this platform cannot load the Tailscale client (Platform.tailscale)");
+		const guest = spec.lan ? lanGuest(spec.lan.n, spec.guest) : spec.guest;
 		const inner = make(spec.backend, { ...ctx, index: 0 });
 		const routes = spec.backend.kind === "wisp" ? spec.backend.routes : undefined;
 		const routed = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
 		// Only the backend is shaped: a tunnel's traffic and a LAN beside it are not.
 		const backend = shapedBackend(routed);
-		return new NetStack({ backend, tunnel, hostLoopback: spec.hostLoopback, mtu: spec.mtu, mac: spec.mac, log: ctx.log });
+		// The channel is this thread's (the kernel worker's), so the packets never pass the page.
+		const lan = spec.lan && new LanLink({ n: spec.lan.n, channel: new BroadcastChannel(spec.lan.channel) as unknown as LanChannel });
+		return new NetStack({ backend, tunnel, hostLoopback: spec.hostLoopback, mtu: spec.mtu, mac: spec.mac, guest, lan, log: ctx.log });
 	} catch (e) {
 		if (!spec.optional) throw e;
 		ctx.log(`[host] network left out: ${(e as Error)?.message ?? e}`);
 		return undefined;
 	}
+}
+
+/** Phone `n`'s address on the LAN, once `n` is a phone number, the platform has BroadcastChannel and `guest` (if given) is that address. */
+function lanGuest(n: number, guest: string | undefined): string {
+	if (!Number.isInteger(n) || n < 0 || n >= LAN_PEERS) throw new BootError("support", `net.lan: phone ${n} is not one of 0-${LAN_PEERS - 1}`);
+	if (typeof BroadcastChannel !== "function") throw new BootError("support", "net.lan: this platform has no BroadcastChannel");
+	const own = ip4str(ip4("10.0.2.15") + n);
+	if (guest !== undefined && (!/^\d+\.\d+\.\d+\.\d+$/.test(guest) || lanPeerOf(ip4(guest)) !== n)) throw new BootError("support", `net.lan: phone ${n} is ${own}, not ${guest}`);
+	return own;
 }
 
 /**
