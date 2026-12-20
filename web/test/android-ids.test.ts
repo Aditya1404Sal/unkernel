@@ -391,7 +391,7 @@ test("tabs: the start mark is startMarkOf(n)", () => {
 
 test("tabs: every Debug session gets the tab's number, none 0", () => {
 	const src = page();
-	for (const f of ["netControl", "deviceControl", "adbBridge"]) assert.match(src, new RegExp(`${f}\\(\\{ phone: \\(\\) => androidUi\\.get\\(\\)\\.debug\\.phone`), f);
+	for (const f of ["netControl", "deviceControl", "adbBridge", "statusDownload"]) assert.match(src, new RegExp(`${f}\\(\\{ phone: \\(\\) => androidUi\\.get\\(\\)\\.debug\\.phone`), f);
 	assert.ok(!/debug\.ready\(vm, 0\)/.test(src), "no debug.ready with phone 0");
 	assert.equal([...src.matchAll(/debug\.ready\(vm, androidUi\.get\(\)\.debug\.phone\)/g)].length, 3);
 	assert.ok(!/\bphone: 0\b/.test(src));

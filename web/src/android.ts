@@ -163,13 +163,14 @@ import { SetDecodeError } from "./set-decode.ts";
 import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { adbBridge } from "./android-adb.ts";
 import { debugSession } from "./android-debug.ts";
+import { statusDownload } from "./android-status.ts";
 import { deviceControl } from "./android-device.ts";
 import { idStep, renewFor, restoreWake, statsOff, type IdStep } from "./android-renew.ts";
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, uiSavedCard, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -450,6 +451,12 @@ setNetApi(netSession);
 // The phone's screen, language, time zone and location: set and read on the running machine; a new machine starts at Fast.
 const deviceSession = deviceControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm, version, res: () => androidUi.get().res, pageZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
 setDeviceApi(deviceSession);
+// Download status: the phone's setup, this browser, the app under test, the crashes and its recent log as one file; the tab's phone is the store's.
+const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
+	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
+	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, false, false), name: () => null, lan: () => null,
+});
+setStatusApi(statusSession);
 // adb through the person's relay: looked for only on Allow adb and Check again; the tab's phone is the store's.
 const adb = adbBridge({ phone: () => androidUi.get().debug.phone, vm: () => netVm, relayUse: () => relay.use, status: (v) => status("adb", v) });
 setAdbApi(adb);

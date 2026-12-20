@@ -34,6 +34,7 @@ import type { DeviceApi } from "./android-device.ts";
 import type { SharedFile } from "./android-files.ts";
 import { chooseLayout, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
+import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY } from "./android-manifest.ts";
@@ -774,6 +775,10 @@ let debugApiNow: DebugApi | null = null;
 /** The Debug panel's session (android.ts makes it), which the panes call; null: none. */
 export const setDebugApi = (api: DebugApi | null) => void (debugApiNow = api);
 export const debugApi = () => debugApiNow;
+let statusApiNow: StatusApi | null = null;
+/** Download status (android.ts makes it), which the Debug panel's head calls; null: none. */
+export const setStatusApi = (api: StatusApi | null) => void (statusApiNow = api);
+export const statusApi = () => statusApiNow;
 let netApiNow: NetApi | null = null;
 /** The network speed's session (android.ts makes it), which the Device pane calls; null: none. */
 export const setNetApi = (api: NetApi | null) => void (netApiNow = api);

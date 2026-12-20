@@ -813,7 +813,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
 .dbg-head h2 { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 .dbg-head h2 svg { color: var(--color-muted); }
-.dbg-close { margin-left: auto; }
+.dbg-statusfile { margin-left: auto; }
+.dbg-statusfile:disabled { opacity: .5; cursor: default; }
+.dbg-close { margin-left: 0; }
 .dbg-tabs { order: 3; display: flex; width: 100%; }
 .dbg-tabs .android-seg-item { flex: 1 1 auto; justify-content: center; gap: 5px; height: 26px; font-size: 12.5px; white-space: nowrap; }
 .dbg-tabs .android-seg-item[aria-selected="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }

@@ -26,7 +26,9 @@ export interface DebugApi {
 	pause(on: boolean): void;
 	clear(): void;
 	filter(text: string): void;
-	/** Download full log: the crash rows and the app's recent log (one logSh(uid, true)) as one .txt. */
+	/** The app under test's recent log (one logSh(uid, true)); null: there is no such app, or it could not be read. */
+	recentLog(): Promise<string | null>;
+	/** Download full log: the crash rows and the app's recent log as one .txt. */
 	download(): Promise<void>;
 	/** Every reader's process killed, within END_MS; none starts until afterSnapshot. */
 	beforeSnapshot(): Promise<void>;
@@ -136,6 +138,15 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		} catch {
 			return null;
 		}
+	}
+
+	/** The app under test's recent log (one logSh(uid, true) read); null: no such app, or the read failed. */
+	async function recentLog(): Promise<string | null> {
+		if (!knownUid(d().app)) await readApp();
+		const app = d().app, v = vm;
+		if (!v || held || !knownUid(app)) return null;
+		const x = await read(v, logSh(app.uid, true), DUMP_MS, DUMP_MAX);
+		return x?.exitCode === 0 ? x.stdout : null;
 	}
 
 	/** The readers as the phone, the panel and the live log's app need them now. */
@@ -449,14 +460,10 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		filter(text) {
 			uiPhoneDebug(phone, (x) => ({ log: { ...x.log, filter: text } }));
 		},
+		recentLog,
 		async download() {
-			if (!knownUid(d().app)) await readApp();
-			const app = d().app, v = vm;
-			let appLog: string | null = null;
-			if (v && !held && knownUid(app)) {
-				const x = await read(v, logSh(app.uid, true), DUMP_MS, DUMP_MAX);
-				if (x?.exitCode === 0) appLog = x.stdout;
-			}
+			const appLog = await recentLog();
+			const app = d().app;
 			const made = new Date();
 			save(new Blob([fullLogText({ rows: d().crashes, app, appLog, made })], { type: "text/plain" }), fullLogName(app, made));
 		},

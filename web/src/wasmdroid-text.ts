@@ -481,6 +481,10 @@ export function termEndText(e: TermEnd): string {
 export const DEBUG_LABEL = "Debug";
 export const DEBUG_TIP = "Your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.";
 export const debugTileLabel = (unseen: number) => (unseen === 0 ? DEBUG_LABEL : `${DEBUG_LABEL}, ${unseen} new crash${unseen === 1 ? "" : "es"}`);
+/** The Debug panel's head link: Download status, its hover help, and its label while the file is made. */
+export const STATUS_LABEL = "Download status";
+export const STATUS_TIP = "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. No IDs, keys or internet addresses.";
+export const STATUS_BUSY = "Making the file…";
 /** The tabs' names (Crashes has its rows' count after it). */
 export const DEBUG_TABS: Record<DebugTab, string> = { crashes: "Crashes", log: "Live log", adb: "adb", device: "Device" };
 /** Device (DevicePane.tsx): the Network row's name, each pick's name and the line under the row, the kept line, and the note when a pick failed. */

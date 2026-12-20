@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The Debug panel (#debug-panel) in the side column: its head (the bug, the tabs, Close) and the shown tab's pane (TABS);
 // always rendered, inert while hidden (data-on marks it shown); Close gives the focus back to the tile.
-import { useId, type ComponentType, type KeyboardEvent } from "react";
-import { debugShown, phoneDebugOf, uiDebugOpen, uiDebugTab, useAndroidUi, type DebugTab } from "../../android-ui.ts";
-import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS } from "../../wasmdroid-text.ts";
+import { useId, useState, type ComponentType, type KeyboardEvent } from "react";
+import { debugOff, debugShown, phoneDebugOf, statusApi, uiDebugOpen, uiDebugTab, useAndroidUi, type DebugTab } from "../../android-ui.ts";
+import { CLOSE_LABEL, DEBUG_LABEL, DEBUG_TABS, STATUS_BUSY, STATUS_LABEL, STATUS_TIP } from "../../wasmdroid-text.ts";
 import { BugIcon } from "../icons.tsx";
 import { AdbPane } from "./AdbPane.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
@@ -29,6 +29,8 @@ export function DebugPanel() {
 	const shown = useAndroidUi(debugShown);
 	const tab = useAndroidUi((s) => s.debug.tab);
 	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes.length);
+	const off = useAndroidUi(debugOff);
+	const [busy, setBusy] = useState(false);
 	const base = useId();
 	const tabId = (t: DebugTab) => `${base}tab-${t}`;
 	const paneId = base + "pane";
@@ -44,6 +46,10 @@ export function DebugPanel() {
 		uiDebugTab(t);
 		document.getElementById(tabId(t))?.focus();
 	};
+	const download = () => {
+		setBusy(true);
+		void (statusApi()?.download() ?? Promise.resolve()).then(() => setBusy(false), () => setBusy(false));
+	};
 	return (
 		<section id="debug-panel" className="dbg" role="region" aria-label={DEBUG_LABEL} data-on={shown || undefined} inert={!shown}>
 			<div className="dbg-head">
@@ -56,6 +62,7 @@ export function DebugPanel() {
 						</button>
 					))}
 				</div>
+				<button type="button" className="cc-link dbg-statusfile" title={STATUS_TIP} disabled={busy || off} onClick={download}>{busy ? STATUS_BUSY : STATUS_LABEL}</button>
 				<button type="button" className="cc-link dbg-close" onClick={close}>{CLOSE_LABEL}</button>
 			</div>
 			<div className="dbg-body">
