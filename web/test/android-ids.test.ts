@@ -599,7 +599,11 @@ test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue)
 	assert.match(answer, /openHere\(k\);/);
 	assert.match(drawer, /<AlertButton id="open-ask-cancel" title="Cancel \(Esc\)" onClick=\{\(\) => answerOpenAsk\(null\)\}>\{CANCEL_LABEL\}<\/AlertButton>/);
 	assert.match(drawer, /<AlertButton id="open-ask-open" onClick=\{\(\) => answerOpenAsk\("open"\)\}>\{OPEN_LABEL\}<\/AlertButton>/);
-	assert.match(drawer, /<AlertButton id="open-ask-save" kind="primary" autoFocus onClick=\{\(\) => answerOpenAsk\("save"\)\}>\{SAVE_AND_OPEN\}<\/AlertButton>/);
+	assert.match(drawer, /<AlertButton id="open-ask-save" ref=\{save\} kind="primary" onClick=\{\(\) => answerOpenAsk\("save"\)\}>\{SAVE_AND_OPEN\}<\/AlertButton>/);
+	// React's autoFocus runs before the Dialog's showModal, which then focuses Cancel: Save and open takes it after, as Alert's OK.
+	const ask = fnBody(drawer, "export function OpenQuestion(");
+	assert.ok(!/autoFocus/.test(ask));
+	assert.match(ask, /useEffect\(\(\) => \{\n\t\tif \(ask\) save\.current\?\.focus\(\);\n\t\}, \[ask\]\);/);
 	assert.match(drawer, /<Dialog id="open-ask" open=\{!!ask\} onCancel=\{\(\) => answerOpenAsk\(null\)\}/);
 	assert.match(component("Page.tsx"), /<OpenQuestion \/>/);
 });

@@ -279,6 +279,11 @@ export function PhonesToast() {
 /** Open here's question while this tab runs a phone (android-ui.ts openAsk): Save and open, Open, or Cancel (Esc). */
 export function OpenQuestion() {
 	const ask = useAndroidUi((s) => s.openAsk);
+	const save = useRef<HTMLButtonElement>(null);
+	// Focused after the Dialog's showModal (its effect runs first), as Alert's OK: React's autofocus ran too early.
+	useEffect(() => {
+		if (ask) save.current?.focus();
+	}, [ask]);
 	return (
 		<Dialog id="open-ask" open={!!ask} onCancel={() => answerOpenAsk(null)} labelledBy="open-ask-title" describedBy="open-ask-msg">
 			{ask && (
@@ -286,7 +291,7 @@ export function OpenQuestion() {
 					actions={<>
 						<AlertButton id="open-ask-cancel" title="Cancel (Esc)" onClick={() => answerOpenAsk(null)}>{CANCEL_LABEL}</AlertButton>
 						<AlertButton id="open-ask-open" onClick={() => answerOpenAsk("open")}>{OPEN_LABEL}</AlertButton>
-						<AlertButton id="open-ask-save" kind="primary" autoFocus onClick={() => answerOpenAsk("save")}>{SAVE_AND_OPEN}</AlertButton>
+						<AlertButton id="open-ask-save" ref={save} kind="primary" onClick={() => answerOpenAsk("save")}>{SAVE_AND_OPEN}</AlertButton>
 					</>} />
 			)}
 		</Dialog>
