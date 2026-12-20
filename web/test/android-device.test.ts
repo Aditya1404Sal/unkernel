@@ -325,10 +325,10 @@ test("android.ts wires the device session beside the network's, and a new machin
 	assert.equal(src.split("deviceSession.ready(vm)").length - 1, 2, "a boot's and a restore's start");
 });
 
-test("DevicePane: the LAN line sits under the Network note, shown only while the internet is on", () => {
+test("DevicePane: the LAN line sits under the Network note, shown by lanShown (the machine's LAN address, not while Offline), not by the relay's state", () => {
 	const pane = readFileSync(new URL("../src/components/android/DevicePane.tsx", import.meta.url), "utf8");
-	assert.match(pane, /const net = useAndroidUi\(\(s\) => s\.net\);/);
-	assert.match(pane, /const phone = useAndroidUi\(\(s\) => s\.debug\.phone\);/);
-	assert.match(pane, /\{net === "on" && <div className="dbg-sub" data-sub="lan">\{lanLine\(phone\)\}<\/div>\}/);
+	assert.match(pane, /const lan = useAndroidUi\(lanShown\);/);
+	assert.match(pane, /\{lan && <div className="dbg-sub" data-sub="lan">\{lanLine\(lan\)\}<\/div>\}/);
+	assert.doesNotMatch(pane, /useAndroidUi\(\(s\) => s\.net\)/);
 	assert.ok(pane.indexOf('data-sub="net"') < pane.indexOf('data-sub="lan"'));
 });

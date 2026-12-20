@@ -4,7 +4,7 @@
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { CITIES, LANGUAGES, SCREENS, ZONES, typedPlace } from "../../android-device.ts";
-import { debugShown, deviceApi, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
+import { debugShown, deviceApi, lanShown, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import {
 	CITY_LABEL, DEVICE_KEPT, LANG_LABEL, LAT_LABEL, LOC_LABEL, LOC_NAMES, LOC_OFF_NOTE, LON_LABEL, NET_LABEL, NET_NAMES, NET_NOTES, NET_SPEED_LABEL, lanLine,
@@ -24,8 +24,7 @@ const commitOn = (commit: () => void) => ({
 export function DevicePane() {
 	const dev = useAndroidUi((s) => phoneDebugOf(s).device);
 	const res = useAndroidUi((s) => s.res);
-	const net = useAndroidUi((s) => s.net);
-	const phone = useAndroidUi((s) => s.debug.phone);
+	const lan = useAndroidUi(lanShown);
 	const shown = useAndroidUi((s) => debugShown(s) && s.debug.tab === "device");
 	const [size, setSize] = useState<Draft>(null);
 	const [at, setAt] = useState<Draft>(null);
@@ -141,7 +140,7 @@ export function DevicePane() {
 					</div>
 				</div>
 				<div className="dbg-sub" data-sub="net"><span className="dbg-net">{NET_NOTES[dev.net]}</span></div>
-				{net === "on" && <div className="dbg-sub" data-sub="lan">{lanLine(phone)}</div>}
+				{lan && <div className="dbg-sub" data-sub="lan">{lanLine(lan)}</div>}
 			</div>
 			{dev.note && <p className="android-pop-note" role="status">{dev.note}</p>}
 		</div>

@@ -775,6 +775,14 @@ test("tabs: the net spec names the guest address and LAN_CHANNEL with the tab's 
 	const make = fnBody(src, "async function create(");
 	const n = /cpuLock\((androidUi\.get\(\)\.debug\.phone|[\w.]+), cpus\)/.exec(make)![1]!;
 	assert.ok(make.includes(`...(net ? { net: { ...net, guest: lanAddress(${n}), lan: { channel: LAN_CHANNEL, n: ${n} } } } : {}),`));
-	assert.ok(src.includes("lan: () => (net ? lanAddress(androidUi.get().debug.phone) : null)"));
+	assert.ok(src.includes("lan: () => lanShown(androidUi.get())"), "the status file reads the Device tab's rule");
 	assert.ok(!src.includes("lan: () => null"));
+});
+
+test("tabs: create() keeps the tab's LAN address in androidUi once its machine is made, and clears it when that machine ends unless a newer one started", () => {
+	const make = fnBody(page(), "async function create(");
+	assert.ok(make.includes("const run = started;"));
+	assert.ok(make.includes("uiLan(net ? lanAddress(androidUi.get().debug.phone) : null);"));
+	assert.ok(make.indexOf("uiLan(net ?") > make.indexOf("createKernelOn("), "set once the machine is made");
+	assert.match(make, /void vm\.exited\.then\(\(\) => \{\n\t\tcpuHeld\.release\(\);\n\t\tif \(run === started\) uiLan\(null\);/);
 });

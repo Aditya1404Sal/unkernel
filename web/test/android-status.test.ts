@@ -13,6 +13,7 @@ import { adbPortOf } from "../src/adb-wire.ts";
 import { LINE_CHARS } from "../src/android-logcat.ts";
 import { DEVICE_UNREAD, STATUS_KEYS, STATUS_MS, STATUS_NOTE, parsePhoneStatus, readPhoneStatus, statusDownload, statusName, statusSh, statusText, type StatusInput } from "../src/android-status.ts";
 import { PHONE_DEBUG_NONE, type AdbUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "../src/android-ui.ts";
+import { androidUi, lanShown, setNet, uiLan, uiPhoneDebug } from "../src/android-ui.ts";
 import { lanAddress } from "../src/phone-locks.ts";
 import { RES } from "../src/wasmdroid-visit.ts";
 import { reportText, type ReportFacts } from "../src/wasmdroid-report.ts";
@@ -290,4 +291,23 @@ test("wiring: the page makes the session with the tab's phone getter, reportFact
 	assert.match(panel, /useAndroidUi\(\(s\) => debugOff\(s\) \|\| s\.saving\)/);
 	assert.equal([...src.matchAll(/statusSession\.settled\(\)/g)].length, 2);
 	assert.match(readFileSync(`${web}src/android-debug.ts`, "utf8"), /recentLog\(\): Promise</);
+});
+
+test("status: the file's lan line follows the Device tab's rule (lanShown): the address while the relay is down, none while Offline", async (t) => {
+	const phone = androidUi.get().debug.phone;
+	t.after(() => {
+		uiLan(null);
+		setNet(null);
+		uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: "fast" } }));
+	});
+	const text = async () => {
+		const x = session({ n: 1, lan: lanShown(androidUi.get()) });
+		await x.s.download();
+		return sectionOf(await x.saved[0]!.blob.text(), "device");
+	};
+	uiLan(lanAddress(1));
+	setNet("off");
+	assert.match(await text(), /\nlan: 10\.0\.2\.16$/);
+	uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: "offline" } }));
+	assert.match(await text(), /\nlan: none$/);
 });

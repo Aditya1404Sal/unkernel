@@ -172,7 +172,7 @@ import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
-	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast,
+	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -465,7 +465,7 @@ setDeviceApi(deviceSession);
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
 	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
-	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => (net ? lanAddress(androidUi.get().debug.phone) : null),
+	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => lanShown(androidUi.get()),
 });
 setStatusApi(statusSession);
 // adb through the person's relay: looked for only on Allow adb and Check again; the tab's phone is the store's.
@@ -1131,7 +1131,14 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 			if (st.tablet) mark("touch_open");
 		},
 	}).catch((e) => { cpuHeld.release(); throw e; }) as WorkerKernel;
-	void vm.exited.then(() => { cpuHeld.release(); return phonesCheck(); });
+	// A later machine of this tab (a retry, a restart) keeps its own address when this one's end comes after its start.
+	const run = started;
+	uiLan(net ? lanAddress(androidUi.get().debug.phone) : null);
+	void vm.exited.then(() => {
+		cpuHeld.release();
+		if (run === started) uiLan(null);
+		return phonesCheck();
+	});
 	return vm;
 }
 

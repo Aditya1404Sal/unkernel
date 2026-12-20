@@ -255,6 +255,8 @@ export interface AndroidUi {
 	copyText: string | null;
 	/** The phone's internet as android.ts knows it (setNet): "off" without a Wisp server or while none answers; null: unknown (also once its connection closed). */
 	net: "on" | "off" | null;
+	/** The running machine's address on the browser's LAN (uiLan; lanShown says when it is shown), else null. */
+	lan: string | null;
 	/**
 	 * The relay (uiRelay, at load): the one in use (wasmdroid-relay.ts relayFor), the choice stored now (uiRelayStored,
 	 * uiRelayChosen) and what relayFor took besides it (at.param: the address's ?wisp=, null once a choice made here
@@ -367,7 +369,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
-	copyText: null, layout: "stack", column: 0, net: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", column: 0, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -784,6 +786,10 @@ export const phonesShown = (s: AndroidUi) => s.phones.open && (s.phase === "phon
 export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
+/** The tab's LAN address as the Device tab and the status file show it: while its machine has one, unless Offline (eth0 down). */
+export const lanShown = (s: AndroidUi): string | null => (s.lan !== null && phoneDebugOf(s).device.net !== "offline" ? s.lan : null);
+/** The running machine's LAN address (its net spec's), null without one or once it ended (android.ts create()). */
+export const uiLan = (lan: string | null) => androidUi.set({ lan });
 /** The Crashes tab shows phone `phone`'s rows. */
 const crashesShow = (s: AndroidUi, phone: number) => debugShown(s) && s.debug.tab === "crashes" && s.debug.phone === phone;
 /** The debug state with phone `phone`'s changed by `patch`. */

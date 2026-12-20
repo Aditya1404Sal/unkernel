@@ -10,6 +10,7 @@ import { ADB_PHONES } from "../src/adb-wire.ts";
 import { lockOf } from "../src/android-versions.ts";
 import { LAN_CHANNEL, PHONES_CHANNEL, PHONES_MAX, PHONE_N_KEY, cpuLock, heldNames, holdStore, lanAddress, phoneNumberLock, phonesMessage, savedLock, storeLock, takePhoneNumber, whileFree } from "../src/phone-locks.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
+import { LAN_PEERS } from "../../js/core/net-lan.ts";
 
 test("fakeLocks: shared requests together, an exclusive one alone, in the order asked; ifAvailable never waits", async () => {
 	const locks = fakeLocks(), seen: string[] = [], ends = new Map<string, () => void>();
@@ -206,4 +207,9 @@ test("phonesMessage: a save, a rename asked, answered at once and done, a delete
 		assert.equal(phonesMessage(bad), null, JSON.stringify(bad));
 	// "runs" carries no name.
 	assert.deepEqual(phonesMessage({ kind: "runs", v: "17", id, name: "x" }), null);
+});
+
+test("PHONES_MAX equals the LAN's LAN_PEERS: every phone number has a LAN address", () => {
+	assert.equal(PHONES_MAX, LAN_PEERS);
+	assert.equal(lanAddress(PHONES_MAX - 1), "10.0.2.22");
 });

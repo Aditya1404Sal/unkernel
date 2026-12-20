@@ -44,6 +44,7 @@ import {
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
+import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
@@ -1351,4 +1352,27 @@ test("phones: Open here's question: Save and open saves, then opens; Open opens;
 	assert.deepEqual([opened.length, androidUi.get().openAsk], [2, null], "Cancel: nothing opens");
 	answerOpenAsk("open");
 	assert.equal(opened.length, 2, "no question, no answer");
+});
+
+test("lanShown: the tab's LAN address while its machine has one and the Network preset is not Offline, whatever the relay says", (t) => {
+	const phone = androidUi.get().debug.phone;
+	t.after(() => {
+		uiLan(null);
+		setNet(null);
+		uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: "fast" } }));
+	});
+	assert.equal(androidUi.get().lan, null);
+	assert.equal(lanShown(androidUi.get()), null, "no machine on the LAN");
+	uiLan("10.0.2.16");
+	assert.equal(androidUi.get().lan, "10.0.2.16");
+	for (const net of ["on", "off", null] as const) {
+		setNet(net);
+		assert.equal(lanShown(androidUi.get()), "10.0.2.16", `relay ${net}`);
+	}
+	uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: "offline" } }));
+	assert.equal(lanShown(androidUi.get()), null, "Offline takes the phone off the LAN too");
+	uiPhoneDebug(phone, (d) => ({ device: { ...d.device, net: "3g" } }));
+	assert.equal(lanShown(androidUi.get()), "10.0.2.16");
+	uiLan(null);
+	assert.equal(lanShown(androidUi.get()), null, "the machine ended");
 });
