@@ -1285,7 +1285,7 @@ export async function wakeAfterSnapshot(vm: KernelHandle, ms = WAKE_EXEC_MS): Pr
 
 /** The limits of wakeAfterRestore (ms): a wake's and the renewal's, the wake's tries and the pause between them. */
 export interface RestoreWakeLimits { wakeMs: number; renewMs: number; tries: number; pauseMs: number }
-const RESTORE_WAKE: RestoreWakeLimits = { wakeMs: WAKE_EXEC_MS, renewMs: RENEW_EXEC_MS, tries: 3, pauseMs: 2000 };
+export const RESTORE_WAKE: RestoreWakeLimits = { wakeMs: WAKE_EXEC_MS, renewMs: RENEW_EXEC_MS, tries: 3, pauseMs: 2000 };
 
 /** What wakeAfterRestore did: why the wake failed after its tries, and why the renewal did; "" for each that ran or had nothing to do. */
 export interface RestoreWake { wake: string; network: string }

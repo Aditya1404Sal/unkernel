@@ -8,11 +8,14 @@
 //   node --test web/test/android-renew.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { NETWORK_RENEW, SCANOUT_WAKE } from "../src/android-manifest.ts";
-import { IDS_MS, STATS_OFF_SH, newAndroidId, newStableSecret, renewFor, renewIds, renewIdsSh, restoreWake, statsOff } from "../src/android-renew.ts";
+import { NETWORK_RENEW, RESTORE_WAKE, SCANOUT_WAKE } from "../src/android-manifest.ts";
+import { IDS_MS, STATS_OFF_SH, idStep, newAndroidId, newStableSecret, renewFor, renewIds, renewIdsSh, restoreWake, statsOff } from "../src/android-renew.ts";
 
 /**
  * A fake machine: each exec() is answered by `answer` (never, when it returns undefined; a rejection, when it returns
@@ -45,6 +48,16 @@ const fixed = (bytes: number[]) => {
 };
 const ID = "0123456789abcdef", SECRET = "fe01:0db8:85a3:0042:1000:8a2e:0370:7334";
 const SECRET_RE = /^[0-9a-f]{4}(?::[0-9a-f]{4}){7}$/;
+/** The scanout wake's limits, short: the ID step takes its tries and pause from them. */
+const WAKE_FAST = { wakeMs: 200, renewMs: 200, tries: 3, pauseMs: 10 };
+const kinds = (calls: Array<{ cmd: string }>) => calls.map((c) => (isIds(c.cmd) ? "ids" : c.cmd));
+/** android.ts as text, and a function of it from its header to its end. */
+const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+const bodyOf = (from: string) => {
+	const at = page.indexOf(from);
+	assert.ok(at >= 0, from);
+	return page.slice(at, page.indexOf("\n}\n", at));
+};
 
 test("newAndroidId: 16 lowercase hex from the page's randomness", (t) => {
 	const asked: number[] = [];
@@ -93,8 +106,7 @@ test("renewIdsSh: holds only the hex id and the address it was given", () => {
 	const rows = [
 		"settings put secure android_id <id>",
 		"setprop persist.netd.stable_secret <secret>",
-		"echo <secret>",
-		"/proc/sys/net/ipv6/conf/eth0/stable_secret",
+		"echo <secret> 2>/dev/null > /proc/sys/net/ipv6/conf/eth0/stable_secret",
 		"am force-stop com.google.android.gms",
 		"sed -i '/name=\"device_profile_serial\"/d' /data/data/com.google.android.gms/shared_prefs/com.google.android.gms_preferences.xml",
 	];
@@ -120,11 +132,11 @@ test("restoreWake: with renew, the ID step runs before SCANOUT_WAKE and NETWORK_
 	const on = fakeVm((cmd) => { order.push(isIds(cmd) ? "ids" : cmd); return {}; });
 	const r = await restoreWake(on.vm, {
 		renew: true, network: true,
-		renewed: (why, ms) => order.push(`renewed "${why}" ${typeof ms}`),
+		renewed: (why, ms, tries) => order.push(`renewed "${why}" ${typeof ms} ${tries}`),
 		woke: (why) => order.push(`woke "${why}"`),
 	});
 	assert.deepEqual(r, { wake: "", network: "", ids: "" });
-	assert.deepEqual(order, ["ids", 'renewed "" number', SCANOUT_WAKE, 'woke ""', NETWORK_RENEW], "the IDs, then the wake, then the link bounce");
+	assert.deepEqual(order, ["ids", 'renewed "" number 1', SCANOUT_WAKE, 'woke ""', NETWORK_RENEW], "the IDs, then the wake, then the link bounce");
 	assert.equal(on.calls.filter((c) => isIds(c.cmd)).length, 1, "one command");
 	// Without renew (a continue, a loaded file, a received share): the wake and the renewal only, as before.
 	const kept = fakeVm(() => ({}));
@@ -139,23 +151,108 @@ test("restoreWake: with renew, the ID step runs before SCANOUT_WAKE and NETWORK_
 });
 
 test("restoreWake: a failed or late ID renewal still runs the scanout wake and the network renewal", async () => {
+	// The ID step gets the scanout wake's tries and pause.
+	assert.deepEqual([RESTORE_WAKE.tries, RESTORE_WAKE.pauseMs], [3, 2000]);
 	const failed = fakeVm((cmd) => (isIds(cmd) ? { exitCode: 1, stderr: "not renewed: netd eth0\n" } : {}));
-	const whys: string[] = [];
-	const r = await restoreWake(failed.vm, { renew: true, network: true, renewed: (why) => whys.push(why) });
+	const told: string[] = [];
+	const r = await restoreWake(failed.vm, { renew: true, network: true, renewed: (why, _ms, tries) => told.push(`${why} / ${tries}`) }, { idsMs: 200, wake: WAKE_FAST });
 	assert.deepEqual(r, { wake: "", network: "", ids: "the IDs were not renewed (netd, eth0)" });
-	assert.deepEqual(whys, ["the IDs were not renewed (netd, eth0)"]);
-	assert.deepEqual(failed.calls.map((c) => (isIds(c.cmd) ? "ids" : c.cmd)), ["ids", SCANOUT_WAKE, NETWORK_RENEW]);
+	assert.deepEqual(told, ["the IDs were not renewed (netd, eth0) / 3"], "told once, after the last try");
+	assert.deepEqual(kinds(failed.calls), ["ids", "ids", "ids", SCANOUT_WAKE, NETWORK_RENEW], "three tries, then the wake and the renewal");
+	assert.equal(new Set(failed.calls.slice(0, 3).map((c) => c.cmd)).size, 1, "the same values on every try");
+	const two = fakeVm((cmd) => (isIds(cmd) ? { exitCode: 1 } : {}));
+	await restoreWake(two.vm, { renew: true, network: false }, { idsMs: 200, wake: { ...WAKE_FAST, tries: 2 } });
+	assert.deepEqual(kinds(two.calls), ["ids", "ids", SCANOUT_WAKE], "the wake's count of tries");
 	const late = fakeVm((cmd) => (isIds(cmd) ? undefined : {}));
 	const t0 = performance.now();
-	const l = await restoreWake(late.vm, { renew: true, network: true }, { idsMs: 50 });
+	const l = await restoreWake(late.vm, { renew: true, network: true }, { idsMs: 50, wake: WAKE_FAST });
 	assert.deepEqual(l, { wake: "", network: "", ids: "the IDs were not renewed: no answer within 0.05 s" });
-	assert.ok(performance.now() - t0 < 3000, "the limit, not more");
-	assert.equal(late.calls[0]!.signal?.aborted, true, "the ID step's shell is killed at its limit");
-	assert.deepEqual(late.calls.map((c) => (isIds(c.cmd) ? "ids" : c.cmd)), ["ids", SCANOUT_WAKE, NETWORK_RENEW]);
+	assert.ok(performance.now() - t0 < 6000, "the limits, not more");
+	assert.ok(late.calls.slice(0, 3).every((c) => c.signal?.aborted), "each try's shell is killed at its limit");
+	assert.deepEqual(kinds(late.calls), ["ids", "ids", "ids", SCANOUT_WAKE, NETWORK_RENEW]);
 	const broken = fakeVm((cmd) => (isIds(cmd) ? new Error("kwtty: the connection failed") : {}));
-	assert.deepEqual(await restoreWake(broken.vm, { renew: true, network: true }),
+	assert.deepEqual(await restoreWake(broken.vm, { renew: true, network: true }, { idsMs: 200, wake: WAKE_FAST }),
 		{ wake: "", network: "", ids: "the IDs were not renewed: kwtty: the connection failed" });
-	assert.deepEqual(broken.calls.map((c) => (isIds(c.cmd) ? "ids" : c.cmd)), ["ids", SCANOUT_WAKE, NETWORK_RENEW]);
+	assert.deepEqual(kinds(broken.calls), ["ids", "ids", "ids", SCANOUT_WAKE, NETWORK_RENEW]);
+});
+
+test("restoreWake: a first try that fails and a second that succeeds use the same values", async () => {
+	const once = fakeVm((cmd, n) => (isIds(cmd) && n === 1 ? { exitCode: 1, stderr: "not renewed: android_id\n" } : {}));
+	const step = idStep();
+	const told: Array<[string, number]> = [];
+	const r = await restoreWake(once.vm, { renew: true, network: true, step, renewed: (why, _ms, tries) => told.push([why, tries]) }, { idsMs: 200, wake: WAKE_FAST });
+	assert.deepEqual(r, { wake: "", network: "", ids: "" });
+	assert.deepEqual(told, [["", 2]], "ok on the second try");
+	assert.deepEqual(kinds(once.calls), ["ids", "ids", SCANOUT_WAKE, NETWORK_RENEW]);
+	assert.equal(once.calls[0]!.cmd, once.calls[1]!.cmd, "one id and one secret, sent twice");
+	assert.equal(step.done, true);
+	// A step that has set its IDs runs nothing again.
+	assert.equal(await step.run(once.vm), "");
+	assert.equal(once.calls.length, 4);
+});
+
+test("a save after three failed tries runs the ID step first: the same values, one try, no wake and no network renewal", async () => {
+	let up = false;
+	const vm = fakeVm((cmd) => (isIds(cmd) && !up ? { exitCode: 1, stderr: "not renewed: netd\n" } : {}));
+	const step = idStep();
+	assert.equal((await restoreWake(vm.vm, { renew: true, network: true, step }, { idsMs: 200, wake: WAKE_FAST })).ids, "the IDs were not renewed (netd)");
+	assert.equal(step.done, false);
+	const tried = vm.calls[0]!.cmd, before = vm.calls.length;
+	// Still failing: the save's run says why, and stays owed.
+	assert.equal(await step.run(vm.vm), "the IDs were not renewed (netd)");
+	up = true;
+	assert.equal(await step.run(vm.vm), "");
+	assert.deepEqual(vm.calls.slice(before).map((c) => c.cmd), [tried, tried], "the restore's command, once per save");
+	assert.equal(step.done, true);
+	// android.ts: every save (Save snapshot, Save my phone and its copy, Download, Share) waits for the wake's tweaks,
+	// then runs what the restore still owes, before its snapshot.
+	const wait = bodyOf("async function waitForTweaks(");
+	assert.match(wait, /\tawait tweaks\.done;\n\tawait renewOwed\(\);$/);
+	assert.equal(page.split("await waitForTweaks();").length - 1, 3);
+	const owed = bodyOf("async function renewOwed(");
+	assert.match(owed, /const why = await owed\.step\.run\(owed\.vm\);/);
+	assert.match(owed, /\} else \{\n\t\tidsOwed = null;/);
+	assert.ok(!/restoreWake|wakeAfterRestore|NETWORK_RENEW|SCANOUT_WAKE/.test(owed), "no wake and no link bounce");
+	const wake = bodyOf("async function wakeRestored(");
+	assert.match(wake, /\n\tconst step = from\.renew \? idStep\(\) : undefined;\n\tidsOwed = null;\n/);
+	assert.match(wake, /\n\t\t\tif \(why && step\) idsOwed = \{ vm, step \};\n/);
+	assert.equal(page.match(/idsOwed = \{/g)?.length, 1, "owed only by a restore whose tries all failed");
+});
+
+test("renewIdsSh: a missing microG prefs file or eth0 is no failure; a refused part is named, its value never printed", { skip: process.platform === "win32" }, (t) => {
+	const PREFS = "/data/data/com.google.android.gms/shared_prefs/com.google.android.gms_preferences.xml";
+	const ETH0 = "/proc/sys/net/ipv6/conf/eth0/stable_secret";
+	const sh = renewIdsSh(ID, SECRET);
+	assert.ok(sh.includes(`[ ! -f ${PREFS} ] || sed -i '/name="device_profile_serial"/d' ${PREFS} 2>/dev/null || w="$w serial"`), "microG's prefs");
+	assert.ok(sh.includes(`[ ! -e ${ETH0} ] || echo ${SECRET} 2>/dev/null > ${ETH0} || w="$w eth0"`), "eth0's secret");
+	// The script runs in this computer's sh with the guest's two paths moved into a folder of its own and the Android
+	// programs stubbed: nothing of the computer's is written.
+	const dir = mkdtempSync(path.join(tmpdir(), "renew-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const prefs = `${dir}/gms.xml`, eth0 = `${dir}/stable_secret`;
+	const local = sh.split(PREFS).join(prefs).split(ETH0).join(eth0);
+	assert.ok(!local.includes(PREFS) && !local.includes(ETH0));
+	mkdirSync(`${dir}/bin`);
+	// settings, setprop and am fail when FAIL_<name> is set, printing their arguments as Android's setprop does.
+	for (const n of ["settings", "setprop", "am"])
+		writeFileSync(`${dir}/bin/${n}`, `#!/bin/sh\n[ "\${FAIL_${n}:-0}" = 0 ] || { echo "Failed to set: $*" >&2; echo "$*"; exit 1; }\n`, { mode: 0o755 });
+	// toybox's `sed -i '/re/d' FILE` for this one expression.
+	writeFileSync(`${dir}/bin/sed`, '#!/bin/sh\n[ "$1" = -i ] && [ -f "$3" ] || exit 2\ngrep -v device_profile_serial "$3" > "$3.new" && mv "$3.new" "$3"\n', { mode: 0o755 });
+	const run = (env: Record<string, string> = {}) => spawnSync("/bin/sh", ["-c", local], { env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, ...env }, encoding: "utf8" });
+	let r = run();
+	assert.equal(r.status, 0, "neither file: ok");
+	assert.equal(r.stdout + r.stderr, "");
+	writeFileSync(prefs, '<map>\n    <string name="device_profile_serial">x</string>\n    <string name="device_profile">auto</string>\n</map>\n');
+	writeFileSync(eth0, "");
+	r = run();
+	assert.equal(r.status, 0, "both files: ok");
+	assert.equal(readFileSync(eth0, "utf8"), `${SECRET}\n`);
+	const xml = readFileSync(prefs, "utf8");
+	assert.ok(!xml.includes("device_profile_serial") && xml.includes('name="device_profile"'), "the serial's line only");
+	r = run({ FAIL_settings: "1", FAIL_setprop: "1" });
+	assert.equal(r.status, 1);
+	assert.equal(r.stderr, "not renewed: android_id netd\n");
+	assert.ok(!`${r.stdout}${r.stderr}`.includes(ID) && !`${r.stdout}${r.stderr}`.includes(SECRET), "no value printed");
 });
 
 test("renewIds: two phones get two different ids (the step holds no state)", async () => {
@@ -214,14 +311,14 @@ test("renew: facts record ok and ms only, never an id", async () => {
 		assert.ok(!w.includes(i) && !w.includes(s), "no value in the reason");
 		assert.ok(!w.includes(s.replace(/(^|:)0+(?=[0-9a-f])/g, "$1")), "nor the secret's short form");
 	}
-	// android.ts keeps whether it ran and how long it took; the status line says renewed or why not.
-	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
-	const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
-	assert.equal(code.match(/facts\.renew\b/g)?.length, 1, "set in one place");
-	assert.ok(src.includes("facts.renew = { ok: !why, ms };"));
-	const at = src.indexOf("async function wakeRestored(");
-	const wake = src.slice(at, src.indexOf("\n}\n", at));
-	assert.match(wake, /renewed: \(why, ms\) => \{/);
-	assert.ok(wake.includes('"IDs renewed"'));
-	assert.ok(!/renewIds|newAndroidId|newStableSecret|renewIdsSh/.test(src), "android.ts never holds a value");
+	// android.ts keeps whether the phone has its own IDs, the restore's ms and tries, and each save's run: no value.
+	const code = page.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+	assert.match(page, /\ninterface RenewFacts \{ ok: boolean; ms: number; tries: number; atSave\?: Array<\{ ok: boolean; ms: number \}> \}\n/);
+	assert.equal(code.match(/facts\.renew\b/g)?.length, 2, "set by the restore, updated by a save's run");
+	assert.ok(code.includes("facts.renew = { ok: !why, ms, tries } satisfies RenewFacts;"));
+	assert.ok(code.includes("const f = facts.renew as RenewFacts;"));
+	const wake = bodyOf("async function wakeRestored(");
+	assert.match(wake, /renewed: \(why, ms, tries\) => \{/);
+	assert.ok(wake.includes("IDs renewed"));
+	assert.ok(!/renewIds|newAndroidId|newStableSecret|renewIdsSh/.test(page), "android.ts never holds a value");
 });

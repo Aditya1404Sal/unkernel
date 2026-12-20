@@ -163,7 +163,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { adbBridge } from "./android-adb.ts";
 import { debugSession } from "./android-debug.ts";
 import { deviceControl } from "./android-device.ts";
-import { renewFor, restoreWake, statsOff } from "./android-renew.ts";
+import { idStep, renewFor, restoreWake, statsOff, type IdStep } from "./android-renew.ts";
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
@@ -605,10 +605,11 @@ const night = new NightMode(nightThenWake((mode) => setNight(nightVm!, mode), ()
  */
 const tweaks = new WakeWait();
 const WAKE_WAIT_CAP_MS = 60000;
-/** A save's wait for the wake's tweaks, its status line `save` saying so while it waits. */
+/** A save's wait for the wake's tweaks, its status line `save` saying so while it waits; then the IDs a restore still owes (renewOwed). */
 async function waitForTweaks() {
 	if (tweaks.waiting) status("save", `${SAVE_WAITS_WAKE} (${secs()} s)`);
 	await tweaks.done;
+	await renewOwed();
 }
 /** Once per wake (android-idle.ts wakeTweaks): the night mode and the animation scales. Outcomes in the host log. */
 function tweak(vm: KernelHandle) {
@@ -2226,14 +2227,20 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 	const restored = `restored${tries > 1 ? " on its second try" : ""} at ${secs()} s (saved on ${from.m.gpu.renderer || "an unnamed WebGL2"}); the page draws the GPU's scanout`;
 	facts.restore = { outcome: "restored", ...(tries > 1 ? { tries } : {}) };
 	status("snapshot", `${restored}; ${from.renew ? "renewing its IDs" : "waking it"}`);
+	// The phone's new IDs, made once: each try, and a save's run if every try fails, sets the same ones.
+	const step = from.renew ? idStep() : undefined;
+	idsOwed = null;
 	let base = restored, woke = restored;
 	const r = await restoreWake(vm, {
 		renew: from.renew, network: !!net,
-		renewed: (why, ms) => {
-			facts.renew = { ok: !why, ms };
-			if (why) log(`[host] android: ${why}`);
+		step,
+		renewed: (why, ms, tries) => {
+			facts.renew = { ok: !why, ms, tries } satisfies RenewFacts;
+			const said = why ? `${why} after ${tries} ${tries > 1 ? "tries" : "try"}; the next save sets them first` : `IDs renewed${tries > 1 ? ` on try ${tries}` : ""}`;
+			if (why) log(`[host] android: ${said}`);
 			else mark("ids_renewed");
-			base = `${restored}; ${why || "IDs renewed"}`;
+			if (why && step) idsOwed = { vm, step };
+			base = `${restored}; ${said}`;
 			status("snapshot", `${base}; waking it`);
 		},
 		woke: (why) => {
@@ -2255,6 +2262,36 @@ async function wakeRestored(vm: WorkerKernel, from: Restored) {
 	} else {
 		mark("network_renewed");
 		status("snapshot", `${woke}; network renewed at ${secs()} s`);
+	}
+}
+
+/** facts.renew: whether the phone has IDs of its own, the restore's step (its ms and tries), and each save's run. */
+interface RenewFacts { ok: boolean; ms: number; tries: number; atSave?: Array<{ ok: boolean; ms: number }> }
+/** The running phone's ID step while no run has set its IDs: each save runs it first (renewOwed). */
+let idsOwed: { vm: KernelHandle; step: IdStep } | null = null;
+/** What a save's run adds to the status line `snapshot` (a later run replaces it). */
+const BEFORE_SAVE = "; before a save, ";
+
+/**
+ * Before a save: the IDs the restore could not set, set now with the same values (one try, no network renewal: the
+ * next renewal makes the address from the new secret); facts.renew and the status line `snapshot` say how it went.
+ */
+async function renewOwed() {
+	const owed = idsOwed;
+	if (!owed) return;
+	const t0 = performance.now();
+	const why = await owed.step.run(owed.vm);
+	const f = facts.renew as RenewFacts;
+	f.ok = !why;
+	(f.atSave ??= []).push({ ok: !why, ms: Math.round(performance.now() - t0) });
+	const line = (state.snapshot ?? "restored").split(BEFORE_SAVE)[0];
+	if (why) {
+		log(`[host] android: before a save, ${why}; the next save tries again`);
+		status("snapshot", `${line}${BEFORE_SAVE}${why}; the next save tries again`);
+	} else {
+		idsOwed = null;
+		mark("ids_renewed");
+		status("snapshot", `${line}${BEFORE_SAVE}IDs renewed at ${secs()} s`);
 	}
 }
 
