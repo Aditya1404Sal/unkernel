@@ -107,6 +107,8 @@ export interface DataDiskSpec extends SpecCommon {
 	/** Store name and format version (default "kwdata", "v1"). */
 	name?: string;
 	version?: string;
+	/** A store of its own beside others of this name and format: kwdisk:<name>-<version>-<instance>. */
+	instance?: string;
 	snapshotLimit?: number;
 	/** The disk's size in bytes: a new or smaller saved disk is made or grown this large, never shrunk (openDataDisk()'s `size`). */
 	size?: number;

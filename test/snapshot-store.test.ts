@@ -2,14 +2,15 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // A snapshot's data disk kept under another IndexedDB store (core/snapshot.ts onStore): the record names the new store
 // with the disk's size, uid and generation, so the restore's disk check passes on that store and on no other disk; and
-// another phone's store of the same format is not "another format version" (web/disk.ts otherFormatStore).
+// another phone's store of the same format is not "another format version" (web/disk.ts otherFormatStore). A data disk's
+// instance (DataDiskNameOptions.instance) is its own store of the format, and no log line names its value.
 //
 //   node --test test/snapshot-store.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CowDisk, ZeroBase, type DiskSnapshotState, type OverlayStore } from "../js/core/block.ts";
 import { onStore, snapshotDiskMismatch } from "../js/core/snapshot.ts";
-import { otherFormatStore } from "../js/web/disk.ts";
+import { dataDiskStore, otherFormatNote, otherFormatStore } from "../js/web/disk.ts";
 
 const SIZE = 4294967296, UID = "3a7f00c0ffee", ID = "3f9c0a7d5e21b864";
 const PHONE = `kwdisk:android-gpu1-${ID}`;
@@ -65,17 +66,33 @@ test("onStore: a record that is not a kwdisk store is refused", () => {
 	refused([SET], 0, "kwdisk:a b");
 });
 
-test("otherFormatStore: another phone's store of the same format is not another format version", () => {
-	// The phone's own store, the version's store and another phone's of the same format: none is another format.
-	for (const db of [PHONE, "kwdisk:android-gpu1", "kwdisk:android-gpu1-0000000000000001"]) {
-		assert.equal(otherFormatStore(db, "android", `gpu1-${ID}`), false, db);
-		assert.equal(otherFormatStore(db, "android", "gpu1"), false, db);
-	}
-	// Another format version, its phones' stores too.
-	assert.equal(otherFormatStore("kwdisk:android-gpu0", "android", `gpu1-${ID}`), true);
+test("otherFormatStore: compares the format version only; an instance's store is of its format", () => {
+	// The version's store and two instances' stores of the same format: none is another format.
+	for (const db of [PHONE, "kwdisk:android-gpu1", "kwdisk:android-gpu1-0000000000000001"]) assert.equal(otherFormatStore(db, "android", "gpu1"), false, db);
+	// Another format version, its instances' stores too.
+	assert.equal(otherFormatStore("kwdisk:android-gpu0", "android", "gpu1"), true);
 	assert.equal(otherFormatStore("kwdisk:android-gpu0-0000000000000001", "android", "gpu1"), true);
+	assert.equal(otherFormatStore("kwdisk:android-gpu1x", "android", "gpu1"), true);
 	// Another disk's stores are not this one's at all.
 	assert.equal(otherFormatStore("kwdisk:android15-gpu1", "android", "gpu1"), false);
 	assert.equal(otherFormatStore("kwdisk:kwdata-v1", "android", "gpu1"), false);
 	assert.equal(otherFormatStore("kwdisk:kwdata-v0", "kwdata", "v1"), true);
+});
+
+test("an instance: its store kwdisk:<name>-<version>-<instance> and its identity; the store's log name hides the value", () => {
+	const { store, identity } = dataDiskStore(SIZE, { name: "android", version: "gpu1", instance: ID });
+	assert.equal(store.name, PHONE);
+	assert.equal(identity, `android-gpu1-${ID} size=${SIZE} bs=4096`);
+	assert.equal(store.shown, "kwdisk:android-gpu1-<instance>");
+	const plain = dataDiskStore(SIZE, { name: "android", version: "gpu1" });
+	assert.deepEqual([plain.store.name, plain.store.shown, plain.identity], ["kwdisk:android-gpu1", "kwdisk:android-gpu1", `android-gpu1 size=${SIZE} bs=4096`]);
+	assert.throws(() => dataDiskStore(SIZE, { name: "android", version: "gpu1", instance: "a b" }), /instance/);
+});
+
+test("otherFormatNote: counts the stores of other format versions and names none", () => {
+	const dbs = [`kwdisk:android-gpu0-${ID}`, "kwdisk:android-gpu0", PHONE, "kwdisk:android-gpu1", "kwdisk:kwdata-v1"];
+	assert.equal(otherFormatNote(dbs, "android", "gpu1"), "[host] data disk: IndexedDB also has 2 data disks of android saved by another format version; they are kept but not attached");
+	assert.equal(otherFormatNote(dbs.slice(1), "android", "gpu1"), "[host] data disk: IndexedDB also has 1 data disk of android saved by another format version; it is kept but not attached");
+	assert.equal(otherFormatNote([PHONE, "kwdisk:android-gpu1"], "android", "gpu1"), null);
+	assert.ok(!otherFormatNote(dbs, "android", "gpu1")!.includes(ID));
 });

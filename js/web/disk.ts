@@ -42,17 +42,21 @@ const newUid = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16
 export interface IdbStoreOptions {
 	log?: ((msg: string) => void) | null;
 	durability?: IDBTransactionDurability;
+	/** The name its log lines give (default `name`): a data disk's instance shows as <instance>. */
+	shown?: string;
 }
 
 /** Overlay persistence in IndexedDB: database "kwdisk:<name>". */
 export class IdbStore implements OverlayStore {
 	readonly name: string;
+	readonly shown: string;
 	log: (msg: string) => void;
 	durability: IDBTransactionDurability;
 	dbp: Promise<IDBDatabase> | null = null;
 
-	constructor(name: string, { log = null, durability = "strict" }: IdbStoreOptions = {}) {
+	constructor(name: string, { log = null, durability = "strict", shown }: IdbStoreOptions = {}) {
 		this.name = `kwdisk:${name}`;
+		this.shown = shown ?? this.name;
 		this.log = log ?? ((m) => console.warn(m));
 		this.durability = durability;
 	}
@@ -70,7 +74,7 @@ export class IdbStore implements OverlayStore {
 				const db = r.result;
 				db.onversionchange = () => {
 					// Another tab deletes or upgrades the database: let it.
-					this.log(`[host] ${this.name}: closing the IndexedDB connection (version change requested elsewhere)`);
+					this.log(`[host] ${this.shown}: closing the IndexedDB connection (version change requested elsewhere)`);
 					db.close();
 					if (this.dbp === p) this.dbp = null;
 				};
@@ -79,7 +83,7 @@ export class IdbStore implements OverlayStore {
 				resolve(db);
 			};
 			r.onerror = () => reject(r.error);
-			r.onblocked = () => this.log(`[host] ${this.name}: waiting for another tab to release IndexedDB`);
+			r.onblocked = () => this.log(`[host] ${this.shown}: waiting for another tab to release IndexedDB`);
 		});
 		this.dbp = p;
 		p.catch(() => { if (this.dbp === p) this.dbp = null; });
@@ -117,7 +121,7 @@ export class IdbStore implements OverlayStore {
 		} catch (e) {
 			const err = e as Error;
 			if (!retry || err?.name === "QuotaExceededError") throw e;
-			this.log(`[host] ${this.name}: ${err?.name ?? "error"}: ${err?.message ?? e}; reopening and retrying once`);
+			this.log(`[host] ${this.shown}: ${err?.name ?? "error"}: ${err?.message ?? e}; reopening and retrying once`);
 			if (this.dbp) {
 				try { (await this.dbp).close(); } catch {}
 				this.dbp = null;
@@ -163,7 +167,7 @@ export class IdbStore implements OverlayStore {
 			return { keys: new Set(keys as number[]), initialized: !!init, gen: typeof gen === "number" ? gen : 0, uid };
 		});
 		if (res.cleared !== undefined) {
-			this.log(`[host] ${this.name}: THE SAVED CHANGES WERE DROPPED: they belong to another image ` +
+			this.log(`[host] ${this.shown}: THE SAVED CHANGES WERE DROPPED: they belong to another image ` +
 				`("${res.cleared}", now "${identity}")`);
 		}
 		return res;
@@ -426,6 +430,8 @@ export interface DataDiskNameOptions {
 	name?: string;
 	/** Format version, default DATA_DISK_VERSION. */
 	version?: string;
+	/** A store of its own beside others of this name and format: kwdisk:<name>-<version>-<instance> (letters, digits, _ and -). */
+	instance?: string;
 	log?: (msg: string) => void;
 	/** Default "idb". */
 	backend?: DataDiskBackend;
@@ -433,10 +439,19 @@ export interface DataDiskNameOptions {
 	dir?: OpfsDiskDir;
 }
 
-/** The store of a data disk: database "kwdisk:<name>-<version>" and its identity. */
-export function dataDiskStore(size: number, { name = DATA_DISK_NAME, version = DATA_DISK_VERSION, log }: DataDiskNameOptions = {}): { store: IdbStore; identity: string } {
-	const id = `${name}-${version}`;
-	return { store: new IdbStore(id, { log }), identity: `${id} size=${size} bs=${BLOCK}` };
+/** A data disk's store id, <name>-<version>[-<instance>], and the same for log lines, with <instance> in place of its value. */
+function diskId({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance }: DataDiskNameOptions): { id: string; shown: string; hide: (s: string) => string } {
+	const base = `${name}-${version}`;
+	if (instance === undefined) return { id: base, shown: base, hide: (s) => s };
+	if (!/^[\w-]+$/.test(instance)) throw new Error("instance: letters, digits, _ and - only");
+	const id = `${base}-${instance}`, shown = `${base}-<instance>`;
+	return { id, shown, hide: (s) => s.split(id).join(shown) };
+}
+
+/** The store of a data disk: database "kwdisk:<name>-<version>" (an instance's "-<instance>" after it) and its identity. */
+export function dataDiskStore(size: number, o: DataDiskNameOptions = {}): { store: IdbStore; identity: string } {
+	const { id, shown } = diskId(o);
+	return { store: new IdbStore(id, { log: o.log, shown: `kwdisk:${shown}` }), identity: `${id} size=${size} bs=${BLOCK}` };
 }
 
 /** Appended to the IndexedDB identity of a data disk moved to OPFS or set aside for a new one (its blocks go with clearMovedDataDisk(); the meta stays). */
@@ -446,10 +461,10 @@ export const isFencedIdentity = (id: string): boolean => id.endsWith(DATA_DISK_F
 export const fencedIdentity = (id: string): string => (isFencedIdentity(id) ? id : id + DATA_DISK_FENCE);
 const unfencedIdentity = (id: string): string => (isFencedIdentity(id) ? id.slice(0, -DATA_DISK_FENCE.length) : id);
 
-/** The size in a data disk identity of this name and version (dataDiskStore()), else undefined. */
-function identitySize(identity: string | undefined, name: string, version: string): number | undefined {
+/** The size in a data disk identity of store id `id` (dataDiskStore()), else undefined. */
+function identitySize(identity: string | undefined, id: string): number | undefined {
 	const m = identity?.match(/^(.*) size=(\d+) bs=(\d+)$/);
-	return m && m[1] === `${name}-${version}` && Number(m[3]) === BLOCK ? Number(m[2]) : undefined;
+	return m && m[1] === id && Number(m[3]) === BLOCK ? Number(m[2]) : undefined;
 }
 
 function formatError(message: string): Error {
@@ -462,8 +477,8 @@ function formatError(message: string): Error {
  * Does IndexedDB keep this data disk's database at all, whatever it holds (a reset cut off after its marker
  * included)? Nothing is opened or created; undefined where the browser cannot tell (no indexedDB.databases()).
  */
-export function dataDiskStored({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION }: DataDiskNameOptions = {}): Promise<boolean | undefined> {
-	return idbHas(dataDiskStore(0, { name, version }).store.name);
+export function dataDiskStored({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance }: DataDiskNameOptions = {}): Promise<boolean | undefined> {
+	return idbHas(dataDiskStore(0, { name, version, instance }).store.name);
 }
 
 /** Does IndexedDB have this database? undefined where it cannot tell (no indexedDB.databases()). */
@@ -533,19 +548,20 @@ async function decodeTemplate(template: OpenDataDiskOptions["template"]): Promis
 const wantSize = (tpl: KwsparseImage, size: number | undefined) =>
 	size !== undefined && size > 0 ? Math.max(tpl.size, Math.floor(size / BLOCK) * BLOCK) : undefined;
 
-async function openIdbDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, template, mode = "persistent",
+async function openIdbDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, template, mode = "persistent",
 	snapshotLimit = 64 * 1048576, size, log = (m) => console.warn(m), onError }: OpenDataDiskOptions): Promise<CowDisk> {
 	const tpl = await decodeTemplate(template);
 	const haveIdb = typeof indexedDB !== "undefined";
 	const want = wantSize(tpl, size);
-	const { store } = dataDiskStore(0, { name, version, log });
-	const idOf = (n: number) => dataDiskStore(n, { name, version }).identity;
+	const ids = diskId({ name, version, instance });
+	const { store } = dataDiskStore(0, { name, version, instance, log });
+	const idOf = (n: number) => dataDiskStore(n, { name, version, instance }).identity;
 
 	if (mode !== "persistent" || !haveIdb) {
 		let base = new SparseBase(want ?? tpl.size, tpl.map()), from = "the template";
 		if (haveIdb && snapshotLimit >= 0) {
 			try {
-				const saved = identitySize(await store.identity(), name, version);
+				const saved = identitySize(await store.identity(), ids.id);
 				const st = saved === undefined ? null : await store.open(idOf(saved), { onMismatch: "refuse", write: false });
 				if (saved !== undefined && st?.initialized && st.mismatch === undefined) {
 					if (snapshotLimit > 0 && st.keys.size * BLOCK <= snapshotLimit) {
@@ -572,9 +588,9 @@ async function openIdbDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERS
 	if (savedId !== undefined && isFencedIdentity(savedId)) {
 		await store.close();
 		throw formatError(`the data disk now lives in OPFS (this browser's origin private file system, where the page keeps it in worker mode); ` +
-			`IndexedDB ${store.name} only marks the move (its blocks are removed after it), and this page leaves it as it is`);
+			`IndexedDB ${store.shown} only marks the move (its blocks are removed after it), and this page leaves it as it is`);
 	}
-	let eff = identitySize(savedId, name, version) ?? want ?? tpl.size;
+	let eff = identitySize(savedId, ids.id) ?? want ?? tpl.size;
 	if (savedId !== undefined && want !== undefined && want > eff && await store.relabel(savedId, idOf(want))) {
 		log(`[host] data disk: grew from ${eff / 1073741824} GiB to ${want / 1073741824} GiB (the guest grows its file system at boot)`);
 		eff = want;
@@ -583,14 +599,14 @@ async function openIdbDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERS
 	const st = await store.open(identity, { onMismatch: "refuse" });
 	if (st.mismatch !== undefined) {
 		await store.close();
-		throw formatError(`the saved data disk is "${st.mismatch}", this page expects "${identity}"; it was left untouched`);
+		throw formatError(`the saved data disk is "${ids.hide(st.mismatch)}", this page expects "${ids.hide(identity)}"; it was left untouched`);
 	}
 	const d = new CowDisk(new ZeroBase(eff), { store, log, onError });
 	if (!st.initialized) {
 		const uid = await store.seed(tpl.indices.map((b, i) => [b, tpl.block(i).slice()]), identity);
 		d.adoptStore({ keys: new Set(tpl.indices), initialized: true, gen: 0, uid }, identity);
 		d.seeded = true;
-		log(`[host] data disk: created from the template (${tpl.indices.length} blocks) in IndexedDB ${store.name}`);
+		log(`[host] data disk: created from the template (${tpl.indices.length} blocks) in IndexedDB ${store.shown}`);
 	} else {
 		d.adoptStore(st, identity);
 	}
@@ -599,29 +615,29 @@ async function openIdbDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERS
 }
 
 /** The OpfsDisk of a data disk (its meta file taken: the lock), in a dedicated worker. */
-async function openOpfsDisk(name: string, version: string, { dir, log, onError, waitMs }: { dir?: OpfsDiskDir; log?: (m: string) => void; onError?: (e: unknown) => void; waitMs?: number }): Promise<OpfsDisk> {
-	const id = `${name}-${version}`;
+async function openOpfsDisk(id: string, { dir, log, onError, waitMs }: { dir?: OpfsDiskDir; log?: (m: string) => void; onError?: (e: unknown) => void; waitMs?: number }): Promise<OpfsDisk> {
 	return OpfsDisk.open(dir ?? await opfsDiskDir(id), { name: `kwdisk:${id}`, log, onError, waitMs });
 }
 
-async function openOpfsDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, template, mode = "persistent", size,
+async function openOpfsDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, template, mode = "persistent", size,
 	log = (m) => console.warn(m), onError, waitMs, dir }: OpenDataDiskOptions): Promise<OpfsDisk> {
 	if (mode !== "persistent") throw new Error("the OPFS data disk has no snapshot mode (use the IndexedDB backend for an in-memory copy)");
 	const tpl = await decodeTemplate(template);
 	const want = wantSize(tpl, size);
-	const idOf = (n: number) => dataDiskStore(n, { name, version }).identity;
-	const disk = await openOpfsDisk(name, version, { dir, log, onError, waitMs });
+	const ids = diskId({ name, version, instance });
+	const idOf = (n: number) => dataDiskStore(n, { name, version, instance }).identity;
+	const disk = await openOpfsDisk(ids.id, { dir, log, onError, waitMs });
 	try {
 		if (!disk.complete) {
-			if (disk.header) log(`[host] data disk: OPFS kwdisk/${name}-${version} was cut off while it was being made (${disk.header.origin ?? "a format"}): made again from the template`);
+			if (disk.header) log(`[host] data disk: OPFS kwdisk/${ids.shown} was cut off while it was being made (${disk.header.origin ?? "a format"}): made again from the template`);
 			const eff = want ?? tpl.size;
 			await disk.format({ identity: idOf(eff), size: eff, image: tpl, origin: "template" });
 			disk.seeded = true;
-			log(`[host] data disk: created from the template (${tpl.indices.length} blocks) in OPFS kwdisk/${name}-${version}`);
+			log(`[host] data disk: created from the template (${tpl.indices.length} blocks) in OPFS kwdisk/${ids.shown}`);
 		} else {
-			const saved = identitySize(disk.identity, name, version);
+			const saved = identitySize(disk.identity, ids.id);
 			if (saved === undefined || saved !== disk.size)
-				throw formatError(`the saved data disk is "${disk.identity}", this page expects "${idOf(want ?? disk.size)}"; it was left untouched`);
+				throw formatError(`the saved data disk is "${ids.hide(disk.identity ?? "")}", this page expects "${ids.hide(idOf(want ?? disk.size))}"; it was left untouched`);
 			if (want !== undefined && want > saved) {
 				disk.grow(want, idOf(want));
 				log(`[host] data disk: grew from ${saved / 1073741824} GiB to ${want / 1073741824} GiB (the guest grows its file system at boot)`);
@@ -634,23 +650,27 @@ async function openOpfsDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VER
 	}
 }
 
-/** A phone's own store of a format: kwdisk:<name>-<version>-<16 hex>. */
-const PHONE_TAIL = /-[0-9a-f]{16}$/;
-
-/** Whether IndexedDB database `db` is a data disk of `name` in another format than `version` (another phone's store of the same format is not). */
+/** Whether IndexedDB database `db` is a data disk of `name` in another format than `version` (an instance's store of `version` is not). */
 export function otherFormatStore(db: string, name: string, version: string): boolean {
 	const prefix = `kwdisk:${name}-`;
-	return db.startsWith(prefix) && db.slice(prefix.length).replace(PHONE_TAIL, "") !== version.replace(PHONE_TAIL, "");
+	if (!db.startsWith(prefix)) return false;
+	const rest = db.slice(prefix.length);
+	return rest !== version && !rest.startsWith(`${version}-`);
+}
+
+/** The log line for the data disks of `name` in other formats among `dbs` (counted: a store name may hold an instance), else null. */
+export function otherFormatNote(dbs: readonly string[], name: string, version: string): string | null {
+	const n = dbs.filter((db) => otherFormatStore(db, name, version)).length;
+	if (!n) return null;
+	return `[host] data disk: IndexedDB also has ${n} data disk${n === 1 ? "" : "s"} of ${name} saved by another format version; ${n === 1 ? "it is" : "they are"} kept but not attached`;
 }
 
 /** Log saved data disks of other format versions (kept, never attached). */
 async function warnOtherVersions(name: string, version: string, log: (msg: string) => void): Promise<void> {
 	if (typeof indexedDB?.databases !== "function") return;
 	try {
-		for (const db of await indexedDB.databases()) {
-			if (db.name !== undefined && otherFormatStore(db.name, name, version))
-				log(`[host] data disk: IndexedDB also has ${db.name}, saved by another format version; it is kept but not attached`);
-		}
+		const note = otherFormatNote((await indexedDB.databases()).flatMap((db) => (db.name === undefined ? [] : [db.name])), name, version);
+		if (note) log(note);
 	} catch {}
 }
 
@@ -663,16 +683,16 @@ async function warnOtherVersions(name: string, version: string, log: (msg: strin
  * GEN), for a snapshot that travels with its data disk; the image must be
  * that disk's content at the snapshot, which only its maker can vouch for.
  */
-export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = DATA_DISK_NAME, version = DATA_DISK_VERSION, size, log, backend = "idb", waitMs, dir, uid, gen }: DataDiskNameOptions & { size?: number; waitMs?: number; uid?: string; gen?: number } = {}): Promise<{ size: number; blocks: number; uid: string }> {
+export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, size, log, backend = "idb", waitMs, dir, uid, gen }: DataDiskNameOptions & { size?: number; waitMs?: number; uid?: string; gen?: number } = {}): Promise<{ size: number; blocks: number; uid: string }> {
 	const img = decodeKwsparse(await gunzipIfNeeded(bytes));
 	if (img.blockSize !== BLOCK) throw new Error(`block size ${img.blockSize}, need ${BLOCK}`);
 	if (size !== undefined && img.size !== size)
 		throw new Error(`the image is ${img.size} bytes, the data disk is ${size}`);
 	if (uid !== undefined && !/^[0-9a-f]{1,64}$/.test(uid)) throw new Error("uid: hex digits only");
 	if (gen !== undefined && !(Number.isSafeInteger(gen) && gen >= 0)) throw new Error("gen: a non-negative integer");
-	const { store, identity } = dataDiskStore(img.size, { name, version, log });
+	const { store, identity } = dataDiskStore(img.size, { name, version, instance, log });
 	if (backend === "opfs") {
-		const disk = await openOpfsDisk(name, version, { dir, log, waitMs });
+		const disk = await openOpfsDisk(diskId({ name, version, instance }).id, { dir, log, waitMs });
 		try {
 			await disk.format({ identity, size: img.size, image: img, origin: "imported", uid, gen });
 			return { size: img.size, blocks: img.indices.length, uid: disk.uid! };
@@ -693,13 +713,13 @@ export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = D
  * template. With backend "opfs" this removes its directory (anywhere OPFS
  * works; a DiskInUseError while a worker has it open).
  */
-export async function resetDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, backend = "idb" }: DataDiskNameOptions = {}): Promise<void> {
+export async function resetDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, backend = "idb" }: DataDiskNameOptions = {}): Promise<void> {
 	if (backend === "opfs") {
-		await removeOpfsDisk(`${name}-${version}`);
+		await removeOpfsDisk(diskId({ name, version, instance }).id);
 		return;
 	}
 	if (typeof indexedDB === "undefined") return;
-	const { store } = dataDiskStore(0, { name, version });
+	const { store } = dataDiskStore(0, { name, version, instance });
 	try {
 		await store.clear();
 	} finally {
@@ -745,11 +765,11 @@ export interface DataDiskInfo {
  * (anywhere: no worker needed, nothing written; for IndexedDB nothing is
  * created where indexedDB.databases() says the database is missing).
  */
-export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, backend = "idb", bytes = false }: DataDiskNameOptions & {
+export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, backend = "idb", bytes = false }: DataDiskNameOptions & {
 	/** OPFS: also sum the extent files' lengths (one lookup per file). */
 	bytes?: boolean;
 } = {}): Promise<DataDiskInfo> {
-	const id = `${name}-${version}`;
+	const { id } = diskId({ name, version, instance });
 	if (backend === "opfs") {
 		const r = await readOpfsHeader(id, { bytes });
 		if (r === null) return { backend, exists: false, complete: false };
@@ -757,9 +777,9 @@ export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_
 		const h = r.header;
 		const b = r.bytes === undefined ? {} : { bytes: r.bytes };
 		if (!h) return { backend, exists: r.files > 0, complete: false, files: r.files, ...b };
-		return { backend, exists: true, complete: h.complete, identity: h.identity, size: identitySize(h.identity, name, version), uid: h.uid, gen: h.gen, files: r.files, origin: h.origin, ...b };
+		return { backend, exists: true, complete: h.complete, identity: h.identity, size: identitySize(h.identity, id), uid: h.uid, gen: h.gen, files: r.files, origin: h.origin, ...b };
 	}
-	const { store } = dataDiskStore(0, { name, version });
+	const { store } = dataDiskStore(0, { name, version, instance });
 	if (await idbHas(store.name) === false) return { backend, exists: false, complete: false };
 	try {
 		const m = await store.meta();
@@ -767,7 +787,7 @@ export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_
 		const fenced = isFencedIdentity(m.identity);
 		const blocks = await store.count();
 		return {
-			backend, exists: true, complete: m.initialized, identity: m.identity, size: identitySize(unfencedIdentity(m.identity), name, version),
+			backend, exists: true, complete: m.initialized, identity: m.identity, size: identitySize(unfencedIdentity(m.identity), id),
 			uid: m.uid, gen: m.gen, fenced, blocks, bytes: blocks * 4096,
 			...(fenced && (m.fenced === "fresh" || m.fenced === "migrating" || m.fenced === "migrated") ? { fencedFor: m.fenced } : {}),
 		};
@@ -783,8 +803,8 @@ export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_
  * Nothing in the SDK takes a fence off again (only a migration whose last
  * step failed, for the disk it fenced itself).
  */
-export async function fenceDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, log }: DataDiskNameOptions = {}): Promise<boolean> {
-	const { store } = dataDiskStore(0, { name, version, log });
+export async function fenceDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, log }: DataDiskNameOptions = {}): Promise<boolean> {
+	const { store } = dataDiskStore(0, { name, version, instance, log });
 	if (await idbHas(store.name) === false) return false;
 	try {
 		const id = await store.identity();
@@ -815,15 +835,15 @@ export interface ClearMovedDataDiskOptions extends DataDiskNameOptions {
  * blocks of an unfenced disk are never removed: it rejects then. Resolves the
  * number of blocks removed.
  */
-export async function clearMovedDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, log, batch = 1024, pauseMs = 20, onProgress, signal }: ClearMovedDataDiskOptions = {}): Promise<number> {
-	const { store } = dataDiskStore(0, { name, version, log });
+export async function clearMovedDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, log, batch = 1024, pauseMs = 20, onProgress, signal }: ClearMovedDataDiskOptions = {}): Promise<number> {
+	const { store } = dataDiskStore(0, { name, version, instance, log });
 	if (await idbHas(store.name) === false) return 0;
 	let removed = 0;
 	try {
 		for (;;) {
 			signal?.throwIfAborted();
 			const n = await store.removeBlocks(batch, (id) => id !== undefined && isFencedIdentity(id));
-			if (n < 0) throw new Error(`IndexedDB ${store.name} is not fenced (not moved to OPFS): its blocks stay`);
+			if (n < 0) throw new Error(`IndexedDB ${store.shown} is not fenced (not moved to OPFS): its blocks stay`);
 			if (n === 0) return removed;
 			removed += n;
 			onProgress?.(removed);
@@ -872,19 +892,20 @@ export interface MigrateDataDiskOptions extends DataDiskNameOptions {
  * the move is one way. After it resolves, clearMovedDataDisk() may remove
  * the IndexedDB blocks.
  */
-export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, log, onProgress, checkSpace = true,
+export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DISK_VERSION, instance, log, onProgress, checkSpace = true,
 	batch = 1024, waitMs, dir }: MigrateDataDiskOptions = {}): Promise<{ identity: string; blocks: number; bytes: number; uid: string; gen: number; kept: boolean }> {
 	const why = dir ? null : opfsDiskBlocker();
 	if (why) throw new OpfsUnavailableError(why);
-	const { store } = dataDiskStore(0, { name, version, log });
+	const ids = diskId({ name, version, instance });
+	const { store } = dataDiskStore(0, { name, version, instance, log });
 	let disk: OpfsDisk | null = null, fencedNow: [string, string] | null = null;
 	try {
 		const m = await store.meta();
-		if (m.reset || !m.initialized || m.identity === undefined) throw new Error(`IndexedDB ${store.name} holds no data disk`);
-		if (isFencedIdentity(m.identity)) throw new Error(`IndexedDB ${store.name} was moved to OPFS already (the move is one way)`);
+		if (m.reset || !m.initialized || m.identity === undefined) throw new Error(`IndexedDB ${store.shown} holds no data disk`);
+		if (isFencedIdentity(m.identity)) throw new Error(`IndexedDB ${store.shown} was moved to OPFS already (the move is one way)`);
 		const identity = m.identity;
-		const size = identitySize(identity, name, version);
-		if (size === undefined) throw formatError(`IndexedDB ${store.name} holds "${identity}", not a data disk of this format`);
+		const size = identitySize(identity, ids.id);
+		if (size === undefined) throw formatError(`IndexedDB ${store.shown} holds "${ids.hide(identity)}", not a data disk of this format`);
 		// The block numbers first, for the space it needs: a browser charges an extent file by its
 		// length, so each extent costs up to its last block.
 		const ends = new Map<number, number>();
@@ -901,7 +922,7 @@ export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DI
 		}
 		let need = 0;
 		for (const n of ends.values()) need += n;
-		disk = await openOpfsDisk(name, version, { dir, log, waitMs });
+		disk = await openOpfsDisk(ids.id, { dir, log, waitMs });
 		if (checkSpace) {
 			// Room for both copies (the IndexedDB one is in the usage); the OPFS disk this replaces gives its space back.
 			const est = await navigator.storage?.estimate?.().catch(() => undefined);
@@ -909,7 +930,7 @@ export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DI
 			if (need > free) throw new DataDiskSpaceError(need, free);
 		}
 		const keep = m.uid !== undefined;
-		await disk.beginFormat({ identity, size, uid: m.uid, gen: keep ? m.gen : 0, origin: "migrated", from: `IndexedDB ${store.name}` });
+		await disk.beginFormat({ identity, size, uid: m.uid, gen: keep ? m.gen : 0, origin: "migrated", from: `IndexedDB ${store.shown}` });
 		let done = 0;
 		onProgress?.({ done, total });
 		for (let from = 0; ;) {
@@ -921,13 +942,13 @@ export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DI
 			from = recs.at(-1)![0] + 1;
 			onProgress?.({ done, total });
 		}
-		if (!await store.relabel(identity, fencedIdentity(identity), { fenced: "migrating" })) throw new Error(`IndexedDB ${store.name} changed during the copy`);
+		if (!await store.relabel(identity, fencedIdentity(identity), { fenced: "migrating" })) throw new Error(`IndexedDB ${store.shown} changed during the copy`);
 		fencedNow = [fencedIdentity(identity), identity];
 		await disk.completeFormat();
 		fencedNow = null;
 		// The copy is complete (if this is lost, the complete OPFS disk with this uid says so).
 		await store.putMeta({ fenced: "migrated" }).catch(() => {});
-		log?.(`[host] data disk: copied ${done} blocks from IndexedDB ${store.name} to OPFS kwdisk/${name}-${version}` +
+		log?.(`[host] data disk: copied ${done} blocks from IndexedDB ${store.shown} to OPFS kwdisk/${ids.shown}` +
 			(keep ? " (same uid and generation: a suspended session resumes on it)" : " (a new uid)") + "; the IndexedDB copy is fenced");
 		return { identity, blocks: done, bytes: need, uid: disk.uid!, gen: disk.gen, kept: keep };
 	} catch (e) {

@@ -350,6 +350,21 @@ test("seeding cut off by a crash: the disk is not complete, and openDataDisk wip
 	again.close();
 });
 
+test("an instance: the OPFS disk's identity is the instance's, and no log line names its value", async () => {
+	const dir = new FakeDir();
+	const t = template();
+	const ID = "3f9c0a7d5e21b864", logs: string[] = [];
+	const disk = await openDataDisk({ backend: "opfs", dir, template: t.bytes, instance: ID, log: (m) => logs.push(m) });
+	assert.equal(disk.identity, `kwdata-v1-${ID} size=${t.size} bs=4096`);
+	disk.close();
+	assert.ok(logs.length > 0 && logs.every((m) => !m.includes(ID)), logs.join("\n"));
+	assert.ok(logs.some((m) => m.includes("kwdisk/kwdata-v1-<instance>")), logs.join("\n"));
+	// The same instance again adopts it.
+	const again = await openDataDisk({ backend: "opfs", dir, template: t.bytes, instance: ID, ...quiet });
+	assert.equal(again.seeded, false);
+	again.close();
+});
+
 test("a torn header write leaves the older slot; a disk of another format is refused untouched", async () => {
 	const dir = new FakeDir();
 	const t = template();
