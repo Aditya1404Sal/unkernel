@@ -140,7 +140,10 @@ kernel (SMP, below).
   resumes only kwparkd. kwparkd steps the realtime clock to the host's
   (`do_settimeofday64`), reseeds the RNG (`add_vmfork_randomness()`, built
   for KW_PARK by the generic random patch, so that two restores of one
-  snapshot differ), wipes every MADV_WIPEONFORK range (below), runs the
+  snapshot differ) and clears `kernel.random.boot_id` (its own patch, `random:
+  let arch/wasm renew boot_id when it resumes a snapshot`: the next read makes
+  a new one, so user space does not take every phone restored from one
+  snapshot for the same boot), wipes every MADV_WIPEONFORK range (below), runs the
   park restore notifiers and then resumes everything else. A parked task
   woken before that (a timer, a work item
   queued meanwhile) has no stack left to resume: the mark makes it start

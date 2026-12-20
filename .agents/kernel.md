@@ -53,7 +53,7 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   `BPF_CGDEV_ONLY` (a bpf(2) for cgroup
   device filters only), BPF ring buffers under `VMALLOC_FLAT`, 9p `metatimeout`, the kthread park
   points and those of kauditd and psimon, the cgroup freezer's trap
-  left for a park cycle, the random vmfork reseed, the sched, kthread, workqueue and
+  left for a park cycle, the random vmfork reseed and the boot_id renewal at a resume, the sched, kthread, workqueue and
   csd hooks for tasks that stay on their CPU, the `cond_resched()` poll, IKCONFIG's
   config data on wasm, the switch for NET_DEVMEM, the
   configurable default conntrack hash size and number of dummy

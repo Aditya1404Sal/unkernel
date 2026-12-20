@@ -3603,7 +3603,16 @@ panel's rows, tiles and settings with their components.
   the first, when that one started a kernel worker), and a file that is
   not there (an HTTP 4xx) or any other failure boots fresh, the status
   line `snapshot` saying why. A kernel or data disk that fails to
-  download stops the snapshot's download. Then `wakeAfterRestore()`: the
+  download stops the snapshot's download. Then `restoreWake()`
+  (`android-renew.ts`): for a phone restored from wasmdroid's saved phones
+  (a set's: `renewFor`; a visitor's own saved phone, a loaded file and a
+  received share keep their IDs) first the ID step, one root command with
+  values from `crypto.getRandomValues`: a new legacy `android_id`, a new
+  IPv6 stable secret (netd's kept one and eth0's) and microG's
+  `device_profile_serial` deleted with microG stopped; it is tried as the
+  wake is (3 tries, 2 s apart), prints and logs no value, and
+  `facts.renew` holds only whether it ran and its ms. The kernel renews
+  the boot_id at the resume (kernel/parking.md). Then `wakeAfterRestore()`: the
   scanout wake (`SCANOUT_WAKE`) and, when the snapshot has a network, its
   renewal (`NETWORK_RENEW`: eth0 down and up, so Android makes a new
   network and validates it at once); then for 5 s the renderer must
@@ -3760,7 +3769,7 @@ panel's rows, tiles and settings with their components.
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores its Android version's set of the chosen
 screen size at the visit's CPU count (`defaultRestore`, `VERSIONS[v].set`:
-17's `/lineage/v10/17/1080/set.json` or `/lineage/v10/17/1440/set.json` at 4 or 8
+17's `/lineage/v11/17/1080/set.json` or `/lineage/v11/17/1440/set.json` at 4 or 8
 CPUs; 15's and 16's only at 1440 with 4, and a fresh boot at 1080 or 8 CPUs;
 the count comes from `visitCpus` before any fetch: over 17's sets' counts,
 and over a fresh boot's for 15 and 16, which their CPUs selector also offers
@@ -3775,7 +3784,7 @@ not run it yet), the refusal of an app's built-in browser that is not
 cross-origin isolated (`inAppBrowser`: Android WebView's `; wv)` and the
 Instagram, X, Facebook, Line, Snapchat and LinkedIn apps; the circle's
 `inapp` kind says to open the link in Chrome, with no report), the
-browser checks, the one-tab lock (before any Worker request), the human
+browser checks, the tab's phone number and its locks (below; before any Worker request), the human
 check (Turnstile, `wasmdroid-flow.ts` `captchaIn`) and `POST /session`
 (`wasmdroid-session.ts`), the download into the browser's storage
 (`wasmdroid-store.ts`, `downloadItems`: the circle), Start, and the
@@ -3801,14 +3810,14 @@ check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`); a local run
 (`KW_WASMDROID_LOCAL=1`) needs no key. The snapshot sets the
-page restores (`web/public/lineage/v10/<version>/<size>/set.json`, `sets.json` and the
+page restores (`web/public/lineage/v11/<version>/<size>/set.json`, `sets.json` and the
 folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
 KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
-(17's `/lineage/v10/17/sets.json`, 15's and 16's with one set, `1440-4`;
+(17's `/lineage/v11/17/sets.json`, 15's and 16's with one set, `1440-4`;
 `parseSets`): per set (`setIdOf`: `1080-4`, `1080-8`, `1440-4`, `1440-8`)
 its manifest, its full file with its page count and its data disk, and the
 switch diffs between sets. Every name is plain and under the index's folder
@@ -3948,13 +3957,15 @@ While a save runs, a file loads or a share is received into the saved
 phone (`writesSaved`), Off, Stop, Restart Android, a screen change and
 Delete download wait with `SAVE_HOLDS`, a CPU change is refused
 (`cpusBusy`), and the browser asks before the tab is closed or reloaded
-(`beforeunload`; also while a share sends, below). The one-tab lock
-(`kwdisk:android`) is released only after the machine has ended and the
-saved phone is no longer written or sent (`savedIdle`); a tab reads and
-writes its saved phone one task at a time (`withSavedLock`).
+(`beforeunload`; also while a share sends, below). The tab's phone lock
+(Several phones, below) is released only after the machine has ended and
+the saved phone is no longer written or sent (`savedIdle`); a tab reads
+and writes its saved phone one task at a time (`withSavedLock`).
 
-The saved phone (`saved-phone.ts`) is the OPFS folder `wasmdroid-saved`,
-beside `wasmdroid` (so Delete download never touches it): two slots, `a/`
+A saved phone (`saved-phone.ts`) is an OPFS folder, beside `wasmdroid` (so
+Delete download never touches it): the pre-v11 phone's `wasmdroid-saved`
+(15's and 16's `wasmdroid-saved-15`, `-16`), a v11 phone's
+`wasmdroid-phones-<v>/<id>/` (below). Two slots, `a/`
 and `b/`, each with `manifest.json`, `head.kwsnap.gz`, `piece-NNN.gz`
 (32 MiB of memory each, 512 chunks of 64 KiB: 64 pieces for 2 GiB) and
 `data.kwsparse.gz`, and the file `current` (`a` or `b`), written last. A
@@ -4177,7 +4188,7 @@ reads the saved phone (another `made` than the save's ends the card with
 `SHARE_SAVED_CHANGED`) and sends it (`shareSend`: the link at
 `PAGE_BASE`, so it names the sender's release; the parts read from the
 stored files) until the share ends. The tab so keeps the saved-phone
-queue, and with it the one-tab lock, for the whole share, also when the
+queue, and with it the phone's lock, for the whole share, also when the
 machine ends first: Off is never held by a share. A save that does not
 end saved takes the card away, its refusal shown as Save's. Someone
 opening the link gives the toast `SHARE_JOINED` and opens the popover on
@@ -4221,7 +4232,7 @@ at Start) and continued once; this side's Cancel or No brings the cards
 back with nothing changed; any other end shows its
 `shareEndText("get", …)`, and a replace question still open closes with
 it.
-When another tab holds the one-tab lock, the
+When another tab runs the phone the receive would replace, the
 circle says `RECEIVE_OTHER_TAB`, and its Retry keeps the secret across
 the reload (`keepForReload`, right before `location.reload()`). A link
 opened in a tab that has the page already comes as a `hashchange`: the
@@ -4254,7 +4265,8 @@ deploy's assembly writes the site's `/releases.json` (kept releases, latest
 last; an entry without `memoryMiB`, v7's, reads 2048; one without `images`
 serves 17 alone; a kept release may gain a version's image, never change
 or lose one); the sets stay at
-`/lineage/`. A release is one phone build per version (`releaseBuilds`,
+`/lineage/` (v11's under `/lineage/v11/`, the earlier release's under `/lineage/v10/`, which
+`/v10/` keeps reading: a phone saved on v10 continues there). A release is one phone build per version (`releaseBuilds`,
 `pageBuilds`; a save's version is the one whose build it is,
 `versionOfImage`) and one memory, and stays runnable: a
 saved phone of another build or memory (`saveChoice`: the welcome card and
@@ -4273,7 +4285,7 @@ A visit that restores a set checks the GPU before the big download
 kept for a first save's GPU facts, `keptRead`; then `checkGpuAgainst`,
 started while the human check runs;
 `?fresh=1` and a fresh boot of 15 or 16 skip it): the version's gpu.json
-(`savedGpuUrl`: 17's `/lineage/v10/17/gpu.json`; untracked, like the
+(`savedGpuUrl`: 17's `/lineage/v11/17/gpu.json`; untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
 device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,
@@ -4296,14 +4308,16 @@ the circle offers Start and the browser is not Brave, `lowMemoryText(navigator.d
 0 < memory <= 2 GB.
 
 The page keeps in the browser: the OPFS folders `wasmdroid` (the downloaded
-files) and `wasmdroid-saved` (the saved phone), the IndexedDB data disk
-`kwdisk:android-gpu1`, and the `localStorage` keys `wasmdroid.res`,
+files), `wasmdroid-saved` (the pre-v11 saved phone) and `wasmdroid-phones-<v>`
+(the saved phones, below), the IndexedDB data disk
+`kwdisk:android-gpu1` (a v11 phone's `kwdisk:android-gpu1-<id>`), and the `localStorage` keys `wasmdroid.res`,
 `kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read) and `wasmdroid.starting`. The circle's Delete,
 Advanced's Delete download, the panel's Restart Android (after its question),
 a CPU or screen change and the update card reload or open the page with a one-shot
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
-`autoStart`), because a running phone holds the one-tab lock and the files;
-only a fresh load can take them. `delete` removes everything the page keeps,
+`autoStart`), because a running phone holds its locks and the files;
+only a fresh load can take them (Several phones: a removal takes only
+what no tab runs). `delete` removes everything the page keeps,
 the saved phone too; `delete-download` removes the files, the data disk and the
 start mark, and keeps the saved phone and the Theme, CPUs, screen and read news (with no
 saved phone left it clears those four keys too). Such a
@@ -4314,6 +4328,67 @@ reload) tries again. `start` starts a new phone at once (as `?start=1` does
 without a saved phone); `restart` does the same without a saved phone and
 shows the welcome card with one; `continue` continues the saved phone at once
 (Continue on another release's page).
+
+### Several phones, the Debug panel, adb and the LAN
+
+Several phones (`phone-locks.ts`, `saved-phones.ts`, `tab-phone.ts`, `phones-budget.ts`). Each tab runs one phone and
+holds Web Locks for it, all freed when the tab closes or crashes: its phone number `wasmdroid.phone:<n>` (the lowest
+free, 0 to 7: at most 8 phones per browser profile, else the circle's `PHONES_FULL`; a reload asks its last number
+first, `sessionStorage` `wasmdroid.phone-n`), the saved phone's `wasmdroid.saved:<v>:<id>` (the pre-v11 phone's is
+`lockOf(v)`, the old `kwdisk:<name>`), the version's stored files `wasmdroid.store:<v>` (shared by every tab that runs
+a phone of it; exclusive for a prune or a removal, and only while `lockOf(v)` is free too) and its CPUs
+`wasmdroid.cpus:<n>:<cpus>`. A tab writes only its own phone's disk, folder and save, each under that phone's lock.
+A saved phone is the folder `wasmdroid-phones-<v>/<id>/` (the slots and `phone.json` with its name and setup; never
+inside a `savedDir`, which the older pages remove whole) and its own data disk, the IndexedDB store
+`kwdisk:<name>-<version>-<id>` (`Disk.instance`, js.md; log lines show it as `<instance>`); the id is 16 random hex
+digits. The pre-v11 phone (`LEGACY`) keeps `savedDir` and the version's disk, and this page never runs it (it is of v10's
+kernel build): its update card offers /v10/, where it continues. Which phone a tab runs (`pickPhone`): the one the drawer opened, else the newest
+saved phone of the tab's version that this build can read and no tab runs, else a new one. `claimPhone` takes the
+pick's lock, so two tabs that start at once never run one phone. New phone in a new tab and the drawer's Open in a
+new tab open another tab, which the first script of `android.html` tells (`sessionStorage` `wasmdroid.open`, the
+address's fragment). A restore's data disk is moved onto the tab's phone store (`onStore`, js.md), not the image. The
+downloads of two tabs name their temporary files by the tab's number (`openStore`'s `tag`, `switchTemp`). Two or more
+running phones that outgrow this computer's cores or memory (`PHONE_GB` 3 each) show a warning.
+
+A phone's name (`phone-names.ts`): made up as `<word>-<word>-<nn>` (`madeUpName`), or the person's, 1 to 40 letters
+of any script, digits, spaces, dashes and underscores, unique within a version without regard to case. It is asked at
+a save, kept in `phone.json`, and carried in the tab's title, the manifest (`name`, dropped when it is not a short
+string), a downloaded file's name and a share. The saved-phones drawer (`phones-drawer.ts`, `PhonesDrawer.tsx`; from
+More, and from the landing's Choose another phone) lists every saved phone by version, newest first: when it was
+saved, its setup, apps and size, and where it runs; Open (here, after the question while this tab runs a phone, or in
+a new tab on the release that saved it), Rename (written only by the tab that runs the phone, asked over the
+BroadcastChannel `wasmdroid.phones`), Download and Delete. The rows follow the other tabs' saves, renames and deletes
+over that channel. Delete and Delete download take only what no tab runs.
+
+The LAN between the phones of one browser (`js/core/net-lan.ts`, js.md; `lanAddress`): phone n is `10.0.2.(15 + n)`,
+the address DHCP hands it (phone 0 keeps 10.0.2.15), and the tab's Device tab shows it only while the phone is on the
+LAN. The kernel worker opens the BroadcastChannel `wasmdroid.lan` itself, so the packets never pass the page. IPv4
+only, no IPv6; nothing reaches it from outside the browser, from another browser or from another computer.
+
+The Debug panel (`android-debug.ts`, `android-logcat.ts`, `android-device.ts`, `android-net.ts`, `android-status.ts`,
+`DebugPanel.tsx`; the tile's side column, one at a time with the drawer; off while no phone runs, the session ended or
+a share is received): four tabs. Crashes: the crash and `am_anr` readers (`logcat -b crash`, `-b events`, a native
+crash held until its tombstone lines are in) make the rows; the ANR reader runs with the phone and, waiting, forks
+nothing. Live log: one app's lines by its uid (the app under test is the last installed; others from a list), up to
+5000 lines kept, with Pause, Clear, a filter and Download full log; a reader's replay of old lines is skipped. adb:
+below. Device: the screen (presets, "This phone" the image's own), language, time zone ("auto" is the page's own),
+location (a city) and network speed. Network speed: Fast, 4G, 3G and Slow shape the worker's Wisp backend
+(`WorkerKernel.netShape`, `net-shape.ts`: a delay of half the round trip each way and a token bucket, one queue per
+connection; the LAN and a tunnel are not shaped), Offline takes eth0 down and the others bring it up with
+`NETWORK_RENEW`; the pick is the page's and never saved. The screen, language, zone and location picks are written to
+`persist.wasmdroid.*` properties, which a saved phone keeps. No reader runs across a snapshot, no log text reaches
+`window.android`, the status lines or the report, and a share viewer has no Debug panel. Download status makes one
+`.txt`: the phone's setup, this browser, the app under test, the crashes and its recent log. The page adds no ID, key
+or internet address (the tab's LAN address and adb port are the same in every browser); the crashes and the log are as
+the phone wrote them, and the file's second line says so.
+
+adb (`android-adb.ts`, `adb-wire.ts`; `AdbPane.tsx`): with Allow adb on, the tab's phone is offered on the person's
+own relay (its `/adb/` WebSocket, subprotocol `wasmdroid-adb.1`, frames `[op][phone][conn u32][payload]` with a 1 MiB
+credit window per connection); the relay listens on `127.0.0.1:15555 + 2n` for phone n, and each adb client it takes is
+piped to adbd's vsock port 5555 in the phone (`service.adb.listen_addrs vsock:5555`, so Developer options never open
+TCP). adb therefore works only from the computer that runs the relay. adbd runs while the offer stands; the computer's
+name is cut from adb's public key packet, and `adb_keys` is stripped and checked before every snapshot, so no key
+name is in a save. The relay's end is in the wasmdroid repo's `relay/` (the relay scripts, below).
 
 ## Running and deploying
 
@@ -4390,7 +4465,11 @@ web/test/android-look-loop.test.ts web/test/android-idle.test.ts
 web/test/android-ui.test.ts web/test/zip-read.test.ts
 web/test/android-bundle.test.ts web/test/share-key.test.ts
 web/test/share-signal.test.ts web/test/share-wire.test.ts
-web/test/sha256-stream.test.ts web/test/share.test.ts`.
+web/test/sha256-stream.test.ts web/test/share.test.ts`. The v11 pieces have their own:
+`adb-wire`, `android-adb`, `android-debug`, `android-device`, `android-logcat`, `android-net`,
+`android-renew`, `android-side`, `android-status`, `phone-locks`, `phone-names`, `phones-budget`,
+`phones-drawer`, `saved-phones` and `tab-phone` (each `web/test/<name>.test.ts`; the lock tests run on
+`web/test/fake-locks.ts`).
 
 ## Engines
 

@@ -2309,6 +2309,14 @@ parts that are easy to get wrong.
   record: every write drops it (`#dropAhead`), including one that lands
   while the fetch is in flight (`aheadPending`).
 - The persistence rules for the data disk are in data-disk.md.
+  The data-disk functions and the `data` spec also take `instance` (letters,
+  digits, `_` and `-`): a store of its own, `kwdisk:<name>-<version>-<instance>`
+  (OPFS `kwdisk/<name>-<version>-<instance>/`), beside others of the same name
+  and format; log lines and errors show it as `<instance>`, and a store of
+  another format version is told apart from an instance's
+  (`otherFormatStore()`). `onStore()` (`snapshot.ts`) gives a snapshot's disk
+  record the same disk kept in another kwdisk store, its size, uid and
+  generation kept: a phone's restore moves its data disk onto the tab's.
   `openDataDisk()`, `importDataDisk()`, `resetDataDisk()` and the `data`
   spec take `backend: "idb" | "opfs"` (default "idb"). With "opfs" an
   open or import outside a dedicated worker, or where OPFS is refused (no
@@ -2469,6 +2477,25 @@ parts that are easy to get wrong.
   10.0.2.15 is rewritten to the tailnet address). A raw-Ethernet
   relay backend is not useful: v86's relay gave DHCP but no upstream DNS
   or TCP.
+- `NetSpec.guest` gives the guest another address than 10.0.2.15 (DHCP hands
+  it out). `NetSpec.lan = { channel, n }` puts phone `n` (0 to 7) on a LAN with
+  the other stacks on that BroadcastChannel (`net-lan.ts`, `LanLink`; the
+  channel is opened where the spec is built, in the kernel worker): the guest
+  is 10.0.2.(15 + n), and its IPv4 packets to 10.0.2.15-22, the subnet's
+  broadcast, 255.255.255.255 and multicast go to the link as the guest sent
+  them, one message per packet; DHCP stays in each stack and IGMP is
+  dropped. The stack hands on a packet only if it is whole IPv4 from that
+  phone's own address, not DHCP and for the guest, the broadcast or a
+  multicast group, and drops it while a snapshot is under way or the guest's
+  frame queue holds `LAN_RX_FRAMES` (1024) or `LAN_RX_BYTES` (8 MiB). No IPv6,
+  and nothing outside the one browser's channel reaches it.
+- `shapedBackend(inner)` (`net-shape.ts`) holds the backend's traffic to a
+  rate and a delay: `shape({ bps, rttMs })` (null: none, at once), a delay of
+  `rttMs / 2` each way, then a token bucket at `bps` (a 16 KiB burst), one
+  queue per connection or flow served in turn, at most 64 MiB queued (past it
+  a flow's queue goes out unshaped). Only the backend is shaped: a tunnel and
+  the LAN are not. The worker's network is wrapped in it and
+  `WorkerKernel.netShape()` sets it, for later kernels of that worker too.
 
 ## zstd decoder (`js/core/zstd.ts`, `zstd-wasm.ts`, `zstd/`)
 
