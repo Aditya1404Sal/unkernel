@@ -12,7 +12,7 @@ import { servedFor, servedVersions, type AndroidPage } from "../src/android-mani
 
 const sha = (c: string) => c.repeat(64);
 
-test("17's names are v9's, its sets v10's", () => {
+test("17's names are v9's, its sets v11's", () => {
 	assert.deepEqual(ANDROID_VERSIONS, ["15", "16", "17"]);
 	assert.equal(DEFAULT_ANDROID, "17");
 	assert.equal(ANDROID_KEY, "wasmdroid.android");
@@ -24,9 +24,9 @@ test("17's names are v9's, its sets v10's", () => {
 		savedDir: "wasmdroid-saved",
 		phonesDir: "wasmdroid-phones-17",
 		storeDir: "wasmdroid",
-		sets: "/lineage/v10/17/sets.json",
-		gpu: "/lineage/v10/17/gpu.json",
-		set: { 1080: "/lineage/v10/17/1080/set.json", 1440: "/lineage/v10/17/1440/set.json" },
+		sets: "/lineage/v11/17/sets.json",
+		gpu: "/lineage/v11/17/gpu.json",
+		set: { 1080: "/lineage/v11/17/1080/set.json", 1440: "/lineage/v11/17/1440/set.json" },
 		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
 		signIn: true,
 	});
@@ -43,9 +43,9 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		savedDir: "wasmdroid-saved-16",
 		phonesDir: "wasmdroid-phones-16",
 		storeDir: "wasmdroid-16",
-		sets: "/lineage/v10/16/sets.json",
-		gpu: "/lineage/v10/16/gpu.json",
-		set: { 1080: null, 1440: "/lineage/v10/16/1440/set.json" },
+		sets: "/lineage/v11/16/sets.json",
+		gpu: "/lineage/v11/16/gpu.json",
+		set: { 1080: null, 1440: "/lineage/v11/16/1440/set.json" },
 		saved: ["1440-4"],
 		signIn: true,
 	});
@@ -57,9 +57,9 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		savedDir: "wasmdroid-saved-15",
 		phonesDir: "wasmdroid-phones-15",
 		storeDir: "wasmdroid-15",
-		sets: "/lineage/v10/15/sets.json",
-		gpu: "/lineage/v10/15/gpu.json",
-		set: { 1080: null, 1440: "/lineage/v10/15/1440/set.json" },
+		sets: "/lineage/v11/15/sets.json",
+		gpu: "/lineage/v11/15/gpu.json",
+		set: { 1080: null, 1440: "/lineage/v11/15/1440/set.json" },
 		saved: ["1440-4"],
 		signIn: true,
 	});

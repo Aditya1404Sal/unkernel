@@ -24,7 +24,7 @@ test("siteStart: ?fresh=1 → null for every version", () => {
 	}
 });
 test("siteStart: ?restore= wins for 16", () => {
-	assert.equal(siteStart(params(""), "1440", "16", 4).restore, "/lineage/v10/16/1440/set.json", "16's own set without it");
+	assert.equal(siteStart(params(""), "1440", "16", 4).restore, "/lineage/v11/16/1440/set.json", "16's own set without it");
 	for (const res of ["1080", "1440"] as const) {
 		for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("restore=/x/manifest.json"), res, "16", cpus), { restore: "/x/manifest.json", auto: false });
 	}
@@ -494,7 +494,7 @@ test("android.ts: a visit restores its version's own set at the count decided be
 	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
 	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
 	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");
-	assert.ok(!src.includes("/lineage/v9/") && !src.includes("/lineage/v10/17/"), "no path of 17's in the page");
+	assert.ok(!src.includes("/lineage/v9/") && !src.includes("/lineage/v11/17/"), "no path of 17's in the page");
 });
 
 test("android.ts: only a visit sets what is kept, the image's front and the pieces, so a share visit shows no Delete download and fetches no front or pieces", () => {

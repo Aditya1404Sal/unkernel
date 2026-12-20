@@ -238,8 +238,8 @@ test("fetchReleases: /releases.json, not cached by the browser; a failed or wron
 	await assert.rejects(fetchReleases(async () => { throw new TypeError("Failed to fetch"); }), /Failed to fetch/);
 });
 
-test("this page is release v10, of 2048 MiB phones", () => {
-	assert.equal(RELEASE, "v10");
+test("this page is release v11, of 2048 MiB phones", () => {
+	assert.equal(RELEASE, "v11");
 	assert.equal(RELEASE_MEMORY_MIB, 2048);
 });
 
@@ -256,9 +256,17 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 	assert.equal(releaseHref("/v10/", "?cpus=8", "17", []), "/v10/?cpus=8&android=17");
 });
 
-test("RELEASE_CHANGES: what v10 brings, in plain words", () => {
+test("RELEASE_CHANGES: what v11 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
-		"Choose Android 15, 16 or 17 before Start.",
-		"Each Android version keeps its own saved phone in this browser.",
+		"Debug: your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.",
+		"Every new phone gets IDs of its own.",
+		"Several phones, one per tab, on one local network: each has a name, saves, and shows in Saved phones.",
 	]);
+});
+
+test("saveChoice: a v10 save gets the update to v10 when the page serves v11's build", () => {
+	// v11 serves a new kernel build; v10 keeps the old one.
+	const N17 = { ...B17, kernel: "7c0657fbb826" }, builds: PageBuilds = { "17": N17 };
+	const v10 = release("v10", B17), v11 = release("v11", N17);
+	assert.deepEqual(saveChoice(saveManifest({ release: "v10", build: B17 }), builds, [v10, v11], MIB), { kind: "update", old: v10, latest: v11, android: "17" });
 });

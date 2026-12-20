@@ -386,15 +386,29 @@ const V10_1_NEWS = [
 	"Install APK, Save my phone and Save and switch show their progress, and Save and switch gets the other version ready while it saves.",
 ];
 
-test("WHATS_NEW: v10.1's entry is first, v10's second, their dates unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-14", lines: V10_1_NEWS });
-	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-13", lines: [V10_NEWS] });
+/** v11's entry: Debug, adb, IDs of its own, several phones and Saved phones. */
+const V11_NEWS = [
+	"Debug, beside Terminal: your app's crashes as they happen, a live log of one app, and the phone's screen, language, time zone, location and network speed.",
+	"adb and Android Studio: turn on Allow adb, run your own relay, then adb connect 127.0.0.1:15555 on this computer (127.0.0.1:15557 for the phone in a second tab).",
+	"Download status, in Debug: the phone's setup, your app's crashes and its recent log in one file, to set up the same case again.",
+	"Every new phone gets IDs of its own: its Android ID and the IDs its apps make are no longer the same for every visitor.",
+	"Several phones: open wasmdroid in another tab, or New phone in a new tab in More, for another phone, also of the same Android version. The phones in this browser see each other on a local network (10.0.2.15, 10.0.2.16, \u2026) for LAN games and nearby search.",
+	"Every phone has a name, such as hallowing-woods-23, and saves on its own. Change the name when you save.",
+	"Saved phones, from the phone's name, from More or before Start: every phone saved in this browser, when it was saved and its setup. Open, rename, download or delete them there.",
+	"Phones saved on v10 continue on v10: the page offers it.",
+];
+
+test("WHATS_NEW: v11's entry is first, v10.1's second, v10's third, their dates unique", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-20", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-14", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-13", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
 	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-20", lines: V11_NEWS },
 		{ date: "2026-12-14", lines: V10_1_NEWS },
 		{ date: "2026-12-13", lines: [V10_NEWS] },
 		{ date: "2026-12-12", lines: [V9_NEWS] },

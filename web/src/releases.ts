@@ -14,12 +14,13 @@ import type { AndroidPage, SaveManifest } from "./android-manifest.ts";
 import type { AndroidVersion, OtherVersion } from "./android-versions.ts";
 
 /** This page's release, which a saved phone's manifest names (SaveManifest.release). */
-export const RELEASE = "v10";
+export const RELEASE = "v11";
 
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
-	"Choose Android 15, 16 or 17 before Start.",
-	"Each Android version keeps its own saved phone in this browser.",
+	"Debug: your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.",
+	"Every new phone gets IDs of its own.",
+	"Several phones, one per tab, on one local network: each has a name, saves, and shows in Saved phones.",
 ];
 
 /** The guest memory this release's phones run (android-manifest.ts GUEST_MEMORY_MIB): part of its build, as a save's memoryMiB. */
