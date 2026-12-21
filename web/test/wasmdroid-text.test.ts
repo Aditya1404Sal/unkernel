@@ -400,7 +400,7 @@ const V11_NEWS = [
 ];
 
 test("WHATS_NEW: v11's entry is first, v10.1's second, v10's third, their dates unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-20", version: "v11", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
 	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
 	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
@@ -422,7 +422,7 @@ test("WHATS_NEW: the newest entry is this release's, each version names one entr
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-20", version: "v11", lines: V11_NEWS },
+		{ date: "2026-12-21", version: "v11", lines: V11_NEWS },
 		{ date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS },
 		{ date: "2026-12-13", version: "v10", lines: [V10_NEWS] },
 		{ date: "2026-12-12", version: "v9", lines: [V9_NEWS] },
