@@ -8,7 +8,8 @@ import { execWithin, firstLine } from "./android-manifest.ts";
 import { LOCALE_DEX_B64 } from "./android-locale-dex.ts";
 import type { AndroidVersion } from "./android-versions.ts";
 import { PHONE_DEBUG_NONE, androidUi, netApi, phoneDebugOf, uiPhoneDebug, type DeviceUi, type DeviceWant } from "./android-ui.ts";
-import { CITY_LABELS, DEVICE_CHANGING, DEVICE_NOT_KNOWN, DEVICE_REFUSED_LOCATION, DEVICE_REFUSED_SIZE, LANGUAGE_LABELS, ZONE_LABELS, deviceFailed } from "./wasmdroid-text.ts";
+import { DEVICE_CHANGING, DEVICE_NOT_KNOWN, DEVICE_REFUSED_LOCATION, DEVICE_REFUSED_SIZE, LANGUAGE_LABELS, ZONE_LABELS, deviceFailed } from "./wasmdroid-text.ts";
+import { TZ_PLACES } from "./tz-catalog.ts";
 import { RES, type Res } from "./wasmdroid-visit.ts";
 
 export type { DeviceWant } from "./android-ui.ts";
@@ -16,13 +17,38 @@ export type { DeviceWant } from "./android-ui.ts";
 /** The screen presets (device pixels and dpi); "This phone" is the image's own (RES). */
 export const SCREENS = { small: { w: 720, h: 1280, dpi: 320 }, large: { w: 1440, h: 3120, dpi: 560 }, tablet: { w: 1600, h: 2560, dpi: 320 } } as const;
 export const LANGUAGES: readonly { tag: string; label: string }[] = Object.entries(LANGUAGE_LABELS).map(([tag, label]) => ({ tag, label }));
-/** "auto": the page's own zone, applied at each start. */
-export const ZONES: readonly { id: string; label: string }[] = Object.entries(ZONE_LABELS).map(([id, label]) => ({ id, label }));
-const CITY_AT: Record<string, [number, number]> = {
-	"Helsinki, Finland": [60.1699, 24.9384], "London, United Kingdom": [51.5074, -0.1278], "New York, United States": [40.7128, -74.006],
-	"São Paulo, Brazil": [-23.5505, -46.6333], "Mumbai, India": [19.076, 72.8777], "Tokyo, Japan": [35.6762, 139.6503],
-};
-export const CITIES: readonly { name: string; lat: number; lon: number }[] = CITY_LABELS.map((name) => ({ name, lat: CITY_AT[name]![0], lon: CITY_AT[name]![1] }));
+/** The six places of the first lists, kept exactly so saved setups and status files read the same. */
+const FIRST_CITIES: readonly { name: string; lat: number; lon: number }[] = [
+	{ name: "Helsinki, Finland", lat: 60.1699, lon: 24.9384 }, { name: "London, United Kingdom", lat: 51.5074, lon: -0.1278 },
+	{ name: "New York, United States", lat: 40.7128, lon: -74.006 }, { name: "São Paulo, Brazil", lat: -23.5505, lon: -46.6333 },
+	{ name: "Mumbai, India", lat: 19.076, lon: 72.8777 }, { name: "Tokyo, Japan", lat: 35.6762, lon: 139.6503 },
+];
+/** The City pick a switch to City starts on. */
+export const DEFAULT_CITY = FIRST_CITIES[0]!.name;
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
+const countries = new Intl.DisplayNames(["en"], { type: "region" });
+const cityOf = (zone: string) => zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
+const placeName = (zone: string, cc: string) => `${cityOf(zone)}, ${countries.of(cc) ?? cc}`;
+/** "UTC+5:30" / "UTC\u22125" / "UTC+0" for `zone` now; "" when this browser has no such zone. */
+function offsetOf(zone: string): string {
+	try {
+		const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? "";
+		return part === "GMT" ? "UTC+0" : part.replace("GMT", "UTC").replace("-", "\u2212");
+	} catch { return ""; }
+}
+/** "auto" (this computer's zone, applied at each start), "UTC", then every zone by label with its UTC offset now. */
+export const ZONES: readonly { id: string; label: string }[] = [
+	{ id: "auto", label: ZONE_LABELS.auto! }, { id: "UTC", label: "UTC" },
+	...TZ_PLACES.map(([id, cc]) => { const o = offsetOf(id); return { id, label: o ? `${placeName(id, cc)} (${o})` : placeName(id, cc) }; })
+		.sort((a, b) => a.label.localeCompare(b.label, "en")),
+];
+const FIRST_PLAIN = new Set(FIRST_CITIES.map((c) => plain(c.name)));
+/** The six first, then one place per zone by name (a zone whose place is one of the six is left out). */
+export const CITIES: readonly { name: string; lat: number; lon: number }[] = [
+	...FIRST_CITIES,
+	...TZ_PLACES.map(([id, cc, lat, lon]) => ({ name: placeName(id, cc), lat, lon })).filter((c) => !FIRST_PLAIN.has(plain(c.name))).sort((a, b) => a.name.localeCompare(b.name, "en")),
+];
+const CITY_AT = new Map(CITIES.map((c) => [c.name, [c.lat, c.lon] as const]));
 /** The phone's own record of what was picked, and of the zone "auto" applied last (persist props survive a saved phone). */
 export const TZ_PROP = "persist.wasmdroid.tz", TZ_AUTO_PROP = "persist.wasmdroid.tzauto", LOC_PROP = "persist.wasmdroid.location";
 
@@ -61,7 +87,7 @@ export function deviceScript(_v: AndroidVersion, want: Partial<DeviceWant>, _res
 		parts.push(`echo '${LOCALE_DEX_B64}' | base64 -d > ${DEX_PATH}; ${ANDROID_ENV_SH}; CLASSPATH=${DEX_PATH} app_process /system/bin LocaleSet ${lang}; r=$?; rm -f ${DEX_PATH}; [ $r = 0 ]`);
 	}
 	if (tz !== undefined) {
-		if (!Object.hasOwn(ZONE_LABELS, tz)) return { refused: DEVICE_NOT_KNOWN };
+		if (!ZONES.some((z) => z.id === tz)) return { refused: DEVICE_NOT_KNOWN };
 		const id = tz === "auto" ? (ZONE_OK.test(pageZone) ? pageZone : "UTC") : tz;
 		const keep = tz === "auto" ? `setprop ${TZ_PROP} '' && setprop ${TZ_AUTO_PROP} '${id}'` : `setprop ${TZ_PROP} '${tz}'`;
 		parts.push(`cmd time_zone_detector suggest_manual_time_zone --zone_id ${id} && ${keep}`);
@@ -69,7 +95,7 @@ export function deviceScript(_v: AndroidVersion, want: Partial<DeviceWant>, _res
 	if (loc) {
 		if (loc.kind === "off") parts.push(`cmd location providers remove-test-provider gps; setprop ${LOC_PROP} ''`);
 		else {
-			const at = loc.kind === "city" ? (Object.hasOwn(CITY_AT, loc.city) ? CITY_AT[loc.city] : null) : degrees(loc.lat, 90) && degrees(loc.lon, 180) ? [loc.lat, loc.lon] : null;
+			const at = loc.kind === "city" ? (CITY_AT.get(loc.city) ?? null) : degrees(loc.lat, 90) && degrees(loc.lon, 180) ? ([loc.lat, loc.lon] as const) : null;
 			if (!at) return { refused: loc.kind === "city" ? DEVICE_NOT_KNOWN : DEVICE_REFUSED_LOCATION };
 			// add-test-provider fails when gps is there already (a city change): only it may.
 			parts.push(`cmd location providers add-test-provider gps; cmd location providers set-test-provider-enabled gps true && cmd location providers set-test-provider-location gps --location ${at[0]},${at[1]} && setprop ${LOC_PROP} ${at[0]},${at[1]}`);

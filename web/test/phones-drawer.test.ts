@@ -110,10 +110,11 @@ test("setupOf: each screen pick's words, a language and a zone by their labels, 
 	// The language is the phone's own (the status's), by its label, else its tag.
 	assert.equal(setup({ lang: "en-US" }).language, "Deutsch (Deutschland)");
 	assert.equal(setup({}, { pairs: [["language", "pt-BR"]] }).language, "pt-BR");
-	assert.equal(setup({ tz: "Europe/Helsinki" }).zone, "Helsinki");
+	assert.equal(setup({ tz: "Europe/Helsinki" }).zone, "Helsinki, Finland");
+	assert.equal(setup({ tz: "Asia/Kolkata" }).zone, "Kolkata, India");
 	assert.equal(setup({ tz: "UTC" }).zone, "UTC");
 	assert.equal(setup({ tz: "auto" }).zone, "Same as this computer (Europe/Helsinki)");
-	assert.equal(setup({ tz: "Europe/Paris" }).zone, "Europe/Paris", "a zone the panel has no label for");
+	assert.equal(setup({ tz: "Etc/GMT+5" }).zone, "Etc/GMT+5", "a zone the panel has no label for");
 	assert.equal(setup({ loc: { kind: "off" } }).location, null);
 	assert.equal(setup({ loc: { kind: "city", city: "London, United Kingdom" } }).location, "London");
 	assert.equal(setup({ loc: { kind: "custom", lat: 60.1, lon: 24.9 } }).location, "60.1, 24.9");

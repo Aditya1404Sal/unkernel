@@ -3,16 +3,18 @@
 // The Debug panel's Device tab: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { CITIES, LANGUAGES, SCREENS, ZONES, typedPlace } from "../../android-device.ts";
+import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, typedPlace } from "../../android-device.ts";
 import { debugShown, deviceApi, lanShown, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import {
 	CITY_LABEL, DEVICE_KEPT, LANG_LABEL, LAT_LABEL, LOC_LABEL, LOC_NAMES, LOC_OFF_NOTE, LON_LABEL, NET_LABEL, NET_NAMES, NET_NOTES, NET_SPEED_LABEL, lanLine,
-	RESET_LABEL, SCREEN_LABEL, SCREEN_NAMES, SCREEN_SIZE, SIZE_LABELS, ZONE_LABEL, ZONE_LABELS,
+	RESET_LABEL, SCREEN_LABEL, SCREEN_NAMES, SCREEN_SIZE, SEARCH_PLACEHOLDER, SIZE_LABELS, ZONE_LABEL,
 } from "../../wasmdroid-text.ts";
 
 const PRESETS: readonly NetPreset[] = ["fast", "4g", "3g", "slow", "offline"];
 const KINDS = ["off", "city", "custom"] as const;
+const DEFAULT_CITY_AT = CITIES.find((c) => c.name === DEFAULT_CITY)!;
+const ZONE_LIST = "dev-tz-list", CITY_LIST = "dev-city-list";
 type Draft = readonly string[] | null;
 
 /** Applies a typed draft when focus leaves its inputs or Enter is pressed. */
@@ -20,6 +22,28 @@ const commitOn = (commit: () => void) => ({
 	onBlur: (e: FocusEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit(); },
 	onKeyDown: (e: KeyboardEvent<HTMLElement>) => { if (e.key === "Enter") commit(); },
 });
+
+/**
+ * A search field over a datalist of `labels` that shows `current`: the pick is made on the input's change event, and only
+ * when the text is exactly a label; other text sends nothing and gives way to `current` again when focus leaves.
+ */
+function PlaceSearch(o: { id: string; list: string; labels: readonly string[]; current: string; label: string; dev: string; pick: (label: string) => void }) {
+	const [text, setText] = useState<string | null>(null);
+	const el = useRef<HTMLInputElement>(null);
+	const live = useRef(o);
+	live.current = o;
+	useEffect(() => {
+		const input = el.current!;
+		const onChange = () => {
+			const { labels, pick, current } = live.current;
+			if (labels.includes(input.value) && input.value !== current) pick(input.value);
+		};
+		input.addEventListener("change", onChange);
+		return () => input.removeEventListener("change", onChange);
+	}, []);
+	return <input ref={el} id={o.id} type="search" list={o.list} className="field h-7 px-2" data-dev={o.dev} aria-label={o.label} placeholder={SEARCH_PLACEHOLDER}
+		autoComplete="off" value={text ?? o.current} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => setText(null)} />;
+}
 
 export function DevicePane() {
 	const dev = useAndroidUi((s) => phoneDebugOf(s).device);
@@ -41,7 +65,7 @@ export function DevicePane() {
 	const sizeDraft = size ?? (screen.preset === "custom" ? sizeNow.map(String) : null);
 	const kind = at ? "custom" : loc.kind;
 	const city = loc.kind === "city" ? CITIES.find((c) => c.name === loc.city) : undefined;
-	const atNow = loc.kind === "custom" ? [loc.lat, loc.lon] : city ? [city.lat, city.lon] : [CITIES[0]!.lat, CITIES[0]!.lon];
+	const atNow = loc.kind === "custom" ? [loc.lat, loc.lon] : city ? [city.lat, city.lon] : [DEFAULT_CITY_AT.lat, DEFAULT_CITY_AT.lon];
 	const atDraft = at ?? (loc.kind === "custom" ? atNow.map(String) : null);
 	const pickScreen = (v: string) => {
 		if (v === "custom") return setSize(sizeNow.map(String));
@@ -51,7 +75,7 @@ export function DevicePane() {
 	const pickKind = (k: (typeof KINDS)[number]) => {
 		setAt(k === "custom" ? atNow.map(String) : null);
 		if (k === "custom") return;
-		void api?.set({ loc: k === "off" ? { kind: "off" } : { kind: "city", city: loc.kind === "city" ? loc.city : CITIES[0]!.name } as LocationPick });
+		void api?.set({ loc: k === "off" ? { kind: "off" } : { kind: "city", city: loc.kind === "city" ? loc.city : DEFAULT_CITY } as LocationPick });
 	};
 	// Enter, then focus leaving, commits once: a value the store already holds is not sent again.
 	const commitSize = (d: NonNullable<Draft>) => {
@@ -72,6 +96,7 @@ export function DevicePane() {
 		));
 	const sizeLabels = Object.values(SIZE_LABELS), locLabels = [LAT_LABEL, LON_LABEL];
 	const unlisted = (list: readonly string[], v: string) => (list.includes(v) ? null : <option value={v}>{v}</option>);
+	const cityNames = CITIES.map((c) => c.name), zoneLabels = ZONES.map((z) => z.label), zoneNow = ZONES.find((z) => z.id === dev.tz)?.label ?? dev.tz;
 	return <>
 		<div className="dbg-dev-a">
 			<div className="cc-card">
@@ -97,10 +122,12 @@ export function DevicePane() {
 				</div>
 				<div className="cc-card-row">
 					<label>{ZONE_LABEL}</label>
-					<select className="field h-7 px-2" data-dev="tz" aria-label={ZONE_LABEL} value={dev.tz} onChange={(e) => void api?.set({ tz: e.target.value })}>
-						{ZONES.map((z) => <option key={z.id} value={z.id}>{ZONE_LABELS[z.id]}</option>)}
-						{unlisted(ZONES.map((z) => z.id), dev.tz)}
-					</select>
+					<PlaceSearch id="dev-tz" list={ZONE_LIST} labels={zoneLabels} current={zoneNow} label={ZONE_LABEL} dev="tz"
+						pick={(l) => void api?.set({ tz: ZONES.find((z) => z.label === l)!.id })} />
+					<datalist id={ZONE_LIST}>
+						{ZONES.map((z) => <option key={z.id} value={z.label} />)}
+						{unlisted(zoneLabels, zoneNow)}
+					</datalist>
 				</div>
 				<div className="cc-card-row">
 					<span>{LOC_LABEL}</span>
@@ -116,9 +143,9 @@ export function DevicePane() {
 					{kind === "off" && <span className="dbg-loc-off">{LOC_OFF_NOTE}</span>}
 					{kind === "city" && loc.kind === "city" && (
 						<span className="dbg-loc-city">
-							<select className="field h-7 px-2" aria-label={CITY_LABEL} value={loc.city} onChange={(e) => void api?.set({ loc: { kind: "city", city: e.target.value } })}>
-								{CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-							</select>
+							<PlaceSearch id="dev-city" list={CITY_LIST} labels={cityNames} current={loc.city} label={CITY_LABEL} dev="city"
+								pick={(l) => void api?.set({ loc: { kind: "city", city: l } })} />
+							<datalist id={CITY_LIST}>{CITIES.map((c) => <option key={c.name} value={c.name} />)}</datalist>
 						</span>
 					)}
 					{atDraft && kind === "custom" && (

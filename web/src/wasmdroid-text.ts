@@ -508,15 +508,12 @@ export const LANGUAGE_LABELS: Record<string, string> = {
 	"fr-FR": "Français (France)", "hi-IN": "हिन्दी (भारत)", "ja-JP": "日本語 (日本)", "ar-EG": "العربية (مصر)",
 };
 export const ZONE_LABEL = "Time zone";
-export const ZONE_LABELS: Record<string, string> = {
-	auto: "Same as this computer", UTC: "UTC", "Europe/Helsinki": "Helsinki (UTC+2)", "America/New_York": "New York (UTC−5)",
-	"Asia/Kolkata": "Kolkata (UTC+5:30)", "Asia/Tokyo": "Tokyo (UTC+9)",
-};
+export const ZONE_LABELS: Record<string, string> = { auto: "Same as this computer", UTC: "UTC" };
 export const LOC_LABEL = "Location";
 export const LOC_NAMES = { off: "Off", city: "City", custom: "Custom" } as const;
 export const LOC_OFF_NOTE = "The phone has no location.";
 export const CITY_LABEL = "City";
-export const CITY_LABELS: readonly string[] = ["Helsinki, Finland", "London, United Kingdom", "New York, United States", "São Paulo, Brazil", "Mumbai, India", "Tokyo, Japan"];
+export const SEARCH_PLACEHOLDER = "Search";
 export const LAT_LABEL = "Latitude";
 export const LON_LABEL = "Longitude";
 export const RESET_LABEL = "Reset to default";

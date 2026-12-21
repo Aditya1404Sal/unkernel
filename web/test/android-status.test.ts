@@ -86,7 +86,7 @@ test("statusText: the device section uses the panel's words (a preset, Custom, a
 	assert.match(dev({ screen: { preset: "small" } }), /\nscreen: Small phone, 720 × 1280 px · 320 dpi\n/);
 	assert.match(dev({ screen: { preset: "custom", w: 800, h: 1200, dpi: 300 } }), /\nscreen: Custom, 800 × 1200 px · 300 dpi\n/);
 	assert.match(dev({ lang: "de-DE" }), /\nlanguage: Deutsch \(Deutschland\)\n/);
-	assert.match(dev({ tz: "Asia/Tokyo" }), /\ntime zone: Tokyo \(UTC\+9\)\n/);
+	assert.match(dev({ tz: "Asia/Tokyo" }), /\ntime zone: Tokyo, Japan \(UTC\+9\)\n/);
 	assert.match(dev({ loc: { kind: "city", city: "Helsinki, Finland" } }), /\nlocation: Helsinki, Finland\n/);
 	assert.match(dev({ loc: { kind: "custom", lat: 12.5, lon: -3.25 } }), /\nlocation: Custom 12\.5, -3\.25\n/);
 	assert.match(dev({ net: "4g" }), new RegExp(`\\nnetwork: 4G, ${NET_NOTES["4g"]}\\n`));
