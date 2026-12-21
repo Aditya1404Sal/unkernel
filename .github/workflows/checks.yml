@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Aditya Salunkhe
+#
+# Checks: the page's type check, its unit tests (web/test/*.test.ts) and the
+# network tests (test/net*.test.ts), on every pull request into a wasmdroid
+# branch. They need only the npm packages: no kernel, distro image, renderer
+# or secret. The site itself is built and tried by hand before a release.
+name: Checks
+
+on:
+  pull_request:
+    branches: ["wasmdroid/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install npm dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm typecheck:web
+
+      # A hung test fails after 3 minutes; the rest still run.
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: node --test --test-timeout=180000 web/test/*.test.ts test/net*.test.ts
