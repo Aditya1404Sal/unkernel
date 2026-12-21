@@ -61,6 +61,8 @@ export const REPORT_LABEL = "Email us the report";
 export const REPORT_PROBLEM_LABEL = "Report a problem";
 export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
+/** What the circle says when the browser gives pages no WebGL2 (probeWebGl2): name the setting, hedged with "if" (a blocklisted GPU gives the same result with acceleration on). */
+export const WEBGL2_TEXT = "This browser gives pages no WebGL2, which wasmdroid draws Android with. If graphics acceleration is off in its settings (Chrome and Edge: Settings, System, \"Use graphics acceleration when available\"), turn it on and reload.";
 export const BRAVE_TEXT = "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.";
 /** The landing's notice after a start that never finished: the device ran out of memory. */
 export const lastStoppedText = (mobile: boolean): string =>
@@ -429,6 +431,7 @@ export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, cont
 			return { title: `wasmdroid is resting until ${until} (its free daily limit). Try again then.`, sub: "" };
 		}
 		case "gpu": return { title: c.brave ? BRAVE_TEXT : GPU_TEXT, sub: "" };
+		case "no-webgl2": return { title: WEBGL2_TEXT, sub: "" };
 		case "captcha-failed": return { title: "The human check could not run. An ad blocker or VPN may block it.", sub: "" };
 		case "failed": return { title: c.text, sub: "" };
 		case "deleted": return { title: c.saved ? DELETED_SAVE_KEPT : c.download ? deletedDownload(c.download) : deletedText(c.others), sub: "" };
