@@ -23,10 +23,12 @@ const FIRST_CITIES: readonly { name: string; lat: number; lon: number }[] = [
 	{ name: "New York, United States", lat: 40.7128, lon: -74.006 }, { name: "São Paulo, Brazil", lat: -23.5505, lon: -46.6333 },
 	{ name: "Mumbai, India", lat: 19.076, lon: 72.8777 }, { name: "Tokyo, Japan", lat: 35.6762, lon: 139.6503 },
 ];
+/** What a search field sends for its typed text: the text when it is exactly one of `labels` and not the current pick, else null. */
+export const placeCommit = (labels: readonly string[], current: string, text: string): string | null => (text !== current && labels.includes(text) ? text : null);
 /** The City pick a switch to City starts on. */
 export const DEFAULT_CITY = FIRST_CITIES[0]!.name;
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
-const countries = new Intl.DisplayNames(["en"], { type: "region" });
+const countries = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : { of: (cc: string) => cc };
 const cityOf = (zone: string) => zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
 const placeName = (zone: string, cc: string) => `${cityOf(zone)}, ${countries.of(cc) ?? cc}`;
 /** "UTC+5:30" / "UTC\u22125" / "UTC+0" for `zone` now; "" when this browser has no such zone. */

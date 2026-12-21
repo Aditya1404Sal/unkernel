@@ -3,12 +3,12 @@
 // The Debug panel's Device tab: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, typedPlace } from "../../android-device.ts";
+import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, placeCommit, typedPlace } from "../../android-device.ts";
 import { debugShown, deviceApi, lanShown, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import {
 	CITY_LABEL, DEVICE_KEPT, LANG_LABEL, LAT_LABEL, LOC_LABEL, LOC_NAMES, LOC_OFF_NOTE, LON_LABEL, NET_LABEL, NET_NAMES, NET_NOTES, NET_SPEED_LABEL, lanLine,
-	RESET_LABEL, SCREEN_LABEL, SCREEN_NAMES, SCREEN_SIZE, SEARCH_PLACEHOLDER, SIZE_LABELS, ZONE_LABEL,
+	RESET_LABEL, SCREEN_LABEL, SCREEN_NAMES, SCREEN_SIZE, SIZE_LABELS, ZONE_LABEL,
 } from "../../wasmdroid-text.ts";
 
 const PRESETS: readonly NetPreset[] = ["fast", "4g", "3g", "slow", "offline"];
@@ -24,8 +24,9 @@ const commitOn = (commit: () => void) => ({
 });
 
 /**
- * A search field over a datalist of `labels` that shows `current`: the pick is made on the input's change event, and only
- * when the text is exactly a label; other text sends nothing and gives way to `current` again when focus leaves.
+ * A search field over a datalist of `labels` that shows `current`: on focus it empties (current stays as the placeholder) so
+ * the whole list opens; the pick is made on the input's change event, only for text that is exactly a label; other text
+ * sends nothing and gives way to `current` again when focus leaves.
  */
 function PlaceSearch(o: { id: string; list: string; labels: readonly string[]; current: string; label: string; dev: string; pick: (label: string) => void }) {
 	const [text, setText] = useState<string | null>(null);
@@ -36,13 +37,14 @@ function PlaceSearch(o: { id: string; list: string; labels: readonly string[]; c
 		const input = el.current!;
 		const onChange = () => {
 			const { labels, pick, current } = live.current;
-			if (labels.includes(input.value) && input.value !== current) pick(input.value);
+			const hit = placeCommit(labels, current, input.value);
+			if (hit !== null) pick(hit);
 		};
 		input.addEventListener("change", onChange);
 		return () => input.removeEventListener("change", onChange);
 	}, []);
-	return <input ref={el} id={o.id} type="search" list={o.list} className="field h-7 px-2" data-dev={o.dev} aria-label={o.label} placeholder={SEARCH_PLACEHOLDER}
-		autoComplete="off" value={text ?? o.current} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => setText(null)} />;
+	return <input ref={el} id={o.id} type="search" list={o.list} className="field h-7 px-2" data-dev={o.dev} aria-label={o.label} placeholder={o.current}
+		autoComplete="off" value={text ?? o.current} onChange={(e) => setText(e.target.value)} onFocus={() => setText("")} onBlur={() => setText(null)} />;
 }
 
 export function DevicePane() {

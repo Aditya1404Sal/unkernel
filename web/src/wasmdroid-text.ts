@@ -513,7 +513,6 @@ export const LOC_LABEL = "Location";
 export const LOC_NAMES = { off: "Off", city: "City", custom: "Custom" } as const;
 export const LOC_OFF_NOTE = "The phone has no location.";
 export const CITY_LABEL = "City";
-export const SEARCH_PLACEHOLDER = "Search";
 export const LAT_LABEL = "Latitude";
 export const LON_LABEL = "Longitude";
 export const RESET_LABEL = "Reset to default";

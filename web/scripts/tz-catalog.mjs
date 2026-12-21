@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Writes src/tz-catalog.ts from tzdata's zone.tab: node web/scripts/tz-catalog.mjs [zone.tab] [version] [out]
 import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 /** Zones left out: Android 15's tzdata (2024a) does not know them yet, so setting one would fail there. */
 export const SKIP = new Set(["America/Coyhaique"]);
@@ -38,7 +39,7 @@ export function render(rows, version) {
 	].join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const tab = process.argv[2] ?? "/usr/share/zoneinfo/zone.tab";
 	const version = process.argv[3] ?? readFileSync("/usr/share/zoneinfo/+VERSION", "utf8").trim();
 	const out = process.argv[4] ?? new URL("../src/tz-catalog.ts", import.meta.url).pathname;
