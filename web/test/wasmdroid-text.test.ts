@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
+import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, WEBGL2_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phoneStays, roomLine, savedStay, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -53,6 +53,11 @@ test("circleWords: the GPU circle says GPU_TEXT, or BRAVE_TEXT in Brave", () => 
 	assert.deepEqual(circleWords({ kind: "gpu" }, now), { title: GPU_TEXT, sub: "" });
 	assert.deepEqual(circleWords({ kind: "gpu", brave: true }, now), { title: BRAVE_TEXT, sub: "" });
 	assert.equal(BRAVE_TEXT, "Brave's Shields change what this browser reports about its GPU, so wasmdroid cannot run. Turn Shields off for wasmdroid.dev, then reload.");
+});
+
+test("circleWords: the no-WebGL2 circle names the graphics acceleration setting, hedged with \"if\"", () => {
+	assert.deepEqual(circleWords({ kind: "no-webgl2" }, now), { title: WEBGL2_TEXT, sub: "" });
+	assert.equal(WEBGL2_TEXT, "This browser gives pages no WebGL2, which wasmdroid draws Android with. If graphics acceleration is off in its settings (Chrome and Edge: Settings, System, \"Use graphics acceleration when available\"), turn it on and reload.");
 });
 
 test("circleWords: checking, downloading, ready, starting", () => {

@@ -354,24 +354,6 @@ function describe(c: GlCore): string {
 const WEBGL_ATTRS: WebGLContextAttributes = { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: "high-performance" };
 
 /**
- * The context attributes to try, best first: the high-performance GPU, then any WebGL2 the browser will give,
- * software rendering included (failIfMajorPerformanceCaveat off, no power preference). A browser with hardware
- * acceleration off (or a blocklisted GPU) refuses the first and may still give the second; slow beats refused.
- */
-export function webgl2AttrTries(attrs: WebGLContextAttributes): WebGLContextAttributes[] {
-	return [attrs, { ...attrs, powerPreference: "default", failIfMajorPerformanceCaveat: false }];
-}
-
-/** A WebGL2 context of a 1x1 OffscreenCanvas, trying webgl2AttrTries(attrs) in order; null when the browser gives none. */
-function webgl2Context(attrs: WebGLContextAttributes): WebGL2RenderingContext | null {
-	for (const a of webgl2AttrTries(attrs)) {
-		const gl = new OffscreenCanvas(1, 1).getContext("webgl2", a);
-		if (gl) return gl;
-	}
-	return null;
-}
-
-/**
  * The renderer's: with alpha, premultiplied, where the module has
  * kw_vgpu_blit (GpuRenderer.image(): a client's translucent ARGB buffer as
  * a translucent ImageBitmap; without alpha in the drawing buffer every
@@ -407,7 +389,7 @@ async function loadGlCore(url: string, wasm: string | undefined, log: (msg: stri
 		},
 		...(wasm ? { locateFile: (p: string) => p.endsWith(".wasm") ? wasm : p } : {}),
 	});
-	const gl = webgl2Context(rendererAttrs(Module));
+	const gl = new OffscreenCanvas(1, 1).getContext("webgl2", rendererAttrs(Module));
 	if (!gl) throw new Error("no WebGL2 context (OffscreenCanvas.getContext(\"webgl2\") gave none)");
 	// Made while the GPU is away (its process restarting after a crash): the
 	// context comes lost, and the browser restores it once the GPU is back.
@@ -445,8 +427,8 @@ function restored(gl: WebGL2RenderingContext, ms: number): Promise<boolean> {
 export function probeWebGl2(): string {
 	if (typeof OffscreenCanvas !== "function") return "no WebGL2 on this thread (no OffscreenCanvas)";
 	try {
-		const gl = webgl2Context(WEBGL_ATTRS);
-		if (!gl) return "no WebGL2 context (OffscreenCanvas.getContext(\"webgl2\") gave none, software rendering included: WebGL is off, or hardware acceleration is off and no software WebGL2 is allowed)";
+		const gl = new OffscreenCanvas(1, 1).getContext("webgl2", WEBGL_ATTRS);
+		if (!gl) return "no WebGL2 context (OffscreenCanvas.getContext(\"webgl2\") gave none: WebGL is off or the GPU is blocklisted)";
 		gl.getExtension("WEBGL_lose_context")?.loseContext();
 		return "";
 	} catch (e) {

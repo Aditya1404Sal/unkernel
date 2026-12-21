@@ -76,7 +76,7 @@ export function Circle({ hide }: { hide: boolean }) {
 					onFocus={(e) => e.currentTarget.select()} />
 			)}
 			{!shared && (c.kind === "failed" || c.kind === "captcha-failed") && <button id="retry" type="button" className="btn btn-sm">Retry</button>}
-			{!shared && report && (c.kind === "gpu" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
+			{!shared && report && (c.kind === "gpu" || c.kind === "no-webgl2" || c.kind === "failed" || c.kind === "captcha-failed" || c.kind === "unsupported") && <ReportLinks links={report} />}
 		</div>
 	);
 }
