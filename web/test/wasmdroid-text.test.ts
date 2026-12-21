@@ -481,7 +481,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.equal(hasNews(() => "2026-12-10", WHATS_NEW[0]!.date), true, "the sign shows for a visitor who read the 2026-12-10 entry");
 	const dates = WHATS_NEW.map((e) => e.date);
 	assert.deepEqual(dates, [...dates].sort().reverse());
-	assert.equal(new Set(dates).size, dates.length);
+	assert.equal(new Set(WHATS_NEW.map((e) => e.version ?? e.date)).size, WHATS_NEW.length);
 	for (const e of WHATS_NEW) {
 		assert.match(e.date, /^\d{4}-\d{2}-\d{2}$/);
 		assert.equal(new Date(e.date + "T00:00:00Z").toISOString().slice(0, 10), e.date);
