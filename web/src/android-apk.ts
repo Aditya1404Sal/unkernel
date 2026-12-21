@@ -289,7 +289,7 @@ export async function writeGameData(v: KernelHandle, file: Blob, game: readonly 
 			out.catch(() => {});
 			err.catch(() => {});
 			let sent = 0;
-			let shown = 0;
+			let shown = -Infinity;
 			const line = () => say(`game data ${i + 1} of ${game.length}: ${MiB(sent)} of ${MiB(g.entry.size)} MiB (${s(performance.now() - r.at)} s)`, before + sent);
 			line();
 			try {
@@ -462,7 +462,7 @@ export function apkInstall(o: Options) {
 		}, INSTALL_TIMEOUT_MS);
 		try {
 			const out = readText(p.stdout), err = readText(p.stderr);
-			let sent = 0, shown = 0;
+			let sent = 0, shown = -Infinity; // the first chunk always shows
 			const counted = file.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
 				transform(c, ctl) {
 					sent += c.length;
