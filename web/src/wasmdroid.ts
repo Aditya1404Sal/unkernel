@@ -95,7 +95,7 @@ export async function copyLink(href: string, clipboard: { writeText(text: string
 	}
 }
 
-/** The test site's way to try a phone that is not Android: ?iphone=1, only where `testSite`. */
+/** The test site's way to try an iPhone or iPad: ?iphone=1, only where `testSite`. */
 export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 	return testSite && search.get("iphone") === "1";
 }

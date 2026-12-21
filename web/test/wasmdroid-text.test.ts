@@ -404,18 +404,25 @@ const V11_NEWS = [
 	"Phones saved on v10 continue on v10: the page offers it.",
 ];
 
-test("WHATS_NEW: v11's entry is first, v10.1's second, v10's third, their dates unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
-	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
-	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
+/** v11.1's entry: the phone gate refuses only iOS, and the no-WebGL2 text. */
+const V11_1_NEWS = [
+	"Touch-only Linux devices: the page no longer takes them for an iPhone or iPad.",
+	"No WebGL2: when the browser gives pages none, the page names the setting that may be off.",
+];
+
+test("WHATS_NEW: v11.1's entry is first, v11's second, v10.1's third, v10's fourth, their dates unique", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-22", version: "v11.1", lines: V11_1_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
 	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
-test("WHATS_NEW: the newest entry is this release's, each version names one entry, newest first; Earlier holds the entries without one", () => {
-	assert.equal(WHATS_NEW[0]!.version, RELEASE);
+test("WHATS_NEW: the newest entry is this release's or a page-only patch of it (v11.1 keeps v11's phones), each version names one entry, newest first; Earlier holds the entries without one", () => {
+	assert.equal(WHATS_NEW[0]!.version?.replace(/\.\d+$/, ""), RELEASE);
 	const versions = WHATS_NEW.flatMap((e) => (e.version ? [e.version] : []));
-	assert.deepEqual(versions, ["v11", "v10.1", "v10", "v9"]);
+	assert.deepEqual(versions, ["v11.1", "v11", "v10.1", "v10", "v9"]);
 	assert.equal(new Set(versions).size, versions.length, "no version twice");
 	for (const v of versions) assert.match(v, /^v\d+(\.\d+)?$/);
 	// The entries with a version come first; the days before v9 have none.
@@ -427,6 +434,7 @@ test("WHATS_NEW: the newest entry is this release's, each version names one entr
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-22", version: "v11.1", lines: V11_1_NEWS },
 		{ date: "2026-12-21", version: "v11", lines: V11_NEWS },
 		{ date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS },
 		{ date: "2026-12-13", version: "v10", lines: [V10_NEWS] },

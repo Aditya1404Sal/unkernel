@@ -70,7 +70,7 @@ test("phoneRefused: only a real iPhone or iPad is refused, unless the test site'
 	assert.equal(phoneRefused(linuxTouch, 5, false), false, "a touch-only Linux device is not iOS and should not get the iPhone/iPad card");
 	assert.equal(TEST_SITE, false, "a build without KW_WASMDROID_TEST=1 is the live site");
 });
-test("phoneDoor: only the test site with ?iphone=1 lets a phone that is not Android through", () => {
+test("phoneDoor: only the test site with ?iphone=1 lets an iPhone or iPad through", () => {
 	assert.equal(phoneDoor(true, new URLSearchParams("iphone=1")), true);
 	assert.equal(phoneDoor(true, new URLSearchParams("start=1&iphone=1")), true);
 	assert.equal(phoneDoor(true, new URLSearchParams("")), false, "the test site refuses an iPhone before the download, as the live site does");

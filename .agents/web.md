@@ -3257,7 +3257,7 @@ panel's rows, tiles and settings with their components.
   an image with a `.remap.json` beside it: a trace records the chunks it
   reads as the guest's, so it traces the image itself.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
-  says so; a page that serves no Android says why; `?restore=URL`
+  says so (`WEBGL2_TEXT` names the browser's graphics acceleration setting); a page that serves no Android says why; `?restore=URL`
   restores; else LineageOS boots fresh: the visit's CPU count (CPUs,
   below; 4 by default), 2048 MiB, worker mode, a GPU snapshot session
   (`?snapshots=0`: none, and no Save), a new data
@@ -3787,9 +3787,9 @@ after their set's restore;
 changes has a folder of its own, so the live site's set stays whole while
 the next one is uploaded) on the page's own origin (`?fresh=1`
 boots fresh, and the "boot fresh" link of a failed restore, `freshHref`,
-is that URL). `main()` goes: the refusal of a phone or tablet that is not
-Android (`isMobile` and the user agent, no request; an iPhone or iPad does
-not run it yet), the refusal of an app's built-in browser that is not
+is that URL). `main()` goes: the refusal of an iPhone or iPad (`phoneRefused`:
+the user agent, or Macintosh with more than one touch point, as iPadOS says;
+no request; they do not run it yet), the refusal of an app's built-in browser that is not
 cross-origin isolated (`inAppBrowser`: Android WebView's `; wv)` and the
 Instagram, X, Facebook, Line, Snapchat and LinkedIn apps; the circle's
 `inapp` kind says to open the link in Chrome, with no report), the
@@ -3918,7 +3918,7 @@ new phone, the update card's Start here, a load that starts one by itself)
 the store prunes to that visit's keep at once (a download at Start, and the
 pieces, wait for that prune); `facts.oldHold`.
 
-A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets a phone that is not Android through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
+A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets an iPhone or iPad through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
 says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
