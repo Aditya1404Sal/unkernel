@@ -410,12 +410,14 @@ const V11_1_NEWS = [
 	"No WebGL2: when the browser gives pages none, the page names the setting that may be off.",
 ];
 
-test("WHATS_NEW: v11.1's entry is first, v11's second, v10.1's third, v10's fourth, their dates unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-22", version: "v11.1", lines: V11_1_NEWS });
+test("WHATS_NEW: v11.1's entry is first, v11's second, v10.1's third, v10's fourth; only a release and its patch may share a day", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
 	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
 	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
 	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
-	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
+	const days = WHATS_NEW.map((e) => `${e.date} ${e.version?.replace(/\.\d+$/, "") ?? ""}`);
+	assert.equal(new Set(WHATS_NEW.map((e) => e.date)).size, new Set(days).size, "two releases never share a day");
+	assert.equal(new Set(WHATS_NEW.map((e) => e.version ?? e.date)).size, WHATS_NEW.length, "each card has a key of its own");
 	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
@@ -434,7 +436,7 @@ test("WHATS_NEW: the newest entry is this release's or a page-only patch of it (
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-22", version: "v11.1", lines: V11_1_NEWS },
+		{ date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS },
 		{ date: "2026-12-21", version: "v11", lines: V11_NEWS },
 		{ date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS },
 		{ date: "2026-12-13", version: "v10", lines: [V10_NEWS] },

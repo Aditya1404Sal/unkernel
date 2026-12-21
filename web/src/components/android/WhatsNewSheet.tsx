@@ -50,7 +50,7 @@ export function WhatsNewSheet() {
 			</header>
 			<div ref={body} className="sheet-body news-list">
 				{cards.map((e, i) => (
-					<article key={e.date} className="news-card" data-new={i === 0 || undefined}>
+					<article key={e.version ?? e.date} className="news-card" data-new={i === 0 || undefined}>
 						<h3 className="news-rail">
 							{e.version && <span className="news-ver">{e.version}</span>}
 							{i === 0 && <span className="news-new">{NEWS_NEW_TAG}</span>}

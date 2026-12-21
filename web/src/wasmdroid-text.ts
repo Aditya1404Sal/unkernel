@@ -570,7 +570,7 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly version?: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
-	{ date: "2026-12-22", version: "v11.1", lines: [
+	{ date: "2026-12-21", version: "v11.1", lines: [
 		"Touch-only Linux devices: the page no longer takes them for an iPhone or iPad.",
 		"No WebGL2: when the browser gives pages none, the page names the setting that may be off.",
 	] },
