@@ -12,6 +12,7 @@ import { NEWS_SEEN_KEY, markNewsSeen, newsSign } from "../../wasmdroid-news.ts";
 import { NEWS_LABEL, WHATS_NEW } from "../../wasmdroid-text.ts";
 import { ArrowDownIcon, CodeIcon, InfoIcon, SparkIcon } from "../icons.tsx";
 import { NewsSign } from "./NewsSign.tsx";
+import { openedBy } from "./sheet-focus.ts";
 
 export function BrandRow({ how, aboutId, className = "" }: { how?: boolean; aboutId?: string; className?: string }) {
 	const news = useAndroidUi((s) => s.news);
@@ -23,8 +24,9 @@ export function BrandRow({ how, aboutId, className = "" }: { how?: boolean; abou
 				<b className="android-brand">wasm<span>droid</span></b>
 				<span className="android-landing-links">
 					<a className="android-link-tile" href={SITE.source[0].href} target="_blank" rel="noopener"><CodeIcon size={16} />Source</a>
-					<button id={aboutId} type="button" className="android-link-tile" onClick={() => androidUi.set({ popover: false, sheet: "about" })}><InfoIcon size={16} />About</button>
-					<button type="button" className="android-link-tile android-news" data-news={sign ? "" : undefined} aria-label={sign?.label} onClick={() => {
+					<button id={aboutId} type="button" className="android-link-tile" onClick={(e) => { openedBy(e.currentTarget); androidUi.set({ popover: false, sheet: "about" }); }}><InfoIcon size={16} />About</button>
+					<button type="button" className="android-link-tile android-news" data-news={sign ? "" : undefined} aria-label={sign?.label} onClick={(e) => {
+						openedBy(e.currentTarget);
 						androidUi.set({ popover: false, sheet: "whatsnew", news: false });
 						markNewsSeen(() => localStorage.getItem(NEWS_SEEN_KEY), (k, v) => localStorage.setItem(k, v), WHATS_NEW[0]!.date);
 					}}><SparkIcon size={16} />{NEWS_LABEL}{sign && <NewsSign tag={sign.tag} />}</button>

@@ -98,6 +98,9 @@ test("About and What's new give the focus back to their opener on close, else to
 	// Kept before the dialog takes the focus; on close the opener while it shows, then More.
 	assert.match(hook, /useLayoutEffect\(\(\) => \{\s*if \(!open \|\| was\.current\) return;/);
 	assert.match(hook, /\[opener\.current, document\.getElementById\("settings"\)\]\.find\(shows\)\?\.focus\(\)/);
+	// The opener from the click's button, as Safari and Firefox on macOS leave the focus on the page.
+	assert.match(hook, /const a = pressed \?\? document\.activeElement;/);
+	assert.equal(component("BrandRow.tsx").match(/openedBy\(e\.currentTarget\);/g)?.length, 2);
 });
 
 test("More's links are today's controls as tiles (Will my app work?, Details, Report a problem, Advanced, Close), Off not among them; Advanced keeps its ids", () => {

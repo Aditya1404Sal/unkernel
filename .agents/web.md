@@ -2820,7 +2820,9 @@ panel's rows, tiles and settings with their components.
   stage is 260 px shorter than the window inside the gutters
   (`LANDING_PEEK`), so the brand row and the headline show under it
   in the first view (sized for the tallest brand row, its narrow form
-  with How it works touch-sized); while the phone runs
+  with How it works touch-sized); on a short window the stage keeps at
+  least 220 px (`STAGE_FLOOR`, less on a window under 290 px), so Start
+  stays pressable and the words fall below the first view; while the phone runs
   the stage takes what the slim row leaves. The stage's padding is 20 px top and bottom
   and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
   stacked page has 8 px gutters, 12 by 8 px of padding and the slim

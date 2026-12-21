@@ -32,10 +32,11 @@
 }
 /* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
    brand row and the headline's two lines in the first view, for the tallest brand row (its narrow form, How it works
-   touch-sized); once the phone runs, what the slim row (the column's only part in the
+   touch-sized), but at least STAGE_FLOOR, so Start stays pressable on a short window, and never more than 100% less
+   FLOOR_ROOM (landingStage); once the phone runs, what the slim row (the column's only part in the
    flow then: the legal footer hangs under it, below the first view) leaves, with narrow edges, so the phone is at least
    today's. */
-#android[data-layout="stack"] { --stage-pt: 20px; grid-template-rows: auto calc(100% - 260px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
+#android[data-layout="stack"] { --stage-pt: 20px; grid-template-rows: auto max(100% - 260px, min(100% - 38px, 220px)) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-pt: 46px; --stage-py: 12px; --stage-px: 8px; }
 
 /* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's

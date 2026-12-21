@@ -12,7 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_PAD_TOP, STAGE_PAD_Y, chooseLayout, nativeSize,
+	EDGE_PAD_Y, EDGE_ROW_H, FLOOR_ROOM, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_FLOOR, STAGE_PAD_TOP, STAGE_PAD_Y, chooseLayout, landingStage, nativeSize,
 	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX, wideStageWidth, widePhoneHeight,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -135,8 +135,10 @@ test("android.css draws with the rule's numbers", () => {
 	assert.equal(page["--stage-py"], `${STAGE_PAD_Y}px`);
 	assert.equal(page["--stage-px"], "clamp(40px, 5vw, 88px)");
 	assert.deepEqual([stagePadX(0), stagePadX(1000), stagePadX(1e5)], [40, 50, 88]);
-	// A stacked page before Start: the stage leaves LANDING_PEEK of the window for the brand row and the headline.
-	assert.match(decls('#android[data-layout="stack"]')["grid-template-rows"] ?? "", new RegExp(`^auto calc\\(100% - ${LANDING_PEEK}px\\) auto$`));
+	// A stacked page before Start: the stage leaves LANDING_PEEK of the window for the brand row and the headline, but keeps
+	// STAGE_FLOOR and leaves FLOOR_ROOM (landingStage).
+	assert.match(decls('#android[data-layout="stack"]')["grid-template-rows"] ?? "",
+		new RegExp(`^auto max\\(100% - ${LANDING_PEEK}px, min\\(100% - ${FLOOR_ROOM}px, ${STAGE_FLOOR}px\\)\\) auto$`));
 	const running = decls('#android[data-layout="stack"][data-phase="phone"]');
 	assert.equal(running["--gutter"], `${RUN_GUTTER}px`);
 	assert.equal(running["--stage-py"], `${RUN_PAD_Y}px`);
@@ -714,12 +716,31 @@ test("phones: the label sits centred in the stage's top edge, the stage's top pa
 	assert.match(tsxSrc("Phone.tsx"), /<StageDot where="corner" \/>\s*<PhoneName \/>/);
 });
 
+test("layout: before Start a short stacked window keeps a stage for Start, never above the running phone's room", () => {
+	// The rows: LANDING_PEEK under a tall stage; STAGE_FLOOR on a short window; FLOOR_ROOM under it on a tiny one.
+	assert.equal(landingStage(800), 800 - LANDING_PEEK);
+	assert.equal(landingStage(328), STAGE_FLOOR);
+	assert.equal(landingStage(200), 200 - FLOOR_ROOM);
+	// FLOOR_ROOM is what the running page keeps beyond the stage's own padding, so the phone before Start never outgrows it.
+	assert.equal(FLOOR_ROOM, 2 * RUN_GUTTER + RUN_PAD_TOP + RUN_PAD_Y + ROW_H - 2 * GUTTER - 2 * STAGE_PAD_Y);
+	// 640 x 360 (16 px gutters, 20 px padding) and 568 x 320 (8 px and 12 px below 640 px) stack: the phone with Start is at
+	// least the old peek's (151 px), and Start's ring at least 44 px; 844 x 390 is wide.
+	const ring = (phone: number) => Math.min(0.52 * (phone * 9) / 16, 120);
+	for (const [w, h, gutter, pad] of [[640, 360, 16, 20], [568, 320, 8, 12]] as const) {
+		assert.equal(chooseLayout({ w, h }, S).layout, "stack");
+		const phone = landingStage(h - 2 * gutter) - 2 * pad, old = h - 2 * gutter - 151 - 2 * pad;
+		assert.ok(phone >= old && ring(phone) >= 44, `${w}x${h}: ${phone} px, was ${old}`);
+	}
+	assert.equal(chooseLayout({ w: 844, h: 390 }, S).layout, "wide");
+	for (let h = 0; h <= 3000; h++) assert.ok(landingStage(h - 2 * GUTTER) - 2 * STAGE_PAD_Y <= h - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H, `${h}`);
+});
+
 test("layout: the label's band is in the stage's height (54 px over a wide stage, 46 px over a running stacked one), so the phone never overflows its stage", () => {
 	const win = { w: 1440, h: 900 };
 	assert.equal(widePhoneHeight(win, S, 420), phoneHeight({ w: wideStageWidth(1440, 420, false) - 2 * stagePadX(1440), h: 900 - 2 * GUTTER - STAGE_PAD_TOP - STAGE_PAD_Y }, S));
 	assert.equal(stackedPhoneHeight({ w: 390, h: 844 }, S), phoneHeight({ w: 390, h: 844 - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, S));
 	assert.equal(stackedPhoneHeight({ w: 900, h: 800 }, S), Math.max(
-		phoneHeight({ w: 900 - 2 * GUTTER - 2 * stagePadX(900), h: 800 - 2 * GUTTER - LANDING_PEEK - 2 * STAGE_PAD_Y }, S),
+		phoneHeight({ w: 900 - 2 * GUTTER - 2 * stagePadX(900), h: landingStage(800 - 2 * GUTTER) - 2 * STAGE_PAD_Y }, S),
 		phoneHeight({ w: 900 - 2 * RUN_GUTTER - 2 * RUN_PAD_X, h: 800 - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H }, S),
 	));
 	// Every window: the chosen phone and its stage's paddings fit the window's height.

@@ -6,13 +6,18 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 const shows = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0;
 
+let pressed: Element | null = null;
+/** The control a click opens a sheet from: Safari and Firefox on macOS do not focus a clicked button. */
+export const openedBy = (el: Element): void => { pressed = el; };
+
 /** Keeps the opener as `open` turns true, before the dialog takes the focus; one in another sheet (the relay guide going back to About) keeps the first. */
 export function useFocusBack(open: boolean): void {
 	const opener = useRef<Element | null>(null);
 	const was = useRef(open);
 	useLayoutEffect(() => {
 		if (!open || was.current) return;
-		const a = document.activeElement;
+		const a = pressed ?? document.activeElement;
+		pressed = null;
 		if (a?.closest("dialog")) return;
 		opener.current = a === document.body ? null : a;
 	}, [open]);
