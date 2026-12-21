@@ -2817,9 +2817,10 @@ panel's rows, tiles and settings with their components.
   wide (420 px, down to 340 px), with 16 px gutters and a 48 px gap,
   the page fixed and the column scrolling; or `stack`, the stage on
   top and the column under it, the page scrolling: before Start the
-  stage is 132 px shorter than the window inside the gutters
+  stage is 260 px shorter than the window inside the gutters
   (`LANDING_PEEK`), so the brand row and the headline show under it
-  in the first view; while the phone runs
+  in the first view (sized for the tallest brand row, its narrow form
+  with How it works touch-sized); while the phone runs
   the stage takes what the slim row leaves. The stage's padding is 20 px top and bottom
   and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
   stacked page has 8 px gutters, 12 by 8 px of padding and the slim

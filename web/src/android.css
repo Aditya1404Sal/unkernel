@@ -31,10 +31,11 @@
 	grid-template-areas: "stage side notes" "stage side column"; column-gap: var(--gap); overflow: hidden;
 }
 /* The stage's row is the window's height inside the gutters (100% of the content box) less LANDING_PEEK, which shows the
-   brand row and the headline in the first view; once the phone runs, what the slim row (the column's only part in the
+   brand row and the headline's two lines in the first view, for the tallest brand row (its narrow form, How it works
+   touch-sized); once the phone runs, what the slim row (the column's only part in the
    flow then: the legal footer hangs under it, below the first view) leaves, with narrow edges, so the phone is at least
    today's. */
-#android[data-layout="stack"] { --stage-pt: 20px; grid-template-rows: auto calc(100% - 151px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
+#android[data-layout="stack"] { --stage-pt: 20px; grid-template-rows: auto calc(100% - 260px) auto; grid-template-areas: "notes" "stage" "column"; overflow-y: auto; }
 #android[data-layout="stack"][data-phase="phone"] { grid-template-rows: auto minmax(0, 1fr) auto; --gutter: 8px; --stage-pt: 46px; --stage-py: 12px; --stage-px: 8px; }
 
 /* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's
@@ -380,7 +381,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .news-sign { position: absolute; z-index: 1; right: 3px; bottom: calc(100% - 3px); overflow: visible; pointer-events: none; }
 :is(.news-eyes-wink, .news-eyes-blink) { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-	.news-sign-head { animation: news-rise .6s steps(6, end) .35s both; }
+	/* Five steps of 3 art pixels, so each frame sits on the art's grid. */
+	.news-sign-head { animation: news-rise .6s steps(5, end) .35s both; }
 	.news-sign-hands { animation: news-grab .18s steps(2, end) .95s both; }
 	.news-sign-tag { animation: news-pop .2s steps(2, end) 1.15s both; }
 	.news-eyes-open { animation: news-eyes-open 7s steps(1, end) 1.6s infinite; }
@@ -390,7 +392,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .news-eyes-open { opacity: 0; } .news-eyes-wink { opacity: 1; } }
 @keyframes news-rise { from { transform: translateY(15px); } to { transform: translateY(0); } }
 @keyframes news-grab { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
-@keyframes news-pop { from { opacity: 0; transform: translateX(3px); } to { opacity: 1; transform: none; } }
+@keyframes news-pop { from { opacity: 0; transform: translateX(2px); } to { opacity: 1; transform: none; } }
 @keyframes news-eyes-open { 0% { opacity: 0; } 10% { opacity: 1; } 60% { opacity: 0; } 63% { opacity: 1; } 100% { opacity: 1; } }
 @keyframes news-eyes-wink { 0% { opacity: 1; } 10% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes news-eyes-blink { 0% { opacity: 0; } 60% { opacity: 1; } 63% { opacity: 0; } 100% { opacity: 0; } }
@@ -709,7 +711,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-link-tile:is(:hover, [aria-expanded="true"]) > svg:first-child { color: currentColor; }
 .cc-link-chev { position: absolute; top: 5px; right: 5px; transition: transform .15s; }
 .cc-link-tile[aria-expanded="true"] .cc-link-chev { transform: rotate(90deg); }
-.cc-links .android-pop-close { grid-column: 1 / -1; justify-self: end; }
+.cc-links .android-pop-close { grid-column: 1 / -1; justify-self: end; min-height: 44px; padding-inline: 12px; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
 .cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
 #row-off.cc-off { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: transparent; color: var(--color-err); }

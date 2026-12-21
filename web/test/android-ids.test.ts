@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { ABOUT_SECTIONS } from "../src/wasmdroid-text.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const read = (dir: string, ok: (name: string) => boolean): string[] =>
@@ -80,6 +81,24 @@ test("#cpus is a native select, and the android components draw one canvas (#fb,
 });
 
 const component = (name: string): string => readFileSync(`${web}src/components/android/${name}`, "utf8");
+
+test("About: each of ABOUT_SECTIONS has its Section (the jump buttons' targets), in order", () => {
+	const about = component("AboutSheet.tsx");
+	assert.deepEqual([...about.matchAll(/<Section k="(\w+)"/g)].map((m) => m[1]), ABOUT_SECTIONS.map(([k]) => k));
+	assert.match(about, /ABOUT_SECTIONS\.map\(\(\[k, title\]\) => <button key=\{k\} type="button" onClick=\{\(\) => jump\(k\)\}>/);
+});
+
+test("About and What's new give the focus back to their opener on close, else to More", () => {
+	for (const name of ["AboutSheet.tsx", "WhatsNewSheet.tsx"]) {
+		const src = component(name);
+		assert.match(src, /useFocusBack\(open\);/, name);
+		assert.ok(!src.includes('getElementById("settings")'), name);
+	}
+	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
+	// Kept before the dialog takes the focus; on close the opener while it shows, then More.
+	assert.match(hook, /useLayoutEffect\(\(\) => \{\s*if \(!open \|\| was\.current\) return;/);
+	assert.match(hook, /\[opener\.current, document\.getElementById\("settings"\)\]\.find\(shows\)\?\.focus\(\)/);
+});
 
 test("More's links are today's controls as tiles (Will my app work?, Details, Report a problem, Advanced, Close), Off not among them; Advanced keeps its ids", () => {
 	const src = component("SettingsPopover.tsx");

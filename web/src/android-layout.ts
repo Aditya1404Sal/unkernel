@@ -8,9 +8,10 @@ export type Size = { w: number; h: number };
 /**
  * Wide, and a stacked page before Start: the column, the gap on each side of the side track (0 px while closed, so 48 px
  * between the stage and the column), the gutters, the stage's top and bottom padding; and the window's height a stacked
- * page before Start leaves under its stage, so the brand row and the headline show with it.
+ * page before Start leaves under its stage, so the brand row and the headline's two lines show with it (sized for the
+ * tallest brand row: its narrow form, How it works touch-sized).
  */
-export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 151;
+export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 260;
 /**
  * The stage's top padding, where the phone's name label sits: wide, in both phases (nothing jumps at Start); a stacked
  * page while the phone runs. A stacked page before Start has no label (STAGE_PAD_Y).

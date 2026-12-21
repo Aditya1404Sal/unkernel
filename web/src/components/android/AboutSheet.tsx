@@ -7,7 +7,7 @@
 // needs (WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
-// More on a stacked page (the button that opened it went with the sheet).
+// the button that opened it, or to More on a stacked page (sheet-focus.ts).
 import { useEffect, useRef, type ReactNode } from "react";
 import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { VERSIONS } from "../../android-versions.ts";
@@ -16,6 +16,7 @@ import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
 import { ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
+import { useFocusBack } from "./sheet-focus.ts";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
 const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> = [
@@ -46,18 +47,15 @@ export function AboutSheet() {
 	const use = useAndroidUi(relayUseOf);
 	const android = useAndroidUi((s) => s.android);
 	const close = () => androidUi.set({ sheet: null, aboutAt: null });
-	const was = useRef(open);
 	const body = useRef<HTMLDivElement>(null);
-	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at
-	// the first link, or at the element it was opened at (openAboutAt).
+	useFocusBack(open);
+	// After the dialog's own effect (it is a child), which opened it: an opened sheet starts at its top, not at the first
+	// link, or at the element it was opened at (openAboutAt).
 	useEffect(() => {
-		if (open) {
-			const el = at ? document.getElementById(at) : null;
-			if (el) el.scrollIntoView({ block: "start" });
-			else body.current!.scrollTop = 0;
-		}
-		if (was.current && !open) document.getElementById("settings")?.focus();
-		was.current = open;
+		if (!open) return;
+		const el = at ? document.getElementById(at) : null;
+		if (el) el.scrollIntoView({ block: "start" });
+		else body.current!.scrollTop = 0;
 	}, [open, at]);
 	// The jump links scroll the body, not the address (the page reads its hash).
 	const jump = (k: string) => document.getElementById("about-" + k)?.scrollIntoView({ block: "start" });

@@ -77,7 +77,9 @@ test("BrandRow: the sign and the button's name follow newsSign; the button keeps
 	// Out of the flow and pressed through; still and winking with reduced motion.
 	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
 	assert.match(css, /\.news-sign \{[^}]*position: absolute;[^}]*pointer-events: none;/);
-	assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.news-sign-head \{ animation: news-rise \.6s steps\(6, end\)/);
+	// The rise lands on whole art pixels: 15 art px in 5 steps.
+	assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*(\/\*[^*]*\*\/\s*)?\.news-sign-head \{ animation: news-rise \.6s steps\(5, end\)/);
+	assert.match(css, /@keyframes news-rise \{ from \{ transform: translateY\(15px\); \}/);
 	assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.news-eyes-open \{ opacity: 0; \} \.news-eyes-wink \{ opacity: 1; \} \}/);
 });
 

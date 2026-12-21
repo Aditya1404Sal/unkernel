@@ -4,7 +4,8 @@
 // "sheet"; a bottom sheet below 640 px), its head and Close fixed and its body scrolling: a card per release (its version
 // and day on a rail, its lines with their subject in bold), the newest marked NEW with the mascot peeking over its edge
 // (NewsSign.tsx), and the days without a version in a closed group, Earlier (splitNews). Opened, it starts at its top
-// with the focus on Close; closed, it gives the focus back to More on a stacked page (the button went with the sheet).
+// with the focus on Close; closed, it gives the focus back to the button that opened it, or to More on a stacked page
+// (sheet-focus.ts).
 import { useEffect, useRef } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
@@ -13,6 +14,7 @@ import { NEWS_EARLIER, NEWS_LEAD, NEWS_NEW_TAG, NEWS_TITLE, WHATS_NEW, type News
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { ChevronIcon } from "../icons.tsx";
 import { NewsSign } from "./NewsSign.tsx";
+import { useFocusBack } from "./sheet-focus.ts";
 
 const { cards, earlier } = splitNews(WHATS_NEW);
 
@@ -31,17 +33,14 @@ function Lines({ entry }: { entry: NewsEntry }) {
 export function WhatsNewSheet() {
 	const open = useAndroidUi((s) => s.sheet === "whatsnew");
 	const close = () => androidUi.set({ sheet: null });
-	const was = useRef(open);
 	const body = useRef<HTMLDivElement>(null);
 	const closeButton = useRef<HTMLButtonElement>(null);
-	// After the dialog's own effect (it is a child), which opened or closed it.
+	useFocusBack(open);
+	// After the dialog's own effect (it is a child), which opened it.
 	useEffect(() => {
-		if (open) {
-			closeButton.current?.focus();
-			body.current!.scrollTop = 0;
-		}
-		if (was.current && !open) document.getElementById("settings")?.focus();
-		was.current = open;
+		if (!open) return;
+		closeButton.current?.focus();
+		body.current!.scrollTop = 0;
 	}, [open]);
 	return (
 		<Dialog id="whatsnew" open={open} onCancel={close} size="sheet" labelledBy="whatsnew-title" describedBy="whatsnew-msg" className="android-sheet android-sheet-split">
