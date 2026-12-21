@@ -88,6 +88,21 @@ export const TileIcon = ({ side, ...p }: P & { side: "left" | "right" }) => (
 export const CloseIcon = (p: P) => <Icon {...p}><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></Icon>;
 /** A chevron pointing right (a disclosure: turned down while open). */
 export const ChevronIcon = (p: P) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>;
+// The android page's link tiles, More's links, Advanced's rows and About's sections.
+export const CodeIcon = (p: P) => <Icon {...p}><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" /></Icon>;
+export const InfoIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.01" /></Icon>;
+export const SparkIcon = (p: P) => <Icon {...p}><path d="M10.5 4 12.3 9.2 17.5 11l-5.2 1.8-1.8 5.2-1.8-5.2L3.5 11l5.2-1.8Z" /><path d="M18.5 3v4M16.5 5h4" /></Icon>;
+export const ArrowDownIcon = (p: P) => <Icon {...p}><path d="M12 4.5v15M6.5 14l5.5 5.5 5.5-5.5" /></Icon>;
+export const HelpIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8M12 17.2v.01" /></Icon>;
+export const ListIcon = (p: P) => <Icon {...p}><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" /></Icon>;
+export const FlagIcon = (p: P) => <Icon {...p}><path d="M5.5 21V4.5h12l-2.5 4.25 2.5 4.25h-12" /></Icon>;
+export const SlidersIcon = (p: P) => <Icon {...p}><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></Icon>;
+export const StopIcon = (p: P) => <Icon {...p}><rect x="6" y="6" width="12" height="12" rx="1.5" /></Icon>;
+export const TrashIcon = (p: P) => <Icon {...p}><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></Icon>;
+export const PhoneIcon = (p: P) => <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></Icon>;
+export const FolderIcon = (p: P) => <Icon {...p}><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /></Icon>;
+export const GlobeIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="3.8" ry="9" /><path d="M3 12h18" /></Icon>;
+export const HeartIcon = (p: P) => <Icon {...p}><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" /></Icon>;
 /** Two phones, one behind the other: the saved phones. */
 export const PhonesIcon = (p: P) => <Icon {...p}><rect x="8.5" y="2.5" width="11" height="17" rx="2.2" /><path d="M5.5 6.5v12a3 3 0 0 0 3 3h7" /></Icon>;
 /** Two crossing arrows: the Save card's New name. */

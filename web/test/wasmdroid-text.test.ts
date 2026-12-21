@@ -26,7 +26,7 @@ import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_
 import { FILES_CANCEL_HINT, LEGAL_FOOT } from "../src/wasmdroid-text.ts";
 import { SITE } from "../src/wasmdroid.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
-import { RELEASE_CHANGES } from "../src/releases.ts";
+import { RELEASE, RELEASE_CHANGES } from "../src/releases.ts";
 import { continueOn, fileGone, fileOnRelease, goneLine, openRelease, startNewOn, updateLine } from "../src/wasmdroid-text.ts";
 import {
 	RELAY_CAUTIOUS, RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_EMPTY, RELAY_GUIDE_LEAD, RELAY_HOWTO_LINK, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE,
@@ -41,7 +41,8 @@ import {
 } from "../src/wasmdroid-text.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
-import { hasNews } from "../src/wasmdroid-news.ts";
+import { hasNews, splitNews } from "../src/wasmdroid-news.ts";
+import { NEWS_EARLIER, NEWS_NEW_TAG, newsSignLabel } from "../src/wasmdroid-text.ts";
 import { SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, aboutText, freshBootNote, setNote, switchAsk, versionNote } from "../src/wasmdroid-text.ts";
 import { AFTER_SWITCH, SWITCH_NOW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingNote, switchingTitle } from "../src/wasmdroid-text.ts";
 import { FRESH_BOOT_MIN, VERSIONS } from "../src/android-versions.ts";
@@ -399,19 +400,32 @@ const V11_NEWS = [
 ];
 
 test("WHATS_NEW: v11's entry is first, v10.1's second, v10's third, their dates unique", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-20", lines: V11_NEWS });
-	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-14", lines: V10_1_NEWS });
-	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-13", lines: [V10_NEWS] });
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-20", version: "v11", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
 	assert.equal(WHATS_NEW.filter((e) => e.date === WHATS_NEW[0]!.date).length, 1);
 	assert.equal(WHATS_NEW.filter((e) => e.lines.includes(V10_NEWS)).length, 1);
 });
 
+test("WHATS_NEW: the newest entry is this release's, each version names one entry, newest first; Earlier holds the entries without one", () => {
+	assert.equal(WHATS_NEW[0]!.version, RELEASE);
+	const versions = WHATS_NEW.flatMap((e) => (e.version ? [e.version] : []));
+	assert.deepEqual(versions, ["v11", "v10.1", "v10", "v9"]);
+	assert.equal(new Set(versions).size, versions.length, "no version twice");
+	for (const v of versions) assert.match(v, /^v\d+(\.\d+)?$/);
+	// The entries with a version come first; the days before v9 have none.
+	const last = WHATS_NEW.findLastIndex((e) => e.version);
+	assert.ok(WHATS_NEW.slice(0, last + 1).every((e) => e.version));
+	assert.deepEqual(splitNews(WHATS_NEW).earlier.map((e) => e.date), ["2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"]);
+	assert.deepEqual([NEWS_NEW_TAG, NEWS_EARLIER, newsSignLabel("v11")], ["NEW", "Earlier", "What's new: new version v11"]);
+});
+
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2026-12-20", lines: V11_NEWS },
-		{ date: "2026-12-14", lines: V10_1_NEWS },
-		{ date: "2026-12-13", lines: [V10_NEWS] },
-		{ date: "2026-12-12", lines: [V9_NEWS] },
+		{ date: "2026-12-20", version: "v11", lines: V11_NEWS },
+		{ date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS },
+		{ date: "2026-12-13", version: "v10", lines: [V10_NEWS] },
+		{ date: "2026-12-12", version: "v9", lines: [V9_NEWS] },
 		{ date: "2026-12-11", lines: [
 			"Files in and out of the phone: Add files sends your files into its Download folder, and Get files saves the phone's files to your computer.",
 			"A private relay: the phone's internet can go through a relay you run, on your computer or your server, with no speed cap. Choose it under Internet in the settings.",
@@ -449,7 +463,7 @@ test("WHATS_NEW: the exact entries, newest first", () => {
 			"New buttons: Report a problem, Delete download and Restart Android.",
 		] },
 	]);
-	assert.equal(hasNews(() => "2026-12-10", WHATS_NEW[0]!.date), true, "the dot lights for a visitor who read the 2026-12-10 entry");
+	assert.equal(hasNews(() => "2026-12-10", WHATS_NEW[0]!.date), true, "the sign shows for a visitor who read the 2026-12-10 entry");
 	const dates = WHATS_NEW.map((e) => e.date);
 	assert.deepEqual(dates, [...dates].sort().reverse());
 	assert.equal(new Set(dates).size, dates.length);
@@ -1215,7 +1229,7 @@ test("About names the visit's version; 17's words are the page's before the swit
 	assert.equal(aboutText("16"), "LineageOS 23.2 (Android 16) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.");
 	assert.equal(aboutText("15"), "LineageOS 22.2 (Android 15) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.");
 	const src = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
-	assert.match(src, /msg=\{aboutText\(android\)\}/);
+	assert.match(src, /<p id="about-msg" className="sheet-lead">\{aboutText\(android\)\}<\/p>/);
 	assert.match(src, /<li>Android is LineageOS \{VERSIONS\[android\]\.lineage\}, from <a href=\{VERSIONS\[android\]\.build\} target="_blank" rel="noopener">jqssun's build for QEMU<\/a>\./);
 	assert.equal(VERSIONS["17"].build, SITE.lineage.build, "17's build link is the page's before the switch");
 });

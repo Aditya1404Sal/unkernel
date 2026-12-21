@@ -2849,8 +2849,9 @@ panel's rows, tiles and settings with their components.
   `#android`'s `data-phase` shows the column's landing words
   (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
   (wordmark in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
-  through /licenses.md; mascot 55.5 px)
-  with How it works, Source, About and What's new; the headline and the lead
+  through /licenses.md; the mascot at 74 px beside it, 55.5 px in a box under
+  340 px; under the wordmark the tiles Source, About and What's new, How it
+  works under them); the headline and the lead
   (`leadText`, and `#how`'s `howSteps`, name the visit's version); a
   hairline; the rows, with uppercase mono labels (Screen: the size
   switch, `#res-1080` and `#res-1440`, and on a version without a set of
@@ -2972,12 +2973,13 @@ panel's rows, tiles and settings with their components.
   failure, the card's own) and
   Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync
   disk `#sync`, Stop `#stop` and Delete download `#delete-download` with
-  its question, each with what it does; Save's note says what a Save
-  waits for while it waits), and Off `#row-off`, outlined in the danger
+  its question, as rows in one card, each with its icon and what it does;
+  Save's note says what a Save waits for while it waits), the links as
+  tiles (an icon over the label), and Off `#row-off`, outlined in the danger
   colour, beside them. Nothing hides behind a menu there. With a coarse
-  pointer (a touch screen, a tablet can be wide) the rows, the links,
-  the buttons of the settings' part and Off are touch-sized (`--hit`,
-  40 px); the tiles keep 64 px. Stacked, the
+  pointer (a touch screen, a tablet can be wide) the rows, the buttons
+  of the settings' part and Off are touch-sized (`--hit`, 40 px); the
+  tiles keep 64 px, the links' tiles 58 px, Advanced's rows 44 px. Stacked, the
   same elements: the slim row under the stage (Back, Home, Apps, Install
   APK, "?" for Will my app work? (stacked only: one tap), Files
   `#row-files`, Terminal, Theme (these three show their icons only
@@ -3135,13 +3137,17 @@ panel's rows, tiles and settings with their components.
   closes gives the focus back to the button that opened it (to More on a
   stacked page, whose sheet went with the click). What's new (`#whatsnew`)
   is a sheet of `WHATS_NEW` (`src/wasmdroid-text.ts`, newest first: each
-  release adds its entry on top, with the day as ISO). The brand row's
-  button shows a dot (the store's `news`, set at the start of `main()`)
+  release adds its entry on top, with the day as ISO and its version;
+  a card per release, the newest marked NEW, and the days without a
+  version in Earlier, closed). While there is news the mascot peeks out
+  of the brand row's What's new with the newest version in a bubble
+  (`NewsSign.tsx`; the store's `news`, set at the start of `main()`)
   until this browser has opened the sheet since the newest entry:
   localStorage `wasmdroid.news-seen` holds that entry's date
-  (`src/wasmdroid-news.ts`; a refused read shows no dot, a stored value
+  (`src/wasmdroid-news.ts`; a refused read shows no sign, a stored value
   that is not a date counts as unread), and the button's name says
-  there is news while the dot shows. Before React draws the
+  "What's new: new version v11" while it shows. The sign rises once and
+  winks every 7 s; with reduced motion it is still. Before React draws the
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
   nothing drawn within 15 s) puts why there, with Reload: the page is

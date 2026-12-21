@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
-// "sheet"; a bottom sheet below 640 px, android.css): what runs here (the visit's Android version), how to use the phone, its six apps and microG with their licences
+// "sheet"; a bottom sheet below 640 px, android.css; its head and Close fixed, its body scrolling: jump links to the
+// sections, ABOUT_SECTIONS, then the sections as cards with an icon, in two columns from 640 px): what runs here (the visit's Android version), how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
 // needs (WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // More on a stacked page (the button that opened it went with the sheet).
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { VERSIONS } from "../../android-versions.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
-import { FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
-import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
+import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
+import { ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
+import { AlertButton, Dialog } from "../Dialog.tsx";
+import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
 const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> = [
@@ -24,6 +27,19 @@ const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> =
 	["Aurora Store", "com.aurora.store", "GPL-3.0 or later", "an unofficial Google Play client, not made or endorsed by Google; using it may break Google Play's terms (see Legal)"],
 ];
 
+/** Each section's icon, in ABOUT_SECTIONS's order. */
+const ICONS: Record<(typeof ABOUT_SECTIONS)[number][0], ReactNode> = {
+	use: <PhoneIcon size={16} />, apps: <GridIcon size={16} />, own: <PlusIcon size={16} />, files: <FolderIcon size={16} />,
+	net: <GlobeIcon size={16} />, needs: <CpuIcon size={16} />, credits: <HeartIcon size={16} />,
+};
+const TITLE = Object.fromEntries(ABOUT_SECTIONS) as Record<(typeof ABOUT_SECTIONS)[number][0], string>;
+
+/** A section's card (#about-<key>), its heading with the section's icon. */
+function Section({ k, children }: { k: (typeof ABOUT_SECTIONS)[number][0]; children: ReactNode }) {
+	const id = "about-" + k;
+	return <section id={id} className="about-card" aria-labelledby={id + "-h"}><h3 id={id + "-h"}>{ICONS[k]}{TITLE[k]}</h3>{children}</section>;
+}
+
 export function AboutSheet() {
 	const open = useAndroidUi((s) => s.sheet === "about");
 	const at = useAndroidUi((s) => s.aboutAt);
@@ -31,77 +47,95 @@ export function AboutSheet() {
 	const android = useAndroidUi((s) => s.android);
 	const close = () => androidUi.set({ sheet: null, aboutAt: null });
 	const was = useRef(open);
+	const body = useRef<HTMLDivElement>(null);
 	// After the dialog's own effect (it is a child), which opened or closed it: an opened sheet starts at its top, not at
-	// Close, or at the element it was opened at (openAboutAt).
+	// the first link, or at the element it was opened at (openAboutAt).
 	useEffect(() => {
 		if (open) {
 			const el = at ? document.getElementById(at) : null;
 			if (el) el.scrollIntoView({ block: "start" });
-			else document.getElementById("about")!.scrollTop = 0;
+			else body.current!.scrollTop = 0;
 		}
 		if (was.current && !open) document.getElementById("settings")?.focus();
 		was.current = open;
 	}, [open, at]);
+	// The jump links scroll the body, not the address (the page reads its hash).
+	const jump = (k: string) => document.getElementById("about-" + k)?.scrollIntoView({ block: "start" });
 	return (
-		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" className="android-sheet">
-			<AlertContent id="about" icon="mark" title="About wasmdroid"
-				msg={aboutText(android)}
-				actions={<AlertButton kind="primary" onClick={close}>Close</AlertButton>}>
-				<div className="android-sheet-body">
-					<h3>Using the phone</h3>
-					<ul>
-						<li>The screen works as a touchscreen: press, drag and release with the mouse, a finger or a pen to tap, swipe and long press.</li>
-						<li>A right click is Back. The mouse wheel scrolls.</li>
-						<li>Keys type once you have pressed the screen.</li>
-						<li>Back, Home, Apps, Install APK and the settings sit beside the phone. On a narrow window they sit under it, and More holds the settings.</li>
-						<li>Sound plays once you tap, click or press a key on the page.</li>
-						<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
-					</ul>
-					<h3>Its apps</h3>
-					<p>Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services. Each app's name links to its F-Droid page, which links its source; microG's line links its source.</p>
-					<ul>
-						{APPS.map(([name, pkg, licence, note]) => (
-							<li key={pkg}>
-								<a href={`https://f-droid.org/packages/${pkg}`} target="_blank" rel="noopener">{name}</a>
-								{`: ${licence}${note ? `; ${note}` : ""}`}
+		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" describedBy="about-msg" className="android-sheet android-sheet-split">
+			<header className="sheet-head">
+				<img src={MASCOT_URL} width={56} height={56} alt="" />
+				<div><h2 id="about-title" className="sheet-title">About wasmdroid</h2><p id="about-msg" className="sheet-lead">{aboutText(android)}</p></div>
+			</header>
+			<div ref={body} className="sheet-body">
+				<nav className="about-jump" aria-label={ABOUT_JUMP_LABEL}>
+					{ABOUT_SECTIONS.map(([k, title]) => <button key={k} type="button" onClick={() => jump(k)}>{title}</button>)}
+				</nav>
+				<div className="about-cols">
+					<Section k="use">
+						<ul>
+							<li>The screen works as a touchscreen: press, drag and release with the mouse, a finger or a pen to tap, swipe and long press.</li>
+							<li>A right click is Back. The mouse wheel scrolls.</li>
+							<li>Keys type once you have pressed the screen.</li>
+							<li>Back, Home, Apps, Install APK and the settings sit beside the phone. On a narrow window they sit under it, and More holds the settings.</li>
+							<li>Sound plays once you tap, click or press a key on the page.</li>
+							<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
+						</ul>
+					</Section>
+					<Section k="apps">
+						<p>Six open-source apps from F-Droid come with it, and microG, which stands in for Google Play services. Each app's name links to its F-Droid page, which links its source; microG's line links its source.</p>
+						<ul className="about-apps">
+							{APPS.map(([name, pkg, licence, note]) => (
+								<li key={pkg}>
+									<a href={`https://f-droid.org/packages/${pkg}`} target="_blank" rel="noopener">{name}</a>
+									<span className="about-lic">{licence}</span>
+									{note && <span className="about-note">{note}</span>}
+								</li>
+							))}
+							<li>
+								<span>microG 0.3.18 (GmsCore and its Companion)</span><span className="about-lic">Apache-2.0</span>
+								<span className="about-note"><a href="https://github.com/microg/GmsCore" target="_blank" rel="noopener">github.com/microg/GmsCore</a></span>
 							</li>
-						))}
-						<li>microG 0.3.18 (GmsCore and its Companion), Apache-2.0: <a href="https://github.com/microg/GmsCore" target="_blank" rel="noopener">github.com/microg/GmsCore</a></li>
-					</ul>
-					<h3>Your own apps</h3>
-					<ul>
-						<li>Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.</li>
-						<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
-					</ul>
-					<h3>Your files</h3>
-					{FILES_ABOUT.map((t) => <p key={t}>{t}</p>)}
-					<h3>Internet</h3>
-					{internetLines(use).map((line) => <p key={line}>{line}</p>)}
-					{!LOCAL_RUN && (
-						<p id="about-relay">
-							<button type="button" className="android-sheet-link" onClick={openRelayGuide}>{use.kind === "own" ? RELAY_HOWTO_LINK : RELAY_CAUTIOUS}</button>
-						</p>
-					)}
-					{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}
-					<h3>What it needs</h3>
-					<ul>
-						<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
-						<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs in the settings; Android then restarts from its home screen.</li>
-					</ul>
-					<h3>Credits, source and licences</h3>
-					<ul>
-						<li>wasmdroid is built on <a href={SITE.unkernel} target="_blank" rel="noopener">unkernel</a> (<a href={SITE.repo} target="_blank" rel="noopener">github.com/pithings/unkernel</a>), which compiles the Linux kernel to WebAssembly.</li>
-						{SITE.source.map((l) => (
-							<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
-						))}
-						<li>Android is LineageOS {VERSIONS[android].lineage}, from <a href={VERSIONS[android].build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
-						<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>, and where the Android image's source is. Android's own parts keep their own licences.</li>
-						<li>Legal: <a href={SITE.legal} target="_blank" rel="noopener">{LEGAL_LINK}</a>, with the disclaimers, the notice address and what the page does with your data.</li>
-						<li>Contact: <a href={`mailto:${SITE.contact}`} target="_blank" rel="noopener">{SITE.contact}</a>.</li>
-					</ul>
-					<p className="android-sheet-end">Details, beside the phone's settings, shows what runs, its status and its log.</p>
+						</ul>
+					</Section>
+					<Section k="own">
+						<ul>
+							<li>Drop an app file (.apk, .apks, .xapk or .apkm) on the phone, or pick one with Install APK. Android installs it and opens it.</li>
+							<li>An app you install stays only if you save your phone (Save my phone); otherwise it is gone when you reload the page.</li>
+						</ul>
+					</Section>
+					<Section k="files">{FILES_ABOUT.map((t) => <p key={t}>{t}</p>)}</Section>
+					<Section k="net">
+						{internetLines(use).map((line) => <p key={line}>{line}</p>)}
+						{!LOCAL_RUN && (
+							<p id="about-relay">
+								<button type="button" className="android-sheet-link" onClick={openRelayGuide}>{use.kind === "own" ? RELAY_HOWTO_LINK : RELAY_CAUTIOUS}</button>
+							</p>
+						)}
+						{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}
+					</Section>
+					<Section k="needs">
+						<ul>
+							<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
+							<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs in the settings; Android then restarts from its home screen.</li>
+						</ul>
+					</Section>
+					<Section k="credits">
+						<ul>
+							<li>wasmdroid is built on <a href={SITE.unkernel} target="_blank" rel="noopener">unkernel</a> (<a href={SITE.repo} target="_blank" rel="noopener">github.com/pithings/unkernel</a>), which compiles the Linux kernel to WebAssembly.</li>
+							{SITE.source.map((l) => (
+								<li key={l.href}>Source: <a href={l.href} target="_blank" rel="noopener">{l.label}</a>.</li>
+							))}
+							<li>Android is LineageOS {VERSIONS[android].lineage}, from <a href={VERSIONS[android].build} target="_blank" rel="noopener">jqssun's build for QEMU</a>. LineageOS's source: <a href={SITE.lineage.source} target="_blank" rel="noopener">github.com/LineageOS</a>. The Android image recipe says what wasmdroid changes in it.</li>
+							<li>Licences: <a href={SITE.licenses} target="_blank" rel="noopener">the open-source code in this page and its notices</a>, and where the Android image's source is. Android's own parts keep their own licences.</li>
+							<li>Legal: <a href={SITE.legal} target="_blank" rel="noopener">{LEGAL_LINK}</a>, with the disclaimers, the notice address and what the page does with your data.</li>
+							<li>Contact: <a href={`mailto:${SITE.contact}`} target="_blank" rel="noopener">{SITE.contact}</a>.</li>
+						</ul>
+					</Section>
 				</div>
-			</AlertContent>
+				<p className="about-end">Details, beside the phone's settings, shows what runs, its status and its log.</p>
+			</div>
+			<div className="alert-actions sheet-foot"><AlertButton kind="primary" onClick={close}>Close</AlertButton></div>
 		</Dialog>
 	);
 }

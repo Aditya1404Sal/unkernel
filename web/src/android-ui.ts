@@ -195,7 +195,7 @@ export interface AndroidUi {
 	aboutAt: string | null;
 	/** The relay guide was opened from About: its Close goes back there (openRelayGuide). */
 	relayBack: boolean;
-	/** What's new has an entry this browser has not read: the brand row's dot (wasmdroid-news.ts); read when the store is made. */
+	/** What's new has an entry this browser has not read: the brand row's sign (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** The settings popover is open, and its Advanced part. */
 	popover: boolean;

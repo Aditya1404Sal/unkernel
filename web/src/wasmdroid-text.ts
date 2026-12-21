@@ -563,11 +563,11 @@ export const TERM_KEYS_LABEL = "Extra keys";
 /** What's new's line for the terminal. */
 export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the phone).";
 
-/** One day's changes to wasmdroid.dev (What's new): `date` is ISO (YYYY-MM-DD). */
-export type NewsEntry = { readonly date: string; readonly lines: readonly string[] };
-/** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top. */
+/** One day's changes to wasmdroid.dev (What's new): `date` is ISO (YYYY-MM-DD); `version`, the release it shipped in. */
+export type NewsEntry = { readonly date: string; readonly version?: string; readonly lines: readonly string[] };
+/** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
-	{ date: "2026-12-20", lines: [
+	{ date: "2026-12-20", version: "v11", lines: [
 		"Debug, beside Terminal: your app's crashes as they happen, a live log of one app, and the phone's screen, language, time zone, location and network speed.",
 		"adb and Android Studio: turn on Allow adb, run your own relay, then adb connect 127.0.0.1:15555 on this computer (127.0.0.1:15557 for the phone in a second tab).",
 		"Download status, in Debug: the phone's setup, your app's crashes and its recent log in one file, to set up the same case again.",
@@ -577,16 +577,16 @@ export const WHATS_NEW: readonly NewsEntry[] = [
 		"Saved phones, from the phone's name, from More or before Start: every phone saved in this browser, when it was saved and its setup. Open, rename, download or delete them there.",
 		"Phones saved on v10 continue on v10: the page offers it.",
 	] },
-	{ date: "2026-12-14", lines: [
+	{ date: "2026-12-14", version: "v10.1", lines: [
 		"Android 15 joins 16 and 17. Choose it before Start.",
 		"Android 17's dark look has a new wallpaper, ocean night.",
 		"A dot at the phone's top left shows when Android is starting, still getting the rest in the background, or fully ready.",
 		"Install APK, Save my phone and Save and switch show their progress, and Save and switch gets the other version ready while it saves.",
 	] },
-	{ date: "2026-12-13", lines: [
+	{ date: "2026-12-13", version: "v10", lines: [
 		"Choose your Android, 16 or 17, before Start. Each version starts from its own saved phone and keeps its own data, and a shared phone or a downloaded phone file opens on its own version.",
 	] },
-	{ date: "2026-12-12", lines: [
+	{ date: "2026-12-12", version: "v9", lines: [
 		"A new phone image: less to download before Start and when you switch CPUs or screen size, and a lighter phone when idle. Phones saved before it continue on v7: the page offers it.",
 	] },
 	{ date: "2026-12-11", lines: [
@@ -631,6 +631,17 @@ export const NEWS_LABEL = "What's new";
 export const NEWS_NEW_LABEL = "What's new, with news you have not read";
 export const NEWS_TITLE = "What's new";
 export const NEWS_LEAD = "What changed on wasmdroid.dev, newest first.";
+/** The button's name while the sign shows (NewsSign.tsx): the newest entry's version, else NEWS_NEW_LABEL. */
+export const newsSignLabel = (version: string | undefined) => (version ? `What's new: new version ${version}` : NEWS_NEW_LABEL);
+/** The sheet's mark on the newest entry, and its closed group of the days without a version. */
+export const NEWS_NEW_TAG = "NEW";
+export const NEWS_EARLIER = "Earlier";
+/** About's sections (AboutSheet.tsx), in order: their headings and the jump links under the sheet's head. */
+export const ABOUT_SECTIONS = [
+	["use", "Using the phone"], ["apps", "Its apps"], ["own", "Your own apps"], ["files", "Your files"], ["net", "Internet"],
+	["needs", "What it needs"], ["credits", "Credits, source and licences"],
+] as const;
+export const ABOUT_JUMP_LABEL = "About's sections";
 
 /** The status line `apk room`: a change leaves the data disk's save image (`bytes`) over what a save holds (`most`); `removable` false: it was over already, so removing the app would not help. `after` names the change ("this install", "these files"). */
 export const saveRoomLost = (bytes: number, most: number, removable = true, after = "this install") =>

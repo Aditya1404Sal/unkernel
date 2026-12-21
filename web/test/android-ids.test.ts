@@ -81,6 +81,21 @@ test("#cpus is a native select, and the android components draw one canvas (#fb,
 
 const component = (name: string): string => readFileSync(`${web}src/components/android/${name}`, "utf8");
 
+test("More's links are today's controls as tiles (Will my app work?, Details, Report a problem, Advanced, Close), Off not among them; Advanced keeps its ids", () => {
+	const src = component("SettingsPopover.tsx");
+	const at = src.indexOf('<nav className="cc-links"');
+	const nav = src.slice(at, src.indexOf("</nav>", at));
+	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, "android-details", "android-report-open", "advanced", "android-settings-close"]);
+	for (const label of ["<span>Will my app work?</span>", "<span>Details</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>Advanced</span>", ">Close</button>"]) assert.ok(nav.includes(label), label);
+	assert.match(nav, /aria-controls="apk-panel"/);
+	assert.ok(!src.includes("row-off"), "Off stays in the phone's row");
+	const adv = src.slice(src.indexOf('<div id="android-advanced"'), src.indexOf("function AdvancedRow"));
+	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download"]);
+	assert.match(adv, /<AdvancedRow id="save"[^\n]*\bhidden\b/);
+	// Each row is the button: its name and its note (the button's description) inside it.
+	assert.match(src, /<button id=\{id\} type="button" className="cc-adv-row"[^\n]*aria-label=\{name\} aria-describedby=\{noteId\}/);
+});
+
 test("Load from file is a button with a hint when nothing is saved, a quiet link when something is", () => {
 	const src = component("Landing.tsx");
 	assert.match(src, /LOAD_FILE_HINT/);
@@ -161,7 +176,7 @@ test("the mascot is the favicon and sits left of the wordmark, its URL from Vite
 	assert.match(icons[0] as string, /type="image\/svg\+xml"[^>]*wasmdroid-mascot\.svg/);
 	const row = component("BrandRow.tsx");
 	assert.match(row, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
-	const img = row.indexOf('<img src={MASCOT_URL} width={56} height={56} alt=""');
+	const img = row.indexOf('<img src={MASCOT_URL} width={74} height={74} alt=""');
 	assert.ok(img >= 0 && img < row.indexOf('className="android-brand"'));
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "687b118b7ed76790dd94867a2ea6101f89ffa087a93b5ad714ba0202867eb2fd");
@@ -186,7 +201,9 @@ test("the wordmark is Jersey 10, served by the page", () => {
 	const brand = css.match(/\.android-brand \{[^}]*\}/)?.[0] ?? "";
 	assert.match(brand, /font-family: "kw-wordmark",/);
 	assert.match(brand, /font-size: 32px/);
-	assert.match(css, /\.android-brand-row img \{[^}]*width: 55\.5px; height: 55\.5px/);
+	// The mascot at twice its art (37 px) beside the wordmark; 1.5x in a box under 340 px (More's popover).
+	assert.match(css, /\.android-brand-box > img \{[^}]*width: 74px; height: 74px/);
+	assert.match(css, /@container \(max-width: 339\.98px\) \{[^@]*\.android-brand-box > img \{[^}]*width: 55\.5px; height: 55\.5px/);
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 	assert.equal(sha(`${web}src/assets/fonts/jersey10-latin.woff2`), "c7ea08dca3e711a1e30c3d8faec7e2a50c08f32cfbc0f01f38e456cfdd11983b");
 	assert.ok(readFileSync(`${web}src/assets/fonts/OFL.txt`, "utf8").startsWith("Copyright 2023 The Soft Type Project Authors"));

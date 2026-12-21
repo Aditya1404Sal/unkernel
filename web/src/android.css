@@ -347,17 +347,53 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* The landing's words (Landing.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows
    (Screen, Android, Download: uppercase mono labels, mono values); the line of how it works; the requirements and the credits. */
 .android-col-landing { display: flex; flex-direction: column; gap: 16px; }
-.android-landing-nav { display: flex; flex-wrap: wrap; row-gap: 6px; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--color-muted); }
-.android-brand-row { display: inline-flex; align-items: center; gap: 8px; }
-/* 1.5x the 37-px art: whole device pixels at DPR 2. */
-.android-brand-row img { width: 55.5px; height: 55.5px; display: block; image-rendering: pixelated; }
+/* The brand row (BrandRow.tsx): the mascot at twice its art (74 px) beside the wordmark, under the wordmark three tiles
+   (an icon over a label), How it works under them. Under 340 px (More's popover) the mascot at 1.5x, the tiles under both. */
+.android-landing-nav { container-type: inline-size; }
+.android-brand-box { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; align-items: end; }
+.android-brand-box > img { grid-row: 1 / 3; align-self: center; width: 74px; height: 74px; display: block; image-rendering: pixelated; }
 @font-face { font-family: "kw-wordmark"; src: url("./assets/fonts/jersey10-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
-.android-brand { font-family: "kw-wordmark", ui-monospace, monospace; font-size: 32px; font-weight: 400; letter-spacing: 0; line-height: 1; color: var(--color-fg); }
+.android-brand { font-family: "kw-wordmark", ui-monospace, monospace; font-size: 32px; font-weight: 400; letter-spacing: 0; line-height: .9; color: var(--color-fg); }
 .android-brand span { color: var(--color-ok); }
-.android-landing-links { display: flex; gap: 14px; }
-.android-landing-links :is(a, button) { color: var(--color-muted); }
-.android-landing-links :is(a, button):hover { color: var(--color-fg); }
-.android-news-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--color-ok); vertical-align: middle; }
+.android-landing-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.android-link-tile {
+	position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 44px; padding: 0 4px;
+	border: 1px solid var(--color-line); border-radius: 9px; background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+	font: 500 11.5px/1.2 var(--font-sans); white-space: nowrap; color: var(--color-muted); cursor: pointer;
+}
+.android-link-tile > svg:first-child { flex: none; color: var(--color-faint); }
+.android-link-tile:hover { border-color: var(--color-line-strong); background: var(--color-hover); color: var(--color-fg); }
+.android-link-tile:hover > svg:first-child { color: currentColor; }
+/* What's new while there is news: a green edge and icon, the sign over it. */
+.android-link-tile[data-news] { border-color: color-mix(in srgb, var(--color-ok) 55%, transparent); color: var(--color-fg); }
+.android-link-tile[data-news] > svg:first-child { color: var(--color-ok); }
+.android-how-link { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-muted); }
+.android-how-link:hover { color: var(--color-fg); }
+@media (pointer: coarse) { .android-how-link { min-height: var(--hit); } }
+@container (max-width: 339.98px) {
+	.android-brand-box { grid-template-columns: 55.5px minmax(0, 1fr); row-gap: 10px; align-items: center; }
+	.android-brand-box > img { grid-row: 1; width: 55.5px; height: 55.5px; }
+	:is(.android-landing-links, .android-how-link) { grid-column: 1 / -1; }
+}
+/* The sign (NewsSign.tsx): out of the flow (no layout shift), its hands on the edge. With motion the head rises once in
+   pixel steps, the hands grab, the bubble pops, then it winks and every 7 s blinks and winks; without, still and winking. */
+.news-sign { position: absolute; z-index: 1; right: 3px; bottom: calc(100% - 3px); overflow: visible; pointer-events: none; }
+:is(.news-eyes-wink, .news-eyes-blink) { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+	.news-sign-head { animation: news-rise .6s steps(6, end) .35s both; }
+	.news-sign-hands { animation: news-grab .18s steps(2, end) .95s both; }
+	.news-sign-tag { animation: news-pop .2s steps(2, end) 1.15s both; }
+	.news-eyes-open { animation: news-eyes-open 7s steps(1, end) 1.6s infinite; }
+	.news-eyes-wink { animation: news-eyes-wink 7s steps(1, end) 1.6s infinite; }
+	.news-eyes-blink { animation: news-eyes-blink 7s steps(1, end) 1.6s infinite; }
+}
+@media (prefers-reduced-motion: reduce) { .news-eyes-open { opacity: 0; } .news-eyes-wink { opacity: 1; } }
+@keyframes news-rise { from { transform: translateY(15px); } to { transform: translateY(0); } }
+@keyframes news-grab { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+@keyframes news-pop { from { opacity: 0; transform: translateX(3px); } to { opacity: 1; transform: none; } }
+@keyframes news-eyes-open { 0% { opacity: 0; } 10% { opacity: 1; } 60% { opacity: 0; } 63% { opacity: 1; } 100% { opacity: 1; } }
+@keyframes news-eyes-wink { 0% { opacity: 1; } 10% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes news-eyes-blink { 0% { opacity: 0; } 60% { opacity: 1; } 63% { opacity: 0; } 100% { opacity: 0; } }
 .android-headline { margin-top: 20px; font-size: clamp(28px, 2.6vw, 34px); font-weight: 600; letter-spacing: -.5px; line-height: 1.12; text-wrap: balance; }
 .android-lead { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--color-muted); }
 /* The save slot under the lead: Load from file (a button with its hint, or quiet) and why a file was not loaded. */
@@ -659,18 +695,45 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #continue-saved > span { position: relative; z-index: 1; text-shadow: 0 0 5px color-mix(in srgb, var(--color-ok) 70%, #fff); }
 :root[data-theme="light"] #continue-saved > span { text-shadow: 0 1px 2px color-mix(in srgb, var(--color-ok) 40%, #000); }
 :root[data-theme="dark"] #continue-saved > .cc-sky { filter: drop-shadow(0 0 .8px color-mix(in srgb, var(--color-ok) 30%, #000)); }
-/* The links (Will my app work?, Details, Report a problem, Advanced); Off, a danger-outlined button. */
-.cc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 12px; }
+/* The links (Will my app work?, Details, Report a problem, Advanced): one row of tiles, an icon over a label (two lines at
+   most), Advanced's chevron at its top right; Close (below 640 px) under them. Off, a danger-outlined button. */
+.cc-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cc-link-tile {
+	position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 6px 3px;
+	border: 1px solid var(--color-line); border-radius: 9px; background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+	font: 500 11px/1.2 var(--font-sans); text-align: center; color: var(--color-muted);
+}
+.cc-link-tile > svg:first-child { flex: none; color: var(--color-faint); }
+.cc-link-tile:hover { border-color: var(--color-line-strong); background: var(--color-hover); color: var(--color-fg); }
+.cc-link-tile[aria-expanded="true"] { border-color: var(--color-line-strong); background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
+.cc-link-tile:is(:hover, [aria-expanded="true"]) > svg:first-child { color: currentColor; }
+.cc-link-chev { position: absolute; top: 5px; right: 5px; transition: transform .15s; }
+.cc-link-tile[aria-expanded="true"] .cc-link-chev { transform: rotate(90deg); }
+.cc-links .android-pop-close { grid-column: 1 / -1; justify-self: end; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
 .cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
 #row-off.cc-off { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: transparent; color: var(--color-err); }
 #row-off.cc-off:not(:disabled):hover { background: color-mix(in srgb, var(--color-err) 10%, transparent); }
 .cc-report .android-report { justify-content: flex-start; margin: 2px 0 6px; }
-.cc-advanced { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; }
+/* Advanced: its actions as rows in one card, an icon, the name and what it does; Delete download in red, its question
+   in its place. */
+.cc-advanced { margin-top: 2px; padding: 3px; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); }
+.cc-adv-row {
+	display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; column-gap: 8px; width: 100%; min-height: 44px;
+	padding: 7px 8px 7px 6px; border-radius: 8px; font-family: var(--font-sans); text-align: left; cursor: pointer;
+}
+.cc-adv-row + .cc-adv-row { margin-top: 1px; }
+.cc-adv-row:not(:disabled):hover { background: var(--color-hover); }
+.cc-adv-row:disabled { opacity: .5; cursor: default; }
+.cc-adv-row:focus-visible { outline-offset: -1px; }
+.cc-adv-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--color-ink) 6%, transparent); color: var(--color-muted); }
+.cc-adv-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cc-adv-name { font-size: 12.5px; font-weight: 500; line-height: 1.3; color: var(--color-fg); }
+.cc-adv-note { font-size: 11.5px; line-height: 1.4; color: var(--color-faint); }
+.cc-adv-row[data-danger] :is(.cc-adv-icon, .cc-adv-name) { color: var(--color-err); }
+.cc-adv-row[data-danger] .cc-adv-icon { background: color-mix(in srgb, var(--color-err) 10%, transparent); }
+.cc-adv-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px; }
 .android-pop-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
-.android-pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-/* The Save item's note goes with its button (hidden until a snapshot session can save). */
-#save[hidden] + .android-pop-note { display: none; }
 #cpus { font-size: 12.5px; }
 
 /* The keys: a button that needs a machine, on a visit that has none (android.ts disables it), and after the session
@@ -980,7 +1043,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-sub select.field { max-width: 100%; font-size: 12px; }
 .dbg-dev-b .btn { align-self: flex-start; }
 
-/* The sheets (AboutSheet.tsx, WhatsNewSheet.tsx, RelaySheet.tsx, DetailsSheet.tsx): the alert's sheet, its text to the left under a centred head.
+/* The sheets (RelaySheet.tsx, DetailsSheet.tsx; About and What's new below): the alert's sheet, its text to the left under a centred head.
    Details: its title alone, the status lines and the console's log, each scrolling inside the sheet. */
 .android-sheet-body { margin-top: 4px; text-align: left; font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
 .android-sheet-body :is(h3, h4) { margin-top: 14px; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
@@ -992,7 +1055,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-sheet-body a { color: var(--color-fg); text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; }
 .android-sheet-body a:hover { text-decoration-color: var(--color-fg); }
 .android-sheet-body code { font: 11.5px/1.4 var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
-.android-sheet-end { margin-top: 14px; }
 .android-sheet-body details { margin-top: 14px; }
 .android-sheet-body summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-fg); }
 .android-sheet-body details[open] > summary { margin-bottom: 2px; }
@@ -1002,6 +1064,66 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* About, Details, What's new and the relay guide share one size from 640 px: wide, so their text runs in long lines, and
    at most 700 px tall (the relay guide fits), a longer one scrolling inside. */
 @media (min-width: 640px) { dialog.android-sheet { width: min(760px, calc(100vw - 24px)); max-height: min(700px, calc(100dvh - 24px)); padding: 20px 24px; } }
+/* About and What's new (android-sheet-split): a head (the mascot, the title, the lead), the body scrolling under it and
+   Close in a foot that stays. */
+dialog.android-sheet-split[open] { display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left; }
+.sheet-head { flex: none; display: flex; align-items: center; gap: 14px; padding: 18px 22px 14px; border-bottom: 1px solid var(--color-line); }
+.sheet-head img { flex: none; width: 55.5px; height: 55.5px; image-rendering: pixelated; }
+.sheet-title { font-size: 17px; font-weight: 600; line-height: 1.25; }
+.sheet-lead { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--color-muted); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 22px 18px; font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
+.sheet-body a { color: var(--color-fg); text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: 3px; }
+.sheet-body a:hover { text-decoration-color: var(--color-fg); }
+.sheet-foot.alert-actions { flex: none; justify-content: flex-end; margin: 0; padding: 12px 22px; border-top: 1px solid var(--color-line); }
+.sheet-foot > .btn { flex: 0 0 auto; min-width: 120px; }
+/* What's new: a card per release, a rail (version, NEW on the newest, day) beside its lines, the mascot peeking over the
+   newest; the days without a version in Earlier, closed. */
+.news-list { display: flex; flex-direction: column; gap: 14px; }
+.news-card {
+	position: relative; display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px; padding: 14px 16px;
+	border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface);
+}
+.news-card[data-new] { margin-top: 24px; border-color: color-mix(in srgb, var(--color-ok) 50%, transparent); background: color-mix(in srgb, var(--color-ok) 5%, var(--color-surface)); }
+.news-card .news-sign { right: 18px; }
+.news-rail { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-weight: 400; }
+.news-ver { padding: 3px 8px; border: 1px solid var(--color-line-strong); border-radius: 7px; font: 600 12px/1.2 var(--font-mono); letter-spacing: .02em; color: var(--color-fg); }
+.news-card[data-new] .news-ver { border-color: transparent; background: #654ff0; color: #fff; }
+.news-new { padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--color-ok) 55%, transparent); border-radius: 6px; font: 600 10.5px/1.3 var(--font-mono); letter-spacing: .08em; color: var(--color-ok); }
+.news-date { font: 11.5px/1.3 var(--font-mono); color: var(--color-faint); }
+.news-lines { display: flex; flex-direction: column; gap: 7px; }
+.news-lines li { position: relative; padding-left: 16px; }
+.news-lines li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 6px; height: 6px; background: var(--color-line-strong); }
+.news-card[data-new] .news-lines li::before { background: var(--color-ok); }
+.news-lines b { font-weight: 600; color: var(--color-fg); }
+.news-earlier { border: 1px solid var(--color-line); border-radius: 11px; }
+.news-earlier > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 11px; list-style: none; font-weight: 500; color: var(--color-fg); cursor: pointer; }
+.news-earlier > summary::-webkit-details-marker { display: none; }
+.news-earlier > summary svg { flex: none; color: var(--color-muted); transition: transform .15s; }
+.news-earlier[open] > summary svg { transform: rotate(90deg); }
+.news-earlier > summary span { margin-left: auto; font: 11.5px var(--font-mono); color: var(--color-faint); }
+.news-day { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px; padding: 10px 16px; border-top: 1px solid var(--color-line); }
+/* About: jump buttons under the head, then the sections as cards with an icon, in two columns from 640 px. */
+.about-jump { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.about-jump button {
+	display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: 999px;
+	font-size: 12px; color: var(--color-muted); cursor: pointer;
+}
+.about-jump button:hover { border-color: var(--color-line-strong); color: var(--color-fg); }
+@media (pointer: coarse) { .about-jump button { min-height: var(--hit); } }
+.about-card { break-inside: avoid; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); scroll-margin-top: 8px; }
+.about-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--color-fg); }
+.about-card h3 svg { flex: none; color: var(--color-ok); }
+.about-card p + p, .about-card :is(p, ul) + :is(p, ul) { margin-top: 6px; }
+.about-card ul { display: flex; flex-direction: column; gap: 4px; }
+.about-card ul:not(.about-apps) li { position: relative; padding-left: 14px; }
+.about-card ul:not(.about-apps) li::before { content: ""; position: absolute; left: 1px; top: .6em; width: 5px; height: 5px; background: var(--color-line-strong); }
+.about-apps { gap: 0; }
+.about-apps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; }
+.about-apps li + li { border-top: 1px solid var(--color-line); }
+.about-lic { margin-left: auto; padding: 1px 6px; border: 1px solid var(--color-line); border-radius: 6px; font: 11px/1.4 var(--font-mono); white-space: nowrap; color: var(--color-faint); }
+.about-note { flex-basis: 100%; font-size: 11.5px; color: var(--color-faint); }
+.about-end { margin-top: 2px; font-size: 12px; color: var(--color-faint); }
+@media (min-width: 640px) { .about-cols { column-count: 2; column-gap: 14px; } }
 #relay-guide .alert-title { margin-top: 0; font-size: 14px; }
 #relay-guide .alert-msg { text-wrap: balance; }
 .relay-guide .relay-more { margin-top: 10px; border-top: 1px solid var(--color-line); }
@@ -1067,6 +1189,14 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 		padding: 20px max(16px, var(--sr)) calc(16px + var(--sb)) max(16px, var(--sl));
 		border-width: 1px 0 0; border-radius: 16px 16px 0 0;
 	}
+	/* The split sheets: the edges' padding on each part, Close the foot's width. */
+	:is(.sheet-head, .sheet-body, .sheet-foot) { padding-inline: max(16px, var(--sl)) max(16px, var(--sr)); }
+	.sheet-head { padding-block: 16px 12px; }
+	.sheet-body { padding-block: 14px 16px; }
+	.sheet-foot.alert-actions { padding-block: 10px calc(14px + var(--sb)); }
+	.sheet-foot > .btn { flex: 1; }
+	:is(.news-card, .news-day) { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+	.news-rail { flex-direction: row; flex-wrap: wrap; align-items: center; }
 }
 
 /* The line console on a stacked page (TermSheet.tsx): a sheet on the bottom edge, lifted by --kb-inset above the on-screen

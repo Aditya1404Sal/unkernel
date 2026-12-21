@@ -26,13 +26,13 @@
 //   drawn as a segmented control (android.css .android-seg); under the card one note, that CPUs and Screen restart
 //   Android; then the group Internet (RelayRow.tsx): the Wisp relay the phone's internet goes through, wasmdroid's or
 //   a private one, as two choices;
-// - the links: Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem (#android-report-open: the
-//   report's two links, which android.ts makes at each click), Advanced, and Close below 640 px (the sheet covers the
-//   slim row there);
-// - Advanced, closed at first: Save snapshot (#save, which android.ts shows once a snapshot session can save), Sync disk
-//   (#sync), Stop (#stop) and Delete download (#delete-download; asks #delete-download-yes or -no first, only for a
-//   download kept in storage; the browser's saved phone stays), each with what it does (Save's note says what a Save
-//   waits for, while it waits).
+// - the links, as tiles (an icon over the label): Will my app work? (ApkPanel.tsx), Details (its sheet), Report a problem
+//   (#android-report-open: the report's two links, which android.ts makes at each click), Advanced, and Close below
+//   640 px (the sheet covers the slim row there);
+// - Advanced, closed at first, its actions as rows (an icon, the name, what it does): Save snapshot (#save, which
+//   android.ts shows once a snapshot session can save), Sync disk (#sync), Stop (#stop) and Delete download
+//   (#delete-download; asks #delete-download-yes or -no first, only for a download kept in storage; the browser's saved
+//   phone stays); Save's note says what a Save waits for, while it waits.
 // On a stacked page it takes the focus when it opens (Tab goes on into it); Esc, or a press outside it (not on More, not
 // in one of the page's dialogs), closes it; a press on the phone that closes it goes no further (Android gets no tap
 // from it).
@@ -43,7 +43,7 @@ import { useOutsidePress } from "../../hooks.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, PHONES_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
-import { ChevronIcon, DiskIcon, DownloadIcon, PhonesIcon, RebootIcon, ShareIcon } from "../icons.tsx";
+import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FlagIcon, HelpIcon, ListIcon, PhonesIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, NO_STORAGE, REPORT_PROBLEM_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, canDelete, deleteAsk, deleteDownloadNote,
 	DOWNLOAD_TIP, SAVE_PHONE_TIP, restartNote,
@@ -177,51 +177,51 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<hr className="cc-rule cc-rule-3" />
 			<nav className="cc-links" aria-label="Details and options">
-				<button type="button" className="cc-link" aria-expanded={apkPanel} aria-controls="apk-panel"
-					onClick={() => androidUi.set((s) => ({ popover: false, apkPanel: !s.apkPanel }))}>Will my app work?</button>
-				<button id="android-details" type="button" className="cc-link" onClick={() => sheet("details")}>Details</button>
-				<button id="android-report-open" type="button" className="cc-link" aria-expanded={reporting} aria-controls="android-report" onClick={() => setReporting(!reporting)}>{REPORT_PROBLEM_LABEL}</button>
-				<button id="advanced" type="button" className="cc-link" aria-expanded={advanced} aria-controls="android-advanced"
+				<button type="button" className="cc-link-tile" aria-expanded={apkPanel} aria-controls="apk-panel"
+					onClick={() => androidUi.set((s) => ({ popover: false, apkPanel: !s.apkPanel }))}><HelpIcon size={16} /><span>Will my app work?</span></button>
+				<button id="android-details" type="button" className="cc-link-tile" onClick={() => sheet("details")}><ListIcon size={16} /><span>Details</span></button>
+				<button id="android-report-open" type="button" className="cc-link-tile" aria-expanded={reporting} aria-controls="android-report" onClick={() => setReporting(!reporting)}>
+					<FlagIcon size={16} /><span>{REPORT_PROBLEM_LABEL}</span></button>
+				<button id="advanced" type="button" className="cc-link-tile" aria-expanded={advanced} aria-controls="android-advanced"
 					onClick={() => androidUi.set((s) => ({ advanced: !s.advanced }))}>
-					Advanced
-					<ChevronIcon size={12} className={`flex-none transition-transform ${advanced ? "rotate-90" : ""}`} />
+					<SlidersIcon size={16} /><span>Advanced</span><ChevronIcon size={11} className="cc-link-chev" />
 				</button>
 				<button id="android-settings-close" type="button" className="cc-link android-pop-close" onClick={() => close(true)}>Close</button>
 			</nav>
 			<div id="android-report" className="cc-report" hidden={!reporting}>{report && <ReportLinks links={report} />}</div>
+			{/* Advanced's actions as rows: an icon, the name (the button's) and what it does. */}
 			<div id="android-advanced" hidden={!advanced} className="cc-advanced">
-				<div className="android-pop-item">
-					<button id="save" type="button" className="btn btn-sm" hidden>Save snapshot</button>
-					<p className="android-pop-note">{waits ? `Waits until Android's look is in place: ${waits}` : "Downloads the machine as three files (about 300 MB) and ends this session"}</p>
-				</div>
-				<div className="android-pop-item">
-					<button id="sync" type="button" className="btn btn-sm">Sync disk</button>
-					<p className="android-pop-note">Writes what Android changed to its disk in this browser now</p>
-				</div>
-				<div className="android-pop-item">
-					<button id="stop" type="button" className="btn btn-sm">Stop</button>
-					<p className="android-pop-note">Stops Android at once; reload the page to start it again</p>
-				</div>
-				{canDelete(kept) && (
-					<div className="android-pop-item">
-						{confirm ? (
-							<>
-								<p className="android-pop-note" role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}</p>
-								<span className="flex gap-2">
-									{!noStorage && <button id="delete-download-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete-download")}>{DELETE_LABEL}</button>}
-									<button id="delete-download-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
-								</span>
-							</>
-						) : (
-							<>
-								<button id="delete-download" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: "settings", noStorage: false })}>{DELETE_DOWNLOAD_LABEL}</button>
-								<p className="android-pop-note">{deleteDownloadNote(kept!.bytes)}</p>
-							</>
-						)}
+				<AdvancedRow id="save" icon={<CameraIcon size={16} />} name="Save snapshot" hidden
+					note={waits ? `Waits until Android's look is in place: ${waits}` : "Downloads the machine as three files (about 300 MB) and ends this session"} />
+				<AdvancedRow id="sync" icon={<DiskIcon size={16} />} name="Sync disk" note="Writes what Android changed to its disk in this browser now" />
+				<AdvancedRow id="stop" icon={<StopIcon size={16} />} name="Stop" note="Stops Android at once; reload the page to start it again" />
+				{canDelete(kept) && (confirm ? (
+					<div className="cc-adv-ask">
+						<p className="android-pop-note" role="status">{noStorage ? NO_STORAGE : deleteAsk(kept!.bytes)}</p>
+						<span className="flex gap-2">
+							{!noStorage && <button id="delete-download-yes" type="button" className="btn btn-sm" onClick={() => reloadWith("delete-download")}>{DELETE_LABEL}</button>}
+							<button id="delete-download-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
+						</span>
 					</div>
-				)}
+				) : (
+					<AdvancedRow id="delete-download" icon={<TrashIcon size={16} />} name={DELETE_DOWNLOAD_LABEL} note={deleteDownloadNote(kept!.bytes)} danger
+						onClick={() => androidUi.set({ confirmDelete: "settings", noStorage: false })} />
+				))}
 			</div>
 		</div>
+	);
+}
+
+/** One of Advanced's actions: the button (its name `name`, what it does as its description) with its icon and note. */
+function AdvancedRow({ id, icon, name, note, danger, hidden, onClick }: {
+	id: string; icon: ReactNode; name: string; note: string; danger?: boolean; hidden?: boolean; onClick?: () => void;
+}) {
+	const noteId = id + "-note";
+	return (
+		<button id={id} type="button" className="cc-adv-row" data-danger={danger || undefined} hidden={hidden} aria-label={name} aria-describedby={noteId} onClick={onClick}>
+			<span className="cc-adv-icon">{icon}</span>
+			<span className="cc-adv-text"><span className="cc-adv-name">{name}</span><span id={noteId} className="cc-adv-note">{note}</span></span>
+		</button>
 	);
 }
 
