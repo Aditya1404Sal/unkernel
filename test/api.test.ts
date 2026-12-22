@@ -2632,7 +2632,7 @@ console.log(stdout.trim());
 
 		const vm2 = await boot(t, { vsock: false, restore: sdk.decodeSnapshot(sdk.encodeSnapshot(snap)), log: () => {} });
 		const b = screen(vm2);
-		await b.waitFor(PROMPT);
+		// The snapshot may come after the shell printed its prompt, and the restore then prints none: its answer shows it boots on.
 		vm2.write("echo restored-$((6*7))\n");
 		await b.waitFor(/restored-42/);
 	});
