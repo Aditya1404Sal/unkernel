@@ -91,3 +91,24 @@ test("port: every transport open posts open, close() posts close once, and close
 		}
 	});
 });
+
+test("port: the page's buffered report is the socket's bufferedAmount, and a closed socket hears no more", async () => {
+	const { port1: near, port2: far } = new MessageChannel();
+	const s = portSocket(near);
+	try {
+		assert.equal(s.bufferedAmount, 0);
+		far.postMessage({ t: "buffered", n: 3 << 20 });
+		await until(() => s.bufferedAmount === 3 << 20);
+		far.postMessage({ t: "buffered", n: "lots" });
+		far.postMessage({ t: "buffered", n: 1000 });
+		await until(() => s.bufferedAmount === 1000);
+		far.postMessage({ t: "closed" });
+		far.postMessage({ t: "buffered", n: 5 });
+		await until(() => s.readyState === 3);
+		await new Promise((r) => setTimeout(r, 20));
+		assert.equal(s.bufferedAmount, 1000);
+	} finally {
+		near.close();
+		far.close();
+	}
+});

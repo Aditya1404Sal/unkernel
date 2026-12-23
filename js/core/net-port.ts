@@ -3,8 +3,11 @@
 // A Wisp transport over a MessagePort (wispBackend's `socket`): the kernel worker's end of the page's pipe. One Wisp
 // packet per binary message both ways, its buffer moved; PortCtl messages mark the sessions.
 
-/** worker -> page: "open" at each transport open (a fresh Wisp session), "close"; page -> worker: "closed". */
-export type PortCtl = { t: "open" } | { t: "close" } | { t: "closed" };
+/**
+ * worker -> page: "open" at each transport open (a fresh Wisp session), "close"; page -> worker: "closed", and
+ * "buffered" with the bytes the page still holds for the far end (the socket's bufferedAmount).
+ */
+export type PortCtl = { t: "open" } | { t: "close" } | { t: "closed" } | { t: "buffered"; n: number };
 
 const OPEN = 1, CLOSED = 3;
 
@@ -13,14 +16,14 @@ const OPEN = 1, CLOSED = 3;
  * "closed" from the page closes it. The latest made on a port gets its messages; a closed one drops them.
  */
 export function portSocket(port: MessagePort): WebSocket {
-	let state = OPEN;
+	let state = OPEN, buffered = 0;
 	const end = () => {
 		state = CLOSED;
 		s.onclose?.();
 	};
 	const s = {
 		binaryType: "arraybuffer" as BinaryType,
-		bufferedAmount: 0,
+		get bufferedAmount() { return buffered; },
 		get readyState() { return state; },
 		onmessage: null as ((e: { data: ArrayBuffer }) => void) | null,
 		onclose: null as (() => void) | null,
@@ -41,8 +44,10 @@ export function portSocket(port: MessagePort): WebSocket {
 	};
 	port.onmessage = (e: MessageEvent) => {
 		if (state !== OPEN) return;
-		if (e.data instanceof ArrayBuffer) s.onmessage?.({ data: e.data });
-		else if ((e.data as PortCtl | null)?.t === "closed") end();
+		if (e.data instanceof ArrayBuffer) return s.onmessage?.({ data: e.data });
+		const m = e.data as PortCtl | null;
+		if (m?.t === "closed") end();
+		else if (m?.t === "buffered" && Number.isFinite(m.n)) buffered = m.n;
 	};
 	port.postMessage({ t: "open" } satisfies PortCtl);
 	return s as unknown as WebSocket;

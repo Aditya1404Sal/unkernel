@@ -11,8 +11,16 @@ import type { NetUse } from "../../js/core/devices.ts";
 import { portSocket } from "../../js/core/net-port.ts";
 import { agentNet, type Channel } from "../src/agent-net.ts";
 import type { FromPage } from "../src/agent-wire.ts";
+import { pair } from "./fake-channel.ts";
 
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r)); };
+async function until(f: () => boolean, what: string): Promise<void> {
+	for (let i = 0; i < 200; i++) {
+		if (f()) return;
+		await flush();
+	}
+	assert.fail(`never: ${what}`);
+}
 const SERVERS = ["wss://relay.example.test/", "wss://relay2.example.test/"];
 
 type Listener = (ev: { data?: unknown }) => void;
@@ -20,6 +28,8 @@ type Listener = (ev: { data?: unknown }) => void;
 class FakeNetChannel {
 	binaryType: BinaryType = "blob";
 	readyState: RTCDataChannelState = "open";
+	bufferedAmount = 0;
+	bufferedAmountLowThreshold = 0;
 	readonly sent: unknown[] = [];
 	readonly #on = new Map<string, Set<Listener>>();
 	send(d: unknown) {
@@ -195,4 +205,66 @@ test("net: with no servers (?wisp=0) toProgram changes nothing and via stays non
 	assert.deepEqual(m.uses, []);
 	assert.equal(ch.listeners("message"), 0);
 	assert.deepEqual(ctl, []);
+});
+
+test("net: while the channel holds more than 4 MiB the worker's packets wait in order and go at bufferedamountlow; three parallel 8 MiB uploads arrive whole, and the worker's socket hears the backlog", async (t) => {
+	const MiB = 1 << 20, PACKET = 64 * 1024, EACH = 128;
+	const m = machine();
+	const net = agentNet({ vm: () => m.vm, servers: SERVERS });
+	// A channel that throws past 16 MiB queued (Chrome's limit); its far end gets a packet only when the test lets it through.
+	const uplink: Array<() => void> = [];
+	const [ch, far] = pair(16 * MiB, (f) => uplink.push(f));
+	Object.assign(ch, { readyState: "open" });
+	let tries = 0, throws = 0;
+	const send = ch.send.bind(ch);
+	ch.send = (d) => {
+		tries++;
+		try {
+			send(d);
+		} catch (e) {
+			throws++;
+			throw e;
+		}
+	};
+	const got = new Map<number, number[]>([[1, []], [2, []], [3, []]]);
+	let bad = 0;
+	far.addEventListener("message", (ev) => {
+		const b = new Uint8Array(ev.data as ArrayBuffer);
+		const id = b[0]!, seq = new DataView(b.buffer).getUint32(1);
+		if (b.length !== PACKET || b.some((x, i) => i >= 5 && x !== ((seq + id + i) & 255))) bad++;
+		got.get(id)!.push(seq);
+	});
+	await net.toProgram(ch as unknown as Channel, () => {});
+	const worker = m.ports[0]!;
+	t.after(() => worker.close());
+	const sock = portSocket(worker);
+	await flush();
+	const packetOf = (id: number, seq: number) => {
+		const b = Uint8Array.from({ length: PACKET }, (_, i) => (seq + id + i) & 255);
+		b[0] = id;
+		new DataView(b.buffer).setUint32(1, seq);
+		return b;
+	};
+	// Three streams' uploads at once, their packets interleaved, faster than the uplink takes them.
+	for (let i = 0; i < EACH; i++) for (const id of [1, 2, 3]) sock.send(packetOf(id, i));
+	for (let last = -1, same = 0; same < 3; last = tries) {
+		await flush();
+		same = tries === last ? same + 1 : 0;
+	}
+	assert.equal(throws, 0, "send() never throws");
+	assert.ok(ch.bufferedAmount <= 4 * MiB + PACKET, `the channel holds ${ch.bufferedAmount}`);
+	await until(() => sock.bufferedAmount === 3 * EACH * PACKET, "the worker hears the whole backlog");
+	assert.ok(sock.bufferedAmount >= MiB, "so its Wisp drops UDP");
+	// The uplink takes the packets: each bufferedamountlow sends the waiting ones on, in order.
+	while (uplink.length) {
+		uplink.shift()!();
+		if (uplink.length % 64 === 0) await flush();
+	}
+	await flush();
+	assert.equal(throws, 0, "send() never throws");
+	assert.ok(ch.peak <= 4 * MiB + PACKET, `the channel's peak was ${ch.peak}`);
+	for (const [id, seqs] of got) assert.deepEqual(seqs, Array.from({ length: EACH }, (_, i) => i), `stream ${id} whole and in order`);
+	assert.equal(bad, 0, "every byte as sent");
+	await until(() => sock.bufferedAmount < MiB, "the worker's UDP goes again");
+	await net.back();
 });

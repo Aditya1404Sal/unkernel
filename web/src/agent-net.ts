@@ -5,9 +5,10 @@
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { PortCtl } from "../../js/core/net-port.ts";
 import type { FromPage } from "./agent-wire.ts";
+import { HIGH_WATER, LOW_WATER } from "./share-wire.ts";
 
 /** What agent-net uses of an RTCDataChannel (the harness passes a WebSocket-shaped one). */
-export type Channel = Pick<RTCDataChannel, "binaryType" | "readyState" | "send" | "addEventListener" | "removeEventListener">;
+export type Channel = Pick<RTCDataChannel, "binaryType" | "readyState" | "bufferedAmount" | "bufferedAmountLowThreshold" | "send" | "addEventListener" | "removeEventListener">;
 
 export interface AgentNet {
 	/** netUse({port}); the port's packets to `net` and back, moved; the worker's opens and closes as net-open and net-close. */
@@ -19,15 +20,46 @@ export interface AgentNet {
 	readonly via: "own" | "program" | "none";
 }
 
-/** One channel's pipe: the page's end of a new port, fed by the channel while it lasts. */
+/**
+ * One channel's pipe: the page's end of a new port, fed by the channel while it lasts. While the channel holds more
+ * than HIGH_WATER, the worker's packets wait in order and go on at bufferedamountlow (LOW_WATER), as the program's do.
+ */
 function pipeOf(ch: Channel, ctl: (m: FromPage) => void) {
 	const { port1: port, port2 } = new MessageChannel();
 	// A Wisp session runs between the worker's open and its close; packets outside one are an old session's.
 	let session = false, live = true;
+	let held: ArrayBuffer[] = [], heldBytes = 0, told = 0;
 	const say = (m: PortCtl) => port.postMessage(m);
+	// The worker's socket reports the backlog as its bufferedAmount (net-wisp drops UDP above 1 MiB). The channel's
+	// event comes only on a fall from above LOW_WATER, so a backlog of exactly LOW_WATER is told as one byte under it.
+	const tell = () => {
+		const n = heldBytes + ch.bufferedAmount;
+		const v = n === LOW_WATER ? n - 1 : n;
+		if (v !== told) say({ t: "buffered", n: (told = v) });
+	};
+	const send = (d: ArrayBuffer) => {
+		try {
+			ch.send(d);
+		} catch {}
+	};
+	const drain = () => {
+		if (!session) return;
+		while (held.length && ch.bufferedAmount <= HIGH_WATER) {
+			const d = held.shift()!;
+			heldBytes -= d.byteLength;
+			send(d);
+		}
+		tell();
+	};
+	const stopSession = () => {
+		session = false;
+		held = [];
+		heldBytes = 0;
+		if (told) say({ t: "buffered", n: (told = 0) });
+	};
 	const endSession = () => {
 		if (!session) return;
-		session = false;
+		stopSession();
 		say({ t: "closed" });
 	};
 	const toWorker = (e: Event) => {
@@ -41,12 +73,12 @@ function pipeOf(ch: Channel, ctl: (m: FromPage) => void) {
 	port.onmessage = (e: MessageEvent) => {
 		const d: unknown = e.data;
 		if (d instanceof ArrayBuffer) {
-			if (session && live) {
-				try {
-					ch.send(d);
-				} catch {}
-			}
-			return;
+			if (!session || !live) return;
+			if (held.length || ch.bufferedAmount > HIGH_WATER) {
+				held.push(d);
+				heldBytes += d.byteLength;
+			} else send(d);
+			return tell();
 		}
 		const t = (d as PortCtl | null)?.t;
 		if (t === "open") {
@@ -55,18 +87,21 @@ function pipeOf(ch: Channel, ctl: (m: FromPage) => void) {
 			session = true;
 			ctl({ t: "net-open" });
 		} else if (t === "close" && session) {
-			session = false;
+			stopSession();
 			ctl({ t: "net-close" });
 		}
 	};
 	ch.binaryType = "arraybuffer";
+	ch.bufferedAmountLowThreshold = LOW_WATER;
 	ch.addEventListener("message", toWorker);
+	ch.addEventListener("bufferedamountlow", drain);
 	ch.addEventListener("close", gone);
 	return {
 		port2,
 		closed: endSession,
 		end() {
 			ch.removeEventListener("message", toWorker);
+			ch.removeEventListener("bufferedamountlow", drain);
 			ch.removeEventListener("close", gone);
 			port.onmessage = null;
 			port.close();
@@ -136,9 +171,12 @@ export function socketChannel(url: string, closed: () => void, make: (url: strin
 			w?.close();
 		} catch {}
 	};
+	// No back-pressure here: its bufferedAmount stays 0.
 	const ch = {
 		binaryType: "arraybuffer" as BinaryType,
 		readyState: "open" as RTCDataChannelState,
+		bufferedAmount: 0,
+		bufferedAmountLowThreshold: 0,
 		send(d: ArrayBuffer) {
 			if (ws?.readyState === WebSocket.CONNECTING) early.push(d);
 			else if (ws?.readyState === WebSocket.OPEN) ws.send(d);
