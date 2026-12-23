@@ -107,6 +107,8 @@ export function agentLink(o: {
 	let room: { sig: Signal | null; early: ClientMsg[] } | null = null;
 	let ice: RTCIceServer[] = [];
 	let seat: Seat | null = null;
+	// A program that joined while an AI holds the phone, until its hello shows whether it is that AI's program run.
+	let joiner: Seat | null = null;
 	// The fingerprint the person accepted in this link's life: the same program run comes back with no card.
 	let accepted: string | null = null;
 	// The current peer (gen counts every peer), its channels, its offer and candidates, the answer held until Accept.
@@ -221,6 +223,7 @@ export function agentLink(o: {
 		fp = "";
 		accepted = null;
 		seat = null;
+		joiner = null;
 		for (const h of timers.values()) env.clearTimer(h);
 		timers.clear();
 		closePeer(bye ? BYE_MS : 0);
@@ -242,6 +245,7 @@ export function agentLink(o: {
 		say({ t: "free" });
 		accepted = null;
 		seat = null;
+		joiner = null;
 		closePeer(bye ? BYE_MS : 0);
 		if (holding) letGo("link_ended");
 		to("ended");
@@ -271,6 +275,7 @@ export function agentLink(o: {
 	const reopen = () => {
 		if (!on) return;
 		if (seat) seat.present = false;
+		joiner = null;
 		if (!live && state === "asking") {
 			seat = null;
 			closePeer();
@@ -295,14 +300,19 @@ export function agentLink(o: {
 				if (m.why === "gone" || m.why === "unreachable") return reopen();
 				return finish("ended", "broken", "ended");
 			case "gone":
+				if (joiner) return void (joiner.present = false);
 				return agentGone();
 			case "back":
+				if (joiner) return void (joiner.present = true);
 				if (seat) seat.present = true;
 				stop("seat");
 				return again();
+			// A joiner's own end leaves the AI that holds the phone as it is.
 			case "bye":
+				if (joiner) return void (joiner = null);
 				return programBye(m.why);
 			case "cancel":
+				if (joiner) return void (joiner = null);
 				return agentCancel(m.why);
 			case "open":
 				if (state === "off") to("waiting");
@@ -314,17 +324,20 @@ export function agentLink(o: {
 			case "rejoined":
 				if (m.ice) ice = m.ice;
 				return again();
-			case "commit":
-				if (!seat) return;
-				if (seat.commit !== null) return unverified();
-				seat.commit = m.c;
+			case "commit": {
+				const s = joiner ?? seat;
+				if (!s) return;
+				if (s.commit !== null) return strange(s);
+				s.commit = m.c;
 				return say({ t: "hello", fp, mac: await fpMac(k!, "send", fp) });
+			}
 			case "hello":
 				return agentHello(m);
 			case "sdp":
+				if (joiner) return strange(joiner);
 				return answerIn(m);
 			case "cand":
-				if (!seat?.approved || !pc) return;
+				if (joiner || !seat?.approved || !pc) return;
 				if (!applied) return void early.push(m.c);
 				return addCand(pc, m.c);
 		}
@@ -341,23 +354,37 @@ export function agentLink(o: {
 	};
 
 	const newSeat = () => {
-		seat = { commit: null, fp: null, who: null, words: null, approved: false, present: true };
+		const s: Seat = { commit: null, fp: null, who: null, words: null, approved: false, present: true };
+		// While an AI holds the phone, its seat stays; the join waits beside it.
+		joiner = holding ? s : null;
+		if (holding) return;
+		seat = s;
 		stop("seat");
 		// An agent that left before Accept leaves a peer no one answers.
-		if (!live && !holding) {
-			closePeer();
-			stop("no-path");
-			to("waiting");
-		}
+		closePeer();
+		stop("no-path");
+		to("waiting");
+	};
+	/** A joiner that broke the order frees only its own seat; any other agent ends the link as unverified. */
+	const strange = (s: Seat) => {
+		if (s !== joiner) return unverified();
+		joiner = null;
+		say({ t: "free" });
 	};
 
 	const agentHello = async (m: { fp: string; mac: string; who?: string }) => {
-		const s = seat;
+		const s = joiner ?? seat;
 		if (!s) return;
-		if (s.fp !== null || s.commit === null || m.who === undefined) return unverified();
+		if (s.fp !== null || s.commit === null || m.who === undefined) return strange(s);
 		const theirs = normFp(m.fp);
-		if (!(await helloMacOk(k!, "get", theirs, m.who, m.mac)) || (await commitOf(k!, theirs)) !== s.commit) return unverified();
-		if (seat !== s) return;
+		if (!(await helloMacOk(k!, "get", theirs, m.who, m.mac)) || (await commitOf(k!, theirs)) !== s.commit) return strange(s);
+		if ((joiner ?? seat) !== s) return;
+		if (s === joiner) {
+			joiner = null;
+			// Another program while an AI holds the phone: refused, and nothing of the AI's link changes.
+			if (holding && theirs !== accepted) return say({ t: "refuse", why: "busy" });
+			seat = s;
+		}
 		s.fp = theirs;
 		s.who = whoOf(m.who);
 		s.words = await checkWords(k!, fp, theirs);
@@ -452,6 +479,7 @@ export function agentLink(o: {
 			if (live || holding) return;
 			say({ t: "free" });
 			seat = null;
+			joiner = null;
 			closePeer();
 			to("no_path");
 		});
@@ -500,6 +528,7 @@ export function agentLink(o: {
 	const letGoLost = () => {
 		say({ t: "free" });
 		seat = null;
+		joiner = null;
 		closePeer();
 		letGo("link_lost");
 		to("ended");
@@ -516,6 +545,7 @@ export function agentLink(o: {
 			return arm("gone", PONG_MS, () => {
 				say({ t: "free" });
 				seat = null;
+				joiner = null;
 				closePeer();
 				if (holding) letGo("link_lost");
 				to("ended");
