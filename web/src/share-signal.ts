@@ -22,7 +22,8 @@ export type EndWhy =
 	| "taken"
 	| "unreachable"
 	| "used";
-type CancelWhy = "no-path" | "unverified" | "stalled" | "broken";
+// expired: an AI link's room let an agent go that was not accepted in 10 minutes (a share's room never sends it).
+type CancelWhy = "no-path" | "unverified" | "stalled" | "broken" | "expired";
 
 /** Room → page, as the room sends them (`open` to send, `joined`'s token to get only). */
 export type RoomMsg =
@@ -98,7 +99,7 @@ const PING = '{"t":"ping"}';
 const END_WHYS = new Set<string>([
 	"expired", "cancelled", "refused", "stalled", "too-long", "broken", "unverified", "no-path", "gone", "taken", "unreachable", "done",
 ]);
-const CANCEL_WHYS = new Set<string>(["no-path", "unverified", "stalled", "broken"]);
+const CANCEL_WHYS = new Set<string>(["no-path", "unverified", "stalled", "broken", "expired"]);
 /** The messages with no field but `t`. */
 type Bare = "back" | "gone" | "approved" | "done" | "pong";
 const BARE = new Set<string>(["back", "gone", "approved", "done", "pong"] satisfies Bare[]);

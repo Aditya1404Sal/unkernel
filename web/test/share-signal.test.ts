@@ -498,3 +498,9 @@ test("signal: a link hello with who is read, and the share's own tests run uncha
 	assert.deepEqual(sent.map((m) => m.t), ["free", "bye"]);
 	assert.equal(parseRoomMsg(json({ t: "free" })), null);
 });
+
+test("signal: an AI link's room cancels an agent not accepted in 10 minutes with why expired", () => {
+	assert.deepEqual(parseRoomMsg(json({ t: "cancel", why: "expired" })), { t: "cancel", why: "expired" });
+	for (const why of ["no-path", "unverified", "stalled", "broken"]) assert.deepEqual(parseRoomMsg(json({ t: "cancel", why })), { t: "cancel", why });
+	assert.equal(parseRoomMsg(json({ t: "cancel", why: "later" })), null);
+});

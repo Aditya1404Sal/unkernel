@@ -161,7 +161,7 @@ export class FakeLinkRoom {
 		if (rec.agent) return sock.drop(4409);
 		Object.assign(rec, { phase: "joined", agent: { token: token(), sock }, committed: false, hellos: new Set() });
 		this.#queues.agent = [];
-		this.#arm("setup", SETUP_MS, () => this.#letAgentGo([{ t: "refuse", why: "expired" }], "expired", { t: "gone" }));
+		this.#arm("setup", SETUP_MS, () => this.#letAgentGo([{ t: "refuse", why: "expired" }], "expired", { t: "cancel", why: "expired" }));
 		this.#put(sock, { t: "joined", ice: ICE, token: rec.agent!.token });
 		this.#deliver("page", { t: "joined", ice: ICE });
 	}

@@ -307,6 +307,28 @@ test("link: no channel 30 s after Accept frees the seat, says no_path and keeps 
 	assert.equal(w.s.h.accepts, 0);
 });
 
+test("link: an agent not accepted in 10 minutes is cancelled expired by the room: the card goes at once and the link stays on", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	await w.link.on();
+	const link = await w.copied();
+	const a = await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "the card");
+	await advance(t, 599_500);
+	assert.equal(w.ui().state, "asking");
+	await advance(t, 750);
+	await until(() => a.heard("end").length === 1, "the agent let go");
+	assert.deepEqual(a.got.slice(-2), [{ t: "refuse", why: "expired" }, { t: "end", why: "expired" }]);
+	assert.deepEqual([w.ui().on, w.ui().state, w.ui().words, w.ui().who], [true, "waiting", null, null]);
+	assert.ok(w.pagePeers()[0]!.closed);
+	// Accept is a dead button no more: nothing to accept.
+	w.link.accept();
+	await flush();
+	assert.deepEqual([w.room.sent("approve"), w.ui().state], [[], "waiting"]);
+	await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "the next agent's card");
+});
+
 test("link: a channel whose maxMessageSize is under 65541 ends as broken", async (t) => {
 	const w = world(t, { rtc: { maxMessage: 65536 } });
 	await w.link.on();
