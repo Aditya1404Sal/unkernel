@@ -101,6 +101,21 @@ export async function claimPhone(o: {
 /** The most tabs an AI agent's relay may run in one browser profile; each holds agentLock(n) beside its number n. */
 export const AGENT_TABS_MAX = 4;
 export const agentLock = (n: number) => `wasmdroid.agent:${n}`;
+/** One agent tab at a time takes and counts: two at once could otherwise both pass, or both refuse. */
+const AGENT_COUNT_LOCK = "wasmdroid.agent-count";
+
+/** agentLock(n), taken first and then counted with every other held one; null (and let go) above AGENT_TABS_MAX. */
+async function agentSlot(locks: LockManager, n: number): Promise<Held | null> {
+	const count = await holdLock(locks, AGENT_COUNT_LOCK);
+	try {
+		const agent = await holdLock(locks, agentLock(n), "shared");
+		if (new Set((await heldNames(locks)).filter((x) => x.startsWith("wasmdroid.agent:"))).size <= AGENT_TABS_MAX) return agent;
+		agent.release();
+		return null;
+	} finally {
+		count.release();
+	}
+}
 
 const AGENT_TEXT = {
 	browser_full: "this browser runs as many phones as it can: close one of your phones first",
@@ -116,10 +131,8 @@ export async function claimAgentPhone(o: {
 }): Promise<{ kind: "continue" | "new"; key: PhoneKey; held: Held; name: string; entry?: PhoneEntry; agent: Held; phones: PhoneEntry[] }> {
 	const refuse = (code: keyof typeof AGENT_TEXT) => new AgentError(code, AGENT_TEXT[code]);
 	if (o.n === null) throw refuse("browser_full");
-	const mine = agentLock(o.n);
-	const others = (await heldNames(o.locks)).filter((x) => x.startsWith("wasmdroid.agent:") && x !== mine);
-	if (new Set(others).size >= AGENT_TABS_MAX) throw refuse("browser_full");
-	const agent = await holdLock(o.locks, mine, "shared");
+	const agent = await agentSlot(o.locks, o.n);
+	if (!agent) throw refuse("browser_full");
 	try {
 		const phones = await o.list();
 		const same = o.name === null ? undefined : phones.find((e) => sameName(e.info.name, o.name!));

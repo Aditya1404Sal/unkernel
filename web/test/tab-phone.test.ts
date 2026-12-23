@@ -338,3 +338,22 @@ test("claimAgentPhone: a fifth agent phone in the browser is browser_full", asyn
 	await settle();
 	assert.deepEqual(await heldNow(locks), []);
 });
+
+test("claimAgentPhone: two tabs that check at once with three agent tabs held: exactly one gets its lock", async () => {
+	const locks = fakeLocks();
+	const list = async () => [];
+	const tabs = await Promise.all([0, 1, 2].map((n) => hold(locks, agentLock(n), "shared")));
+	const both = await Promise.allSettled([3, 4].map((n) => claimAgentPhone({ v: "17", locks, list, fits: all, name: null, fresh: false, n, rand: ids(n === 3 ? A : B) })));
+	const got = both.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+	assert.equal(got.length, 1, "one of them, never five agent tabs");
+	assert.ok(both.some((r) => r.status === "rejected" && refusedWith("browser_full")(r.reason)));
+	const agents = (await heldNow(locks)).filter((l) => l.startsWith("wasmdroid.agent:"));
+	assert.equal(agents.length, AGENT_TABS_MAX, "the refused tab let its own go");
+	for (const g of got) {
+		g.held.release();
+		g.agent.release();
+	}
+	for (const r of tabs) r();
+	await settle();
+	assert.deepEqual(await heldNow(locks), []);
+});
