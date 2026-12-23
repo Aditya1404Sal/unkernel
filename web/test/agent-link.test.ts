@@ -31,12 +31,14 @@ const FACTS = { name: "made-up phone", android: "17" as const, lite: false, scre
 const SERVERS = ["wss://relay.example.test/"];
 const json = (m: unknown) => JSON.stringify(m);
 const flush = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r)); };
-async function until(f: () => boolean, what: string): Promise<void> {
-	for (let i = 0; i < 600; i++) {
+/** Waits for `f`: 600 loops and at least 2 s of wall clock (a slow runner); `seen` says what was there when it ran out. */
+async function until(f: () => boolean, what: string, seen?: () => unknown): Promise<void> {
+	const from = performance.now();
+	for (let i = 0; i < 600 || performance.now() - from < 2_000; i++) {
 		if (f()) return;
 		await flush(3);
 	}
-	assert.fail(`never: ${what}`);
+	assert.fail(`never: ${what}${seen ? ` (seen: ${JSON.stringify(seen())})` : ""}`);
 }
 /** Mocked time moves in steps, the microtasks and crypto running between them (so the room's pongs come in time). */
 async function advance(t: TestContext, ms: number): Promise<void> {
@@ -166,10 +168,20 @@ async function connected(w: World, o: { who?: string; fp?: string } = {}) {
 	if (!w.ui().on) await w.link.on();
 	const link = await w.copied();
 	const a = await FakeAgent.join(w.env, w.room, link, o);
-	await until(() => w.ui().state === "asking", "the card");
+	await until(() => w.ui().state === "asking", "the card", () => seenOf(w, a));
 	w.link.accept();
-	await until(() => w.ui().state === "connected" && a.fromPage("phone").length > 0, "connected");
+	await until(() => w.ui().state === "connected" && a.fromPage("phone").length > 0, "connected", () => seenOf(w, a));
 	return { a, link };
+}
+/** The link's and the room's state for a wait that ran out: states, seats, counts and message types only. */
+function seenOf(w: World, a: FakeAgent) {
+	const ui = w.ui();
+	return {
+		link: { on: ui.on, state: ui.state, path: ui.path, words: ui.words !== null, who: ui.who !== null },
+		room: { phase: w.room.phase, page: w.room.seat("page"), agent: w.room.seat("agent"), ended: w.room.ended, sockets: w.room.urls.length, last: w.room.log.slice(-10).map(([side, t]) => `${side} ${t}`) },
+		agent: { heard: a.got.slice(-10).map((m) => String(m.t)), ctl: a.ctl.length, offers: a.offers, approved: a.approved, words: a.words !== null },
+		peers: w.pagePeers().length, certs: w.certs(),
+	};
 }
 const resultOf = (a: FakeAgent, call: number) => a.fromPage("result").find((r) => r.call === call);
 
