@@ -132,6 +132,9 @@ function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?:
 	const rtc = fakeRtc(ro);
 	const room = new FakeLinkRoom();
 	const env: PeerEnv = { ...rtc.env, signal: (page, id, side, on, tm) => roomLink(page, id, side, on, { ...tm, make: (url) => room.socket(url) }) };
+	// The page's own env counts its certificates (a browser reads each one's fingerprint from a throwaway peer).
+	let certs = 0;
+	const pageEnv: PeerEnv = { ...env, cert: () => (certs++, env.cert()) };
 	const s = fakeSession();
 	const m = machine(t);
 	const servers = o.servers ?? SERVERS;
@@ -142,6 +145,7 @@ function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?:
 		ro, rtc, room, env, s, m, fake, net, uis, human: o.human ?? true,
 		link: null as unknown as AgentLink,
 		ui: () => uis.at(-1)!,
+		certs: () => certs,
 		/** The page's peers (the agent's are made with a certificate only). */
 		pagePeers: () => rtc.peers.filter((p) => p.cfg.iceServers !== undefined),
 		async copied() {
@@ -150,7 +154,7 @@ function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?:
 			return clips[n]!;
 		},
 	};
-	w.link = agentLink({ env, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => FACTS, net, ui: (l) => uis.push(l) });
+	w.link = agentLink({ env: pageEnv, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => FACTS, net, ui: (l) => uis.push(l) });
 	t.after(() => w.link.off("off"));
 	return w;
 }
@@ -180,6 +184,7 @@ test("link: turning it on makes a new secret and one room socket, and no peer un
 	assert.equal(w.room.urls.length, 1, "one room socket");
 	assert.equal(w.room.pings.page, 3, "a ping every 30 s");
 	assert.equal(w.rtc.peers.length, 0, "no peer");
+	assert.equal(w.certs(), 0, "no certificate either until an agent joins");
 	await w.link.on();
 	assert.equal(w.room.urls.length, 1, "on() again changes nothing");
 	const first = await w.copied();
@@ -193,6 +198,7 @@ test("link: turning it on makes a new secret and one room socket, and no peer un
 	assert.notEqual(second, first, "a new secret at each turn on");
 	assert.notEqual(w.room.id, id, "so a new room");
 	assert.equal(w.rtc.peers.length, 0);
+	assert.equal(w.certs(), 0);
 });
 
 test("link: the mode cannot go on before the human check", async (t) => {
@@ -394,6 +400,7 @@ test("link: a dropped channel makes a new offer with the same certificate and no
 	const peers = w.pagePeers();
 	assert.equal(peers.length, 2);
 	assert.equal(peers[1]!.cfg.certificates![0], peers[0]!.cfg.certificates![0], "the same certificate");
+	assert.equal(w.certs(), 1, "made once, when the agent joined");
 	assert.equal(a.offers, 2);
 	assert.ok(!w.uis.slice(shown).some((u) => u.state === "asking"), "no card");
 	assert.equal(signal.aborted, false, "the call runs on");

@@ -217,6 +217,8 @@ export function agentLink(o: {
 		on = false;
 		secret = null;
 		k = null;
+		cert = null;
+		fp = "";
 		accepted = null;
 		seat = null;
 		for (const h of timers.values()) env.clearTimer(h);
@@ -307,6 +309,7 @@ export function agentLink(o: {
 				return;
 			case "joined":
 				ice = m.ice;
+				if (!(await mine())) return;
 				return newSeat();
 			case "rejoined":
 				if (m.ice) ice = m.ice;
@@ -325,6 +328,16 @@ export function agentLink(o: {
 				if (!applied) return void early.push(m.c);
 				return addCand(pc, m.c);
 		}
+	};
+
+	/** This turn on's certificate, made when an agent first joins: a browser reads its fingerprint from a throwaway peer. */
+	const mine = async () => {
+		if (cert) return true;
+		const s = secret, c = await env.cert();
+		if (!on || secret !== s) return false;
+		cert = c.cert;
+		fp = normFp(c.fp);
+		return true;
 	};
 
 	const newSeat = () => {
@@ -718,11 +731,8 @@ export function agentLink(o: {
 			state = "waiting";
 			try {
 				const keys = await shareKeys(s, LINK_NAMES);
-				const c = await env.cert();
 				if (!on || secret !== s) return;
 				k = keys;
-				cert = c.cert;
-				fp = normFp(c.fp);
 				publish();
 				await openRoom();
 			} catch (e) {
