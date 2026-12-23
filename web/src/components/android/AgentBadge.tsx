@@ -15,7 +15,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import {
 	BotIcon, CaptchaIcon, CardIcon, CheckIcon, ClockIcon, CloseIcon, DiskIcon, DotsIcon, EyeOffIcon, HandIcon, HashIcon, LinkIcon, LockIcon, PauseIcon, PersonIcon,
-	StopIcon, SwapIcon, UnlinkIcon,
+	StopFillIcon, SwapIcon, UnlinkIcon,
 } from "../icons.tsx";
 import { AgentAccept } from "./AgentAccept.tsx";
 import { AgentAsk } from "./AgentAsk.tsx";
@@ -32,7 +32,7 @@ export function useBadge(): { b: Badge | null; strip: boolean } {
 /** Each row's icon: its shape says the state, its tone only repeats it. */
 const ROW_ICON: Record<BadgeRow, typeof BotIcon> = {
 	linkon: LinkIcon, accept: LinkIcon, connecting: SwapIcon, lost: UnlinkIcon, driving: BotIcon, connected: BotIcon, paused: PauseIcon, asks: HandIcon,
-	turn: PersonIcon, stopped: StopIcon, saving: DiskIcon, tabwait: ClockIcon,
+	turn: PersonIcon, stopped: StopFillIcon, saving: DiskIcon, tabwait: ClockIcon,
 };
 export const KIND_ICON = { password: LockIcon, code: HashIcon, payment: CardIcon, captcha: CaptchaIcon, confirm: CheckIcon, other: DotsIcon } as const;
 
@@ -140,7 +140,7 @@ export function AgentBadge() {
 function Act({ x, press }: { x: BadgeButton; press: (x: BadgeButton) => void }) {
 	const go = () => press(x);
 	switch (x) {
-		case "stop": return <button type="button" className="ai-act ai-stop" onClick={go}><StopIcon size={14} />{BADGE_STOP}</button>;
+		case "stop": return <button type="button" className="ai-act ai-stop" onClick={go}><StopFillIcon size={14} />{BADGE_STOP}</button>;
 		case "resume": return <button type="button" className="ai-act ai-go" onClick={go}>{BADGE_RESUME}</button>;
 		case "back": return <button type="button" className="ai-act ai-go" onClick={go}>{BADGE_BACK}</button>;
 		case "go_on": return <button type="button" className="ai-act ai-go" onClick={go}>{AI_GO_ON}</button>;

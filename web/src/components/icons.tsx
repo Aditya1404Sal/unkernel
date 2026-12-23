@@ -98,6 +98,8 @@ export const ListIcon = (p: P) => <Icon {...p}><path d="M9 6.5h11M9 12h11M9 17.5
 export const FlagIcon = (p: P) => <Icon {...p}><path d="M5.5 21V4.5h12l-2.5 4.25 2.5 4.25h-12" /></Icon>;
 export const SlidersIcon = (p: P) => <Icon {...p}><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></Icon>;
 export const StopIcon = (p: P) => <Icon {...p}><rect x="6" y="6" width="12" height="12" rx="1.5" /></Icon>;
+/** The AI's Stop: a filled square (the badge's button, its stopped row, the Steps' Stop rows). */
+export const StopFillIcon = (p: P) => <Icon {...p}><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor" /></Icon>;
 export const TrashIcon = (p: P) => <Icon {...p}><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></Icon>;
 export const PhoneIcon = (p: P) => <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></Icon>;
 export const FolderIcon = (p: P) => <Icon {...p}><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /></Icon>;

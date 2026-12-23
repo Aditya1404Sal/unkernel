@@ -1093,10 +1093,10 @@ export function setupLines(os: RelayOs, o: { origin: string; port: number }): { 
 /** The relay's line under the AI's own phones: adb's words, and before the first look a button only. */
 export const AI_RELAY_NOT = "Your relay: not looked for yet";
 export const AI_LOOK = "Look for it";
-export function agentRelayLine(r: AdbUi["relay"]): { text: string; tone: "ok" | "warn" | null; again: string | null } {
+export function agentRelayLine(r: AdbUi["relay"]): { text: string; tone: "ok" | "warn" | "looking" | null; again: string | null } {
 	switch (r) {
 		case "unknown": return { text: AI_RELAY_NOT, tone: null, again: AI_LOOK };
-		case "checking": return { text: ADB_CHECKING, tone: null, again: null };
+		case "checking": return { text: ADB_CHECKING, tone: "looking", again: null };
 		case "running": return { text: ADB_RELAY_RUNNING, tone: "ok", again: ADB_CHECK_AGAIN };
 		case "none": return { text: ADB_RELAY_NONE, tone: "warn", again: ADB_CHECK_AGAIN };
 		case "old": return { text: ADB_RELAY_OLD, tone: "warn", again: ADB_CHECK_AGAIN };

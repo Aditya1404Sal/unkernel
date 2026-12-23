@@ -128,6 +128,16 @@ test("card: the accept card shows the words, the quoted name (plain text, at mos
 	assert.match(badge, /tabIndex=\{b\.card \? -1 : undefined\}/);
 });
 
+test("badge: Stop's square is filled, on its button, the stopped row and the Steps' Stop rows", () => {
+	const icons = readFileSync(new URL("../src/components/icons.tsx", import.meta.url), "utf8");
+	assert.match(icons, /export const StopFillIcon = \(p: P\) => <Icon \{\.\.\.p\}><rect x="6\.5" y="6\.5" width="11" height="11" rx="1\.5" fill="currentColor" \/><\/Icon>;/);
+	const badge = src("AgentBadge.tsx");
+	assert.match(badge, /className="ai-act ai-stop" onClick=\{go\}><StopFillIcon size=\{14\} \/>\{BADGE_STOP\}/);
+	assert.match(badge, /stopped: StopFillIcon,/);
+	assert.ok(!/\bStopIcon\b/.test(badge), "no outlined square in the badge");
+	assert.match(src("AgentPanel.tsx"), /if \(t\.startsWith\("Stop "\)\) return <StopFillIcon size=\{14\} \/>;/);
+});
+
 test("badge: the ring only while driving, the dim only while it asks for the person", () => {
 	const cases: Array<[AgentUi, boolean, boolean]> = [
 		[ui({ state: "driving", step: "Swipe up", link: on }), true, false],

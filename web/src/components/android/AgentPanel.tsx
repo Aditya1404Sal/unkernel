@@ -18,7 +18,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import {
-	BotIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, KeyboardIcon, LinkIcon, PersonIcon, PhonesIcon, PointerIcon, SlidersIcon, StopIcon,
+	BotIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, KeyboardIcon, LinkIcon, PersonIcon, PhonesIcon, PointerIcon, SlidersIcon, StopFillIcon,
 	SwipeIcon, UnlinkIcon,
 } from "../icons.tsx";
 import { RelayLine } from "./RelayLine.tsx";
@@ -193,7 +193,7 @@ function stepIcon(s: AgentStep): ReactNode {
 	if (t === "Install an app") return <DownloadIcon size={14} />;
 	if (t === "Open a link") return <GlobeIcon size={14} />;
 	if (t.startsWith("Open ")) return <GridIcon size={14} />;
-	if (t.startsWith("Stop ")) return <StopIcon size={14} />;
+	if (t.startsWith("Stop ")) return <StopFillIcon size={14} />;
 	return <BotIcon size={14} />;
 }
 

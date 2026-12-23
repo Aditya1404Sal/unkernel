@@ -148,7 +148,9 @@ test("drawer: an agent phone has the line \"Opened by the AI\", and Open, Rename
 	const row = (r: DrawerRow["run"]) => ({ ...second!, run: r, release: "this" as const });
 	assert.equal(openTarget(row(""), { v: "17", saved: true }, "this"), "here", "Open as every phone");
 	const src = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
-	assert.match(src, /row\.by === "agent" && <p className="ph-by">\{AGENT_PHONE_LINE\}<\/p>/);
+	assert.match(src, /row\.by === "agent" && <p className="ph-by"><BotIcon size=\{14\} \/>\{AGENT_PHONE_LINE\}<\/p>/);
+	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+	assert.match(css, /\n\.ph-by \{ display: flex; align-items: center; gap: 6px; font-size: 12\.5px; font-weight: 500; color: var\(--color-accent\); \}/);
 	for (const l of ["RENAME_LABEL", "DOWNLOAD_LABEL", "DELETE_LABEL", "OPEN_LABEL"]) assert.ok(src.includes(`{${l}}`) || src.includes(l), l);
 	assert.ok(!/row\.by\b[^\n]*(RENAME_LABEL|DOWNLOAD_LABEL|DELETE_LABEL|OPEN_LABEL|ph-open)/.test(src), "no action depends on the mark");
 });

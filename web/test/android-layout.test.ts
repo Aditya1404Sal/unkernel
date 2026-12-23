@@ -665,6 +665,7 @@ test("side: three tiles share the controls row wide, and the slim row keeps two 
 	assert.deepEqual([dot.position, dot.top, dot.right, dot["box-shadow"]], ["absolute", "-4px", "-4px", "0 0 0 2px var(--color-bg)"]);
 	assert.equal(decls('.ai-pip[data-state="wait"]')["--pip"], "var(--color-warn)");
 	assert.equal(decls('.ai-pip[data-state="off"]')["--pip"], "var(--color-muted)");
+	assert.equal(decls('.ai-pip[data-state="ok"]')["--pip"], "var(--color-ok)", "the person's turn: green");
 });
 
 test("layout: the stage's width leaves the side track and two gaps (0 + 2 × 24 closed, 440 + 2 × 20 open)", () => {

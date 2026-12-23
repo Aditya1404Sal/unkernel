@@ -1379,7 +1379,10 @@ test("agent: the relay's three states use adb's words", () => {
 		["Your relay: running", "Your relay: not found on this computer", "Your relay is an older version: run its command again to update it.", "Check again"]);
 	// Before any look a button and no answer; while it looks, adb's words with no button.
 	assert.deepEqual(agentRelayLine("unknown"), { text: "Your relay: not looked for yet", tone: null, again: "Look for it" });
-	assert.deepEqual(agentRelayLine("checking"), { text: ADB_CHECKING, tone: null, again: null });
+	assert.deepEqual(agentRelayLine("checking"), { text: ADB_CHECKING, tone: "looking", again: null }, "an amber dot while it looks");
+	const line = readFileSync(new URL("../src/components/android/RelayLine.tsx", import.meta.url), "utf8");
+	assert.match(line, /data-state=\{line\.tone === "ok" \? "ok" : line\.tone === "warn" \? "none" : undefined\}/, "its box stays plain");
+	assert.match(line, /<span className="cc-dot" data-tone=\{line\.tone === "looking" \? "warn" : line\.tone \?\? undefined\}/);
 	assert.equal(ADB_CHECKING, "Looking for your relay on this computer. Allow local network access when your browser asks.");
 });
 

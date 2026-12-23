@@ -22,7 +22,7 @@ import {
 	START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-import { CheckIcon, PhonesIcon } from "../icons.tsx";
+import { BotIcon, CheckIcon, PhonesIcon } from "../icons.tsx";
 
 /** How long Download's "Downloaded" look stays. */
 const DONE_MS = 1400;
@@ -223,7 +223,7 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 				<p className="ph-rule" data-bad={"rule" in problem || undefined}>{NAME_RULE_TEXT}</p>
 				<p className="ph-err" aria-live="polite">{err ?? ("taken" in problem ? problem.taken : "")}</p>
 			</div>
-			{row.by === "agent" && <p className="ph-by">{AGENT_PHONE_LINE}</p>}
+			{row.by === "agent" && <p className="ph-by"><BotIcon size={14} />{AGENT_PHONE_LINE}</p>}
 			<div className="ph-when">
 				{made ? <time dateTime={row.made!} title={exactTime(made)}>{savedAgo(made, now)}</time> : <span />}
 				{row.bytes !== null && <span className="ph-size" title={PHONE_SIZE_TIP}>{gbText(row.bytes)}</span>}

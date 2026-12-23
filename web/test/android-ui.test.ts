@@ -1566,7 +1566,7 @@ test("agent: the link field shows only its start, and Copy asks the link for the
 
 test("tile: the marks of each state", () => {
 	const a = (o: Partial<AgentUi>): AgentUi => ({ ...AGENT_NONE, ...o });
-	const rows: Array<[string, AgentUi, string | null, "off" | "on" | "wait"]> = [
+	const rows: Array<[string, AgentUi, string | null, "off" | "on" | "wait" | "ok"]> = [
 		["off", a({}), null, "off"],
 		["link on, waiting", a({ link: linkUi("waiting") }), "link on", "off"],
 		["no path", a({ link: linkUi("no_path") }), "link on", "off"],
@@ -1579,7 +1579,7 @@ test("tile: the marks of each state", () => {
 		["connection lost", a({ state: "driving", link: linkUi("lost") }), "lost", "wait"],
 		["paused", a({ state: "paused", link: linkUi("connected") }), "paused", "wait"],
 		["asks for the person", a({ state: "asking", link: linkUi("connected") }), "needs you", "wait"],
-		["the person's turn", a({ state: "person", link: linkUi("connected") }), "your turn", "wait"],
+		["the person's turn", a({ state: "person", link: linkUi("connected") }), "your turn", "ok"],
 		["stopped, the link off", a({ state: "stopped", link: linkUi("off"), linked: true }), null, "off"],
 		["stopped, the link on again", a({ state: "stopped", link: linkUi("waiting") }), "link on", "off"],
 		["the link ended by itself", a({ link: linkUi("ended") }), null, "off"],

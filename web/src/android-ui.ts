@@ -984,10 +984,10 @@ export async function agentCopy(): Promise<boolean> {
  * The AI tile's mark (AI_MARKS) and its tone: the person's part first (an ask, the person's turn, a pause), then the
  * link while the AI holds the phone; on the person's phone the link's own (its accept card, or on and waiting).
  */
-export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on" | "wait" } {
+export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on" | "wait" | "ok" } {
 	const l = a.link?.on ? a.link.state : null;
 	if (a.state === "asking") return { mark: AI_MARKS.needs, tone: "wait" };
-	if (a.state === "person") return { mark: AI_MARKS.turn, tone: "wait" };
+	if (a.state === "person") return { mark: AI_MARKS.turn, tone: "ok" };
 	if (a.state === "paused") return { mark: AI_MARKS.paused, tone: "wait" };
 	if (a.state !== "stopped") {
 		if (l === "lost") return { mark: AI_MARKS.lost, tone: "wait" };
