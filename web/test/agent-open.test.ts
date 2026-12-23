@@ -430,3 +430,17 @@ test("open: a relay this tab cannot reach says so, not that the link expired; a 
 	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(bodyOf(page, "function stopsLanding("), /\tagentRun\?\.agentLock\.release\(\);\n/);
 });
+
+test("open: deleting an agent tab's claimed phone from the drawer while its check-in waits starts no other phone and marks nothing", () => {
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	// The drawer's Delete of the tab's own phone on the landing (its human check) comes here.
+	assert.match(bodyOf(page, "async function removeSaved("), /if \(androidUi\.get\(\)\.phase === "landing"\) void cardAfterDelete\(\);/);
+	const card = bodyOf(page, "async function cardAfterDelete(");
+	// The deleted phone is offered no more (so the auto Continue has nothing to continue), and no other phone, which
+	// may be a person's, is claimed, taken or offered in its place.
+	const g = card.indexOf("if (agentRun) return;");
+	assert.ok(g > card.indexOf("offered = null;") && g > card.indexOf("uiWelcome(null);"), "after the card goes");
+	for (const x of ["claimPhone(", "takeKey(", "offerSaved("]) assert.ok(card.indexOf(x) > g, `before ${x}`);
+	// Nothing is marked: a save marks only the claimed phone's key.
+	assert.deepEqual(agentMark({ v: "17", id: "fedcba9876543210" }, { key: { v: "17", id: "0123456789abcdef" } }), {});
+});

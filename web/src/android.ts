@@ -1594,6 +1594,8 @@ async function cardAfterDelete() {
 	offered = null;
 	cardKey = null;
 	uiWelcome(null);
+	// An agent tab runs only the phone it claimed: no other, which may be a person's, takes its place.
+	if (agentRun) return;
 	if (!tabHeld) return;
 	const got = await claimPhone({ v: version, locks: navigator.locks, fits: pageRuns, open: null, list: () => listPhones(version, { locks: navigator.locks }) })
 		.catch(() => null);
