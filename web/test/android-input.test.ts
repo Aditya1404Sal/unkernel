@@ -7,8 +7,10 @@
 //   node --test web/test/android-input.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-	KEY_CAPSLOCK, SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, keyEvents, touchActions, wheelSwipe, type SwipeTimers, type TouchAction,
+	KEY_CAPSLOCK, SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, ScreenKeys, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, keyEvents, touchActions, wheelSwipe, type SwipeTimers,
+	type TouchAction,
 } from "../src/android-input.ts";
 
 /** The finger after the actions, as the page keeps it. */
@@ -219,4 +221,27 @@ test("keyEvents: typing with Caps Lock off sends only the keys", () => {
 	const s = { guestCaps: false };
 	assert.deepEqual(keyEvents(KEY_A, true, false, s), [[KEY_A, true]]);
 	assert.deepEqual(keyEvents(KEY_A, false, false, s), [[KEY_A, false]]);
+});
+
+// The page's held keys (ScreenKeys): a card that takes the focus while a key is down on the phone.
+const KEY_LEFTSHIFT = 42;
+test("keys: a key held as the screen loses the focus goes up then, as its keyup goes elsewhere; the finger stays", () => {
+	const sent: Array<[number, boolean]> = [];
+	const keys = new ScreenKeys((code, down) => void sent.push([code, down]));
+	keys.key(KEY_LEFTSHIFT, true);
+	keys.key(KEY_A, true);
+	keys.key(KEY_A, false);
+	keys.key(KEY_A, true);
+	// A card comes up: the screen's blur. A held key's keyup would reach the card, not the phone.
+	keys.blur();
+	assert.deepEqual(sent.splice(0), [[KEY_LEFTSHIFT, true], [KEY_A, true], [KEY_A, false], [KEY_A, true], [KEY_LEFTSHIFT, false], [KEY_A, false]]);
+	keys.blur();
+	assert.deepEqual(sent, [], "nothing held: nothing more");
+	// android.ts sends the screen's keys through it, and its blur releases them; the window's blur keeps releasing all.
+	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(main, /const held = new ScreenKeys\(\(c, d\) => void vm\.evdev\?\.key\(c, d\)\);/);
+	assert.match(main, /for \(const \[c, d\] of keyEvents\(code, down, e\.getModifierState\("CapsLock"\), keys\)\) held\.key\(c, d\);/);
+	assert.match(main, /canvas\.addEventListener\("blur", \(\) => held\.blur\(\)\);/);
+	assert.match(main, /window\.addEventListener\("blur", releaseAll\);/);
+	assert.ok(!/vm\.evdev\?\.key\(c, d\);\n\t\};/.test(main), "no key goes past it");
 });

@@ -162,7 +162,7 @@ import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
-import { KEY_CAPSLOCK, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
+import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
 import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
@@ -3955,6 +3955,7 @@ function inputs(vm: KernelHandle) {
 		touch.input({ kind: "wheel", ...point(e), deltaY: px });
 	}, { passive: false });
 	const keys = { guestCaps: false }; // Android's Caps Lock as the page set it: off in every saved set
+	const held = new ScreenKeys((c, d) => void vm.evdev?.key(c, d));
 	const onKey = (down: boolean) => (e: KeyboardEvent) => {
 		if (document.activeElement !== canvas) return;
 		const code = domCodeToLinux(e.code);
@@ -3962,14 +3963,16 @@ function inputs(vm: KernelHandle) {
 		e.preventDefault();
 		// A key's release still goes while a Save runs: one held at the click is not kept down.
 		if (touch.saving) {
-			if (!down && code !== KEY_CAPSLOCK) vm.evdev?.key(code, false);
+			if (!down && code !== KEY_CAPSLOCK) held.key(code, false);
 			return;
 		}
 		if (down) agent.personInput("key");
-		for (const [c, d] of keyEvents(code, down, e.getModifierState("CapsLock"), keys)) vm.evdev?.key(c, d);
+		for (const [c, d] of keyEvents(code, down, e.getModifierState("CapsLock"), keys)) held.key(c, d);
 	};
 	document.addEventListener("keydown", onKey(true));
 	document.addEventListener("keyup", onKey(false));
+	// A key held as the screen loses the focus (a card takes it) has its keyup elsewhere: it goes up now; the finger stays.
+	canvas.addEventListener("blur", () => held.blur());
 	// A key or button held when the window loses focus (another app, a screenshot shortcut) gets no keyup here:
 	// release everything held, else Android keeps Meta or Shift down and later letters become shortcuts.
 	const releaseAll = () => {

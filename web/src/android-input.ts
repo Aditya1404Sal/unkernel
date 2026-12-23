@@ -201,3 +201,24 @@ export function keyEvents(code: number, down: boolean, hostCaps: boolean, state:
 	if (code !== KEY_CAPSLOCK) out.push([code, down]);
 	return out;
 }
+
+/**
+ * The page's keys on the phone (android.ts gives it those typed while the screen has the focus), each sent with `send`:
+ * the ones still down go up when the screen loses the focus (a card takes it, a press elsewhere), as their keyup then
+ * goes elsewhere and Android would repeat them. The finger is not a key: it stays down.
+ */
+export class ScreenKeys {
+	readonly #down = new Set<number>();
+	readonly #send: (code: number, down: boolean) => void;
+	constructor(send: (code: number, down: boolean) => void) {
+		this.#send = send;
+	}
+	key(code: number, down: boolean): void {
+		if (down) this.#down.add(code);
+		else this.#down.delete(code);
+		this.#send(code, down);
+	}
+	blur(): void {
+		for (const c of [...this.#down]) this.key(c, false);
+	}
+}
