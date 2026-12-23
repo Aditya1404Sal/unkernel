@@ -109,9 +109,13 @@ async function agentSlot(locks: LockManager, n: number): Promise<Held | null> {
 	const count = await holdLock(locks, AGENT_COUNT_LOCK);
 	try {
 		const agent = await holdLock(locks, agentLock(n), "shared");
-		if (new Set((await heldNames(locks)).filter((x) => x.startsWith("wasmdroid.agent:"))).size <= AGENT_TABS_MAX) return agent;
-		agent.release();
-		return null;
+		let fits = false;
+		try {
+			fits = new Set((await heldNames(locks)).filter((x) => x.startsWith("wasmdroid.agent:"))).size <= AGENT_TABS_MAX;
+		} finally {
+			if (!fits) agent.release();
+		}
+		return fits ? agent : null;
 	} finally {
 		count.release();
 	}

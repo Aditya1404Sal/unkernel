@@ -357,3 +357,19 @@ test("claimAgentPhone: two tabs that check at once with three agent tabs held: e
 	await settle();
 	assert.deepEqual(await heldNow(locks), []);
 });
+
+test("claimAgentPhone: a lock query that fails after the tab took its agent lock lets that lock go", async () => {
+	const locks = fakeLocks();
+	const failing = { ...locks, query: async () => { throw new Error("made-up query failure"); } } as unknown as LockManager;
+	await assert.rejects(claimAgentPhone({ v: "17", locks: failing, list: async () => [], fits: all, name: null, fresh: false, n: 2, rand: ids(A) }), /made-up query failure/);
+	await settle();
+	assert.deepEqual(await heldNow(locks), [], "neither its agent lock nor the count's stays held");
+	// It counts toward four no more: four other agent tabs still fit beside the next claim's three.
+	const tabs = await Promise.all([0, 1, 4].map((n) => hold(locks, agentLock(n), "shared")));
+	const got = await claimAgentPhone({ v: "17", locks, list: async () => [], fits: all, name: null, fresh: false, n: 2, rand: ids(A) });
+	got.held.release();
+	got.agent.release();
+	for (const r of tabs) r();
+	await settle();
+	assert.deepEqual(await heldNow(locks), []);
+});
