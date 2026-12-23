@@ -41,6 +41,7 @@ export const OPEN_TEXT = {
 	allow: "Press Allow in Chrome's question.",
 	human: "Finish the human check below.",
 	yours: "This tab is the AI's phone. Open yours in another tab.",
+	notContinued: "The AI's phone could not continue here. Its save stays in this browser.",
 } as const;
 
 /** The agent's mark for a save of phone `key` (phone.json's `by`): only the phone the agent tab claimed (`run`), never a person's. */

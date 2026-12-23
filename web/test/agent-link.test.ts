@@ -22,6 +22,7 @@ import { OPEN_TEXT } from "../src/agent-open.ts";
 import { LINK_NAMES, commitOf, helloMac, newSecret, shareKeys } from "../src/share-key.ts";
 import { linkUrl, roomLink } from "../src/share-signal.ts";
 import type { PeerEnv } from "../src/share.ts";
+import { startPhone } from "../src/wasmdroid-start.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { FakeAgent, FakeLinkRoom, WHO } from "./fake-link-room.ts";
 import { fakeRtc, type FakeRtcOptions } from "./fake-rtc.ts";
@@ -1381,6 +1382,39 @@ test("link: an opened tab whose link ends by itself (unverified) saves its phone
 		await flush();
 		assert.deepEqual([v.ui().on, v.tab.log], [false, []]);
 	}
+});
+
+test("link: an opened link whose continue fails answers the call in flight no_phone, sends bye ended, and does not rearm the landing", async (t) => {
+	const w = world(t, { opened: { fp: VOUCHED } });
+	w.tab.starting = true;
+	w.s.answer = (_tool, _args, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+	const { a } = await openedConnected(w);
+	a.send({ t: "call", call: 1, tool: "snapshot", args: {} });
+	await until(() => w.s.h.calls.length === 1, "the call in flight");
+	await flush();
+	// The failed continue takes the machine's end path (android.ts endLink: off "ended").
+	w.link.off("ended");
+	await until(() => a.fromPage("bye").length === 1, "the bye");
+	assert.deepEqual(ctlTypes(a, "result", "bye"), ["result", "bye"]);
+	assert.deepEqual(resultOf(a, 1)!.error, { code: "no_phone", text: "this phone's machine has ended: call list_phones" });
+	assert.deepEqual([a.fromPage("bye"), w.room.sent("bye")], [[{ t: "bye", why: "ended" }], [{ t: "bye", why: "ended" }]]);
+	await flush();
+	assert.deepEqual([w.ui().on, w.tab.log], [false, []], "the page closes the tab, the link saves nothing");
+	// android.ts: both of continueTo's failures on an agent tab end its link, close the tab and say so 1 s later if it
+	// is still there; nothing goes back to the landing's press.
+	assert.equal(OPEN_TEXT.notContinued, "The AI's phone could not continue here. Its save stays in this browser.");
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const body = (from: string) => page.slice(page.indexOf(from), page.indexOf("\n}\n", page.indexOf(from)));
+	assert.match(body("function agentNotContinued("), /\tendLink\(\);\n\twindow\.close\(\);\n\tsetTimeout\(\(\) => stopsLanding\(\{ kind: "failed", text: OPEN_TEXT\.notContinued \}\), 1_000\);\n\treturn new Promise<boolean>\(\(\) => \{\}\);/);
+	const cont = body("async function continueTo(");
+	assert.equal(cont.split("if (agentRun) return agentNotContinued();").length - 1, 2, "the early failure and the restore's");
+	assert.ok(cont.lastIndexOf("if (agentRun) return agentNotContinued();") < cont.lastIndexOf("return false;"));
+	assert.match(page, /continues: async \(\) => \(offered \? continueTo\(s, offered, releaseTab\) : false\),\n\t\t\trearm: armStart,/);
+	// startPhone rearms only once continues() answers: a continue that never settles leaves the landing unarmed.
+	let rearms = 0, fresh = 0;
+	void startPhone({ receipt: () => null, settle: async () => ({ visit: 0, choice: "continue" as const }), continues: () => new Promise<boolean>(() => {}), rearm: () => void rearms++, fresh: async () => void fresh++ }, "continue");
+	await flush();
+	assert.deepEqual([rearms, fresh], [0, 0]);
 });
 
 test("link: an opened tab's internet stays on the relay at connect, at a drop and at 60 s", async (t) => {

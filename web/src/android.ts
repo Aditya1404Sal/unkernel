@@ -2620,6 +2620,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 		if (memory) throw memory;
 	} catch (e) {
 		notContinued(notRestored(e), 1);
+		if (agentRun) return agentNotContinued();
 		return false;
 	}
 	enterPhone(res, m.display.dpi);
@@ -2641,6 +2642,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 		setPhase("landing");
 		setRan(null);
 		useScreen(androidUi.get().res);
+		if (agentRun) return agentNotContinued();
 		return false;
 	}
 	mark("continued");
@@ -2648,6 +2650,17 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	sessionGpu = m.gpuSaved;
 	phoneRuns(r.vm, s, { m, night: schemeNight(m.scheme), tries: r.tries, renew: renewFor("saved") }, m.phoneId, releaseLock);
 	return true;
+}
+
+/**
+ * An agent tab's Continue that failed: the AI hears its phone ended (its calls in flight no_phone, then bye ended) and
+ * the tab closes; still there a second later, it says why. It never settles: no landing waits for a press in this tab.
+ */
+function agentNotContinued(): Promise<boolean> {
+	endLink();
+	window.close();
+	setTimeout(() => stopsLanding({ kind: "failed", text: OPEN_TEXT.notContinued }), 1_000);
+	return new Promise<boolean>(() => {});
 }
 
 /** A Continue that failed (`why`, after `tries`): the status line `snapshot` and the welcome card say why; the saved phone stays. */
