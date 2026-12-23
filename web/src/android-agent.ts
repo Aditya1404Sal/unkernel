@@ -32,7 +32,7 @@ export interface AgentApi {
 	choose(by: "person" | "ai"): void;
 	handBack(): void;
 	resume(): void;
-	/** Stop; on a person's phone it turns the link off too (linkOff). */
+	/** Stop; on a person's phone it turns the link off too (linkOff), also before the AI holds it (connecting after Accept). */
 	stop(): void;
 	/** After Stop: Let the AI go on while the AI still holds the phone, else the Stopped badge's dismiss (off). */
 	goOn(): void;
@@ -536,7 +536,8 @@ export function agentSession(o: {
 			armIdle();
 		},
 		stop() {
-			if (!HOLDS.has(st)) return;
+			// Before the AI holds a person's phone (its link connecting after Accept), Stop still says AI stopped.
+			if (!HOLDS.has(st) && !(by === "person" && st === "off")) return;
 			interrupt(fail("stopped_by_person", TEXT.stopped_by_person), "stopped");
 			stopIdle();
 			stopHelper();

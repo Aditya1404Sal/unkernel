@@ -959,12 +959,12 @@ export async function agentSwitch(on: boolean): Promise<void> {
 	await link.on();
 }
 /**
- * The badge's Stop: an AI that holds the phone stops (on the person's phone its link goes off too: the session's
- * linkOff); before it holds it (connecting after Accept) the person's link goes off.
+ * The badge's Stop: the session's (on the person's phone its link goes off too, the session's linkOff, also before the
+ * AI holds it: connecting after Accept); once stopped, a person's link that is on again goes off.
  */
 export function agentStop() {
 	const a = agentOf(androidUi.get());
-	if (a.state !== "off" && a.state !== "stopped") return agentApi()?.stop();
+	if (a.state !== "stopped") return agentApi()?.stop();
 	if (a.by === "person") agentLinkApi()?.off("stop");
 }
 /** One of the link's own rows in phone `phone`'s Steps: Accept and Refuse are the person's, the rest the link's. */

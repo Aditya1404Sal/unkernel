@@ -191,8 +191,12 @@ test("badge: Stop stops an AI that holds the phone, else turns the person's link
 		agentStop();
 	}
 	assert.deepEqual(calls.splice(0), Array(6).fill("stop"));
-	// Connecting after Accept: nothing holds the phone yet, so the link goes off.
+	// Connecting after Accept: nothing holds the phone yet; the session's Stop shows AI stopped and turns the link off.
 	uiAgent(phone, () => ({ state: "off", link: link("connecting") }));
+	agentStop();
+	assert.deepEqual(calls.splice(0), ["stop"]);
+	// Stopped with a link on (the mode on again, connecting): the link goes off.
+	uiAgent(phone, () => ({ state: "stopped", link: link("connecting") }));
 	agentStop();
 	assert.deepEqual(calls.splice(0), ["off stop"]);
 	// After Stop the mode on again: the stopped row ends (goOn with no AI held is its cross), then a new link.

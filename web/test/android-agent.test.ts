@@ -366,6 +366,21 @@ test("session: Stop on a person's phone ends the link and stays stopped", async 
 	await lone.fails(lone.call("snapshot"), "link_ended");
 });
 
+test("session: Stop before the AI holds a person's phone (connecting after Accept) stops it all the same and turns the link off", async () => {
+	const w = world();
+	assert.equal(w.ui().state, "off");
+	w.s.stop();
+	assert.deepEqual([w.ui().state, w.h.linkOffs], ["stopped", 1], "AI stopped, as after every Stop; linkOff's letGo keeps it");
+	assert.deepEqual(w.ui().steps.filter((x) => x.by === "person").map((x) => x.text), ["You stopped the AI"]);
+	await w.fails(w.call("snapshot"), "stopped_by_person");
+	w.s.goOn();
+	assert.equal(w.ui().state, "off", "its cross: no AI was held");
+	// A phone the AI opened has nothing to stop before its AI holds it.
+	const opened = world({ by: "agent" });
+	opened.s.stop();
+	assert.deepEqual([opened.ui().state, opened.ui().steps.length, opened.h.linkOffs], ["off", 0, 0]);
+});
+
 test("session: an error that is no AgentError answers timeout and stops the helper", async () => {
 	const w = world();
 	w.s.accept();
