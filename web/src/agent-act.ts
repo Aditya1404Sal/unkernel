@@ -23,10 +23,8 @@ export type AgentKey = "BACK" | "HOME" | "APPS" | "ENTER" | "TAB" | "DEL" | "ESC
 export type Direction = "up" | "down" | "left" | "right";
 export const ACTION_WAIT_MS = 10_000, TREE_EVERY_MS = 250, SETTLE_QUIET_MS = 300, SETTLE_MAX_MS = 3_000, LONG_PRESS_MS = 600;
 
-/**
- * An element waits until it is visible, enabled and on top at its point (ACTION_WAIT_MS); a gone ref is stale_ref at
- * once. A point is the last screenshot's pixels, or with space "screen" the tree's. Every action ends with settle().
- */
+// An element waits until it is visible, enabled and on top (ACTION_WAIT_MS); a gone ref is stale_ref at once.
+// A point is the last screenshot's pixels, or the tree's with space "screen"; every action ends with settle().
 export interface AgentAct {
 	/** tapped: the element's ref, or "point"; at: the point in the tree's pixels, or the point as given. */
 	tap(t: Target, o: { long?: boolean }, s: AbortSignal): Promise<{ tapped: string; at: [number, number]; settled_ms: number }>;

@@ -3608,10 +3608,8 @@ function startProbe() {
 	if (scanoutShown) probe = { ref: canvas.getContext("2d")!.getImageData(0, 0, W, H).data, t: performance.now(), n: 0 };
 	else if (lastImage) probe = { ref: new Uint8ClampedArray(lastImage.data), t: performance.now(), n: 0 };
 }
-/**
- * The AI session's look (paint()): the renderer's newest present drawn now, also in a hidden tab that paints no frames
- * (force: drawn again when it is not new); true when a new picture came since its last look, null with no scanout yet.
- */
+// The AI's look: the newest present drawn now, also in a hidden tab (force: also when not new).
+// true for a new picture since the last look, null before any scanout.
 let paintNow: ((force: boolean) => boolean | null) | null = null;
 function paint(vm: WorkerKernel) {
 	const ctx = canvas.getContext("2d")!;
