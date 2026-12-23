@@ -7,33 +7,41 @@
 import { readDistroHeader } from "../../js/core/block.ts";
 import type { CpuCount, Served } from "./android-manifest.ts";
 import type { SetId, SetPlan } from "./android-sets.ts";
-import { VERSIONS, type AndroidVersion } from "./android-versions.ts";
+import { VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { StoreItem } from "./wasmdroid-store.ts";
 
-export type Res = "1080" | "1440";
+export type Res = "480" | "720" | "1080" | "1440";
+/** A phone's kind: the full phone, or Android 17's low-memory lite one. */
+export type Variant = "full" | "lite";
 
-/** The two screen sizes (each version's sets of them: VERSIONS[v].set). */
+/** The screen sizes (each version's sets of them: VERSIONS[v].set): 16:9, and 360 dp wide at their density. */
 export const RES: Record<Res, { width: number; height: number; dpi: number }> = {
+	"480": { width: 480, height: 854, dpi: 213 },
+	"720": { width: 720, height: 1280, dpi: 320 },
 	"1080": { width: 1080, height: 1920, dpi: 480 },
 	"1440": { width: 1440, height: 2560, dpi: 640 },
 };
+/** The sizes upwards, as the Screen switch shows them. */
+export const RES_ORDER: readonly Res[] = ["480", "720", "1080", "1440"];
 
 /**
- * The set a visit restores when its link names none: version `v`'s set of the screen size `res` when the version has
- * one at `cpus` (VERSIONS[v].saved), else null (a fresh boot).
+ * The set a visit restores when its link names none: version `v`'s set of the screen size `res` (its lite set for a
+ * lite pick) when the version has one at `cpus` (VERSIONS[v].saved), else null (a fresh boot).
  */
-export function defaultRestore(v: AndroidVersion, res: Res, cpus: CpuCount): string | null {
+export function defaultRestore(v: AndroidVersion, res: Res, cpus: CpuCount, variant: Variant = "full", table: Record<AndroidVersion, VersionFacts> = VERSIONS): string | null {
 	// setIdOf's id: importing android-sets.ts here would close a cycle through wasmdroid.ts.
-	const id: SetId = `${res}-${cpus}`;
-	return VERSIONS[v].saved.includes(id) ? VERSIONS[v].set[res] : null;
+	const id = (variant === "lite" ? `${res}-${cpus}-lite` : `${res}-${cpus}`) as SetId;
+	const f = table[v];
+	if (!f.saved.includes(id)) return null;
+	return variant === "lite" ? f.liteSet : f.set[res];
 }
 
 /** The screen size of a display (a saved phone's), by its width and height; null for one the site does not run. */
 export const resOfDisplay = (d: { width: number; height: number }): Res | null =>
-	(Object.keys(RES) as Res[]).find((r) => RES[r].width === d.width && RES[r].height === d.height) ?? null;
+	RES_ORDER.find((r) => RES[r].width === d.width && RES[r].height === d.height) ?? null;
 
-/** The stored choice (localStorage `wasmdroid.res`): 1440 only for "1440". */
-export const resOf = (stored: string | null): Res => (stored === "1440" ? "1440" : "1080");
+/** The stored choice (localStorage `wasmdroid.res`): one of the sizes, else 1080. */
+export const resOf = (stored: string | null): Res => RES_ORDER.find((r) => r === stored) ?? "1080";
 
 /** The bytes of an image's restore part [0, prefetch) its distro header names, else 0 (no header, or one of another size). */
 export function frontBytesOf(head: Uint8Array, size: number): number {

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A release's snapshot sets as the visit sees them: the sets index (sets.json: one full KWPSET1 file per screen size and
-// CPU count, and switch diffs between them), which file a visit fetches (the target's full set, or a diff from a full
-// set the browser already holds) and the files the store keeps.
+// A release's snapshot sets as the visit sees them: the sets index (sets.json: one full KWPSET1 file per screen size,
+// CPU count and kind, and switch diffs between them), which file a visit fetches (the target's full set, or a diff
+// from a full set the browser already holds) and the files the store keeps.
 
 import { NotRestored, isPlainName, type CpuCount, type Manifest } from "./android-manifest.ts";
-import type { Res } from "./wasmdroid-visit.ts";
+import type { Res, Variant } from "./wasmdroid-visit.ts";
 import type { Store, StoreItem } from "./wasmdroid-store.ts";
 
 export const SETS_FORMAT = "unkernel-android-snapshot-sets 1";
 
-export type SetId = "1080-4" | "1080-8" | "1440-4" | "1440-8";
-const SET_IDS: readonly SetId[] = ["1080-4", "1080-8", "1440-4", "1440-8"];
+/** The sets a page can restore: 1080p and 1440p at 4 or 8 CPUs, 720p and 480p at 4, and the lite phone at 480p with 4. */
+export type SetId = "1080-4" | "1080-8" | "1440-4" | "1440-8" | "720-4" | "480-4" | "480-4-lite";
+const SET_IDS: readonly SetId[] = ["1080-4", "1080-8", "1440-4", "1440-8", "720-4", "480-4", "480-4-lite"];
 
-export const setIdOf = (res: Res, cpus: CpuCount): SetId => `${res}-${cpus}`;
+/** The id of the set of a size, count and kind; one no index has ("480-8") finds no set. */
+export const setIdOf = (res: Res, cpus: CpuCount, variant: Variant = "full"): SetId => (variant === "lite" ? `${res}-${cpus}-lite` : `${res}-${cpus}`) as SetId;
 
 /** A set of the index: its manifest, its full file (with its page count) and its data disk. */
 export interface SetEntry { manifest: URL; full: StoreItem & { pages: number }; data: StoreItem }

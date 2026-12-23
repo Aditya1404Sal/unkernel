@@ -10,7 +10,7 @@ import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
-import { RES, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
+import { RES_ORDER, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
@@ -25,14 +25,47 @@ export const ANDROID_VERSION = "17 · LineageOS 24";
 /** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
 export const versionNote = (f: Pick<VersionFacts, "lineage" | "patch" | "signIn">) =>
 	`LineageOS ${f.lineage} · security patches from ${f.patch}${f.signIn ? "" : " · Google sign-in does not work on this version"}`;
-/** The Screen note of a version whose saved phone is 1440p at 4 CPUs, at the visit's `cpus`; `min`: a fresh boot's minutes, where measured. */
-export const freshBootNote = (cpus: number, min: number | undefined) => {
-	const about = min === undefined ? "" : ` (about ${min} min)`;
-	return cpus === 8 ? `Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh${about}.` : `Saved phone at 1440p. 1080p boots fresh${about}.`;
+/** Each size's words on the landing's Screen switch. */
+export const SIZE_NOTES: Readonly<Record<Res, string>> = {
+	"480": "(the lightest to run, a softer picture)",
+	"720": "(lighter to run than 1080p, a little softer)",
+	"1080": "(the usual size)",
+	"1440": "(sharper, a little slower)",
 };
-/** The landing's Screen note: a version without a set of every screen size at `cpus` (defaultRestore: 15, 16) says what boots fresh; else none. */
-export const setNote = (v: AndroidVersion, cpus: CpuCount): string | null =>
-	(Object.keys(RES) as Res[]).every((r) => defaultRestore(v, r, cpus) !== null) ? null : freshBootNote(cpus, FRESH_BOOT_MIN[v]);
+const sizesText = (rs: readonly Res[]) => {
+	const l = rs.map((r) => `${r}p`);
+	return l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`;
+};
+const aboutMin = (min: number | undefined) => (min === undefined ? "" : ` (about ${min} min)`);
+const savedText = (saved: readonly Res[]) => `Saved phone${saved.length > 1 ? "s" : ""} at ${sizesText(saved)}`;
+/** The Screen note of a version with saved phones at `saved` (largest first) at the visit's count, and none at `fresh`; `min`: a fresh boot's minutes, where measured. */
+export const freshBootNote = (saved: readonly Res[], fresh: readonly Res[], min: number | undefined) =>
+	`${savedText(saved)}. ${sizesText(fresh)} boot${fresh.length > 1 ? "" : "s"} fresh${aboutMin(min)}.`;
+/** The Screen note of a version with saved phones at `saved` with `savedCpus` CPUs only, at the visit's other count `cpus`. */
+export const freshCpusNote = (saved: readonly Res[], savedCpus: CpuCount, cpus: CpuCount, min: number | undefined) =>
+	`${savedText(saved)} with ${savedCpus} CPUs. ${cpus} CPUs boot fresh${aboutMin(min)}.`;
+/** A size's own note where it has no set at the visit's count. */
+export const sizeFreshNote = (res: Res, cpus: CpuCount, min: number | undefined) => `${res}p with ${cpus} CPUs boots fresh${aboutMin(min)}.`;
+
+/**
+ * The landing's Screen note for version `v` at `cpus`: where a size has no set at any count (15's and 16's 1080p),
+ * what is saved and what boots fresh; else none, and each size says its own (resChoices).
+ */
+export function setNote(v: AndroidVersion, cpus: CpuCount, table: Record<AndroidVersion, VersionFacts> = VERSIONS): string | null {
+	const down = [...RES_ORDER].reverse();
+	const counts = [...new Set(table[v].saved.filter((id) => !id.endsWith("-lite")).map((id) => Number(id.split("-")[1]) as CpuCount))];
+	const savedAt = (n: CpuCount) => down.filter((r) => defaultRestore(v, r, n, "full", table) !== null);
+	if (down.every((r) => counts.some((n) => savedAt(n).includes(r)))) return null;
+	const here = savedAt(cpus), min = FRESH_BOOT_MIN[v];
+	if (here.length) return freshBootNote(here, down.filter((r) => !here.includes(r)), min);
+	const other = counts[0];
+	return other === undefined ? null : freshCpusNote(savedAt(other), other, cpus, min);
+}
+/** A size of the Screen switch: its value, its label and its note. */
+export interface ResChoice { res: Res; label: string; note: string }
+/** The sizes the Screen switch offers for version `v` at `cpus`, upwards, each with its note (or that it boots fresh). */
+export const resChoices = (v: AndroidVersion, cpus: CpuCount, table: Record<AndroidVersion, VersionFacts> = VERSIONS): ResChoice[] =>
+	RES_ORDER.map((res) => ({ res, label: `${res}p`, note: defaultRestore(v, res, cpus, "full", table) !== null ? SIZE_NOTES[res] : sizeFreshNote(res, cpus, FRESH_BOOT_MIN[v]) }));
 /** The question a pick of another version asks while a phone runs (AndroidQuestion.tsx), its note and its buttons (and CANCEL_LABEL). */
 export const switchAsk = (v: AndroidVersion) => `Switch to Android ${v}?`;
 export const SWITCH_NOTE = "This phone stops. Save it first to continue it later: changes you did not save are gone.";
@@ -205,7 +238,7 @@ export const DOWNLOAD_FIRST = "Download a copy first";
 export const LOAD_FILE_LABEL = "Load from file";
 /** Beside the Load from file button on the landing, when nothing is saved in this browser. */
 export const LOAD_FILE_HINT = "Have a downloaded phone? Open its .wasmdroid file, or drop it on this page.";
-/** The question when the phone's screen size is switched (`size`: the switch's label, 1080p or 1440p). */
+/** The question when the phone's screen size is switched (`size`: the switch's label, 480p to 1440p). */
 export const screenAsk = (size: string) => `Switch to ${size}?`;
 /** The note under that question; `hasSave`: the browser holds a saved phone (readable or not), which stays. */
 export const screenNote = (size: string, hasSave: boolean) =>

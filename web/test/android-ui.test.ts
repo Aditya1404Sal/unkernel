@@ -681,10 +681,11 @@ test("openMore opens More's popover as More's button does: Files closes and the 
 	for (const s of [row, page]) assert.ok(!/popover: true/.test(s), "no other way to open More's popover");
 });
 
-/** pickAndroid's seams, recording what is stored and reloaded; `writing`: a write of the saved phone runs. */
-function pickSeams(href: string, writing = false) {
+/** pickAndroid's seams, recording what is stored and reloaded; `writing`: a write of the saved phone runs; `has`: what the browser had stored. */
+function pickSeams(href: string, writing = false, has: Record<string, string> = {}) {
 	const stored: string[] = [], reloads: string[] = [];
-	return { stored, reloads, seams: { local: { setItem: (k: string, v: string) => void stored.push(`${k}=${v}`) }, reload: (h: string) => void reloads.push(h), href, writing: () => writing } };
+	const local = { setItem: (k: string, v: string) => void stored.push(`${k}=${v}`), getItem: (k: string) => has[k] ?? null };
+	return { stored, reloads, seams: { local, reload: (h: string) => void reloads.push(h), href, writing: () => writing } };
 }
 const ALL: AndroidVersion[] = ["15", "16", "17"];
 
@@ -715,6 +716,23 @@ test("pickAndroid(\"17\") stores 17 and leaves Screen and CPUs", (t) => {
 	assert.equal(new URL(p.reloads[0]!, "https://wasmdroid.dev/").search, "?android=17");
 });
 
+test("pickAndroid: a stored screen and CPU count the version has a set of stand; others go to its default set", (t) => {
+	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
+	uiAndroid({ android: "17", versions: ALL, freshNote: null });
+	const at = (has: Record<string, string>) => {
+		const p = pickSeams("https://wasmdroid.dev/v10/", false, has);
+		pickAndroid("16", p.seams);
+		return p.stored;
+	};
+	assert.deepEqual(at({ [RES_KEY]: "1440", [CPUS_KEY]: "4" }), [`${ANDROID_KEY}=16`], "16's set: nothing to change");
+	assert.deepEqual(at({ [RES_KEY]: "720" }), [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`], "720p has no set of 16's yet");
+	assert.deepEqual(at({ [RES_KEY]: "1440", [CPUS_KEY]: "8" }), [`${ANDROID_KEY}=16`, `${RES_KEY}=1440`, `${CPUS_KEY}=4`]);
+	uiAndroid({ android: "16", versions: ALL, freshNote: null });
+	const p = pickSeams("https://wasmdroid.dev/v10/?android=16", false, { [RES_KEY]: "480", [CPUS_KEY]: "4" });
+	pickAndroid("17", p.seams);
+	assert.deepEqual(p.stored, [`${ANDROID_KEY}=17`, `${RES_KEY}=1080`, `${CPUS_KEY}=4`], "17's 480p has no set yet: its default");
+});
+
 test("a pick while a save writes stores and reloads nothing", (t) => {
 	t.after(() => uiAndroid({ android: "17", versions: ["17"], freshNote: null }));
 	uiAndroid({ android: "17", versions: ALL, freshNote: null });
@@ -734,7 +752,7 @@ test("picking the current version does nothing", (t) => {
 test("chooseAndroid: while a phone runs it asks first; on the landing, or once the session ended, it switches; a write or a share holds it", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const stored: string[] = [], went: string[] = [];
-	stubGlobal(t, "localStorage", { setItem: (k: string, v: string) => stored.push(`${k}=${v}`) });
+	stubGlobal(t, "localStorage", { setItem: (k: string, v: string) => stored.push(`${k}=${v}`), getItem: () => null });
 	stubGlobal(t, "location", { href: "https://wasmdroid.dev/v10/?cpus=4", assign: (h: string) => went.push(h) });
 	t.after(() => {
 		uiAndroid({ android: "17", versions: ["17"], freshNote: null });

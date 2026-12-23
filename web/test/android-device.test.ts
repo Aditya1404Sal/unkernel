@@ -13,9 +13,10 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import * as device from "../src/android-device.ts";
 import {
-	CITIES, DEFAULT_CITY, LANGUAGES, placeCommit, LOC_PROP, READ_DEVICE_SH, SCREENS, TZ_PROP, ZONES, deviceControl, deviceScript, parseDevice,
+	CITIES, DEFAULT_CITY, LANGUAGES, placeCommit, LOC_PROP, READ_DEVICE_SH, SCREENS, TZ_PROP, ZONES, deviceControl, deviceScript, parseDevice, phoneRes,
 } from "../src/android-device.ts";
-import { DEVICE_NOT_KNOWN } from "../src/wasmdroid-text.ts";
+import { DEVICE_NOT_KNOWN, SCREEN_NAMES, SCREEN_SIZE } from "../src/wasmdroid-text.ts";
+import { RES } from "../src/wasmdroid-visit.ts";
 import { TZ_PLACES } from "../src/tz-catalog.ts";
 import { LOCALE_DEX_B64, LOCALE_DEX_SHA256 } from "../src/android-locale-dex.ts";
 import { netControl } from "../src/android-net.ts";
@@ -217,6 +218,29 @@ test("parseDevice: wm and the props read back to the presets; an odd size reads 
 	assert.equal(zone("", "Europe/Helsinki", "Europe/Helsinki"), "auto");
 	assert.equal(zone("", "Asia/Tokyo", "Europe/Helsinki"), "Asia/Tokyo", "set in Android's Settings");
 	assert.equal(zone("Asia/Tokyo", "Europe/London", ""), "Europe/London", "Settings changed it after the panel's pick");
+});
+
+test("Device: This phone names the phone's real size", () => {
+	// The running phone's own size (a continued or opened phone's may differ from the landing's choice).
+	assert.equal(phoneRes({ ran: "480", res: "1080" }), "480");
+	assert.equal(phoneRes({ ran: "1440", res: "720" }), "1440");
+	assert.equal(phoneRes({ ran: null, res: "720" }), "720", "before Start: the chosen size");
+	const own = RES[phoneRes({ ran: "480", res: "1080" })];
+	assert.equal(`${SCREEN_NAMES.this}, ${SCREEN_SIZE(own.width, own.height, own.dpi)}`, "This phone (default), 480 × 854 px · 213 dpi");
+	// A 720p phone is the Small preset's size: with nothing else changed it reads This phone.
+	const out = (phys: string, dens: number, size = "", d = "") =>
+		`Physical size: ${phys}\n${size ? `Override size: ${size}\n` : ""}Physical density: ${dens}\n${d ? `Override density: ${d}\n` : ""}locale=\ntz=\nloc=\n`;
+	assert.deepEqual(parseDevice(out("720x1280", 320), "720").screen, { preset: "this" });
+	assert.deepEqual(parseDevice(out("720x1280", 320, "720x1280", "320"), "720").screen, { preset: "this" });
+	assert.deepEqual(parseDevice(out("480x854", 213), "480").screen, { preset: "this" });
+	assert.deepEqual(parseDevice(out("480x854", 213, "720x1280", "320"), "480").screen, { preset: "small" });
+	assert.deepEqual(parseDevice(out("480x854", 213, "", "240"), "480").screen, { preset: "custom", w: 480, h: 854, dpi: 240 });
+	// The panel, the status file and the Device reads take the running phone's size.
+	const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+	assert.match(src("components/android/DevicePane.tsx"), /const res = useAndroidUi\(phoneRes\);/);
+	const page = src("android.ts");
+	assert.match(page, /deviceControl\(\{[^\n]*res: \(\) => phoneRes\(androidUi\.get\(\)\)/);
+	assert.match(page, /device: \(\) => deviceSession\.read\(\), res: \(\) => phoneRes\(androidUi\.get\(\)\)/);
 });
 
 test("device: the panel reads the phone's values when it opens", async () => {

@@ -545,6 +545,9 @@ export function cpusChosen(param: string | null, stored: string | null, offered:
 	return { cpus, why: `${wishName(param, stored)}: ${loweredWhy(n, cpus, countWhy)}, so ${cpus} CPUs` };
 }
 
+/** The stored CPU choice as a count, before this machine's cores lower it (what a version switch weighs: switchPick). */
+export const storedCount = (stored: string | null): CpuCount => cpusChosen(null, stored, CPU_COUNTS, undefined).cpus;
+
 /**
  * A visit's CPU count and the counts it offers, decided before any fetch (the count picks the version's set or a fresh
  * boot: defaultRestore). 17's are its sets' counts, as its restore reads them; 15's and 16's are a fresh boot's

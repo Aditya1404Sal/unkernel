@@ -107,7 +107,7 @@ export interface StatusInput {
 	phoneId?: string | null;
 	/** The phone's AI state; only its link switch, whether an AI is connected or driving, and where its internet goes are written. */
 	agent?: AgentUi;
-	/** The image's own screen, which "This phone" is. */
+	/** The running phone's own screen, which "This phone" is. */
 	own?: { width: number; height: number; dpi: number };
 }
 

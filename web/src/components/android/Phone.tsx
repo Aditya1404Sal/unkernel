@@ -3,9 +3,9 @@
 // The phone on its stage (#left, the green area): Android's screen (.android-screen: the canvas #fb that
 // android.ts paints and takes input on, and in the landing the circle, Circle.tsx) in a bezel (.android-frame; soft silver in the dark theme).
 // In both phases the screen is as large as the stage leaves it, at the chosen screen size's own ratio and drawn at most
-// at its native size (scaled down, never up, so it stays sharp; android.css, from #left's --pw, --ph and --native): on a
-// wide page nothing jumps at Start; a stacked one draws the running phone larger (narrower edges, edge to edge below
-// 640 px, and no room left under the stage for the headline).
+// at its native size (android.css, from #left's --pw, --ph and --native), where 720p and 480p take 1080p's (scaled up
+// smoothly, so every size fills the same space; nativeSize): on a wide page nothing jumps at Start; a stacked one draws
+// the running phone larger (narrower edges, edge to edge below 640 px, and no room left under the stage for the headline).
 // #left is the stage the APK drop outlines (android-apk.ts toggles #android's `drop` class) and what Full screen shows.
 // On it the phone's state as a dot in its top left corner (StageDot.tsx), the phone's name centred in its top edge
 // (PhoneName.tsx, which opens the saved-phones drawer), the files portal and its move
@@ -55,7 +55,7 @@ export function Phone() {
 	}, [stripMoving, strip]);
 	// A phone the AI opened that ended: what ended it (AgentUi.note), in the screen's place.
 	const end = useAndroidUi((s) => (s.ended && agentOf(s).by === "agent" ? agentOf(s).note : null));
-	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen.
+	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen, and so is a 480-wide one.
 	const size = { "--pw": width, "--ph": height, "--native": `${nativeSize({ w: width, h: height }, devicePixelRatio).w}px` } as CSSProperties;
 	return (
 		<main id="left" ref={setLeft} aria-label="Android" style={size} data-band={badgeBand(stageW, strip) ?? undefined} data-ring={b?.ring || undefined} data-dim={b?.dim || undefined}

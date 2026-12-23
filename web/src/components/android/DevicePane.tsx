@@ -3,7 +3,7 @@
 // The Debug panel's Device tab: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, placeCommit, typedPlace } from "../../android-device.ts";
+import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, phoneRes, placeCommit, typedPlace } from "../../android-device.ts";
 import { debugShown, deviceApi, lanShown, netApi, phoneDebugOf, useAndroidUi, type LocationPick, type NetPreset, type ScreenPick } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import {
@@ -49,7 +49,8 @@ function PlaceSearch(o: { id: string; list: string; labels: readonly string[]; c
 
 export function DevicePane() {
 	const dev = useAndroidUi((s) => phoneDebugOf(s).device);
-	const res = useAndroidUi((s) => s.res);
+	// This phone is the running phone's own size.
+	const res = useAndroidUi(phoneRes);
 	const lan = useAndroidUi(lanShown);
 	const shown = useAndroidUi((s) => debugShown(s) && s.debug.tab === "device");
 	const [size, setSize] = useState<Draft>(null);

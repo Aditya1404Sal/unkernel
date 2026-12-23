@@ -143,7 +143,9 @@ test("the landing: Android above Screen when the page serves more than one versi
 	const src = component("Landing.tsx");
 	assert.match(src, /const versions = useAndroidUi\(\(s\) => s\.versions\);/);
 	assert.match(src, /\{versions\.length > 1 \? <>\{androidRow\}\{screenRow\}<\/> : <>\{screenRow\}\{androidRow\}<\/>\}/);
-	assert.match(src, /const screenRow = phase === "landing" && has1440 && \(\n\t\t<div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/>\{freshNote && <p className="android-pop-note">\{freshNote\}<\/p>\}<\/div>\n\t\);/);
+	// The Screen row's one note is the switch's own (ResSwitch.tsx).
+	assert.match(src, /const screenRow = phase === "landing" && has1440 && \(\n\t\t<div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/><\/div>\n\t\);/);
+	assert.ok(!src.includes("freshNote"));
 	assert.match(src, /<span className="cc-label">Android<\/span><AndroidSwitch \/>\{otherSaves\.length > 0 && <p className="android-pop-note">\{otherSavesText\(otherSaves\)\}<\/p>\}/);
 	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch on the landing");
 	// android.ts names the served versions only, readable saves only (pre-v11 or not), once it has read the visit's own.

@@ -49,9 +49,9 @@ import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
 import { hasNews, splitNews } from "../src/wasmdroid-news.ts";
 import { NEWS_EARLIER, NEWS_NEW_TAG, newsSignLabel } from "../src/wasmdroid-text.ts";
-import { SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, aboutText, freshBootNote, setNote, switchAsk, versionNote } from "../src/wasmdroid-text.ts";
+import { SAVE_AND_SWITCH, SIZE_NOTES, SWITCH_LABEL, SWITCH_NOTE, aboutText, freshBootNote, freshCpusNote, resChoices, setNote, sizeFreshNote, switchAsk, versionNote } from "../src/wasmdroid-text.ts";
 import { AFTER_SWITCH, SWITCH_NOW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingNote, switchingTitle } from "../src/wasmdroid-text.ts";
-import { FRESH_BOOT_MIN, VERSIONS } from "../src/android-versions.ts";
+import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "../src/android-versions.ts";
 
 const now = new Date("2026-12-05T20:00:00Z");
 
@@ -988,8 +988,11 @@ test("the settings' Phone group: Android (where more than one version is served)
 	assert.match(settings, /\{screen && <div className="cc-card-row"><span>Screen<\/span><ResSwitch running \/><\/div>\}/);
 	assert.match(settings, /<p className="android-pop-note cc-card-note">\{phoneRestartNote\(screen\)\}<\/p>\s*<RelayRow \/>/);
 	assert.ok(!pop.includes("A change restarts Android"));
-	// The running switch leaves its note to the card's; the landing's keeps its own.
-	assert.match(src("ResSwitch.tsx"), /\{!running && <span className="android-res-note">\(sharper, a little slower\)<\/span>\}/);
+	// The running switch leaves its note to the card's; the landing's keeps its own: the version's, else the chosen size's.
+	const sw = src("ResSwitch.tsx");
+	assert.match(sw, /\{!running && note && <span className="android-res-note">\{note\}<\/span>\}/);
+	assert.match(sw, /const note = useAndroidUi\(\(s\) => s\.freshNote \?\? s\.sizes\.find\(\(c\) => c\.res === s\.res\)\?\.note \?\? null\);/);
+	assert.match(sw, /\{sizes\.map\(\(\{ res: value, label \}\) => \(/);
 });
 
 test("LEGAL_FOOT is the footer sentence, exactly", () => {
@@ -1213,17 +1216,70 @@ test("LEAD and HOW name the version", () => {
 });
 
 test("the Screen note, with and without minutes, at 4 and 8 CPUs", () => {
-	assert.equal(freshBootNote(4, 3), "Saved phone at 1440p. 1080p boots fresh (about 3 min).");
-	assert.equal(freshBootNote(4, undefined), "Saved phone at 1440p. 1080p boots fresh.");
-	assert.equal(freshBootNote(8, 3), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh (about 3 min).");
-	assert.equal(freshBootNote(8, undefined), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh.");
-	// Shown where the version has no set of every screen size at the count (defaultRestore): 15 and 16, not 17.
+	assert.equal(freshBootNote(["1440"], ["1080"], 3), "Saved phone at 1440p. 1080p boots fresh (about 3 min).");
+	assert.equal(freshBootNote(["1440"], ["1080"], undefined), "Saved phone at 1440p. 1080p boots fresh.");
+	assert.equal(freshBootNote(["1440", "720", "480"], ["1080"], 1), "Saved phones at 1440p, 720p and 480p. 1080p boots fresh (about 1 min).");
+	assert.equal(freshBootNote(["1440"], ["1080", "720", "480"], 1), "Saved phone at 1440p. 1080p, 720p and 480p boot fresh (about 1 min).");
+	assert.equal(freshCpusNote(["1440"], 4, 8, 3), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh (about 3 min).");
+	assert.equal(freshCpusNote(["1440"], 4, 8, undefined), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh.");
+	assert.equal(freshCpusNote(["1440", "720", "480"], 4, 8, 1), "Saved phones at 1440p, 720p and 480p with 4 CPUs. 8 CPUs boot fresh (about 1 min).");
+	assert.equal(sizeFreshNote("720", 8, undefined), "720p with 8 CPUs boots fresh.");
+	assert.equal(sizeFreshNote("480", 8, 2), "480p with 8 CPUs boots fresh (about 2 min).");
+	// Today: 15 and 16 have one set, and 17's small sizes none yet.
 	for (const v of ["15", "16"] as const) {
-		assert.equal(setNote(v, 4), freshBootNote(4, FRESH_BOOT_MIN[v]), v);
-		assert.equal(setNote(v, 8), freshBootNote(8, FRESH_BOOT_MIN[v]), v);
+		assert.equal(setNote(v, 4), "Saved phone at 1440p. 1080p, 720p and 480p boot fresh (about 1 min).", v);
+		assert.equal(setNote(v, 8), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh (about 1 min).", v);
 	}
-	assert.equal(setNote("17", 4), null);
-	assert.equal(setNote("17", 8), null);
+	assert.equal(setNote("17", 4), "Saved phones at 1440p and 1080p. 720p and 480p boot fresh.");
+	assert.equal(setNote("17", 8), "Saved phones at 1440p and 1080p. 720p and 480p boot fresh.");
+	assert.equal(FRESH_BOOT_MIN["15"], 1);
+});
+
+/** The versions with the sets v12 serves: 15 and 16 at 1440p, 720p and 480p; 17 at all four, and lite. */
+const small = (v: AndroidVersion) => ({ ...VERSIONS[v].set, "720": `/lineage/v12/${v}/720/set.json`, "480": `/lineage/v12/${v}/480/set.json` });
+const V12: Record<AndroidVersion, VersionFacts> = {
+	"15": { ...VERSIONS["15"], set: small("15"), saved: ["1440-4", "720-4", "480-4"] },
+	"16": { ...VERSIONS["16"], set: small("16"), saved: ["1440-4", "720-4", "480-4"] },
+	"17": { ...VERSIONS["17"], set: small("17"), saved: [...VERSIONS["17"].saved, "720-4", "480-4", "480-4-lite"], liteSet: "/lineage/v12/17/480-lite/set.json" },
+};
+
+test("notes: 15 and 16 say \"Saved phones at 1440p, 720p and 480p. 1080p boots fresh (about 1 min).\"; 17 at 720p with 8 CPUs says it boots fresh", () => {
+	for (const v of ["15", "16"] as const) {
+		assert.equal(setNote(v, 4, V12), "Saved phones at 1440p, 720p and 480p. 1080p boots fresh (about 1 min).", v);
+		assert.equal(setNote(v, 8, V12), "Saved phones at 1440p, 720p and 480p with 4 CPUs. 8 CPUs boot fresh (about 1 min).", v);
+	}
+	// 17 has a set of every size, so each size says its own: 720p and 480p with 8 CPUs boot fresh.
+	assert.equal(setNote("17", 4, V12), null);
+	assert.equal(setNote("17", 8, V12), null);
+	const at8 = new Map(resChoices("17", 8, V12).map((c) => [c.res, c.note]));
+	assert.equal(at8.get("720"), "720p with 8 CPUs boots fresh.");
+	assert.equal(at8.get("480"), "480p with 8 CPUs boots fresh.");
+	assert.equal(at8.get("1080"), "(the usual size)");
+	assert.equal(at8.get("1440"), "(sharper, a little slower)");
+	assert.equal(new Map(resChoices("17", 4, V12).map((c) => [c.res, c.note])).get("720"), "(lighter to run than 1080p, a little softer)");
+});
+
+test("sizes: resChoices runs upwards, each with its note", () => {
+	assert.deepEqual(SIZE_NOTES, {
+		"480": "(the lightest to run, a softer picture)",
+		"720": "(lighter to run than 1080p, a little softer)",
+		"1080": "(the usual size)",
+		"1440": "(sharper, a little slower)",
+	});
+	assert.deepEqual(resChoices("17", 4, V12), [
+		{ res: "480", label: "480p", note: "(the lightest to run, a softer picture)" },
+		{ res: "720", label: "720p", note: "(lighter to run than 1080p, a little softer)" },
+		{ res: "1080", label: "1080p", note: "(the usual size)" },
+		{ res: "1440", label: "1440p", note: "(sharper, a little slower)" },
+	]);
+	// A size without a set at the count says it boots fresh, with 15's and 16's minutes.
+	assert.deepEqual(resChoices("16", 4, V12).map((c) => [c.label, c.note]), [
+		["480p", "(the lightest to run, a softer picture)"],
+		["720p", "(lighter to run than 1080p, a little softer)"],
+		["1080p", "1080p with 4 CPUs boots fresh (about 1 min)."],
+		["1440p", "(sharper, a little slower)"],
+	]);
+	for (const v of ["15", "16", "17"] as const) assert.deepEqual(resChoices(v, 4).map((c) => c.res), ["480", "720", "1080", "1440"], v);
 });
 
 test("the question's copy", () => {

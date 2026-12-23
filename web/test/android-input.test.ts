@@ -9,9 +9,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	KEY_CAPSLOCK, SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, ScreenKeys, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, keyEvents, touchActions, wheelSwipe, type SwipeTimers,
-	type TouchAction,
+	KEY_CAPSLOCK, SWIPE_HOLD_MS, SWIPE_MARGIN, SWIPE_MAX_STEPS, SWIPE_MIN_STEPS, ScreenKeys, TouchScreen, WHEEL_PIXELS, WHEEL_SWIPE, keyEvents, screenPoint, touchActions, wheelSwipe,
+	type SwipeTimers, type TouchAction,
 } from "../src/android-input.ts";
+import { nativeSize, phoneHeight } from "../src/android-layout.ts";
+import { RES, RES_ORDER } from "../src/wasmdroid-visit.ts";
 
 /** The finger after the actions, as the page keeps it. */
 function after(fingerDown: boolean, actions: TouchAction[]): boolean {
@@ -39,6 +41,27 @@ test("a cancel or a release outside the screen ends a held finger", () => {
 	assert.deepEqual(touchActions({ kind: "move", x: 1.4, y: -0.2 }, { fingerDown: true }), [{ tablet: [1, 0] }]);
 	assert.deepEqual(touchActions({ kind: "up", x: 1.4, y: -0.2 }, { fingerDown: true }), [{ finger: false }]);
 	assert.deepEqual(touchActions({ kind: "up", x: -3, y: 2 }, { fingerDown: true }), [{ finger: false }]);
+});
+
+test("touch: a press at the drawn middle is 0.5, 0.5 at every size", () => {
+	for (const r of RES_ORDER) {
+		for (const dpr of [1, 2]) {
+			// The canvas as the page draws it: the stage's largest rectangle of the size's ratio, at most its native size.
+			const own = { w: RES[r].width, h: RES[r].height };
+			const h = phoneHeight({ w: 900, h: 1400 }, nativeSize(own, dpr)), w = (h * own.w) / own.h;
+			const box = { left: 37.5, top: 64, clientLeft: 0, clientTop: 0, clientWidth: w, clientHeight: h };
+			const at = `${r}p at ${dpr}x (${w.toFixed(1)}x${h.toFixed(1)} CSS px)`;
+			const mid = screenPoint({ clientX: box.left + w / 2, clientY: box.top + h / 2 }, box);
+			assert.ok(Math.abs(mid.x - 0.5) < 1e-9 && Math.abs(mid.y - 0.5) < 1e-9, `${at}: ${JSON.stringify(mid)}`);
+			assert.deepEqual(screenPoint({ clientX: box.left, clientY: box.top }, box), { x: 0, y: 0 }, at);
+			const end = screenPoint({ clientX: box.left + w, clientY: box.top + h }, box);
+			assert.ok(Math.abs(end.x - 1) < 1e-9 && Math.abs(end.y - 1) < 1e-9, at);
+			assert.deepEqual(touchActions({ kind: "down", ...mid }, { fingerDown: false })[0], { tablet: [mid.x, mid.y] });
+		}
+	}
+	// The border is left out, and a box of no size divides by 1.
+	assert.deepEqual(screenPoint({ clientX: 12, clientY: 22 }, { left: 10, top: 20, clientLeft: 2, clientTop: 2, clientWidth: 100, clientHeight: 200 }), { x: 0, y: 0 });
+	assert.deepEqual(screenPoint({ clientX: 5, clientY: 5 }, { left: 0, top: 0, clientLeft: 0, clientTop: 0, clientWidth: 0, clientHeight: 0 }), { x: 5, y: 5 });
 });
 
 test("right-click is BACK, never a finger", () => {

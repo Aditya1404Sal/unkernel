@@ -56,10 +56,15 @@ export const RUN_GUTTER = 8, RUN_PAD_Y = 12, RUN_PAD_X = 8, ROW_H = 36;
  *  gutters, 8 px of stage above and below it, the slim row with its own padding (6 + 10 px). */
 export const STACK_BELOW = 640, EDGE_PAD_Y = 8, EDGE_ROW_H = 40;
 
-// A screen's native size in CSS px: its device pixels over the device pixel ratio (1 when that is not a usable number).
+/** The width in device pixels a screen narrower than it is drawn up to (smoothly): 1080p's, so every size fills the same space. */
+export const NATIVE_FLOOR = 1080;
+
+// A screen's native size in CSS px: its device pixels (a 1080p phone's width at least, at its own ratio) over the
+// device pixel ratio (1 when that is not a usable number).
 export function nativeSize(px: Size, dpr: number | undefined): Size {
 	const d = typeof dpr === "number" && Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-	return { w: px.w / d, h: px.h / d };
+	const up = px.w > 0 && px.w < NATIVE_FLOOR ? NATIVE_FLOOR / px.w : 1;
+	return { w: (px.w * up) / d, h: (px.h * up) / d };
 }
 
 export function stagePadX(winW: number): number {

@@ -20,6 +20,7 @@ import {
 	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX, wideStageWidth, widePhoneHeight,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
+import { RES, RES_ORDER, resOfDisplay } from "../src/wasmdroid-visit.ts";
 
 const S = { w: 1080, h: 1920 };
 const S2 = { w: 1440, h: 2560 };
@@ -71,6 +72,38 @@ test("nativeSize: a screen's native size in CSS px is its device pixels over the
 	assert.deepEqual(nativeSize({ w: 1440, h: 2560 }, 1), { w: 1440, h: 2560 });
 	assert.deepEqual(nativeSize({ w: 1080, h: 1920 }, 1.5), { w: 720, h: 1280 });
 	for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, undefined]) assert.deepEqual(nativeSize({ w: 1080, h: 1920 }, bad), { w: 1080, h: 1920 }, `ratio ${bad}`);
+});
+
+test("nativeSize: 480p and 720p get 1080p's size at 1x and 2x, 1440p its own", () => {
+	const px = (r: keyof typeof RES) => ({ w: RES[r].width, h: RES[r].height });
+	for (const dpr of [1, 2]) {
+		const full = nativeSize(px("1080"), dpr);
+		assert.deepEqual(full, { w: 1080 / dpr, h: 1920 / dpr });
+		assert.deepEqual(nativeSize(px("720"), dpr), full, `720p at ${dpr}x`);
+		// 480x854 keeps its own ratio at 1080p's width: 1.5 device pixels taller.
+		const small = nativeSize(px("480"), dpr);
+		assert.equal(small.w, full.w, `480p at ${dpr}x`);
+		assert.ok(Math.abs(small.h - full.h) <= 1.5 / dpr, `480p at ${dpr}x: ${small.h}`);
+		assert.ok(Math.abs(small.h / small.w - 854 / 480) < 1e-12, "its own ratio");
+		assert.deepEqual(nativeSize(px("1440"), dpr), { w: 1440 / dpr, h: 2560 / dpr });
+	}
+	assert.deepEqual(nativeSize(px("480"), undefined), { w: 1080, h: 1080 * 854 / 480 }, "no usable ratio: 1x");
+});
+
+test("share: a viewer draws a 480p phone at the 1080p size", () => {
+	// A received phone runs at its save's display (resOfDisplay); the page draws it as it draws a 1080p one.
+	const got = resOfDisplay({ width: 480, height: 854 })!;
+	assert.equal(got, "480");
+	const screen = (r: keyof typeof RES, dpr: number) => nativeSize({ w: RES[r].width, h: RES[r].height }, dpr);
+	for (const [win, dpr] of [[{ w: 1440, h: 900 }, 2], [{ w: 1920, h: 1080 }, 1], [{ w: 2560, h: 1440 }, 2], [{ w: 390, h: 844 }, 3], [{ w: 800, h: 1200 }, 2]] as const) {
+		const at = `${win.w}x${win.h}@${dpr}`;
+		const small = screen(got, dpr), full = screen("1080", dpr);
+		const l = chooseLayout(win, small);
+		assert.deepEqual(l, chooseLayout(win, full), at);
+		const drawn = (s: { w: number; h: number }) => (l.layout === "wide" ? widePhoneHeight(win, s, l.column) : stackedPhoneHeight(win, s));
+		assert.ok(Math.abs(drawn(small) - drawn(full)) <= 1, `${at}: ${drawn(small)} and ${drawn(full)} px high`);
+	}
+	for (const r of RES_ORDER) assert.ok(screen(r, 2).w >= screen("1080", 2).w, `${r}p is never drawn smaller than 1080p's cap`);
 });
 
 test("on a tall 2x window the native cap lets the column beside the phone (the stacked phone is no larger)", () => {

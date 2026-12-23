@@ -5,9 +5,9 @@
 // lock and one-tab lock (storeLock, lockOf), so the page opened after the switch finds them stored. Another tab that
 // runs that version skips it, and so does a browser without room for the save and this download both.
 
-import { fetchManifest, visitCpus, type Served } from "./android-manifest.ts";
+import { fetchManifest, storedCount, visitCpus, type Served } from "./android-manifest.ts";
 import { parseSets, planSet, setIdOf, storageRoom, type SetId } from "./android-sets.ts";
-import { lockOf, oneSet, VERSIONS, type AndroidVersion } from "./android-versions.ts";
+import { lockOf, switchPick, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import { storeLock, whileFree } from "./phone-locks.ts";
 import { downloadItems } from "./wasmdroid-flow.ts";
 import { openStore, type StoreItem } from "./wasmdroid-store.ts";
@@ -39,14 +39,15 @@ export interface PrefetchOptions {
 }
 
 /**
- * The set version `v`'s first visit after a switch restores: its only set's (oneSet, which the switch stores), else the
- * stored Screen and CPU choices' as the visit reads them (visitCpus; the switch drops ?cpus=); null: that boots fresh.
+ * The set version `v`'s first visit after a switch restores: the stored Screen and CPU choices', or the version's
+ * default set's where it has no set of them (switchPick, which the switch stores), as the visit reads them
+ * (visitCpus; the switch drops ?cpus=); null: that boots fresh.
  */
-export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | null }, cores: number | undefined): SetId | null {
-	const one = oneSet(v);
-	const res = one ? one.res : stored.res;
-	const { cpus } = visitCpus(v, { param: null, stored: one ? one.cpus : stored.cpus, cores });
-	return defaultRestore(v, res, cpus) ? setIdOf(res, cpus) : null;
+export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | null }, cores: number | undefined, table: Record<AndroidVersion, VersionFacts> = VERSIONS): SetId | null {
+	const pick = switchPick(v, { res: stored.res, cpus: storedCount(stored.cpus) }, table);
+	const res = pick ? pick.res : stored.res;
+	const { cpus } = visitCpus(v, { param: null, stored: pick ? String(pick.cpus) : stored.cpus, cores });
+	return defaultRestore(v, res, cpus, "full", table) ? setIdOf(res, cpus) : null;
 }
 
 /** Puts version `v`'s first-visit files into its store while this tab holds its store lock and lockOf; both go when this ends. */

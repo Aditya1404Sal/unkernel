@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import type { Served } from "../src/android-manifest.ts";
 import { prefetchVersion, switchSet, type PrefetchOptions } from "../src/android-prefetch-version.ts";
 import { SETS_FORMAT } from "../src/android-sets.ts";
-import { lockOf } from "../src/android-versions.ts";
+import { VERSIONS, lockOf, type AndroidVersion, type VersionFacts } from "../src/android-versions.ts";
 import { holdStore, storeLock } from "../src/phone-locks.ts";
 import { openStore, type StoreItem } from "../src/wasmdroid-store.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
@@ -173,4 +173,21 @@ test("switchSet: a version's only set; else the stored Screen and CPUs, as many 
 	assert.equal(switchSet("17", { res: "1440", cpus: "8" }, 16), "1440-8");
 	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 4), "1080-4", "8 CPUs are more than 4 cores");
 	assert.equal(switchSet("17", { res: "1080", cpus: null }, 16), "1080-4");
+	// 720p and 480p have no set yet: a switch to them boots fresh on 17, and 15 and 16 go to their 1440p set.
+	assert.equal(switchSet("17", { res: "480", cpus: null }, 16), "1080-4", "17's default, as the switch stores it");
+	assert.equal(switchSet("16", { res: "720", cpus: "4" }, 16), "1440-4");
+});
+
+test("switchSet: with three sets 15 and 16 keep a small size, and 1080p or 8 CPUs go to their 1440p set", () => {
+	const v12: Record<AndroidVersion, VersionFacts> = {
+		"15": { ...VERSIONS["15"], set: { ...VERSIONS["15"].set, "720": "/lineage/v12/15/720/set.json", "480": "/lineage/v12/15/480/set.json" }, saved: ["1440-4", "720-4", "480-4"] },
+		"16": { ...VERSIONS["16"], set: { ...VERSIONS["16"].set, "720": "/lineage/v12/16/720/set.json", "480": "/lineage/v12/16/480/set.json" }, saved: ["1440-4", "720-4", "480-4"] },
+		"17": { ...VERSIONS["17"], set: { ...VERSIONS["17"].set, "720": "/lineage/v12/17/720/set.json", "480": "/lineage/v12/17/480/set.json" }, saved: [...VERSIONS["17"].saved, "720-4", "480-4"] },
+	};
+	assert.equal(switchSet("16", { res: "480", cpus: null }, 16, v12), "480-4");
+	assert.equal(switchSet("15", { res: "720", cpus: "4" }, 16, v12), "720-4");
+	assert.equal(switchSet("16", { res: "1080", cpus: null }, 16, v12), "1440-4", "no fresh 1080p boot after a switch");
+	assert.equal(switchSet("16", { res: "720", cpus: "8" }, 16, v12), "1440-4");
+	assert.equal(switchSet("17", { res: "720", cpus: "8" }, 16, v12), "1080-4", "17 has no 8-CPU small set");
+	assert.equal(switchSet("17", { res: "480", cpus: "4" }, 16, v12), "480-4");
 });

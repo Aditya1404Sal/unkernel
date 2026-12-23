@@ -11,8 +11,9 @@ import type { Manifest, Served } from "../src/android-manifest.ts";
 import { plainPlan, type SetPlan } from "../src/android-sets.ts";
 import { savedGpuUrl } from "../src/wasmdroid-gpu-check.ts";
 import type { StoreItem } from "../src/wasmdroid-store.ts";
+import { VERSIONS, type AndroidVersion, type VersionFacts } from "../src/android-versions.ts";
 import {
-	RES, answerKind, defaultRestore, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, restingUntil, totalBytes, visitItems,
+	RES, RES_ORDER, answerKind, defaultRestore, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems,
 	type OldHold,
 } from "../src/wasmdroid-visit.ts";
 
@@ -47,17 +48,35 @@ const PAGE = new URL("https://wasmdroid.dev/");
 const MANIFEST = new URL("https://wasmdroid.dev/lineage/1080/4-dark/manifest.json");
 const PLAIN = plainPlan(manifest, MANIFEST);
 
-test("resOf: only \"1440\" picks 1440", () => {
+test("resOf: each of the four sizes, else 1080", () => {
 	assert.equal(resOf(null), "1080");
-	assert.equal(resOf("1440"), "1440");
-	assert.equal(resOf("1080"), "1080");
-	assert.equal(resOf("4k"), "1080");
+	for (const r of ["480", "720", "1080", "1440"] as const) assert.equal(resOf(r), r);
+	for (const bad of ["4k", "360", "", "1080p", " 720"]) assert.equal(resOf(bad), "1080", JSON.stringify(bad));
 });
-test("RES: the two screen sizes only", () => {
+test("RES: every size is 16:9 and 360 dp wide", () => {
 	assert.deepEqual(RES, {
+		"480": { width: 480, height: 854, dpi: 213 },
+		"720": { width: 720, height: 1280, dpi: 320 },
 		"1080": { width: 1080, height: 1920, dpi: 480 },
 		"1440": { width: 1440, height: 2560, dpi: 640 },
 	});
+	// Upwards, as the switch shows them.
+	assert.deepEqual(RES_ORDER, ["480", "720", "1080", "1440"]);
+	assert.deepEqual([...RES_ORDER].sort(), Object.keys(RES).sort());
+	for (const r of RES_ORDER) {
+		const { width, height, dpi } = RES[r];
+		assert.ok(Math.abs(height - (width * 16) / 9) <= 1, `${r}: ${width}x${height} is 16:9`);
+		const dp = (width * 160) / dpi;
+		assert.equal(dp.toFixed(1), r === "480" ? "360.6" : "360.0", `${r}: ${dp} dp wide`);
+	}
+});
+test("resOfDisplay: 720x1280 and 480x854 are sizes of the site", () => {
+	assert.equal(resOfDisplay({ width: 720, height: 1280 }), "720");
+	assert.equal(resOfDisplay({ width: 480, height: 854 }), "480");
+	assert.equal(resOfDisplay({ width: 1080, height: 1920 }), "1080");
+	assert.equal(resOfDisplay({ width: 1440, height: 2560 }), "1440");
+	assert.equal(resOfDisplay({ width: 480, height: 853 }), null);
+	assert.equal(resOfDisplay({ width: 1280, height: 720 }), null, "a landscape display is not one");
 });
 test("defaultRestore: 17 at each of its four sets → its URLs under /lineage/v11/17/", () => {
 	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v11/17/1080/set.json");
@@ -77,6 +96,29 @@ test("defaultRestore: 16 at 1440/8 → null (a fresh boot), and at 1080/8", () =
 	assert.equal(defaultRestore("16", "1440", 8), null);
 	assert.equal(defaultRestore("16", "1080", 8), null);
 	assert.equal(defaultRestore("15", "1440", 8), null);
+});
+test("defaultRestore: 720p and 480p boot fresh on every version until their sets are served", () => {
+	for (const v of ["15", "16", "17"] as const) {
+		for (const res of ["720", "480"] as const) {
+			for (const cpus of [4, 8] as const) assert.equal(defaultRestore(v, res, cpus), null, `${v} ${res}/${cpus}`);
+			assert.equal(VERSIONS[v].set[res], null, `${v} names no ${res} set`);
+		}
+		assert.equal(defaultRestore(v, "480", 4, "lite"), null, `${v} lite`);
+	}
+});
+test("defaultRestore: a lite pick restores the version's liteSet, and boots fresh while it is null", () => {
+	const LITE = "/lineage/v12/17/480-lite/set.json";
+	const with17 = (f: Partial<VersionFacts>): Record<AndroidVersion, VersionFacts> => ({ ...VERSIONS, "17": { ...VERSIONS["17"], ...f } });
+	const lite = with17({ saved: [...VERSIONS["17"].saved, "480-4-lite"], liteSet: LITE });
+	assert.equal(defaultRestore("17", "480", 4, "lite", lite), LITE);
+	assert.equal(defaultRestore("17", "480", 8, "lite", lite), null, "lite has 4 CPUs only");
+	assert.equal(defaultRestore("17", "480", 4, "full", lite), null, "a full pick is not lite's set");
+	assert.equal(defaultRestore("17", "1080", 4, "lite", lite), null, "lite runs at 480p");
+	assert.equal(defaultRestore("17", "480", 4, "lite", with17({ saved: [...VERSIONS["17"].saved, "480-4-lite"], liteSet: null })), null, "no lite set yet");
+	assert.equal(defaultRestore("17", "480", 4, "lite", with17({ liteSet: LITE })), null, "a set it does not list");
+	assert.equal(VERSIONS["17"].liteSet, null);
+	// A full pick is the version's set of that size, as before.
+	assert.equal(defaultRestore("17", "1080", 4, "full", lite), "/lineage/v11/17/1080/set.json");
 });
 test("savedGpuUrl: each version's gpu.json", () => {
 	assert.equal(savedGpuUrl("17"), "/lineage/v11/17/gpu.json");

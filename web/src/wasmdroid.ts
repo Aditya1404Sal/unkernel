@@ -6,9 +6,9 @@
 
 import type { CpuCount } from "./android-manifest.ts";
 import type { AndroidVersion } from "./android-versions.ts";
-import { defaultRestore, type Res } from "./wasmdroid-visit.ts";
+import { defaultRestore, type Res, type Variant } from "./wasmdroid-visit.ts";
 
-/** The screen size the visitor chose (localStorage wasmdroid.res: 1080 or 1440). */
+/** The screen size the visitor chose (localStorage wasmdroid.res: 480, 720, 1080 or 1440). */
 export const RES_KEY = "wasmdroid.res";
 
 /** The path this page's build is served under (KW_BASE, vite.config.ts: a release's folder, /v7/), "/" where nothing defines it. */
@@ -102,11 +102,11 @@ export function phoneDoor(testSite: boolean, search: URLSearchParams): boolean {
 
 /**
  * How a visit starts: `restore` is ?restore= if given, else nothing for ?fresh=1 (a fresh boot), else version `v`'s
- * set of the screen size `res` at `cpus` CPUs, or nothing where it has none (defaultRestore, on this site's origin);
- * `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
+ * set of the screen size `res` at `cpus` CPUs of the kind `variant`, or nothing where it has none (defaultRestore, on
+ * this site's origin); `auto` is whether Start is pressed by itself once the phone is ready (?start=1).
  */
-export function siteStart(q: URLSearchParams, res: Res, v: AndroidVersion, cpus: CpuCount): { restore: string | null; auto: boolean } {
-	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : defaultRestore(v, res, cpus));
+export function siteStart(q: URLSearchParams, res: Res, v: AndroidVersion, cpus: CpuCount, variant: Variant = "full"): { restore: string | null; auto: boolean } {
+	const restore = q.get("restore") ?? (q.get("fresh") === "1" ? null : defaultRestore(v, res, cpus, variant));
 	return { restore, auto: q.get("start") === "1" };
 }
 

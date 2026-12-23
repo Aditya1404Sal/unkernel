@@ -14,8 +14,10 @@ import { RES, type Res } from "./wasmdroid-visit.ts";
 
 export type { DeviceWant } from "./android-ui.ts";
 
-/** The screen presets (device pixels and dpi); "This phone" is the image's own (RES). */
+/** The screen presets (device pixels and dpi); "This phone" is the running phone's own (RES[phoneRes]). */
 export const SCREENS = { small: { w: 720, h: 1280, dpi: 320 }, large: { w: 1440, h: 3120, dpi: 560 }, tablet: { w: 1600, h: 2560, dpi: 320 } } as const;
+/** The running phone's screen size (its own, which a continued or opened phone brings), else the chosen one. */
+export const phoneRes = (s: { ran: Res | null; res: Res }): Res => s.ran ?? s.res;
 export const LANGUAGES: readonly { tag: string; label: string }[] = Object.entries(LANGUAGE_LABELS).map(([tag, label]) => ({ tag, label }));
 /** The six places of the first lists, kept exactly so saved setups and status files read the same. */
 const FIRST_CITIES: readonly { name: string; lat: number; lon: number }[] = [
@@ -115,7 +117,7 @@ export const READ_DEVICE_SH = `wm size; wm density; echo "locale=$(getprop persi
 const START_ZONE_SH = `${ADB_LISTEN_SH}; echo "tz=$(getprop ${TZ_PROP})"; echo "zone=$(getprop persist.sys.timezone)"; echo "tzauto=$(getprop ${TZ_AUTO_PROP})"`;
 const propOf = (out: string, k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(out)?.[1]?.trim() ?? "";
 
-/** `READ_DEVICE_SH`'s output as the picks it stands for (a size no preset has reads Custom). */
+/** `READ_DEVICE_SH`'s output as the picks it stands for, on a phone of size `res` (its own size reads This phone, a size no preset has Custom). */
 export function parseDevice(out: string, res: Res): DeviceWant {
 	const num = (re: RegExp) => re.exec(out);
 	const size = num(/Override size: (\d+)x(\d+)/);
@@ -125,8 +127,7 @@ export function parseDevice(out: string, res: Res): DeviceWant {
 	if (size || dens) {
 		const w = size ? Number(size[1]) : own.width, h = size ? Number(size[2]) : own.height, dpi = dens ? Number(dens[1]) : own.dpi;
 		const hit = (Object.keys(SCREENS) as (keyof typeof SCREENS)[]).find((k) => SCREENS[k].w === w && SCREENS[k].h === h && SCREENS[k].dpi === dpi);
-		if (hit) screen = { preset: hit };
-		else if (!(w === own.width && h === own.height && dpi === own.dpi)) screen = { preset: "custom", w, h, dpi };
+		if (!(w === own.width && h === own.height && dpi === own.dpi)) screen = hit ? { preset: hit } : { preset: "custom", w, h, dpi };
 	}
 	const prop = (k: string) => propOf(out, k);
 	const loc = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(prop("loc"));

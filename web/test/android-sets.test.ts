@@ -51,11 +51,15 @@ const parsedWith = (edit: (j: ReturnType<typeof index> & Record<string, unknown>
 const refused = (f: () => unknown, re: RegExp) =>
 	assert.throws(f, (e: unknown) => e instanceof NotRestored && e.kind === "manifest" && re.test(e.message));
 
-test("setIdOf: the screen size and the CPU count", () => {
+test("setIdOf: the screen size and the CPU count, and lite's own id", () => {
 	assert.equal(setIdOf("1080", 4), "1080-4");
 	assert.equal(setIdOf("1080", 8), "1080-8");
 	assert.equal(setIdOf("1440", 4), "1440-4");
 	assert.equal(setIdOf("1440", 8), "1440-8");
+	assert.equal(setIdOf("720", 4), "720-4");
+	assert.equal(setIdOf("480", 4), "480-4");
+	assert.equal(setIdOf("480", 4, "full"), "480-4");
+	assert.equal(setIdOf("480", 4, "lite"), "480-4-lite");
 });
 
 test("parseSets reads the index", () => {
@@ -91,9 +95,25 @@ test("parseSets refuses another format", () => {
 	refused(() => parseSets([], SETS, PAGE), /format/);
 });
 
-test("parseSets refuses a set id not of the four", () => {
-	refused(parsedWith((j) => { (j.sets as Record<string, unknown>)["720-4"] = setJson("720/light", "e", "9", 90); }), /720-4/);
-	refused(parsedWith((j) => { (j.sets as Record<string, unknown>)["1080-2"] = setJson("1080/light-2", "e", "9", 90); }), /1080-2/);
+test("parseSets: takes the three new ids and refuses \"480-8\"", () => {
+	const j = structuredClone(index({})) as ReturnType<typeof index> & { sets: Record<string, unknown> };
+	j.sets["720-4"] = setJson("720/light", "e", "9", 90);
+	j.sets["480-4"] = setJson("480/light", "f", "a", 80);
+	j.sets["480-4-lite"] = setJson("480-lite/light", "0", "b", 70);
+	j.diffs = [{ from: "480-4", to: "480-4-lite", file: "diff/480-4-480-4-lite.kwpset", size: 40, sha256: sha("e") }];
+	const idx = parseSets(j, SETS, PAGE);
+	assert.deepEqual([...idx.sets.keys()], ["1080-4", "1080-8", "1440-4", "1440-8", "720-4", "480-4", "480-4-lite"]);
+	assert.deepEqual(idx.sets.get("480-4-lite"), {
+		manifest: new URL(`${L}480-lite/light/manifest.json`),
+		full: { key: "full-480-4-lite", url: `${L}480-lite/light/full.kwpset`, bytes: 1070, sha256: sha("0"), pages: 70 },
+		data: { key: "data-480-4-lite", url: `${L}480-lite/light/data.kwsparse.gz`, bytes: 50, sha256: sha("b") },
+	});
+	assert.equal(idx.sets.get("720-4")!.full.key, "full-720-4");
+	assert.equal(idx.diffs[0]!.item.key, "diff-480-4-480-4-lite");
+	// The small sizes and lite have 4 CPUs only.
+	for (const id of ["480-8", "720-8", "480-8-lite", "720-4-lite", "1080-4-lite"])
+		refused(parsedWith((x) => { (x.sets as Record<string, unknown>)[id] = setJson("480/light-8", "e", "9", 90); }), new RegExp(`"${id}"`));
+	refused(parsedWith((x) => { (x.sets as Record<string, unknown>)["1080-2"] = setJson("1080/light-2", "e", "9", 90); }), /1080-2/);
 });
 
 test("parseSets refuses a name that is not plain or not under sets.json's folder", () => {
@@ -113,6 +133,7 @@ test("parseSets refuses a missing sha256", () => {
 
 test("parseSets refuses a diff of an unknown set", () => {
 	refused(parsedWith((j) => { j.diffs[0]!.to = "720-4"; }), /unknown set/);
+	refused(parsedWith((j) => { j.diffs[0]!.to = "480-8"; }), /unknown set/);
 	refused(parsedWith((j) => { delete (j.sets as Record<string, unknown>)["1440-4"]; }), /unknown set/);
 });
 

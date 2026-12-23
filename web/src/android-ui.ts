@@ -46,9 +46,9 @@ import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
-import { CPUS_KEY } from "./android-manifest.ts";
+import { CPUS_KEY, storedCount } from "./android-manifest.ts";
 import { madeUpName, nameProblem } from "./phone-names.ts";
-import { ANDROID_KEY, DEFAULT_ANDROID, oneSet, type AndroidVersion } from "./android-versions.ts";
+import { ANDROID_KEY, DEFAULT_ANDROID, switchPick, type AndroidVersion } from "./android-versions.ts";
 import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
@@ -57,10 +57,10 @@ import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
-	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab,
-	type Kept,
+	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices, savedRow, savingRow, switchingTitle,
+	type FilesTab, type Kept, type ResChoice,
 } from "./wasmdroid-text.ts";
-import type { Circle, Res } from "./wasmdroid-visit.ts";
+import { resOf, type Circle, type Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
 /**
@@ -362,6 +362,8 @@ export interface AndroidUi {
 	android: AndroidVersion;
 	versions: readonly AndroidVersion[];
 	freshNote: string | null;
+	/** The Screen switch's sizes for the version at the visit's CPU count, upwards, with their notes (resChoices). */
+	sizes: readonly ResChoice[];
 	/** The other served versions whose saved phone the browser keeps (the landing's line under the Android switch), ascending. */
 	otherSaves: readonly AndroidVersion[];
 	/** The version question (AndroidQuestion.tsx) while it is open: the version picked while a phone runs. */
@@ -408,7 +410,7 @@ export const androidUi = createStore<AndroidUi>({
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
-	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
+	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown" }, tab: null, saveName: null,
 	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
@@ -612,8 +614,8 @@ export const writesSaved = () => {
 /** A share sends the phone (its save, waiting, the words or the parts): Restart and a reload wait; Off never does. */
 export const shareRuns = () => sends(androidUi.get().share);
 export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
-/** The visit's version, the served versions and the Screen note (android.ts, once). */
-export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote">) => androidUi.set(a);
+/** The visit's version, the served versions, the Screen note and sizes (android.ts, once). */
+export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote"> & Partial<Pick<AndroidUi, "sizes">>) => androidUi.set(a);
 /** The other served versions' saved phones (android.ts, once it has read them). */
 export const uiOtherSaves = (otherSaves: readonly AndroidVersion[]) => androidUi.set({ otherSaves });
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */
@@ -622,17 +624,17 @@ export const switchOff = (s: AndroidUi) => sends(s.share) || arrives(s.receive);
 export const SWITCH_DROPS: readonly string[] = ["cpus", "fresh", "start", "restore"];
 /**
  * Picks Android `v` for this browser: unless it is the visit's or a write of the saved phone runs (`writing`), it is
- * stored, a version with one set at that set's screen and CPUs (oneSet: 15's and 16's 1440p, 4), and `href` reloads
- * with android=v, the rest kept but SWITCH_DROPS.
+ * stored, with its default set's screen and CPUs where it has no set of the stored ones (switchPick: 15's and 16's
+ * 1440p, 17's 1080p, 4), and `href` reloads with android=v, the rest kept but SWITCH_DROPS.
  */
-export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "setItem">; reload: (href: string) => void; href: string; writing: () => boolean }): boolean {
+export function pickAndroid(v: AndroidVersion, seams: { local: Pick<Storage, "setItem" | "getItem">; reload: (href: string) => void; href: string; writing: () => boolean }): boolean {
 	if (v === androidUi.get().android || seams.writing()) return false;
 	try {
 		seams.local.setItem(ANDROID_KEY, v);
-		const set = oneSet(v);
+		const set = switchPick(v, { res: resOf(seams.local.getItem(RES_KEY)), cpus: storedCount(seams.local.getItem(CPUS_KEY)) });
 		if (set) {
 			seams.local.setItem(RES_KEY, set.res);
-			seams.local.setItem(CPUS_KEY, set.cpus);
+			seams.local.setItem(CPUS_KEY, String(set.cpus));
 		}
 	} catch {
 		// Not kept: ?android= still runs the version, at the stored (or default) screen and CPUs.
@@ -649,7 +651,7 @@ export function switchAndroid(v: AndroidVersion): boolean {
 		return false;
 	}
 	// Storage is touched inside the pick's try: a browser that refuses it throws on reading localStorage too.
-	return pickAndroid(v, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, writing: writesSaved });
+	return pickAndroid(v, { local: { setItem: (k, x) => localStorage.setItem(k, x), getItem: (k) => localStorage.getItem(k) }, reload: (href) => location.assign(href), href: location.href, writing: writesSaved });
 }
 /** The switch's pick: the version question first while a phone runs (an ended session has none to lose), else the pick. */
 export function chooseAndroid(v: AndroidVersion) {

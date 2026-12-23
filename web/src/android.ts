@@ -34,8 +34,8 @@
 // with Next "start"); when none does, the gone card says so and offers Delete save. A loaded file of another kept
 // release's build is not loaded here: the save slot links to that release's page, which loads it.
 // No ?restore= restores the version's set of the chosen screen size at the visit's CPU count (wasmdroid-visit.ts
-// defaultRestore, the count from visitCpus before any fetch; 15 and 16 boot fresh where they have no set; ?fresh=1:
-// boot fresh; localStorage wasmdroid.res: 1080 or 1440, which the switch under the circle sets). The cookie is renewed
+// defaultRestore, the count from visitCpus before any fetch; a size or count without a set boots fresh; ?fresh=1:
+// boot fresh; localStorage wasmdroid.res: 480, 720, 1080 or 1440, which the Screen switch sets). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
@@ -162,7 +162,7 @@ import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
-import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents } from "./android-input.ts";
+import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents, screenPoint } from "./android-input.ts";
 import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
@@ -173,7 +173,7 @@ import { WakeWait, setScales, wakeTweaks } from "./android-idle.ts";
 import { adbBridge } from "./android-adb.ts";
 import { debugSession } from "./android-debug.ts";
 import { readPhoneStatus, statusDownload } from "./android-status.ts";
-import { deviceControl } from "./android-device.ts";
+import { deviceControl, phoneRes } from "./android-device.ts";
 import { idStep, renewFor, restoreWake, statsOff, type IdStep } from "./android-renew.ts";
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
@@ -204,7 +204,7 @@ import { ResSwitched, ShareCame, settleVisit, startPhone, type StartChoice } fro
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
 	LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, PHONES_FULL, RECEIVE_OTHER_TAB, RECEIVE_WAITS, RUNS_OTHER_DELETE, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
-	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, savedStay, setNote, shareEndText, sizeText,
+	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, resChoices, savedStay, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, blobSave, fileName, fileOfSave, loadFile, type LoadContext } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deleteOthers, deleteStored, deletesOf, forgetChoices, lockIfFree, othersKeep, phonesKept, reloadFor, takeNext, type OthersLeft, type StoredLeft } from "./wasmdroid-delete.ts";
@@ -218,7 +218,7 @@ import { askRename, drawerAtNext, drawerGroups, renameInfo, renamePhone, runsOf,
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
 import { OPEN_KEY, TAB_PHONE_KEY, claimAgentPhone, claimOpened, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab, type TabPick } from "./tab-phone.ts";
-import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
+import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
 
@@ -267,7 +267,7 @@ if (visitVersion.store) {
 		// Not kept: the next visit without ?android= runs its default.
 	}
 }
-// A link to a version with one set (?android=16) in a browser with no Screen or CPU choice starts at that set, as the
+// A link to a version (?android=16) in a browser with no Screen or CPU choice starts at its default set, as the
 // switch does (pickAndroid): read below as the stored choices.
 const linkSet = (() => {
 	try {
@@ -279,7 +279,7 @@ const linkSet = (() => {
 if (linkSet) {
 	try {
 		localStorage.setItem(RES_KEY, linkSet.res);
-		localStorage.setItem(CPUS_KEY, linkSet.cpus);
+		localStorage.setItem(CPUS_KEY, String(linkSet.cpus));
 	} catch {
 		// Not kept: the visit runs at the default screen and CPUs.
 	}
@@ -335,7 +335,9 @@ const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 /** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
 const visitCounts: CpuCounts = visitCpus(version, cpuWish);
-uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus) });
+uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus), sizes: resChoices(version, visitCounts.cpus) });
+/** The kind of phone a visit starts: full, the only kind the landing offers. */
+const visitVariant: Variant = "full";
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -591,7 +593,7 @@ setNetApi({
 	},
 });
 // The phone's screen, language, time zone and location: set and read on the running machine; a new machine starts at Fast.
-const deviceSession = deviceControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm, version, res: () => androidUi.get().res, pageZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
+const deviceSession = deviceControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm, version, res: () => phoneRes(androidUi.get()), pageZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
 setDeviceApi({
 	...deviceSession,
 	set: (w) => {
@@ -606,7 +608,7 @@ setDeviceApi({
 // Download status: the phone's setup, this browser, the app under test, the crashes and its recent log as one file; the tab's phone is the store's.
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()), agent: () => agentOf(androidUi.get(), androidUi.get().debug.phone),
-	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
+	device: () => deviceSession.read(), res: () => phoneRes(androidUi.get()), phoneId: () => androidUi.get().tab?.id ?? null,
 	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => lanShown(androidUi.get()),
 });
 setStatusApi(statusSession);
@@ -1054,14 +1056,14 @@ function setFull(v: SetVisit, why: string) {
 	setFacts(v);
 }
 
-/** The visit's set of a kwpset manifest `r`: its sets index's entry, which must be `r`'s files, and planSet's plan. */
-async function setVisitFor(r: Restore, res: Res, signal: AbortSignal): Promise<SetVisit> {
+/** The visit's set of a kwpset manifest `r` (of the kind `variant`): its sets index's entry, which must be `r`'s files, and planSet's plan. */
+async function setVisitFor(r: Restore, res: Res, variant: Variant, signal: AbortSignal): Promise<SetVisit> {
 	const url = new URL(VERSIONS[version].sets, PAGE);
 	status("snapshot", `fetching the sets index ${url.pathname} (${secs()} s)`);
 	const got = await fetchManifest(url);
 	signal.throwIfAborted();
 	const idx = parseSets(got.m, got.url, PAGE);
-	const id = setIdOf(res, r.cpus.cpus), e = idx.sets.get(id);
+	const id = setIdOf(res, r.cpus.cpus, variant), e = idx.sets.get(id);
 	if (!e) throw new NotRestored("manifest", `the sets index ${url.pathname} has no set ${id}`);
 	if (e.manifest.href !== r.url.href || e.full.sha256 !== r.m.snapshot.sha256 || e.data.sha256 !== r.m.data.sha256)
 		throw new NotRestored("manifest", `the manifest ${r.url.pathname} is not set ${id} of the sets index ${url.pathname} (${e.manifest.pathname}, its files)`);
@@ -1912,13 +1914,13 @@ function probe1440(): void {
 }
 
 /**
- * The visit's files at the screen size `res`: the set's manifest and plan (a link or set that is refused leaves a fresh
+ * The visit's files at the screen size `res` for a phone of the kind `variant`: the set's manifest and plan (a link or set that is refused leaves a fresh
  * boot, with its reason), then what the circle downloads into the store (visitItems: the kernel, the snapshot, the data
  * disk, the image's front; a fresh boot needs the kernel only), at most three at a time, in one progress. A switch's
  * rebuild ends before the visit does. The tab's first visit prunes the store to its keep (unless an old save holds it:
  * pruneKeep), only while no other tab runs the version, and from then holds it shared (holdTheStore).
  */
-async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit> {
+async function visitFor(s: Served, res: Res, variant: Variant, signal: AbortSignal): Promise<Visit> {
 	probe1440();
 	setCircle({ kind: "downloading", got: 0, total: 0 });
 	// A visit at another screen size fetches other files: the Download row is unknown again until this one knows.
@@ -1928,7 +1930,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 	delete facts.set;
 	// The last visit's switch file goes before this visit prunes.
 	await tempDrop;
-	const site = siteStart(q, res, version, visitCounts.cpus);
+	const site = siteStart(q, res, version, visitCounts.cpus, variant);
 	const start = startOf(site.restore, "", s, "", PAGE);
 	let items: StoreItem[] = [kernelItem(s, PAGE)];
 	let plan: Plan | undefined, set: SetVisit | undefined, plain: SetPlan | undefined, saved: Restore["night"] = null, fallback: NotRestored | undefined;
@@ -1951,7 +1953,7 @@ async function visitFor(s: Served, res: Res, signal: AbortSignal): Promise<Visit
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			const p = planOf(r.m, r.url, PAGE, s, !!net, versionDisk, RES[res]);
 			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
-			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, signal) : undefined;
+			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, variant, signal) : undefined;
 			const pp = sv ? undefined : plainPlan(r.m, r.url);
 			items = visitItems(s, sv?.plan ?? pp!, PAGE);
 			if (picked) status("look", picked);
@@ -2163,7 +2165,7 @@ function startLatest() {
 function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
 	return settleVisit<Visit, Res>({
 		res: () => androidUi.get().res,
-		visit: (res, signal) => visitFor(s, res, signal),
+		visit: (res, signal) => visitFor(s, res, visitVariant, signal),
 		running: (ac) => void (current = ac),
 		ready: () => {
 			setCircle({ kind: "ready" });
@@ -2237,8 +2239,8 @@ async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: Phone
 	const g = got as Awaited<ReturnType<typeof claimAgentPhone>> | null;
 	if (!r || !g) return null;
 	agentRun = { facts: r.facts, secret: r.secret, name: r.name, continued: r.continued, key: g.key, agentLock: g.agent };
-	// The phone's screen is the relay's (a smaller one boots at 1080 for now).
-	const res: Res = r.facts.screen === "1440" ? "1440" : "1080";
+	// The phone's screen is the one the AI asked for.
+	const res: Res = r.facts.screen;
 	chosen = res;
 	setRes(res);
 	return { pick: g.kind === "continue" && g.entry ? { kind: "continue", entry: g.entry } : { kind: "new" }, key: g.key, held: g.held, phones: g.phones };
@@ -2353,7 +2355,7 @@ async function main() {
 	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
 	// the shared phone's own check decides.
 	const shareAtLoad = !!shareSecret;
-	reportSet = siteStart(q, androidUi.get().res, version, visitCounts.cpus).restore ?? undefined;
+	reportSet = siteStart(q, androidUi.get().res, version, visitCounts.cpus, visitVariant).restore ?? undefined;
 	const gpuCheck = reportSet && !shareAtLoad ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);
@@ -3908,10 +3910,10 @@ function inputs(vm: KernelHandle) {
 	inputVm = vm;
 	/** The pointer whose press holds the finger. */
 	let active: number | null = null;
-	// 0..1 across the canvas's picture (its content box: the border left out).
+	// 0..1 across the canvas's picture at the size it is drawn (its content box: the border left out).
 	const point = (e: MouseEvent) => {
 		const r = canvas.getBoundingClientRect();
-		return { x: (e.clientX - r.left - canvas.clientLeft) / Math.max(1, canvas.clientWidth), y: (e.clientY - r.top - canvas.clientTop) / Math.max(1, canvas.clientHeight) };
+		return screenPoint(e, { left: r.left, top: r.top, clientLeft: canvas.clientLeft, clientTop: canvas.clientTop, clientWidth: canvas.clientWidth, clientHeight: canvas.clientHeight });
 	};
 	const lift = (e?: PointerEvent) => {
 		if (e && e.pointerId !== active) return;

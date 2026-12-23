@@ -73,7 +73,7 @@ export function exactTime(made: Date, tz?: string): string {
 	return `${part("weekday")} ${part("day")} ${part("month")} ${part("year")}, ${clock(made, tz)}`;
 }
 
-/** The Device tab's screen pick in words; "This phone" is the image's own, 1080p or 1440p. */
+/** The Device tab's screen pick in words; "This phone" is the phone's own size, 480p to 1440p. */
 function screenWords(s: ScreenPick, res: Res): string {
 	if (s.preset === "this") return `${res}p`;
 	if (s.preset === "custom") return `Custom ${s.w} × ${s.h}`;

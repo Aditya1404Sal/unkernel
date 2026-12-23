@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The Android versions the page serves (src/android-versions.ts): each version's names in the browser and paths on the
-// site (17 keeps v9's names; its sets are v10's), which version a visit runs (versionOf), the choices a link to a one-set version starts at
-// (oneSet, linkChoices), and the page's files per version (android-manifest.ts servedFor, servedVersions).
+// site (17 keeps v9's names; its sets are v10's), which version a visit runs (versionOf), the choices a version starts at
+// (defaultPick, switchPick, linkChoices), and the page's files per version (android-manifest.ts servedFor, servedVersions).
 //
 //   node --test web/test/android-versions.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANDROID_KEY, ANDROID_VERSIONS, DEFAULT_ANDROID, FRESH_BOOT_MIN, VERSIONS, linkChoices, lockOf, oneSet, versionOf, type AndroidVersion } from "../src/android-versions.ts";
+import {
+	ANDROID_KEY, ANDROID_VERSIONS, DEFAULT_ANDROID, FRESH_BOOT_MIN, VERSIONS, defaultPick, linkChoices, lockOf, switchPick, versionOf, type AndroidVersion, type VersionFacts,
+} from "../src/android-versions.ts";
 import { servedFor, servedVersions, type AndroidPage } from "../src/android-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -26,8 +28,10 @@ test("17's names are v9's, its sets v11's", () => {
 		storeDir: "wasmdroid",
 		sets: "/lineage/v11/17/sets.json",
 		gpu: "/lineage/v11/17/gpu.json",
-		set: { 1080: "/lineage/v11/17/1080/set.json", 1440: "/lineage/v11/17/1440/set.json" },
+		set: { 480: null, 720: null, 1080: "/lineage/v11/17/1080/set.json", 1440: "/lineage/v11/17/1440/set.json" },
 		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
+		defaultSet: "1080-4",
+		liteSet: null,
 		signIn: true,
 	});
 	assert.equal(lockOf("17"), "kwdisk:android");
@@ -45,8 +49,10 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		storeDir: "wasmdroid-16",
 		sets: "/lineage/v11/16/sets.json",
 		gpu: "/lineage/v11/16/gpu.json",
-		set: { 1080: null, 1440: "/lineage/v11/16/1440/set.json" },
+		set: { 480: null, 720: null, 1080: null, 1440: "/lineage/v11/16/1440/set.json" },
 		saved: ["1440-4"],
+		defaultSet: "1440-4",
+		liteSet: null,
 		signIn: true,
 	});
 	assert.deepEqual(VERSIONS["15"], {
@@ -59,8 +65,10 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		storeDir: "wasmdroid-15",
 		sets: "/lineage/v11/15/sets.json",
 		gpu: "/lineage/v11/15/gpu.json",
-		set: { 1080: null, 1440: "/lineage/v11/15/1440/set.json" },
+		set: { 480: null, 720: null, 1080: null, 1440: "/lineage/v11/15/1440/set.json" },
 		saved: ["1440-4"],
+		defaultSet: "1440-4",
+		liteSet: null,
 		signIn: true,
 	});
 	assert.equal(lockOf("16"), "kwdisk:android16");
@@ -144,20 +152,50 @@ test("versionOf: nothing → 17", () => {
 	assert.deepEqual(v({ param: "", stored: "" }), { v: "17", why: null, store: false }, "an empty ?android= is none");
 });
 
-test("oneSet: 15's and 16's only set is 1440p with 4 CPUs; 17 has more", () => {
-	assert.deepEqual(oneSet("16"), { res: "1440", cpus: "4" });
-	assert.deepEqual(oneSet("15"), { res: "1440", cpus: "4" });
-	assert.equal(oneSet("17"), null);
+/** The versions with the sets v12 serves: 15 and 16 at 1440p, 720p and 480p; 17 at all four, and lite. */
+const small = (v: AndroidVersion) => ({ ...VERSIONS[v].set, "720": `/lineage/v12/${v}/720/set.json`, "480": `/lineage/v12/${v}/480/set.json` });
+const V12: Record<AndroidVersion, VersionFacts> = {
+	"15": { ...VERSIONS["15"], set: small("15"), saved: ["1440-4", "720-4", "480-4"] },
+	"16": { ...VERSIONS["16"], set: small("16"), saved: ["1440-4", "720-4", "480-4"] },
+	"17": { ...VERSIONS["17"], set: small("17"), saved: [...VERSIONS["17"].saved, "720-4", "480-4", "480-4-lite"], liteSet: "/lineage/v12/17/480-lite/set.json" },
+};
+
+test("defaultPick: 15 and 16 start at 1440p with 4 CPUs, 17 at 1080p, also with three sets", () => {
+	for (const table of [VERSIONS, V12]) {
+		assert.deepEqual(defaultPick("15", table), { res: "1440", cpus: 4 });
+		assert.deepEqual(defaultPick("16", table), { res: "1440", cpus: 4 });
+		assert.deepEqual(defaultPick("17", table), { res: "1080", cpus: 4 });
+	}
+	assert.deepEqual(defaultPick("16"), { res: "1440", cpus: 4 }, "the page's own table");
+	for (const v of ANDROID_VERSIONS) assert.ok(VERSIONS[v].saved.includes(VERSIONS[v].defaultSet), `${v}'s default is one of its sets`);
+});
+
+test("switchPick: the stored size and count stand where the version has a set of them, else its default", () => {
+	// Today: 15 and 16 keep only their 1440p set's choices; 17 every one of its own.
+	assert.equal(switchPick("16", { res: "1440", cpus: 4 }), null);
+	assert.deepEqual(switchPick("16", { res: "1080", cpus: 4 }), { res: "1440", cpus: 4 }, "no fresh 1080p boot after a switch");
+	assert.deepEqual(switchPick("15", { res: "1440", cpus: 8 }), { res: "1440", cpus: 4 });
+	assert.deepEqual(switchPick("16", { res: "720", cpus: 4 }), { res: "1440", cpus: 4 }, "720p has no set yet");
+	for (const res of ["1080", "1440"] as const) for (const cpus of [4, 8] as const) assert.equal(switchPick("17", { res, cpus }), null, `17 ${res}/${cpus}`);
+	assert.deepEqual(switchPick("17", { res: "480", cpus: 4 }), { res: "1080", cpus: 4 });
+	// With three sets a pick of 15 or 16 keeps a small size, and still leaves 1080p for its default.
+	assert.equal(switchPick("16", { res: "480", cpus: 4 }, V12), null);
+	assert.equal(switchPick("15", { res: "720", cpus: 4 }, V12), null);
+	assert.deepEqual(switchPick("16", { res: "1080", cpus: 4 }, V12), { res: "1440", cpus: 4 });
+	assert.deepEqual(switchPick("16", { res: "720", cpus: 8 }, V12), { res: "1440", cpus: 4 });
+	assert.deepEqual(switchPick("17", { res: "720", cpus: 8 }, V12), { res: "1080", cpus: 4 }, "17 has no 8-CPU small sets");
+	assert.equal(switchPick("17", { res: "480", cpus: 4 }, V12), null);
 });
 
 test("linkChoices: a link to 16 in a browser with no Screen or CPU choice starts at 16's set; any stored choice stands", () => {
 	const none = { res: null, cpus: null };
-	assert.deepEqual(linkChoices("16", true, none), { res: "1440", cpus: "4" });
-	assert.deepEqual(linkChoices("15", true, none), { res: "1440", cpus: "4" });
+	assert.deepEqual(linkChoices("16", true, none), { res: "1440", cpus: 4 });
+	assert.deepEqual(linkChoices("15", true, none), { res: "1440", cpus: 4 });
 	assert.equal(linkChoices("16", true, { res: "1080", cpus: null }), null, "a stored screen");
 	assert.equal(linkChoices("16", true, { res: null, cpus: "8" }), null, "a stored CPU count");
 	assert.equal(linkChoices("16", false, none), null, "no link: the stored version");
-	assert.equal(linkChoices("17", true, none), null, "17's sets cover every choice");
+	assert.deepEqual(linkChoices("17", true, none), { res: "1080", cpus: 4 }, "17's default: what a visit with no choice runs");
+	assert.deepEqual(linkChoices("16", true, none, V12), { res: "1440", cpus: 4 }, "also with three sets");
 });
 
 /** A page as the virtual module gives it: 17's files and 16's image. */

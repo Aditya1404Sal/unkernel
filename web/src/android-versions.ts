@@ -3,7 +3,7 @@
 // The Android versions wasmdroid serves: each one's LineageOS, browser names (17 keeps v9's) and site paths, and the
 // version a visit runs (versionOf). Data and pure functions with type imports only, so no import cycle can form.
 
-import type { Disk } from "./android-manifest.ts";
+import type { CpuCount, Disk } from "./android-manifest.ts";
 import type { SetId } from "./android-sets.ts";
 import type { Res } from "./wasmdroid-visit.ts";
 
@@ -37,8 +37,12 @@ export interface VersionFacts {
 	gpu: string;
 	/** Its set manifest per screen size; null where it has none (a fresh boot). */
 	set: Record<Res, string | null>;
-	/** The sets it has, by screen size and CPU count. */
+	/** The sets it has, by screen size and CPU count (and kind). */
 	saved: readonly SetId[];
+	/** The set a switch to it starts at where the stored choices have none (defaultPick). */
+	defaultSet: SetId;
+	/** Its lite phone's set manifest; null where it has none (a lite phone boots fresh). */
+	liteSet: string | null;
 	/** Google sign-in works on it. */
 	signIn: boolean;
 }
@@ -55,8 +59,10 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		storeDir: "wasmdroid-15",
 		sets: "/lineage/v11/15/sets.json",
 		gpu: "/lineage/v11/15/gpu.json",
-		set: { "1080": null, "1440": "/lineage/v11/15/1440/set.json" },
+		set: { "480": null, "720": null, "1080": null, "1440": "/lineage/v11/15/1440/set.json" },
 		saved: ["1440-4"],
+		defaultSet: "1440-4",
+		liteSet: null,
 		signIn: true,
 	},
 	"16": {
@@ -69,8 +75,10 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		storeDir: "wasmdroid-16",
 		sets: "/lineage/v11/16/sets.json",
 		gpu: "/lineage/v11/16/gpu.json",
-		set: { "1080": null, "1440": "/lineage/v11/16/1440/set.json" },
+		set: { "480": null, "720": null, "1080": null, "1440": "/lineage/v11/16/1440/set.json" },
 		saved: ["1440-4"],
+		defaultSet: "1440-4",
+		liteSet: null,
 		signIn: true,
 	},
 	"17": {
@@ -83,26 +91,33 @@ export const VERSIONS: Record<AndroidVersion, VersionFacts> = {
 		storeDir: "wasmdroid",
 		sets: "/lineage/v11/17/sets.json",
 		gpu: "/lineage/v11/17/gpu.json",
-		set: { "1080": "/lineage/v11/17/1080/set.json", "1440": "/lineage/v11/17/1440/set.json" },
+		set: { "480": null, "720": null, "1080": "/lineage/v11/17/1080/set.json", "1440": "/lineage/v11/17/1440/set.json" },
 		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
+		defaultSet: "1080-4",
+		liteSet: null,
 		signIn: true,
 	},
 };
 
-/** A version's only set as the Screen and CPU choices it starts at (pickAndroid stores them); null for one with more (17). */
-export function oneSet(v: AndroidVersion): { res: Res; cpus: string } | null {
-	const sets = VERSIONS[v].saved;
-	if (sets.length !== 1) return null;
-	const [res, cpus] = sets[0]!.split("-") as [Res, string];
-	return { res, cpus };
+/** The Screen and CPU choices of a version's default set: 15's and 16's 1440p, 17's 1080p, each with 4 CPUs. */
+export function defaultPick(v: AndroidVersion, table: Record<AndroidVersion, VersionFacts> = VERSIONS): { res: Res; cpus: CpuCount } {
+	const [res, cpus] = table[v].defaultSet.split("-") as [Res, string];
+	return { res, cpus: Number(cpus) as CpuCount };
 }
 
 /**
- * The Screen and CPU choices a visit by link (`linked`: a served ?android=) stores before it starts: its version's only
- * set's (oneSet), where this browser has stored neither choice (`stored`); else null, and the stored or default ones stand.
+ * The Screen and CPU choices a switch to version `v` stores (pickAndroid, switchSet): none (null: they stand) where
+ * the version has a set of the stored ones (`at`, as a visit reads them), else its default set's (defaultPick).
  */
-export const linkChoices = (v: AndroidVersion, linked: boolean, stored: { res: string | null; cpus: string | null }) =>
-	(linked && stored.res === null && stored.cpus === null ? oneSet(v) : null);
+export const switchPick = (v: AndroidVersion, at: { res: Res; cpus: CpuCount }, table: Record<AndroidVersion, VersionFacts> = VERSIONS) =>
+	((table[v].saved as readonly string[]).includes(`${at.res}-${at.cpus}`) ? null : defaultPick(v, table));
+
+/**
+ * The Screen and CPU choices a visit by link (`linked`: a served ?android=) stores before it starts: its version's
+ * default set's (defaultPick), where this browser has stored neither choice (`stored`); else null, and the stored ones stand.
+ */
+export const linkChoices = (v: AndroidVersion, linked: boolean, stored: { res: string | null; cpus: string | null }, table: Record<AndroidVersion, VersionFacts> = VERSIONS) =>
+	(linked && stored.res === null && stored.cpus === null ? defaultPick(v, table) : null);
 
 /** A version's one-tab lock (Web Locks): its data disk's store name, so 17's stays kwdisk:android. */
 export const lockOf = (v: AndroidVersion) => `kwdisk:${VERSIONS[v].disk.name}`;

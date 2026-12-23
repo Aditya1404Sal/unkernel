@@ -100,6 +100,15 @@ export interface SwipeTimers {
 
 const browserTimers: SwipeTimers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) };
 
+/** The canvas's box as the page measures it: its border box's place, its border and its content size (CSS px). */
+export interface ScreenBox { left: number; top: number; clientLeft: number; clientTop: number; clientWidth: number; clientHeight: number }
+
+/** A pointer's place on the screen's picture, 0..1 across the canvas's content box (the border left out), at any drawn size. */
+export const screenPoint = (e: { clientX: number; clientY: number }, b: ScreenBox) => ({
+	x: (e.clientX - b.left - b.clientLeft) / Math.max(1, b.clientWidth),
+	y: (e.clientY - b.top - b.clientTop) / Math.max(1, b.clientHeight),
+});
+
 /**
  * The screen as Android's one finger (android.ts gives it the screen's Pointer Events): each event through
  * touchActions(), and the wheel's steps as swipes at the pointer (wheelSwipe). Steps add up until they make

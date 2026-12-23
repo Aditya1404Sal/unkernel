@@ -18,7 +18,7 @@ test("siteStart: ?fresh=1 → null for every version", () => {
 	for (const v of ANDROID_VERSIONS) {
 		// Without it, the version's own 1440/4 set restores.
 		assert.equal(siteStart(params(""), "1440", v, 4).restore, VERSIONS[v].set["1440"], v);
-		for (const res of ["1080", "1440"] as const) {
+		for (const res of ["480", "720", "1080", "1440"] as const) {
 			for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("fresh=1&start=1"), res, v, cpus), { restore: null, auto: true }, `${v} ${res}/${cpus}`);
 		}
 	}
@@ -29,6 +29,19 @@ test("siteStart: ?restore= wins for 16", () => {
 		for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("restore=/x/manifest.json"), res, "16", cpus), { restore: "/x/manifest.json", auto: false });
 	}
 	assert.equal(siteStart(params("restore=/x/manifest.json&fresh=1"), "1440", "16", 4).restore, "/x/manifest.json");
+});
+test("siteStart: 720p and 480p boot fresh on every version, full or lite, until their sets are served", () => {
+	for (const v of ANDROID_VERSIONS) {
+		for (const res of ["480", "720"] as const) {
+			for (const cpus of [4, 8] as const) {
+				assert.deepEqual(siteStart(params(""), res, v, cpus), { restore: null, auto: false }, `${v} ${res}/${cpus}`);
+				assert.deepEqual(siteStart(params("start=1"), res, v, cpus, "full"), { restore: null, auto: true }, `${v} ${res}/${cpus} full`);
+			}
+		}
+		assert.equal(siteStart(params(""), "480", v, 4, "lite").restore, null, `${v} lite`);
+		assert.equal(siteStart(params("restore=/x/manifest.json"), "480", v, 4, "lite").restore, "/x/manifest.json", "?restore= still wins");
+	}
+	assert.equal(siteStart(params(""), "1080", "17", 4, "full").restore, "/lineage/v11/17/1080/set.json", "a full pick at 1080p as before");
 });
 test("siteStart: 16 at 1080 → a fresh boot", () => {
 	assert.deepEqual(siteStart(params(""), "1080", "16", 4), { restore: null, auto: false });
@@ -413,7 +426,7 @@ test("android.ts: a link's one-set choices are stored before the screen and the 
 	const at = src.indexOf("linkChoices(version, visitVersion.store, { res: localStorage.getItem(RES_KEY), cpus: localStorage.getItem(CPUS_KEY) })");
 	assert.ok(at > 0 && at > src.indexOf("const visitVersion = versionOf("), "after the version is chosen");
 	assert.ok(at < src.indexOf("const cpuWish: CpuWish") && at < src.indexOf("setRes(storedRes())"), "before the CPU wish and the screen");
-	assert.match(src, /if \(linkSet\) \{\n\ttry \{\n\t\tlocalStorage\.setItem\(RES_KEY, linkSet\.res\);\n\t\tlocalStorage\.setItem\(CPUS_KEY, linkSet\.cpus\);/);
+	assert.match(src, /if \(linkSet\) \{\n\ttry \{\n\t\tlocalStorage\.setItem\(RES_KEY, linkSet\.res\);\n\t\tlocalStorage\.setItem\(CPUS_KEY, String\(linkSet\.cpus\)\);/);
 });
 
 test("android.ts: a load with a share link asks nothing of /lineage/ before its phone", () => {
@@ -442,7 +455,7 @@ test("android.ts: a link opened in the tab stops the running visit only when its
 test("android.ts: the visits until Start are settleVisit's, `current` is only its running visit, and a visit left at Start drops its switch file", () => {
 	const settle = fn("function settle(");
 	assert.ok(settle.includes("return settleVisit<Visit, Res>({"));
-	assert.ok(settle.includes("visit: (res, signal) => visitFor(s, res, signal),"));
+	assert.ok(settle.includes("visit: (res, signal) => visitFor(s, res, visitVariant, signal),"));
 	assert.ok(settle.includes("running: (ac) => void (current = ac),"));
 	assert.ok(settle.includes("left: (v) => v.set?.stop.abort(new ResSwitched()),"));
 	assert.ok(settle.includes("resWake = () => resolve(\"res\")"));
@@ -489,8 +502,10 @@ test("android.ts: a share load that gets its phone asks to keep the browser's st
 
 test("android.ts: a visit restores its version's own set at the count decided before any fetch, with its version's sets index and gpu.json", () => {
 	assert.ok(once(src, "visitCpus(version, cpuWish)"), "the visit's count, decided once");
-	assert.ok(visit.includes("siteStart(q, res, version, visitCounts.cpus)"), "the visit's set");
-	assert.ok(main.includes("siteStart(q, androidUi.get().res, version, visitCounts.cpus)"), "the GPU check's set");
+	assert.ok(visit.includes("siteStart(q, res, version, visitCounts.cpus, variant)"), "the visit's set");
+	assert.ok(fn("async function setVisitFor(").includes("const id = setIdOf(res, r.cpus.cpus, variant)"), "the set of the visit's kind");
+	assert.ok(visit.includes("setVisitFor(r, res, variant, signal)"), "the visit's kind to its set");
+	assert.ok(main.includes("siteStart(q, androidUi.get().res, version, visitCounts.cpus, visitVariant)"), "the GPU check's set");
 	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
 	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
 	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");
