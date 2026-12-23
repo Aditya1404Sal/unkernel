@@ -65,6 +65,8 @@ test("tree: roles from class and flags", () => {
 		[W + "TextView", TAP, { t: "Forgot it?" }, "text"],
 		["android.view.View", ON, { t: "A paragraph" }, "text"],
 		["androidx.appcompat.app.ActionBar$Tab", TAP | F.selected, {}, "tab"],
+		["com.google.android.material.tabs.TabLayout$TabView", TAP | F.selected, {}, "tab"],
+		["com.google.android.material.tabs.TabLayout$TabView", TAP, { t: "Albums" }, "tab"],
 		// Containers and decorations: group.
 		["androidx.recyclerview.widget.RecyclerView", ON, {}, "group"],
 		[W + "ImageView", ON, {}, "group"],

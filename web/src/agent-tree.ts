@@ -36,6 +36,7 @@ const VISIBLE_BIT = 256;
 const CLASS_ROLES = new Map<string, Role>([
 	["Button", "button"], ["ImageButton", "button"], ["EditText", "textbox"], ["CheckBox", "checkbox"], ["Switch", "switch"], ["ToggleButton", "switch"],
 	["RadioButton", "radio"], ["TextView", "text"], ["WebView", "web"], ["SeekBar", "slider"], ["Spinner", "combobox"], ["Tab", "tab"],
+	["TabView", "tab"],
 ]);
 /** Roles that take no action of their own. */
 const PLAIN = new Set<Role>(["text", "image", "group"]);
