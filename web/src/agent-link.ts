@@ -29,6 +29,8 @@ export const NO_PATH_MS = 30_000, LOST_CALLS_MS = 30_000, LET_GO_MS = 60_000;
 export const PONG_MS = 2_000, FILE_CALL_MS = 5_000, SEAT_MS = 60_000;
 /** A connection "disconnected" this long is lost; a closing link's peer stays BYE_MS for its bye. */
 const DISCONNECTED_MS = 5_000, BYE_MS = 1_000;
+/** install_app's parts move from the page's memory into a Blob (the browser's blob store) every FOLD_BYTES. */
+const FOLD_BYTES = 8 << 20;
 const TEXT = {
 	link_lost: "the connection to the phone was lost: call connect_phone again with the link",
 	failed: "the phone did not answer; try the call again",
@@ -65,7 +67,7 @@ interface Call { id: number; tool: AgentTool; args: Record<string, unknown>; ac:
 /** A call's result as ctl sends it: its text, and a picture's bytes after it. */
 interface Result { call: number; items: Array<string | ArrayBuffer> }
 /** install_app's file coming in on `file`: counted and hashed; `dropped`: its call ended, the rest is read and thrown away. */
-interface FileIn { head: FileHead; sha: Sha256; parts: Uint8Array[]; got: number; call: Call | null; dropped: boolean }
+interface FileIn { head: FileHead; sha: Sha256; blob: Blob; parts: Uint8Array<ArrayBuffer>[]; inParts: number; got: number; call: Call | null; dropped: boolean }
 
 const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
 function bytesOf(base64: string): Uint8Array {
@@ -729,7 +731,7 @@ export function agentLink(o: {
 			const c = calls.get(head.call);
 			if (c && c.tool !== "install_app") return broken();
 			const late = !c && gaveUp.delete(head.call);
-			fileIn = { head, sha: new Sha256(), parts: [], got: 0, call: null, dropped: late };
+			fileIn = { head, sha: new Sha256(), blob: new Blob(), parts: [], inParts: 0, got: 0, call: null, dropped: late };
 			if (c) return bindFile(c);
 			if (!late) arm("file-call", FILE_CALL_MS, broken);
 			return;
@@ -744,7 +746,13 @@ export function agentLink(o: {
 			return;
 		}
 		f.sha.update(b);
+		if (f.inParts + b.length > FOLD_BYTES) {
+			f.blob = new Blob([f.blob, ...f.parts]);
+			f.parts = [];
+			f.inParts = 0;
+		}
 		f.parts.push(b);
+		f.inParts += b.length;
 		if (f.got === f.head.size) fileDone(f);
 	};
 	const bindFile = (c: Call) => {
@@ -765,7 +773,7 @@ export function agentLink(o: {
 		if (fileIn === f) fileIn = null;
 		if (f.sha.hex() !== f.head.sha256) return answer(c, { err: new AgentError("file_refused", TEXT.file_bad) });
 		// The File goes to the install tool as an argument, never on the wire.
-		run(c, { ...c.args, file: new File(f.parts as BlobPart[], f.head.name) });
+		run(c, { ...c.args, file: new File([f.blob, ...f.parts], f.head.name) });
 	};
 
 	publish();

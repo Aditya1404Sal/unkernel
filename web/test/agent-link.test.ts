@@ -863,6 +863,45 @@ test("link: a file on file is counted and hashed, a mismatch is file_refused, an
 	assert.deepEqual([w.ui().on, w.ui().state, w.s.h.letGos], [true, "ended", ["link_ended"]]);
 });
 
+test("link: a large file's parts move into a Blob every 8 MiB, so the page never holds more of it, and the File is the same bytes", async (t) => {
+	// Every Blob and File made meanwhile notes the bytes it was given from the page's own memory (not from a Blob).
+	const held: number[] = [];
+	const heap = (parts: unknown) => (parts as BlobPart[]).reduce((n: number, p) => n + (p instanceof Blob ? 0 : typeof p === "string" ? p.length : (p as ArrayBufferView).byteLength), 0);
+	const RealBlob = globalThis.Blob, RealFile = globalThis.File;
+	globalThis.Blob = class extends RealBlob {
+		constructor(parts?: BlobPart[], o?: BlobPropertyBag) {
+			held.push(heap(parts ?? []));
+			super(parts, o);
+		}
+	};
+	globalThis.File = class extends RealFile {
+		constructor(parts: BlobPart[], name: string, o?: FilePropertyBag) {
+			held.push(heap(parts));
+			super(parts, name, o);
+		}
+	};
+	t.after(() => {
+		globalThis.Blob = RealBlob;
+		globalThis.File = RealFile;
+	});
+	const w = world(t);
+	const files: File[] = [];
+	w.s.answer = async (_tool, args) => (files.push(args.file as File), { package: "org.example.big", label: "Big", version: "1" });
+	const { a } = await connected(w);
+	const data = Uint8Array.from({ length: 20 * 1024 * 1024 + 12_345 }, (_, i) => (i * 31 + (i >> 16)) & 255);
+	const sha256 = createHash("sha256").update(data).digest("hex");
+	const f = a.ch.get("file")!;
+	a.send({ t: "call", call: 21, tool: "install_app", args: { name: "big.apk", size: data.length, sha256 } });
+	f.send(json({ t: "file", call: 21, name: "big.apk", size: data.length, sha256 }));
+	for (let i = 0; i < data.length; i += PART_MAX) f.send(data.subarray(i, i + PART_MAX));
+	await until(() => resultOf(a, 21) !== undefined, "the install's answer");
+	assert.equal(resultOf(a, 21)!.ok, true);
+	assert.ok(held.length >= 3, `${held.length} Blobs and Files made`);
+	assert.ok(Math.max(...held) <= 8 * 1024 * 1024, `the page held ${Math.max(...held)} bytes at most`);
+	assert.deepEqual([files[0]!.name, files[0]!.size], ["big.apk", data.length]);
+	assert.ok(Buffer.from(await files[0]!.arrayBuffer()).equals(Buffer.from(data)), "byte for byte");
+});
+
 test("link: a file head that comes before its call waits for it up to 5 s, and one after it works", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 	const w = world(t);
