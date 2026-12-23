@@ -8,10 +8,11 @@ import { AgentError } from "./agent-error.ts";
 export type Role = "button" | "textbox" | "checkbox" | "switch" | "radio" | "image" | "text" | "list" | "web" | "slider" | "combobox" | "tab" | "group";
 export interface NodeFlags { clickable: boolean; longClickable: boolean; enabled: boolean; focused: boolean; checkable: boolean; checked: boolean; selected: boolean; scrollable: boolean; password: boolean; editable: boolean }
 /**
- * One node; index is its place in the tree's nodes, parent -1 for a window's root. name: a textbox's hint, desc, short
- * id or text (so it stays when the text changes); any other node's text, desc, hint or short id. A password's text is "".
+ * One node; index is its place in the tree's nodes, parent -1 for a window's root, o its window's place by z-order (0
+ * for the window drawn on top). name: a textbox's hint, desc, short id or text (so it stays when the text changes); any
+ * other node's text, desc, hint or short id. A password's text is "".
  */
-export interface UiNode { index: number; parent: number; depth: number; role: Role; name: string; text: string; desc: string; hint: string; id: string; bounds: [number, number, number, number]; visible: boolean; flags: NodeFlags }
+export interface UiNode { index: number; parent: number; depth: number; o: number; role: Role; name: string; text: string; desc: string; hint: string; id: string; bounds: [number, number, number, number]; visible: boolean; flags: NodeFlags }
 /** w and h are the space of the nodes' bounds (Android's logical display). */
 export interface UiTree { gen: number; w: number; h: number; pkg: string; nodes: UiNode[] }
 /** Every field given must hold. name, text and desc: a part of it, case ignored, or all of it with exact. */
@@ -53,7 +54,7 @@ export function parseTree(line: string): UiTree {
 	const out: UiNode[] = [];
 	const open: number[] = []; // open[d]: the last node at depth d
 	for (const [index, n] of nodes.entries()) {
-		if (!isRecord(n) || !whole(n.d) || typeof n.c !== "string" || !whole(n.f) || !isBox(n.b)) throw notTree(`node ${index} is not a node`);
+		if (!isRecord(n) || !whole(n.d) || !whole(n.o) || typeof n.c !== "string" || !whole(n.f) || !isBox(n.b)) throw notTree(`node ${index} is not a node`);
 		if (n.d > open.length) throw notTree(`node ${index} skips a depth`);
 		open.length = n.d;
 		const parent = open[n.d - 1] ?? -1;
@@ -66,7 +67,7 @@ export function parseTree(line: string): UiTree {
 		const visible = (bits & VISIBLE_BIT) !== 0 && Math.min(r, w) > Math.max(l, 0) && Math.min(b, h) > Math.max(t, 0);
 		const role = roleOf(n.c, flags, text, desc);
 		const name = role === "textbox" ? hint || desc || shortId(id) || text : text || desc || hint || shortId(id);
-		out.push({ index, parent, depth: n.d, role, name, text, desc, hint, id, bounds: [l, t, r, b], visible, flags });
+		out.push({ index, parent, depth: n.d, o: n.o, role, name, text, desc, hint, id, bounds: [l, t, r, b], visible, flags });
 	}
 	return { gen, w, h, pkg, nodes: out };
 }

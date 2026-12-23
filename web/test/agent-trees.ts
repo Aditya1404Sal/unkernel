@@ -10,28 +10,30 @@ export const ON = F.visible | F.enabled;
 export const TAP = ON | F.click;
 
 export type Box = [number, number, number, number];
-export interface LineNode { d: number; c: string; t?: string; e?: string; i?: string; n?: string; b: Box; f: number }
+/** o: the node's window place, 0 for the window drawn on top (0 when left out). */
+export interface LineNode { d: number; o?: number; c: string; t?: string; e?: string; i?: string; n?: string; b: Box; f: number }
 
 /** One tree line as the helper writes it: every string field present, nodes in document order. */
 export function treeLine(nodes: LineNode[], o: { gen?: number; w?: number; h?: number; pkg?: string } = {}): string {
 	return JSON.stringify({
 		gen: o.gen ?? 7, w: o.w ?? 1080, h: o.h ?? 1920, pkg: o.pkg ?? "com.example.app",
-		nodes: nodes.map((n) => ({ d: n.d, c: n.c, t: n.t ?? "", e: n.e ?? "", i: n.i ?? "", n: n.n ?? "", b: n.b, f: n.f })),
+		nodes: nodes.map((n) => ({ d: n.d, o: n.o ?? 0, c: n.c, t: n.t ?? "", e: n.e ?? "", i: n.i ?? "", n: n.n ?? "", b: n.b, f: n.f })),
 	});
 }
 
-interface El extends Omit<LineNode, "d"> { kids: El[] }
+interface El extends Omit<LineNode, "d" | "o"> { kids: El[] }
 type Words = Pick<LineNode, "t" | "e" | "i" | "n">;
 const el = (c: string, b: Box, f: number, s: Words = {}, kids: El[] = []): El => ({ c, b, f, ...s, kids });
 
+/** The windows' nodes in document order; each window's place is its place in roots, 0 for the first. */
 function flat(roots: El[]): LineNode[] {
 	const out: LineNode[] = [];
-	const walk = (x: El, d: number) => {
+	const walk = (x: El, d: number, o: number) => {
 		const { kids, ...n } = x;
-		out.push({ d, ...n });
-		for (const k of kids) walk(k, d + 1);
+		out.push({ d, o, ...n });
+		for (const k of kids) walk(k, d + 1, o);
 	};
-	for (const r of roots) walk(r, 0);
+	roots.forEach((r, o) => walk(r, 0, o));
 	return out;
 }
 

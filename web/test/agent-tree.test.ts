@@ -335,7 +335,7 @@ test("find: an old ref finds its node after a line was added above it", () => {
 	const offs = snap.nodes.filter((s) => s.name === "Off");
 	assert.equal(offs.length, 2, "Hotspot & tethering and Data Saver both say Off");
 	const list = t.nodes.find((n) => n.role === "list")!;
-	const added: LineNode = { d: list.depth + 1, c: W + "TextView", t: "Mobile network", f: ON, b: [0, 431, 1080, 500] };
+	const added: LineNode = { d: list.depth + 1, o: 0, c: W + "TextView", t: "Mobile network", f: ON, b: [0, 431, 1080, 500] };
 	const t2 = edited(SETTINGS_TREE, list.index + 1, 0, [added]);
 	const second = refs.find(t2, { ref: offs[1]!.ref });
 	const saver = t2.nodes.find((n) => n.name === "Data Saver")!;
@@ -361,13 +361,14 @@ test("find: an old ref whose node is gone is stale_ref", () => {
 });
 
 test("parseTree: a line that is not a tree throws, an empty tree has no nodes", () => {
-	const node = { d: 0, c: W + "Button", t: "", e: "", i: "", n: "", b: [0, 0, 10, 10], f: 0 };
+	const node = { d: 0, o: 0, c: W + "Button", t: "", e: "", i: "", n: "", b: [0, 0, 10, 10], f: 0 };
 	const line = (o: Record<string, unknown>) => JSON.stringify({ gen: 1, w: 1080, h: 1920, pkg: "p", nodes: [node], ...o });
 	const bad = [
 		"", "tree", "[]", "null", '"x"', '{"gen":1}', line({ nodes: {} }), line({ gen: -1 }), line({ w: 0 }), line({ h: 1.5 }), line({ pkg: 3 }),
 		line({ nodes: [null] }), line({ nodes: [{ ...node, d: 1 }] }), line({ nodes: [node, { ...node, d: 2 }] }), line({ nodes: [{ ...node, c: 1 }] }),
 		line({ nodes: [{ ...node, t: 5 }] }), line({ nodes: [{ ...node, t: 5, f: 128 }] }), line({ nodes: [{ ...node, b: [0, 0, 10] }] }), line({ nodes: [{ ...node, b: [0, 0, 10, "x"] }] }),
 		line({ nodes: [{ ...node, f: -1 }] }), line({ nodes: [{ ...node, f: 1.5 }] }), line({ nodes: [{ ...node, d: undefined }] }),
+		line({ nodes: [{ ...node, o: undefined }] }), line({ nodes: [{ ...node, o: -1 }] }), line({ nodes: [{ ...node, o: 0.5 }] }), line({ nodes: [{ ...node, o: "0" }] }),
 	];
 	for (const l of bad) assert.throws(() => parseTree(l), Error, l);
 
@@ -378,11 +379,21 @@ test("parseTree: a line that is not a tree throws, an empty tree has no nodes", 
 	const t = parseTree(line({ nodes: [node, { ...node, d: 1 }, { ...node, d: 2 }, { ...node, d: 1 }, node] }));
 	assert.deepEqual(t.nodes.map((n) => [n.index, n.parent, n.depth]), [[0, -1, 0], [1, 0, 1], [2, 1, 2], [3, 0, 1], [4, -1, 0]]);
 	// Missing text fields are empty; the fixtures are trees of a real screen's size.
-	assert.equal(parseTree(line({ nodes: [{ d: 0, c: W + "View", b: [0, 0, 1, 1], f: 0 }] })).nodes[0]!.name, "");
+	assert.equal(parseTree(line({ nodes: [{ d: 0, o: 0, c: W + "View", b: [0, 0, 1, 1], f: 0 }] })).nodes[0]!.name, "");
 	for (const fixture of [SETTINGS_TREE, FENNEC_FORM_TREE, PERMISSION_TREE, LOGIN_TREE]) {
 		const n = parseTree(fixture).nodes.length;
 		assert.ok(n >= 78 && n <= 174, `${n} nodes`);
 	}
+});
+
+test("parseTree: each node keeps its window's place o, 0 for the window drawn on top", () => {
+	const t = parseTree(PERMISSION_TREE);
+	assert.deepEqual(t.nodes.filter((n) => n.parent < 0).map((n) => [n.index, n.o]), [[0, 0], [10, 1]]);
+	// Every node has its window root's place.
+	const rootOf = (i: number): number => (t.nodes[i]!.parent < 0 ? i : rootOf(t.nodes[i]!.parent));
+	for (const n of t.nodes) assert.equal(n.o, t.nodes[rootOf(n.index)]!.o, `node ${n.index}`);
+	assert.equal(t.nodes.find((n) => n.name === "Take a photo")!.o, 1);
+	assert.equal(t.nodes.find((n) => n.name === "Don't allow")!.o, 0);
 });
 
 test("snapshot: a password field shows no text, only its name and \"password\"", () => {
