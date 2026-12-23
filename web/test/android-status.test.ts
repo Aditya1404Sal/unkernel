@@ -73,6 +73,10 @@ test("statusText: [agent] says link on|off, ai none|connected|driving and intern
 	for (const state of ["paused", "asking", "person", "saving"] as const) assert.match(agentOf(ui({ state })), /ai: connected/, state);
 	assert.match(agentOf(ui({ link: link(true), state: "driving", net: "program" })), /ai: driving/);
 	assert.match(agentOf(ui({ state: "stopped" })), /ai: none/);
+	assert.match(agentOf(ui({ by: "person", state: "stopped", link: link(true) })), /ai: none/, "a person's Stop lets the AI go");
+	// A phone the AI opened keeps its link after Stop: its AI is still connected (Let the AI go on).
+	assert.match(agentOf(ui({ by: "agent", state: "stopped", link: link(true) })), /ai: connected/);
+	assert.match(agentOf(ui({ by: "agent", state: "stopped", link: link(false) })), /ai: none/);
 	assert.match(agentOf(ui({ link: link(false) })), /link: off/);
 	// Whatever the AI's name, a step, a reason, a note or the link hold, none of it reaches the file.
 	const leak = "https://wasmdroid.dev/ai#ai=SECRET123 maple river 10.0.2.15 token-zzz";

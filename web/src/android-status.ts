@@ -123,9 +123,13 @@ const screenText = (s: DeviceUi["screen"], own?: StatusInput["own"]): string => 
 	const p = SCREENS[s.preset];
 	return `${SCREEN_NAMES[s.preset]}, ${SCREEN_SIZE(p.w, p.h, p.dpi)}`;
 };
-/** The [agent] section: three fixed words, never the link, the AI's name, an address, a step, a reason or a token. */
+/**
+ * The [agent] section: three fixed words, never the link, the AI's name, an address, a step, a reason or a token. A
+ * phone the AI opened keeps its link after Stop, and so its AI.
+ */
 function agentLines(a: AgentUi): string[] {
-	const ai = a.state === "driving" ? "driving" : a.state === "off" || a.state === "stopped" ? "none" : "connected";
+	const kept = a.state === "stopped" && a.by === "agent" && !!a.link?.on;
+	const ai = a.state === "driving" ? "driving" : (a.state === "off" || a.state === "stopped") && !kept ? "none" : "connected";
 	return [`link: ${STATUS_AGENT.link[a.link?.on ? "on" : "off"]}`, `ai: ${STATUS_AGENT.ai[ai]}`, `internet: ${STATUS_AGENT.internet[a.net]}`];
 }
 const RELAY: Record<AdbUi["relay"], string> = { unknown: "not looked for", checking: "looking", running: "running", old: "an older version", none: "not found" };
