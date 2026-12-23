@@ -14,7 +14,7 @@ import { TEST_SITE } from "../../wasmdroid.ts";
 import {
 	AI_BROWSER, AI_COPY_REFUSED, AI_GO_ON, AI_LABEL, AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET, AI_NET_NOW, AI_NOW,
 	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, otherLine, relayNote, setupLines, type RelayOs,
+	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, needsYou, otherLine, relayNote, setupLines, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import {
@@ -185,7 +185,7 @@ function stepIcon(s: AgentStep): ReactNode {
 	if (s.by === "person") return <PersonIcon size={14} />;
 	if (s.by === "link") return UNLINKED.has(s.text) ? <UnlinkIcon size={14} /> : <LinkIcon size={14} />;
 	const t = s.text;
-	if (t.startsWith("Needs you")) return <HandIcon size={14} />;
+	if (t.startsWith(needsYou(""))) return <HandIcon size={14} />;
 	if (/^(Tap|Long press) /.test(t)) return <PointerIcon size={14} />;
 	if (/^(Type|Press) /.test(t)) return <KeyboardIcon size={14} />;
 	if (/^(Swipe|Scroll) /.test(t)) return <SwipeIcon size={14} />;

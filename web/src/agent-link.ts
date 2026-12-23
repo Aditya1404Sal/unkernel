@@ -6,7 +6,6 @@
 import { AgentError } from "./agent-error.ts";
 import type { pacedClock } from "./agent-clock.ts";
 import type { AgentNet } from "./agent-net.ts";
-import { OPEN_TEXT } from "./agent-open.ts";
 import {
 	MESSAGE_MIN, PART_MAX, WIRE_V, decodeFileHead, decodeFromProgram, encodeFromPage, listStateOf, whoOf, type ByeWhy, type FileHead, type FromPage,
 } from "./agent-wire.ts";
@@ -20,6 +19,7 @@ import {
 } from "./share-key.ts";
 import { SignalRefused, PING_MS, linkUrl, sdpFingerprint, sdpWithoutAddresses, type ClientMsg, type LinkMsg, type Signal } from "./share-signal.ts";
 import { pathOf, type PeerEnv, type Via } from "./share.ts";
+import { OPEN_TEXT } from "./wasmdroid-text.ts";
 
 /** The link's path on the site: `<origin>/ai#ai=<secret>`. */
 export const LINK_PATH = "/ai";

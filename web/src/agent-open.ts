@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // A tab the relay on this computer opened for an AI agent (agent=1): its secret and open id from the first script, its
-// check-in on the relay's /agent/, its phone claimed before the human check or refused, and the texts it shows.
+// check-in on the relay's /agent/, its phone claimed before the human check or refused, and the texts it shows
+// (wasmdroid-text.ts OPEN_TEXT).
 
 import { pageClock, type AgentClock } from "./agent-clock.ts";
 import { AgentError, type AgentCode } from "./agent-error.ts";
@@ -9,6 +10,7 @@ import { ANDROID_VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { NAME_OK } from "./phone-names.ts";
 import type { PhoneKey } from "./saved-phones.ts";
 import { FP_RE, LINK_NAMES, SECRET_RE, shareKeys } from "./share-key.ts";
+import { OPEN_TEXT } from "./wasmdroid-text.ts";
 
 export const AGENT_PROTOCOL = "wasmdroid-agent.1", AGENT_PATH = "/agent/";
 /** The function android.html's first script defines on an agent tab: it gives `<secret>&<open id>` once and deletes itself. */
@@ -29,21 +31,6 @@ const REFUSE_WHYS: readonly AgentCode[] = ["name_taken", "browser_full", "phone_
 export interface OpenFacts { name: string; fresh: boolean; android: AndroidVersion; lite: boolean; screen: OpenScreen; fp: string }
 export type ToTab = ({ t: "opened" } & OpenFacts) | { t: "busy"; why: "expired" };
 export type FromTab = { t: "open"; v: number; id: string; room: string } | { t: "claimed"; name: string; continued: boolean } | { t: "refused"; why: (typeof BUSY_WHYS)[number] };
-
-/** What an agent tab says to the person (the owner's words, 2026-12-23). */
-export const OPEN_TEXT = {
-	expired: "This link from the AI has expired.",
-	unreachable: "This tab could not reach the AI's program on this computer. You can close this tab.",
-	reloaded: "This tab was opened by the AI. Its link ended with the reload.",
-	refused: "The AI asked for a phone this browser cannot give it. You can close this tab.",
-	closed: "The AI closed this phone. You can close this tab.",
-	left: (name: string) => `The AI left. This phone is saved as ${name}.`,
-	leftUnsaved: "The AI left. This phone could not be saved.",
-	allow: "Press Allow in Chrome's question.",
-	human: "Finish the human check below.",
-	yours: "This tab is the AI's phone. Open yours in another tab.",
-	notContinued: "The AI's phone could not continue here. Its save stays in this browser.",
-} as const;
 
 /** The agent's mark for a save of phone `key` (phone.json's `by`): only the phone the agent tab claimed (`run`), never a person's. */
 export const agentMark = (key: PhoneKey, run: { key: PhoneKey } | null): { by?: "agent" } =>

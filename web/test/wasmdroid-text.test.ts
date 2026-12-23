@@ -9,7 +9,7 @@ import { lanLine } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
 	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, agentRelayLine, linkHint, linkLine, otherLine, setupLines,
+	AI_STEPS, OPEN_TEXT, SESSION_ROWS, agentRelayLine, linkHint, linkLine, needsYou, otherLine, setupLines,
 } from "../src/wasmdroid-text.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { readFileSync } from "node:fs";
@@ -1425,4 +1425,31 @@ test("text: About names the AI link and agent.sh", () => {
 	assert.match(all, /accept/);
 	const about = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
 	assert.match(about, /ABOUT_AI\.map/);
+});
+
+test("text: an agent tab's texts and the session's own Steps rows are here, with their words, and their modules import them", () => {
+	assert.deepEqual({ ...OPEN_TEXT, left: OPEN_TEXT.left("made-up-phone-7") }, {
+		expired: "This link from the AI has expired.",
+		unreachable: "This tab could not reach the AI's program on this computer. You can close this tab.",
+		reloaded: "This tab was opened by the AI. Its link ended with the reload.",
+		refused: "The AI asked for a phone this browser cannot give it. You can close this tab.",
+		closed: "The AI closed this phone. You can close this tab.",
+		left: "The AI left. This phone is saved as made-up-phone-7.",
+		leftUnsaved: "The AI left. This phone could not be saved.",
+		allow: "Press Allow in Chrome's question.",
+		human: "Finish the human check below.",
+		yours: "This tab is the AI's phone. Open yours in another tab.",
+		notContinued: "The AI's phone could not continue here. Its save stays in this browser.",
+	});
+	assert.deepEqual(SESSION_ROWS, {
+		tookOver: "You took over", letType: "You let the AI type it", letDo: "You let the AI do it", touched: "You touched the phone",
+		handedBack: "You handed back", resumed: "You resumed the AI", stopped: "You stopped the AI", goOn: "You let the AI go on",
+	});
+	assert.equal(needsYou("made-up reason"), "Needs you: made-up reason");
+	const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+	assert.ok(!src("agent-open.ts").includes("export const OPEN_TEXT"), "agent-open.ts imports them");
+	assert.match(src("agent-open.ts"), /import \{ OPEN_TEXT \} from "\.\/wasmdroid-text\.ts";/);
+	const session = src("android-agent.ts");
+	assert.ok(!/row\((`|")(You |Needs you)/.test(session), "no row's words in android-agent.ts");
+	assert.match(session, /import \{ SESSION_ROWS, needsYou \} from "\.\/wasmdroid-text\.ts";/);
 });

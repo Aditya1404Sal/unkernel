@@ -12,6 +12,7 @@ import { takeShot } from "./agent-shot.ts";
 import { Refs, parseTree, type Locator, type Target, type UiTree } from "./agent-tree.ts";
 import type { TouchDevice } from "./android-input.ts";
 import { REASON_CHARS, STEP_CHARS, androidUi, uiAgent, uiAgentStep, type AgentState, type AskKind } from "./android-ui.ts";
+import { SESSION_ROWS, needsYou } from "./wasmdroid-text.ts";
 
 export type AgentTool = "screenshot" | "snapshot" | "tap" | "fill" | "type" | "press" | "swipe" | "scroll" | "wait_for" | "install_app" | "launch_app" | "stop_app" | "list_apps" | "open_url" | "logs" | "crashes" | "ask_person";
 
@@ -365,7 +366,7 @@ export function agentSession(o: {
 			ask = { kind, reason, choice: null, wait: null };
 			secretUntil = 0;
 			st = "asking";
-			row(`Needs you: ${reason}`, "ai");
+			row(needsYou(reason), "ai");
 			publish();
 		}
 		const a = ask!;
@@ -468,14 +469,14 @@ export function agentSession(o: {
 			act?.release();
 			if (current && current.tool !== "ask_person") current.ac.abort(fail("person_turn", TEXT.person_turn));
 			st = "person";
-			row("You took over", "person");
+			row(SESSION_ROWS.tookOver, "person");
 			publish();
 			return;
 		}
 		const types = a.kind === "password" || a.kind === "code";
 		if (types) secretUntil = clock.now() + SECRET_MS;
 		st = "driving";
-		row(types ? "You let the AI type it" : "You let the AI do it", "person");
+		row(types ? SESSION_ROWS.letType : SESSION_ROWS.letDo, "person");
 		give(a, "ai");
 		publish();
 		armIdle();
@@ -515,7 +516,7 @@ export function agentSession(o: {
 			interrupt(fail("paused_by_person", TEXT.paused_by_person));
 			stopIdle();
 			st = "paused";
-			row("You touched the phone", "person");
+			row(SESSION_ROWS.touched, "person");
 			publish();
 		},
 		choose,
@@ -523,7 +524,7 @@ export function agentSession(o: {
 			const a = ask;
 			if (st !== "person" || !a) return;
 			st = "driving";
-			row("You handed back", "person");
+			row(SESSION_ROWS.handedBack, "person");
 			give(a, "person");
 			publish();
 			armIdle();
@@ -531,7 +532,7 @@ export function agentSession(o: {
 		resume() {
 			if (st !== "paused") return;
 			st = "driving";
-			row("You resumed the AI", "person");
+			row(SESSION_ROWS.resumed, "person");
 			publish();
 			armIdle();
 		},
@@ -544,7 +545,7 @@ export function agentSession(o: {
 			ask = null;
 			secretUntil = 0;
 			st = "stopped";
-			row("You stopped the AI", "person");
+			row(SESSION_ROWS.stopped, "person");
 			publish();
 			// The design's Stop on a person's phone turns the link off: the AI is let go and the state stays stopped.
 			if (by === "person") {
@@ -556,7 +557,7 @@ export function agentSession(o: {
 			if (st !== "stopped") return;
 			if (held) {
 				st = "accepted";
-				row("You let the AI go on", "person");
+				row(SESSION_ROWS.goOn, "person");
 			} else st = "off";
 			publish();
 		},

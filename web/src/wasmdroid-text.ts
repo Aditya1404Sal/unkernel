@@ -1116,6 +1116,28 @@ export const LINK_ROWS: Readonly<Record<LinkRow, string>> = {
 	back: "The connection is back", noPath: "The AI could not connect", old: "The AI's program is older than this page",
 };
 
+/** What an agent tab says to the person (agent-open.ts, agent-link.ts, android.ts; the owner's words, 2026-12-23). */
+export const OPEN_TEXT = {
+	expired: "This link from the AI has expired.",
+	unreachable: "This tab could not reach the AI's program on this computer. You can close this tab.",
+	reloaded: "This tab was opened by the AI. Its link ended with the reload.",
+	refused: "The AI asked for a phone this browser cannot give it. You can close this tab.",
+	closed: "The AI closed this phone. You can close this tab.",
+	left: (name: string) => `The AI left. This phone is saved as ${name}.`,
+	leftUnsaved: "The AI left. This phone could not be saved.",
+	allow: "Press Allow in Chrome's question.",
+	human: "Finish the human check below.",
+	yours: "This tab is the AI's phone. Open yours in another tab.",
+	notContinued: "The AI's phone could not continue here. Its save stays in this browser.",
+} as const;
+
+/** The session's own rows in the Steps (android-agent.ts): what the person did, and the AI's ask for the person. */
+export const SESSION_ROWS = {
+	tookOver: "You took over", letType: "You let the AI type it", letDo: "You let the AI do it", touched: "You touched the phone",
+	handedBack: "You handed back", resumed: "You resumed the AI", stopped: "You stopped the AI", goOn: "You let the AI go on",
+} as const;
+export const needsYou = (reason: string) => `Needs you: ${reason}`;
+
 /**
  * The badge over the stage (AgentBadge.tsx, agent-badge.ts badgeOf): each row as its bold start and the rest, for screen
  * readers its name; the words open the AI panel.

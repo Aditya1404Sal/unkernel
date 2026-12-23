@@ -18,7 +18,7 @@ import { agentNet, type AgentNet, type Channel } from "../src/agent-net.ts";
 import { PART_MAX, whoOf } from "../src/agent-wire.ts";
 import { agentSession, type AgentApi, type AgentTool } from "../src/android-agent.ts";
 import { agentOf, androidUi, uiAgent, type AgentState } from "../src/android-ui.ts";
-import { OPEN_TEXT } from "../src/agent-open.ts";
+import { OPEN_TEXT } from "../src/wasmdroid-text.ts";
 import { LINK_NAMES, commitOf, helloMac, newSecret, shareKeys } from "../src/share-key.ts";
 import { linkUrl, roomLink } from "../src/share-signal.ts";
 import type { PeerEnv } from "../src/share.ts";

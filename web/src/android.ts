@@ -157,7 +157,7 @@ import { agentTitle } from "./agent-badge.ts";
 import { agentLink } from "./agent-link.ts";
 import { AgentError } from "./agent-error.ts";
 import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
-import { OPEN_TEXT, agentMark, openTab, saveAgain, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
+import { agentMark, openTab, saveAgain, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -196,7 +196,7 @@ import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, is
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
-import { FILES_ENDED, OPEN_NOT_SAVED, OPEN_UNREADABLE_TIP, RUNS_OTHER_OPEN, START_GONE, START_WAITS, openAskNote, openAskTitle, openMissed, openedHere } from "./wasmdroid-text.ts";
+import { FILES_ENDED, OPEN_NOT_SAVED, OPEN_TEXT, OPEN_UNREADABLE_TIP, RUNS_OTHER_OPEN, START_GONE, START_WAITS, openAskNote, openAskTitle, openMissed, openedHere } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { prefetchVersion, switchSet } from "./android-prefetch-version.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";

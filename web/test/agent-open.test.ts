@@ -11,9 +11,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
 import {
-	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_TEXT, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openTab,
+	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openTab,
 	agentMark, saveAgain, takeAgentOpen, type FromTab, type OpenFacts,
 } from "../src/agent-open.ts";
+import { OPEN_TEXT } from "../src/wasmdroid-text.ts";
 import { AgentError } from "../src/agent-error.ts";
 import { ANDROID_VERSIONS } from "../src/android-versions.ts";
 import { NAME_OK, cleanName } from "../src/phone-names.ts";
