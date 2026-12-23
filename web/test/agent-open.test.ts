@@ -29,6 +29,13 @@ const SEARCH = "?android=17&new=1&agent=1&screen=480&lite=1&wisp=ws://127.0.0.1:
 const WISP = "ws://127.0.0.1:6002/";
 const HTML = readFileSync(new URL("../android.html", import.meta.url), "utf8");
 const flush = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r)); };
+/** The check-in's socket, once openTab made it (after the room's keys, which WebCrypto makes in real time). */
+async function socketOf<T>(made: T[]): Promise<T> {
+	const from = performance.now();
+	while (!made.length && performance.now() - from < 10_000) await flush(1);
+	assert.ok(made.length, "no check-in socket");
+	return made[0]!;
+}
 const storageOf = (m: Map<string, string>, calls: string[][]) => ({
 	getItem: (k: string) => (calls.push(["getItem", k]), m.get(k) ?? null),
 	setItem: (k: string, v: string) => (calls.push(["setItem", k, v]), void m.set(k, v)),
@@ -186,9 +193,8 @@ test("open: opened, then claimAgentPhone, then claimed, all before the human che
 		},
 		stop: (t) => void order.push(`stop ${t}`), close: () => void order.push("close"),
 	});
-	await flush();
+	const ws = await socketOf(made);
 	assert.equal(made.length, 1);
-	const ws = made[0]!;
 	assert.deepEqual([ws.url, ws.protocol], [`ws://127.0.0.1:6002${AGENT_PATH}`, AGENT_PROTOCOL]);
 	assert.deepEqual([AGENT_PATH, AGENT_PROTOCOL], ["/agent/", "wasmdroid-agent.1"]);
 	// While the socket waits, Chrome may ask about the local network: the badge says what to press, and no more once it opened.
@@ -213,7 +219,7 @@ test("open: opened, then claimAgentPhone, then claimed, all before the human che
 		claim: async () => { throw new AgentError("name_taken", "made-up"); },
 		stop: (t) => void order2.push(`stop ${t}`), close: () => void order2.push("close"),
 	});
-	await flush();
+	await socketOf(second.made);
 	second.made[0]!.open();
 	second.made[0]!.tell({ ...OPENED, name: "groceries" });
 	assert.equal(await run2, null);
@@ -250,7 +256,7 @@ test("open: a busy answer shows \"This link from the AI has expired.\" and start
 			claim: async () => (claims++, { name: "x", continued: false }), stop: (t) => void said.push(t), close: () => void closes++,
 		});
 		await flush();
-		await play(made[0], c);
+		await play(wisp ? made[0] : await socketOf(made), c);
 		assert.equal(await run, null, what);
 		assert.deepEqual([said, claims, closes], [[OPEN_TEXT.expired], 0, 0], what);
 		assert.ok(made.every((w) => w.closed || w.readyState === 3), `${what}: the socket closed`);
@@ -332,8 +338,7 @@ test("open: an Android version this site does not serve is refused bad_target, w
 		claim: async () => { throw new AgentError("bad_target", "made-up"); },
 		stop: (t) => void said.push(t), close: () => void closes++,
 	});
-	await flush();
-	made[0]!.open();
+	(await socketOf(made)).open();
 	made[0]!.tell({ ...OPENED, android: "15", lite: false });
 	assert.equal(await run, null, "a known refusal: nothing thrown on");
 	assert.deepEqual(JSON.parse(made[0]!.sent[1]!), { t: "refused", why: "bad_target" });
@@ -416,8 +421,7 @@ test("open: a relay this tab cannot reach says so, not that the link expired; a 
 			took: { secret: S, open: I }, wisp: WISP, WebSocket: WS, clock: fakeClock().clock,
 			claim: async () => (claims++, { name: "x", continued: false }), stop: (t) => void said.push(t), close: () => void closes++,
 		});
-		await flush();
-		play(made[0]!);
+		play(await socketOf(made));
 		assert.equal(await run, null, what);
 		assert.deepEqual([said, claims, closes], [[OPEN_TEXT.unreachable], 0, 0], what);
 	}
