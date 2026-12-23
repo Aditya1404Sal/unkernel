@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Aditya Salunkhe -->
+<!--
+  /ai.html (the site serves it at /ai): the page an AI link opens, for people and for AIs that fetch it. The link's
+  secret is in its fragment, which no request carries; the first script takes it out of the address bar before
+  anything else. Inline CSS, nothing from another origin.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+	// The link's secret is in the fragment: out of the address bar and this history entry before anything else.
+	if (location.hash) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>wasmdroid: a phone link for an AI agent</title>
+<style>
+	:root { color-scheme: light dark; --bg: #fff; --fg: #1d2330; --dim: #5a6475; --link: #0b57d0; --rule: #d9dde5; --code: #f2f4f8; }
+	@media (prefers-color-scheme: dark) { :root { --bg: #0e1118; --fg: #e3e6ee; --dim: #9aa3b5; --link: #8ab4f8; --rule: #2a3040; --code: #1a1f2b; } }
+	body { margin: 0; padding: 2rem 1rem 3rem; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+	main { max-width: 42rem; margin: 0 auto; }
+	h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+	h2 { font-size: 1.1rem; margin: 2rem 0 .4rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+	p, ul { margin: .4rem 0; }
+	ul { padding-left: 1.25rem; }
+	a { color: var(--link); }
+	code { font: .9rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: .1rem .3rem; border-radius: 4px; overflow-wrap: anywhere; }
+	.back, .note { color: var(--dim); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<p class="back"><a href="./">Back to wasmdroid</a></p>
+<h1>A phone link for an AI agent</h1>
+<p>This is a wasmdroid phone link for an AI agent. Add wasmdroid's program to your agent once (the agent.sh command), then call connect_phone with this whole link.</p>
+<p class="note">The link's secret is the part after #ai=, which no request carries. This page took it out of the address bar, so it is not in your history. To use the link, copy it again from the phone's AI panel and paste it into your agent.</p>
+
+<h2 id="set-up">Add the program to your agent, once</h2>
+<p>On the agent's computer, macOS or Linux, in a terminal:</p>
+<p><code>curl -fsSL https://wasmdroid.dev/agent.sh | sh</code></p>
+<p>Windows, in PowerShell:</p>
+<p><code>irm https://wasmdroid.dev/agent.ps1 | iex</code></p>
+<p>It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there. Any other client: this command, with the argument mcp (an MCP server on stdio):</p>
+<ul>
+<li>macOS or Linux: <code>~/.wasmdroid-relay/wasmdroid-relay</code></li>
+<li>Windows: <code>$env:USERPROFILE\.wasmdroid-relay\wasmdroid-relay.exe</code></li>
+</ul>
+
+<h2 id="for-agents">For an AI agent</h2>
+<p>Call the tool connect_phone with the whole link, from https:// to the end of its #ai= part. The phone's person then sees your program's name and two check words on the phone's page, and presses Accept.</p>
+
+<h2 id="allow">Questions to allow</h2>
+<ul>
+<li>macOS may ask your terminal app (or your AI client) to find devices on your local network the first time a phone connects: allow it.</li>
+<li>Windows may ask whether wasmdroid-relay may use your networks the first time a phone connects: allow it on private networks.</li>
+<li>Chrome may ask whether the wasmdroid page may find devices on your local network: press Allow.</li>
+</ul>
+</main>
+</body>
+</html>
