@@ -8,7 +8,9 @@
 // full screen and before the phone runs. The steps are read politely, a card at once.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { badgeOf, badgeStrip, cardKey, cardTakesFocus, focusAfter, leaveFull, panelFocus, type Badge, type BadgeButton, type BadgeRow } from "../../agent-badge.ts";
+import {
+	badgeOf, badgeStrip, cardDescribedBy, cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus, type Badge, type BadgeButton, type BadgeRow,
+} from "../../agent-badge.ts";
 import { agentApi, agentLinkApi, agentOf, agentStop, shareArrives, uiAgentPanel, useAndroidUi } from "../../android-ui.ts";
 import {
 	AI_GO_ON, ASK_KINDS, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_SHOW_SWITCH, BADGE_STOP, BADGE_TIP,
@@ -83,13 +85,18 @@ export function AgentBadge() {
 	const was = useRef<Badge["card"]>(null);
 	// After a press that keeps the badge, the focus goes back into it (its first button, or the card).
 	const refocus = useRef(false);
+	// The focus is in a card (the card or a choice): a card that goes by itself gives it to the phone.
+	const inCard = useRef(false);
 	useEffect(() => {
-		if (cardTakesFocus(was.current, b?.card ?? null)) bar.current?.focus({ preventScroll: true });
+		const card = b?.card ?? null;
+		if (cardTakesFocus(was.current, card)) bar.current?.focus({ preventScroll: true });
+		else if (cardLeaves(was.current, card, inCard.current)) document.getElementById("fb")?.focus({ preventScroll: true });
 		else if (refocus.current && bar.current && !bar.current.contains(document.activeElement)) {
 			(b?.card ? bar.current : bar.current.querySelector<HTMLElement>(".ai-act") ?? bar.current.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
 		}
 		refocus.current = false;
-		was.current = b?.card ?? null;
+		if (!card) inCard.current = false;
+		was.current = card;
 	});
 	if (!b) return null;
 	const press = pressOf(refocus);
@@ -119,8 +126,8 @@ export function AgentBadge() {
 	return (
 		<div className="ai-top">
 			<section ref={bar} className="ai-bar" data-state={b.row} role={b.card ? "alertdialog" : undefined} aria-label={b.card ? undefined : BADGE_LABEL}
-				aria-labelledby={titleId} aria-describedby={b.card === "ask" ? "ai-ask-reason" : b.card === "accept" ? "ai-who ai-words ai-words-note" : undefined}
-				aria-live={b.card ? "assertive" : undefined} tabIndex={b.card ? -1 : undefined} onKeyDown={key}>
+				aria-labelledby={titleId} aria-describedby={cardDescribedBy(b)} aria-live={b.card ? "assertive" : undefined} tabIndex={b.card ? -1 : undefined} onKeyDown={key}
+				onFocus={() => void (inCard.current = !!b.card)} onBlur={(e) => void (inCard.current = !!b.card && !!bar.current?.contains(e.relatedTarget as Node | null))}>
 				<div className="ai-row">
 					{say}
 					{acts.length > 0 && (

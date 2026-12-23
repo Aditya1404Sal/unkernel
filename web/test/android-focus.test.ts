@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cardKey, cardTakesFocus, focusAfter, leaveFull, panelFocus } from "../src/agent-badge.ts";
+import { cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus } from "../src/agent-badge.ts";
 import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
 
 const L = 1004, R = 1218, OFF = 1348;
@@ -67,7 +67,7 @@ test("focus: each card takes the focus, cardKey makes Enter choose nothing, and 
 	for (const b of ["stop", "resume", "go_on"] as const) assert.equal(focusAfter(b), "badge", b);
 	// The badge does so: the card's section takes the focus, its keys go through cardKey, the phone is the canvas.
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
-	assert.match(badge, /if \(cardTakesFocus\(was\.current, b\?\.card \?\? null\)\) bar\.current\?\.focus\(\{ preventScroll: true \}\);/);
+	assert.match(badge, /const card = b\?\.card \?\? null;\n\t\tif \(cardTakesFocus\(was\.current, card\)\) bar\.current\?\.focus\(\{ preventScroll: true \}\);/);
 	assert.match(badge, /if \(cardKey\(e\.key, onButton\) === "nothing"\) e\.preventDefault\(\);/);
 	assert.match(badge, /document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\)/);
 });
@@ -107,3 +107,17 @@ test("focus: Show the switch in full screen leaves full screen first, as the pan
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
 	assert.match(badge, /function openPanel\(\) \{\n\tleaveFull\(document\);\n\tflushSync\(\(\) => uiAgentPanel\(true\)\);/, "before the panel opens");
 });
+
+test("focus: a card that goes by itself (the AI left, its time passed, the ask's wait ended) gives the phone the focus it had", () => {
+	assert.equal(cardLeaves("accept", null, true), true);
+	assert.equal(cardLeaves("ask", null, true), true);
+	assert.equal(cardLeaves("ask", null, false), false, "the focus was elsewhere: it stays there");
+	assert.equal(cardLeaves("ask", "ask", true), false, "the same card");
+	assert.equal(cardLeaves("accept", "ask", true), false, "another card takes it (cardTakesFocus)");
+	assert.equal(cardLeaves(null, null, true), false);
+	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
+	assert.match(badge, /else if \(cardLeaves\(was\.current, card, inCard\.current\)\) document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\);/);
+	assert.match(badge, /onFocus=\{\(\) => void \(inCard\.current = !!b\.card\)\}/);
+	assert.match(badge, /onBlur=\{\(e\) => void \(inCard\.current = !!b\.card && !!bar\.current\?\.contains\(e\.relatedTarget as Node \| null\)\)\}/);
+});
+

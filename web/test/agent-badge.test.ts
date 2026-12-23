@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { agentTitle, badgeOf, badgeStrip, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
+import { agentTitle, badgeOf, badgeStrip, cardDescribedBy, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import type { AgentApi } from "../src/android-agent.ts";
 import { AGENT_NONE, agentStop, agentSwitch, androidUi, setAgentApi, setAgentLinkApi, uiAgent, uiAgentHuman, type AgentUi } from "../src/android-ui.ts";
@@ -121,8 +121,15 @@ test("card: the accept card shows the words, the quoted name (plain text, at mos
 	assert.equal(ACCEPT_REFUSE_NOTE, "Not an AI you expect? Refuse, or turn the link off and nobody can use it.");
 	// Accept is the main choice, Refuse beside it.
 	assert.ok(/data-main[^>]*onClick=\{\(\) => press\("accept"\)\}/.test(card) || /onClick=\{\(\) => press\("accept"\)\}[^>]*data-main/.test(card));
+	// Its description names only the parts it shows: no name, no ai-who.
+	assert.equal(cardDescribedBy(b), "ai-who ai-words ai-words-note");
+	assert.equal(cardDescribedBy(badgeOf(ui({ link: link("asking", { words: ["maple", "river"], who: null }) }), O)!), "ai-words ai-words-note");
+	assert.equal(cardDescribedBy(badgeOf(ui({ link: link("asking", { words: null, who: null }) }), O)!), "ai-words-note");
+	assert.equal(cardDescribedBy(badgeOf(ui({ state: "asking", ask: { kind: "password", reason: "made-up reason" }, link: on }), O)!), "ai-ask-reason");
+	assert.equal(cardDescribedBy(badgeOf(ui({ state: "driving", step: "Swipe up", link: on }), O)!), undefined, "no card");
 	// The badge's section is the card: an alert dialog with the focus on it, assertive.
 	const badge = src("AgentBadge.tsx");
+	assert.match(badge, /aria-describedby=\{cardDescribedBy\(b\)\}/);
 	assert.match(badge, /role=\{b\.card \? "alertdialog" : undefined\}/);
 	assert.match(badge, /aria-live=\{b\.card \? "assertive" : undefined\}/);
 	assert.match(badge, /tabIndex=\{b\.card \? -1 : undefined\}/);

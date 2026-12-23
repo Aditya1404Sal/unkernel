@@ -133,6 +133,14 @@ export function cardKey(key: string, onButton: boolean): "nothing" | "press" {
 
 /** A card that comes up takes the focus: only when it was not up before. */
 export const cardTakesFocus = (was: Badge["card"], now: Badge["card"]): boolean => now !== null && now !== was;
+/** A card that goes by itself (no choice: the AI left, its time passed, the ask's wait ended) with the focus in it: the phone takes it. */
+export const cardLeaves = (was: Badge["card"], now: Badge["card"], focused: boolean): boolean => was !== null && now === null && focused;
+/** A card's description: the parts it shows (the accept card's name only when the AI gave one). */
+export function cardDescribedBy(b: Badge): string | undefined {
+	if (b.card === "ask") return "ai-ask-reason";
+	if (b.card !== "accept") return undefined;
+	return [b.quote !== null && "ai-who", b.words !== null && "ai-words", "ai-words-note"].filter(Boolean).join(" ");
+}
 
 /**
  * Where the focus goes after a press: to the phone after a card's choice, Hand back or the cross (the badge goes); to
