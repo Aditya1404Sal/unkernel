@@ -15,7 +15,8 @@ import { PHONE_N_KEY, savedLock } from "../src/phone-locks.ts";
 import { LEGACY, phoneLock, type PhoneEntry, type PhoneKey } from "../src/saved-phones.ts";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
-import { OPEN_KEY, TAB_PHONE_KEY, claimOpened, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
+import { AgentError } from "../src/agent-error.ts";
+import { AGENT_TABS_MAX, OPEN_KEY, TAB_PHONE_KEY, agentLock, claimAgentPhone, claimOpened, claimPhone, newKey, newTabHref, openHref, phoneClaim, pickPhone, releaseAfter, takeNewTab, type TabPick } from "../src/tab-phone.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -260,4 +261,80 @@ test("releaseAfter: the machine's end lets the tab's phone go only once its save
 	idle();
 	await done;
 	assert.equal(released, 1);
+});
+
+/** A listed phone that an agent opened (its phone.json's mark). */
+const agentEntry = (id: string, made: string | null, name: string): PhoneEntry => ({ ...entry(id, made, name), info: { name, setup: null, by: "agent" } });
+const refusedWith = (code: string) => (e: unknown) => e instanceof AgentError && e.code === code;
+
+test("claimAgentPhone: a person's phone of that name is name_taken; an agent phone continues; fresh with a taken name is name_taken", async () => {
+	const locks = fakeLocks();
+	const mine = entry(A, "2026-12-10T08:00:00Z", "shopping"), its = agentEntry(B, "2026-12-11T08:00:00Z", "groceries");
+	const list = async () => [mine, its];
+	const claim = (name: string | null, fresh = false, rand = ids(C)) => claimAgentPhone({ v: "17", locks, list, fits: all, name, fresh, n: 2, rand });
+	// Names are the same in any case and around spaces, as v11's rule keeps them apart.
+	await assert.rejects(claim("Shopping "), refusedWith("name_taken"));
+	await assert.rejects(claim("shopping", true), refusedWith("name_taken"));
+	await assert.rejects(claim("GROCERIES", true), refusedWith("name_taken"), "fresh: also an agent phone's name");
+	assert.deepEqual(await heldNow(locks), [], "a refusal holds nothing");
+	const got = await claim("groceries");
+	assert.deepEqual([got.kind, got.key, got.name, got.entry], ["continue", { v: "17", id: B }, "groceries", its]);
+	assert.deepEqual(await heldNow(locks), [`${agentLock(2)} shared`, `${savedLock("17", B)} exclusive`].sort(), "its phone's lock and the agent tab's");
+	got.held.release();
+	got.agent.release();
+	await settle();
+	// An agent phone that this page cannot run, or cannot read, is not continued, and its name stays taken.
+	await assert.rejects(claimAgentPhone({ v: "17", locks, list, fits: (e) => e.key.id !== B, name: "groceries", fresh: false, n: 2 }), refusedWith("name_taken"));
+	await assert.rejects(claimAgentPhone({ v: "17", locks, list: async () => [agentEntry(B, null, "groceries")], fits: all, name: "groceries", fresh: false, n: 2 }), refusedWith("name_taken"));
+	// A name no phone has: a new phone of that name, fresh or not; no name: a made-up one apart from the others.
+	for (const fresh of [false, true]) {
+		const n = await claim("work", fresh);
+		assert.deepEqual([n.kind, n.key, n.name, n.entry], ["new", { v: "17", id: C }, "work", undefined], String(fresh));
+		n.held.release();
+		n.agent.release();
+		await settle();
+	}
+	const made = await claim(null, false, ids(C));
+	assert.equal(made.kind, "new");
+	assert.match(made.name, /^[a-z]+-[a-z]+-\d\d$/);
+	assert.ok(!["shopping", "groceries"].includes(made.name));
+	made.held.release();
+	made.agent.release();
+	await settle();
+	assert.deepEqual(await heldNow(locks), []);
+});
+
+test("claimAgentPhone: an agent phone another tab runs is phone_busy; no free number is browser_full", async () => {
+	const locks = fakeLocks();
+	const list = async () => [agentEntry(B, "2026-12-11T08:00:00Z", "groceries")];
+	const other = await hold(locks, savedLock("17", B));
+	await assert.rejects(claimAgentPhone({ v: "17", locks, list, fits: all, name: "groceries", fresh: false, n: 1 }), refusedWith("phone_busy"));
+	assert.deepEqual(await heldNow(locks), [`${savedLock("17", B)} exclusive`], "nothing more held");
+	other();
+	await settle();
+	// The tab got no phone number: every number runs a phone in this browser.
+	await assert.rejects(claimAgentPhone({ v: "17", locks, list, fits: all, name: null, fresh: false, n: null }), refusedWith("browser_full"));
+	assert.deepEqual(await heldNow(locks), []);
+});
+
+test("claimAgentPhone: a fifth agent phone in the browser is browser_full", async () => {
+	const locks = fakeLocks();
+	const list = async () => [];
+	assert.equal(AGENT_TABS_MAX, 4);
+	assert.equal(agentLock(3), "wasmdroid.agent:3");
+	// Four agent tabs and a person's tab with their numbers.
+	const tabs = await Promise.all([0, 1, 2, 4].map((n) => hold(locks, agentLock(n), "shared")));
+	const person = await hold(locks, `wasmdroid.phone:5`);
+	await assert.rejects(claimAgentPhone({ v: "17", locks, list, fits: all, name: null, fresh: false, n: 6, rand: ids(A) }), refusedWith("browser_full"));
+	assert.ok(!(await heldNow(locks)).some((l) => l.startsWith(agentLock(6))));
+	tabs[3]!();
+	await settle();
+	const got = await claimAgentPhone({ v: "17", locks, list, fits: all, name: null, fresh: false, n: 6, rand: ids(A) });
+	assert.equal(got.kind, "new");
+	assert.ok((await heldNow(locks)).includes(`${agentLock(6)} shared`), "the tab holds its own beside its number");
+	got.held.release();
+	got.agent.release();
+	for (const r of [...tabs.slice(0, 3), person]) r();
+	await settle();
+	assert.deepEqual(await heldNow(locks), []);
 });

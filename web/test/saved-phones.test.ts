@@ -14,9 +14,10 @@ import { savedLock } from "../src/phone-locks.ts";
 import { NAME_OK } from "../src/phone-names.ts";
 import { isSaved, isUnreadable, savedPhone, type SaveWriter } from "../src/saved-phone.ts";
 import {
-	LEGACY, addPhone, freePhone, listPhones, newPhoneId, newPhoneWriter, phoneDisk, phoneIds, phoneLock, phoneSlot, removePhone, storeOf, sweepDisks, writeInfo,
+	LEGACY, addPhone, freePhone, listPhones, newPhoneId, newPhoneWriter, phoneDisk, phoneIds, phoneLock, phoneSlot, readInfo, removePhone, storeOf, sweepDisks, writeInfo,
 	type PhoneKey, type PhoneSetup,
 } from "../src/saved-phones.ts";
+import { renameInfo } from "../src/phones-drawer.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { fakeSave } from "./save-manifest.ts";
@@ -335,4 +336,53 @@ test("sweepDisks: deletes per-phone disks whose lock is free; keeps a running ph
 	// No list of databases: nothing.
 	assert.deepEqual(await sweepDisks({ locks, databases: async () => { throw new Error("no databases()"); }, remove: async () => assert.fail("removed") }), []);
 	assert.deepEqual(await heldNow(locks), []);
+});
+
+test("phones: the agent's mark outlives a rename and a save by the person", async () => {
+	const { root, tree } = fakeOpfs();
+	const v: AndroidVersion = "17", k = { v, id: A };
+	const json = (id: string) => JSON.parse(text(((tree as Tree).get("wasmdroid-phones-17").get(id) as Tree).get("phone.json")));
+	await saved(k, root);
+	await writeInfo(k, { name: "shopping", setup: null, by: "agent" }, root);
+	assert.deepEqual(await readInfo(k, root), { name: "shopping", setup: null, by: "agent" });
+	assert.deepEqual(json(A), { name: "shopping", setup: null, by: "agent" });
+	// The drawer's rename, then a save by the person (its name, then its setup: tabSaved and keepSetup), name no mark.
+	await renameInfo(k, "groceries", root);
+	await writeInfo(k, { name: "groceries", setup: null }, root);
+	await writeInfo(k, { name: "groceries", setup: SETUP }, root);
+	assert.deepEqual(await readInfo(k, root), { name: "groceries", setup: SETUP, by: "agent" });
+	assert.deepEqual(json(A), { name: "groceries", setup: SETUP, by: "agent" });
+	const list = await listPhones(v, { root, locks: fakeLocks() });
+	assert.deepEqual(list.map((p) => [p.key.id, p.info.by]), [[A, "agent"]]);
+	// A person's phone has none, and phone.json without it or with another value is a person's.
+	await saved({ v, id: B }, root);
+	await writeInfo({ v, id: B }, { name: "mine", setup: null }, root);
+	assert.deepEqual(await readInfo({ v, id: B }, root), { name: "mine", setup: null });
+	assert.deepEqual(json(B), { name: "mine", setup: null });
+	((tree as Tree).get("wasmdroid-phones-17").get(B) as Tree).set("phone.json", new TextEncoder().encode(JSON.stringify({ name: "mine", setup: null, by: "person" })));
+	assert.deepEqual(await readInfo({ v, id: B }, root), { name: "mine", setup: null });
+	await writeInfo({ v, id: B }, { name: "mine 2", setup: null }, root);
+	assert.deepEqual(json(B), { name: "mine 2", setup: null });
+});
+
+test("phones: a loaded file or a received share never carries the mark", async () => {
+	const { root, tree } = fakeOpfs();
+	const v: AndroidVersion = "17";
+	const put = (f: ReturnType<typeof fakeSave>) => async (s: SaveWriter) => { for (const [n, b] of f.parts) await s.put(n, b); };
+	// A file whose manifest says it is an agent's, and a folder whose stale phone.json carries the mark: neither passes.
+	const file = fakeSave({ name: "shopping" });
+	const marked = { ...file.m, by: "agent" } as typeof file.m;
+	await writeInfo({ v, id: B }, { name: "stale", setup: null, by: "agent" }, root);
+	const got = await addPhone(v, marked, put(file), { id: B, root });
+	assert.equal(got.name, "shopping");
+	assert.deepEqual(await readInfo(got.key, root), { name: "shopping", setup: null });
+	assert.deepEqual(JSON.parse(text(((tree as Tree).get("wasmdroid-phones-17").get(B) as Tree).get("phone.json"))), { name: "shopping", setup: null });
+	// A received share commits through newPhoneWriter: the same.
+	const share = fakeSave({ name: "shared" });
+	await writeInfo({ v, id: C }, { name: "stale too", setup: null, by: "agent" }, root);
+	const w = await newPhoneWriter(v, C, { ...share.m, by: "agent" } as typeof share.m, root);
+	await put(share)(w);
+	await w.commit(share.m);
+	assert.deepEqual(await readInfo({ v, id: C }, root), { name: "shared", setup: null });
+	assert.ok((await listPhones(v, { root, locks: fakeLocks() })).every((p) => p.info.by === undefined));
 });

@@ -60,8 +60,8 @@ export function freePhone<T>(locks: Pick<LockManager, "request"> | undefined, k:
 
 /** A phone's setup when it was saved, as the drawer shows it. */
 export interface PhoneSetup { android: AndroidVersion; screen: string; cpus: number; language: string; zone: string; location: string | null; apps: { count: number; names: string[] } | null }
-/** phone.json (LEGACY: phonesDir/legacy.json); setup null: not known. */
-export interface PhoneInfo { name: string; setup: PhoneSetup | null }
+/** phone.json (LEGACY: phonesDir/legacy.json); setup null: not known; by "agent": a phone an AI agent opened (its lasting mark). */
+export interface PhoneInfo { name: string; setup: PhoneSetup | null; by?: "agent" }
 export interface PhoneEntry { key: PhoneKey; info: PhoneInfo; saved: Saved | Unreadable }
 
 const short = (x: unknown): x is string => typeof x === "string" && x.length <= 200;
@@ -84,18 +84,27 @@ export async function readInfo(k: PhoneKey, root?: FileSystemDirectoryHandle): P
 		const text = k.id === LEGACY ? await readText(phones, LEGACY_INFO) : await readText(await phones.getDirectoryHandle(idOf(k)), INFO);
 		const o = text === null ? null : JSON.parse(text);
 		const name = cleanName(o?.name);
-		return name === null ? null : { name, setup: setupOf(o.setup) };
+		return name === null ? null : { name, setup: setupOf(o.setup), ...(o.by === "agent" ? { by: "agent" as const } : {}) };
 	} catch {
 		return null;
 	}
 }
 
-/** Writes phone `k`'s info whole (phone.json; LEGACY: legacy.json); the caller holds its lock. */
+/**
+ * Writes phone `k`'s info whole (phone.json; LEGACY: legacy.json); the caller holds its lock. An info without the
+ * agent's mark keeps a stored one (a rename, a save by the person).
+ */
 export async function writeInfo(k: PhoneKey, info: PhoneInfo, root?: FileSystemDirectoryHandle): Promise<void> {
+	const by = info.by ?? (await readInfo(k, root))?.by;
+	await putInfo(k, by ? { ...info, by } : info, root);
+}
+
+/** Writes `info` as it is: a new phone's (a loaded file, a received share) never takes a mark left in its folder. */
+async function putInfo(k: PhoneKey, info: PhoneInfo, root?: FileSystemDirectoryHandle): Promise<void> {
 	if (cleanName(info.name) !== info.name) throw new Error("the phone's name breaks the name rule");
 	const phones = await phonesFolder(k.v, root, true);
 	const dir = idOf(k) === LEGACY ? phones : await phones.getDirectoryHandle(k.id, { create: true });
-	await writeWhole(dir, k.id === LEGACY ? LEGACY_INFO : INFO, JSON.stringify({ name: info.name, setup: info.setup }));
+	await writeWhole(dir, k.id === LEGACY ? LEGACY_INFO : INFO, JSON.stringify({ name: info.name, setup: info.setup, ...(info.by === "agent" ? { by: "agent" } : {}) }));
 }
 
 /** The ids of version `v`'s phone folders (none made). */
@@ -186,7 +195,7 @@ export async function newPhoneWriter(v: AndroidVersion, id: string, m: Pick<Save
 			committed = true;
 			const taken = await namesBut(v, id, root);
 			const chosen = uniqueName(cleanName(m.name) ?? madeUpName(taken), taken);
-			await writeInfo(k, { name: chosen, setup: null }, root);
+			await putInfo(k, { name: chosen, setup: null }, root);
 			name = chosen;
 		},
 		// Once committed the phone is saved: an abort keeps it; before, its folder goes with it.

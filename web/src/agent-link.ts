@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // A phone's AI link, the page's side: the mode's secret and room, the words and the card, Accept, then the ctl, file and
 // net channels; a drop comes back on a new peer with the same certificate, and the secret lives in this closure only.
+// A tab the relay opened (opened) takes only the program the relay vouched for, with no card, and its internet stays put.
 import { AgentError } from "./agent-error.ts";
 import type { pacedClock } from "./agent-clock.ts";
 import type { AgentNet } from "./agent-net.ts";
+import { OPEN_TEXT } from "./agent-open.ts";
 import {
 	MESSAGE_MIN, PART_MAX, WIRE_V, decodeFileHead, decodeFromProgram, encodeFromPage, listStateOf, whoOf, type ByeWhy, type FileHead, type FromPage,
 } from "./agent-wire.ts";
@@ -27,8 +29,8 @@ export const linkOf = (origin: string, secret: string): string => `${origin}${LI
 export const NO_PATH_MS = 30_000, LOST_CALLS_MS = 30_000, LET_GO_MS = 60_000;
 /** After the agent's room socket goes, its ctl pong within PONG_MS; a file head waits FILE_CALL_MS for its call; a gone agent keeps its seat SEAT_MS. */
 export const PONG_MS = 2_000, FILE_CALL_MS = 5_000, SEAT_MS = 60_000;
-/** A connection "disconnected" this long is lost; a closing link's peer stays BYE_MS for its bye. */
-const DISCONNECTED_MS = 5_000, BYE_MS = 1_000;
+/** A connection "disconnected" this long is lost; a closing link's peer stays BYE_MS for its bye; an opened tab still there LEFT_OPEN_MS after its close says left-open. */
+const DISCONNECTED_MS = 5_000, BYE_MS = 1_000, LEFT_OPEN_MS = 1_000;
 /** install_app's parts move from the page's memory into a Blob (the browser's blob store) every FOLD_BYTES. */
 const FOLD_BYTES = 8 << 20;
 const TEXT = {
@@ -56,6 +58,24 @@ export interface AgentLink {
 	copy(): Promise<void>;
 	/** bye when it can. */
 	pagehide(): void;
+	/** An opened tab's machine runs now: the program hears the phone's state (no longer starting). */
+	ran(): void;
+}
+
+/** A tab the relay opened: the agent's link secret, the vouched fingerprint, and what its close and its program's end ask of the page. */
+export interface OpenedLink {
+	secret: string;
+	fp: string;
+	/** The phone's machine does not run yet: the program's list says starting. */
+	starting: () => boolean;
+	/** The phone saved under its name (the Save path); true when saved. */
+	save: () => Promise<boolean>;
+	/** The phone's machine ends (the link stays while the tab closes). */
+	end: () => void;
+	/** window.close(). */
+	close: () => void;
+	/** A text for the person. */
+	say: (text: string) => void;
 }
 
 type Label = "ctl" | "net" | "file";
@@ -88,8 +108,10 @@ export function agentLink(o: {
 	facts: () => { name: string; android: AndroidVersion; lite: boolean; screen: { w: number; h: number; dpi: number } };
 	net: AgentNet;
 	ui: (l: LinkUi) => void;
+	opened?: OpenedLink;
 }): AgentLink {
 	const { env } = o;
+	const op = o.opened ?? null;
 	const origin = o.page.origin;
 	const timers = new Map<string, unknown>();
 	const arm = (name: string, ms: number, f: () => void) => {
@@ -141,9 +163,12 @@ export function agentLink(o: {
 	let pingN = 0;
 	let last: { s: AgentState; step: string | null } = { s: "off", step: null };
 	let stateSays = 0;
+	// An opened tab: its link went on once; its close runs; it lets its phone go after 60 s with no channel.
+	let spent = false, closing = false, leaving = false;
 
-	const shownOf = () => (secret ? linkOf(origin, secret).slice(0, linkOf(origin, "").length + 4) : null);
-	const publish = () => o.ui({ on, state, shown: shownOf(), words: seat?.words ?? null, who: seat?.who ?? null, path: live ? path : null });
+	// An opened tab's link is the AI's own: nothing of it to show, and no card's words.
+	const shownOf = () => (secret && !op ? linkOf(origin, secret).slice(0, linkOf(origin, "").length + 4) : null);
+	const publish = () => o.ui({ on, state, shown: shownOf(), words: op ? null : seat?.words ?? null, who: seat?.who ?? null, path: live ? path : null });
 	const to = (s: LinkState) => {
 		state = s;
 		publish();
@@ -171,7 +196,10 @@ export function agentLink(o: {
 		}
 		ctlSend([text]);
 	};
-	const sayState = () => ctlSay(last.step ? { t: "state", state: listStateOf(last.s, false), step: last.step } : { t: "state", state: listStateOf(last.s, false) });
+	const sayState = () => {
+		const st = listStateOf(last.s, !!op?.starting());
+		ctlSay(last.step ? { t: "state", state: st, step: last.step } : { t: "state", state: st });
+	};
 	o.session.onState((s, step) => {
 		last = { s, step };
 		stateSays++;
@@ -197,6 +225,7 @@ export function agentLink(o: {
 		fileIn = null;
 		stop("disconnected");
 		stop("gone");
+		armLeft();
 		const shut = () => {
 			try {
 				p?.close();
@@ -206,14 +235,54 @@ export function agentLink(o: {
 		else shut();
 	};
 
-	/** The AI is let go: its calls end, the session lets go, the internet goes back. */
+	/** The AI is let go: its calls end, the session lets go, the internet goes back (an opened tab's never moved). */
 	const letGo = (why: "link_ended" | "link_lost") => {
 		holding = false;
 		calls.clear();
 		pending = [];
 		for (const n of ["lost-calls", "let-go", "gone", "file-call"]) stop(n);
 		o.session.letGo(why);
-		void o.net.back().catch(() => {}).then(publish);
+		if (op) publish();
+		else void o.net.back().catch(() => {}).then(publish);
+	};
+
+	/** An opened tab with no channel: LET_GO_MS later its program is gone (left). */
+	function armLeft() {
+		if (op && on && !live && !closing && !leaving && !armed("left")) arm("left", LET_GO_MS, () => void left());
+	}
+	/** The program is gone: the phone saved under its name and ended, the tab closed, and the person told. */
+	const left = async () => {
+		if (!op || !on || closing || leaving) return;
+		leaving = true;
+		for (const n of ["left", "let-go", "lost-calls"]) stop(n);
+		if (seat) say({ t: "free" });
+		seat = null;
+		joiner = null;
+		closePeer();
+		if (holding) letGo("link_lost");
+		const name = o.facts().name;
+		const saved = await op.save().catch(() => false);
+		finish("ended", "ended", null);
+		op.end();
+		op.close();
+		op.say(saved ? OPEN_TEXT.left(name) : OPEN_TEXT.leftUnsaved);
+	};
+	/** The program's close_phone: saved (when asked), closed, the machine ended with the link kept, then the tab closed. */
+	const closeIn = async (save: boolean) => {
+		if (!op || closing || leaving) return;
+		closing = true;
+		stop("left");
+		const saved = save ? await op.save().catch(() => false) : false;
+		if (!on) return;
+		ctlSay({ t: "closed", saved });
+		op.end();
+		op.close();
+		// Still here: window.close() was refused.
+		arm("left-open", LEFT_OPEN_MS, () => {
+			ctlSay({ t: "left-open" });
+			finish("ended", "ended", "ended");
+			op.say(OPEN_TEXT.closed);
+		});
 	};
 
 	/** The link ends: bye on ctl and in the room, the mode off; `st` its state after. */
@@ -239,7 +308,7 @@ export function agentLink(o: {
 		timers.clear();
 		closePeer(bye ? BYE_MS : 0);
 		if (holding) letGo("link_ended");
-		else void o.net.back().catch(() => {});
+		else if (!op) void o.net.back().catch(() => {});
 		calls.clear();
 		pending = [];
 		offers.length = 0;
@@ -254,7 +323,7 @@ export function agentLink(o: {
 		const bye = ctlOpen();
 		if (bye) ctlSay({ t: "bye", why: "broken" });
 		say({ t: "free" });
-		accepted = null;
+		if (!op) accepted = null;
 		seat = null;
 		joiner = null;
 		closePeer(bye ? BYE_MS : 0);
@@ -329,7 +398,7 @@ export function agentLink(o: {
 				return agentCancel(m.why);
 			case "open":
 				if (state === "off") to("waiting");
-				return;
+				return armLeft();
 			case "joined":
 				ice = m.ice;
 				if (!(await mine())) return;
@@ -401,6 +470,13 @@ export function agentLink(o: {
 			joiner = null;
 			seat = s;
 		}
+		// An opened tab takes only the program the relay vouched for: another is refused, with no card.
+		if (op && theirs !== accepted) {
+			s.dead = true;
+			seat = null;
+			joiner = s;
+			return say({ t: "refuse", why: "busy" });
+		}
 		s.fp = theirs;
 		s.who = whoOf(m.who);
 		s.words = await checkWords(k!, fp, theirs);
@@ -410,6 +486,7 @@ export function agentLink(o: {
 			say({ t: "approve" });
 			if (live) return publish();
 			if (!holding) armNoPath();
+			if (op && state === "waiting") to("connecting");
 			return newPeer();
 		}
 		publish();
@@ -542,6 +619,7 @@ export function agentLink(o: {
 		}
 	};
 	const letGoLost = () => {
+		if (op) return void left();
 		say({ t: "free" });
 		seat = null;
 		joiner = null;
@@ -584,8 +662,8 @@ export function agentLink(o: {
 		to(why === "no-path" ? "no_path" : had ? "ended" : "waiting");
 	};
 	const programBye = (why: string) => {
-		// After its bye the same program gets the card again.
-		accepted = null;
+		// After its bye the same program gets the card again (an opened tab's program has no card: it is gone).
+		if (!op) accepted = null;
 		const had = holding, was = state;
 		seat = null;
 		closePeer();
@@ -622,8 +700,9 @@ export function agentLink(o: {
 				return o.net.closed();
 			case "bye":
 				return programBye(m.why);
-			case "tick":
 			case "close":
+				return void closeIn(m.save);
+			case "tick":
 				return;
 		}
 	};
@@ -633,8 +712,9 @@ export function agentLink(o: {
 		hello = true;
 		if (opened.size < LABELS.length) return;
 		const ch = chans.net, g = gen;
-		// The phone's internet moves to the program before the AI gets the phone; a failed move ends the session.
-		if (o.net.via !== "none") {
+		// The phone's internet moves to the program before the AI gets the phone; a failed move ends the session. An
+		// opened tab's stays on the relay the tab was opened with.
+		if (o.net.via !== "none" && !op) {
 			moving = g;
 			try {
 				await o.net.toProgram(ch, (m) => g === gen && ctlSay(m));
@@ -649,8 +729,9 @@ export function agentLink(o: {
 			}
 		}
 		live = true;
+		stop("left");
 		const f = o.facts();
-		ctlSay({ t: "phone", v: WIRE_V, name: NAME_OK.test(f.name) ? f.name : "phone", android: f.android, lite: f.lite, screen: f.screen, opened: false });
+		ctlSay({ t: "phone", v: WIRE_V, name: NAME_OK.test(f.name) ? f.name : "phone", android: f.android, lite: f.lite, screen: f.screen, opened: !!op });
 		const said = stateSays;
 		holding = true;
 		o.session.accept();
@@ -793,10 +874,14 @@ export function agentLink(o: {
 		async on() {
 			if (on) return;
 			if (!o.human()) throw new Error("the AI link needs the human check first");
-			const s = newSecret();
+			if (op && spent) throw new Error("this tab's AI link has ended");
+			const s = op ? op.secret : newSecret();
+			spent = true;
 			on = true;
 			secret = s;
 			state = "waiting";
+			// The relay vouched for this program run: it is the accepted one from the start.
+			if (op) accepted = normFp(op.fp);
 			try {
 				const keys = await shareKeys(s, LINK_NAMES);
 				if (!on || secret !== s) return;
@@ -809,6 +894,8 @@ export function agentLink(o: {
 			}
 		},
 		off(why) {
+			// An opened tab's link outlives its machine while the tab closes, and its Stop keeps the link (Let the AI go on).
+			if (op && (why === "stop" || (why === "ended" && closing))) return;
 			const had = holding;
 			if (on) finish("off", why, why);
 			// Stop lets the AI go even with the mode off already (finish did when the link held it).
@@ -835,11 +922,15 @@ export function agentLink(o: {
 			to("waiting");
 		},
 		async copy() {
+			if (op) throw new Error("this phone's AI link is the AI's own");
 			if (!secret) throw new Error("the AI link is off");
 			await navigator.clipboard.writeText(linkOf(origin, secret));
 		},
 		pagehide() {
 			finish("off", "tab", "tab");
+		},
+		ran() {
+			if (live) sayState();
 		},
 	};
 }

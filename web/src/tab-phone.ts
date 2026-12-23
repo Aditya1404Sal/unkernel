@@ -6,10 +6,13 @@
 // two tabs that start at once never run one phone: the one refused picks again; the landing drawer's Start this one
 // takes its phone's lock the same way (claimOpened), never another's. New phone in a new tab's address
 // (newTabHref) asks that tab for a new phone (takeNewTab); the drawer's Open in a new tab's (openHref) names the phone
-// in its fragment (android.html's first script takes it).
+// in its fragment (android.html's first script takes it). A tab an AI agent's relay opened takes its phone by the
+// agent's rules (claimAgentPhone): only an agent phone of the name continues, and a browser runs at most four.
 
+import { AgentError } from "./agent-error.ts";
 import type { AndroidVersion } from "./android-versions.ts";
-import { PHONE_N_KEY, heldNames, tryLock, type Held } from "./phone-locks.ts";
+import { PHONE_N_KEY, heldNames, holdLock, tryLock, type Held } from "./phone-locks.ts";
+import { madeUpName, sameName } from "./phone-names.ts";
 import { isSaved } from "./saved-phone.ts";
 import { LEGACY, newPhoneId, phoneLock, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
 
@@ -92,6 +95,45 @@ export async function claimPhone(o: {
 		const held = await tryLock(o.locks, phoneLock(pick.entry.key));
 		if (held) return { pick, key: pick.entry.key, held, phones };
 		running.add(phoneLock(pick.entry.key));
+	}
+}
+
+/** The most tabs an AI agent's relay may run in one browser profile; each holds agentLock(n) beside its number n. */
+export const AGENT_TABS_MAX = 4;
+export const agentLock = (n: number) => `wasmdroid.agent:${n}`;
+
+const AGENT_TEXT = {
+	browser_full: "this browser runs as many phones as it can: close one of your phones first",
+	name_taken: "that name is a phone of the person's, or taken: choose another name",
+	phone_busy: "that phone runs in another tab: wait, or choose another name",
+} as const;
+
+/** An agent tab's phone: the agent phone of `name` (by "agent") with its lock, else a new one; it holds agentLock(n). */
+// A person's phone of the name, a taken name when `fresh` or one this page cannot run: name_taken; another tab's: phone_busy.
+export async function claimAgentPhone(o: {
+	v: AndroidVersion; locks: LockManager; list: () => Promise<PhoneEntry[]>; fits: (e: PhoneEntry) => boolean; name: string | null; fresh: boolean; n: number | null;
+	rand?: Parameters<typeof newPhoneId>[0];
+}): Promise<{ kind: "continue" | "new"; key: PhoneKey; held: Held; name: string; entry?: PhoneEntry; agent: Held; phones: PhoneEntry[] }> {
+	const refuse = (code: keyof typeof AGENT_TEXT) => new AgentError(code, AGENT_TEXT[code]);
+	if (o.n === null) throw refuse("browser_full");
+	const mine = agentLock(o.n);
+	const others = (await heldNames(o.locks)).filter((x) => x.startsWith("wasmdroid.agent:") && x !== mine);
+	if (new Set(others).size >= AGENT_TABS_MAX) throw refuse("browser_full");
+	const agent = await holdLock(o.locks, mine, "shared");
+	try {
+		const phones = await o.list();
+		const same = o.name === null ? undefined : phones.find((e) => sameName(e.info.name, o.name!));
+		if (same) {
+			if (o.fresh || same.info.by !== "agent" || same.key.id === LEGACY || !isSaved(same.saved) || !o.fits(same)) throw refuse("name_taken");
+			const held = await tryLock(o.locks, phoneLock(same.key));
+			if (!held) throw refuse("phone_busy");
+			return { kind: "continue", key: same.key, held, name: same.info.name, entry: same, agent, phones };
+		}
+		const name = o.name ?? madeUpName(phones.map((e) => e.info.name));
+		return { kind: "new", ...(await newKey(o.v, o.locks, o.rand, phones.map((e) => e.key.id))), name, agent, phones };
+	} catch (e) {
+		agent.release();
+		throw e;
 	}
 }
 

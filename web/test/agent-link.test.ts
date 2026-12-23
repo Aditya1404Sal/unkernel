@@ -18,7 +18,8 @@ import { agentNet, type AgentNet, type Channel } from "../src/agent-net.ts";
 import { PART_MAX, whoOf } from "../src/agent-wire.ts";
 import { agentSession, type AgentApi, type AgentTool } from "../src/android-agent.ts";
 import { agentOf, androidUi, uiAgent, type AgentState } from "../src/android-ui.ts";
-import { LINK_NAMES, commitOf, helloMac, shareKeys } from "../src/share-key.ts";
+import { OPEN_TEXT } from "../src/agent-open.ts";
+import { LINK_NAMES, commitOf, helloMac, newSecret, shareKeys } from "../src/share-key.ts";
 import { linkUrl, roomLink } from "../src/share-signal.ts";
 import type { PeerEnv } from "../src/share.ts";
 import { fakeClock } from "./fake-clock.ts";
@@ -152,8 +153,15 @@ function machine(t: TestContext) {
 	return { vm, uses, ports };
 }
 
-/** A tab's link on a fake room and fake peers; `net: "real"` moves a fake machine's Wisp (agentNet). */
-function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?: "real"; servers?: string[]; session?: AgentApi; clock?: ReturnType<typeof pacedClock> } = {}) {
+/**
+ * A tab's link on a fake room and fake peers; `net: "real"` moves a fake machine's Wisp (agentNet). `opened`: a tab the
+ * relay opened, which vouched for `fp`; its save answers `saved`, and `offAtEnd` ends the link at the machine's end as
+ * android.ts does.
+ */
+function world(t: TestContext, o: {
+	rtc?: FakeRtcOptions; human?: boolean; net?: "real"; servers?: string[]; session?: AgentApi; clock?: ReturnType<typeof pacedClock>;
+	opened?: { fp: string; saved?: boolean; offAtEnd?: boolean }; facts?: typeof FACTS;
+} = {}) {
 	const ro: FakeRtcOptions = { timers: "real", ...o.rtc };
 	const rtc = fakeRtc(ro);
 	const room = new FakeLinkRoom();
@@ -167,8 +175,11 @@ function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?:
 	const fake = fakeNet(servers.length ? "own" : "none");
 	const net = o.net === "real" ? agentNet({ vm: () => m.vm, servers }) : fake.net;
 	const uis: LinkUi[] = [];
+	// An opened tab's: what the link asked of the page, in its order; the phone still starting.
+	const tab = { log: [] as string[], said: [] as string[], starting: false };
+	const secret = newSecret();
 	const w = {
-		ro, rtc, room, env, s, m, fake, net, uis, human: o.human ?? true,
+		ro, rtc, room, env, s, m, fake, net, uis, tab, secret, human: o.human ?? true,
 		link: null as unknown as AgentLink,
 		ui: () => uis.at(-1)!,
 		certs: () => certs,
@@ -180,7 +191,22 @@ function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?:
 			return clips[n]!;
 		},
 	};
-	w.link = agentLink({ env: pageEnv, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => FACTS, net, ui: (l) => uis.push(l) });
+	const op = o.opened;
+	w.link = agentLink({
+		env: pageEnv, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => o.facts ?? FACTS, net, ui: (l) => uis.push(l),
+		...(op ? {
+			opened: {
+				secret, fp: op.fp, starting: () => tab.starting,
+				save: async () => (tab.log.push("save"), op.saved ?? true),
+				end: () => {
+					tab.log.push("end");
+					if (op.offAtEnd) w.link.off("ended");
+				},
+				close: () => void tab.log.push("close"),
+				say: (text: string) => (tab.log.push(`say ${text}`), void tab.said.push(text)),
+			},
+		} : {}),
+	});
 	t.after(() => w.link.off("off"));
 	return w;
 }
@@ -1133,4 +1159,182 @@ test("link: the store's LinkUi shows only the link's start, and copy() writes th
 	assert.ok(!JSON.stringify(w.uis).includes(secret.slice(4)), "never more than its first four");
 	assert.equal(await w.copied(), link, "the same link while it is on");
 	assert.equal(WHO, w.ui().who);
+});
+
+/** The certificate the relay vouched for: the opened tab's program run's (made up). */
+const VOUCHED = `${"5A:".repeat(31)}A5`;
+/** An opened tab's link on, and the vouched program connected with no Accept. */
+async function openedConnected(w: World) {
+	if (!w.ui().on) await w.link.on();
+	const link = linkOf(PAGE.origin, w.secret);
+	const a = await FakeAgent.join(w.env, w.room, link, { fp: VOUCHED });
+	await until(() => w.ui().state === "connected" && a.fromPage("phone").length > 0, "connected", () => seenOf(w, a));
+	return { a, link };
+}
+/** The page's ctl messages of these types, in their order. */
+const ctlTypes = (a: FakeAgent, ...ts: string[]) => a.ctl.flatMap((m) => (typeof m === "object" && m !== null && !(m instanceof ArrayBuffer) && ts.includes(String((m as Msg).t)) ? [String((m as Msg).t)] : []));
+
+test("link: an opened tab accepts the relay's fingerprint with no card; another fingerprint is refused, and the program's own then connects", async (t) => {
+	const w = world(t, { opened: { fp: VOUCHED }, facts: { ...FACTS, lite: true }, human: false });
+	// Its room only after the human check, and nothing of its link to show or copy: the AI made it.
+	await assert.rejects(w.link.on());
+	assert.equal(w.room.urls.length, 0);
+	w.human = true;
+	await w.link.on();
+	assert.deepEqual([w.ui().on, w.ui().state, w.ui().shown], [true, "waiting", null]);
+	await assert.rejects(w.link.copy());
+	const link = linkOf(PAGE.origin, w.secret);
+	// A program with the link (it passed through the OS's open command) but another certificate: refused busy, no card,
+	// no offer, no peer.
+	const other = await FakeAgent.join(w.env, w.room, link);
+	await until(() => other.heard("end").length === 1, "the other program let go");
+	assert.deepEqual(other.heard("refuse"), [{ t: "refuse", why: "busy" }]);
+	assert.deepEqual([other.offers, w.pagePeers().length, w.s.h.accepts], [0, 0, 0]);
+	assert.ok(!w.uis.some((u) => u.state === "asking"), "no card");
+	// The vouched program run: approved by itself, its phone with no Accept; calls before the machine runs say starting.
+	w.tab.starting = true;
+	const a = await FakeAgent.join(w.env, w.room, link, { fp: VOUCHED });
+	await until(() => w.ui().state === "connected" && a.fromPage("phone").length > 0, "connected", () => seenOf(w, a));
+	assert.deepEqual(a.fromPage("phone"), [{ t: "phone", v: 1, name: FACTS.name, android: "17", lite: true, screen: FACTS.screen, opened: true }]);
+	assert.deepEqual(a.fromPage("state"), [{ t: "state", state: "starting" }]);
+	assert.deepEqual([w.room.sent("approve").length, w.s.h.accepts], [1, 1]);
+	assert.ok(!w.uis.some((u) => u.state === "asking"), "no card");
+	assert.ok(w.uis.every((u) => u.shown === null && u.words === null), "no link, no words");
+	// The machine runs: the program hears it.
+	w.tab.starting = false;
+	w.link.ran();
+	await until(() => a.fromPage("state").length === 2, "the state once the machine runs");
+	assert.deepEqual(a.fromPage("state")[1], { t: "state", state: "ready" });
+	a.send({ t: "call", call: 1, tool: "snapshot", args: {} });
+	await until(() => resultOf(a, 1) !== undefined, "a call");
+	assert.deepEqual(resultOf(a, 1), { t: "result", call: 1, ok: true, data: { done: true } });
+	// accept() and refuse() have nothing to do, and Stop keeps the link (Let the AI go on gives the phone back).
+	w.link.accept();
+	w.link.refuse();
+	w.link.off("stop");
+	await flush();
+	assert.deepEqual([w.ui().on, w.ui().state, w.room.sent("refuse").length, w.room.sent("bye").length], [true, "connected", 1, 0]);
+});
+
+test("link: close saves under the name and answers closed, and left-open comes when the tab is still there after 1 s", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	for (const [save, saved] of [[true, true], [true, false], [false, false]] as const) {
+		const what = `save ${save}, saved ${saved}`;
+		const w = world(t, { opened: { fp: VOUCHED, saved } });
+		const { a } = await openedConnected(w);
+		a.send({ t: "close", save });
+		await until(() => a.fromPage("closed").length === 1, `${what}: closed`);
+		assert.deepEqual(a.fromPage("closed"), [{ t: "closed", saved }], what);
+		assert.deepEqual(w.tab.log, [...(save ? ["save"] : []), "end", "close"], `${what}: saved first, then the machine ends and the tab closes`);
+		await advance(t, 750);
+		assert.deepEqual(ctlTypes(a, "closed", "left-open", "bye"), ["closed"], `${what}: nothing more within 1 s`);
+		await advance(t, 500);
+		await until(() => a.fromPage("bye").length === 1, `${what}: the bye`);
+		assert.deepEqual(ctlTypes(a, "closed", "left-open", "bye"), ["closed", "left-open", "bye"], what);
+		assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "ended" }], what);
+		assert.deepEqual(w.tab.said, [OPEN_TEXT.closed], what);
+		assert.deepEqual([w.ui().on, w.room.sent("bye")], [false, [{ t: "bye", why: "ended" }]], what);
+		a.send({ t: "close", save: true });
+		await flush();
+		assert.equal(w.tab.log.filter((x) => x === "end").length, 1, `${what}: once`);
+	}
+});
+
+test("link: an opened tab with no channel for 60 s saves its phone under its name and ends it", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const gone: Array<[string, (w: World) => Promise<void>]> = [
+		["a drop", async (w) => {
+			const { a } = await openedConnected(w);
+			w.ro.noPath = true;
+			a.ch.get("ctl")!.close();
+			await until(() => w.ui().state === "lost", "lost");
+		}],
+		["the program's bye", async (w) => {
+			const { a } = await openedConnected(w);
+			a.send({ t: "bye", why: "left" });
+			a.say({ t: "bye", why: "left" });
+			await until(() => w.ui().state === "ended" && !w.room.seat("agent"), "the program left");
+		}],
+		["no program at all", async (w) => w.link.on()],
+	];
+	for (const [what, go] of gone) {
+		const w = world(t, { opened: { fp: VOUCHED, offAtEnd: true } });
+		await go(w);
+		await advance(t, 59_000);
+		assert.deepEqual(w.tab.log, [], `${what}: not before 60 s`);
+		await advance(t, 1_500);
+		await until(() => w.tab.said.length === 1, `${what}: the end`);
+		assert.deepEqual(w.tab.log, ["save", "end", "close", `say ${OPEN_TEXT.left(FACTS.name)}`], what);
+		assert.equal(w.ui().on, false, what);
+	}
+	// The program back within 60 s: nothing ends.
+	const v = world(t, { opened: { fp: VOUCHED } });
+	const { a } = await openedConnected(v);
+	a.ch.get("ctl")!.close();
+	await until(() => v.ui().state === "lost", "lost");
+	await until(() => v.ui().state === "connected", "back");
+	await advance(t, 120_000);
+	assert.deepEqual([v.tab.log, v.ui().state], [[], "connected"]);
+	// A save that fails says so without a name.
+	const u = world(t, { opened: { fp: VOUCHED, saved: false } });
+	await u.link.on();
+	await advance(t, 60_500);
+	await until(() => u.tab.said.length === 1, "the end");
+	assert.deepEqual(u.tab.said, [OPEN_TEXT.leftUnsaved]);
+});
+
+test("link: close ends the machine but keeps the link until window.close() or left-open", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	// The machine's end (android.ts: off "ended") while it closes: the link stays, and window.close()'s pagehide ends it.
+	const w = world(t, { opened: { fp: VOUCHED, offAtEnd: true } });
+	const { a } = await openedConnected(w);
+	a.send({ t: "close", save: true });
+	await until(() => w.tab.log.includes("close"), "closing");
+	await flush();
+	assert.deepEqual([w.ui().on, w.ui().state, a.ch.get("ctl")!.readyState, w.room.sent("bye").length, a.fromPage("bye").length], [true, "connected", "open", 0, 0]);
+	w.link.pagehide();
+	await until(() => a.fromPage("bye").length === 1, "the tab's bye");
+	assert.deepEqual([a.fromPage("bye"), w.room.sent("bye")], [[{ t: "bye", why: "tab" }], [{ t: "bye", why: "tab" }]]);
+	assert.deepEqual(ctlTypes(a, "left-open"), [], "closed in time: no left-open");
+	await advance(t, 2_000);
+	assert.deepEqual(w.tab.said, []);
+	// Still there 1 s later: left-open, then the bye; the machine's end itself never said bye.
+	const v = world(t, { opened: { fp: VOUCHED, offAtEnd: true } });
+	const { a: b } = await openedConnected(v);
+	b.send({ t: "close", save: false });
+	await until(() => v.tab.log.includes("close"), "closing");
+	await advance(t, 900);
+	assert.deepEqual([v.ui().on, ctlTypes(b, "closed", "left-open", "bye")], [true, ["closed"]]);
+	await advance(t, 250);
+	await until(() => b.fromPage("bye").length === 1, "left open");
+	assert.deepEqual(ctlTypes(b, "closed", "left-open", "bye"), ["closed", "left-open", "bye"]);
+	assert.deepEqual(b.fromPage("bye"), [{ t: "bye", why: "ended" }]);
+	// Without a close the machine's end ends the link at once, with no_phone for the calls in flight.
+	const x = world(t, { opened: { fp: VOUCHED } });
+	const { a: c } = await openedConnected(x);
+	x.link.off("ended");
+	await until(() => c.fromPage("bye").length === 1, "the machine's end");
+	assert.deepEqual([c.fromPage("bye"), x.ui().on], [[{ t: "bye", why: "ended" }], false]);
+});
+
+test("link: an opened tab's internet stays on the relay at connect, at a drop and at 60 s", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t, { opened: { fp: VOUCHED }, net: "real" });
+	const { a } = await openedConnected(w);
+	await flush();
+	assert.deepEqual([w.net.via, w.m.uses.length, a.fromPage("net-open").length], ["own", 0, 0], "connect");
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost");
+	assert.deepEqual([w.net.via, w.m.uses.length], ["own", 0], "a drop");
+	await advance(t, 60_500);
+	await until(() => w.tab.said.length === 1, "the end");
+	await flush();
+	assert.deepEqual([w.net.via, w.m.uses.length], ["own", 0], "60 s");
+	// The same with the fake net: the link never asks to move it.
+	const v = world(t, { opened: { fp: VOUCHED } });
+	await openedConnected(v);
+	v.link.off("ended");
+	await flush();
+	assert.deepEqual([v.fake.h.to.length, v.fake.h.backs], [0, 0]);
 });

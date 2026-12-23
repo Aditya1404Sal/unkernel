@@ -8,7 +8,8 @@
   The page is drawn by React (src/android-main.tsx, src/components/android/) in unkernel.dev's look (src/style.css).
   The first script takes a share link's secret out of the address bar before anything else runs (src/share-key.ts):
   it keeps it in sessionStorage, stops this load and loads the same URL without it (the hop), then hands it over. It
-  takes the drawer's Open in a new tab's phone id (#open=, src/tab-phone.ts openHref) the same way, into OPEN_KEY.
+  takes the drawer's Open in a new tab's phone id (#open=, src/tab-phone.ts openHref) the same way, into OPEN_KEY, and
+  an AI agent's tab's link secret and open id (#ai=<secret>&open=<id> with agent=1, src/agent-open.ts takeAgentOpen).
   Two module scripts, so that the browser downloads both at once: src/android-main.tsx draws the page, then
   src/android.ts, which takes the page's elements by id, runs (module scripts run in their order here).
 -->
@@ -50,6 +51,28 @@
 				} catch {}
 				/^/.exec(""); // RegExp's legacy statics keep no id.
 				try { window.stop(); location.replace(location.origin + location.pathname + location.search); } catch {}
+			})();
+			// A tab the relay opened for an AI agent (agent=1): #ai=<link secret>&open=<open id> goes the share's way (the hop,
+			// replace only, so the history keeps one entry and window.close() works) into this closure (takeAgentOpen).
+			(() => {
+				const key = "wasmdroid.agent-open", agent = /[?&]agent=1(&|$)/.test(location.search);
+				const m = agent ? /^#ai=([A-Za-z0-9_-]{22})&open=([A-Za-z0-9_-]{22})$/.exec(location.hash) : null;
+				let s = m ? `${m[1]}&${m[2]}` : null;
+				// Any agent tab's fragment, and an AI link's anywhere, leaves the address bar.
+				if ((agent && location.hash) || location.hash.startsWith("#ai=")) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+				if (s) try {
+					sessionStorage.setItem(key, s);
+					s = null;
+					/^/.exec("");
+					window.stop();
+					return location.replace(location.origin + location.pathname + location.search);
+				} catch {}
+				if (!agent) return /^/.exec("");
+				try { const v = s ? null : sessionStorage.getItem(key); if (v && /^[A-Za-z0-9_-]{22}&[A-Za-z0-9_-]{22}$/.test(v)) s = v; } catch {}
+				try { sessionStorage.removeItem(key); } catch {}
+				/^/.exec("");
+				if (!s) return;
+				Object.defineProperty(window, "__wasmdroidTakeAgent", { configurable: true, value() { delete window.__wasmdroidTakeAgent; const t = s; s = null; return t; } });
 			})();
 		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

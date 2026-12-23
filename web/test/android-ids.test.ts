@@ -343,7 +343,8 @@ test("tabs: main takes the phone number before any request to the Worker and sho
 	assert.ok(n > 0, "the number in main's own path");
 	for (const req of ["siteGpu()", "startSession(", "openStore(", "claimPhone(", "startPhone(", "sweepDisks("]) assert.ok(normal.indexOf(req) > n, `${req} after the number`);
 	assert.ok(normal.indexOf("webCpuBlocker(") < n, "after the support checks");
-	assert.match(normal.slice(n), /^const n = await tabNumber\(locks\);\n\tif \(n === null\) \{\n\t\tstatus\("stage", `not started: \$\{PHONES_FULL\}`\);\n\t\treturn setCircle\(\{ kind: "failed", text: PHONES_FULL \}\);\n\t\}/);
+	// An agent tab checks in with its relay (on this computer) and claims first: with no number, it answers browser_full.
+	assert.match(normal.slice(n), /^const n = await tabNumber\(locks\);\n(\t\/\/[^\n]*\n)*\tconst agentGot = agentTab \? await agentClaim\(n\) : null;\n\tif \(agentTab && !agentGot\) return;\n\tif \(n === null\) \{\n\t\tstatus\("stage", `not started: \$\{PHONES_FULL\}`\);\n\t\treturn setCircle\(\{ kind: "failed", text: PHONES_FULL \}\);\n\t\}/);
 	// The number goes into sessionStorage for the reload, and the store has it before the phone is known.
 	const take = fnBody(page(), "async function tabNumber(");
 	assert.match(take, /takePhoneNumber\(\{ locks, last \}\)/);
@@ -353,7 +354,7 @@ test("tabs: main takes the phone number before any request to the Worker and sho
 	assert.ok(!/\b(takeLock|oneTab)\(/.test(page()));
 	// The sweep runs beside the load, after the claim: the claimed phone's lock keeps its disk.
 	const sweep = normal.indexOf("void sweepDisks({ locks }).then(");
-	assert.ok(sweep > normal.indexOf("const claim = await claimPhone("), "the sweep after the claim");
+	assert.ok(sweep > normal.indexOf("const claim = agentGot ?? await claimPhone(") && normal.includes("const claim = agentGot ?? await claimPhone("), "the sweep after the claim");
 	assert.ok(!normal.includes("await sweepDisks("), "not awaited");
 });
 
@@ -541,7 +542,7 @@ test("#save-name rendered once; the save passes the card's name into the manifes
 	assert.match(saves, /name: named,/, "into savePhone's context, so into the manifest");
 	assert.match(saves, /await tabSaved\(named\);/);
 	const saved = fnBody(src, "async function tabSaved(");
-	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null \}\)/, "the name at once, the setup as it was until keepSetup's");
+	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null, \.\.\.\(agentRun \? \{ by: "agent" as const \} : \{\}\) \}\)/, "the name at once, the setup as it was until keepSetup's, an agent tab's mark");
 	assert.match(saved, /uiTabName\(name\);/);
 	assert.match(saved, /phonesChannel\?\.postMessage\(\{ kind: "saved", v: tabKey\.v, id: tabKey\.id, name \} satisfies PhonesMessage\)/);
 	assert.match(readFileSync(`${web}src/android-gpu.ts`, "utf8"), /\.\.\.\(ctx\.name \? \{ name: ctx\.name \} : \{\}\)/, "the manifest's name");

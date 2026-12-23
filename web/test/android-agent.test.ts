@@ -713,7 +713,8 @@ const count = (src: string, s: string) => src.split(s).length - 1;
 test("android.ts wires the session: the person's input points, the APK hook, every snapshot's hooks, the machine's end, the harness", () => {
 	const src = code("../src/android.ts");
 	assert.match(src, /const agentClock = pacedClock\(pageClock\);\nconst agent = agentSession\(\{\n\tdraw: \(force\) => paintNow\?\.\(force\) \?\? null,\n\tcanvas: \(\) => canvas,\n\ttouch: \(\) => touch\.device,/);
-	assert.equal(count(src, "agent.ready(vm, androidUi.get().debug.phone, \"person\")"), 2, "a boot's and a restore's start");
+	assert.equal(count(src, "agent.ready("), 1);
+	assert.match(src, /const ready = \(\) => \{\n\t\tagent\.ready\(vm, androidUi\.get\(\)\.debug\.phone, agentRun \? "agent" : "person"\);\n\t\tlinkRan\(\);\n\t\};\n\tif \(booted\) onBoot\.push\(ready\);\n\telse ready\(\);/, "a boot's and a restore's start");
 	assert.equal(count(src, "agent.beforeSnapshot()"), 2, "Save snapshot's hook and Save my phone's (Download, Share, a copy)");
 	assert.equal(count(src, "agent.afterSnapshot()"), count(src, "adb.afterSnapshot("), "a save that goes on, a refused Save my phone and a refused Save snapshot");
 	assert.equal(count(src, "agent.machineEnded()"), count(src, "adb.machineEnded()") + 1, "beside adb's, and when Android did not start");
@@ -748,13 +749,13 @@ test("android.ts wires the link: Stop's linkOff, a link with each running phone 
 	assert.match(src, /net, ui: \(l\) => uiAgent\(phone, \(\) => \(\{ link: l, net: net\.via \}\)\),/);
 	assert.match(src, /setAgentLinkApi\(agentLink\(\{/);
 	// Made with the running phone; ended at each machine end, where the link answers its calls in flight no_phone before its bye "ended".
-	assert.match(src, /else agent\.ready\(vm, androidUi\.get\(\)\.debug\.phone, "person"\);\n\tstartLink\(vm\);/);
+	assert.match(src, /else ready\(\);\n\tif \(agentRun\) openedRuns\(vm\);\n\telse startLink\(vm\);/);
 	const ends = ["agent.machineEnded();\n\t\tendLink();", "agent.machineEnded();\n\t\t\tendLink();", "agent.machineEnded();\n\tendLink();", "agent.machineEnded();\n\t\tif (linkVm === vm) endLink();"].reduce((n, s) => n + count(src, s), 0);
 	assert.equal(ends, count(src, "agent.machineEnded()"), "beside every machine end");
 	// A machine's exit ends only its own link, as it clears only its own netVm.
 	assert.match(src, /agent\.machineEnded\(\);\n\t\tif \(linkVm === vm\) endLink\(\);\n\t\tif \(netVm === vm\) netVm = null;/);
 	assert.match(src, /function startLink\(vm: WorkerKernel\) \{\n\tendLink\(\);\n\tlinkVm = vm;/);
-	assert.match(src, /function endLink\(\) \{\n\tagentLinkApi\(\)\?\.off\("ended"\);\n\tsetAgentLinkApi\(null\);\n\tlinkVm = null;/);
+	assert.match(src, /function endLink\(\) \{\n\tagentLinkApi\(\)\?\.off\("ended"\);\n\t\n\tif \(!agentRun\) setAgentLinkApi\(null\);\n\tlinkVm = null;/);
 	assert.match(src, /addEventListener\("pagehide", \(\) => agentLinkApi\(\)\?\.pagehide\(\)\);/);
 	// The harness's link and net switch, inside its one block.
 	const harness = src.slice(src.indexOf("if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {"), src.indexOf("let netVm: WorkerKernel | null = null;"));

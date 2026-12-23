@@ -17,7 +17,9 @@
 // keys and every saved phone of the version no other tab runs, and stops there, and Advanced's Delete download
 // to one that removes the files, the data disk and the start mark and keeps the saved phone, the Theme, CPUs and screen: wasmdroid-delete.ts) (a dev server, import.meta.env.DEV, skips the human check and
 // the session, and presses Start by itself unless ?start=0). Each tab runs its own phone under that phone's lock
-// (tab-phone.ts claimPhone: the opened one, else the newest saved one no other tab runs, else a new one). A tab whose
+// (tab-phone.ts claimPhone: the opened one, else the newest saved one no other tab runs, else a new one); a tab an AI
+// agent's relay opened (?agent=1, agent-open.ts) checks in with the relay and takes the agent's phone (claimAgentPhone)
+// before its human check, and its phone's AI link is the agent's own (startOpenedLink). A tab whose
 // phone is saved with this page's build (saveBuildMismatch) shows the welcome card and the Start ring reads
 // Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
 // (continueTo: its CPUs and screen, its GPU check, continuePhone, then the restore's wake and checks as a set's), Start
@@ -152,7 +154,9 @@ import { webPlatform } from "../../js/web/platform.ts";
 import { pacedClock, pageClock } from "./agent-clock.ts";
 import { agentApps } from "./agent-apps.ts";
 import { agentLink } from "./agent-link.ts";
+import { AgentError } from "./agent-error.ts";
 import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
+import { OPEN_TEXT, openTab, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -212,7 +216,7 @@ import { LAN_CHANNEL, PHONES_CHANNEL, PHONE_N_KEY, lanAddress, cpuLock, heldName
 import { askRename, drawerAtNext, drawerGroups, renameInfo, renamePhone, runsOf, sameKey, setupOf, takeDrawerFlag, type DrawerRow } from "./phones-drawer.ts";
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
-import { OPEN_KEY, TAB_PHONE_KEY, claimOpened, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab } from "./tab-phone.ts";
+import { OPEN_KEY, TAB_PHONE_KEY, claimAgentPhone, claimOpened, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab, type TabPick } from "./tab-phone.ts";
 import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
@@ -220,6 +224,9 @@ import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, ty
 // A share link's secret, which android.html's first script took out of the address bar: taken here first, before
 // anything of another origin loads (the human check), and kept in this variable only.
 let shareSecret: string | null = takeShareSecret(globalThis);
+// An AI agent's open (its link's secret and the relay's open id), which the first script took out of the address bar
+// the same way: read here once, and only on a tab the relay opened (agentTab).
+const agentTake = takeAgentOpen(globalThis);
 
 // New phone in a new tab's address (newTabHref): a new phone at once, read here once and taken out of the address bar.
 const newTab = takeNewTab(globalThis);
@@ -232,6 +239,8 @@ try {
 	}
 } catch { /* no session storage: the drawer stays closed */ }
 const q = new URLSearchParams(location.search);
+/** A tab an AI agent's relay opened (agent=1, which its reload keeps): it starts only the agent's phone. */
+const agentTab = q.get("agent") === "1";
 /** This page's URL: a restore link's manifest and its files must be on its origin (manifestUrlOf, planOf). */
 const PAGE = new URL(location.href);
 /** A failure's text, with the daily-limit hint (wasmdroid.ts) when it names a download of the site's Worker. */
@@ -389,6 +398,8 @@ const holds = () => tabHeld !== null;
 let tabN: number | null = null;
 /** The names of the version's saved phones at the claim: a new phone's made-up name is none of them. */
 let knownNames: string[] = [];
+/** An agent tab's open (agentClaim): the relay's facts, the link's secret, the phone's name, whether it continues, the tab's agent lock. */
+let agentRun: { facts: OpenFacts; secret: string; name: string; continued: boolean; agentLock: Held } | null = null;
 /** The saved phone the welcome card, or the update or gone card, offers (Delete save's), else null. */
 let cardKey: PhoneKey | null = null;
 /** The one saved phone the circle's Delete question names (countDeletes), Download a copy first's; else null. */
@@ -496,9 +507,49 @@ function startLink(vm: WorkerKernel) {
 /** The machine's end turns the link off (bye "ended"): a new phone needs a new link. */
 function endLink() {
 	agentLinkApi()?.off("ended");
-	setAgentLinkApi(null);
+	// An agent tab's link outlives its machine while the tab closes: its pagehide still says bye.
+	if (!agentRun) setAgentLinkApi(null);
 	linkVm = null;
 	agentNetNow = null;
+}
+/** An agent tab's machine runs: Off ends it (endMachine), and so does the program's close. */
+let openedRan = false;
+let endMachine: (() => void) | null = null;
+/**
+ * An agent tab's link (agent-link.ts opened), made once as its phone starts: the agent's secret and vouched program,
+ * no card; its room opens only after the human check, and its internet stays on the relay of the tab's address.
+ */
+function startOpenedLink() {
+	const run = agentRun;
+	if (!run || agentLinkApi()) return;
+	const phone = androidUi.get().debug.phone;
+	const net = (agentNetNow = agentNet({ vm: () => { if (!linkVm) throw new Error("no phone runs"); return linkVm; }, servers: wispServers }));
+	const link = agentLink({
+		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
+		facts: () => ({ name: androidUi.get().tab?.name ?? run.name, android: version, lite: run.facts.lite, screen: { w: W, h: H, dpi: DPI } }),
+		net, ui: (l) => uiAgent(phone, () => ({ link: l, net: net.via })),
+		opened: {
+			secret: run.secret, fp: run.facts.fp, starting: () => !openedRan,
+			save: async () => (await (phoneSave?.("save") ?? Promise.resolve("refused"))) === "saved",
+			end: () => endMachine?.(),
+			close: () => window.close(),
+			say: (text) => {
+				uiAgent(phone, () => ({ note: text }));
+				uiToast({ msg: text, stay: true });
+			},
+		},
+	});
+	setAgentLinkApi(link);
+	link.on().catch((e: unknown) => status("ai link", `not on: ${firstLine(e)}`));
+}
+/** The agent tab's machine `vm` runs: its exit ends the link (bye "ended") unless the program closed it. */
+function openedRuns(vm: WorkerKernel) {
+	linkVm = vm;
+}
+/** The AI's session is ready on the machine: the program's list says the phone runs, no longer starting. */
+function linkRan() {
+	openedRan = true;
+	agentLinkApi()?.ran();
 }
 // The agent's driver for local checks: in a dev server, or a build with KW_AGENT_HARNESS=1 (never the site's).
 if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {
@@ -1399,7 +1450,7 @@ const phonesChannel = typeof BroadcastChannel === "undefined" ? null : new Broad
 async function tabSaved(name: string) {
 	const tab = androidUi.get().tab;
 	if (!tab) return;
-	await writeInfo(tabKey, { name, setup: (await readInfo(tabKey).catch(() => null))?.setup ?? null }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
+	await writeInfo(tabKey, { name, setup: (await readInfo(tabKey).catch(() => null))?.setup ?? null, ...(agentRun ? { by: "agent" as const } : {}) }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
 	uiTabName(name);
 	if (!tab.saved) uiTab({ ...androidUi.get().tab!, saved: true });
 	keepTabPhone(tabKey.id);
@@ -2143,6 +2194,42 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
 	}
 }
 
+/**
+ * An agent tab's check-in and claim (openTab: before the human check). The phone the agent asked for: claimAgentPhone's,
+ * as main()'s claim; null when nothing starts (the circle says why, or the refused tab closes itself).
+ */
+async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: PhoneKey; held: Held; phones: PhoneEntry[] } | null> {
+	let got: Awaited<ReturnType<typeof claimAgentPhone>> | null = null;
+	const r = await openTab({
+		took: agentTake, wisp: wispParam,
+		claim: async (f) => {
+			// The relay asks for this page's version (its ?android=): another is a phone this page cannot run.
+			if (f.android !== version) throw new AgentError("phone_busy", `this page runs Android ${version}`);
+			got = await claimAgentPhone({ v: version, locks: navigator.locks, fits: pageRuns, name: f.name || null, fresh: f.fresh, n, list: () => listPhones(version, { locks: navigator.locks }) });
+			return { name: got.name, continued: got.kind === "continue" };
+		},
+		stop: (text) => {
+			status("stage", "not started: the AI's open ended");
+			stopsLanding({ kind: "failed", text });
+		},
+		close: () => window.close(),
+		// Chrome's question about the local network, while the check-in waits for it.
+		note: (note) => { if (n !== null) uiAgent(n, () => ({ note })); },
+	}).catch((e: unknown) => {
+		status("stage", `not started: the AI's open failed: ${firstLine(e)}`);
+		stopsLanding({ kind: "failed", text: OPEN_TEXT.refused });
+		return null;
+	});
+	const g = got as Awaited<ReturnType<typeof claimAgentPhone>> | null;
+	if (!r || !g) return null;
+	agentRun = { facts: r.facts, secret: r.secret, name: r.name, continued: r.continued, agentLock: g.agent };
+	// The phone's screen is the relay's (a smaller one boots at 1080 for now).
+	const res: Res = r.facts.screen === "1440" ? "1440" : "1080";
+	chosen = res;
+	setRes(res);
+	return { pick: g.kind === "continue" && g.entry ? { kind: "continue", entry: g.entry } : { kind: "new" }, key: g.key, held: g.held, phones: g.phones };
+}
+
 async function main() {
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
@@ -2241,6 +2328,9 @@ async function main() {
 	// Each tab runs its own phone, under the lowest free phone number: taken before any request to the Worker, so a tab
 	// beyond the last number stops here and writes nothing.
 	const n = await tabNumber(locks);
+	// An agent tab checks in with the relay and claims the agent's phone before anything else: no phone number refuses it.
+	const agentGot = agentTab ? await agentClaim(n) : null;
+	if (agentTab && !agentGot) return;
 	if (n === null) {
 		status("stage", `not started: ${PHONES_FULL}`);
 		return setCircle({ kind: "failed", text: PHONES_FULL });
@@ -2280,7 +2370,7 @@ async function main() {
 	// visit; else the pre-v11 phone of another build, whose update or gone card says which kept release runs it
 	// (choiceOf); else a new phone.
 	const open = openOf();
-	const claim = await claimPhone({
+	const claim = agentGot ?? await claimPhone({
 		v: version, locks, fits: pageRuns, open: open.id, start: next === "start",
 		list: () => listPhones(version, { locks }).catch((e: unknown) => {
 			status("saved phone", `not read: ${firstLine(e)}`);
@@ -2289,7 +2379,7 @@ async function main() {
 	});
 	knownNames = claim.phones.map((e) => e.info.name);
 	const entry = claim.pick.kind === "new" ? null : claim.pick.entry;
-	takeKey(claim.key, claim.held, claim.pick.kind === "continue" ? claim.pick.entry.info.name : madeUpName(knownNames), claim.pick.kind === "continue");
+	takeKey(claim.key, claim.held, claim.pick.kind === "continue" ? claim.pick.entry.info.name : agentRun?.name ?? madeUpName(knownNames), claim.pick.kind === "continue");
 	facts.tab = { n, pick: claim.pick.kind, phones: claim.phones.length };
 	// The phone the drawer opened (OPEN_KEY) that this tab could not take: said so in the page (its name in the toast,
 	// never on the status line), and no other phone continues by itself.
@@ -2313,7 +2403,8 @@ async function main() {
 	const saved = entry && isSaved(entry.saved) ? entry.saved : null;
 	// Another build or memory than this page's: another release's phone (saveChoice).
 	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
-	const how0 = autoStart(next, q, !!saved && !other);
+	// An agent tab continues the agent's phone, or starts its new one, at once.
+	const how0 = agentRun ? (agentRun.continued ? "continue" : "new") : autoStart(next, q, !!saved && !other);
 	const how = missed && how0 === "continue" ? "card" : how0;
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
@@ -2349,8 +2440,9 @@ async function main() {
 		setCircle({ kind: "checking" });
 		captcha = sessionTokens(LOCAL_RUN, () => captchaIn($("ts"), SITE.turnstileKey));
 		let answer: Answer;
+		if (agentRun) uiAgent(n, () => ({ note: OPEN_TEXT.human }));
 		try {
-			answer = await startSession(await captcha.token());
+			answer = await startSession(await captcha.token().finally(() => { if (agentRun) uiAgent(n, () => ({ note: null })); }));
 		} catch (e) {
 			status("stage", `the human check failed: ${firstLine(e)}`);
 			report(`the human check failed: ${firstLine(e)}`);
@@ -2431,6 +2523,8 @@ function enterPhone(res: Res, dpi?: number) {
 	setRan(res);
 	useScreen(res);
 	if (dpi) DPI = dpi;
+	// An agent tab's link opens as its phone starts: the program hears "starting" until the machine runs.
+	if (agentRun) startOpenedLink();
 	if (netProbed) return;
 	netProbed = true;
 	if (net) probeWisp(wispServers[0]!, relayLabel(relay.use, wispServers[0]!));
@@ -2665,10 +2759,15 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		debug.ready(vm, androidUi.get().debug.phone);
 		deviceSession.ready(vm);
 	}
-	// The AI's session reads the screen by a guest command, so it starts with the exec path too.
-	if (booted) onBoot.push(() => agent.ready(vm, androidUi.get().debug.phone, "person"));
-	else agent.ready(vm, androidUi.get().debug.phone, "person");
-	startLink(vm);
+	// The AI's session reads the screen by a guest command, so it starts with the exec path too; an agent tab's phone is the agent's.
+	const ready = () => {
+		agent.ready(vm, androidUi.get().debug.phone, agentRun ? "agent" : "person");
+		linkRan();
+	};
+	if (booted) onBoot.push(ready);
+	else ready();
+	if (agentRun) openedRuns(vm);
+	else startLink(vm);
 	// A fresh boot has LineageOS's stats on (the saved phones have them off).
 	if (booted) onBoot.push(() => void statsOffNow(vm));
 	void vm.exited.then((r) => {
@@ -3872,6 +3971,7 @@ function inputs(vm: KernelHandle) {
 		uiToast({ msg: SAVE_HOLDS, stay: true });
 	};
 	$("row-off").onclick = stop;
+	endMachine = stop;
 	$("sync").onclick = () => void vm.sync({ timeout: 10000 }).then((ok) => status("sync", ok ? `flushed (${secs()} s)` : "no flush within 10 s"));
 	$("stop").onclick = stop;
 }
