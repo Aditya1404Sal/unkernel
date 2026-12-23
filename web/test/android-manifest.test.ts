@@ -13,7 +13,7 @@
 //   node --test web/test/android-manifest.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
@@ -1502,6 +1502,10 @@ test("NETWORK_RENEW in a shell: killed in its sleep as at execWithin's limit (SI
 	const calls = path.join(dir, "ip.log");
 	// A fake ip that notes its arguments; the shell is a session of its own, as kwtty starts a program.
 	writeFileSync(path.join(dir, "ip"), `#!/bin/sh\necho "$*" >> '${calls}'\n`, { mode: 0o755 });
+	// macOS checks a new program file once before its first run (one at a time across the Mac): that run is done here,
+	// so the timed waits below hold none of it.
+	assert.equal(spawnSync(path.join(dir, "ip"), ["first"]).status, 0);
+	writeFileSync(calls, "");
 	const sh = spawn("/bin/sh", ["-c", NETWORK_RENEW], { detached: true, stdio: "ignore", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
 	const seen = async (want: string) => {
 		for (let t = 0; t < 5000; t += 20) {
