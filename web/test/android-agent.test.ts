@@ -749,9 +749,12 @@ test("android.ts wires the link: Stop's linkOff, a link with each running phone 
 	assert.match(src, /setAgentLinkApi\(agentLink\(\{/);
 	// Made with the running phone; ended at each machine end, where the link answers its calls in flight no_phone before its bye "ended".
 	assert.match(src, /else agent\.ready\(vm, androidUi\.get\(\)\.debug\.phone, "person"\);\n\tstartLink\(vm\);/);
-	const ends = ["agent.machineEnded();\n\t\tendLink();", "agent.machineEnded();\n\t\t\tendLink();", "agent.machineEnded();\n\tendLink();"].reduce((n, s) => n + count(src, s), 0);
+	const ends = ["agent.machineEnded();\n\t\tendLink();", "agent.machineEnded();\n\t\t\tendLink();", "agent.machineEnded();\n\tendLink();", "agent.machineEnded();\n\t\tif (linkVm === vm) endLink();"].reduce((n, s) => n + count(src, s), 0);
 	assert.equal(ends, count(src, "agent.machineEnded()"), "beside every machine end");
-	assert.match(src, /function endLink\(\) \{\n\tagentLinkApi\(\)\?\.off\("ended"\);\n\tsetAgentLinkApi\(null\);/);
+	// A machine's exit ends only its own link, as it clears only its own netVm.
+	assert.match(src, /agent\.machineEnded\(\);\n\t\tif \(linkVm === vm\) endLink\(\);\n\t\tif \(netVm === vm\) netVm = null;/);
+	assert.match(src, /function startLink\(vm: WorkerKernel\) \{\n\tendLink\(\);\n\tlinkVm = vm;/);
+	assert.match(src, /function endLink\(\) \{\n\tagentLinkApi\(\)\?\.off\("ended"\);\n\tsetAgentLinkApi\(null\);\n\tlinkVm = null;/);
 	assert.match(src, /addEventListener\("pagehide", \(\) => agentLinkApi\(\)\?\.pagehide\(\)\);/);
 	// The harness's link and net switch, inside its one block.
 	const harness = src.slice(src.indexOf("if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {"), src.indexOf("let netVm: WorkerKernel | null = null;"));

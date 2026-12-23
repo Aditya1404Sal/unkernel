@@ -481,8 +481,10 @@ page.agent = agent.runs;
 // (agent-net.ts: back to relayFor's servers of this load). The mode goes on only after the human check.
 let humanChecked = false;
 let agentNetNow: AgentNet | null = null;
+let linkVm: WorkerKernel | null = null;
 function startLink(vm: WorkerKernel) {
 	endLink();
+	linkVm = vm;
 	const phone = androidUi.get().debug.phone;
 	const net = (agentNetNow = agentNet({ vm: () => vm, servers: wispServers }));
 	setAgentLinkApi(agentLink({
@@ -495,6 +497,7 @@ function startLink(vm: WorkerKernel) {
 function endLink() {
 	agentLinkApi()?.off("ended");
 	setAgentLinkApi(null);
+	linkVm = null;
 	agentNetNow = null;
 }
 // The agent's driver for local checks: in a dev server, or a build with KW_AGENT_HARNESS=1 (never the site's).
@@ -2678,7 +2681,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		debug.machineEnded();
 		adb.machineEnded();
 		agent.machineEnded();
-		endLink();
+		if (linkVm === vm) endLink();
 		if (netVm === vm) netVm = null;
 	});
 	paint(vm);
