@@ -1412,7 +1412,7 @@ test("text: the relay guide names WASMDROID_AGENT for the phones an agent opens 
 	assert.equal(RELAY_AI_TITLE, "For an AI agent");
 	assert.match(own!, /WASMDROID_AGENT=open/);
 	assert.match(own!, /on this computer/);
-	assert.equal(adb, "adb reaches the phone only from this computer, through the relay's port on 127.0.0.1.");
+	assert.equal(adb, "adb reaches the phone only from this computer, on 127.0.0.1 (the adb tab names its port).", "adb's own port, not the relay's");
 	assert.equal(link, "An AI on any other computer reaches a phone only through its link, and only after you accept it in the page.");
 	const sheet = readFileSync(new URL("../src/components/android/RelaySheet.tsx", import.meta.url), "utf8");
 	assert.match(sheet, /RELAY_AI\.map/);

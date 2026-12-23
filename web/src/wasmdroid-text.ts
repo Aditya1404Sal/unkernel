@@ -880,7 +880,7 @@ export const STATUS_AGENT = {
 export const RELAY_AI_TITLE = "For an AI agent";
 export const RELAY_AI: readonly string[] = [
 	"An AI agent on this computer can open phones of its own in new tabs of your browser. Start the relay with WASMDROID_AGENT=open (the Set up your agent part of the AI panel gives the whole command). The relay answers only the agent's program on this computer, which needs a token the relay writes into its folder.",
-	"adb reaches the phone only from this computer, through the relay's port on 127.0.0.1.",
+	"adb reaches the phone only from this computer, on 127.0.0.1 (the adb tab names its port).",
 	"An AI on any other computer reaches a phone only through its link, and only after you accept it in the page.",
 ];
 /** About's lines for the AI link (AboutSheet.tsx, under Internet). */
