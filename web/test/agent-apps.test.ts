@@ -163,14 +163,17 @@ test("apps: a crashes answer over 192 KiB drops the oldest rows and says so", as
 	assert.ok(l.dropped! > 0 && l.lines.length + l.dropped! === 500);
 });
 
-/** A real install path on a fake page, for the busy and the no-pause checks. */
-function realApk(exec: () => Promise<ExecResult>, onTake: () => void) {
+/** A real install path on a fake page, for the busy, no-pause and pause checks; spawn is `cmd package install`'s. */
+function realApk(exec: (args: string[]) => Promise<ExecResult>, onTake: () => void, spawn: (args: string[]) => Promise<unknown> = () => Promise.reject(new Error("no spawn"))) {
 	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
 	const input = { files: null as unknown, value: "", addEventListener: () => {} };
 	const zone = { contains: () => false, classList: { toggle: () => {}, remove: () => {} } };
 	const apk = apkInstall({ zone: zone as unknown as HTMLElement, setBusy: () => {}, input: input as unknown as HTMLInputElement, status: () => {}, log: () => {}, onTake });
 	const calls: string[][] = [];
-	apk.ready({ exec: (c: string, a: string[]) => (calls.push([c, ...a]), exec()), spawn: () => Promise.reject(new Error("no spawn")) } as unknown as KernelHandle);
+	apk.ready({
+		exec: (c: string, a: string[]) => (calls.push([c, ...a]), exec(a)),
+		spawn: (c: string, a: string[]) => (calls.push(["spawn", c, ...a]), spawn(a)),
+	} as unknown as KernelHandle);
 	return { apk, calls };
 }
 const apkFile = (name: string) => new File([new Uint8Array(4096)], name);
@@ -191,6 +194,41 @@ test("apps: the agent's own install never pauses it", async () => {
 	await assert.rejects(apps.install(apkFile("a.apk"), signal), code("install_failed"));
 	assert.equal(taken, 0);
 	assert.ok(calls.length > 0, "the install ran");
+});
+
+test("apps: an install paused by the person never opens the app", async () => {
+	const why = new AgentError("paused_by_person", "made-up pause");
+	const ac = new AbortController();
+	let lists = 0;
+	const text = (t: string) => new ReadableStream<Uint8Array>({ start(c) { if (t) c.enqueue(new TextEncoder().encode(t)); c.close(); } });
+	const { apk, calls } = realApk(async (a) => {
+		if (a.join(" ") === "package list packages -f") return out(lists++ ? "package:/data/app/~~A1==/dev.debug.check-B2==/base.apk=dev.debug.check" : "");
+		return LAUNCH_OK("dev.debug.check/.Main")(a);
+	}, () => {}, async () => {
+		// The person touches the phone once Android has the install command.
+		ac.abort(why);
+		return { stdin: new WritableStream(), stdout: text("Success\n"), stderr: text(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {} };
+	});
+	const apps = agentApps({ vm: () => ({}) as KernelHandle, helper: {} as UiHelper, apk, debug: {} as DebugApi, clock });
+	await assert.rejects(apps.install(apkFile("a.apk"), ac.signal), (e: unknown) => e === why);
+	assert.ok(calls.some((c) => c[0] === "spawn" && c[3] === "install"), "the install ran");
+	assert.equal(lists, 2, "Android installed it");
+	assert.deepEqual(calls.filter((c) => c[2] === "resolve-activity" || c[2] === "start-activity"), [], "nothing opened");
+	assert.equal(apk.runs.at(-1)!.result, "installed");
+	assert.equal(apk.installing(), undefined, "the install ended");
+	// A pause while the launcher activity is looked up: no start either.
+	const late = new AbortController();
+	lists = 0;
+	const { apk: apk2, calls: calls2 } = realApk(async (a) => {
+		if (a.join(" ") === "package list packages -f") return out(lists++ ? "package:/data/app/~~A1==/dev.debug.check-B2==/base.apk=dev.debug.check" : "");
+		if (a[1] === "resolve-activity") late.abort(why);
+		return LAUNCH_OK("dev.debug.check/.Main")(a);
+	}, () => {}, async () => ({ stdin: new WritableStream(), stdout: text("Success\n"), stderr: text(""), ended: Promise.resolve({ type: "exit", code: 0 }), kill: () => {} }));
+	const apps2 = agentApps({ vm: () => ({}) as KernelHandle, helper: {} as UiHelper, apk: apk2, debug: {} as DebugApi, clock });
+	await assert.rejects(apps2.install(apkFile("a.apk"), late.signal), (e: unknown) => e === why);
+	assert.equal(calls2.filter((c) => c[2] === "resolve-activity").length, 1);
+	assert.equal(calls2.filter((c) => c[2] === "start-activity").length, 0, "nothing opened");
+	assert.equal(apk2.runs.at(-1)!.result, "installed");
 });
 
 test("apps: an install answers the package, its label and version from the helper", async () => {

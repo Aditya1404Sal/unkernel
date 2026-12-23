@@ -50,8 +50,8 @@ export interface ApkRun {
 	file: string;
 	size: number;
 	via: "drop" | "button" | "agent";
-	/** running, then opened, no-icon (installed, no launcher activity), failed, or refused (another install ran, or busy). */
-	result: "running" | "opened" | "no-icon" | "failed" | "refused";
+	/** running, then opened, no-icon (installed, no launcher activity), installed (not opened: the agent's call ended), failed, or refused (another install ran, or busy). */
+	result: "running" | "opened" | "no-icon" | "installed" | "failed" | "refused";
 	/** When the file came (the drop or the pick), when the send started, and when each stage ended. */
 	at: number;
 	sending?: number;
@@ -143,6 +143,7 @@ export async function launchActivity(v: KernelHandle, pkg: string, o: { signal?:
 	if (!/^[\w.]+\/[\w.$]+$/.test(comp) && !/No activity found/.test(ra.stdout))
 		throw new Error(`installed ${pkg}, but resolve-activity said: ${`${ra.stdout}${ra.stderr}`.trim() || `exit ${ra.exitCode}`}`);
 	if (!/^[\w.]+\/[\w.$]+$/.test(comp)) throw new NoLauncher(`${pkg} has no launcher activity`);
+	o.signal?.throwIfAborted();
 	o.found?.(comp);
 	const t0 = performance.now();
 	const st = await v.exec("cmd", ["activity", "start-activity", "-W", "-a", "android.intent.action.MAIN",
@@ -532,7 +533,7 @@ export function apkInstall(o: Options) {
 		return r;
 	}
 
-	async function install(file: File, via: ApkRun["via"]): Promise<ApkRun> {
+	async function install(file: File, via: ApkRun["via"], signal?: AbortSignal): Promise<ApkRun> {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
 		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`, true);
@@ -610,10 +611,19 @@ export function apkInstall(o: Options) {
 				}
 				r.gameBytes = plan.gameBytes;
 			}
+			// An agent's call that ended (a pause, Stop, a lost link) opens nothing.
+			const notOpened = () => {
+				r.result = "installed";
+				r.message = `installed ${pkg} in ${s(r.installed! - r.at)} s; not opened: the AI's call ended first`;
+				show(r, r.message);
+				return r;
+			};
+			if (signal?.aborted) return notOpened();
 			show(r, `installed ${pkg} in ${s(r.installed - r.at)} s; looking for its launcher activity (${since(r)})`);
 			let state: string | undefined;
 			try {
 				state = (await launchActivity(v, pkg, {
+					signal,
 					found: (comp) => {
 						r.activity = comp;
 						show(r, `installed ${pkg} in ${s(r.installed! - r.at)} s; opening ${comp} (${since(r)})`);
@@ -621,6 +631,7 @@ export function apkInstall(o: Options) {
 					started: (out) => void (r.launch = out),
 				})).state;
 			} catch (e) {
+				if (signal?.aborted) return notOpened();
 				if (!(e instanceof NoLauncher)) throw e;
 				r.result = "no-icon";
 				r.message = `installed ${pkg} in ${s(r.installed - r.at)} s; it has no app icon (no launcher activity), so there is nothing to open`;
@@ -718,8 +729,8 @@ export function apkInstall(o: Options) {
 		never(why: string) {
 			neverWhy = why;
 		},
-		/** The agent's install: the drop's checks and steps for one file, without the person's-input hook (that is take()'s). */
-		installFile: (file: File): Promise<ApkRun> => install(file, "agent"),
+		/** The agent's install: the drop's checks and steps for one file, without the person's-input hook (that is take()'s); once signal aborts, nothing opens. */
+		installFile: (file: File, o: { signal?: AbortSignal } = {}): Promise<ApkRun> => install(file, "agent", o.signal),
 		launchActivity,
 		/** The file an install runs for now, else undefined: a change of CPUs waits for it (android-cpus.ts). */
 		installing: (): string | undefined => current?.file,

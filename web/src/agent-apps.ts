@@ -69,7 +69,7 @@ const CURSOR = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\|(\d+)$/;
 export function agentApps(o: {
 	vm: () => KernelHandle;
 	helper: UiHelper;
-	apk: { installFile(f: File): Promise<ApkRun>; launchActivity(v: KernelHandle, pkg: string, o?: { signal?: AbortSignal }): Promise<{ activity: string; ms: number }> };
+	apk: { installFile(f: File, o: { signal: AbortSignal }): Promise<ApkRun>; launchActivity(v: KernelHandle, pkg: string, o?: { signal?: AbortSignal }): Promise<{ activity: string; ms: number }> };
 	debug: DebugApi;
 	clock: AgentClock;
 }): AgentApps {
@@ -133,7 +133,8 @@ export function agentApps(o: {
 			return { opened: true };
 		},
 		async install(file, s) {
-			const r = await o.apk.installFile(file);
+			s.throwIfAborted();
+			const r = await o.apk.installFile(file, { signal: s });
 			s.throwIfAborted();
 			const why = (r.message ?? "").replace(/^failed after [\d.]+ s: /, "").replace(/^.*?: refused, /, "");
 			if (r.result === "refused" && r.busy) throw new AgentError("phone_busy", why);
