@@ -1060,6 +1060,9 @@ export const AI_OS_LABEL = "The AI's computer";
 export const AI_ONCE = "Once, on the AI's computer:";
 export const AI_ONCE_NOTE = "It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.";
 export const AI_OTHER: readonly [string, string, string] = ["Any other client: this command, with the argument ", "mcp", ":"];
+/** The other client's line for the program's arguments (setupLines args): "mcp", or with the relay's port more than one. */
+export const otherLine = (args: string): readonly [string, string, string] =>
+	(args === AI_OTHER[1] ? AI_OTHER : ["Any other client: this command, with the arguments ", args, ":"]);
 export const AI_MAC_NET = "On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.";
 export const AI_PASTE = "Then paste the link into your agent.";
 export const AI_OWN_PHONES = "Let your AI open its own phones";
@@ -1067,20 +1070,24 @@ export const AI_OWN_NOTE = "Only for an AI on this computer. Start your relay wi
 export const AI_BROWSER: readonly [string, string, string] = ["Your agent's phones open in your default browser. Use wasmdroid there, or set ", "WASMDROID_BROWSER", "."];
 /**
  * The set-up's commands from `origin` (the site's, or the test site's own copies): the agent's program, the relay with
- * the AI's own phones allowed (relay.sh takes WASMDROID_AGENT=open in lower case), on `port` when not the script's.
+ * the AI's own phones allowed (relay.sh takes WASMDROID_AGENT=open in lower case), and the program's path and arguments
+ * for another client; on `port` when not the script's, for the relay and the program alike.
  */
-export function setupLines(os: RelayOs, o: { origin: string; port: number }): { agent: string; relay: string; other: string } {
+export function setupLines(os: RelayOs, o: { origin: string; port: number }): { agent: string; relay: string; other: string; args: string } {
 	const other = o.port === RELAY_PORT ? null : String(o.port);
+	const args = other ? `mcp -relay-port ${other}` : "mcp";
 	return os === "windows"
 		? {
-			agent: `irm ${o.origin}/agent.ps1 | iex`,
+			agent: `${other ? `$env:WASMDROID_RELAY_PORT = '${other}'; ` : ""}irm ${o.origin}/agent.ps1 | iex`,
 			relay: `$env:WASMDROID_AGENT = 'open'; ${other ? `$env:WASMDROID_RELAY_PORT = '${other}'; ` : ""}irm ${o.origin}/relay.ps1 | iex`,
 			other: "$env:USERPROFILE\\.wasmdroid-relay\\wasmdroid-relay.exe",
+			args,
 		}
 		: {
-			agent: `curl -fsSL ${o.origin}/agent.sh | sh`,
+			agent: `curl -fsSL ${o.origin}/agent.sh | ${other ? `WASMDROID_RELAY_PORT=${other} ` : ""}sh`,
 			relay: `curl -fsSL ${o.origin}/relay.sh | WASMDROID_AGENT=open ${other ? `WASMDROID_RELAY_PORT=${other} ` : ""}sh`,
 			other: "~/.wasmdroid-relay/wasmdroid-relay",
+			args,
 		};
 }
 /** The relay's line under the AI's own phones: adb's words, and before the first look a button only. */

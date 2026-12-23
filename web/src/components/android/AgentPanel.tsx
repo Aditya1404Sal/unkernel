@@ -13,8 +13,8 @@ import {
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
 	AI_BROWSER, AI_COPY_REFUSED, AI_GO_ON, AI_LABEL, AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET, AI_NET_NOW, AI_NOW,
-	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, relayNote, setupLines, type RelayOs,
+	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
+	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, otherLine, relayNote, setupLines, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import {
@@ -141,6 +141,7 @@ function SetUp() {
 	const relay = useAndroidUi((s) => s.agent.relay);
 	const agentId = useId(), otherId = useId(), relayId = useId();
 	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
+	const other = otherLine(c.args);
 	return (
 		<details className="ai-fold">
 			<summary><SlidersIcon size={15} />{AI_SETUP}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
@@ -153,7 +154,7 @@ function SetUp() {
 						<h3>{AI_ONCE}</h3>
 						<Cmd id={agentId} text={c.agent} />
 						<p className="relay-small">{AI_ONCE_NOTE}</p>
-						<p className="relay-small">{AI_OTHER[0]}<code>{AI_OTHER[1]}</code>{AI_OTHER[2]}</p>
+						<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
 						<Cmd id={otherId} text={c.other} />
 						{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
 					</li>

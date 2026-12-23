@@ -9,7 +9,7 @@ import { lanLine } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
 	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, agentRelayLine, linkHint, linkLine, setupLines,
+	AI_STEPS, agentRelayLine, linkHint, linkLine, otherLine, setupLines,
 } from "../src/wasmdroid-text.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { readFileSync } from "node:fs";
@@ -1301,21 +1301,35 @@ test("setup: the command lines are the design's, with the site's origin and the 
 		agent: "curl -fsSL https://wasmdroid.dev/agent.sh | sh",
 		relay: "curl -fsSL https://wasmdroid.dev/relay.sh | WASMDROID_AGENT=open sh",
 		other: "~/.wasmdroid-relay/wasmdroid-relay",
+		args: "mcp",
 	});
 	assert.deepEqual(setupLines("windows", { origin: SITE_ORIGIN, port: 6001 }), {
 		agent: "irm https://wasmdroid.dev/agent.ps1 | iex",
 		relay: "$env:WASMDROID_AGENT = 'open'; irm https://wasmdroid.dev/relay.ps1 | iex",
 		other: "$env:USERPROFILE\\.wasmdroid-relay\\wasmdroid-relay.exe",
+		args: "mcp",
 	});
-	// Another port: the scripts' own variable, set as the relay's port-in-use answer sets it (sh's and PowerShell's).
+	// Another port: the scripts' own variable, set as the relay's port-in-use answer sets it (sh's and PowerShell's),
+	// for the relay and the agent's program alike; another client starts the program with that port.
 	const test = "https://test.wasmdroid.dev";
 	assert.deepEqual(setupLines("unix", { origin: test, port: 6002 }), {
-		agent: "curl -fsSL https://test.wasmdroid.dev/agent.sh | sh",
+		agent: "curl -fsSL https://test.wasmdroid.dev/agent.sh | WASMDROID_RELAY_PORT=6002 sh",
 		relay: "curl -fsSL https://test.wasmdroid.dev/relay.sh | WASMDROID_AGENT=open WASMDROID_RELAY_PORT=6002 sh",
 		other: "~/.wasmdroid-relay/wasmdroid-relay",
+		args: "mcp -relay-port 6002",
 	});
-	assert.equal(setupLines("windows", { origin: test, port: 6002 }).relay,
-		"$env:WASMDROID_AGENT = 'open'; $env:WASMDROID_RELAY_PORT = '6002'; irm https://test.wasmdroid.dev/relay.ps1 | iex");
+	assert.deepEqual(setupLines("windows", { origin: test, port: 6002 }), {
+		agent: "$env:WASMDROID_RELAY_PORT = '6002'; irm https://test.wasmdroid.dev/agent.ps1 | iex",
+		relay: "$env:WASMDROID_AGENT = 'open'; $env:WASMDROID_RELAY_PORT = '6002'; irm https://test.wasmdroid.dev/relay.ps1 | iex",
+		other: "$env:USERPROFILE\\.wasmdroid-relay\\wasmdroid-relay.exe",
+		args: "mcp -relay-port 6002",
+	});
+	// The other client's line: "the argument mcp", or with a port "the arguments mcp -relay-port <p>".
+	assert.equal(otherLine("mcp"), AI_OTHER);
+	assert.deepEqual(otherLine("mcp -relay-port 6002"), ["Any other client: this command, with the arguments ", "mcp -relay-port 6002", ":"]);
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	assert.match(panel, /const other = otherLine\(c\.args\);/);
+	assert.match(panel, /\{other\[0\]\}<code>\{other\[1\]\}<\/code>\{other\[2\]\}/);
 	// relay.sh takes WASMDROID_AGENT=open in lower case only, and relay.ps1 compares it with -ceq 'open'.
 	for (const os of ["unix", "windows"] as const) assert.match(setupLines(os, { origin: SITE_ORIGIN, port: 6001 }).relay, /WASMDROID_AGENT(=| = ')open/);
 	// The other relay command, without the allowance, is the relay guide's.
