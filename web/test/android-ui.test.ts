@@ -1384,7 +1384,7 @@ const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {} };
 test("ui: the last 50 steps, newest first", (t) => {
 	t.after(() => androidUi.set({ agent: AGENT_START }));
 	assert.deepEqual(androidUi.get().agent, AGENT_START);
-	assert.deepEqual(AGENT_NONE, { by: "person", state: "off", step: null, ask: null, steps: [], note: null });
+	assert.deepEqual(AGENT_NONE, { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none" });
 	assert.deepEqual([AGENT_STEPS_MAX, STEP_CHARS, REASON_CHARS], [50, 80, 120]);
 	const t0 = Date.now();
 	for (let i = 1; i <= 60; i++) uiAgentStep(2, `made-up step ${i}`, i % 3 === 0 ? "person" : "ai");

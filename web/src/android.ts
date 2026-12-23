@@ -151,6 +151,8 @@ import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { pacedClock, pageClock } from "./agent-clock.ts";
 import { agentApps } from "./agent-apps.ts";
+import { agentLink } from "./agent-link.ts";
+import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -172,7 +174,7 @@ import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
@@ -468,13 +470,51 @@ const agent = agentSession({
 	key: (code, down) => void inputVm?.evdev?.key(code, down),
 	clock: agentClock,
 	apps: (v, helper) => agentApps({ vm: () => v, helper, apk, debug, clock: agentClock }),
+	linkOff: () => {
+		const link = agentLinkApi();
+		if (link) link.off("stop");
+		else agent.letGo("link_ended");
+	},
 });
 page.agent = agent.runs;
+// The running phone's AI link (agent-link.ts), made with its machine and ended with it, and its internet over the link
+// (agent-net.ts: back to relayFor's servers of this load). The mode goes on only after the human check.
+let humanChecked = false;
+let agentNetNow: AgentNet | null = null;
+function startLink(vm: WorkerKernel) {
+	endLink();
+	const phone = androidUi.get().debug.phone;
+	const net = (agentNetNow = agentNet({ vm: () => vm, servers: wispServers }));
+	setAgentLinkApi(agentLink({
+		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
+		facts: () => ({ name: androidUi.get().tab?.name ?? "phone", android: version, lite: false, screen: { w: W, h: H, dpi: DPI } }),
+		net, ui: (l) => uiAgent(phone, () => ({ link: l, net: net.via })),
+	}));
+}
+/** The machine's end turns the link off (bye "ended"): a new phone needs a new link. */
+function endLink() {
+	agentLinkApi()?.off("ended");
+	setAgentLinkApi(null);
+	agentNetNow = null;
+}
 // The agent's driver for local checks: in a dev server, or a build with KW_AGENT_HARNESS=1 (never the site's).
 if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {
 	(window as unknown as { androidAgent: unknown }).androidAgent = {
 		call: (tool: AgentTool, args: Record<string, unknown> = {}, signal: AbortSignal = new AbortController().signal) => agent.call(tool, args, signal),
 		accept: () => agent.accept(), stop: () => agent.stop(), resume: () => agent.resume(), choose: (by: "person" | "ai") => agent.choose(by), handBack: () => agent.handBack(),
+		link: {
+			on: () => agentLinkApi()?.on(), off: (why: "off" | "stop" | "ended" = "off") => agentLinkApi()?.off(why),
+			accept: () => agentLinkApi()?.accept(), refuse: () => agentLinkApi()?.refuse(), copy: () => agentLinkApi()?.copy(),
+			ui: () => agentOf(androidUi.get()).link,
+		},
+		// The phone's internet through a Wisp server as the program carries it (a new socket at each net-open); null: back.
+		netVia: async (url: string | null) => {
+			const n = agentNetNow;
+			if (!n) throw new Error("no phone runs");
+			if (url === null) return n.back();
+			const c = socketChannel(url, () => n.closed());
+			await n.toProgram(c.ch, c.ctl);
+		},
 	};
 }
 // The Debug panel's network speed: the running machine's worker holds the shape; the tab's phone is the store's.
@@ -2324,6 +2364,7 @@ async function main() {
 			return stopsLanding({ kind: "captcha-failed" });
 		}
 		expiresAt = Date.now() + SESSION.lifeMs;
+		humanChecked = true;
 		for (const ev of ["focus", "online"]) addEventListener(ev, checkSession);
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
@@ -2624,6 +2665,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	// The AI's session reads the screen by a guest command, so it starts with the exec path too.
 	if (booted) onBoot.push(() => agent.ready(vm, androidUi.get().debug.phone, "person"));
 	else agent.ready(vm, androidUi.get().debug.phone, "person");
+	startLink(vm);
 	// A fresh boot has LineageOS's stats on (the saved phones have them off).
 	if (booted) onBoot.push(() => void statsOffNow(vm));
 	void vm.exited.then((r) => {
@@ -2636,6 +2678,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		debug.machineEnded();
 		adb.machineEnded();
 		agent.machineEnded();
+		endLink();
 		if (netVm === vm) netVm = null;
 	});
 	paint(vm);
@@ -3819,6 +3862,7 @@ function inputs(vm: KernelHandle) {
 			debug.machineEnded();
 			adb.machineEnded();
 			agent.machineEnded();
+			endLink();
 			return;
 		}
 		log(`[host] android: Off or Stop refused: ${SAVE_HOLDS}`);
@@ -3841,6 +3885,8 @@ addEventListener("beforeunload", (e) => {
 addEventListener("pagehide", () => startMark(false));
 // A tab that goes tells the others its phone runs no more (they list again once its lock has gone).
 addEventListener("pagehide", () => { if (tabHeld) postRuns(tabKey); });
+// A linked AI hears the tab go (bye), when the page can still say it.
+addEventListener("pagehide", () => agentLinkApi()?.pagehide());
 
 uiMachineRan();
 main().catch((e: unknown) => {
@@ -3858,6 +3904,7 @@ main().catch((e: unknown) => {
 	files.never("Android did not start");
 	term.never("Android did not start");
 	agent.machineEnded();
+	endLink();
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

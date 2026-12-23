@@ -1,0 +1,779 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// A phone's AI link, the page's side: the mode's secret and room, the words and the card, Accept, then the ctl, file and
+// net channels; a drop comes back on a new peer with the same certificate, and the secret lives in this closure only.
+import { AgentError } from "./agent-error.ts";
+import type { pacedClock } from "./agent-clock.ts";
+import type { AgentNet } from "./agent-net.ts";
+import {
+	MESSAGE_MIN, PART_MAX, WIRE_V, decodeFileHead, decodeFromProgram, encodeFromPage, listStateOf, whoOf, type ByeWhy, type FileHead, type FromPage,
+} from "./agent-wire.ts";
+import type { AgentApi, AgentTool } from "./android-agent.ts";
+import type { AgentState } from "./android-ui.ts";
+import type { AndroidVersion } from "./android-versions.ts";
+import { NAME_OK } from "./phone-names.ts";
+import { Sha256 } from "./sha256-stream.ts";
+import {
+	LINK_NAMES, checkWords, commitOf, fpMac, helloMacOk, newSecret, normFp, sdpMac, sdpMacOk, shareKeys, type ShareKeys,
+} from "./share-key.ts";
+import { SignalRefused, PING_MS, linkUrl, sdpFingerprint, sdpWithoutAddresses, type ClientMsg, type LinkMsg, type Signal } from "./share-signal.ts";
+import { pathOf, type PeerEnv, type Via } from "./share.ts";
+
+/** The link's path on the site: `<origin>/ai#ai=<secret>`. */
+export const LINK_PATH = "/ai";
+export const linkOf = (origin: string, secret: string): string => `${origin}${LINK_PATH}#ai=${secret}`;
+
+/** No channel this long after Accept is no path; a call in flight answers link_lost this long into a drop, and the AI is let go at LET_GO_MS. */
+export const NO_PATH_MS = 30_000, LOST_CALLS_MS = 30_000, LET_GO_MS = 60_000;
+/** After the agent's room socket goes, its ctl pong within PONG_MS; a file head waits FILE_CALL_MS for its call; a gone agent keeps its seat SEAT_MS. */
+export const PONG_MS = 2_000, FILE_CALL_MS = 5_000, SEAT_MS = 60_000;
+/** A connection "disconnected" this long is lost; a closing link's peer stays BYE_MS for its bye. */
+const DISCONNECTED_MS = 5_000, BYE_MS = 1_000;
+const TEXT = {
+	link_lost: "the connection to the phone was lost: call connect_phone again with the link",
+	failed: "the phone did not answer; try the call again",
+	cancelled: "the call was cancelled",
+	too_big: "the answer is too big for the link; ask for less",
+	file_bad: "the file's bytes or name do not match the call's: send it again",
+	refused: "the person refused the AI",
+} as const;
+
+export type LinkState = "off" | "waiting" | "asking" | "connecting" | "connected" | "lost" | "no_path" | "ended" | "old";
+/** The panel's view: the mode, the state, the link's start only, the card's words and the AI's name, the path. */
+export interface LinkUi { on: boolean; state: LinkState; shown: string | null; words: readonly [string, string] | null; who: string | null; path: Via | null }
+
+export interface AgentLink {
+	/** A new secret and the room as its page side; rejects before the human check. */
+	on(): Promise<void>;
+	/** bye; the room ends; the AI is let go; the internet goes back. */
+	off(why: "off" | "stop" | "ended"): void;
+	accept(): void;
+	refuse(): void;
+	/** The whole link to the clipboard. */
+	copy(): Promise<void>;
+	/** bye when it can. */
+	pagehide(): void;
+}
+
+type Label = "ctl" | "net" | "file";
+const LABELS: readonly Label[] = ["ctl", "net", "file"];
+/** One agent seat in the room: its commitment, its hello's fingerprint and name, the words, approve sent. */
+interface Seat { commit: string | null; fp: string | null; who: string | null; words: [string, string] | null; approved: boolean; present: boolean }
+/** A program's call: its abort, whether the session runs it, and for install_app the file it waits for. */
+interface Call { id: number; tool: AgentTool; args: Record<string, unknown>; ac: AbortController; ran: boolean; lost: boolean; file: FileIn | null }
+/** install_app's file coming in on `file`: counted and hashed; `dropped`: its call ended, the rest is read and thrown away. */
+interface FileIn { head: FileHead; sha: Sha256; parts: Uint8Array[]; got: number; call: Call | null; dropped: boolean }
+
+const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+function bytesOf(base64: string): Uint8Array {
+	const s = atob(base64);
+	const b = new Uint8Array(s.length);
+	for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+	return b;
+}
+
+export function agentLink(o: {
+	env: PeerEnv;
+	page: URL;
+	human: () => boolean;
+	session: AgentApi;
+	clock: ReturnType<typeof pacedClock>;
+	facts: () => { name: string; android: AndroidVersion; lite: boolean; screen: { w: number; h: number; dpi: number } };
+	net: AgentNet;
+	ui: (l: LinkUi) => void;
+}): AgentLink {
+	const { env } = o;
+	const origin = o.page.origin;
+	const timers = new Map<string, unknown>();
+	const arm = (name: string, ms: number, f: () => void) => {
+		stop(name);
+		const h: unknown = env.setTimer(() => {
+			if (timers.get(name) !== h) return;
+			timers.delete(name);
+			f();
+		}, ms);
+		timers.set(name, h);
+	};
+	const stop = (name: string) => {
+		if (!timers.has(name)) return;
+		env.clearTimer(timers.get(name));
+		timers.delete(name);
+	};
+	const armed = (name: string) => timers.has(name);
+
+	let on = false, state: LinkState = "off";
+	let secret: string | null = null, k: ShareKeys | null = null, cert: RTCCertificate | null = null, fp = "";
+	// The room: one link at a time (a deploy's reopen makes a new one); messages before it is up wait for it.
+	let room: { sig: Signal | null; early: ClientMsg[] } | null = null;
+	let ice: RTCIceServer[] = [];
+	let seat: Seat | null = null;
+	// The fingerprint the person accepted in this link's life: the same program run comes back with no card.
+	let accepted: string | null = null;
+	// The current peer (gen counts every peer), its channels, its offer and candidates, the answer held until Accept.
+	let gen = 0, pc: RTCPeerConnection | null = null, chans: Record<Label, RTCDataChannel> | null = null;
+	const opened = new Set<Label>();
+	let offer: (ClientMsg & { t: "sdp" }) | null = null, cands: ClientMsg[] = [], told = 0, answered = false;
+	const offers: string[] = [];
+	let held: { p: RTCPeerConnection; sdp: string } | null = null;
+	// The agent's candidates that came before its answer went in.
+	let early: unknown[] = [];
+	// applied: this peer has a remote description (only after Accept); hello: the program's, before all three opened;
+	// live: the program's hello was answered; holding: the session has the AI.
+	let applied = false, hello = false, live = false, holding = false, path: Via | null = null;
+	let steps: Promise<void> = Promise.resolve();
+	const calls = new Map<number, Call>();
+	// Results that came while the channels were down, for the next ctl.
+	let pending: Array<Array<string | ArrayBuffer>> = [];
+	let fileIn: FileIn | null = null;
+	// install_app calls answered before their file came: a late head's bytes are read and thrown away.
+	const gaveUp = new Set<number>();
+	let pingN = 0;
+	let last: { s: AgentState; step: string | null } = { s: "off", step: null };
+	let stateSays = 0;
+
+	const shownOf = () => (secret ? linkOf(origin, secret).slice(0, linkOf(origin, "").length + 4) : null);
+	const publish = () => o.ui({ on, state, shown: shownOf(), words: seat?.words ?? null, who: seat?.who ?? null, path: live ? path : null });
+	const to = (s: LinkState) => {
+		state = s;
+		publish();
+	};
+
+	const say = (m: ClientMsg) => {
+		if (!room) return;
+		if (room.sig) room.sig.send(m);
+		else room.early.push(m);
+	};
+	const ctlOpen = () => chans?.ctl.readyState === "open";
+	const ctlSend = (items: ReadonlyArray<string | ArrayBuffer>) => {
+		const c = chans?.ctl;
+		if (!c || c.readyState !== "open") return;
+		try {
+			for (const x of items) c.send(x as ArrayBuffer);
+		} catch {}
+	};
+	const ctlSay = (m: FromPage) => {
+		let text: string;
+		try {
+			text = encodeFromPage(m);
+		} catch {
+			return;
+		}
+		ctlSend([text]);
+	};
+	const sayState = () => ctlSay(last.step ? { t: "state", state: listStateOf(last.s, false), step: last.step } : { t: "state", state: listStateOf(last.s, false) });
+	o.session.onState((s, step) => {
+		last = { s, step };
+		stateSays++;
+		if (live) sayState();
+	});
+
+	const closePeer = (linger = 0) => {
+		gen++;
+		const p = pc;
+		pc = null;
+		chans = null;
+		opened.clear();
+		offer = null;
+		cands = [];
+		told = 0;
+		answered = false;
+		held = null;
+		early = [];
+		applied = false;
+		hello = false;
+		live = false;
+		path = null;
+		fileIn = null;
+		stop("disconnected");
+		stop("gone");
+		const shut = () => {
+			try {
+				p?.close();
+			} catch {}
+		};
+		if (linger) env.setTimer(shut, linger);
+		else shut();
+	};
+
+	/** The AI is let go: its calls end, the session lets go, the internet goes back. */
+	const letGo = (why: "link_ended" | "link_lost") => {
+		holding = false;
+		calls.clear();
+		pending = [];
+		for (const n of ["lost-calls", "let-go", "gone", "file-call"]) stop(n);
+		o.session.letGo(why);
+		void o.net.back().catch(() => {}).then(publish);
+	};
+
+	/** The link ends: bye on ctl and in the room, the mode off; `st` its state after. */
+	const finish = (st: LinkState, why: string, ctlWhy: ByeWhy | null) => {
+		if (!on) return;
+		const bye = !!ctlWhy && ctlOpen();
+		if (bye) ctlSay({ t: "bye", why: ctlWhy });
+		say({ t: "bye", why });
+		const r = room;
+		room = null;
+		r?.sig?.close();
+		on = false;
+		secret = null;
+		k = null;
+		accepted = null;
+		seat = null;
+		for (const h of timers.values()) env.clearTimer(h);
+		timers.clear();
+		closePeer(bye ? BYE_MS : 0);
+		if (holding) letGo("link_ended");
+		else void o.net.back().catch(() => {});
+		calls.clear();
+		pending = [];
+		offers.length = 0;
+		gaveUp.clear();
+		to(st);
+	};
+	const unverified = () => finish("ended", "unverified", null);
+
+	/** This agent's session ends as broken; the link stays on. */
+	const broken = () => {
+		if (!on) return;
+		const bye = ctlOpen();
+		if (bye) ctlSay({ t: "bye", why: "broken" });
+		say({ t: "free" });
+		accepted = null;
+		seat = null;
+		closePeer(bye ? BYE_MS : 0);
+		if (holding) letGo("link_ended");
+		to("ended");
+	};
+	const fault = () => broken();
+
+	// The room.
+	const openRoom = (): Promise<void> => {
+		const r: { sig: Signal | null; early: ClientMsg[] } = { sig: null, early: [] };
+		room = r;
+		const id = k!.room;
+		return env
+			.signal(o.page, id, "send", (m) => room === r && onRoom(m), { setTimer: (f, ms) => env.setTimer(f, ms), clearTimer: (h) => env.clearTimer(h), url: (t) => linkUrl(o.page, id, t) })
+			.then(
+				(s) => {
+					if (room !== r) return s.close();
+					r.sig = s;
+					for (const m of r.early.splice(0)) s.send(m);
+				},
+				(e: unknown) => {
+					if (room === r) room = null;
+					throw e;
+				},
+			);
+	};
+	/** The room is gone (a deploy, or this side away too long): opened again under the same id; a running link goes on. */
+	const reopen = () => {
+		if (!on) return;
+		if (seat) seat.present = false;
+		if (!live && state === "asking") {
+			seat = null;
+			closePeer();
+			state = "waiting";
+		}
+		openRoom().catch(() => {
+			if (!on || room) return;
+			if (live) arm("reopen", PING_MS, reopen);
+			else finish("ended", "unreachable", null);
+		});
+	};
+
+	// The room's messages, one at a time in their order (a hello's checks and the offer are async).
+	const onRoom = (m: LinkMsg) => {
+		if (on) steps = steps.then(() => (on ? step(m) : undefined)).catch(fault);
+	};
+
+	const step = async (m: LinkMsg): Promise<void> => {
+		switch (m.t) {
+			case "end":
+				// A 4404 on the way back, or the room ended this side's seat: it opens again; anything else ends the link.
+				if (m.why === "gone" || m.why === "unreachable") return reopen();
+				return finish("ended", "broken", "ended");
+			case "gone":
+				return agentGone();
+			case "back":
+				if (seat) seat.present = true;
+				stop("seat");
+				return again();
+			case "bye":
+				return programBye(m.why);
+			case "cancel":
+				return agentCancel(m.why);
+			case "open":
+				if (state === "off") to("waiting");
+				return;
+			case "joined":
+				ice = m.ice;
+				return newSeat();
+			case "rejoined":
+				if (m.ice) ice = m.ice;
+				return again();
+			case "commit":
+				if (!seat) return;
+				if (seat.commit !== null) return unverified();
+				seat.commit = m.c;
+				return say({ t: "hello", fp, mac: await fpMac(k!, "send", fp) });
+			case "hello":
+				return agentHello(m);
+			case "sdp":
+				return answerIn(m);
+			case "cand":
+				if (!seat?.approved || !pc) return;
+				if (!applied) return void early.push(m.c);
+				return addCand(pc, m.c);
+		}
+	};
+
+	const newSeat = () => {
+		seat = { commit: null, fp: null, who: null, words: null, approved: false, present: true };
+		stop("seat");
+		// An agent that left before Accept leaves a peer no one answers.
+		if (!live && !holding) {
+			closePeer();
+			stop("no-path");
+			to("waiting");
+		}
+	};
+
+	const agentHello = async (m: { fp: string; mac: string; who?: string }) => {
+		const s = seat;
+		if (!s) return;
+		if (s.fp !== null || s.commit === null || m.who === undefined) return unverified();
+		const theirs = normFp(m.fp);
+		if (!(await helloMacOk(k!, "get", theirs, m.who, m.mac)) || (await commitOf(k!, theirs)) !== s.commit) return unverified();
+		if (seat !== s) return;
+		s.fp = theirs;
+		s.who = whoOf(m.who);
+		s.words = await checkWords(k!, fp, theirs);
+		if (theirs === accepted) {
+			// The program run the person accepted, back after a drop or a deploy: approved at once, no card.
+			s.approved = true;
+			say({ t: "approve" });
+			if (live) return publish();
+			if (!holding) armNoPath();
+			return newPeer();
+		}
+		publish();
+		return newPeer();
+	};
+
+	const newPeer = async () => {
+		closePeer();
+		const g = gen;
+		const p = env.peer({ certificates: [cert!], iceServers: ice });
+		const made = {} as Record<Label, RTCDataChannel>;
+		for (const l of LABELS) {
+			const c = p.createDataChannel(l, { ordered: true });
+			c.binaryType = "arraybuffer";
+			made[l] = c;
+			c.addEventListener("open", () => chOpen(g, p, l));
+			c.addEventListener("close", () => lost(g));
+			// Nothing comes before Accept; net's packets are agent-net's after the program's hello.
+			c.addEventListener("message", (ev) => {
+				if (g !== gen || !on) return;
+				if (!applied) return unverified();
+				if (l === "ctl") ctlIn(ev.data);
+				else if (l === "file") fileMsg(ev.data);
+			});
+		}
+		pc = p;
+		chans = made;
+		p.addEventListener("icecandidate", (ev) => {
+			if (g !== gen || !on || !ev.candidate) return;
+			cands.push({ t: "cand", c: ev.candidate.toJSON() });
+			tell();
+		});
+		p.addEventListener("connectionstatechange", () => watch(g, p));
+		const d = await p.createOffer();
+		await p.setLocalDescription(d);
+		const sdp = sdpWithoutAddresses(d.sdp ?? "");
+		const mac = await sdpMac(k!, "offer", sdp);
+		if (g !== gen || !on) return;
+		offers.push(sdp);
+		offer = { t: "sdp", kind: "offer", sdp, mac };
+		if (seat?.present) say(offer);
+		tell();
+	};
+
+	/** The candidates not yet sent: only once this seat is approved, after the offer. */
+	const tell = () => {
+		if (!seat?.approved || !offer) return;
+		while (told < cands.length) say(cands[told++]!);
+	};
+	/** A side came back: the offer and the candidates again, until the channels run. */
+	const again = () => {
+		if (live || !offer || !seat?.present) return;
+		say(offer);
+		if (seat.approved) for (let i = 0; i < told; i++) say(cands[i]!);
+	};
+
+	const answerIn = async (m: { kind: string; sdp: string; mac: string }) => {
+		const s = seat;
+		if (!s) return;
+		if (m.kind !== "answer" || !s.fp) return unverified();
+		const p = pc, mine = offer?.sdp ?? null;
+		if (mine === null || !(await sdpMacOk(k!, "answer", m.sdp, m.mac, mine))) {
+			// An answer to an earlier offer of this link is stale, not forged.
+			for (const old of offers) if (old !== mine && k && (await sdpMacOk(k, "answer", m.sdp, m.mac, old))) return;
+			return unverified();
+		}
+		if (sdpFingerprint(m.sdp) !== s.fp) return unverified();
+		if (!p || p !== pc || p.signalingState !== "have-local-offer" || answered) return;
+		answered = true;
+		if (s.approved) return apply(p, m.sdp);
+		// Held: no remote description before Accept, so no DTLS with anyone.
+		held = { p, sdp: m.sdp };
+		to("asking");
+	};
+	const apply = async (p: RTCPeerConnection, sdp: string) => {
+		applied = true;
+		await p.setRemoteDescription({ type: "answer", sdp: sdpWithoutAddresses(sdp) });
+		for (const c of early.splice(0)) if (p === pc) await addCand(p, c);
+	};
+
+	const armNoPath = () =>
+		arm("no-path", NO_PATH_MS, () => {
+			if (live || holding) return;
+			say({ t: "free" });
+			seat = null;
+			closePeer();
+			to("no_path");
+		});
+
+	// The peer's channels and connection.
+	const chOpen = (g: number, p: RTCPeerConnection, l: Label) => {
+		if (g !== gen || !on) return;
+		if (!applied) return unverified();
+		opened.add(l);
+		if (opened.size < LABELS.length) return;
+		const max = p.sctp?.maxMessageSize;
+		if (typeof max !== "number" || max < MESSAGE_MIN) return broken();
+		stop("no-path");
+		void pathOf(p).then((v) => {
+			if (g !== gen) return;
+			path = v;
+			publish();
+		});
+		if (hello) programHello();
+	};
+	const lost = (g: number) => {
+		if (!on || g !== gen || !applied) return;
+		closePeer();
+		if (holding) {
+			if (!armed("lost-calls")) arm("lost-calls", LOST_CALLS_MS, lostCalls);
+			if (!armed("let-go")) arm("let-go", LET_GO_MS, letGoLost);
+			to("lost");
+		}
+		// A new peer and offer at once, with the same certificate; the approved seat applies the answer as it comes.
+		newPeer().catch(fault);
+	};
+	const watch = (g: number, p: RTCPeerConnection) => {
+		if (g !== gen || !on) return;
+		if (p.connectionState === "failed") return lost(g);
+		if (p.connectionState !== "disconnected") return stop("disconnected");
+		arm("disconnected", DISCONNECTED_MS, () => g === gen && p.connectionState === "disconnected" && lost(g));
+	};
+	const lostCalls = () => {
+		for (const c of [...calls.values()]) {
+			c.lost = true;
+			// One still waiting for its file has no session call to answer it.
+			if (!c.ran) answer(c, {});
+			else c.ac.abort(new AgentError("link_lost", TEXT.link_lost));
+		}
+	};
+	const letGoLost = () => {
+		say({ t: "free" });
+		seat = null;
+		closePeer();
+		letGo("link_lost");
+		to("ended");
+	};
+
+	// The room's word on the agent.
+	const agentGone = () => {
+		if (!seat) return;
+		seat.present = false;
+		if (live) {
+			// A crashed program's room socket goes at once, its channels only in about 15 s: is it still there?
+			pingN++;
+			ctlSay({ t: "ping", n: pingN });
+			return arm("gone", PONG_MS, () => {
+				say({ t: "free" });
+				seat = null;
+				closePeer();
+				if (holding) letGo("link_lost");
+				to("ended");
+			});
+		}
+		if (!holding && !seat.approved) {
+			arm("seat", SEAT_MS, () => {
+				seat = null;
+				closePeer();
+				to("waiting");
+			});
+		}
+	};
+	const agentCancel = (why?: string) => {
+		const had = holding;
+		seat = null;
+		closePeer();
+		stop("no-path");
+		if (had) letGo("link_ended");
+		to(why === "no-path" ? "no_path" : had ? "ended" : "waiting");
+	};
+	const programBye = (why: string) => {
+		// After its bye the same program gets the card again.
+		accepted = null;
+		const had = holding, was = state;
+		seat = null;
+		closePeer();
+		stop("no-path");
+		if (had) letGo("link_ended");
+		if (why === "old") to("old");
+		else if (had || was === "connecting" || was === "connected" || was === "lost") to("ended");
+		else if (was === "asking") to("waiting");
+	};
+
+	// ctl.
+	const ctlIn = (data: unknown) => {
+		o.clock.beat();
+		if (typeof data !== "string") return broken();
+		let m: ReturnType<typeof decodeFromProgram>;
+		try {
+			m = decodeFromProgram(data);
+		} catch {
+			return broken();
+		}
+		switch (m.t) {
+			case "hello":
+				return programHello();
+			case "call":
+				return callIn(m);
+			case "cancel":
+				return cancelCall(m.call);
+			case "ping":
+				return ctlSay({ t: "pong", n: m.n });
+			case "pong":
+				if (m.n === pingN) stop("gone");
+				return;
+			case "net-closed":
+				return o.net.closed();
+			case "bye":
+				return programBye(m.why);
+			case "tick":
+			case "close":
+				return;
+		}
+	};
+
+	const programHello = () => {
+		if (live || !chans) return;
+		hello = true;
+		if (opened.size < LABELS.length) return;
+		live = true;
+		const f = o.facts();
+		ctlSay({ t: "phone", v: WIRE_V, name: NAME_OK.test(f.name) ? f.name : "phone", android: f.android, lite: f.lite, screen: f.screen, opened: false });
+		const said = stateSays;
+		holding = true;
+		o.session.accept();
+		if (stateSays === said) sayState();
+		stop("lost-calls");
+		stop("let-go");
+		for (const items of pending.splice(0)) ctlSend(items);
+		to("connected");
+		const ch = chans.net, g = gen;
+		if (o.net.via !== "none") void o.net.toProgram(ch, (m) => g === gen && ctlSay(m)).catch(() => {}).then(publish);
+	};
+
+	const callIn = (m: { call: number; tool: AgentTool; args: Record<string, unknown> }) => {
+		if (calls.has(m.call)) return broken();
+		const c: Call = { id: m.call, tool: m.tool, args: m.args, ac: new AbortController(), ran: false, lost: false, file: null };
+		calls.set(c.id, c);
+		if (c.tool !== "install_app") return run(c, c.args);
+		if (fileIn?.head.call === c.id) bindFile(c);
+	};
+	const run = (c: Call, args: Record<string, unknown>) => {
+		c.ran = true;
+		o.session.call(c.tool, args, c.ac.signal).then(
+			(data) => answer(c, { data }),
+			(err: unknown) => answer(c, { err: err ?? new Error("failed") }),
+		);
+	};
+	const cancelCall = (id: number) => {
+		const c = calls.get(id);
+		if (!c) return;
+		if (c.ran) return c.ac.abort();
+		answer(c, { err: new AgentError("timeout", TEXT.cancelled) });
+	};
+
+	/** A call's answer: a result on ctl (a picture's bytes after it), or kept for the next ctl while the channels are down. */
+	const answer = (c: Call, r: { data?: Record<string, unknown>; err?: unknown }) => {
+		if (calls.get(c.id) !== c) return;
+		calls.delete(c.id);
+		if (c.file && c.file === fileIn && c.file.got < c.file.head.size) c.file.dropped = true;
+		if (c.tool === "install_app" && !c.file) {
+			gaveUp.add(c.id);
+			if (gaveUp.size > 16) gaveUp.delete(gaveUp.values().next().value!);
+		}
+		const errOf = (e: unknown) => (e instanceof AgentError ? e : new AgentError("timeout", TEXT.failed));
+		let items: Array<string | ArrayBuffer>;
+		const fail = (e: AgentError) => {
+			try {
+				return [encodeFromPage({ t: "result", call: c.id, ok: false, error: { code: e.code, text: e.message, ...(e.data ? { data: e.data } : {}) } })];
+			} catch {
+				return [encodeFromPage({ t: "result", call: c.id, ok: false, error: { code: "timeout", text: TEXT.failed } })];
+			}
+		};
+		if (c.lost) items = fail(new AgentError("link_lost", TEXT.link_lost));
+		else if (r.err !== undefined || !r.data) items = fail(errOf(r.err));
+		else {
+			try {
+				items = okItems(c, r.data);
+			} catch (e) {
+				items = fail(errOf(e));
+			}
+		}
+		if (live) ctlSend(items);
+		else if (holding) pending.push(items);
+	};
+	const okItems = (c: Call, data: Record<string, unknown>): Array<string | ArrayBuffer> => {
+		if (c.tool === "screenshot" && typeof data.base64 === "string" && (data.mime === "image/png" || data.mime === "image/jpeg")) {
+			const { base64, mime, ...rest } = data;
+			const bytes = bytesOf(base64 as string);
+			const head = encodeFromPage({ t: "result", call: c.id, ok: true, data: rest, image: { mime, bytes: bytes.length } });
+			const parts: ArrayBuffer[] = [];
+			for (let i = 0; i < bytes.length; i += PART_MAX) parts.push(bytes.slice(i, i + PART_MAX).buffer);
+			return [head, ...parts];
+		}
+		const text = encodeFromPage({ t: "result", call: c.id, ok: true, data });
+		const max = pc?.sctp?.maxMessageSize ?? MESSAGE_MIN;
+		if (utf8Bytes(text) > max) throw new AgentError("bad_target", TEXT.too_big);
+		return [text];
+	};
+
+	// file.
+	const fileMsg = (data: unknown) => {
+		o.clock.beat();
+		if (typeof data === "string") {
+			if (fileIn && !fileIn.dropped && fileIn.got < fileIn.head.size) return broken();
+			let head: FileHead;
+			try {
+				head = decodeFileHead(data);
+			} catch {
+				return broken();
+			}
+			const c = calls.get(head.call);
+			if (c && c.tool !== "install_app") return broken();
+			const late = !c && gaveUp.delete(head.call);
+			fileIn = { head, sha: new Sha256(), parts: [], got: 0, call: null, dropped: late };
+			if (c) return bindFile(c);
+			if (!late) arm("file-call", FILE_CALL_MS, broken);
+			return;
+		}
+		const f = fileIn;
+		if (!(data instanceof ArrayBuffer) || !f) return broken();
+		const b = new Uint8Array(data);
+		if (f.got + b.length > f.head.size) return broken();
+		f.got += b.length;
+		if (f.dropped) {
+			if (f.got === f.head.size && fileIn === f) fileIn = null;
+			return;
+		}
+		f.sha.update(b);
+		f.parts.push(b);
+		if (f.got === f.head.size) fileDone(f);
+	};
+	const bindFile = (c: Call) => {
+		const f = fileIn!;
+		stop("file-call");
+		f.call = c;
+		c.file = f;
+		const a = c.args;
+		if (a.name !== f.head.name || a.size !== f.head.size || a.sha256 !== f.head.sha256) {
+			f.dropped = true;
+			return answer(c, { err: new AgentError("file_refused", TEXT.file_bad) });
+		}
+		if (f.got === f.head.size) fileDone(f);
+	};
+	const fileDone = (f: FileIn) => {
+		const c = f.call;
+		if (!c) return;
+		if (fileIn === f) fileIn = null;
+		if (f.sha.hex() !== f.head.sha256) return answer(c, { err: new AgentError("file_refused", TEXT.file_bad) });
+		// The File goes to the install tool as an argument, never on the wire.
+		run(c, { ...c.args, file: new File(f.parts as BlobPart[], f.head.name) });
+	};
+
+	publish();
+	return {
+		async on() {
+			if (on) return;
+			if (!o.human()) throw new Error("the AI link needs the human check first");
+			const s = newSecret();
+			on = true;
+			secret = s;
+			state = "waiting";
+			try {
+				const keys = await shareKeys(s, LINK_NAMES);
+				const c = await env.cert();
+				if (!on || secret !== s) return;
+				k = keys;
+				cert = c.cert;
+				fp = normFp(c.fp);
+				publish();
+				await openRoom();
+			} catch (e) {
+				if (secret === s) finish("ended", "unreachable", null);
+				throw e instanceof SignalRefused ? new Error(`the link's room refused it: ${e.why}`) : e;
+			}
+		},
+		off(why) {
+			const had = holding;
+			if (on) finish("off", why, why);
+			// Stop lets the AI go even with the mode off already (finish did when the link held it).
+			if (!had) o.session.letGo("link_ended");
+		},
+		accept() {
+			const s = seat, h = held;
+			if (!on || state !== "asking" || !s || !h) return;
+			held = null;
+			s.approved = true;
+			accepted = s.fp;
+			say({ t: "approve" });
+			// The held answer goes in on `steps`, so before any candidate the room passes after Accept.
+			steps = steps.then(() => (on && h.p === pc ? apply(h.p, h.sdp) : undefined)).catch(fault);
+			tell();
+			armNoPath();
+			to("connecting");
+		},
+		refuse() {
+			if (!on || state !== "asking" || !seat) return;
+			say({ t: "refuse", why: TEXT.refused });
+			seat = null;
+			closePeer();
+			to("waiting");
+		},
+		async copy() {
+			if (!secret) throw new Error("the AI link is off");
+			await navigator.clipboard.writeText(linkOf(origin, secret));
+		},
+		pagehide() {
+			finish("off", "tab", "tab");
+		},
+	};
+}
+
+/** Adds a remote candidate, rebuilt from its own fields; one the peer refuses is dropped. */
+async function addCand(pc: RTCPeerConnection, c: unknown): Promise<void> {
+	if (c === null || typeof c !== "object") return;
+	const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = c as Record<string, unknown>;
+	if (typeof candidate !== "string") return;
+	const init: RTCIceCandidateInit = { candidate };
+	if (typeof sdpMid === "string") init.sdpMid = sdpMid;
+	if (Number.isSafeInteger(sdpMLineIndex)) init.sdpMLineIndex = sdpMLineIndex as number;
+	if (typeof usernameFragment === "string") init.usernameFragment = usernameFragment;
+	await pc.addIceCandidate(init).catch(() => {});
+}

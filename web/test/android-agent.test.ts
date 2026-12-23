@@ -735,3 +735,28 @@ test("android.ts wires the session: the person's input points, the APK hook, eve
 	assert.match(vite, /const agentHarness = process\.env\.KW_AGENT_HARNESS === "1";/);
 	assert.match(vite, /__KW_AGENT_HARNESS__: JSON\.stringify\(agentHarness\)/);
 });
+
+test("android.ts wires the link: Stop's linkOff, a link with each running phone after the human check, its end with the machine and at pagehide, the load's servers for the way back, the harness", () => {
+	const src = code("../src/android.ts");
+	assert.match(src, /linkOff: \(\) => \{\n\t\tconst link = agentLinkApi\(\);\n\t\tif \(link\) link\.off\("stop"\);\n\t\telse agent\.letGo\("link_ended"\);\n\t\},\n\}\);/);
+	// relayFor's servers of this load are the way back; the mode goes on only after the human check's session.
+	assert.match(src, /const wispServers = relay\.servers;/);
+	assert.match(src, /const net = \(agentNetNow = agentNet\(\{ vm: \(\) => vm, servers: wispServers \}\)\);/);
+	assert.match(src, /human: \(\) => humanChecked, session: agent, clock: agentClock,/);
+	assert.equal(count(src, "humanChecked = true"), 1);
+	assert.match(src, /expiresAt = Date\.now\(\) \+ SESSION\.lifeMs;\n\t\thumanChecked = true;/);
+	assert.match(src, /net, ui: \(l\) => uiAgent\(phone, \(\) => \(\{ link: l, net: net\.via \}\)\),/);
+	assert.match(src, /setAgentLinkApi\(agentLink\(\{/);
+	// Made with the running phone; ended (bye "ended") at each machine end, after the session's calls answered no_phone.
+	assert.match(src, /else agent\.ready\(vm, androidUi\.get\(\)\.debug\.phone, "person"\);\n\tstartLink\(vm\);/);
+	const ends = ["agent.machineEnded();\n\t\tendLink();", "agent.machineEnded();\n\t\t\tendLink();", "agent.machineEnded();\n\tendLink();"].reduce((n, s) => n + count(src, s), 0);
+	assert.equal(ends, count(src, "agent.machineEnded()"), "beside every machine end");
+	assert.match(src, /function endLink\(\) \{\n\tagentLinkApi\(\)\?\.off\("ended"\);\n\tsetAgentLinkApi\(null\);/);
+	assert.match(src, /addEventListener\("pagehide", \(\) => agentLinkApi\(\)\?\.pagehide\(\)\);/);
+	// The harness's link and net switch, inside its one block.
+	const harness = src.slice(src.indexOf("if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {"), src.indexOf("let netVm: WorkerKernel | null = null;"));
+	assert.match(harness, /link: \{\n\t\t\ton: \(\) => agentLinkApi\(\)\?\.on\(\), off: \(why: "off" \| "stop" \| "ended" = "off"\) => agentLinkApi\(\)\?\.off\(why\),/);
+	assert.match(harness, /accept: \(\) => agentLinkApi\(\)\?\.accept\(\), refuse: \(\) => agentLinkApi\(\)\?\.refuse\(\), copy: \(\) => agentLinkApi\(\)\?\.copy\(\),/);
+	assert.match(harness, /netVia: async \(url: string \| null\) => \{/);
+	assert.match(harness, /const c = socketChannel\(url, \(\) => n\.closed\(\)\);\n\t\t\tawait n\.toProgram\(c\.ch, c\.ctl\);/);
+});

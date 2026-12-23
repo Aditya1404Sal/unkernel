@@ -1,0 +1,757 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// Unit tests for the page's AI link (src/agent-link.ts) over a fake room and a fake agent's program (fake-link-room.ts);
+// every text, name and secret is made up.
+//
+//   node --test web/test/agent-link.test.ts
+import test, { type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { KernelHandle } from "../../js/core/instance.ts";
+import type { NetUse } from "../../js/core/devices.ts";
+import { portSocket } from "../../js/core/net-port.ts";
+import { pacedClock, type AgentClock } from "../src/agent-clock.ts";
+import { AgentError } from "../src/agent-error.ts";
+import { LINK_PATH, agentLink, linkOf, type AgentLink, type LinkUi } from "../src/agent-link.ts";
+import { agentNet, type AgentNet, type Channel } from "../src/agent-net.ts";
+import { PART_MAX, whoOf } from "../src/agent-wire.ts";
+import { agentSession, type AgentApi, type AgentTool } from "../src/android-agent.ts";
+import { agentOf, androidUi, uiAgent, type AgentState } from "../src/android-ui.ts";
+import { linkUrl, roomLink } from "../src/share-signal.ts";
+import type { PeerEnv } from "../src/share.ts";
+import { fakeClock } from "./fake-clock.ts";
+import { FakeAgent, FakeLinkRoom, WHO } from "./fake-link-room.ts";
+import { fakeRtc, type FakeRtcOptions } from "./fake-rtc.ts";
+
+const PAGE = new URL("https://wasmdroid.dev/v12/android.html?android=17");
+const START = `${PAGE.origin}${LINK_PATH}#ai=`;
+const FACTS = { name: "made-up phone", android: "17" as const, lite: false, screen: { w: 1080, h: 1920, dpi: 480 } };
+const SERVERS = ["wss://relay.example.test/"];
+const json = (m: unknown) => JSON.stringify(m);
+const flush = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r)); };
+async function until(f: () => boolean, what: string): Promise<void> {
+	for (let i = 0; i < 600; i++) {
+		if (f()) return;
+		await flush(3);
+	}
+	assert.fail(`never: ${what}`);
+}
+/** Mocked time moves in steps, the microtasks and crypto running between them (so the room's pongs come in time). */
+async function advance(t: TestContext, ms: number): Promise<void> {
+	for (let left = ms; left > 0; left -= 250) {
+		t.mock.timers.tick(Math.min(250, left));
+		await flush(4);
+	}
+}
+
+// The person's clipboard: copy() writes the whole link here.
+const clips: string[] = [];
+Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: async (text: string) => void clips.push(text) }, configurable: true });
+
+type Answer = (tool: AgentTool, args: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown>>;
+interface FakeSession {
+	h: { accepts: number; letGos: string[]; calls: Array<{ tool: AgentTool; args: Record<string, unknown>; signal: AbortSignal }> };
+	answer: Answer;
+	api: AgentApi;
+}
+/** A session that records the link's hand-offs; its calls answer as `answer` says. */
+function fakeSession(): FakeSession {
+	const h: FakeSession["h"] = { accepts: 0, letGos: [], calls: [] };
+	const listeners = new Set<(s: AgentState, step: string | null) => void>();
+	const s: FakeSession = {
+		h,
+		answer: async () => ({ done: true }),
+		api: {
+			ready() {},
+			accept() {
+				h.accepts++;
+				for (const f of [...listeners]) f("accepted", null);
+			},
+			letGo(why) {
+				h.letGos.push(why);
+			},
+			call(tool: AgentTool, args: Record<string, unknown>, signal: AbortSignal) {
+				h.calls.push({ tool, args, signal });
+				return s.answer(tool, args, signal);
+			},
+			personInput() {}, choose() {}, handBack() {}, resume() {}, stop() {}, goOn() {}, afterSnapshot() {}, machineEnded() {},
+			async beforeSnapshot() {},
+			onState(f) {
+				listeners.add(f);
+				return () => void listeners.delete(f);
+			},
+			runs: [],
+		},
+	};
+	return s;
+}
+
+/** A net that records the link's moves. */
+function fakeNet(start: AgentNet["via"]) {
+	const h = { to: [] as Channel[], backs: 0, closed: 0 };
+	let via = start;
+	const net: AgentNet = {
+		async toProgram(ch) {
+			if (via === "none") return;
+			h.to.push(ch);
+			via = "program";
+		},
+		closed() {
+			h.closed++;
+		},
+		async back() {
+			if (via !== "program") return;
+			h.backs++;
+			via = "own";
+		},
+		get via() {
+			return via;
+		},
+	};
+	return { h, net };
+}
+
+/** A machine whose netUse() records where its Wisp went (the worker's end of each port kept, closed after the test). */
+function machine(t: TestContext) {
+	const uses: NetUse[] = [];
+	const ports: MessagePort[] = [];
+	t.after(() => ports.forEach((p) => p.close()));
+	const vm = {
+		async netUse(to: NetUse) {
+			uses.push(to);
+			if ("port" in to) ports.push(to.port);
+		},
+	} as unknown as KernelHandle;
+	return { vm, uses, ports };
+}
+
+/** A tab's link on a fake room and fake peers; `net: "real"` moves a fake machine's Wisp (agentNet). */
+function world(t: TestContext, o: { rtc?: FakeRtcOptions; human?: boolean; net?: "real"; servers?: string[]; session?: AgentApi; clock?: ReturnType<typeof pacedClock> } = {}) {
+	const ro: FakeRtcOptions = { timers: "real", ...o.rtc };
+	const rtc = fakeRtc(ro);
+	const room = new FakeLinkRoom();
+	const env: PeerEnv = { ...rtc.env, signal: (page, id, side, on, tm) => roomLink(page, id, side, on, { ...tm, make: (url) => room.socket(url) }) };
+	const s = fakeSession();
+	const m = machine(t);
+	const servers = o.servers ?? SERVERS;
+	const fake = fakeNet(servers.length ? "own" : "none");
+	const net = o.net === "real" ? agentNet({ vm: () => m.vm, servers }) : fake.net;
+	const uis: LinkUi[] = [];
+	const w = {
+		ro, rtc, room, env, s, m, fake, net, uis, human: o.human ?? true,
+		link: null as unknown as AgentLink,
+		ui: () => uis.at(-1)!,
+		/** The page's peers (the agent's are made with a certificate only). */
+		pagePeers: () => rtc.peers.filter((p) => p.cfg.iceServers !== undefined),
+		async copied() {
+			const n = clips.length;
+			await w.link.copy();
+			return clips[n]!;
+		},
+	};
+	w.link = agentLink({ env, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => FACTS, net, ui: (l) => uis.push(l) });
+	t.after(() => w.link.off("off"));
+	return w;
+}
+type World = ReturnType<typeof world>;
+
+/** On, an agent joined with the link, the card, Accept, and the program's hello answered with the phone. */
+async function connected(w: World, o: { who?: string; fp?: string } = {}) {
+	if (!w.ui().on) await w.link.on();
+	const link = await w.copied();
+	const a = await FakeAgent.join(w.env, w.room, link, o);
+	await until(() => w.ui().state === "asking", "the card");
+	w.link.accept();
+	await until(() => w.ui().state === "connected" && a.fromPage("phone").length > 0, "connected");
+	return { a, link };
+}
+const resultOf = (a: FakeAgent, call: number) => a.fromPage("result").find((r) => r.call === call);
+
+test("link: turning it on makes a new secret and one room socket, and no peer until an agent joins", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	assert.deepEqual(w.ui(), { on: false, state: "off", shown: null, words: null, who: null, path: null });
+	await w.link.on();
+	assert.deepEqual([w.ui().on, w.ui().state], [true, "waiting"]);
+	assert.equal(w.room.urls.length, 1);
+	assert.equal(w.room.urls[0], linkUrl(PAGE, w.room.id!));
+	await advance(t, 95_000);
+	assert.equal(w.room.urls.length, 1, "one room socket");
+	assert.equal(w.room.pings.page, 3, "a ping every 30 s");
+	assert.equal(w.rtc.peers.length, 0, "no peer");
+	await w.link.on();
+	assert.equal(w.room.urls.length, 1, "on() again changes nothing");
+	const first = await w.copied();
+	const id = w.room.id;
+	w.link.off("off");
+	await flush();
+	assert.deepEqual(w.room.sent("bye"), [{ t: "bye", why: "off" }]);
+	assert.deepEqual([w.ui().on, w.ui().state, w.ui().shown], [false, "off", null]);
+	await w.link.on();
+	const second = await w.copied();
+	assert.notEqual(second, first, "a new secret at each turn on");
+	assert.notEqual(w.room.id, id, "so a new room");
+	assert.equal(w.rtc.peers.length, 0);
+});
+
+test("link: the mode cannot go on before the human check", async (t) => {
+	const w = world(t, { human: false });
+	await assert.rejects(w.link.on());
+	assert.deepEqual([w.ui().on, w.ui().state], [false, "off"]);
+	assert.equal(w.room.urls.length, 0, "no room socket");
+	await assert.rejects(w.link.copy(), "no link to copy");
+	w.human = true;
+	await w.link.on();
+	assert.equal(w.room.urls.length, 1);
+});
+
+test("link: the words, the agent's name and the card come before any remote description, candidate or channel", async (t) => {
+	const w = world(t);
+	await w.link.on();
+	const who = "Made-up \u202eAgent\u2066 " + "x".repeat(60);
+	const a = await FakeAgent.join(w.env, w.room, await w.copied(), { who });
+	await until(() => w.ui().state === "asking", "the card");
+	const ui = w.ui();
+	assert.deepEqual(ui.words, a.words, "the program's words");
+	assert.equal(ui.who, whoOf(who));
+	assert.equal([...ui.who!].length, 40, "cut to 40 characters");
+	assert.ok(!/[\u202a-\u202e\u2066-\u2069\p{Cc}]/u.test(ui.who!), "no control or direction character");
+	const [pc] = w.pagePeers();
+	assert.equal(pc!.remoteDescription, null, "the answer is held");
+	assert.equal(pc!.added.length, 0, "no candidate added");
+	assert.deepEqual(w.room.sent("cand"), [], "none sent");
+	assert.deepEqual(w.room.sent("approve"), []);
+	assert.ok(pc!.channels.every((c) => c.readyState === "connecting"), "no channel");
+	assert.deepEqual(w.uis.map((u) => u.state).filter((s, i, all) => s !== all[i - 1]), ["off", "waiting", "asking"]);
+	assert.equal(w.s.h.accepts, 0);
+});
+
+test("link: before Accept a message on a channel ends the link as unverified, and nothing of the phone was sent", async (t) => {
+	const w = world(t, { rtc: { connectEarly: "send" } });
+	await w.link.on();
+	await FakeAgent.join(w.env, w.room, await w.copied());
+	await until(() => w.ui().state === "ended", "the end");
+	assert.deepEqual(w.room.sent("bye"), [{ t: "bye", why: "unverified" }]);
+	assert.equal(w.ui().on, false);
+	const [pc] = w.pagePeers();
+	assert.ok(pc!.closed);
+	assert.ok(pc!.channels.every((c) => c.sentText.length === 0 && c.sentBytes === 0), "nothing of the phone");
+	assert.deepEqual([w.s.h.accepts, w.fake.h.to.length], [0, 0]);
+	// Its message on ctl, too late to matter, changes nothing.
+	const theirs = w.rtc.peers.find((p) => p !== pc)!.channels.find((c) => c.label === "ctl")!;
+	try {
+		theirs.end?.send(json({ t: "hello", v: 1 }));
+	} catch {}
+	await flush();
+	assert.deepEqual([w.s.h.accepts, w.room.sent("bye").length], [0, 1]);
+});
+
+test("link: Accept applies the held answer, sends approve and then candidates; Refuse frees the seat", async (t) => {
+	const w = world(t);
+	w.room.binary = true; // serve-local's frames: binary
+	await w.link.on();
+	const link = await w.copied();
+	const a = await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "the card");
+	const [pc] = w.pagePeers();
+	w.link.accept();
+	assert.equal(w.ui().state, "connecting");
+	await until(() => w.ui().state === "connected", "connected");
+	const order = w.room.log.filter(([s]) => s === "page").map(([, tt]) => tt);
+	assert.ok(order.indexOf("approve") >= 0 && order.indexOf("approve") < order.indexOf("cand"), order.join(" "));
+	assert.ok(pc!.remoteDescription, "the held answer is in");
+	assert.equal(w.s.h.accepts, 1);
+	assert.deepEqual(a.fromPage("phone"), [{ t: "phone", v: 1, name: FACTS.name, android: "17", lite: false, screen: FACTS.screen, opened: false }]);
+	assert.deepEqual(a.fromPage("state"), [{ t: "state", state: "ready" }]);
+	assert.equal(w.ui().path, "direct");
+	assert.deepEqual(w.fake.h.to.length, 1, "the internet moved to the program");
+
+	// Refuse: another link's agent is let go, the seat is free, and the next agent gets a card.
+	const v = world(t);
+	await v.link.on();
+	const vlink = await v.copied();
+	const b = await FakeAgent.join(v.env, v.room, vlink);
+	await until(() => v.ui().state === "asking", "the card");
+	v.link.refuse();
+	await until(() => !v.room.seat("agent") && b.heard("end").length === 1, "the seat freed");
+	assert.equal(v.room.sent("refuse").length, 1);
+	assert.deepEqual(b.got.slice(-2).map((m) => [m.t, m.why]), [["refuse", v.room.sent("refuse")[0]!.why], ["end", "refused"]]);
+	assert.deepEqual([v.ui().on, v.ui().state], [true, "waiting"]);
+	assert.ok(v.pagePeers()[0]!.closed);
+	await FakeAgent.join(v.env, v.room, vlink);
+	await until(() => v.ui().state === "asking", "a new card");
+	assert.equal(v.s.h.accepts, 0);
+});
+
+test("link: no channel 30 s after Accept frees the seat, says no_path and keeps the link on", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t, { rtc: { noPath: true } });
+	await w.link.on();
+	await FakeAgent.join(w.env, w.room, await w.copied());
+	await until(() => w.ui().state === "asking", "the card");
+	w.link.accept();
+	await advance(t, 29_500);
+	assert.deepEqual([w.room.sent("free").length, w.ui().state], [0, "connecting"]);
+	await advance(t, 750);
+	assert.equal(w.room.sent("free").length, 1);
+	assert.deepEqual([w.ui().on, w.ui().state], [true, "no_path"]);
+	assert.equal(w.room.phase, "open", "the room waits for another try");
+	assert.ok(w.pagePeers()[0]!.closed);
+	assert.equal(w.s.h.accepts, 0);
+});
+
+test("link: a channel whose maxMessageSize is under 65541 ends as broken", async (t) => {
+	const w = world(t, { rtc: { maxMessage: 65536 } });
+	await w.link.on();
+	const a = await FakeAgent.join(w.env, w.room, await w.copied());
+	await until(() => w.ui().state === "asking", "the card");
+	w.link.accept();
+	await until(() => w.ui().state === "ended", "the end");
+	await until(() => a.fromPage("bye").length > 0, "the bye");
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "broken" }]);
+	assert.deepEqual(a.fromPage("phone"), [], "no phone facts");
+	assert.equal(w.room.sent("free").length, 1);
+	assert.deepEqual([w.ui().on, w.s.h.accepts, w.fake.h.to.length], [true, 0, 0]);
+});
+
+test("link: the internet moves to the program when the channels open, and back to relayFor's servers at bye, Stop, off and 60 s lost; a phone with no internet stays off", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const ends: Array<[string, (w: World, a: FakeAgent) => Promise<void>]> = [
+		["bye", async (_w, a) => a.send({ t: "bye", why: "left" })],
+		["stop", async (w) => w.link.off("stop")],
+		["off", async (w) => w.link.off("off")],
+		["lost", async (w, a) => {
+			w.ro.noPath = true;
+			a.ch.get("ctl")!.close();
+			await advance(t, 59_000);
+			assert.ok(!w.m.uses.some((u) => "servers" in u), "not before 60 s");
+			await advance(t, 1_500);
+		}],
+	];
+	for (const [what, end] of ends) {
+		const w = world(t, { net: "real" });
+		const { a } = await connected(w);
+		await until(() => w.net.via === "program", `${what}: moved`);
+		assert.equal(w.m.uses.length, 1);
+		assert.ok("port" in w.m.uses[0]!);
+		await end(w, a);
+		await until(() => w.net.via === "own", `${what}: back`);
+		assert.deepEqual(w.m.uses.at(-1), { servers: SERVERS }, what);
+		assert.equal(w.m.uses.length, 2, what);
+	}
+	// ?wisp=0: the program adds no network the person turned off.
+	const w = world(t, { net: "real", servers: [] });
+	const { a } = await connected(w);
+	await flush();
+	assert.deepEqual([w.net.via, w.m.uses.length, a.fromPage("net-open").length], ["none", 0, 0]);
+	w.link.off("off");
+	await flush();
+	assert.equal(w.m.uses.length, 0);
+});
+
+test("link: during a drop the phone has no internet and never the shared relay", async (t) => {
+	const w = world(t, { net: "real" });
+	const { a } = await connected(w);
+	await until(() => w.net.via === "program", "moved");
+	const sock = portSocket(w.m.ports[0]!);
+	let closed = 0;
+	sock.onclose = () => void closed++;
+	await until(() => a.fromPage("net-open").length === 1, "net-open");
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost");
+	await until(() => closed === 1, "the transport ended");
+	// The guest tries again during the drop: no internet, and never the servers.
+	const again = portSocket(w.m.ports[0]!);
+	let closedAgain = 0;
+	again.onclose = () => void closedAgain++;
+	await until(() => closedAgain === 1, "an open answered closed");
+	assert.deepEqual([w.m.uses.length, w.net.via], [1, "program"]);
+	// The channels come back: a new port carries the program's internet.
+	w.ro.noPath = false;
+	await until(() => !!w.pagePeers().at(-1)!.remoteDescription, "the answer in");
+	w.pagePeers().at(-1)!.close();
+	await until(() => w.ui().state === "connected" && w.m.uses.length === 2, "back on the program");
+	assert.ok("port" in w.m.uses[1]!);
+	assert.ok(!w.m.uses.some((u) => "servers" in u));
+});
+
+test("link: a dropped channel makes a new offer with the same certificate and no card; a call in flight answers link_lost after 30 s; at 60 s the AI is let go", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	w.s.answer = (_tool, _args, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+	const { a } = await connected(w);
+	const shown = w.uis.length;
+	a.send({ t: "call", call: 1, tool: "tap", args: { target: { x: 1, y: 1 } } });
+	await until(() => w.s.h.calls.length === 1, "the call");
+	const signal = w.s.h.calls[0]!.signal;
+
+	// A drop that comes back: a new peer with the same certificate, a new offer, no card.
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost");
+	await until(() => w.ui().state === "connected" && a.fromPage("phone").length === 2, "back");
+	const peers = w.pagePeers();
+	assert.equal(peers.length, 2);
+	assert.equal(peers[1]!.cfg.certificates![0], peers[0]!.cfg.certificates![0], "the same certificate");
+	assert.equal(a.offers, 2);
+	assert.ok(!w.uis.slice(shown).some((u) => u.state === "asking"), "no card");
+	assert.equal(signal.aborted, false, "the call runs on");
+
+	// A drop that lasts: at 30 s the call answers link_lost, sent once the channels are back.
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost again");
+	await advance(t, 29_500);
+	assert.equal(signal.aborted, false);
+	await advance(t, 750);
+	assert.ok(signal.aborted);
+	assert.ok(signal.reason instanceof AgentError && signal.reason.code === "link_lost");
+	w.ro.noPath = false;
+	await until(() => !!w.pagePeers().at(-1)!.remoteDescription, "the answer in");
+	w.pagePeers().at(-1)!.close();
+	await until(() => resultOf(a, 1) !== undefined, "the call's answer");
+	assert.deepEqual((resultOf(a, 1)!.error as { code: string }).code, "link_lost");
+	assert.deepEqual(w.s.h.letGos, []);
+
+	// A drop of 60 s: the seat is freed and the AI let go.
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost a third time");
+	await advance(t, 59_500);
+	assert.deepEqual([w.room.sent("free").length, w.s.h.letGos], [0, []]);
+	await advance(t, 750);
+	assert.equal(w.room.sent("free").length, 1);
+	assert.deepEqual(w.s.h.letGos, ["link_lost"]);
+	assert.deepEqual([w.ui().on, w.ui().state, w.fake.h.backs], [true, "ended", 1]);
+});
+
+test("link: the agent's room gone plus no ctl pong in 2 s frees the seat at once", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	// The program still there: its pong keeps the phone.
+	const v = world(t);
+	const { a: alive } = await connected(v);
+	alive.leaveRoom();
+	await until(() => alive.fromPage("ping").length === 1, "the ping");
+	await advance(t, 3_000);
+	assert.deepEqual([v.room.sent("free").length, v.ui().state, v.s.h.letGos], [0, "connected", []]);
+
+	// A crashed program: no pong in 2 s.
+	const w = world(t);
+	const { a } = await connected(w);
+	a.pongs = false;
+	a.leaveRoom();
+	await until(() => a.fromPage("ping").length === 1, "the ping");
+	await advance(t, 1_750);
+	assert.equal(w.room.sent("free").length, 0);
+	await advance(t, 500);
+	assert.equal(w.room.sent("free").length, 1);
+	assert.deepEqual(w.s.h.letGos, ["link_lost"]);
+	assert.deepEqual([w.ui().on, w.ui().state, w.fake.h.backs], [true, "ended", 1]);
+	assert.ok(!w.room.seat("agent"), "a new agent may join at once");
+});
+
+test("link: a new program run (another fingerprint) gets the card again, and so does the same one after its bye", async (t) => {
+	const w = world(t);
+	const { a, link } = await connected(w);
+	a.send({ t: "bye", why: "left" });
+	a.say({ t: "bye", why: "left" });
+	await until(() => w.ui().state === "ended" && !w.room.seat("agent"), "the program left");
+	assert.deepEqual(w.s.h.letGos, ["link_ended"]);
+	assert.equal(w.fake.h.backs, 1);
+	assert.equal(w.ui().on, true, "the link stays on");
+	const same = await FakeAgent.join(w.env, w.room, link, { fp: a.fp });
+	await until(() => w.ui().state === "asking", "the card for the same program after its bye");
+	assert.equal(w.room.sent("approve").length, 1);
+	w.link.refuse();
+	await until(() => !w.room.seat("agent") && same.heard("end").length === 1, "refused");
+	assert.equal(same.heard("refuse").length, 1);
+	const other = await FakeAgent.join(w.env, w.room, link);
+	assert.notEqual(other.fp, a.fp);
+	await until(() => w.ui().state === "asking", "the card for another program run");
+	assert.equal(w.room.sent("approve").length, 1);
+});
+
+test("link: a Worker deploy (4404 on the comeback) opens the room again under the same id, and the channels run on", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	const { a } = await connected(w);
+	const id = w.room.id!;
+	w.room.restart();
+	await advance(t, 1_500);
+	const pages = () => w.room.urls.filter((u) => u.includes("side=page"));
+	await until(() => pages().length === 3 && w.room.phase === "open", "the room again");
+	assert.match(pages()[1]!, /&back=1&token=/, "the comeback");
+	assert.equal(pages()[2], linkUrl(PAGE, id), "opened again under the same id");
+	assert.deepEqual([w.ui().on, w.ui().state], [true, "connected"]);
+	a.send({ t: "call", call: 2, tool: "snapshot", args: {} });
+	await until(() => resultOf(a, 2) !== undefined, "the call's answer");
+	assert.deepEqual(resultOf(a, 2), { t: "result", call: 2, ok: true, data: { done: true } });
+	assert.deepEqual(w.s.h.letGos, []);
+});
+
+test("link: a deploy's re-join is approved with no card", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	const { a } = await connected(w);
+	const shown = w.uis.length;
+	w.room.restart();
+	await advance(t, 1_500);
+	await until(() => w.room.phase === "open", "the room again");
+	const offers = a.offers;
+	a.connect();
+	await until(() => w.room.sent("approve").length === 2, "approved again");
+	assert.equal(w.room.phase, "approved");
+	assert.ok(!w.uis.slice(shown).some((u) => u.state === "asking"), "no card");
+	assert.equal(a.offers, offers, "the channels run on: no new offer");
+	assert.equal(w.ui().state, "connected");
+	// Ten minutes later the room has not dropped it.
+	await advance(t, 600_500);
+	assert.ok(w.room.seat("agent"));
+});
+
+test("link: a reload starts with the mode off, and nothing of the secret is in storage, a save's manifest or phone.json", async (t) => {
+	const writes: string[] = [];
+	const store = () => ({ getItem: () => null, setItem: (k: string, v: string) => void writes.push(`${k}=${v}`), removeItem: () => {}, clear: () => {}, key: () => null, length: 0 });
+	for (const name of ["localStorage", "sessionStorage"]) {
+		const was = Object.getOwnPropertyDescriptor(globalThis, name);
+		Object.defineProperty(globalThis, name, { value: store(), configurable: true });
+		t.after(() => (was ? Object.defineProperty(globalThis, name, was) : delete (globalThis as Record<string, unknown>)[name]));
+	}
+	const w = world(t);
+	const { a, link } = await connected(w);
+	const secret = link.slice(START.length);
+	a.send({ t: "call", call: 1, tool: "snapshot", args: {} });
+	await until(() => resultOf(a, 1) !== undefined, "a call");
+	uiAgent(41, () => ({ link: w.ui() }));
+	w.link.off("off");
+	assert.deepEqual(writes, [], "no storage");
+	assert.ok(!JSON.stringify(w.uis).includes(secret), "not in the link's states");
+	assert.ok(!JSON.stringify(androidUi.get()).includes(secret), "not in the store");
+	// A reload: a new link, off, with nothing to copy.
+	const v = world(t);
+	assert.deepEqual(v.ui(), { on: false, state: "off", shown: null, words: null, who: null, path: null });
+	await assert.rejects(v.link.copy());
+	// The module keeps it in its closure: no storage call, and the save's code never reaches the link.
+	const code = readFileSync(new URL("../src/agent-link.ts", import.meta.url), "utf8");
+	assert.ok(!/localStorage|sessionStorage|indexedDB|navigator\.storage/.test(code));
+	for (const f of ["android-gpu.ts", "saved-phones.ts", "saved-phone.ts", "android-manifest.ts"]) {
+		assert.ok(!/agent-link|agentLink/.test(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")), f);
+	}
+});
+
+test("link: Stop on the person's phone turns the mode off and ends the link", async (t) => {
+	let link!: AgentLink;
+	const session = agentSession({ draw: () => null, canvas: () => ({}) as HTMLCanvasElement, touch: () => ({}) as never, key: () => {}, clock: fakeClock().clock, linkOff: () => link.off("stop") });
+	const w = world(t, { session, net: "real" });
+	link = w.link;
+	const { a } = await connected(w);
+	assert.equal(agentOf(androidUi.get()).state, "accepted");
+	await until(() => w.net.via === "program", "moved");
+	session.stop();
+	assert.deepEqual([w.ui().on, w.ui().state], [false, "off"]);
+	await flush();
+	assert.deepEqual(w.room.sent("bye"), [{ t: "bye", why: "stop" }]);
+	await until(() => a.fromPage("bye").length === 1, "the program's bye");
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "stop" }]);
+	assert.equal(agentOf(androidUi.get()).state, "stopped", "the badge keeps AI stopped");
+	await until(() => w.net.via === "own", "back");
+	assert.deepEqual(w.m.uses.at(-1), { servers: SERVERS });
+});
+
+test("link: the machine's end turns the mode off", async (t) => {
+	const w = world(t);
+	const { a } = await connected(w);
+	w.link.off("ended");
+	assert.deepEqual([w.ui().on, w.ui().state], [false, "off"]);
+	await flush();
+	assert.deepEqual(w.room.sent("bye"), [{ t: "bye", why: "ended" }]);
+	await until(() => a.fromPage("bye").length === 1, "the program's bye");
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "ended" }]);
+	assert.deepEqual(w.s.h.letGos, ["link_ended"]);
+	await flush();
+	assert.equal(w.fake.h.backs, 1);
+	await assert.rejects(w.link.copy(), "the secret is gone");
+});
+
+test("link: a screenshot result goes as its header and then binary parts of at most 64 KiB", async (t) => {
+	const w = world(t);
+	const bytes = Uint8Array.from({ length: 150_000 }, (_, i) => (i * 7) & 255);
+	w.s.answer = async (tool) => (tool === "screenshot" ? { base64: Buffer.from(bytes).toString("base64"), mime: "image/png", width: 576, height: 1024, scale: 0.533, age_ms: 12 } : {});
+	const { a } = await connected(w);
+	a.send({ t: "call", call: 3, tool: "screenshot", args: { max: 1024 } });
+	await until(() => a.ctl.filter((x) => x instanceof ArrayBuffer).length === 3, "the parts");
+	const i = a.ctl.findIndex((m) => (m as { t?: string }).t === "result");
+	assert.deepEqual(a.ctl[i], { t: "result", call: 3, ok: true, data: { width: 576, height: 1024, scale: 0.533, age_ms: 12 }, image: { mime: "image/png", bytes: 150_000 } });
+	const parts = a.ctl.slice(i + 1, i + 4) as ArrayBuffer[];
+	assert.deepEqual(parts.map((p) => p.byteLength), [PART_MAX, PART_MAX, 150_000 - 2 * PART_MAX]);
+	assert.deepEqual(Buffer.concat(parts.map((p) => new Uint8Array(p))), Buffer.from(bytes));
+});
+
+test("link: a result too big for the link answers bad_target, and one the wire refuses answers timeout", async (t) => {
+	const w = world(t);
+	w.s.answer = async (tool) => (tool === "logs" ? { lines: ["x".repeat(300_000)] } : (null as unknown as Record<string, unknown>));
+	const { a } = await connected(w);
+	a.send({ t: "call", call: 1, tool: "logs", args: {} });
+	a.send({ t: "call", call: 2, tool: "list_apps", args: {} });
+	await until(() => resultOf(a, 2) !== undefined, "both answers");
+	assert.deepEqual(resultOf(a, 1)!.error, { code: "bad_target", text: "the answer is too big for the link; ask for less" });
+	assert.equal((resultOf(a, 2)!.error as { code: string }).code, "timeout");
+	assert.equal(w.ui().state, "connected", "the link goes on");
+});
+
+test("link: a file on file is counted and hashed, a mismatch is file_refused, and a good one reaches the install tool as a File of its name; a file with no install_app in flight ends the session as broken", async (t) => {
+	const w = world(t);
+	const files: File[] = [];
+	w.s.answer = async (tool, args) => {
+		if (tool !== "install_app") return {};
+		files.push(args.file as File);
+		return { package: "org.example.notes", label: "Notes", version: "1" };
+	};
+	const { a } = await connected(w);
+	const data = Uint8Array.from({ length: 150_000 }, (_, i) => (i * 13) & 255);
+	const sha256 = createHash("sha256").update(data).digest("hex");
+	const f = a.ch.get("file")!;
+	const head = (call: number) => ({ t: "file", call, name: "notes.apk", size: data.length, sha256 });
+	const send = (bytes: Uint8Array<ArrayBuffer>) => {
+		for (let i = 0; i < bytes.length; i += PART_MAX) f.send(bytes.subarray(i, i + PART_MAX));
+	};
+	a.send({ t: "call", call: 5, tool: "install_app", args: { name: "notes.apk", size: data.length, sha256 } });
+	f.send(json(head(5)));
+	send(data);
+	await until(() => resultOf(a, 5) !== undefined, "the install's answer");
+	assert.deepEqual(resultOf(a, 5), { t: "result", call: 5, ok: true, data: { package: "org.example.notes", label: "Notes", version: "1" } });
+	assert.equal(files.length, 1);
+	assert.ok(files[0] instanceof File);
+	assert.deepEqual([files[0]!.name, files[0]!.size], ["notes.apk", data.length]);
+	assert.deepEqual(Buffer.from(await files[0]!.arrayBuffer()), Buffer.from(data));
+	assert.deepEqual(Object.keys(w.s.h.calls[0]!.args).sort(), ["file", "name", "sha256", "size"]);
+
+	// The same head, other bytes: refused, and the install tool never sees it.
+	const other = data.slice();
+	other[70_000] = other[70_000]! ^ 1;
+	a.send({ t: "call", call: 6, tool: "install_app", args: { name: "notes.apk", size: data.length, sha256 } });
+	f.send(json(head(6)));
+	send(other);
+	await until(() => resultOf(a, 6) !== undefined, "the refusal");
+	assert.equal((resultOf(a, 6)!.error as { code: string }).code, "file_refused");
+	assert.equal(files.length, 1);
+
+	// Bytes with no install_app in flight: broken.
+	f.send(new Uint8Array([1, 2, 3]));
+	await until(() => a.fromPage("bye").length === 1, "the bye");
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "broken" }]);
+	assert.equal(w.room.sent("free").length, 1);
+	assert.deepEqual([w.ui().on, w.ui().state, w.s.h.letGos], [true, "ended", ["link_ended"]]);
+});
+
+test("link: a file head that comes before its call waits for it up to 5 s, and one after it works", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	const files: File[] = [];
+	w.s.answer = async (_tool, args) => (files.push(args.file as File), { package: "org.example.notes", label: "Notes", version: "1" });
+	const { a } = await connected(w);
+	const data = Uint8Array.from({ length: 70_000 }, (_, i) => i & 255);
+	const sha256 = createHash("sha256").update(data).digest("hex");
+	const f = a.ch.get("file")!;
+	const head = (call: number) => json({ t: "file", call, name: "maps.apk", size: data.length, sha256 });
+	const call = (n: number) => a.send({ t: "call", call: n, tool: "install_app", args: { name: "maps.apk", size: data.length, sha256 } });
+	// The file first, its call a second later.
+	f.send(head(7));
+	f.send(data.subarray(0, PART_MAX));
+	f.send(data.subarray(PART_MAX));
+	await advance(t, 1_000);
+	assert.equal(files.length, 0, "no install before its call");
+	call(7);
+	await until(() => resultOf(a, 7) !== undefined, "the install");
+	assert.equal(resultOf(a, 7)!.ok, true);
+	// The call first, then the file.
+	call(8);
+	await advance(t, 1_000);
+	f.send(head(8));
+	f.send(data);
+	await until(() => resultOf(a, 8) !== undefined, "the second install");
+	assert.equal(files.length, 2);
+	// A head whose call never comes: broken after 5 s.
+	f.send(head(9));
+	await advance(t, 4_750);
+	assert.equal(a.fromPage("bye").length, 0);
+	await advance(t, 500);
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "broken" }]);
+});
+
+test("link: an install_app still waiting for its file answers at its cancel and at 30 s of a drop, and a late file is read and thrown away", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	const { a } = await connected(w);
+	const data = Uint8Array.from({ length: 1_000 }, (_, i) => i & 255);
+	const sha256 = createHash("sha256").update(data).digest("hex");
+	const args = { name: "late.apk", size: data.length, sha256 };
+	a.send({ t: "call", call: 11, tool: "install_app", args });
+	a.send({ t: "cancel", call: 11 });
+	await until(() => resultOf(a, 11) !== undefined, "the cancel's answer");
+	assert.deepEqual(resultOf(a, 11)!.error, { code: "timeout", text: "the call was cancelled" });
+	// Its file, already on the way: read and thrown away, the session goes on.
+	const f = a.ch.get("file")!;
+	f.send(json({ t: "file", call: 11, ...args }));
+	f.send(data);
+	await advance(t, 6_000);
+	assert.deepEqual([a.fromPage("bye").length, w.s.h.calls.length, w.ui().state], [0, 0, "connected"]);
+	// A drop: at 30 s it answers link_lost, sent when the channels are back.
+	a.send({ t: "call", call: 12, tool: "install_app", args });
+	await flush();
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost");
+	await advance(t, 30_250);
+	w.ro.noPath = false;
+	await until(() => !!w.pagePeers().at(-1)!.remoteDescription, "the answer in");
+	w.pagePeers().at(-1)!.close();
+	await until(() => resultOf(a, 12) !== undefined, "the call's answer");
+	assert.equal((resultOf(a, 12)!.error as { code: string }).code, "link_lost");
+	assert.equal(w.s.h.calls.length, 0, "the install tool never ran");
+});
+
+test("link: the program's ticks end the session's waits in a hidden tab", async (t) => {
+	// The page's timers never fire (a hidden tab's, very late); only the program's ticks move the waits.
+	let now = 0;
+	const late: AgentClock = {
+		now: () => now,
+		sleep: (_ms, s) => new Promise<void>((_resolve, reject) => s?.addEventListener("abort", () => reject(s.reason), { once: true })),
+	};
+	const paced = pacedClock(late);
+	const w = world(t, { clock: paced });
+	w.s.answer = async (_tool, _args, signal) => {
+		await paced.sleep(300, signal);
+		return { settled_ms: 300 };
+	};
+	const { a } = await connected(w);
+	a.send({ t: "call", call: 4, tool: "wait_for", args: { idle: true } });
+	await until(() => w.s.h.calls.length === 1, "the call");
+	const tick = async () => {
+		now += 50;
+		a.send({ t: "tick" });
+		await flush();
+	};
+	for (let i = 0; i < 5; i++) await tick();
+	assert.equal(resultOf(a, 4), undefined, "250 ms: still waiting");
+	await tick();
+	await until(() => resultOf(a, 4) !== undefined, "the wait's end on a tick");
+	assert.deepEqual(resultOf(a, 4)!.data, { settled_ms: 300 });
+	assert.equal(now, 300);
+});
+
+test("link: the store's LinkUi shows only the link's start, and copy() writes the whole link", async (t) => {
+	const w = world(t);
+	await w.link.on();
+	const link = await w.copied();
+	assert.match(link, /^https:\/\/wasmdroid\.dev\/ai#ai=[A-Za-z0-9_-]{22}$/);
+	assert.equal(link, linkOf(PAGE.origin, link.slice(START.length)));
+	assert.equal(w.ui().shown, link.slice(0, START.length + 4));
+	const secret = link.slice(START.length);
+	await connected(w);
+	assert.ok(w.uis.every((u) => u.shown === null || u.shown === link.slice(0, START.length + 4)));
+	assert.ok(!JSON.stringify(w.uis).includes(secret.slice(4)), "never more than its first four");
+	assert.equal(await w.copied(), link, "the same link while it is on");
+	assert.equal(WHO, w.ui().who);
+});

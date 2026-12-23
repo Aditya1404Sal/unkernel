@@ -30,6 +30,8 @@
 // time (uiPhonesOpen, uiDebugOpen); android.ts sets its rows (uiPhones) and its actions (setPhonesApi), which
 // PhonesDrawer.tsx calls through phonesApi.
 import { useSyncExternalStore } from "react";
+import type { AgentLink, LinkUi } from "./agent-link.ts";
+import type { AgentNet } from "./agent-net.ts";
 import type { AdbApi } from "./android-adb.ts";
 import type { DebugApi } from "./android-debug.ts";
 import type { DrawerGroup } from "./phones-drawer.ts";
@@ -192,12 +194,18 @@ export type AgentState = "off" | "accepted" | "driving" | "paused" | "asking" | 
 export type AskKind = "password" | "code" | "payment" | "captcha" | "confirm" | "other";
 /** A row of the AI panel's Steps: at is its time (Date.now()); by: the AI's step, the person's, or the link's. */
 export interface AgentStep { id: number; at: number; text: string; by: "ai" | "person" | "link" }
-/** One phone's AI state: the person's phone or an agent's, the state, the step shown, the open ask, the steps (newest first), a note. */
-export interface AgentUi { by: "person" | "agent"; state: AgentState; step: string | null; ask: { kind: AskKind; reason: string } | null; steps: readonly AgentStep[]; note: string | null }
+/**
+ * One phone's AI state: the person's phone or an agent's, the state, the step shown, the open ask, the steps (newest
+ * first), a note; its AI link (agent-link.ts: null before its phone runs) and where its internet goes.
+ */
+export interface AgentUi {
+	by: "person" | "agent"; state: AgentState; step: string | null; ask: { kind: AskKind; reason: string } | null; steps: readonly AgentStep[]; note: string | null;
+	link: LinkUi | null; net: AgentNet["via"];
+}
 /** The AI panel: open, for the tab's phone number, and each phone's state. */
 export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>> }
 /** A phone with no AI state yet. */
-export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null };
+export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none" };
 /** The steps a phone keeps; a step's and an ask's reason's most characters (code points). */
 export const AGENT_STEPS_MAX = 50, STEP_CHARS = 80, REASON_CHARS = 120;
 
@@ -791,6 +799,10 @@ let termApiNow: TermApi | null = null;
 /** The terminal's session (android.ts makes it), which the components and setLayout call; null: none. */
 export const setTermApi = (api: TermApi | null) => void (termApiNow = api);
 export const termApi = () => termApiNow;
+let agentLinkNow: AgentLink | null = null;
+/** The running phone's AI link (android.ts makes it with the phone), which the AI panel calls; null: none. */
+export const setAgentLinkApi = (api: AgentLink | null) => void (agentLinkNow = api);
+export const agentLinkApi = () => agentLinkNow;
 
 /** No Debug panel now: no phone runs, the session ended, the exec path does not serve yet, or a share is received. */
 export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
