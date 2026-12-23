@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	BACK_WAITS, PING_MS, SignalRefused, openSignal, parseRoomMsg, roomLink, sdpFingerprint, sdpWithoutAddresses, shareUrl,
+	BACK_WAITS, PING_MS, SignalRefused, linkUrl, openSignal, parseRoomMsg, roomLink, sdpFingerprint, sdpWithoutAddresses, shareUrl,
 	type ClientMsg, type EndWhy, type LinkMsg, type RoomMsg, type RoomSocket, type Side,
 } from "../src/share-signal.ts";
 
@@ -443,4 +443,58 @@ test("no pong in 60 s → reconnect", async (t) => {
 	t.mock.timers.tick(BACK_WAITS[1]!);
 	assert.equal(made.length, 4);
 	sig.close();
+});
+
+test("signal: roomLink takes the link's url, also for its comeback", async (t) => {
+	assert.equal(linkUrl(SITE, R), `wss://wasmdroid.dev/link/${R}?side=page`);
+	assert.equal(linkUrl(LOCAL, R, T), `ws://127.0.0.1:8497/link/${R}?side=page&back=1&token=${T}`);
+	t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+	const f = fakes();
+	const got: LinkMsg[] = [];
+	const p = roomLink(SITE, R, "send", (m) => got.push(m), { make: f.make, ...timers, url: (token) => linkUrl(SITE, R, token) });
+	f.last().message(json({ t: "open", token: T }));
+	const sig = await p;
+	assert.equal(f.made[0]!.url, `wss://wasmdroid.dev/link/${R}?side=page`);
+	// While the socket is down, bye and free wait as the other control messages do, and go after rejoined in order.
+	f.made[0]!.closeWith(1006);
+	sig.send({ t: "free" });
+	sig.send({ t: "approve" });
+	sig.send({ t: "bye", why: "off" });
+	t.mock.timers.tick(BACK_WAITS[0]!);
+	assert.equal(f.made.length, 2);
+	assert.equal(f.made[1]!.url, `wss://wasmdroid.dev/link/${R}?side=page&back=1&token=${T}`);
+	assert.deepEqual(f.made[1]!.sent, [], "nothing before rejoined");
+	f.made[1]!.message(json({ t: "rejoined" }));
+	assert.deepEqual(f.made[1]!.sent, [json({ t: "free" }), json({ t: "approve" }), json({ t: "bye", why: "off" })]);
+	// A 4404 on the way back (a deploy lost the room) ends the link gone, so the page can open the room again.
+	f.made[1]!.closeWith(1006);
+	t.mock.timers.tick(BACK_WAITS[0]!);
+	assert.equal(f.made[2]!.url, `wss://wasmdroid.dev/link/${R}?side=page&back=1&token=${T}`);
+	f.made[2]!.closeWith(4404);
+	assert.deepEqual(got.at(-1), { t: "end", why: "gone" });
+	assert.equal(await sig.closed, 4404);
+	// Without `url`, the share's room as before.
+	const g = fakes();
+	const q = roomLink(SITE, R, "send", () => {}, { make: g.make, ...timers });
+	g.last().message(json({ t: "open", token: T }));
+	(await q).close();
+	assert.equal(g.made[0]!.url, `wss://wasmdroid.dev/share/${R}?side=send`);
+});
+
+test("signal: a link hello with who is read, and the share's own tests run unchanged", () => {
+	const mac = "m".repeat(43);
+	assert.deepEqual(parseRoomMsg(json({ t: "hello", fp: FP, mac, who: "Made-up Agent 1.0" })), { t: "hello", fp: FP, mac, who: "Made-up Agent 1.0" });
+	assert.deepEqual(parseRoomMsg(json({ t: "hello", fp: FP, mac })), { t: "hello", fp: FP, mac }, "a share's hello has no who");
+	assert.deepEqual(parseRoomMsg(json({ t: "hello", fp: FP, mac, who: "" })), { t: "hello", fp: FP, mac, who: "" });
+	assert.deepEqual(parseRoomMsg(json({ t: "hello", fp: FP, mac, who: "a\u0007b\nc\u009fd" })), { t: "hello", fp: FP, mac, who: "abcd" }, "control characters out");
+	assert.deepEqual(parseRoomMsg(json({ t: "hello", fp: FP, mac, who: "w".repeat(256) })), { t: "hello", fp: FP, mac, who: "w".repeat(256) });
+	for (const who of ["w".repeat(257), 7, null, ["a"]]) assert.equal(parseRoomMsg(json({ t: "hello", fp: FP, mac, who })), null, json(who));
+	// The agent's bye: its words without control characters, at most 64.
+	assert.deepEqual(parseRoomMsg(json({ t: "bye", why: "left" })), { t: "bye", why: "left" });
+	assert.deepEqual(parseRoomMsg(json({ t: "bye", why: "x\u0000".repeat(40) + "y".repeat(40) })), { t: "bye", why: "x".repeat(40) + "y".repeat(24) });
+	for (const m of [{ t: "bye" }, { t: "bye", why: 1 }]) assert.equal(parseRoomMsg(json(m)), null, json(m));
+	// A page's free and bye are client messages; the room never sends them back as such.
+	const sent: ClientMsg[] = [{ t: "free" }, { t: "bye", why: "stop" }];
+	assert.deepEqual(sent.map((m) => m.t), ["free", "bye"]);
+	assert.equal(parseRoomMsg(json({ t: "free" })), null);
 });

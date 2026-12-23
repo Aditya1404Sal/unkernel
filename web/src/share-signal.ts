@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The page's side of a share's room (the Worker's /share/<room>): the room's messages, checked as it sends them; the
-// socket, up at the room's first message, pinged every PING_MS, and back with back=1 and the side's own token after a
-// drop; and the SDP rules: no network address in an SDP, and exactly one fingerprint, sha-256.
+// The page's side of a share's room (/share/<room>) and of an AI link's (/link/<room>): the room's messages, checked as
+// it sends them; the socket, up at the room's first message, pinged every PING_MS, and back with back=1 and the side's
+// own token after a drop; and the SDP rules: no network address in an SDP, and exactly one fingerprint, sha-256.
 
 import { FP_RE, normFp, type SdpKind, type ShareSide } from "./share-key.ts";
 
@@ -32,7 +32,7 @@ export type RoomMsg =
 	| { t: "back" }
 	| { t: "gone" }
 	| { t: "commit"; c: string }
-	| { t: "hello"; fp: string; mac: string }
+	| { t: "hello"; fp: string; mac: string; who?: string }
 	| { t: "sdp"; kind: SdpKind; sdp: string; mac: string }
 	| { t: "approved" }
 	| { t: "cand"; c: unknown }
@@ -40,9 +40,10 @@ export type RoomMsg =
 	| { t: "refuse"; why: string }
 	| { t: "cancel"; why?: CancelWhy }
 	| { t: "end"; why: EndWhy | "done" }
+	| { t: "bye"; why: string }
 	| { t: "pong" };
 
-/** Page → room. */
+/** Page → room; `bye` and `free` are an AI link's (the page ends the link, or frees the agent seat). */
 export type ClientMsg =
 	| { t: "ping" }
 	| { t: "commit"; c: string }
@@ -53,7 +54,9 @@ export type ClientMsg =
 	| { t: "progress"; n: number; all?: true }
 	| { t: "done" }
 	| { t: "refuse"; why: string }
-	| { t: "cancel"; why?: CancelWhy };
+	| { t: "cancel"; why?: CancelWhy }
+	| { t: "bye"; why: string }
+	| { t: "free" };
 
 /** What roomLink hands on: the room's messages with the side's token taken out of `open` and `joined`. */
 export type LinkMsg = Exclude<RoomMsg, { t: "open" } | { t: "joined" }> | { t: "open" } | { t: "joined"; ice: RTCIceServer[] };
@@ -134,9 +137,11 @@ function iceOf(v: unknown): RTCIceServer[] | null {
 	return out;
 }
 
+const noControl = (v: string) => v.replace(/\p{Cc}/gu, "");
+
 /**
- * One room message, rebuilt from its own fields after its shape is checked, or null. `refuse.why` (the other side's
- * words) loses its control characters and is cut to 300 characters.
+ * One room message, rebuilt from its own fields after its shape is checked, or null. The other side's words lose their
+ * control characters: `refuse.why` cut to 300, a link agent's `hello.who` at most 256, `bye.why` cut to 64.
  */
 export function parseRoomMsg(text: string): RoomMsg | null {
 	let v: unknown;
@@ -163,14 +168,19 @@ export function parseRoomMsg(text: string): RoomMsg | null {
 		}
 		case "commit":
 			return isText(m.c, 128) ? { t: "commit", c: m.c } : null;
-		case "hello":
-			return isText(m.fp) && FP_RE.test(m.fp) && isText(m.mac) ? { t: "hello", fp: m.fp, mac: m.mac } : null;
+		case "hello": {
+			if (!isText(m.fp) || !FP_RE.test(m.fp) || !isText(m.mac)) return null;
+			if (m.who === undefined) return { t: "hello", fp: m.fp, mac: m.mac };
+			return isText(m.who, 256) ? { t: "hello", fp: m.fp, mac: m.mac, who: noControl(m.who) } : null;
+		}
 		case "sdp":
 			return (m.kind === "offer" || m.kind === "answer") && isText(m.sdp) && isText(m.mac) ? { t: "sdp", kind: m.kind, sdp: m.sdp, mac: m.mac } : null;
 		case "cand":
 			return "c" in m ? { t: "cand", c: m.c } : null;
 		case "refuse":
-			return isText(m.why) ? { t: "refuse", why: m.why.replace(/\p{Cc}/gu, "").slice(0, 300) } : null;
+			return isText(m.why) ? { t: "refuse", why: noControl(m.why).slice(0, 300) } : null;
+		case "bye":
+			return isText(m.why) ? { t: "bye", why: noControl(m.why).slice(0, 64) } : null;
 		case "cancel":
 			if (m.why === undefined) return { t: "cancel" };
 			return isText(m.why) && CANCEL_WHYS.has(m.why) ? { t: "cancel", why: m.why as CancelWhy } : null;
@@ -181,10 +191,19 @@ export function parseRoomMsg(text: string): RoomMsg | null {
 	}
 }
 
+const roomUrl = (page: URL, path: string, room: string, side: string, token?: string) => {
+	const url = `${page.protocol === "https:" ? "wss:" : "ws:"}//${page.host}/${path}/${encodeURIComponent(room)}?side=${side}`;
+	return token === undefined ? url : `${url}&back=1&token=${encodeURIComponent(token)}`;
+};
+
 /** The room's socket URL: `ws:` or `wss:` as the page, `/share/<room>?side=<side>`, with a token `&back=1&token=<token>`. */
 export function shareUrl(page: URL, room: string, side: Side, token?: string): string {
-	const url = `${page.protocol === "https:" ? "wss:" : "ws:"}//${page.host}/share/${encodeURIComponent(room)}?side=${side}`;
-	return token === undefined ? url : `${url}&back=1&token=${encodeURIComponent(token)}`;
+	return roomUrl(page, "share", room, side, token);
+}
+
+/** An AI link's room for its page: `/link/<room>?side=page` on the page's host, with a token `&back=1&token=<token>`. */
+export function linkUrl(page: URL, room: string, token?: string): string {
+	return roomUrl(page, "link", room, "page", token);
 }
 
 /**
@@ -302,15 +321,17 @@ export type LinkTimers<H> = { setTimer(f: () => void, ms: number): H; clearTimer
  * by close(), not after an `end`) comes back with back=1 and the token after BACK_WAITS. Meanwhile control messages
  * wait and go after `rejoined`, `sdp` and `cand` are dropped (a fresh offer follows). A 4404 or 4409 on the way back
  * gives `end` gone or taken, five failed tries `end` unreachable. The first connect's refusal rejects SignalRefused.
+ * `url` gives the socket's URL with or without a comeback's token (shareUrl's by default; an AI link's: linkUrl).
  */
 export function roomLink<H>(
 	page: URL,
 	room: string,
 	side: Side,
 	on: (m: LinkMsg) => void,
-	o: LinkTimers<H> & { make?: (url: string) => RoomSocket },
+	o: LinkTimers<H> & { make?: (url: string) => RoomSocket; url?: (token?: string) => string },
 ): Promise<Signal> {
 	const make = o.make ?? browserSocket;
+	const urlOf = o.url ?? ((token?: string) => shareUrl(page, room, side, token));
 	let token: string | null = null;
 	let ws: RoomSocket | null = null; // the socket being tried, or the one the link is up on
 	let up = false;
@@ -388,7 +409,7 @@ export function roomLink<H>(
 		}
 		if (token === null) return giveUp("unreachable", code);
 		const back = token;
-		arm(BACK_WAITS[tries]!, () => connect(shareUrl(page, room, side, back)));
+		arm(BACK_WAITS[tries]!, () => connect(urlOf(back)));
 	};
 	const drop = (code: number) => {
 		const s = ws;
@@ -444,6 +465,6 @@ export function roomLink<H>(
 
 	return new Promise((resolve, reject) => {
 		first = { resolve, reject };
-		connect(shareUrl(page, room, side));
+		connect(urlOf());
 	});
 }
