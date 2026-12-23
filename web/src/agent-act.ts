@@ -346,7 +346,8 @@ export function agentAct(p: ActPhone, refs: Refs, clock: AgentClock): AgentAct {
 			// The finger moves against the scroll: down shows what is below, so it goes up.
 			const half = (k: 0 | 1) => (-dir[k] * Math.max(SCROLL_SHARE * size[k], 2 * DRAG_MIN)) / 2;
 			const a: Point = [band(mid[0] - half(0)), band(mid[1] - half(1))], b: Point = [band(mid[0] + half(0)), band(mid[1] + half(1))];
-			const look = (tree: UiTree) => (o.until ? matches(tree, o.until)[0] : undefined);
+			// until's first match (its nth with nth) that no other window lies over.
+			const look = (tree: UiTree) => (o.until ? matches(tree, o.until).find((n) => !covered(tree, n, centre(tree, n))) : undefined);
 			let hit = look(t);
 			if (hit) return { found: refs.ref(t, hit), swipes: 0 };
 			for (let i = 1; i <= max; i++) {

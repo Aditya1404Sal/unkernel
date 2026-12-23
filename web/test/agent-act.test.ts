@@ -376,6 +376,23 @@ test("act: scroll stops at the locator, at an unmoved tree, or after max swipes"
 	assert.equal(s.l.h.offset, 5);
 });
 
+test("act: scroll's until takes its nth match, and not one under another window", async () => {
+	const c0 = fakeClock();
+	const l = list(c0);
+	const h = fakePhone(c0, l.line);
+	const refs = new Refs();
+	const act = agentAct(h.phone, refs, c0.clock);
+	// Row 1 and Row 10 match "Row 1" on the screen; nth 1 is Row 10.
+	const r = await c0.run(act.scroll({ direction: "down", until: { name: "Row 1", nth: 1 } }, signal()));
+	assert.equal(r.swipes, 0);
+	assert.equal(refs.find(parseTree(l.line()), { ref: r.found! }).name, "Row 10");
+	// The dialog's window lies over the photo: no match until it is clear; the screen does not move, so none.
+	const { c, h: p, act: a2 } = setup(PERMISSION_TREE);
+	assert.deepEqual(await c.run(a2.scroll({ direction: "down", until: { desc: "Photo taken on 9 May" }, max: 3 }, signal())), { found: null, swipes: 1 });
+	assert.equal(p.log.filter((e) => e === "down").length, 1);
+	assert.notEqual((await c.run(a2.scroll({ direction: "down", until: { desc: "Photo taken on 1 May" } }, signal()))).found, null, "outside the dialog");
+});
+
 test("act: a swipe stays inside SWIPE_MARGIN of the edges, so it never pulls the shade or the app list", async () => {
 	const lo = SWIPE_MARGIN, hi = 1 - SWIPE_MARGIN;
 	const inside = (ps: Array<[number, number]>) => ps.every(([x, y]) => x >= lo - 1e-9 && x <= hi + 1e-9 && y >= lo - 1e-9 && y <= hi + 1e-9);
