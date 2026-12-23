@@ -30,7 +30,30 @@ const START = `${PAGE.origin}${LINK_PATH}#ai=`;
 const FACTS = { name: "made-up phone", android: "17" as const, lite: false, screen: { w: 1080, h: 1920, dpi: 480 } };
 const SERVERS = ["wss://relay.example.test/"];
 const json = (m: unknown) => JSON.stringify(m);
-const flush = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r)); };
+// WebCrypto finishes in real time, so a wait must cover the calls in flight, not only a count of turns.
+let cryptoBusy = 0;
+for (const name of ["sign", "verify", "digest", "deriveBits", "deriveKey", "importKey", "exportKey", "generateKey", "encrypt", "decrypt"] as const) {
+	const subtle = globalThis.crypto.subtle as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+	const orig = subtle[name];
+	if (typeof orig !== "function") continue;
+	Object.defineProperty(subtle, name, {
+		configurable: true,
+		writable: true,
+		value(this: unknown, ...a: unknown[]) {
+			cryptoBusy++;
+			return orig.apply(this, a).finally(() => { cryptoBusy--; });
+		},
+	});
+}
+const turn = () => new Promise<void>((r) => setImmediate(r));
+const flush = async (n = 20) => {
+	for (let i = 0; i < n; i++) await turn();
+	const from = performance.now();
+	while (cryptoBusy > 0) {
+		if (performance.now() - from > 10_000) throw new Error("crypto never settled");
+		await turn();
+	}
+};
 /** Waits for `f`: 600 loops and at least 2 s of wall clock (a slow runner); `seen` says what was there when it ran out. */
 async function until(f: () => boolean, what: string, seen?: () => unknown): Promise<void> {
 	const from = performance.now();
@@ -514,7 +537,7 @@ test("link: a dropped channel makes a new offer with the same certificate and no
 
 	// A drop that comes back: a new peer with the same certificate, a new offer, no card.
 	a.ch.get("ctl")!.close();
-	await until(() => w.ui().state === "lost", "lost");
+	await until(() => w.uis.slice(shown).some((u) => u.state === "lost"), "lost");
 	await until(() => w.ui().state === "connected" && a.fromPage("phone").length === 2, "back");
 	const peers = w.pagePeers();
 	assert.equal(peers.length, 2);
