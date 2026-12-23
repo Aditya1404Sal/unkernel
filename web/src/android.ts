@@ -156,7 +156,7 @@ import { agentApps } from "./agent-apps.ts";
 import { agentLink } from "./agent-link.ts";
 import { AgentError } from "./agent-error.ts";
 import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
-import { OPEN_TEXT, openTab, saveAgain, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
+import { OPEN_TEXT, agentMark, openTab, saveAgain, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -398,8 +398,14 @@ const holds = () => tabHeld !== null;
 let tabN: number | null = null;
 /** The names of the version's saved phones at the claim: a new phone's made-up name is none of them. */
 let knownNames: string[] = [];
-/** An agent tab's open (agentClaim): the relay's facts, the link's secret, the phone's name, whether it continues, the tab's agent lock. */
-let agentRun: { facts: OpenFacts; secret: string; name: string; continued: boolean; agentLock: Held } | null = null;
+/** An agent tab's open (agentClaim): the relay's facts, the link's secret, the phone's name, whether it continues, its key, the tab's agent lock. */
+let agentRun: { facts: OpenFacts; secret: string; name: string; continued: boolean; key: PhoneKey; agentLock: Held } | null = null;
+/** On an agent tab the phone is the AI's: a person's saved phone, a file or a share is refused, with a toast; true then. */
+function agentTabRefuses(): boolean {
+	if (!agentRun) return false;
+	uiToast({ msg: OPEN_TEXT.yours, stay: true });
+	return true;
+}
 /** The saved phone the welcome card, or the update or gone card, offers (Delete save's), else null. */
 let cardKey: PhoneKey | null = null;
 /** The one saved phone the circle's Delete question names (countDeletes), Download a copy first's; else null. */
@@ -1450,7 +1456,7 @@ const phonesChannel = typeof BroadcastChannel === "undefined" ? null : new Broad
 async function tabSaved(name: string) {
 	const tab = androidUi.get().tab;
 	if (!tab) return;
-	await writeInfo(tabKey, { name, setup: (await readInfo(tabKey).catch(() => null))?.setup ?? null, ...(agentRun ? { by: "agent" as const } : {}) }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
+	await writeInfo(tabKey, { name, setup: (await readInfo(tabKey).catch(() => null))?.setup ?? null, ...agentMark(tabKey, agentRun) }).catch((e: unknown) => log(`[host] android: the phone's name was not kept beside its save: ${firstLine(e)}`));
 	uiTabName(name);
 	if (!tab.saved) uiTab({ ...androidUi.get().tab!, saved: true });
 	keepTabPhone(tabKey.id);
@@ -1607,6 +1613,7 @@ async function cardAfterDelete() {
  */
 async function startSaved(k: PhoneKey): Promise<string | null> {
 	if (androidUi.get().phase !== "landing") return null;
+	if (agentRun) return OPEN_TEXT.yours;
 	// A file that loads or a share received becomes the tab's phone at its end.
 	if (androidUi.get().loading || receiveRuns) return START_WAITS;
 	if (!tabHeld) {
@@ -2222,7 +2229,7 @@ async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: Phone
 	});
 	const g = got as Awaited<ReturnType<typeof claimAgentPhone>> | null;
 	if (!r || !g) return null;
-	agentRun = { facts: r.facts, secret: r.secret, name: r.name, continued: r.continued, agentLock: g.agent };
+	agentRun = { facts: r.facts, secret: r.secret, name: r.name, continued: r.continued, key: g.key, agentLock: g.agent };
 	// The phone's screen is the relay's (a smaller one boots at 1080 for now).
 	const res: Res = r.facts.screen === "1440" ? "1440" : "1080";
 	chosen = res;
@@ -3379,6 +3386,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
  */
 async function loadSaveFile(f: File) {
 	const say = (x: string) => status("load", `${x} (${secs()} s)`);
+	if (agentTabRefuses()) return say(`refused: ${OPEN_TEXT.yours}`);
 	if (shareRuns()) return say(`refused: ${SHARE_RUNS}`);
 	if (androidUi.get().phase !== "landing") return say(`refused: ${LOAD_NOT_NOW}`);
 	if (!loadOpen || !served || receiveRuns) return say(`refused: ${LOAD_NOT_READY}`);
@@ -3560,6 +3568,7 @@ let heldCards: Pick<AndroidUi, "welcome" | "oldSave" | "unreadableSave"> | null 
 function startReceive(): boolean {
 	const secret = shareSecret;
 	if (!secret || receiveRuns || !served || !loadOpen || androidUi.get().phase !== "landing") return false;
+	if (agentTabRefuses()) return ((shareSecret = null), false);
 	receiveRuns = true;
 	const f = shareFacts("get");
 	const say = (x: string) => status("share", `${x} (${secs()} s)`);
@@ -3723,6 +3732,8 @@ addEventListener("hashchange", () => {
 		history.replaceState(history.state, "", location.pathname + location.search);
 	} catch { /* a browser that refuses a burst of history calls: the address keeps it for now, the page still takes it */ }
 	const ui = androidUi.get();
+	// An agent tab's landing takes no share: the link opens in another tab.
+	if (ui.phase === "landing" && agentTabRefuses()) return;
 	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
 	shareSecret = secret;
 	// A link of another version than this visit's (one without ?android= is 17's: versionOf) opens on a reload into it.

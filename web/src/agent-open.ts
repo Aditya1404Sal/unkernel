@@ -7,6 +7,7 @@ import { pageClock, type AgentClock } from "./agent-clock.ts";
 import { AgentError, type AgentCode } from "./agent-error.ts";
 import { ANDROID_VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { NAME_OK } from "./phone-names.ts";
+import type { PhoneKey } from "./saved-phones.ts";
 import { FP_RE, LINK_NAMES, SECRET_RE, shareKeys } from "./share-key.ts";
 
 export const AGENT_PROTOCOL = "wasmdroid-agent.1", AGENT_PATH = "/agent/";
@@ -39,7 +40,12 @@ export const OPEN_TEXT = {
 	leftUnsaved: "The AI left. This phone could not be saved.",
 	allow: "Press Allow in Chrome's question.",
 	human: "Finish the human check below.",
+	yours: "This tab is the AI's phone. Open yours in another tab.",
 } as const;
+
+/** The agent's mark for a save of phone `key` (phone.json's `by`): only the phone the agent tab claimed (`run`), never a person's. */
+export const agentMark = (key: PhoneKey, run: { key: PhoneKey } | null): { by?: "agent" } =>
+	run && run.key.v === key.v && run.key.id === key.id ? { by: "agent" } : {};
 
 /** The check-in failed: the relay answered busy (or nothing in time), or its socket closed or spoke out of turn. */
 export class OpenFailed extends Error {

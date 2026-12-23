@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
 import {
 	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_TEXT, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openTab,
-	saveAgain, takeAgentOpen, type FromTab, type OpenFacts,
+	agentMark, saveAgain, takeAgentOpen, type FromTab, type OpenFacts,
 } from "../src/agent-open.ts";
 import { AgentError } from "../src/agent-error.ts";
 import { ANDROID_VERSIONS } from "../src/android-versions.ts";
@@ -367,4 +367,38 @@ test("open: an agent tab's save tries again every 1 s while it is refused, until
 	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	const block = page.slice(page.indexOf("function startOpenedLink("), page.indexOf("function openedRuns("));
 	assert.match(block, /save: \(\) => saveAgain\(\(\) => phoneSave\?\.\("save"\) \?\? Promise\.resolve\("refused"\)\),/);
+});
+
+/** android.ts's function from `from` to its closing brace at the line start. */
+const bodyOf = (src: string, from: string) => {
+	const at = src.indexOf(from);
+	assert.ok(at >= 0, from);
+	return src.slice(at, src.indexOf("\n}\n", at));
+};
+
+test("open: an agent tab refuses a person's saved phone, a loaded file and a share; only its claimed phone's save is marked the agent's", () => {
+	assert.equal(OPEN_TEXT.yours, "This tab is the AI's phone. Open yours in another tab.");
+	// The mark goes only with the claimed phone's key: any other phone the tab came to run is the person's.
+	const claimed = { key: { v: "17" as const, id: "0123456789abcdef" } };
+	assert.deepEqual(agentMark({ v: "17", id: "0123456789abcdef" }, claimed), { by: "agent" });
+	assert.deepEqual(agentMark({ v: "17", id: "fedcba9876543210" }, claimed), {});
+	assert.deepEqual(agentMark({ v: "16", id: "0123456789abcdef" }, claimed), {});
+	assert.deepEqual(agentMark({ v: "17", id: "0123456789abcdef" }, null), {}, "a person's tab");
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(page, /let agentRun: \{ facts: OpenFacts; secret: string; name: string; continued: boolean; key: PhoneKey; agentLock: Held \} \| null = null;/);
+	assert.match(bodyOf(page, "async function agentClaim("), /agentRun = \{ facts: r\.facts, secret: r\.secret, name: r\.name, continued: r\.continued, key: g\.key, agentLock: g\.agent \};/);
+	const saved = bodyOf(page, "async function tabSaved(");
+	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null, \.\.\.agentMark\(tabKey, agentRun\) \}\)/);
+	// The refusal says the text and comes before anything changes.
+	assert.match(bodyOf(page, "function agentTabRefuses("), /\tif \(!agentRun\) return false;\n\tuiToast\(\{ msg: OPEN_TEXT\.yours, stay: true \}\);\n\treturn true;/);
+	const before = (body: string, guard: string, ...after: string[]) => {
+		const g = body.indexOf(guard);
+		assert.ok(g > 0, guard);
+		for (const x of after) assert.ok(body.indexOf(x) > g, `${guard} before ${x}`);
+	};
+	before(bodyOf(page, "async function startSaved("), "if (agentRun) return OPEN_TEXT.yours;", "openHere(", "claimOpened(", "takeKey(", 'choose("continue")');
+	before(bodyOf(page, "async function loadSaveFile("), "if (agentTabRefuses()) return say(`refused: ${OPEN_TEXT.yours}`);", 'mark("load")', "uiLoad(", "loadFile(", "takeKey(");
+	before(bodyOf(page, "function startReceive("), "if (agentTabRefuses()) return ((shareSecret = null), false);", "receiveRuns = true", "uiWelcome(", "shareReceive(");
+	const hash = page.slice(page.indexOf('addEventListener("hashchange"'), page.indexOf("// One paint per animation frame"));
+	before(hash, 'if (ui.phase === "landing" && agentTabRefuses()) return;', "shareSecret = secret", "reloadKeepingShare(", "startReceive(");
 });

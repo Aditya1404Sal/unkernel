@@ -542,7 +542,7 @@ test("#save-name rendered once; the save passes the card's name into the manifes
 	assert.match(saves, /name: named,/, "into savePhone's context, so into the manifest");
 	assert.match(saves, /await tabSaved\(named\);/);
 	const saved = fnBody(src, "async function tabSaved(");
-	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null, \.\.\.\(agentRun \? \{ by: "agent" as const \} : \{\}\) \}\)/, "the name at once, the setup as it was until keepSetup's, an agent tab's mark");
+	assert.match(saved, /writeInfo\(tabKey, \{ name, setup: \(await readInfo\(tabKey\)\.catch\(\(\) => null\)\)\?\.setup \?\? null, \.\.\.agentMark\(tabKey, agentRun\) \}\)/, "the name at once, the setup as it was until keepSetup's, an agent tab's mark (its claimed phone only)");
 	assert.match(saved, /uiTabName\(name\);/);
 	assert.match(saved, /phonesChannel\?\.postMessage\(\{ kind: "saved", v: tabKey\.v, id: tabKey\.id, name \} satisfies PhonesMessage\)/);
 	assert.match(readFileSync(`${web}src/android-gpu.ts`, "utf8"), /\.\.\.\(ctx\.name \? \{ name: ctx\.name \} : \{\}\)/, "the manifest's name");
