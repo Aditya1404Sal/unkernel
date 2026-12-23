@@ -3,7 +3,7 @@
 // A fake AI link room (the Worker's LinkRoom messages) and a fake agent's program (the Go program's order) for the link's
 // tests, on fake-rtc.ts's peers; every delivery runs on a microtask.
 
-import { checkWords, commitOf, fpMacOk, helloMac, LINK_NAMES, sdpMac, sdpMacOk, shareKeys, type ShareKeys } from "../src/share-key.ts";
+import { checkWords, commitOf, FP_RE, fpMacOk, helloMac, LINK_NAMES, sdpMac, sdpMacOk, shareKeys, type ShareKeys } from "../src/share-key.ts";
 import { sdpFingerprint, sdpWithoutAddresses, type RoomSocket } from "../src/share-signal.ts";
 import type { PeerEnv } from "../src/share.ts";
 import type { FakePeer, RtcChannel } from "./fake-rtc.ts";
@@ -224,7 +224,7 @@ export class FakeLinkRoom {
 				return "ok";
 			case "hello": {
 				if (!text(m.fp) || !text(m.mac)) return "bad";
-				if (!page && !(text(m.who, 256) && !/[\u0000-\u001f\u007f-\u009f]/.test(m.who))) return "bad";
+				if (!page && !(FP_RE.test(m.fp) && text(m.who, 256) && !/[\u0000-\u001f\u007f-\u009f]/.test(m.who))) return "bad";
 				if (rec.phase !== "joined" || rec.hellos.has(side)) return skip;
 				rec.hellos.add(side);
 				this.#deliver(OTHER[side], page ? { t: "hello", fp: m.fp, mac: m.mac } : { t: "hello", fp: m.fp, mac: m.mac, who: m.who });
