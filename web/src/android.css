@@ -471,6 +471,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"][data-side="open"][data-moving] { transition: grid-template-columns .24s cubic-bezier(0, 0, .2, 1), column-gap .24s cubic-bezier(0, 0, .2, 1); }
 #android[data-layout="wide"][data-moving] #left { transition: padding .24s cubic-bezier(.4, 0, 1, 1); }
 #android[data-layout="wide"][data-side="open"][data-moving] #left { transition: padding .24s cubic-bezier(0, 0, .2, 1); }
+/* The badge's strip that comes or goes (the mode on or off; data-strip-moving, Phone.tsx) eases the stage's top as well. */
+#android[data-layout="wide"] #left[data-strip-moving]:not(:fullscreen) { transition: padding .24s cubic-bezier(0, 0, .2, 1); }
 #android[data-layout="wide"] #side { border-radius: 12px; }
 #android[data-layout="wide"] #side::after { content: ""; position: absolute; z-index: 2; inset: 0; border: 1px solid var(--color-line); border-radius: 12px; pointer-events: none; }
 #side > * {

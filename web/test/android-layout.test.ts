@@ -552,6 +552,18 @@ test("side: opening runs 240 ms cubic-bezier(0, 0, .2, 1) on grid-template-colum
 	assert.equal(decls('#android[data-layout="stack"][data-side="open"] #side')["transition-timing-function"], out);
 });
 
+test("badge: on a wide page the stage's top eases 240 ms cubic-bezier(0, 0, .2, 1) as the strip comes and goes, not in full screen", () => {
+	assert.equal(decls('#android[data-layout="wide"] #left[data-strip-moving]:not(:fullscreen)').transition, "padding .24s cubic-bezier(0, 0, .2, 1)");
+	// Phone.tsx marks the stage while the strip comes or goes (the mode on or off), for the side column's 260 ms.
+	const phone = tsxSrc("Phone.tsx");
+	assert.match(phone, /data-strip-moving=\{stripMoving \|\| undefined\}/);
+	assert.match(phone, /if \(wasStrip !== strip\) \{\n\t\tsetWasStrip\(strip\);\n\t\tsetStripMoving\(true\);\n\t\}/);
+	assert.match(phone, /setTimeout\(\(\) => setStripMoving\(false\), MOVE_MS\)/);
+	assert.match(phone, /const MOVE_MS = 260;/);
+	// Reduced motion: style.css's rule stops it (it is not !important).
+	assert.ok(!decls('#android[data-layout="wide"] #left[data-strip-moving]:not(:fullscreen)').transition!.includes("!important"));
+});
+
 test("side: the shown panel is 440 px wide, right-aligned, fades in 200 ms 40 ms late and moves 12 px left; the one going fades out in 140 ms", () => {
 	const panel = decls('#android[data-layout="wide"] #side > *');
 	assert.deepEqual([panel.position, panel.top, panel.right, panel.bottom, panel.width], ["absolute", "0", "0", "0", `${SIDE_W}px`]);
@@ -712,8 +724,8 @@ test("debug: on a wide page the Live log pane fills the panel and its box scroll
 
 test("debug: the wide column moves only while it opens or closes, so a resize or full screen does not ease", () => {
 	const easing = [...css.matchAll(/^(#android\[data-layout="wide"\][^{]*)\{([^}]*)\}/gm)].filter((m) => /transition:[^;]*(grid-template-columns|padding)/.test(m[2]!));
-	assert.equal(easing.length, 4, "the track's and the stage's, opening and closing");
-	for (const m of easing) assert.match(m[1]!, /\[data-moving\]/, m[1]);
+	assert.equal(easing.length, 5, "the track's and the stage's, opening and closing; the stage's as the badge's strip comes or goes");
+	for (const m of easing) assert.match(m[1]!, /\[data-moving\]|\[data-strip-moving\]:not\(:fullscreen\)/, m[1]);
 	assert.equal(decls('#android[data-layout="wide"]').transition, undefined);
 	const page = tsxSrc("Page.tsx");
 	assert.match(page, /data-moving=\{moving \|\| undefined\}/);

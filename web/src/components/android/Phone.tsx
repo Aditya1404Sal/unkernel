@@ -18,7 +18,7 @@
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
 // visit that cannot run Android hides it (the card with why is a notice, Page.tsx). A press on the phone takes a
 // toast away (uiPhonePress).
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { badgeBand, nativeSize } from "../../android-layout.ts";
 import { agentOf, uiPhonePress, useAndroidUi } from "../../android-ui.ts";
 import { useSize } from "../../hooks.ts";
@@ -30,6 +30,9 @@ import { FilesPortal } from "./FilesPortal.tsx";
 import { PhoneName } from "./PhoneName.tsx";
 import { StageDot } from "./StageDot.tsx";
 
+/** The side column's 260 ms move: the badge's strip eases the stage's top as long (android.css data-strip-moving). */
+const MOVE_MS = 260;
+
 export function Phone() {
 	const error = useAndroidUi((s) => !!s.error);
 	const res = useAndroidUi((s) => s.ran ?? s.res);
@@ -38,12 +41,25 @@ export function Phone() {
 	const [left, setLeft] = useState<HTMLElement | null>(null);
 	const stageW = useSize(left).w;
 	const { b, strip } = useBadge();
+	// The strip that comes or goes (the mode on or off) eases the stage's top on a wide page, not a resize or full screen.
+	const [stripMoving, setStripMoving] = useState(false);
+	const [wasStrip, setWasStrip] = useState(strip);
+	if (wasStrip !== strip) {
+		setWasStrip(strip);
+		setStripMoving(true);
+	}
+	useEffect(() => {
+		if (!stripMoving) return;
+		const t = setTimeout(() => setStripMoving(false), MOVE_MS);
+		return () => clearTimeout(t);
+	}, [stripMoving, strip]);
 	// A phone the AI opened that ended: what ended it (AgentUi.note), in the screen's place.
 	const end = useAndroidUi((s) => (s.ended && agentOf(s).by === "agent" ? agentOf(s).note : null));
 	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen.
 	const size = { "--pw": width, "--ph": height, "--native": `${nativeSize({ w: width, h: height }, devicePixelRatio).w}px` } as CSSProperties;
 	return (
-		<main id="left" ref={setLeft} aria-label="Android" style={size} data-band={badgeBand(stageW, strip) ?? undefined} data-ring={b?.ring || undefined} data-dim={b?.dim || undefined}>
+		<main id="left" ref={setLeft} aria-label="Android" style={size} data-band={badgeBand(stageW, strip) ?? undefined} data-ring={b?.ring || undefined} data-dim={b?.dim || undefined}
+			data-strip-moving={stripMoving || undefined}>
 			<div className="android-frame" onPointerDown={uiPhonePress}>
 				<div className="android-screen">
 					<canvas id="fb" width={width} height={height} tabIndex={0} hidden={error}
