@@ -70,3 +70,9 @@ test("ai page: the design's text for people and AIs, the set-up commands and the
 	assert.match(HTML, /<html lang="en">/);
 	assert.match(HTML, /SPDX-License-Identifier: MIT/);
 });
+
+test("ai page: it promises only what replaceState does: the address bar and this tab's history", () => {
+	const text = HTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+	assert.ok(text.includes("This page took it out of the address bar and this tab's history."));
+	assert.doesNotMatch(text, /not in your history/, "the browser's history list may still hold the visited address");
+});
