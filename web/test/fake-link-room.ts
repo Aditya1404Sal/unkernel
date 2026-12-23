@@ -75,6 +75,8 @@ export class FakeLinkRoom {
 	ended: string | null = null;
 	/** Frames as binary (serve-local's) instead of text (the Worker's). */
 	binary = false;
+	/** Out of reach (offline, a deploy not yet serving): every socket drops 1006 at once. */
+	down = false;
 	#id: string | null = null;
 	#rec: Rec | null = null;
 	#queues: Record<LSide, Msg[]> = { page: [], agent: [] };
@@ -133,6 +135,7 @@ export class FakeLinkRoom {
 	}
 
 	#connect(id: string, side: string | null, sock: LinkSock, back: boolean, given: string): void {
+		if (this.down) return sock.drop(1006);
 		if (side !== "page" && side !== "agent") return sock.drop(4400);
 		if (side === "page" && !back && !this.#rec) this.#id = id;
 		if (id !== this.#id) return sock.drop(4404);

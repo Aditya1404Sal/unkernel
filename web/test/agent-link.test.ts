@@ -497,6 +497,40 @@ test("link: a Worker deploy (4404 on the comeback) opens the room again under th
 	assert.deepEqual(w.s.h.letGos, []);
 });
 
+test("link: a room opened again during the card takes the card down", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	await w.link.on();
+	await FakeAgent.join(w.env, w.room, await w.copied());
+	await until(() => w.ui().state === "asking", "the card");
+	w.room.restart();
+	await advance(t, 1_500);
+	await until(() => w.room.phase === "open", "the room again");
+	assert.deepEqual([w.ui().on, w.ui().state, w.ui().words, w.ui().who], [true, "waiting", null, null]);
+	assert.ok(w.pagePeers()[0]!.closed);
+});
+
+test("link: a waiting link whose room cannot be reached tries again every 30 s and stays on", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const w = world(t);
+	await w.link.on();
+	const link = await w.copied();
+	const pages = () => w.room.urls.filter((u) => u.includes("side=page") && !u.includes("back=1")).length;
+	w.room.down = true;
+	w.room.restart();
+	// The comebacks (1 + 2 + 4 + 8 + 16 s) fail, then the first try to open the room again.
+	await advance(t, 32_000);
+	assert.deepEqual([w.ui().on, w.ui().state, pages()], [true, "waiting", 2]);
+	await advance(t, 60_000);
+	assert.deepEqual([w.ui().on, w.ui().state, pages()], [true, "waiting", 4], "a try every 30 s");
+	w.room.down = false;
+	await advance(t, 30_000);
+	await until(() => w.room.phase === "open", "the room again");
+	assert.equal(pages(), 5);
+	await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "an agent's card on the same link");
+});
+
 test("link: a deploy's re-join is approved with no card", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 	const w = world(t);

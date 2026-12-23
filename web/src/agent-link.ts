@@ -279,12 +279,11 @@ export function agentLink(o: {
 		if (!live && state === "asking") {
 			seat = null;
 			closePeer();
-			state = "waiting";
+			to("waiting");
 		}
+		// Not reachable yet (offline, a deploy not yet serving): tried again while the mode is on.
 		openRoom().catch(() => {
-			if (!on || room) return;
-			if (live) arm("reopen", PING_MS, reopen);
-			else finish("ended", "unreachable", null);
+			if (on && !room) arm("reopen", PING_MS, reopen);
 		});
 	};
 
