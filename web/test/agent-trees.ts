@@ -200,14 +200,15 @@ export const PERMISSION_TREE = treeLine(flat([
 
 // A mail app's sign-in screen: its email field has the focus, the password field's text is never sent.
 const L = "com.example.lumen:id/";
-const helper = (y: number, t: string) => el(LL, [63, y, 1017, y + 63], ON, {}, [el(FL, [63, y, 1017, y + 63], ON, {}, [el(TV, [63, y, 1017, y + 63], ON, { i: L + "textinput_helper_text", t })])]);
+/** A text field's caption area, empty: the field has no helper text. */
+const caption = (y: number) => el(LL, [63, y, 1017, y + 21], ON, {}, [el(FL, [63, y, 1017, y + 21], ON)]);
 const other = (y: number, t: string) => {
 	const f = y < 1920 ? ON : OFF;
 	return el(LL, [63, y, 1017, y + 126], f | F.click, {}, [el(IV, [105, y + 32, 168, y + 95], f), el(TV, [189, y + 32, 975, y + 95], f, { t })]);
 };
 const faq = (y: number, t: string) => el(LL, [63, y, 1017, y + 105], OFF | F.click, {}, [el(TV, [63, y, 900, y + 105], OFF, { t }), el(IV, [920, y + 20, 1000, y + 85], OFF)]);
 
-/** The sign-in screen of a made-up mail app: 78 nodes. */
+/** The sign-in screen of a made-up mail app: 80 nodes. */
 export const LOGIN_TREE = treeLine(flat([frame([
 	el(VG, [0, 0, 1080, 1920], ON, { i: L + "root" }, [
 		el(LL, [0, 63, 1080, 210], ON, { i: L + "app_bar" }, [
@@ -218,28 +219,22 @@ export const LOGIN_TREE = treeLine(flat([frame([
 			]),
 		]),
 		el(SV, [0, 210, 1080, 1920], ON | F.scroll, { i: L + "scroll" }, [
-			el(LL, [0, 210, 1080, 3120], ON, { i: L + "form" }, [
+			el(LL, [0, 210, 1080, 3480], ON, { i: L + "form" }, [
 				el(FL, [440, 252, 640, 420], ON, {}, [el(IV, [440, 252, 640, 420], ON, { i: L + "logo", e: "Lumen Mail logo" })]),
 				el(TV, [63, 441, 1017, 525], ON, { i: L + "title", t: "Sign in to Lumen Mail" }),
-				el(TV, [63, 525, 1017, 588], ON, { i: L + "subtitle", t: "One account for mail, calendar and notes" }),
-				el(LL, [63, 630, 1017, 798], TAP, {}, [
-					el(IV, [84, 651, 210, 777], ON),
-					el(LL, [231, 651, 900, 777], ON, {}, [el(TV, [231, 651, 900, 714], ON, { t: "Mira Holt" }), el(TV, [231, 714, 900, 777], ON, { t: "mira.holt@lumen.example" })]),
-					el(IV, [920, 682, 990, 746], ON),
-				]),
-				el(LL, [63, 840, 1017, 1050], ON, { i: L + "email_layout" }, [
+				el(LL, [63, 840, 1017, 1008], ON, { i: L + "email_layout" }, [
 					el(FL, [63, 861, 1017, 987], ON, {}, [
 						el(ET, [63, 861, 1017, 987], TAP | F.editable | F.focused, { i: L + "email", n: "Email" }),
 						el(LL, [1017, 861, 1017, 987], ON),
 					]),
-					helper(987, "Your Lumen address or a phone number"),
+					caption(987),
 				]),
-				el(LL, [63, 1071, 1017, 1281], ON, { i: L + "password_layout" }, [
+				el(LL, [63, 1071, 1017, 1239], ON, { i: L + "password_layout" }, [
 					el(FL, [63, 1092, 1017, 1218], ON, {}, [
 						el(ET, [63, 1092, 1017, 1218], TAP | F.editable | F.password, { i: L + "password", n: "Password" }),
 						el(LL, [891, 1092, 1017, 1218], ON, {}, [el(FL, [891, 1092, 1017, 1218], ON, {}, [el(IB, [912, 1113, 1038, 1197], TAP | F.checkable, { i: L + "text_input_end_icon", e: "Show password" })])]),
 					]),
-					helper(1218, "At least 12 characters"),
+					caption(1218),
 				]),
 				el(TV, [700, 1302, 1017, 1365], TAP, { i: L + "forgot", t: "Forgot password?" }),
 				el(CB, [63, 1386, 1017, 1470], TAP | F.checkable, { i: L + "remember", t: "Keep me signed in" }),
@@ -248,17 +243,25 @@ export const LOGIN_TREE = treeLine(flat([frame([
 				el(LL, [63, 1785, 1017, 1848], ON, {}, [el(VW, [63, 1814, 480, 1818], ON), el(TV, [500, 1785, 580, 1848], ON, { t: "or" }), el(VW, [600, 1814, 1017, 1818], ON)]),
 				other(1869, "Continue with a security key"), other(2016, "Continue with a code by text message"), other(2163, "Email me a one-time link"),
 				el(LL, [63, 2310, 1017, 2373], OFF, {}, [el(TV, [63, 2310, 500, 2373], OFF, { t: "New to Lumen?" }), el(TV, [520, 2310, 1017, 2373], OFF | F.click, { i: L + "create", t: "Create an account" })]),
-				el(LL, [63, 2394, 1017, 2898], OFF, { i: L + "faq" }, [
+				el(LL, [63, 2394, 1017, 3003], OFF, { i: L + "faq" }, [
 					el(TV, [63, 2394, 1017, 2457], OFF, { t: "Questions" }),
 					faq(2478, "Why do I need a passkey?"), faq(2583, "I cannot reach my phone"), faq(2688, "Is my mail encrypted?"),
-					faq(2793, "How do I change my password?"),
+					faq(2793, "How do I change my password?"), faq(2898, "Can I use two accounts?"),
 				]),
-				el(LL, [63, 2919, 1017, 3100], OFF, { i: L + "footer" }, [
-					el(TV, [63, 2919, 300, 2982], OFF | F.click, { i: L + "privacy", t: "Privacy" }),
-					el(TV, [320, 2919, 560, 2982], OFF | F.click, { i: L + "terms", t: "Terms" }),
-					el(TV, [580, 2919, 760, 2982], OFF | F.click, { i: L + "help_link", t: "Help" }),
-					el(SP, [63, 3003, 600, 3087], OFF | F.click, { i: L + "language", t: "English (US)" }),
-					el(TV, [620, 3003, 1017, 3087], OFF, { i: L + "version", t: "Version 4.2.1" }),
+				el(LL, [63, 3024, 1017, 3255], OFF, { i: L + "recent" }, [
+					el(TV, [63, 3024, 1017, 3087], OFF, { t: "Used on this phone before" }),
+					el(LL, [63, 3087, 1017, 3255], OFF | F.click, {}, [
+						el(IV, [84, 3108, 210, 3234], OFF),
+						el(LL, [231, 3108, 900, 3234], OFF, {}, [el(TV, [231, 3108, 900, 3171], OFF, { t: "Mira Holt" }), el(TV, [231, 3171, 900, 3234], OFF, { t: "mira.holt@lumen.example" })]),
+						el(IV, [920, 3139, 990, 3203], OFF),
+					]),
+				]),
+				el(LL, [63, 3276, 1017, 3460], OFF, { i: L + "footer" }, [
+					el(TV, [63, 3276, 300, 3339], OFF | F.click, { i: L + "privacy", t: "Privacy" }),
+					el(TV, [320, 3276, 560, 3339], OFF | F.click, { i: L + "terms", t: "Terms" }),
+					el(TV, [580, 3276, 760, 3339], OFF | F.click, { i: L + "help_link", t: "Help" }),
+					el(SP, [63, 3360, 600, 3444], OFF | F.click, { i: L + "language", t: "English (US)" }),
+					el(TV, [620, 3360, 1017, 3444], OFF, { i: L + "version", t: "Version 4.2.1" }),
 				]),
 			]),
 		]),

@@ -27,6 +27,13 @@ function fails(f: () => unknown, code: AgentCode): AgentError {
 	assert.fail(`no ${code}`);
 }
 
+/** The tree's line with one node's text set, as after a fill. */
+function withText(line: string, pick: (n: LineNode) => boolean, text: string): string {
+	const raw = JSON.parse(line) as { nodes: LineNode[] };
+	raw.nodes.find(pick)!.t = text;
+	return JSON.stringify(raw);
+}
+
 /** The tree's line with nodes put in at one place (k nodes removed there first). */
 function edited(line: string, at: number, remove: number, add: LineNode[] = []): UiTree {
 	const raw = JSON.parse(line) as { nodes: LineNode[] };
@@ -75,13 +82,27 @@ test("tree: a name is the text, else the description, else the hint, else the sh
 	const t = tree([
 		{ d: 0, c: W + "Button", t: "Send", e: "Send it", n: "Message", i, f: TAP, b: box(0) },
 		{ d: 0, c: W + "Button", e: "Send it", n: "Message", i, f: TAP, b: box(1) },
-		{ d: 0, c: W + "EditText", n: "Message", i, f: TAP | F.editable, b: box(2) },
+		{ d: 0, c: W + "TextView", n: "Message", i, f: ON, b: box(2) },
 		{ d: 0, c: W + "Button", i, f: TAP, b: box(3) },
 		{ d: 0, c: W + "Button", i: "send_button", f: TAP, b: box(4) },
 		{ d: 0, c: W + "Button", f: TAP, b: box(5) },
 	]);
 	assert.deepEqual(names(t.nodes), ["Send", "Send it", "Message", "send_button", "send_button", ""]);
 	assert.deepEqual(t.nodes.map((n) => [n.text, n.desc, n.hint, n.id]).slice(0, 2), [["Send", "Send it", "Message", i], ["", "Send it", "Message", i]]);
+});
+
+test("tree: a textbox is named by its hint, else its description, else its short id, else its text", () => {
+	const i = "com.example.app:id/email";
+	const t = tree([
+		{ d: 0, c: W + "EditText", t: "a@b.c", e: "Your address", n: "Email", i, f: TAP | F.editable, b: box(0) },
+		{ d: 0, c: W + "EditText", t: "a@b.c", e: "Your address", i, f: TAP | F.editable, b: box(1) },
+		{ d: 0, c: W + "EditText", t: "a@b.c", i, f: TAP | F.editable, b: box(2) },
+		{ d: 0, c: W + "EditText", t: "a@b.c", f: TAP | F.editable, b: box(3) },
+		{ d: 0, c: "android.view.View", t: "a@b.c", n: "Email", f: TAP | F.editable, b: box(4) },
+		{ d: 0, c: W + "EditText", f: TAP | F.editable, b: box(5) },
+	]);
+	assert.deepEqual(names(t.nodes), ["Email", "Your address", "email", "a@b.c", "Email", ""]);
+	assert.deepEqual(t.nodes.map((n) => n.text), ["a@b.c", "a@b.c", "a@b.c", "a@b.c", "a@b.c", ""]);
 });
 
 test("snapshot: one shown node a line, indented, as '- button \"Sign in\" [e12]' and '- switch \"Wi-Fi\" [e4] checked'", () => {
@@ -99,11 +120,11 @@ test("snapshot: one shown node a line, indented, as '- button \"Sign in\" [e12]'
 	const login = new Refs().snapshot(parseTree(LOGIN_TREE), "interactive");
 	assert.equal(login.text, [
 		'- button "Navigate up" [e1]',
-		'- button "Help" [e2]',
-		'- list "scroll" [e3]',
-		"  - button [e4]",
-		'    - text "Mira Holt" [e5]',
-		'    - text "mira.holt@lumen.example" [e6]',
+		'- text "Lumen Mail" [e2]',
+		'- button "Help" [e3]',
+		'- list "scroll" [e4]',
+		'  - image "Lumen Mail logo" [e5]',
+		'  - text "Sign in to Lumen Mail" [e6]',
 		'  - textbox "Email" [e7] focused',
 		'  - textbox "Password" [e8] password',
 		'  - button "Show password" [e9]',
@@ -111,25 +132,53 @@ test("snapshot: one shown node a line, indented, as '- button \"Sign in\" [e12]'
 		'  - checkbox "Keep me signed in" [e11]',
 		'  - button "Sign in" [e12]',
 		'  - button "Sign in with a passkey" [e13]',
-		"  - button [e14]",
-		'    - text "Continue with a security key" [e15]',
+		'  - text "or" [e14]',
+		"  - button [e15]",
+		'    - text "Continue with a security key" [e16]',
 	].join("\n"));
 	assert.deepEqual(login.nodes.map((n) => n.ref), login.text.split("\n").map((l) => /\[(e\d+)\]/.exec(l)![1]));
 	assert.equal(login.nodes[11]!.id, "com.example.lumen:id/sign_in");
 });
 
-test("snapshot: interactive shows controls and the texts inside them; all adds every other text", () => {
+test("snapshot: interactive shows a permission dialog's message and its buttons", () => {
 	const t = parseTree(PERMISSION_TREE);
-	const message = "Allow Shutter to take pictures and record video?";
 	const few = new Refs().snapshot(t, "interactive");
-	const all = new Refs().snapshot(t, "all");
-	assert.ok(!few.text.includes(message));
-	assert.ok(all.text.includes(`- text ${JSON.stringify(message)} [e1]`), all.text);
-	assert.deepEqual(names(few.nodes).slice(0, 3), ["While using the app", "Only this time", "Don't allow"]);
-	// Photos sit in tiles that take a tap, so interactive shows them under their tile.
-	assert.ok(few.text.includes('\n  - button [e13]\n    - image "Photo taken on 1 May" [e14]\n'), few.text);
-	assert.ok(all.nodes.length > few.nodes.length);
-	for (const snap of [few, all]) assert.ok(!snap.text.includes("- group"), "containers are left out");
+	assert.deepEqual(few.text.split("\n").slice(0, 5), [
+		'- text "Allow Shutter to take pictures and record video?" [e1]',
+		'- button "While using the app" [e2]',
+		'- button "Only this time" [e3]',
+		"- button \"Don't allow\" [e4]",
+		'- text "Shutter" [e5]',
+	]);
+	assert.ok(few.text.includes('\n  - button [e15]\n    - image "Photo taken on 1 May" [e16]\n'), few.text);
+	assert.ok(!few.text.includes("- group"));
+	// "all" adds the groups that have something to show: a description, or an action of their own.
+	const g = tree([
+		{ d: 0, c: W + "FrameLayout", e: "Camera preview", f: ON, b: box(0) },
+		{ d: 1, c: W + "TextView", t: "Ready", f: ON, b: box(0) },
+		{ d: 0, c: W + "LinearLayout", f: ON | F.longClick, b: box(1) },
+		{ d: 0, c: W + "LinearLayout", i: "com.example.app:id/empty", f: ON, b: box(2) },
+	]);
+	assert.equal(new Refs().snapshot(g, "interactive").text, '- text "Ready" [e1]');
+	assert.equal(new Refs().snapshot(g, "all").text, ['- group "Camera preview" [e1]', '  - text "Ready" [e2]', "- group [e3]"].join("\n"));
+});
+
+test("snapshot: a textbox shows its value after a colon, a password field shows none", () => {
+	const email = (n: LineNode) => n.i === "com.example.lumen:id/email";
+	const password = (n: LineNode) => n.i === "com.example.lumen:id/password";
+	const line = withText(withText(LOGIN_TREE, email, "mira.holt@lumen.example"), password, "made-up-secret-7");
+	const snap = new Refs().snapshot(parseTree(line), "interactive");
+	const lines = snap.text.split("\n");
+	assert.equal(lines[6], '  - textbox "Email" [e7] focused: mira.holt@lumen.example');
+	assert.equal(lines[7], '  - textbox "Password" [e8] password');
+	assert.ok(!snap.text.includes("made-up-secret"));
+	// A value that would break the line, or starts with a quote or a space, is quoted; a name that is the text is not repeated.
+	const t = tree([
+		{ d: 0, c: W + "EditText", t: "line one\nline two", n: "Note", f: TAP | F.editable, b: box(0) },
+		{ d: 0, c: W + "EditText", t: ' "quoted"', n: "Title", f: TAP | F.editable, b: box(1) },
+		{ d: 0, c: W + "EditText", t: "Only text", f: TAP | F.editable, b: box(2) },
+	]);
+	assert.equal(new Refs().snapshot(t, "interactive").text, ['- textbox "Note" [e1]: "line one\\nline two"', '- textbox "Title" [e2]: " \\"quoted\\""', '- textbox "Only text" [e3]'].join("\n"));
 });
 
 test("snapshot: containers with nothing to show are left out, and the tree stops at 400 nodes with a note", () => {
@@ -178,6 +227,15 @@ test("locator: every field is ANDed; name is a substring, case ignored; exact an
 	assert.deepEqual(m({ desc: "show password", role: "button" }), ["Show password"]);
 	assert.deepEqual(m({ desc: "show password", role: "checkbox" }), []);
 	assert.deepEqual(m({ role: "textbox" }), ["Email", "Password"]);
+});
+
+test("locator: name matches a textbox's hint, not its value", () => {
+	const t = parseTree(withText(FENNEC_FORM_TREE, (n) => n.c === W + "EditText" && n.n === "Full name", "Ana Ruiz"));
+	assert.deepEqual(matches(t, { name: "ana" }), []);
+	assert.deepEqual(matches(t, { role: "textbox", name: "full name" }).map((n) => n.text), ["Ana Ruiz"]);
+	assert.deepEqual(matches(t, { text: "ana" }).map((n) => n.role), ["textbox"]);
+	// The page's label and the field it names.
+	assert.deepEqual(matches(t, { name: "full name" }).map((n) => n.role), ["text", "textbox"]);
 });
 
 test("locator: within finds only descendants", () => {
@@ -258,6 +316,16 @@ test("find: no match names up to five near ones", () => {
 	const none = fails(() => refs.find(t, { locator: { role: "slider" } }), "not_found");
 	assert.deepEqual(none.data!.near, []);
 	assert.ok(!none.message.includes("- "), none.message);
+});
+
+test("refs: a ref to a textbox still finds it after its text changes", () => {
+	const refs = new Refs();
+	const snap = refs.snapshot(parseTree(LOGIN_TREE), "interactive");
+	const email = snap.nodes.find((s) => s.role === "textbox" && s.name === "Email")!;
+	const filled = parseTree(withText(LOGIN_TREE, (n) => n.i === "com.example.lumen:id/email", "mira.holt@lumen.example"));
+	const found = refs.find(filled, { ref: email.ref });
+	assert.equal(found.id, "com.example.lumen:id/email");
+	assert.equal(found.text, "mira.holt@lumen.example");
 });
 
 test("find: an old ref finds its node after a line was added above it", () => {

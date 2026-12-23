@@ -7,7 +7,10 @@ import { AgentError } from "./agent-error.ts";
 /** "group" is every container and decoration that has no other role. */
 export type Role = "button" | "textbox" | "checkbox" | "switch" | "radio" | "image" | "text" | "list" | "web" | "slider" | "combobox" | "tab" | "group";
 export interface NodeFlags { clickable: boolean; longClickable: boolean; enabled: boolean; focused: boolean; checkable: boolean; checked: boolean; selected: boolean; scrollable: boolean; password: boolean; editable: boolean }
-/** One node; index is its place in the tree's nodes, parent -1 for a window's root. A password field's text is "". */
+/**
+ * One node; index is its place in the tree's nodes, parent -1 for a window's root. name: a textbox's hint, desc, short
+ * id or text (so it stays when the text changes); any other node's text, desc, hint or short id. A password's text is "".
+ */
 export interface UiNode { index: number; parent: number; depth: number; role: Role; name: string; text: string; desc: string; hint: string; id: string; bounds: [number, number, number, number]; visible: boolean; flags: NodeFlags }
 /** w and h are the space of the nodes' bounds (Android's logical display). */
 export interface UiTree { gen: number; w: number; h: number; pkg: string; nodes: UiNode[] }
@@ -62,7 +65,8 @@ export function parseTree(line: string): UiTree {
 		const [l, t, r, b] = n.b;
 		const visible = (bits & VISIBLE_BIT) !== 0 && Math.min(r, w) > Math.max(l, 0) && Math.min(b, h) > Math.max(t, 0);
 		const role = roleOf(n.c, flags, text, desc);
-		out.push({ index, parent, depth: n.d, role, name: text || desc || hint || shortId(id), text, desc, hint, id, bounds: [l, t, r, b], visible, flags });
+		const name = role === "textbox" ? hint || desc || shortId(id) || text : text || desc || hint || shortId(id);
+		out.push({ index, parent, depth: n.d, role, name, text, desc, hint, id, bounds: [l, t, r, b], visible, flags });
 	}
 	return { gen, w, h, pkg, nodes: out };
 }
@@ -104,7 +108,7 @@ export class Refs {
 			}
 			const s = this.#give(n, nth[n.index]!);
 			nodes.push(s);
-			lines.push("  ".repeat(up) + lineOf(s));
+			lines.push("  ".repeat(up) + lineOf(s, n.text));
 		}
 		if (rest) lines.push(`(${rest} more not shown: a snapshot stops at ${SHOWN_MAX} nodes; scroll, or find them with a locator)`);
 		return { text: lines.join("\n"), nodes };
@@ -122,14 +126,18 @@ export class Refs {
 		const all = matches(t, l);
 		if (all.length === 1) return all[0]!;
 		const nth = equalsBefore(t);
-		const listed = (ns: UiNode[]) => ns.slice(0, LISTED_MAX).map((n) => this.#give(n, nth[n.index]!));
+		const listed = (ns: UiNode[]) => {
+			const picked = ns.slice(0, LISTED_MAX);
+			const shown = picked.map((n) => this.#give(n, nth[n.index]!));
+			return { shown, lines: picked.map((n, k) => lineOf(shown[k]!, n.text)).join("\n") };
+		};
 		const what = JSON.stringify(l);
 		if (all.length === 0) {
 			const near = listed(nearTo(t, l));
-			throw new AgentError("not_found", `nothing on the screen matches ${what}${near.length ? `. Near ones:\n${near.map(lineOf).join("\n")}` : ""}`, { near });
+			throw new AgentError("not_found", `nothing on the screen matches ${what}${near.shown.length ? `. Near ones:\n${near.lines}` : ""}`, { near: near.shown });
 		}
 		const first = listed(all);
-		throw new AgentError("ambiguous", `${all.length} nodes match ${what}; add nth (from 0) or narrow it. The first ${first.length}:\n${first.map(lineOf).join("\n")}`, { count: all.length, matches: first });
+		throw new AgentError("ambiguous", `${all.length} nodes match ${what}; add nth (from 0) or narrow it. The first ${first.shown.length}:\n${first.lines}`, { count: all.length, matches: first.shown });
 	}
 
 	/** The node's ref, a new one unless this node already has one. */
@@ -169,14 +177,9 @@ function shortId(id: string): string {
 const actionable = (n: UiNode) => !PLAIN.has(n.role) || n.flags.clickable || n.flags.longClickable || n.flags.editable || n.flags.checkable || n.flags.scrollable;
 const labelled = (n: UiNode) => n.text !== "" || n.desc !== "" || n.hint !== "";
 
-/** Shown: what can be acted on; also the texts and images inside a control, or with "all" every one. */
+/** Shown: visible nodes with an action or words of their own; groups only with "all". */
 function shown(t: UiTree, filter: "interactive" | "all"): boolean[] {
-	const inControl: boolean[] = [];
-	return t.nodes.map((n) => {
-		const p = t.nodes[n.parent];
-		inControl.push(p !== undefined && (inControl[p.index]! || (actionable(p) && p.role !== "list" && p.role !== "web")));
-		return n.visible && (actionable(n) || (labelled(n) && (filter === "all" || inControl[n.index]!)));
-	});
+	return t.nodes.map((n) => n.visible && (actionable(n) || labelled(n)) && (filter === "all" || n.role !== "group"));
 }
 
 /** For each node, how many nodes before it have its role, name and id. */
@@ -227,13 +230,18 @@ function alike(have: string, want: string | undefined): boolean {
 	return words(have).some((w) => ws.has(w));
 }
 
-/** `- role "name" [ref] states`, on one line whatever the name holds. */
-function lineOf(s: ShownNode): string {
-	const name = s.name ? ` ${JSON.stringify(s.name).replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}` : "";
+/** `- role "name" [ref] states`, and a textbox's value after a colon, on one line whatever they hold. */
+function lineOf(s: ShownNode, text: string): string {
 	const f = s.flags;
 	const states = [f.checked && "checked", f.selected && "selected", f.focused && "focused", f.password && "password", f.enabled === false && "disabled"].filter(Boolean);
-	return `- ${s.role}${name} [${s.ref}]${states.map((x) => ` ${x}`).join("")}`;
+	const value = s.role === "textbox" && text && text !== s.name ? `: ${plainOrQuoted(text)}` : "";
+	return `- ${s.role}${s.name ? ` ${quote(s.name)}` : ""} [${s.ref}]${states.map((x) => ` ${x}`).join("")}${value}`;
 }
+
+/** JSON's quotes, with the line breaks that JSON leaves alone escaped too. */
+const quote = (v: string) => JSON.stringify(v).replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+/** As it is, unless it would break the line, or read as quoted or padded. */
+const plainOrQuoted = (v: string) => (v.trim() === v && !v.startsWith('"') && !/[\p{Cc}\u2028\u2029]/u.test(v) ? v : quote(v));
 
 const notTree = (why: string) => new Error(`the ui helper's line is not a tree: ${why}`);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
