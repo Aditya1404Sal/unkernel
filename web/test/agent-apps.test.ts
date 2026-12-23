@@ -8,13 +8,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { ANSWER_MAX, CRASH_CHARS_CALL, URL_MAX, agentApps, checkUrl } from "../src/agent-apps.ts";
+import { ANSWER_MAX, CRASH_CHARS_CALL, EXEC_MS, LOG_LINES_CALL, URL_MAX, agentApps, checkUrl } from "../src/agent-apps.ts";
 import type { AgentClock } from "../src/agent-clock.ts";
 import { AgentError, type AgentCode } from "../src/agent-error.ts";
 import type { UiApp, UiHelper } from "../src/agent-helper.ts";
 import { apkInstall, launchActivity, type ApkRun } from "../src/android-apk.ts";
 import type { DebugApi } from "../src/android-debug.ts";
 import type { CrashRow } from "../src/android-ui.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 const signal = new AbortController().signal;
 const clock: AgentClock = {
@@ -117,7 +118,11 @@ test("apps: logs give the lines after the cursor, at most max, newest kept", asy
 	assert.deepEqual((await r.apps.logs({ since: b.cursor, filter: "nothing" }, signal)).lines, []);
 	assert.deepEqual((await r.apps.logs({ filter: "m10" }, signal)).lines, [T(10, "m10")]);
 	await assert.rejects(r.apps.logs({ since: "later" }, signal), code("bad_target"));
-	assert.equal((await r.apps.logs({}, signal)).lines.length, 12, "the default is 500 lines");
+	assert.equal((await r.apps.logs({}, signal)).lines.length, 12, "all of them, under the default");
+	const many = Array.from({ length: 600 }, (_, i) => L(`12-17 19:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.100`, `m${i}`));
+	const d = await rig({ log: many }).apps.logs({}, signal);
+	assert.equal(LOG_LINES_CALL, 500);
+	assert.deepEqual([d.lines.length, d.lines[0], d.lines.at(-1)], [500, many[100], many[599]], "the default is the newest 500 lines");
 });
 
 test("apps: logs without a package read the app under test; none known answers bad_target", async () => {
@@ -161,6 +166,48 @@ test("apps: a crashes answer over 192 KiB drops the oldest rows and says so", as
 	const l = await big.apps.logs({}, signal);
 	assert.ok(JSON.stringify(l).length <= ANSWER_MAX);
 	assert.ok(l.dropped! > 0 && l.lines.length + l.dropped! === 500);
+});
+
+test("apps: the 192 KiB cut counts UTF-8 bytes, not characters", async () => {
+	const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), "utf8");
+	// Each row is 8000 characters of 3 bytes: about 8 rows by bytes, 24 by characters.
+	const a = rig({ rows: Array.from({ length: 30 }, (_, i) => row(i + 1, "\u65e5".repeat(8000))) }).apps.crashes();
+	assert.ok(bytes(a) <= ANSWER_MAX, `${bytes(a)} bytes`);
+	assert.ok(a.rows.length >= 6 && a.rows.length <= 8, `${a.rows.length} rows`);
+	assert.equal(a.dropped, 30 - a.rows.length);
+	const l = await rig({ log: Array.from({ length: 200 }, (_, i) => T(i % 60, "\u00e9".repeat(1900))) }).apps.logs({}, signal);
+	assert.ok(bytes(l) <= ANSWER_MAX, `${bytes(l)} bytes`);
+	assert.ok(l.lines.length <= 52 && l.lines.length + l.dropped! === 200, `${l.lines.length} lines`);
+});
+
+test("apps: a guest command that does not answer in EXEC_MS answers timeout, under the 55 s every tool answers in", async () => {
+	assert.ok(EXEC_MS <= 50_000);
+	const c = fakeClock();
+	const vm = { exec: (_c: string, _a: string[], o: { signal: AbortSignal }) => new Promise((_, reject) => o.signal.addEventListener("abort", () => reject(o.signal.reason), { once: true })) } as unknown as KernelHandle;
+	const apk = { installFile: async () => ({}) as ApkRun, launchActivity: (v: KernelHandle, pkg: string, o?: { signal?: AbortSignal }) => launchActivity(v, pkg, o) };
+	const apps = agentApps({ vm: () => vm, helper: {} as UiHelper, apk, debug: {} as DebugApi, clock: c.clock });
+	for (const start of [() => apps.stop("a.b", signal), () => apps.openUrl("https://example.org/", signal), () => apps.launch({ package: "a.b" }, signal)]) {
+		let got: unknown = null;
+		start().catch((e: unknown) => (got = e));
+		await c.advance(EXEC_MS - 1);
+		assert.equal(got, null);
+		await c.advance(1);
+		assert.ok(code("timeout")(got), String(got));
+	}
+});
+
+test("apps: stop_app and open_url that exit non-zero answer bad_target", async () => {
+	const r = rig({ exec: () => out("", 255, "made-up failure") });
+	await assert.rejects(r.apps.stop("org.example.app", signal), code("bad_target"));
+	await assert.rejects(r.apps.openUrl("https://example.org/", signal), code("bad_target"));
+});
+
+test("apps: a file the page refuses answers file_refused, and nothing reaches Android", async () => {
+	const { apk, calls } = realApk(async () => out(""), () => {});
+	const apps = agentApps({ vm: () => ({}) as KernelHandle, helper: {} as UiHelper, apk, debug: {} as DebugApi, clock });
+	await assert.rejects(apps.install(new File([new Uint8Array(4096)], "x.apks"), signal), code("file_refused"));
+	await assert.rejects(apps.install(new File([new Uint8Array(64)], "notes.txt"), signal), code("file_refused"));
+	assert.deepEqual(calls, []);
 });
 
 /** A real install path on a fake page, for the busy, no-pause and pause checks; spawn is `cmd package install`'s. */
@@ -236,4 +283,10 @@ test("apps: an install answers the package, its label and version from the helpe
 	assert.deepEqual(await r.apps.install(apkFile("a.apk"), signal), { package: "dev.debug.check", label: "Debug check", version: "2.0" });
 	const f = rig({ install: async () => ({ result: "failed", message: "failed after 3.1 s: the app needs a newer Android" }) as ApkRun });
 	await assert.rejects(f.apps.install(apkFile("a.apk"), signal), (e: unknown) => e instanceof AgentError && e.code === "install_failed" && e.message === "the app needs a newer Android");
+	// The label is a courtesy: a package the helper does not list, or a helper that fails, gives the package as its label.
+	const opened = async () => ({ result: "opened", pkg: "dev.debug.check" }) as ApkRun;
+	assert.deepEqual(await rig({ apps: [APP("other.app", "Other")], install: opened }).apps.install(apkFile("a.apk"), signal), { package: "dev.debug.check", label: "dev.debug.check", version: "" });
+	const broken = { apps: async () => { throw new Error("made-up helper failure"); } } as unknown as UiHelper;
+	const noHelper = agentApps({ vm: () => ({}) as KernelHandle, helper: broken, apk: { installFile: opened, launchActivity }, debug: {} as DebugApi, clock });
+	assert.deepEqual(await noHelper.install(apkFile("a.apk"), signal), { package: "dev.debug.check", label: "dev.debug.check", version: "" });
 });

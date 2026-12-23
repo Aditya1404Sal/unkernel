@@ -14,7 +14,8 @@ export const PACKAGE = /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
 export const URL_MAX = 2000, LOG_LINES_CALL = 500, CRASH_CHARS_CALL = 8000;
 /** A logs or crashes answer is at most this many bytes of JSON; the oldest rows go first. */
 export const ANSWER_MAX = 192 * 1024;
-const EXEC_MS = 60_000;
+/** A guest command's limit, under the 55 s in which every tool answers. */
+export const EXEC_MS = 50_000;
 const BAD_SCHEME = new Set(["javascript", "intent", "android-app", "file", "content", "data"]);
 
 export interface AgentApps {
@@ -130,8 +131,8 @@ export function agentApps(o: {
 			s.throwIfAborted();
 			const r = await o.apk.installFile(file, { signal: s });
 			s.throwIfAborted();
-			const why = (r.message ?? "").replace(/^failed after [\d.]+ s: /, "").replace(/^.*?: refused, /, "");
-			if (r.result === "refused" && r.busy) throw new AgentError("phone_busy", why);
+			const why = (r.message ?? "").replace(/^failed after [\d.]+ s: /, "").replace(/^.*?: refused, /, "").replace(/ See "Will my app work\?"$/, "");
+			if (r.result === "refused") throw new AgentError(r.busy ? "phone_busy" : "file_refused", why);
 			if ((r.result !== "opened" && r.result !== "no-icon") || !r.pkg) throw new AgentError("install_failed", why || "the install did not finish");
 			const pkg = r.pkg;
 			let found: { label: string; version: string } | undefined;
