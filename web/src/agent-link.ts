@@ -36,6 +36,7 @@ const TEXT = {
 	too_big: "the answer is too big for the link; ask for less",
 	file_bad: "the file's bytes or name do not match the call's: send it again",
 	refused: "the person refused the AI",
+	no_phone: "this phone's machine has ended: call list_phones",
 } as const;
 
 export type LinkState = "off" | "waiting" | "asking" | "connecting" | "connected" | "lost" | "no_path" | "ended" | "old";
@@ -211,6 +212,8 @@ export function agentLink(o: {
 	const finish = (st: LinkState, why: string, ctlWhy: ByeWhy | null) => {
 		if (!on) return;
 		const bye = !!ctlWhy && ctlOpen();
+		// The machine's end: the calls in flight answer no_phone first (the program answers another bye link_ended).
+		if (bye && why === "ended") for (const c of [...calls.values()]) answer(c, { err: new AgentError("no_phone", TEXT.no_phone) });
 		if (bye) ctlSay({ t: "bye", why: ctlWhy });
 		say({ t: "bye", why });
 		const r = room;

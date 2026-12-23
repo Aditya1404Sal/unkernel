@@ -697,6 +697,27 @@ test("link: the machine's end turns the mode off", async (t) => {
 	await assert.rejects(w.link.copy(), "the secret is gone");
 });
 
+test("link: the machine's end answers the calls in flight no_phone before its bye; Stop and off leave them to the bye", async (t) => {
+	const hang: Answer = (_tool, _args, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+	const msgs = (a: FakeAgent) => a.ctl.filter((m): m is Record<string, unknown> => typeof m === "object" && m !== null && !(m instanceof ArrayBuffer));
+	for (const why of ["ended", "stop", "off"] as const) {
+		const w = world(t);
+		w.s.answer = hang;
+		const { a } = await connected(w);
+		a.send({ t: "call", call: 1, tool: "tap", args: { target: { x: 1, y: 1 } } });
+		a.send({ t: "call", call: 2, tool: "install_app", args: { name: "notes.apk", size: 10, sha256: "0".repeat(64) } });
+		await until(() => w.s.h.calls.length === 1, `${why}: the calls`);
+		await flush();
+		w.link.off(why);
+		await until(() => a.fromPage("bye").length === 1, `${why}: the bye`);
+		const said = msgs(a).filter((m) => m.t === "result" || m.t === "bye").map((m) => [m.t, m.call ?? m.why, (m.error as { code?: string } | undefined)?.code]);
+		if (why === "ended") {
+			assert.deepEqual(said, [["result", 1, "no_phone"], ["result", 2, "no_phone"], ["bye", "ended", undefined]], why);
+			assert.deepEqual(resultOf(a, 1)!.error, { code: "no_phone", text: "this phone's machine has ended: call list_phones" });
+		} else assert.deepEqual(said, [["bye", why, undefined]], `${why}: the program answers them link_ended`);
+	}
+});
+
 test("link: a screenshot result goes as its header and then binary parts of at most 64 KiB", async (t) => {
 	const w = world(t);
 	const bytes = Uint8Array.from({ length: 150_000 }, (_, i) => (i * 7) & 255);

@@ -747,7 +747,7 @@ test("android.ts wires the link: Stop's linkOff, a link with each running phone 
 	assert.match(src, /expiresAt = Date\.now\(\) \+ SESSION\.lifeMs;\n\t\thumanChecked = true;/);
 	assert.match(src, /net, ui: \(l\) => uiAgent\(phone, \(\) => \(\{ link: l, net: net\.via \}\)\),/);
 	assert.match(src, /setAgentLinkApi\(agentLink\(\{/);
-	// Made with the running phone; ended (bye "ended") at each machine end, after the session's calls answered no_phone.
+	// Made with the running phone; ended at each machine end, where the link answers its calls in flight no_phone before its bye "ended".
 	assert.match(src, /else agent\.ready\(vm, androidUi\.get\(\)\.debug\.phone, "person"\);\n\tstartLink\(vm\);/);
 	const ends = ["agent.machineEnded();\n\t\tendLink();", "agent.machineEnded();\n\t\t\tendLink();", "agent.machineEnded();\n\tendLink();"].reduce((n, s) => n + count(src, s), 0);
 	assert.equal(ends, count(src, "agent.machineEnded()"), "beside every machine end");
