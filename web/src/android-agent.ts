@@ -3,6 +3,7 @@
 // One phone's agent session: the person's consent (the link's Accept), its states, one call at a time, the pause at
 // the person's input, Stop, the hand-over (ask_person) and the tools on the phone. The store's `agent` shows it.
 import type { KernelHandle } from "../../js/core/instance.ts";
+import type { AgentApps } from "./agent-apps.ts";
 import { agentAct, type ActPhone, type AgentAct, type AgentKey, type Direction } from "./agent-act.ts";
 import { pageClock, type AgentClock } from "./agent-clock.ts";
 import { AgentError, type AgentCode } from "./agent-error.ts";
@@ -10,20 +11,11 @@ import { kwUiDex, uiHelper, type UiHelper } from "./agent-helper.ts";
 import { takeShot } from "./agent-shot.ts";
 import { Refs, parseTree, type Locator, type Target, type UiTree } from "./agent-tree.ts";
 import type { TouchDevice } from "./android-input.ts";
-import { REASON_CHARS, STEP_CHARS, androidUi, uiAgent, uiAgentStep, type AgentState, type AskKind, type CrashKind } from "./android-ui.ts";
+import { REASON_CHARS, STEP_CHARS, androidUi, uiAgent, uiAgentStep, type AgentState, type AskKind } from "./android-ui.ts";
 
 export type AgentTool = "screenshot" | "snapshot" | "tap" | "fill" | "type" | "press" | "swipe" | "scroll" | "wait_for" | "install_app" | "launch_app" | "stop_app" | "list_apps" | "open_url" | "logs" | "crashes" | "ask_person";
 
-/** The app tools (agent-apps.ts); android.ts passes them in. */
-export interface AgentApps {
-	list(user: boolean, s: AbortSignal): Promise<{ apps: { package: string; label: string; version: string }[] }>;
-	launch(o: { package?: string; label?: string }, s: AbortSignal): Promise<{ package: string; activity: string; ms: number }>;
-	stop(pkg: string, s: AbortSignal): Promise<{ stopped: true }>;
-	openUrl(url: string, s: AbortSignal): Promise<{ opened: true }>;
-	install(file: File, s: AbortSignal): Promise<{ package: string; label: string; version: string }>;
-	logs(o: { package?: string; since?: string; max?: number; filter?: string }, s: AbortSignal): Promise<{ lines: string[]; cursor: string }>;
-	crashes(since?: string): { rows: { time: string; package: string; kind: CrashKind; head: string; text: string }[]; cursor: string };
-}
+export type { AgentApps };
 
 export interface AgentApi {
 	/** The phone's machine serves exec: phone n, the person's or one an agent opened. */

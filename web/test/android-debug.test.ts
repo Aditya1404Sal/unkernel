@@ -677,3 +677,17 @@ test("the panel: Live log is LogPane's tab; Crashes has Download full log", () =
 	assert.match(pane, /logView\(/);
 	assert.match(pane, /role="log"/);
 });
+
+test("appLog: a named app's lines by its uid, else the app under test's; an unknown app is null", async (t) => {
+	const { h, vm } = fresh(t);
+	h.dump = { stdout: "12-17 19:56:14.382 1 1 I T: a\n\n12-17 19:56:14.383 1 1 I T: b\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	const s = new AbortController().signal;
+	assert.deepEqual(await h.api.appLog("org.fossify.notes", s), ["12-17 19:56:14.382 1 1 I T: a", "12-17 19:56:14.383 1 1 I T: b"]);
+	assert.equal(await h.api.appLog("no.such.app", s), null);
+	assert.equal(await h.api.appLog(undefined, s), null, "no app under test yet");
+	h.api.installed("dev.debug.check");
+	await settle();
+	assert.equal((await h.api.appLog(undefined, s))?.length, 2);
+});

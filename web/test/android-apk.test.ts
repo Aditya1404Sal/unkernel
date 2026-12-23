@@ -1034,3 +1034,56 @@ test("installSession: one part is 'sent 1 part in', several are 'parts'", async 
 	await installSession(android().vm, one, await planOf(one), run(one), (m) => say.push(m));
 	assert.match(say.at(-1)!, /^sent 1 part in \d+\.\d s; installing/);
 });
+
+/** A machine for a plain APK install of ws.xsoh.etar that opens. */
+function etarVm() {
+	let lists = 0;
+	const before = "package:/system/app/Calculator/Calculator.apk=org.fossify.math";
+	const fake = fakeVm((cmd, args) => {
+		const a = args.join(" ");
+		if (a === "package list packages -f") return done(lists++ ? `${before}\npackage:/data/app/~~A1==/ws.xsoh.etar-B2==/base.apk=ws.xsoh.etar` : before);
+		if (a.startsWith("package resolve-activity")) return done("priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\nws.xsoh.etar/.AllInOneActivity\n");
+		if (a.startsWith("activity start-activity")) return done("Starting: Intent { act=android.intent.action.MAIN }\nStatus: ok\nLaunchState: COLD\nTotalTime: 640\n");
+		return done("", 1, `no ${cmd} ${a}`);
+	});
+	(fake.vm as unknown as { spawn: unknown }).spawn = installs();
+	return fake;
+}
+
+test("apk: installFile runs a drop's checks and gives the package it made", async () => {
+	const p = page();
+	const { vm, calls } = etarVm();
+	p.apk.ready(vm);
+	const r = await p.apk.installFile(apkFile("Etar.apk"));
+	assert.equal(r.result, "opened", JSON.stringify(r));
+	assert.equal(r.pkg, "ws.xsoh.etar");
+	assert.equal(r.activity, "ws.xsoh.etar/.AllInOneActivity");
+	assert.ok(calls.some((c) => c.join(" ") === "cmd package list packages -f"));
+	// A second file while one runs is refused as busy, with no command; so is a file the checks refuse.
+	const q = page();
+	q.apk.ready(fakeVm(() => new Promise<ExecResult>(() => {})).vm);
+	void q.apk.installFile(apkFile("A.apk"));
+	const busy = await q.apk.installFile(apkFile("B.apk"));
+	assert.equal(busy.result, "refused");
+	assert.equal(busy.busy, true);
+	const z = page();
+	const zc = fakeVm(() => done(""));
+	z.apk.ready(zc.vm);
+	const odd = await z.apk.installFile(new File([new Uint8Array(10)], "photo.png"));
+	assert.equal(odd.result, "refused");
+	assert.equal(odd.busy, undefined);
+	assert.deepEqual(zc.calls, []);
+});
+
+test("apk: a drop's launch and launchActivity send the same argument list", async () => {
+	const p = page();
+	const a = etarVm();
+	p.apk.ready(a.vm);
+	await p.apk.installFile(apkFile("Etar.apk"));
+	const b = etarVm();
+	const r = await p.apk.launchActivity(b.vm, "ws.xsoh.etar");
+	assert.deepEqual(r, { activity: "ws.xsoh.etar/.AllInOneActivity", ms: 640, state: "COLD" });
+	const tail = (c: string[][]) => c.filter((x) => x[1] === "package" && x[2] === "resolve-activity" || x[1] === "activity");
+	assert.deepEqual(tail(b.calls), tail(a.calls));
+	assert.equal(tail(a.calls).length, 2);
+});

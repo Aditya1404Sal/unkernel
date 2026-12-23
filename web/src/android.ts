@@ -150,6 +150,7 @@ import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { pacedClock, pageClock } from "./agent-clock.ts";
+import { agentApps } from "./agent-apps.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -466,6 +467,7 @@ const agent = agentSession({
 	touch: () => touch.device,
 	key: (code, down) => void inputVm?.evdev?.key(code, down),
 	clock: agentClock,
+	apps: (v, helper) => agentApps({ vm: () => v, helper, apk, debug, clock: agentClock }),
 });
 page.agent = agent.runs;
 // The agent's driver for local checks: in a dev server, or a build with KW_AGENT_HARNESS=1 (never the site's).

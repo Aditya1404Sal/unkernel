@@ -49,7 +49,7 @@ import { NOT_ZIP, ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from
 export interface ApkRun {
 	file: string;
 	size: number;
-	via: "drop" | "button";
+	via: "drop" | "button" | "agent";
 	/** running, then opened, no-icon (installed, no launcher activity), failed, or refused (another install ran, or busy). */
 	result: "running" | "opened" | "no-icon" | "failed" | "refused";
 	/** When the file came (the drop or the pick), when the send started, and when each stage ended. */
@@ -73,6 +73,8 @@ export interface ApkRun {
 	launch?: string;
 	/** The message the status line shows at the end. */
 	message?: string;
+	/** A refusal because an install runs or a Save does (try again later), not because of the file. */
+	busy?: boolean;
 }
 
 interface Options {
@@ -127,6 +129,29 @@ export async function codePaths(vm: KernelHandle): Promise<Map<string, string>> 
 		if (line.startsWith("package:") && eq > 8) m.set(line.slice(eq + 1), line.slice(8, eq));
 	}
 	return m;
+}
+
+/** A package with no launcher activity (installed, but nothing to open). */
+export class NoLauncher extends Error {}
+
+/** Starts `pkg`'s launcher activity as the launcher would; `found` gets the component before the start. */
+export async function launchActivity(v: KernelHandle, pkg: string, o: { signal?: AbortSignal; found?: (comp: string) => void; started?: (out: string) => void } = {}): Promise<{ activity: string; ms: number; state?: string }> {
+	const limit = () => AbortSignal.any([o.signal ?? new AbortController().signal, AbortSignal.timeout(EXEC_TIMEOUT_MS)]);
+	const ra = await v.exec("cmd", ["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
+		"-c", "android.intent.category.LAUNCHER", pkg], { signal: limit() });
+	const comp = ra.stdout.trim().split("\n").at(-1)?.trim() ?? "";
+	if (!/^[\w.]+\/[\w.$]+$/.test(comp) && !/No activity found/.test(ra.stdout))
+		throw new Error(`installed ${pkg}, but resolve-activity said: ${`${ra.stdout}${ra.stderr}`.trim() || `exit ${ra.exitCode}`}`);
+	if (!/^[\w.]+\/[\w.$]+$/.test(comp)) throw new NoLauncher(`${pkg} has no launcher activity`);
+	o.found?.(comp);
+	const t0 = performance.now();
+	const st = await v.exec("cmd", ["activity", "start-activity", "-W", "-a", "android.intent.action.MAIN",
+		"-c", "android.intent.category.LAUNCHER", "-n", comp], { signal: limit() });
+	const out = `${st.stdout}${st.stderr}`.trim();
+	o.started?.(out);
+	if (!/^Status: ok$/m.test(st.stdout)) throw new Error(`installed ${pkg}, but it did not open: ${out || `exit ${st.exitCode}`}`);
+	const total = /^TotalTime: (\d+)/m.exec(st.stdout)?.[1];
+	return { activity: comp, ms: total ? Number(total) : Math.round(performance.now() - t0), state: /^LaunchState: (\w+)/m.exec(st.stdout)?.[1] };
 }
 
 export async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
@@ -498,25 +523,27 @@ export function apkInstall(o: Options) {
 		}
 	}
 
-	function refuse(r: ApkRun, why: string) {
+	function refuse(r: ApkRun, why: string, busy = false): ApkRun {
 		r.result = "refused";
+		if (busy) r.busy = true;
 		r.message = `${r.file}: refused, ${why}`;
 		o.status("apk refused", `${r.message} (at ${s(r.at)} s)`);
 		o.log(`[apk] ${r.message}`);
+		return r;
 	}
 
-	async function install(file: File, via: ApkRun["via"]) {
+	async function install(file: File, via: ApkRun["via"]): Promise<ApkRun> {
 		const r: ApkRun = { file: file.name, size: file.size, via, result: "running", at: Math.round(performance.now()) };
 		runs.push(r);
-		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`);
+		if (current) return refuse(r, `one install at a time (${current.file} is installing); try again when it is done`, true);
 		const busy = o.busy?.();
-		if (busy) return refuse(r, busy);
+		if (busy) return refuse(r, busy, true);
 		if (!vm) {
 			r.result = "failed";
 			r.message = neverWhy ? `no Android runs on this visit (${neverWhy}), so there is nothing to install into` :
 				"Android is not ready yet (the restore or boot still runs): try again once the home screen shows";
 			show(r, r.message);
-			return;
+			return r;
 		}
 		const v = vm;
 		current = r;
@@ -584,28 +611,25 @@ export function apkInstall(o: Options) {
 				r.gameBytes = plan.gameBytes;
 			}
 			show(r, `installed ${pkg} in ${s(r.installed - r.at)} s; looking for its launcher activity (${since(r)})`);
-			const ra = await v.exec("cmd", ["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
-				"-c", "android.intent.category.LAUNCHER", pkg], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
-			const comp = ra.stdout.trim().split("\n").at(-1)?.trim() ?? "";
-			if (!/^[\w.]+\/[\w.$]+$/.test(comp) && !/No activity found/.test(ra.stdout))
-				throw new Error(`installed ${pkg}, but resolve-activity said: ${`${ra.stdout}${ra.stderr}`.trim() || `exit ${ra.exitCode}`}`);
-			if (!/^[\w.]+\/[\w.$]+$/.test(comp)) {
+			let state: string | undefined;
+			try {
+				state = (await launchActivity(v, pkg, {
+					found: (comp) => {
+						r.activity = comp;
+						show(r, `installed ${pkg} in ${s(r.installed! - r.at)} s; opening ${comp} (${since(r)})`);
+					},
+					started: (out) => void (r.launch = out),
+				})).state;
+			} catch (e) {
+				if (!(e instanceof NoLauncher)) throw e;
 				r.result = "no-icon";
 				r.message = `installed ${pkg} in ${s(r.installed - r.at)} s; it has no app icon (no launcher activity), so there is nothing to open`;
 				show(r, r.message);
-				return;
+				return r;
 			}
-			r.activity = comp;
-			show(r, `installed ${pkg} in ${s(r.installed - r.at)} s; opening ${comp} (${since(r)})`);
-			const st = await v.exec("cmd", ["activity", "start-activity", "-W", "-a", "android.intent.action.MAIN",
-				"-c", "android.intent.category.LAUNCHER", "-n", comp], { signal: AbortSignal.timeout(EXEC_TIMEOUT_MS) });
-			r.launch = `${st.stdout}${st.stderr}`.trim();
-			const ok = /^Status: ok$/m.test(st.stdout);
-			if (!ok) throw new Error(`installed ${pkg}, but it did not open: ${r.launch || `exit ${st.exitCode}`}`);
 			r.opened = Math.round(performance.now());
 			r.result = "opened";
-			const state = /^LaunchState: (\w+)/m.exec(st.stdout)?.[1];
-			r.message = `opened ${pkg} ${s(r.opened - r.at)} s after the ${via === "drop" ? "drop" : "pick"} (sent in ${s(r.sent! - r.sending!)} s, ` +
+			r.message = `opened ${pkg} ${s(r.opened - r.at)} s after the ${via === "drop" ? "drop" : via === "agent" ? "file" : "pick"} (sent in ${s(r.sent! - r.sending!)} s, ` +
 				`installed at ${s(r.installed - r.at)} s${state ? `, ${state.toLowerCase()} start` : ""})`;
 			show(r, r.message);
 		} catch (e) {
@@ -618,7 +642,7 @@ export function apkInstall(o: Options) {
 				o.status("apk", null);
 				refuse(r, `${e.message} See "Will my app work?"`);
 				o.explain?.();
-				return;
+				return r;
 			}
 			r.result = "failed";
 			r.message = `failed after ${since(r)}: ${(e as Error).message}`;
@@ -629,6 +653,7 @@ export function apkInstall(o: Options) {
 			current = undefined;
 			o.setBusy(false, "Install APK");
 		}
+		return r;
 	}
 
 	function take(files: ArrayLike<File> | null | undefined, via: ApkRun["via"]) {
@@ -693,6 +718,9 @@ export function apkInstall(o: Options) {
 		never(why: string) {
 			neverWhy = why;
 		},
+		/** The agent's install: the drop's checks and steps for one file, without the person's-input hook (that is take()'s). */
+		installFile: (file: File): Promise<ApkRun> => install(file, "agent"),
+		launchActivity,
 		/** The file an install runs for now, else undefined: a change of CPUs waits for it (android-cpus.ts). */
 		installing: (): string | undefined => current?.file,
 	};

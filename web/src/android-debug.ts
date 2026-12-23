@@ -28,6 +28,10 @@ export interface DebugApi {
 	filter(text: string): void;
 	/** The app under test's recent log (one logSh(uid, true)); null: there is no such app, or it could not be read. */
 	recentLog(): Promise<string | null>;
+	/** `pkg`'s (else the app under test's) recent log lines, oldest first; null: no such app, or the phone cannot be read now. Rejects when the read fails. */
+	appLog(pkg: string | undefined, signal: AbortSignal): Promise<string[] | null>;
+	/** The crash rows the store holds, oldest first. */
+	crashRows(): readonly CrashRow[];
 	/** Download full log: the crash rows and the app's recent log as one .txt. */
 	download(): Promise<void>;
 	/** Every reader's process killed, within END_MS; none starts until afterSnapshot. */
@@ -131,9 +135,9 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		return p;
 	}
 
-	async function read(v: KernelHandle, sh: string, ms = READ_MS, maxBuffer?: number): Promise<ExecResult | null> {
+	async function read(v: KernelHandle, sh: string, ms = READ_MS, maxBuffer?: number, extra?: AbortSignal): Promise<ExecResult | null> {
 		try {
-			const signal = AbortSignal.any([reads.signal, AbortSignal.timeout(ms)]);
+			const signal = AbortSignal.any([reads.signal, AbortSignal.timeout(ms), ...(extra ? [extra] : [])]);
 			return await track(v.exec(SH, ["-c", sh], { user: 0, signal, ...(maxBuffer ? { maxBuffer } : {}) }));
 		} catch {
 			return null;
@@ -147,6 +151,19 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		if (!v || held || !knownUid(app)) return null;
 		const x = await read(v, logSh(app.uid, true), DUMP_MS, DUMP_MAX);
 		return x?.exitCode === 0 ? x.stdout : null;
+	}
+
+	/** The log lines of `pkg` (else the app under test), from one logSh(uid, true) read. */
+	async function appLog(pkg: string | undefined, signal: AbortSignal): Promise<string[] | null> {
+		const v = vm;
+		if (!v || held) return null;
+		const find = () => (pkg ? [d().app, ...d().apps].find((a) => a?.pkg === pkg && knownUid(a)) : d().app);
+		if (!knownUid(find())) await (pkg ? readApps() : readApp());
+		const app = find();
+		if (!knownUid(app)) return null;
+		const x = await read(v, logSh(app.uid, true), DUMP_MS, DUMP_MAX, signal);
+		if (x?.exitCode !== 0) throw new Error("the log could not be read");
+		return x.stdout.split("\n").filter(Boolean);
 	}
 
 	/** The readers as the phone, the panel and the live log's app need them now. */
@@ -461,6 +478,8 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 			uiPhoneDebug(phone, (x) => ({ log: { ...x.log, filter: text } }));
 		},
 		recentLog,
+		appLog,
+		crashRows: () => d().crashes,
 		async download() {
 			const appLog = await recentLog();
 			const app = d().app;
