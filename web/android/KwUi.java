@@ -6,7 +6,7 @@
 //   d8 --release --min-api 35 --lib android.jar --output out out/*.class
 // Run as root: CLASSPATH=ui.dex app_process / --nice-name=kw-ui KwUi
 //   tree                      {"gen":N,"w":W,"h":H,"pkg":"…","nodes":[{"d":depth,"o":window,"c":class,"t","e","i","n","b":[l,t,r,b],"f":bits}]}
-//                             (o: the node's window in the order sent, 0 for the top one)
+//                             (o: the node's window by z-order, 0 for the one drawn on top; the active window comes first)
 //   settext GEN INDEX BASE64  {"ok":true} or {"ok":false,"why":"stale"|"refused"}
 //   apps 0|1                  {"apps":[{"p":package,"l":label,"v":versionName}]} (1: apps the launcher lists)
 // The hidden UiAutomation API is reached by reflection, as KwWallpaper.java reaches the wallpaper service.
@@ -130,20 +130,35 @@ public class KwUi {
 			if (w.isActive()) keep.add(0, w);
 			else keep.add(w);
 		}
-		StringBuilder b = new StringBuilder(64 * 1024);
-		String pkg = "";
-		StringBuilder nodes = new StringBuilder(64 * 1024);
-		int o = 0;
+		ArrayList<AccessibilityWindowInfo> sent = new ArrayList<>();
+		ArrayList<AccessibilityNodeInfo> roots = new ArrayList<>();
 		for (AccessibilityWindowInfo w : keep) {
 			AccessibilityNodeInfo root = w.getRoot();
 			if (root == null) continue;
+			sent.add(w);
+			roots.add(root);
+		}
+		StringBuilder b = new StringBuilder(64 * 1024);
+		String pkg = "";
+		StringBuilder nodes = new StringBuilder(64 * 1024);
+		for (int i = 0; i < sent.size() && last.size() < MAX_NODES; i++) {
+			AccessibilityNodeInfo root = roots.get(i);
 			if (pkg.isEmpty() && root.getPackageName() != null) pkg = root.getPackageName().toString();
-			walk(root, o++, nodes);
-			if (last.size() >= MAX_NODES) break;
+			walk(root, place(sent, i), nodes);
 		}
 		b.append("{\"gen\":").append(gen).append(",\"w\":").append(d[0]).append(",\"h\":").append(d[1]).append(",\"pkg\":").append(q(cut(pkg)))
 			.append(",\"nodes\":[").append(nodes).append("]}");
 		return b.toString();
+	}
+
+	/** Window i's place by z-order among ws: how many are drawn above it (a higher layer, or the same one listed earlier). */
+	static int place(List<AccessibilityWindowInfo> ws, int i) {
+		int layer = ws.get(i).getLayer(), above = 0;
+		for (int j = 0; j < ws.size(); j++) {
+			int l = ws.get(j).getLayer();
+			if (l > layer || (l == layer && j < i)) above++;
+		}
+		return above;
 	}
 
 	/** Application windows and dialogs; not the keyboard, and not a system window that is a bar along one whole edge. */

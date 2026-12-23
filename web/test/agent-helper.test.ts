@@ -189,21 +189,23 @@ test("helper: UI_GONE_SH passes only with no kw-ui and no Ui Automation line, el
 });
 
 test("helper: each node carries its window's place, 0 for the top window", async () => {
-	// A dialog (the top window, sent first) over the app it came from.
-	const line = JSON.stringify({ gen: 1, w: 1080, h: 1920, pkg: "org.example.dialogs", nodes: [
-		{ d: 0, o: 0, c: "android.widget.FrameLayout", b: [80, 700, 1000, 1200], f: 258 },
-		{ d: 1, o: 0, c: "android.widget.Button", t: "Allow", b: [600, 1080, 960, 1180], f: 259 },
+	// The active app is sent first; a panel drawn above it (not active) comes next, and its place is 0.
+	const line = JSON.stringify({ gen: 1, w: 1080, h: 1920, pkg: "org.example.notes", nodes: [
 		{ d: 0, o: 1, c: "android.widget.FrameLayout", b: [0, 0, 1080, 1920], f: 258 },
 		{ d: 1, o: 1, c: "android.widget.LinearLayout", b: [0, 200, 1080, 1920], f: 258 },
 		{ d: 2, o: 1, c: "android.widget.Button", t: "Send", b: [100, 1500, 500, 1600], f: 259 },
+		{ d: 0, o: 0, c: "android.widget.FrameLayout", b: [780, 400, 1080, 1400], f: 258 },
+		{ d: 1, o: 0, c: "android.widget.SeekBar", e: "Level", b: [800, 420, 1060, 1380], f: 323 },
 	] });
 	const h = fakeVm({ answer: (p, l) => { if (l === "tree") p.push(`${line}\n`); } });
 	const got = await helper(h).ui.tree(signal());
 	assert.equal(got, line);
 	const nodes = JSON.parse(got).nodes as Array<{ d: number; o: number }>;
-	assert.deepEqual(nodes.map((n) => n.o), [0, 0, 1, 1, 1]);
-	// The place counts up from 0, by one, and only at a window's root.
-	nodes.forEach((n, i) => { if (i > 0 && n.o !== nodes[i - 1]!.o) assert.deepEqual([n.d, n.o], [0, nodes[i - 1]!.o + 1]); });
+	assert.deepEqual(nodes.map((n) => n.o), [1, 1, 1, 0, 0]);
+	// A window's nodes share its place, which changes only at a window's root; the places are 0, 1, … once each.
+	const places = nodes.filter((n, i) => i === 0 || n.o !== nodes[i - 1]!.o);
+	nodes.forEach((n, i) => { if (i > 0 && n.o !== nodes[i - 1]!.o) assert.equal(n.d, 0); });
+	assert.deepEqual(places.map((n) => n.o).sort(), [0, 1]);
 	assert.equal(parseTree(got).nodes.filter((n) => n.parent < 0).length, 2);
 });
 
