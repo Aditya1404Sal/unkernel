@@ -869,6 +869,26 @@ export const RELAY_SCRIPT_SAYS: readonly string[] = [
 	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
 ];
 
+/** The status file's [agent] section (android-status.ts): the link, the AI and the internet, as one of these words each. */
+export const STATUS_AGENT = {
+	link: { on: "on", off: "off" },
+	ai: { none: "none", connected: "connected", driving: "driving" },
+	internet: { own: "own", program: "ai program", none: "none" },
+} as const;
+
+/** The relay guide's part for an AI (RelaySheet.tsx): the phones an agent opens on this computer, adb, and an AI anywhere. */
+export const RELAY_AI_TITLE = "For an AI agent";
+export const RELAY_AI: readonly string[] = [
+	"An AI agent on this computer can open phones of its own in new tabs of your browser. Start the relay with WASMDROID_AGENT=open (the Set up your agent part of the AI panel gives the whole command). The relay answers only the agent's program on this computer, which needs a token the relay writes into its folder.",
+	"adb reaches the phone only from this computer, through the relay's port on 127.0.0.1.",
+	"An AI on any other computer reaches a phone only through its link, and only after you accept it in the page.",
+];
+/** About's lines for the AI link (AboutSheet.tsx, under Internet). */
+export const ABOUT_AI: readonly string[] = [
+	"An AI agent can use a phone through the AI link: turn on Let an AI use this phone in the AI panel, paste the link into the agent, and accept it when it asks. agent.sh (agent.ps1 on Windows) sets up the agent's small program on its computer.",
+	"While an AI is connected, the phone's internet goes through the AI's computer. Turn the link off, or Stop, and it ends.",
+];
+
 /** adb (AdbPane.tsx): the switch and its note, the relay's line, the two steps with the command, Android's question, the notes. */
 export const ADB_ALLOW = "Allow adb";
 export const ADB_OFF_NOTE = "Off by default. While it is off, adb cannot reach the phone.";
@@ -1009,6 +1029,8 @@ export const AI_NET = "While an AI is connected, this phone's internet goes thro
 export const AI_NET_NOW = "Through the AI's computer (while it is connected)";
 /** A phone the AI opened: its card, its note, and Let the AI go on after Stop. */
 export const AI_OPENED = "The AI opened this phone.";
+/** A saved phone an AI opened (PhonesDrawer.tsx): its own line under the name. */
+export const AGENT_PHONE_LINE = "Opened by the AI";
 export const AI_OPENED_NOTE = "You see each step and can stop it.";
 export const AI_GO_ON = "Let the AI go on";
 /** The link's state line (linkLine), and a second line where a next step helps (linkHint). */

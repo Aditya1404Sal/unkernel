@@ -26,6 +26,8 @@ import type { Res } from "./wasmdroid-visit.ts";
 export interface DrawerRow {
 	key: PhoneKey; name: string; made: string | null; bytes: number | null; setup: string; apps: string | null; run: "this" | "other" | ""; unreadable: string | null;
 	release: "this" | "other" | "gone"; href: string | null; known: boolean;
+	/** "agent": a phone an AI opened. */
+	by?: "agent";
 }
 export type DrawerGroup = { v: AndroidVersion; rows: DrawerRow[] };
 
@@ -48,6 +50,7 @@ export function drawerGroups(entries: readonly PhoneEntry[], runs: (k: PhoneKey)
 			setup: setupLine(setup, e.key.v, e.key.id === LEGACY), apps: appsLine(setup), run: runs(e.key),
 			unreadable: isUnreadable(s) ? phoneUnreadable(s.release ?? null) : null,
 			...(isSaved(s) ? release(e) : { release: "gone", href: null }), known: setup !== null,
+			...(e.info.by === "agent" ? { by: "agent" as const } : {}),
 		};
 	};
 	return [...ANDROID_VERSIONS].reverse()

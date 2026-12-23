@@ -7,7 +7,7 @@
 import test from "node:test";
 import { lanLine } from "../src/wasmdroid-text.ts";
 import {
-	ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
+	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
 	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
 	AI_STEPS, agentRelayLine, linkHint, linkLine, setupLines,
 } from "../src/wasmdroid-text.ts";
@@ -961,7 +961,7 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	const guide = src("RelaySheet.tsx");
 	assert.match(guide, /const HOST = TEST_SITE \? location\.host : "wasmdroid\.dev";/);
 	for (const c of ['id="relay-guide"', 'size="sheet"', "onCancel={closeRelayGuide}", "copyLink(text, navigator.clipboard)", "relayCommand(os, HOST)", "relayLink(HOST)", "aria-pressed={os === o}", "chooseOwnRelay(RELAY_LOCAL, localStorage)", 'reloadWith("restart")', 'id="relay-use-mine"', "restartNote(hasSave)"]) assert.ok(guide.includes(c), c);
-	assert.equal(guide.match(/<details>/g)?.length, 3, "by hand, a phone or a server, and what the relay sees start closed");
+	assert.equal(guide.match(/<details>/g)?.length, 4, "by hand, a phone or a server, an AI agent, and what the relay sees start closed");
 	assert.ok(guide.indexOf("uiRelayChosen(r.choice)") < guide.indexOf('reloadWith("restart")'), "the choice is stored before the restart");
 	assert.match(page, /<RelaySheet \/>/);
 	assert.match(about, /aboutAt: null/);
@@ -1382,4 +1382,24 @@ test("agent: the panel's words are the approved ones", () => {
 	]);
 	// The panel names the AI as "the AI": no "your AI's" or "your agent" outside the set-up, which speaks of the person's own program.
 	for (const t of [AI_MODE, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_SEES, AI_SEES_TEXT, AI_NO_STEPS, linkLine(link("old"))]) assert.ok(!/your (AI's|agent)/i.test(t), t);
+});
+
+test("text: the relay guide names WASMDROID_AGENT for the phones an agent opens on this computer, says that adb reaches the phone only from this computer, and an AI anywhere only through a link the person accepts", () => {
+	const [own, adb, link] = RELAY_AI;
+	assert.equal(RELAY_AI_TITLE, "For an AI agent");
+	assert.match(own!, /WASMDROID_AGENT=open/);
+	assert.match(own!, /on this computer/);
+	assert.equal(adb, "adb reaches the phone only from this computer, through the relay's port on 127.0.0.1.");
+	assert.equal(link, "An AI on any other computer reaches a phone only through its link, and only after you accept it in the page.");
+	const sheet = readFileSync(new URL("../src/components/android/RelaySheet.tsx", import.meta.url), "utf8");
+	assert.match(sheet, /RELAY_AI\.map/);
+});
+
+test("text: About names the AI link and agent.sh", () => {
+	const all = ABOUT_AI.join("\n");
+	assert.match(all, /AI link/);
+	assert.match(all, /agent\.sh/);
+	assert.match(all, /accept/);
+	const about = readFileSync(new URL("../src/components/android/AboutSheet.tsx", import.meta.url), "utf8");
+	assert.match(about, /ABOUT_AI\.map/);
 });

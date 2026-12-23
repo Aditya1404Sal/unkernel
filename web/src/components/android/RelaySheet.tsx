@@ -13,7 +13,7 @@ import { chooseOwnRelay } from "../../wasmdroid-relay.ts";
 import { SITE, TEST_SITE, copyLink } from "../../wasmdroid.ts";
 import {
 	RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE, RELAY_LOCAL,
-	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SOURCE_LINK, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
+	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_AI, RELAY_AI_TITLE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SOURCE_LINK, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
 	RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE,
 	relayCommand, relayLink, relayScriptUrl, restartNote, type RelayOs,
 } from "../../wasmdroid-text.ts";
@@ -124,6 +124,10 @@ export function RelaySheet() {
 						<details>
 							<summary>{RELAY_SERVER_TITLE}</summary>
 							<p>{RELAY_SERVER} <code>{RELAY_SERVER_EXAMPLE}</code>.</p>
+						</details>
+						<details>
+							<summary>{RELAY_AI_TITLE}</summary>
+							{RELAY_AI.map((l) => <p key={l}>{l}</p>)}
 						</details>
 						<details>
 							<summary>{RELAY_SEES_TITLE}</summary>

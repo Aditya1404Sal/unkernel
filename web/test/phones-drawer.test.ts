@@ -19,7 +19,7 @@ import {
 	type DrawerRow,
 } from "../src/phones-drawer.ts";
 import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
-import { OPEN_LEGACY_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
+import { AGENT_PHONE_LINE, OPEN_LEGACY_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
 import { fakeLocks, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
@@ -136,6 +136,21 @@ test("setupLine: the mockup's three lines", () => {
 	assert.equal(setupLine(null, "15"), "Android 15 · Setup not known (saved before v11)");
 	assert.equal(setupLine(null, "17", false), "Android 17 · Setup not known");
 	assert.equal(setupLine({ ...SETUP_A, cpus: 1 }, "17"), "Android 17 · 1440p · 1 CPU · English (United States) · Same as this computer (Europe/Helsinki)");
+});
+
+test("drawer: an agent phone has the line \"Opened by the AI\", and Open, Rename, Download and Delete as every phone", () => {
+	const mine = entry({ v: "17", id: A }, "amber-fern-11", "2026-12-17T16:52:00Z", 1.4e9, SETUP_A);
+	const ai: PhoneEntry = { ...entry({ v: "17", id: B }, "quiet-river-07", "2026-12-16T18:42:00Z", 1.1e9, SETUP_B), info: { name: "quiet-river-07", setup: SETUP_B, by: "agent" } };
+	const [first, second] = drawerGroups([mine, ai], () => "")[0]!.rows;
+	assert.equal(first!.by, undefined, "a phone the person made has no mark");
+	assert.equal(second!.by, "agent");
+	assert.equal(AGENT_PHONE_LINE, "Opened by the AI");
+	const row = (r: DrawerRow["run"]) => ({ ...second!, run: r, release: "this" as const });
+	assert.equal(openTarget(row(""), { v: "17", saved: true }, "this"), "here", "Open as every phone");
+	const src = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
+	assert.match(src, /row\.by === "agent" && <p className="ph-by">\{AGENT_PHONE_LINE\}<\/p>/);
+	for (const l of ["RENAME_LABEL", "DOWNLOAD_LABEL", "DELETE_LABEL", "OPEN_LABEL"]) assert.ok(src.includes(`{${l}}`) || src.includes(l), l);
+	assert.ok(!/row\.by\b[^\n]*(RENAME_LABEL|DOWNLOAD_LABEL|DELETE_LABEL|OPEN_LABEL|ph-open)/.test(src), "no action depends on the mark");
 });
 
 test("appsLine: 3 apps, none, not known", () => {

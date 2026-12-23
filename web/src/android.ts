@@ -605,7 +605,7 @@ setDeviceApi({
 });
 // Download status: the phone's setup, this browser, the app under test, the crashes and its recent log as one file; the tab's phone is the store's.
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
-	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
+	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()), agent: () => agentOf(androidUi.get(), androidUi.get().debug.phone),
 	device: () => deviceSession.read(), res: () => androidUi.get().res, phoneId: () => androidUi.get().tab?.id ?? null,
 	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => lanShown(androidUi.get()),
 });

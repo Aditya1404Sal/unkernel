@@ -8,11 +8,11 @@ import { adbPortOf } from "./adb-wire.ts";
 import { LANGUAGES, SCREENS, ZONES } from "./android-device.ts";
 import { LINE_CHARS, fullLogText } from "./android-logcat.ts";
 import { SH } from "./android-term.ts";
-import type { AdbUi, AppRef, CrashRow, DeviceUi, PhoneDebug } from "./android-ui.ts";
+import { AGENT_NONE, type AdbUi, type AgentUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "./android-ui.ts";
 import { nameForFile } from "./phone-names.ts";
 import { RES, type Res } from "./wasmdroid-visit.ts";
 import { reportText, type ReportFacts } from "./wasmdroid-report.ts";
-import { NET_NAMES, NET_NOTES, SCREEN_NAMES, SCREEN_SIZE } from "./wasmdroid-text.ts";
+import { NET_NAMES, NET_NOTES, SCREEN_NAMES, SCREEN_SIZE, STATUS_AGENT } from "./wasmdroid-text.ts";
 
 export const STATUS_KEYS = ["android", "sdk", "build", "patch", "abi", "screen", "density", "language", "zone", "uptime", "mem_total", "mem_free", "data_free", "front", "app_version", "app_code", "app_target", "user_apps"] as const;
 /** The phone part's time limit. */
@@ -105,6 +105,8 @@ export interface StatusInput {
 	zone?: string;
 	/** The tab's phone id: its value is kept out of the file. */
 	phoneId?: string | null;
+	/** The phone's AI state; only its link switch, whether an AI is connected or driving, and where its internet goes are written. */
+	agent?: AgentUi;
 	/** The image's own screen, which "This phone" is. */
 	own?: { width: number; height: number; dpi: number };
 }
@@ -121,6 +123,11 @@ const screenText = (s: DeviceUi["screen"], own?: StatusInput["own"]): string => 
 	const p = SCREENS[s.preset];
 	return `${SCREEN_NAMES[s.preset]}, ${SCREEN_SIZE(p.w, p.h, p.dpi)}`;
 };
+/** The [agent] section: three fixed words, never the link, the AI's name, an address, a step, a reason or a token. */
+function agentLines(a: AgentUi): string[] {
+	const ai = a.state === "driving" ? "driving" : a.state === "off" || a.state === "stopped" ? "none" : "connected";
+	return [`link: ${STATUS_AGENT.link[a.link?.on ? "on" : "off"]}`, `ai: ${STATUS_AGENT.ai[ai]}`, `internet: ${STATUS_AGENT.internet[a.net]}`];
+}
 const RELAY: Record<AdbUi["relay"], string> = { unknown: "not looked for", checking: "looking", running: "running", old: "an older version", none: "not found" };
 
 /** Line 2 of the file: what the page adds and what it copies as the phone wrote it. */
@@ -147,6 +154,7 @@ export function statusText(s: StatusInput): string {
 		`lan: ${s.lan ?? "none"}`,
 	]));
 	out.push(...section("adb", [`allow: ${s.adb.allow ? "on" : "off"}`, `relay: ${RELAY[s.adb.relay]}`, `link: ${s.adb.link}`, `port: ${s.adb.port ?? adbPortOf(s.n)}`]));
+	out.push(...section("agent", agentLines(s.agent ?? AGENT_NONE)));
 	out.push(...section("app", s.app ? [`package: ${s.app.pkg}`, ...(s.app.label ? [`label: ${s.app.label}`] : [])] : ["none"]));
 	return scrub(out.join("\n") + "\n" + fullLogText({ rows: s.rows, app: s.app, appLog: s.appLog, made: s.made }), s.phoneId);
 }
@@ -168,6 +176,8 @@ export function statusDownload(o: {
 	vm: () => KernelHandle | null;
 	facts: () => Promise<ReportFacts>;
 	state: () => PhoneDebug;
+	/** The tab's phone's AI state. */
+	agent?: () => AgentUi;
 	/** Reads the phone's own screen, language, zone and location into the state. */
 	device: () => Promise<void>;
 	res: () => Res;
@@ -198,7 +208,7 @@ export function statusDownload(o: {
 		d = o.state();
 		const page = await o.facts();
 		const made = (o.now ?? (() => new Date()))();
-		const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan(), phoneId: o.phoneId?.() ?? null, own: RES[o.res()] });
+		const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan(), phoneId: o.phoneId?.() ?? null, own: RES[o.res()], ...(o.agent ? { agent: o.agent() } : {}) });
 		o.save(new Blob([text], { type: "text/plain" }), statusName(d.app, made, o.name?.() ?? null));
 	}
 	return {

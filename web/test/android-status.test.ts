@@ -12,7 +12,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import { adbPortOf } from "../src/adb-wire.ts";
 import { LINE_CHARS } from "../src/android-logcat.ts";
 import { DEVICE_UNREAD, STATUS_KEYS, STATUS_MS, STATUS_NOTE, parsePhoneStatus, readPhoneStatus, statusDownload, statusName, statusSh, statusText, type StatusInput } from "../src/android-status.ts";
-import { PHONE_DEBUG_NONE, type AdbUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "../src/android-ui.ts";
+import { AGENT_NONE, PHONE_DEBUG_NONE, type AdbUi, type AgentUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "../src/android-ui.ts";
 import { androidUi, lanShown, setNet, uiLan, uiPhoneDebug } from "../src/android-ui.ts";
 import { lanAddress } from "../src/phone-locks.ts";
 import { RES } from "../src/wasmdroid-visit.ts";
@@ -53,13 +53,48 @@ test("statusText: the header, then page, phone, device, adb and app sections in 
 	assert.equal(lines[1], "The page adds no IDs, keys or internet addresses. The crashes and the app's log below are as the phone wrote them: read them before you share this file.");
 	assert.equal(lines[1], STATUS_NOTE);
 	assert.equal(STATUS_TIP, "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. The page adds no IDs, keys or internet addresses; the crashes and the log are as the phone wrote them.");
-	const at = ["[page]", "[phone]", "[device]", "[adb]", "[app]", "wasmdroid log of dev.debug.check"].map((h) => t.indexOf(h));
+	const at = ["[page]", "[phone]", "[device]", "[adb]", "[agent]", "[app]", "wasmdroid log of dev.debug.check"].map((h) => t.indexOf(h));
 	assert.ok(at.every((x) => x > 0), String(at));
 	assert.deepEqual([...at].sort((a, b) => a - b), at);
 	assert.match(sectionOf(t, "phone"), /^\[phone\]\nandroid: 17\nsdk: 37$/);
 	assert.match(sectionOf(t, "app"), /^\[app\]\npackage: dev\.debug\.check\nlabel: Debug check$/);
 	assert.ok(t.includes("FATAL EXCEPTION: main") && t.includes("app line"));
 	assert.ok(t.endsWith("\n"));
+});
+
+test("statusText: [agent] says link on|off, ai none|connected|driving and internet own|ai program|none, and nothing else", () => {
+	const ui = (o: Partial<AgentUi>): AgentUi => ({ ...AGENT_NONE, ...o });
+	const link = (on: boolean, extra: Partial<NonNullable<AgentUi["link"]>> = {}): NonNullable<AgentUi["link"]> =>
+		({ on, state: on ? "connected" : "off", shown: null, words: null, who: null, path: null, ...extra });
+	const agentOf = (a?: AgentUi) => sectionOf(statusText(input(a ? { agent: a } : {})), "agent");
+	assert.equal(agentOf(), "[agent]\nlink: off\nai: none\ninternet: none", "no AI state at all");
+	assert.equal(agentOf(ui({ link: link(true), state: "off", net: "own" })), "[agent]\nlink: on\nai: none\ninternet: own");
+	assert.equal(agentOf(ui({ link: link(true), state: "accepted", net: "program" })), "[agent]\nlink: on\nai: connected\ninternet: ai program");
+	for (const state of ["paused", "asking", "person", "saving"] as const) assert.match(agentOf(ui({ state })), /ai: connected/, state);
+	assert.match(agentOf(ui({ link: link(true), state: "driving", net: "program" })), /ai: driving/);
+	assert.match(agentOf(ui({ state: "stopped" })), /ai: none/);
+	assert.match(agentOf(ui({ link: link(false) })), /link: off/);
+	// Whatever the AI's name, a step, a reason, a note or the link hold, none of it reaches the file.
+	const leak = "https://wasmdroid.dev/ai#ai=SECRET123 maple river 10.0.2.15 token-zzz";
+	const t = agentOf(ui({
+		by: "agent", state: "driving", net: "program", step: leak, note: leak, ask: { kind: "payment", reason: leak },
+		steps: [{ id: 1, at: 0, text: leak, by: "ai" }],
+		link: link(true, { shown: leak, words: ["maple", "river"], who: leak, path: "direct" }),
+	}));
+	assert.equal(t, "[agent]\nlink: on\nai: driving\ninternet: ai program");
+	assert.ok(!/SECRET|maple|river|token/.test(t));
+});
+
+test("statusDownload: the file's [agent] section is the tab's phone's AI state", async () => {
+	const { vm } = fakeVm();
+	let saved: Blob | null = null;
+	const s = statusDownload({
+		phone: () => 0, vm: () => vm, facts: async () => FACTS, state: () => ({ ...PHONE_DEBUG_NONE, device: DEVICE }), device: async () => {}, res: () => "1440",
+		recentLog: async () => null, lan: () => null, now: () => MADE, save: (b) => void (saved = b),
+		agent: () => ({ ...AGENT_NONE, state: "driving", net: "program", link: { on: true, state: "connected", shown: null, words: null, who: "x", path: null } }),
+	});
+	await s.download();
+	assert.match(await saved!.text(), /\[agent\]\nlink: on\nai: driving\ninternet: ai program\n/);
 });
 
 test("statusText: the page section is reportText's lines for the same facts", () => {

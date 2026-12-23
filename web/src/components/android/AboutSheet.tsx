@@ -13,7 +13,7 @@ import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../andro
 import { VERSIONS } from "../../android-versions.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
 import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
-import { ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
+import { ABOUT_AI, ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
 import { useFocusBack } from "./sheet-focus.ts";
@@ -111,6 +111,7 @@ export function AboutSheet() {
 							</p>
 						)}
 						{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}
+						{ABOUT_AI.map((l) => <p key={l}>{l}</p>)}
 					</Section>
 					<Section k="needs">
 						<ul>

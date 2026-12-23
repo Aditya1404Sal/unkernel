@@ -17,7 +17,7 @@ import { drawerSum, exactTime, openTarget, openTip, savedAgo, type DrawerRow } f
 import { LEGACY } from "../../saved-phones.ts";
 import { openHref } from "../../tab-phone.ts";
 import {
-	CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
+	AGENT_PHONE_LINE, CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
 	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
 	START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
@@ -223,6 +223,7 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 				<p className="ph-rule" data-bad={"rule" in problem || undefined}>{NAME_RULE_TEXT}</p>
 				<p className="ph-err" aria-live="polite">{err ?? ("taken" in problem ? problem.taken : "")}</p>
 			</div>
+			{row.by === "agent" && <p className="ph-by">{AGENT_PHONE_LINE}</p>}
 			<div className="ph-when">
 				{made ? <time dateTime={row.made!} title={exactTime(made)}>{savedAgo(made, now)}</time> : <span />}
 				{row.bytes !== null && <span className="ph-size" title={PHONE_SIZE_TIP}>{gbText(row.bytes)}</span>}
