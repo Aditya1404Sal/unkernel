@@ -101,10 +101,17 @@ test("clock: a paced sleep ends at the first beat past its deadline, or at its b
 	await assert.rejects(slept, (e) => e === why);
 	assert.equal(b.pending, 0, "no base timer left");
 	assert.equal(getEventListeners(during.signal, "abort").length, 0);
-	// A beat after an abort ends nothing more.
+	// A beat after an abort ends nothing more: a later sleep not yet due goes on.
+	let later: string | null = null;
+	void paced.sleep(10_000).then(() => (later = "woke"));
 	b.set(5000);
 	paced.beat();
 	await turns();
+	assert.deepEqual([later, b.pending], [null, 1], "only the later sleep waits");
+	b.set(15_000);
+	paced.beat();
+	await turns();
+	assert.deepEqual([later, b.pending], ["woke", 0]);
 });
 
 test("clock: abortable rejects at once on an abort, also one before the call; clockLimit aborts at its time unless let go", async () => {
