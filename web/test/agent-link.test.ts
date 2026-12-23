@@ -1270,8 +1270,9 @@ test("link: an opened tab with no channel for 60 s saves its phone under its nam
 	// The program back within 60 s: nothing ends.
 	const v = world(t, { opened: { fp: VOUCHED } });
 	const { a } = await openedConnected(v);
+	const seen = v.uis.length;
 	a.ch.get("ctl")!.close();
-	await until(() => v.ui().state === "lost", "lost");
+	await until(() => v.uis.slice(seen).some((u) => u.state === "lost"), "lost");
 	await until(() => v.ui().state === "connected", "back");
 	await advance(t, 120_000);
 	assert.deepEqual([v.tab.log, v.ui().state], [[], "connected"]);
