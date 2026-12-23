@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# A short-lived probe of the link tests on GitHub's runner: counts and timings only.
+name: Probe
+
+on:
+  pull_request:
+    branches: ["wasmdroid/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: Install npm dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Machine
+        run: node --version; nproc; grep -m1 "model name" /proc/cpuinfo; node -e 'console.log("availableParallelism", require("os").availableParallelism())'
+      - name: A. link tests alone, 20 runs
+        if: ${{ !cancelled() }}
+        run: |
+          f=0
+          for i in $(seq 1 20); do
+            NODE_OPTIONS="--import=./web/test/probe/probe.mjs" node --test --test-timeout=180000 web/test/agent-link.test.ts > a-$i.txt 2>&1 || f=$((f+1))
+            grep -h "PROBE pid" a-$i.txt | grep -v "subtle n=0 " | head -1
+          done
+          echo "A failures: $f / 20"; grep -h "^✖ link" a-*.txt | sed 's/ ([0-9.]*ms)//' | sort | uniq -c; grep -h -m1 "never:" a-*.txt | cut -c1-600 | head -5
+      - name: B. full sweep, 5 runs
+        if: ${{ !cancelled() }}
+        run: |
+          f=0
+          for i in $(seq 1 5); do
+            NODE_OPTIONS="--import=./web/test/probe/probe.mjs" node --test --test-timeout=180000 web/test/*.test.ts test/net*.test.ts > b-$i.txt 2>&1 || f=$((f+1))
+            grep -h "^ℹ \(pass\|fail\)" b-$i.txt | tr '\n' ' '; echo
+          done
+          echo "B failures: $f / 5"; grep -h "^✖ " b-*.txt | grep -v "failing tests" | sed 's/ ([0-9.]*ms)//' | sort | uniq -c; grep -h -m1 "never:" b-*.txt | cut -c1-600 | head -5
+          grep -h "PROBE pid" b-*.txt | grep "agent\|subtle n=[1-9][0-9][0-9]" | cut -c1-200 | head -8
+      - name: C. link tests with a busy thread pool, 10 runs
+        if: ${{ !cancelled() }}
+        run: |
+          f=0
+          for i in $(seq 1 10); do
+            NODE_OPTIONS="--import=./web/test/probe/probe.mjs --import=./web/test/probe/hog.mjs" node --test --test-timeout=180000 web/test/agent-link.test.ts > c-$i.txt 2>&1 || f=$((f+1))
+            grep -h "PROBE pid" c-$i.txt | grep -v "subtle n=0 " | head -1
+          done
+          echo "C failures: $f / 10"; grep -h "^✖ link" c-*.txt | sed 's/ ([0-9.]*ms)//' | sort | uniq -c
