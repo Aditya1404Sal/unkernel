@@ -58,6 +58,7 @@ const TEXT = {
 	paused_by_person: "the person touched the phone, so you are paused until they press Resume AI: ask the person in your chat",
 	stopped_by_person: "the person stopped you on this phone: ask the person in your chat",
 	person_turn: "it is the person's turn on this phone: call ask_person again with the same kind and reason to wait until they hand back",
+	asking: "waiting for the person's answer to ask_person: call ask_person again with the same kind and reason",
 	failed: "the phone did not answer; try the call again",
 	cancelled: "the call was cancelled",
 } as const;
@@ -65,6 +66,8 @@ const fail = (code: AgentCode, text: string) => new AgentError(code, text);
 const bad = (text: string) => new AgentError("bad_target", text);
 
 const TOOLS: ReadonlySet<string> = new Set<AgentTool>(["screenshot", "snapshot", "tap", "fill", "type", "press", "swipe", "scroll", "wait_for", "install_app", "launch_app", "stop_app", "list_apps", "open_url", "logs", "crashes", "ask_person"]);
+/** The tools that change nothing on the phone: they answer while the ask card is up. */
+const READS: ReadonlySet<AgentTool> = new Set<AgentTool>(["screenshot", "snapshot", "wait_for", "list_apps", "logs", "crashes"]);
 const KEY_NAMES: Readonly<Record<AgentKey, string>> = {
 	BACK: "Back", HOME: "Home", APPS: "Apps", ENTER: "Enter", TAB: "Tab", DEL: "Delete", ESCAPE: "Escape", DPAD_UP: "Up", DPAD_DOWN: "Down", DPAD_LEFT: "Left", DPAD_RIGHT: "Right",
 };
@@ -136,6 +139,7 @@ export function agentSession(o: {
 			idle = null;
 			if (st === "driving" && !current) {
 				st = "accepted";
+				ask = null;
 				publish();
 			}
 		}, () => {});
@@ -185,6 +189,7 @@ export function agentSession(o: {
 		if (!vm || !act) throw fail("phone_busy", TEXT.starting);
 		if (st === "paused") throw fail("paused_by_person", TEXT.paused_by_person);
 		if (st === "person" && !(tool === "ask_person" && sameAsk(args))) throw fail("person_turn", TEXT.person_turn);
+		if (st === "asking" && tool !== "ask_person" && !READS.has(tool)) throw fail("person_turn", TEXT.asking);
 	}
 	const reasonOf = (args: Record<string, unknown>) => plain(typeof args.reason === "string" ? args.reason : "", REASON_CHARS);
 	const sameAsk = (args: Record<string, unknown>) => !!ask && ask.kind === args.kind && ask.reason === reasonOf(args);
@@ -381,12 +386,12 @@ export function agentSession(o: {
 		});
 	}
 
-	/** A call that passed check(): accepted, or an ask the AI moved on from, becomes driving; its step shows. */
+	/** A call that passed check(): accepted becomes driving, and a choice kept for the next ask_person ends; its step shows. */
 	function begin(tool: AgentTool, shownStep: string | null) {
 		stopIdle();
-		if (tool !== "ask_person" && (st === "accepted" || st === "asking")) {
-			if (st === "asking") ask = null;
-			st = "driving";
+		if (tool !== "ask_person") {
+			if (st !== "asking") ask = null;
+			if (st === "accepted") st = "driving";
 		}
 		if (shownStep) {
 			step = shownStep;

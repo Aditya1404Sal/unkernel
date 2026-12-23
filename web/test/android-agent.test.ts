@@ -435,18 +435,53 @@ test("session: ask_person: I'll do it, then Hand back, answers person; the same 
 	w.s.choose("ai");
 	assert.deepEqual([w.ui().state, w.ui().ask, w.ui().steps[0]!.text], ["driving", null, "You let the AI type it"]);
 	assert.deepEqual(await w.c.run(w.call("ask_person", code)), { choice: "ai" });
-	// Another call while the card is up takes it away (the AI moved on), and the same ask is a new card.
+	// While the card is up, reads answer and actions answer person_turn; the card stays.
 	const confirm = { kind: "confirm", reason: "made-up confirm" };
 	await w.c.run(w.call("ask_person", { ...confirm, wait_ms: 0 }));
 	assert.equal(w.ui().state, "asking");
-	await w.c.run(w.call("snapshot"));
-	assert.deepEqual([w.ui().state, w.ui().ask], ["driving", null]);
+	const reads: Array<[AgentTool, Record<string, unknown>]> = [["screenshot", {}], ["snapshot", {}], ["wait_for", { idle: true, timeout_ms: 500 }], ["list_apps", {}], ["logs", {}], ["crashes", {}]];
+	for (const [tool, args] of reads) await w.c.run(w.call(tool, args));
+	assert.deepEqual([w.ui().state, w.ui().ask], ["asking", confirm]);
+	const actions: Array<[AgentTool, Record<string, unknown>]> = [["tap", { target: SIGN_IN }], ["press", { key: "BACK" }], ["swipe", SWIPE], ["scroll", { direction: "down" }],
+		["launch_app", { package: "org.example.notes" }], ["stop_app", { package: "org.example.notes" }], ["open_url", { url: "https://example.org/" }]];
+	for (const [tool, args] of actions) assert.match((await w.fails(w.call(tool, args), "person_turn")).message, /^waiting for the person's answer to ask_person/);
+	assert.deepEqual([w.ui().state, w.ui().ask], ["asking", confirm]);
+	assert.deepEqual([w.h.apps, w.h.events.filter((e) => e === "down" || e.startsWith("key")).length], [["list", "logs", "crashes"], 0], "no action reached the phone");
 	await w.c.run(w.call("ask_person", { ...confirm, wait_ms: 0 }));
-	assert.equal(w.ui().steps.filter((x) => x.text === `Needs you: ${confirm.reason}`).length, 2);
+	assert.equal(w.ui().steps.filter((x) => x.text === `Needs you: ${confirm.reason}`).length, 1, "the same card");
+	w.s.choose("ai");
 	// The reason is cut at 120 characters, as one line.
 	const long = w.call("ask_person", { kind: "other", reason: `${"a".repeat(100)}\n${"b".repeat(100)}`, wait_ms: 0 });
 	await w.c.run(long);
 	assert.equal(w.ui().ask!.reason, `${"a".repeat(100)} ${"b".repeat(19)}`);
+});
+
+test("session: a choice kept for the AI's next ask_person ends at its other calls and at the idle drop", async () => {
+	const w = world();
+	w.s.accept();
+	const ask = { kind: "confirm", reason: "made-up confirm" };
+	const handedBack = async () => {
+		assert.deepEqual(await w.c.run(w.call("ask_person", { ...ask, wait_ms: 0 })), { choice: "waiting" });
+		w.s.choose("person");
+		w.s.handBack();
+	};
+	await handedBack();
+	assert.deepEqual(await w.c.run(w.call("ask_person", ask)), { choice: "person" }, "the AI's next call");
+	// The AI moved on first: the same ask later is a new card.
+	await handedBack();
+	await w.c.run(w.call("snapshot"));
+	const later = w.call("ask_person", { ...ask, wait_ms: 1000 });
+	await w.c.advance(10);
+	assert.equal(await outcome(later), "pending");
+	assert.equal(w.ui().state, "asking");
+	await w.c.advance(1000);
+	assert.deepEqual(await outcome(later), { ok: { choice: "waiting" } });
+	// No call for five minutes: the same.
+	w.s.choose("person");
+	w.s.handBack();
+	await w.c.advance(DRIVE_IDLE_MS);
+	assert.equal(w.ui().state, "accepted");
+	assert.deepEqual(await w.c.run(w.call("ask_person", { ...ask, wait_ms: 0 })), { choice: "waiting" });
 });
 
 test("session: a press on the phone while the card is up is I'll do it, and that press reaches the phone", async () => {
@@ -485,6 +520,7 @@ test("session: fill into a password field needs the person's choice, which ends 
 	assert.deepEqual(await w.c.run(w.call("fill", { target: PASSWORD, text: "made-up-pass2" })), { filled: 13 });
 	// The next ask ends it.
 	await w.c.run(w.call("ask_person", { kind: "other", reason: "another made-up reason", wait_ms: 0 }));
+	w.s.choose("ai");
 	await w.fails(w.call("fill", { target: PASSWORD, text: "made-up-pass" }), "password_field");
 	// So do 5 minutes, and Stop.
 	await w.c.run(w.call("ask_person", { kind: "password", reason: "made-up reason", wait_ms: 0 }));
