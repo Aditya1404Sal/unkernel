@@ -13,7 +13,7 @@ import type { NetUse } from "../../js/core/devices.ts";
 import { portSocket } from "../../js/core/net-port.ts";
 import { pacedClock, type AgentClock } from "../src/agent-clock.ts";
 import { AgentError } from "../src/agent-error.ts";
-import { LINK_PATH, agentLink, linkOf, type AgentLink, type LinkUi } from "../src/agent-link.ts";
+import { LINK_PATH, agentLink, linkOf, type AgentLink, type LinkRow, type LinkUi } from "../src/agent-link.ts";
 import { agentNet, type AgentNet, type Channel } from "../src/agent-net.ts";
 import { PART_MAX, whoOf } from "../src/agent-wire.ts";
 import { agentSession, type AgentApi, type AgentTool } from "../src/android-agent.ts";
@@ -176,11 +176,13 @@ function world(t: TestContext, o: {
 	const fake = fakeNet(servers.length ? "own" : "none");
 	const net = o.net === "real" ? agentNet({ vm: () => m.vm, servers }) : fake.net;
 	const uis: LinkUi[] = [];
+	// The link's own rows for the Steps, in their order.
+	const rows: LinkRow[] = [];
 	// An opened tab's: what the link asked of the page, in its order; the phone still starting.
 	const tab = { log: [] as string[], said: [] as string[], starting: false };
 	const secret = newSecret();
 	const w = {
-		ro, rtc, room, env, s, m, fake, net, uis, tab, secret, human: o.human ?? true,
+		ro, rtc, room, env, s, m, fake, net, uis, rows, tab, secret, human: o.human ?? true,
 		link: null as unknown as AgentLink,
 		ui: () => uis.at(-1)!,
 		certs: () => certs,
@@ -194,7 +196,7 @@ function world(t: TestContext, o: {
 	};
 	const op = o.opened;
 	w.link = agentLink({
-		env: pageEnv, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => o.facts ?? FACTS, net, ui: (l) => uis.push(l),
+		env: pageEnv, page: PAGE, human: () => w.human, session: o.session ?? s.api, clock: o.clock ?? pacedClock(fakeClock().clock), facts: () => o.facts ?? FACTS, net, ui: (l) => uis.push(l), row: (r) => rows.push(r),
 		...(op ? {
 			opened: {
 				secret, fp: op.fp, starting: () => tab.starting,
@@ -1178,6 +1180,56 @@ test("link: the store's LinkUi shows only the link's start, and copy() writes th
 	assert.ok(!JSON.stringify(w.uis).includes(secret.slice(4)), "never more than its first four");
 	assert.equal(await w.copied(), link, "the same link while it is on");
 	assert.equal(WHO, w.ui().who);
+});
+
+test("link: each of the link's events writes its Steps row once", async (t) => {
+	const w = world(t);
+	await w.link.on();
+	const link = await w.copied();
+	assert.deepEqual(w.rows, [], "the mode on writes none");
+	// An AI asks, and the person refuses it.
+	const a = await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "the card");
+	w.link.refuse();
+	await until(() => a.heard("end").length === 1, "refused");
+	assert.deepEqual(w.rows, ["asked", "refused"]);
+	// Another asks and is accepted; its connection drops (three channels close) and comes back.
+	const b = await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "the next card");
+	w.link.accept();
+	await until(() => w.ui().state === "connected" && b.fromPage("phone").length > 0, "connected");
+	assert.deepEqual(w.rows, ["asked", "refused", "asked", "accepted"]);
+	for (const l of ["ctl", "net", "file"]) b.ch.get(l)!.close();
+	await until(() => w.ui().state === "connected" && b.fromPage("phone").length === 2, "back");
+	assert.deepEqual(w.rows.slice(4), ["dropped", "back"]);
+	// It leaves: its bye comes on ctl and in the room, one row.
+	b.send({ t: "bye", why: "left" });
+	b.say({ t: "bye", why: "left" });
+	await until(() => w.ui().state === "ended" && !w.room.seat("agent"), "it left");
+	await flush();
+	assert.deepEqual(w.rows.slice(6), ["left"]);
+	// An older program says so after the card.
+	const c = await FakeAgent.join(w.env, w.room, link);
+	await until(() => w.ui().state === "asking", "a card for the old program");
+	c.say({ t: "bye", why: "old" });
+	await until(() => w.ui().state === "old", "old");
+	await flush();
+	assert.deepEqual(w.rows.slice(7), ["asked", "old"]);
+	// The person's own off writes nothing.
+	w.link.off("off");
+	await flush();
+	assert.equal(w.rows.length, 9);
+
+	// No path: after Accept no channel in 30 s.
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const v = world(t, { rtc: { noPath: true } });
+	await v.link.on();
+	await FakeAgent.join(v.env, v.room, await v.copied());
+	await until(() => v.ui().state === "asking", "the card");
+	v.link.accept();
+	await advance(t, 30_250);
+	assert.equal(v.ui().state, "no_path");
+	assert.deepEqual(v.rows, ["asked", "accepted", "noPath"]);
 });
 
 /** The certificate the relay vouched for: the opened tab's program run's (made up). */

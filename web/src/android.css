@@ -95,6 +95,160 @@
 #android[data-layout="stack"][data-phase="phone"] #phone-name { top: 8px; height: 30px; }
 #android #left:fullscreen #phone-name { display: none; }
 
+/* The AI's badge (AgentBadge.tsx, android-layout.ts badgeBand): in the stage's top edge with the phone's name. #left's
+   data-band says where: beside the name on a stage of 928 px or more (the badge centred on the phone in the name's
+   band, the name on its left), or under it, where the stage's top padding grows once at the mode on and stays until off
+   (104 px wide, 96 px stacked), so the phone does not move between states. Full screen: beside the phone on a wide
+   window, on black, else over its top edge. */
+#left[data-band="under"] { --stage-pt: 104px; }
+#android[data-layout="stack"] #left[data-band="under"] { --stage-pt: 96px; }
+.ai-top { position: absolute; z-index: 3; top: 12px; left: 8px; right: 8px; display: flex; justify-content: center; pointer-events: none; }
+.ai-top > * { pointer-events: auto; }
+.ai-top .ai-bar { width: min(440px, 100%); }
+#android[data-layout="stack"] .ai-top { top: 8px; }
+/* Under the name label (12 + 32 + 6 px; stacked 8 + 30 + 6), its own rule winning over these in full screen. */
+:where(#android[data-phase="phone"]) #left[data-band="under"] .ai-top { top: 50px; }
+:where(#android[data-layout="stack"][data-phase="phone"]) #left[data-band="under"] .ai-top { top: 44px; }
+#left[data-band="beside"] .ai-top { top: 6px; left: calc(50% - 220px); right: calc(50% - 220px); }
+#left[data-band="beside"] #phone-name { left: auto; right: calc(50% + 228px); translate: none; max-width: calc(50% - 280px); }
+#android #left:fullscreen .ai-top { top: 12px; left: 8px; right: 8px; }
+@media (min-aspect-ratio: 1/1) {
+	#android #left:fullscreen .ai-top { top: 20px; left: calc(50% + 50cqh * var(--pw) / var(--ph) + 20px); right: 20px; justify-content: flex-start; }
+}
+
+.ai-bar {
+	--tone: var(--color-muted);
+	position: relative; container-type: inline-size; border-radius: 13px; color: var(--color-fg); font: 13px/1.3 var(--font-sans);
+	background: var(--color-bg);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 16%, transparent), 0 6px 20px rgb(0 0 0 / 26%);
+}
+.ai-row { display: flex; align-items: stretch; min-height: 44px; }
+.ai-say { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 10px 4px 8px; border-radius: 13px 0 0 13px; text-align: left; color: inherit; font: inherit; }
+button.ai-say { cursor: pointer; }
+button.ai-say:hover { background: color-mix(in srgb, var(--color-ink) 6%, transparent); }
+.ai-say:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.ai-text { min-width: 0; overflow-wrap: anywhere; }
+.ai-text b { font-weight: 600; }
+/* A long reason keeps two lines here: the card showed it whole, and the panel's Steps has it. */
+.ai-turn { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.ai-text small { display: flex; align-items: center; gap: 5px; margin-top: 1px; font-size: 11.5px; color: var(--color-muted); }
+.ai-text small svg { flex: none; }
+/* The state's icon in a disc: its shape says the state, the tone only repeats it. */
+.ai-bar .ai-ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
+.ai-bar[data-state="driving"] { --tone: var(--color-accent); box-shadow: inset 0 0 0 1.5px var(--color-accent), 0 6px 20px rgb(0 0 0 / 26%); }
+.ai-bar:is([data-state="driving"], [data-state="asks"], [data-state="turn"]) .ai-ico { background: var(--tone); color: var(--color-bg); box-shadow: none; }
+.ai-bar[data-state="driving"] .ai-ico svg { animation: ai-breathe 2.4s ease-in-out infinite; }
+@keyframes ai-breathe { 50% { opacity: .6; } }
+.ai-bar:is([data-state="paused"], [data-state="asks"], [data-state="lost"], [data-state="tabwait"]) { --tone: var(--color-warn); }
+.ai-bar:is([data-state="connecting"], [data-state="connected"]) { --tone: var(--color-accent); }
+.ai-bar[data-state="connecting"] .ai-ico svg { animation: ai-breathe 1.2s ease-in-out infinite; }
+.ai-bar[data-state="turn"] { --tone: var(--color-ok); box-shadow: inset 0 0 0 1.5px var(--color-ok), 0 6px 20px rgb(0 0 0 / 26%); }
+/* Its buttons: the bar's own right end, full height, Stop always the last one, at the same place in every state. */
+.ai-acts { flex: none; display: flex; }
+.ai-act {
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; padding: 0 13px; border-left: 1px solid color-mix(in srgb, var(--color-ink) 14%, transparent);
+	font: 600 13px/1.15 var(--font-sans); white-space: nowrap; color: var(--color-fg); cursor: pointer;
+}
+.ai-act:last-child { border-radius: 0 13px 13px 0; }
+.ai-act:hover { background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
+.ai-act:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -3px; }
+.ai-stop { color: var(--color-err); }
+.ai-stop:hover { background: color-mix(in srgb, var(--color-err) 12%, transparent); }
+.ai-go { position: relative; margin: 4px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--color-fg); color: var(--color-bg); }
+.ai-go::before { content: ""; position: absolute; inset: -4px; }
+.ai-act.ai-go:last-child { border-radius: 9px; }
+.ai-go:hover { background: var(--color-ink); }
+.ai-go:focus-visible { outline-offset: 2px; }
+.ai-x { padding: 0; color: var(--color-muted); }
+
+/* The ring while the AI drives: 2 px of the accent round the frame; where the phone is edge to edge or fills the
+   window, on the screen's own edge. No other state has one. */
+#left[data-ring] .android-frame { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+:is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-frame { outline: none; }
+:is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-screen::after {
+	content: ""; position: absolute; inset: 0; z-index: 4; border: 2px solid var(--color-accent); border-radius: inherit; pointer-events: none;
+}
+
+/* The hand-over card: the badge itself, grown. Its row stays where it is (Stop at the same place), the question opens
+   under it over the phone's top. It starts outside the phone's screen, so an app cannot draw one like it. The screen
+   behind it dims. */
+.ai-bar[data-state="asks"] { background: var(--alert-bg); animation: ai-ask .22s cubic-bezier(.2, .8, .2, 1); box-shadow: 0 0 0 2px var(--color-warn), var(--alert-shadow); }
+.ai-bar:is([data-state="asks"], [data-state="accept"]):focus { outline: none; }
+.ai-bar[data-state="asks"]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.ai-bar:is([data-state="asks"], [data-state="accept"]) .ai-row { min-height: 48px; border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent); }
+.ai-bar[data-state="asks"] .ai-say { flex-wrap: wrap; row-gap: 2px; font-size: 14.5px; }
+.ai-bar[data-state="asks"] .ai-act:last-child { border-radius: 0 13px 0 0; }
+.ai-bar[data-state="asks"] .ai-ico { animation: ai-wave .9s ease-in-out .25s 1; }
+.ai-kind { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 7px; border: 1px solid color-mix(in srgb, var(--color-warn) 60%, transparent); border-radius: 999px; font: 600 12px/1.4 var(--font-sans); color: var(--color-warn); }
+.ai-ask { padding: 12px 14px 14px; }
+.ai-which { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--color-muted); }
+.ai-which svg { flex: none; }
+.ai-which b { min-width: 0; overflow: hidden; font: 600 13px/1.3 var(--font-mono); white-space: nowrap; text-overflow: ellipsis; color: var(--color-fg); }
+.ai-which span::before { content: "· "; }
+.ai-reason { margin-top: 8px; font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -.1px; text-wrap: balance; overflow-wrap: anywhere; }
+.ai-reason::before { content: "“"; }
+.ai-reason::after { content: "”"; }
+.ai-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.ai-choice {
+	display: flex; flex-direction: column; gap: 4px; padding: 11px 12px 12px; border: 1px solid var(--color-line-strong); border-radius: 11px;
+	background: color-mix(in srgb, var(--color-ink) 5%, transparent); text-align: left; cursor: pointer;
+}
+.ai-choice b { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--color-fg); }
+.ai-choice b svg { flex: none; }
+.ai-choice span { font-size: 12px; line-height: 1.4; color: var(--color-muted); }
+.ai-choice:hover { border-color: var(--color-muted); background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
+.ai-choice[data-main] { border-color: transparent; background: var(--color-fg); }
+.ai-choice[data-main] b { color: var(--color-bg); }
+.ai-choice[data-main] span { color: color-mix(in srgb, var(--color-bg) 78%, var(--color-fg)); }
+.ai-choice[data-main]:hover { background: var(--color-ink); }
+.ai-choice:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+#fb { transition: filter .2s; }
+#left[data-dim] #fb { filter: brightness(.55); }
+
+/* The accept card: the badge grows into it as into the hand-over card, the focus on the card. The phone stays usable
+   and is not dimmed (no AI acts yet). Its tone is the accent; the hand-over's is the warning. */
+.ai-bar[data-state="accept"] { --tone: var(--color-accent); background: var(--alert-bg); animation: ai-ask .22s cubic-bezier(.2, .8, .2, 1); box-shadow: 0 0 0 2px var(--color-accent), var(--alert-shadow); }
+.ai-bar[data-state="accept"]:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 4px; }
+.ai-bar[data-state="accept"] .ai-say { font-size: 14.5px; }
+.ai-bar[data-state="accept"] .ai-ico { background: var(--tone); color: var(--color-bg); box-shadow: none; }
+.ai-who { margin-top: 9px; font-size: 13px; color: var(--color-muted); }
+/* Its name as its client gives it: its own words, in quotes, plain text. */
+.ai-own { font: 600 13px/1.3 var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; quotes: none; }
+.ai-own::before { content: "“"; font-family: var(--font-sans); }
+.ai-own::after { content: "”"; font-family: var(--font-sans); }
+.ai-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 10px; padding: 9px 14px 10px; border-radius: 10px; background: color-mix(in srgb, var(--color-ink) 7%, transparent); font: 600 26px/1.2 var(--font-mono); letter-spacing: .02em; color: var(--color-fg); }
+.ai-words i { font-style: normal; color: var(--color-muted); }
+.ai-words-note { margin-top: 7px; font-size: 12.5px; line-height: 1.45; color: var(--color-fg); }
+.ai-notes { display: grid; gap: 6px; margin-top: 11px; padding: 8px 12px; border-radius: 9px; background: var(--color-hover); }
+.ai-notes li { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--color-fg); }
+.ai-notes svg { flex: none; margin-top: 2px; color: var(--color-muted); }
+.ai-yesno { margin-top: 12px; }
+.ai-yesno .ai-choice { flex-direction: row; align-items: center; justify-content: center; min-height: 44px; padding: 0 12px; }
+.ai-refuse-note { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--color-muted); }
+
+/* A narrow badge (a phone): 80 characters of a step in two lines, the choices one under the other. */
+@container (max-width: 399.98px) {
+	.ai-say { font-size: 12.5px; }
+	.ai-stop svg { display: none; }
+	.ai-act { padding: 0 11px; }
+	.ai-go { padding: 0 12px; }
+	.ai-choices { grid-template-columns: minmax(0, 1fr); }
+	.ai-choices.ai-yesno { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.ai-reason { font-size: 17px; }
+	.ai-words { font-size: 23px; }
+}
+@keyframes ai-ask { from { opacity: 0; translate: 0 -8px; } }
+@keyframes ai-wave { 25% { rotate: -14deg; } 75% { rotate: 14deg; } }
+@keyframes ai-fade { from { opacity: 0; } }
+/* Reduced motion: a card only fades in, and nothing breathes or waves. */
+@media (prefers-reduced-motion: reduce) {
+	.ai-bar:is([data-state="asks"], [data-state="accept"]) { animation: ai-fade .12s linear; }
+	.ai-bar .ai-ico, .ai-bar .ai-ico svg { animation: none; }
+	#fb { transition: none; }
+}
+/* A phone the AI opened that ended: its words in the screen's place, over the last picture. */
+.ai-end { z-index: 2; }
+
 /* The screen: the largest rectangle of its ratio in the stage, at most native size (--native), in both phases. The
    bezel (padding) sits in the stage's padding (negative margin), so the screen is android-layout.ts's size. */
 .android-frame {

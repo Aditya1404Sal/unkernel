@@ -31,7 +31,7 @@
 // (setPhonesApi), which PhonesDrawer.tsx calls through phonesApi. The AI panel reaches the AI's session and the link
 // through agentApi and agentLinkApi, as termApi.
 import { useSyncExternalStore } from "react";
-import type { AgentLink, LinkUi } from "./agent-link.ts";
+import type { AgentLink, LinkRow, LinkUi } from "./agent-link.ts";
 import type { AgentNet } from "./agent-net.ts";
 import type { AgentApi } from "./android-agent.ts";
 import type { AdbApi } from "./android-adb.ts";
@@ -57,7 +57,7 @@ import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
-	AFTER_SWITCH, AI_MARKS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab,
+	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab,
 	type Kept,
 } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
@@ -824,6 +824,8 @@ export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
  * landing when the Continue card's Choose another phone opened it.
  */
 export const phonesShown = (s: AndroidUi) => s.phones.open && (s.phase === "phone" || (s.phase === "landing" && s.phones.landing));
+/** A shared phone arrives in this tab: it shows no AI tile, panel or badge. */
+export const shareArrives = (s: AndroidUi) => arrives(s.receive);
 /** No AI tile or panel now: no phone runs, the session ended, or a share is received. */
 export const agentOff = (s: AndroidUi) => s.runningSince === null || s.ended || arrives(s.receive);
 /** The AI panel shows: open, and not off. */
@@ -944,13 +946,26 @@ export const uiAgentRelay = (relay: AdbUi["relay"]) => androidUi.set((s) => ({ a
 export const linkShown = (a: AgentUi): LinkUi | null => (a.link && !a.link.on && a.linked && a.link.state === "off" ? { ...a.link, state: "ended" } : a.link);
 /** The link field's text: the link's start and a few characters, while the mode is on. */
 export const linkField = (l: LinkUi | null): string | null => (l?.on && l.shown ? l.shown : null);
-/** The mode's switch: on makes a new link (only after the human check), off ends the link. */
+/** The mode's switch: on makes a new link (only after the human check) and ends a Stop's "AI stopped" row, off ends the link. */
 export async function agentSwitch(on: boolean): Promise<void> {
 	const link = agentLinkApi();
 	if (!link) return;
 	if (!on) return link.off("off");
-	if (androidUi.get().agent.human) await link.on();
+	if (!androidUi.get().agent.human) return;
+	if (agentOf(androidUi.get()).state === "stopped") agentApi()?.goOn();
+	await link.on();
 }
+/**
+ * The badge's Stop: an AI that holds the phone stops (on the person's phone its link goes off too: the session's
+ * linkOff); before it holds it (connecting after Accept) the person's link goes off.
+ */
+export function agentStop() {
+	const a = agentOf(androidUi.get());
+	if (a.state !== "off" && a.state !== "stopped") return agentApi()?.stop();
+	if (a.by === "person") agentLinkApi()?.off("stop");
+}
+/** One of the link's own rows in phone `phone`'s Steps: Accept and Refuse are the person's, the rest the link's. */
+export const uiLinkRow = (phone: number, r: LinkRow) => uiAgentStep(phone, LINK_ROWS[r], r === "accepted" || r === "refused" ? "person" : "link");
 /** Copy: the whole link to the clipboard; false when there is no link or the clipboard refused it. */
 export async function agentCopy(): Promise<boolean> {
 	const link = agentLinkApi();

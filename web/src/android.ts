@@ -153,6 +153,7 @@ import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
 import { pacedClock, pageClock } from "./agent-clock.ts";
 import { agentApps } from "./agent-apps.ts";
+import { agentTitle } from "./agent-badge.ts";
 import { agentLink } from "./agent-link.ts";
 import { AgentError } from "./agent-error.ts";
 import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
@@ -178,7 +179,7 @@ import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
@@ -195,7 +196,7 @@ import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, is
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
-import { FILES_ENDED, OPEN_NOT_SAVED, OPEN_UNREADABLE_TIP, RUNS_OTHER_OPEN, START_GONE, START_WAITS, openAskNote, openAskTitle, openMissed, openedHere, tabTitle } from "./wasmdroid-text.ts";
+import { FILES_ENDED, OPEN_NOT_SAVED, OPEN_UNREADABLE_TIP, RUNS_OTHER_OPEN, START_GONE, START_WAITS, openAskNote, openAskTitle, openMissed, openedHere } from "./wasmdroid-text.ts";
 import { piecesFor, runPieces, storedRun, waitIdle } from "./android-pieces.ts";
 import { prefetchVersion, switchSet } from "./android-prefetch-version.ts";
 import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
@@ -508,7 +509,7 @@ function startLink(vm: WorkerKernel) {
 	setAgentLinkApi(agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
 		facts: () => ({ name: androidUi.get().tab?.name ?? "phone", android: version, lite: false, screen: { w: W, h: H, dpi: DPI } }),
-		net, ui: (l) => uiAgentLink(phone, l, net.via),
+		net, ui: (l) => uiAgentLink(phone, l, net.via), row: (r) => uiLinkRow(phone, r),
 	}));
 }
 /** The machine's end turns the link off (bye "ended"): a new phone needs a new link. */
@@ -534,7 +535,7 @@ function startOpenedLink() {
 	const link = agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
 		facts: () => ({ name: androidUi.get().tab?.name ?? run.name, android: version, lite: run.facts.lite, screen: { w: W, h: H, dpi: DPI } }),
-		net, ui: (l) => uiAgentLink(phone, l, net.via),
+		net, ui: (l) => uiAgentLink(phone, l, net.via), row: (r) => uiLinkRow(phone, r),
 		opened: {
 			secret: run.secret, fp: run.facts.fp, starting: () => !openedRan,
 			save: () => saveAgain(() => phoneSave?.("save") ?? Promise.resolve("refused")),
@@ -2079,10 +2080,11 @@ androidUi.subscribe(() => {
 	onResChosen(res);
 });
 
-// The tab's title: its phone's name and Android version, "wasmdroid" before it has a phone.
+// The tab's title: its phone's name and Android version, "wasmdroid" before it has a phone; while a card of the AI is
+// up, what it asks (agent-badge.ts agentTitle).
 androidUi.subscribe(() => {
-	const t = androidUi.get().tab;
-	const title = t ? tabTitle(t.name, version) : "wasmdroid";
+	const s = androidUi.get(), t = s.tab;
+	const title = t ? agentTitle(t.name, version, agentOf(s)) : "wasmdroid";
 	if (document.title !== title) document.title = title;
 });
 
@@ -2209,6 +2211,8 @@ async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> 
  * as main()'s claim; null when nothing starts (the circle says why, or the refused tab closes itself).
  */
 async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: PhoneKey; held: Held; phones: PhoneEntry[] } | null> {
+	// The tab's phone is the AI's from here: its badge says what the tab waits for (the note), and the stage keeps its strip.
+	if (n !== null) uiAgent(n, () => ({ by: "agent" }));
 	let got: Awaited<ReturnType<typeof claimAgentPhone>> | null = null;
 	const r = await openTab({
 		took: agentTake, wisp: wispParam,

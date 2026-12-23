@@ -6,14 +6,17 @@
 // Internet choices; the root terminal's sheet and panel (the keyboard, the theme's palettes); and the side column with
 // the Debug panel (its track, gaps and motion; the Debug tile and its badge); the saved-phones drawer and the AI panel,
 // which take turns with Debug there (the AI tile in the controls row and the slim row), and the phone's name label in
-// the stage's top edge (its band in the phone's height).
+// the stage's top edge (its band in the phone's height), and the AI's badge (its strip, kept from the mode on to off).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { badgeStrip } from "../src/agent-badge.ts";
+import type { LinkUi } from "../src/agent-link.ts";
+import { AGENT_NONE, type AgentUi } from "../src/android-ui.ts";
 import {
-	EDGE_PAD_Y, EDGE_ROW_H, FLOOR_ROOM, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_FLOOR, STAGE_PAD_TOP, STAGE_PAD_Y, chooseLayout, landingStage, nativeSize,
+	BADGE_BESIDE, BADGE_PAD_STACK, BADGE_PAD_TOP, badgeBand, stageTop, EDGE_PAD_Y, EDGE_ROW_H, FLOOR_ROOM, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, SIDE_GAP, SIDE_KEEP, SIDE_STAGE_PX, SIDE_W, STACK_BELOW, STAGE_FLOOR, STAGE_PAD_TOP, STAGE_PAD_Y, chooseLayout, landingStage, nativeSize,
 	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX, wideStageWidth, widePhoneHeight,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -815,4 +818,62 @@ test("a stacked landing opens the drawer below the welcome card: the card makes 
 	assert.deepEqual(decls('#android[data-layout="stack"][data-phase="landing"] #welcome', at), { "anchor-name": "--welcome", "margin-bottom": "var(--side-h, 0px)" });
 	assert.deepEqual(decls('#android[data-layout="stack"][data-phase="landing"] #side', at), { "position-anchor": "--welcome", top: "anchor(bottom, 100%)" });
 	assert.deepEqual(decls(".android-welcome-choose"), { "align-self": "flex-start" });
+});
+
+test("layout: the stage keeps its place from the mode on to off", () => {
+	// One link's walk on a person's phone: the mode on, a card, Accept, the AI's states, a drop, a save, the AI gone, Stop.
+	const l = (state: LinkUi["state"]): LinkUi => ({ on: state !== "off", state, shown: null, words: state === "asking" ? ["maple", "river"] : null, who: null, path: null });
+	const ask = { kind: "password" as const, reason: "Type the password" };
+	const walk: Array<Partial<AgentUi>> = [
+		{ link: l("waiting") }, { link: l("asking") }, { link: l("connecting") }, { state: "accepted", link: l("connected") },
+		{ state: "driving", step: "Swipe up", link: l("connected") }, { state: "paused", link: l("connected") }, { state: "asking", ask, link: l("connected") },
+		{ state: "person", ask, link: l("connected") }, { state: "driving", step: "Swipe up", link: l("lost") }, { state: "saving", link: l("connected") },
+		{ link: l("ended") }, { state: "stopped", link: l("off"), linked: true },
+	];
+	const o = { hidden: false, viewer: false };
+	const top = (layout: "wide" | "stack", stageW: number, a: Partial<AgentUi>) => stageTop(layout, "phone", badgeBand(stageW, badgeStrip({ ...AGENT_NONE, ...a }, o)));
+	// 1440 x 900: the stage beside the column (940 px: the badge beside the name), with the side column open (508 px:
+	// under it), and stacked at 390 px.
+	const stages: Array<["wide" | "stack", number, number, number]> = [
+		["wide", wideStageWidth(1440, 420, false), STAGE_PAD_TOP, STAGE_PAD_TOP], ["wide", wideStageWidth(1440, 420, true), STAGE_PAD_TOP, BADGE_PAD_TOP], ["stack", 390, RUN_PAD_TOP, BADGE_PAD_STACK],
+	];
+	for (const [layout, w, off, kept] of stages) {
+		assert.equal(top(layout, w, {}), off, `${layout} ${w}: before the mode on`);
+		for (const a of walk) assert.equal(top(layout, w, a), kept, `${layout} ${w}: ${a.state ?? "off"} ${a.link?.state}`);
+		assert.equal(top(layout, w, { link: l("off"), linked: true }), off, `${layout} ${w}: after the mode off`);
+	}
+	assert.deepEqual([badgeBand(BADGE_BESIDE, true), badgeBand(BADGE_BESIDE - 1, true), badgeBand(2000, false)], ["beside", "under", null]);
+	assert.deepEqual([BADGE_BESIDE, BADGE_PAD_TOP, BADGE_PAD_STACK], [928, 104, 96]);
+	// A phone the AI opened keeps it always, also before its AI connects.
+	assert.equal(top("stack", 390, { by: "agent" }), BADGE_PAD_STACK);
+	// android.css draws the strip, and Phone.tsx sets the band on #left from its own width.
+	assert.equal(decls('#left[data-band="under"]')["--stage-pt"], `${BADGE_PAD_TOP}px`);
+	assert.equal(decls('#android[data-layout="stack"] #left[data-band="under"]')["--stage-pt"], `${BADGE_PAD_STACK}px`);
+	assert.equal(stageTop("stack", "landing", null), STAGE_PAD_Y);
+	assert.match(tsxSrc("Phone.tsx"), /data-band=\{badgeBand\(stageW, strip\) \?\? undefined\}/);
+});
+
+test("layout: at 390 px an 80-character step takes two lines and Stop stays in view", () => {
+	// At 390 px the stage is edge to edge, the badge 8 px in from each side, under its 400 px container's narrow rules.
+	assert.deepEqual([decls(".ai-top").left, decls(".ai-top").right], ["8px", "8px"]);
+	assert.equal(decls(".ai-top .ai-bar").width, "min(440px, 100%)");
+	assert.equal(decls(".ai-bar")["container-type"], "inline-size");
+	const narrow = css.indexOf("@container (max-width: 399.98px) {");
+	assert.ok(narrow > 0, "the badge's narrow rules");
+	assert.equal(decls(".ai-say", narrow)["font-size"], "12.5px");
+	assert.equal(decls(".ai-stop svg", narrow).display, "none");
+	assert.equal(decls(".ai-act", narrow).padding, "0 11px");
+	// The words wrap; Stop keeps its width, on the bar's own right end.
+	assert.equal(decls(".ai-text")["min-width"], "0");
+	assert.equal(decls(".ai-text")["overflow-wrap"], "anywhere");
+	assert.equal(decls(".ai-acts").flex, "none");
+	assert.equal(decls(".ai-act")["white-space"], "nowrap");
+	// The row: the say's padding (8 + 10), its 28 px icon and 10 px gap; Stop: 2 × 11 px, its 1 px edge and the word.
+	// Measured in Chrome at 390 px (12.5 px Geist): "Stop" STOP_W, the 80-character step after "AI · " STEP_W on one
+	// line, its widest word WORD_W; so it needs more than one line, and two hold it with a word's room to spare.
+	const STOP_W = 29, STEP_W = 470, WORD_W = 55;
+	const bar = 390 - 2 * 8, room = bar - (8 + 10 + 28 + 10) - (2 * 11 + 1 + STOP_W);
+	assert.ok(STEP_W > room, `${STEP_W} > ${room}`);
+	assert.ok(STEP_W + WORD_W <= 2 * room, `${STEP_W} + ${WORD_W} <= 2 × ${room}`);
+	assert.ok(8 + bar <= 390 - 8, "Stop's right end in the window");
 });

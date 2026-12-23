@@ -3,8 +3,8 @@
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
 // relay's, the root terminal's, the Debug panel's, the AI panel's and What's new's copy, without a DOM.
 
-import type { LinkUi } from "./agent-link.ts";
-import type { AdbUi, CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
+import type { LinkRow, LinkUi } from "./agent-link.ts";
+import type { AdbUi, AskKind, CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
 import type { CpuCount } from "./android-manifest.ts";
 import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
@@ -1079,3 +1079,46 @@ export const AI_SEES_TEXT = "This phone's screen, its apps' text, your app's log
 export const AI_STEPS = "Steps";
 export const AI_NO_STEPS = "No steps yet. They show here as the AI works.";
 export const AI_NOW = "now";
+/** The link's own rows in the Steps (agent-link.ts LinkRow): what the AI's program did, and the person's Accept and Refuse. */
+export const LINK_ROWS: Readonly<Record<LinkRow, string>> = {
+	asked: "An AI asked to connect", accepted: "You accepted", refused: "You refused", left: "The AI left", dropped: "The connection dropped",
+	back: "The connection is back", noPath: "The AI could not connect", old: "The AI's program is older than this page",
+};
+
+/**
+ * The badge over the stage (AgentBadge.tsx, agent-badge.ts badgeOf): each row as its bold start and the rest, for screen
+ * readers its name; the words open the AI panel.
+ */
+export const BADGE_LABEL = "The AI agent";
+export const BADGE_TIP = "Open the AI panel";
+export const BADGE_ROWS = {
+	linkOn: ["AI link on", " · waiting for an AI"], connecting: ["AI connecting…", ""], lost: ["AI connection lost", " · trying again"],
+	connected: ["AI connected", ""], paused: ["AI paused:", " you touched the phone"], asks: ["The AI needs you", ""], turn: ["Your turn:", " "],
+	stopped: ["AI stopped", ""], stoppedOff: ["AI stopped", " · the link is off"], saving: ["AI waits", " while the phone saves"],
+	accept: ["An AI wants to use this phone", ""], opened: ["The AI opened this phone.", " "],
+} as const;
+/** The driving row: "AI · <step>". */
+export const BADGE_AI = "AI";
+export const badgeStep = (step: string) => `${BADGE_AI} · ${step}`;
+/** Under "Your turn": the person's turn hides the phone from the AI. */
+export const BADGE_TURN_NOTE = "The AI sees nothing now.";
+/** The badge's buttons and the cards' choices. */
+export const BADGE_STOP = "Stop", BADGE_RESUME = "Resume AI", BADGE_BACK = "Hand back", BADGE_SHOW_SWITCH = "Show the switch", BADGE_DISMISS = "Close this message";
+export const ASK_MINE = "I'll do it";
+/** The second choice: "type" for a password or a code, "do" for the rest. */
+export const askLet = (kind: AskKind) => (kind === "password" || kind === "code" ? "Let the AI type it" : "Let the AI do it");
+export const ASK_MINE_NOTE = "The AI sees nothing of this phone until you hand back.";
+export const askLetNote = (kind: AskKind) => (kind === "payment"
+	? "The AI pays. If it needs a card number, it asks in its own chat. What it is given there, it sees. Choose this only if you are the one talking to it."
+	: "The AI will ask in its own chat. What it is given there, it sees. Choose this only if you are the one talking to it.");
+export const ASK_KINDS: Readonly<Record<AskKind, string>> = { password: "Password", code: "Code", payment: "Payment", captcha: "Captcha", confirm: "Confirm", other: "Other" };
+/** The cards' first line: the phone's name, then its Android. */
+export const cardAndroid = (v: AndroidVersion) => `Android ${v}`;
+/** The accept card: the AI's name as its client gives it, the two words, the notes, its choices. */
+export const ACCEPT_CALLS = "It calls itself";
+export const ACCEPT_WORDS_SR = "The check words: ";
+export const ACCEPT_WORDS_NOTE = "The AI shows two words too. Accept only if they are the same. Someone else's AI? Ask them for its words.";
+export const ACCEPT_NET = "While it is connected, this phone's internet goes through its computer. Apps' secure connections stay private, but that computer sees which sites this phone connects to.";
+export const ACCEPT_ADDR = "Your browser and its computer also see each other's internet address.";
+export const ACCEPT_LABEL = "Accept", REFUSE_LABEL = "Refuse";
+export const ACCEPT_REFUSE_NOTE = "Not an AI you expect? Refuse, or turn the link off and nobody can use it.";

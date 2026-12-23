@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the wide running panel's Tab order (src/android-focus.ts): rows from the top, left to right, page
-// order within one grid item, from the panel's geometry at 1440x900.
+// order within one grid item, from the panel's geometry at 1440x900; and the AI's cards (src/agent-badge.ts): the
+// focus on the card, its keys, and the phone's focus after a choice.
 //
 //   node --test web/test/android-focus.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { cardKey, cardTakesFocus, focusAfter } from "../src/agent-badge.ts";
 import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
 
 const L = 1004, R = 1218, OFF = 1348;
@@ -43,4 +46,28 @@ test("tabStep: the next or previous one, or out past either end", () => {
 	assert.equal(tabStep(2, 3, true), 1);
 	assert.equal(tabStep(2, 3, false), "out");
 	assert.equal(tabStep(0, 3, true), "out");
+});
+
+test("focus: each card takes the focus, cardKey makes Enter choose nothing, and the focus returns to the phone after Hand back, Accept or Refuse", () => {
+	// A card that comes up takes the focus once; the same card drawn again, or none, does not.
+	assert.equal(cardTakesFocus(null, "ask"), true);
+	assert.equal(cardTakesFocus(null, "accept"), true);
+	assert.equal(cardTakesFocus("accept", "ask"), true);
+	assert.equal(cardTakesFocus("ask", "ask"), false);
+	assert.equal(cardTakesFocus("ask", null), false);
+	// Enter or Space on the card itself chooses nothing; on a choice it presses it; other keys go their way.
+	assert.equal(cardKey("Enter", false), "nothing");
+	assert.equal(cardKey(" ", false), "nothing");
+	assert.equal(cardKey("Enter", true), "press");
+	assert.equal(cardKey(" ", true), "press");
+	assert.equal(cardKey("Tab", false), "press");
+	// After a card's choice and Hand back the phone has the focus; Show the switch gives it to the switch.
+	for (const b of ["accept", "refuse", "back", "mine", "ai", "dismiss"] as const) assert.equal(focusAfter(b), "phone", b);
+	assert.equal(focusAfter("show_switch"), "switch");
+	for (const b of ["stop", "resume", "go_on"] as const) assert.equal(focusAfter(b), "badge", b);
+	// The badge does so: the card's section takes the focus, its keys go through cardKey, the phone is the canvas.
+	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
+	assert.match(badge, /if \(cardTakesFocus\(was\.current, b\?\.card \?\? null\)\) bar\.current\?\.focus\(\{ preventScroll: true \}\);/);
+	assert.match(badge, /if \(cardKey\(e\.key, onButton\) === "nothing"\) e\.preventDefault\(\);/);
+	assert.match(badge, /document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\)/);
 });

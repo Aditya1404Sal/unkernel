@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The rule that picks the android page's layout: the phone beside a column ("wide") or above it ("stack").
 // All sizes are CSS px; pure functions, no DOM. android.css draws with these numbers (android-layout.test.ts reads it).
-// And where the files portal sits on the stage (portalPlace).
+// And where the files portal sits on the stage (portalPlace), and the AI badge's strip (badgeBand, stageTop).
 export type Size = { w: number; h: number };
 
 /**
@@ -24,6 +24,20 @@ export const landingStage = (room: number): number => Math.max(room - LANDING_PE
  * page while the phone runs. A stacked page before Start has no label (STAGE_PAD_Y).
  */
 export const STAGE_PAD_TOP = 54, RUN_PAD_TOP = 46;
+/**
+ * The AI's badge (AgentBadge.tsx) in the stage's top edge: beside the name label on a stage of BADGE_BESIDE px or more
+ * (in the label's band), else under it, where the stage's top padding grows to BADGE_PAD_TOP (BADGE_PAD_STACK stacked).
+ * The strip is kept while the badge may show (agent-badge.ts badgeStrip), so the phone does not move between its states.
+ */
+export const BADGE_BESIDE = 928, BADGE_PAD_TOP = 104, BADGE_PAD_STACK = 96;
+export type BadgeBand = "beside" | "under";
+/** Where the badge goes on a stage `stageW` px wide (Phone.tsx's data-band); null without the strip. */
+export const badgeBand = (stageW: number, strip: boolean): BadgeBand | null => (!strip ? null : stageW >= BADGE_BESIDE ? "beside" : "under");
+/** The stage's top padding (android.css's --stage-pt): the name label's band, or the badge's strip under it. */
+export function stageTop(layout: "wide" | "stack", phase: "landing" | "phone", band: BadgeBand | null): number {
+	if (band === "under") return layout === "wide" ? BADGE_PAD_TOP : BADGE_PAD_STACK;
+	return layout === "wide" ? STAGE_PAD_TOP : phase === "phone" ? RUN_PAD_TOP : STAGE_PAD_Y;
+}
 /** Wide, while the side column (the Debug panel, the saved-phones drawer or the AI panel) is open: its track, the gaps beside it and the stage's side padding. */
 export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
 /** With the side column open, a wide page stays wide while its phone keeps this share of its closed height. */

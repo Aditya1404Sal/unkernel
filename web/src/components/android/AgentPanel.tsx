@@ -14,12 +14,12 @@ import { TEST_SITE } from "../../wasmdroid.ts";
 import {
 	AI_BROWSER, AI_COPY_REFUSED, AI_GO_ON, AI_LABEL, AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET, AI_NET_NOW, AI_NOW,
 	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, relayNote, setupLines, type RelayOs,
+	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, relayNote, setupLines, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import {
 	BotIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, KeyboardIcon, LinkIcon, PersonIcon, PhonesIcon, PointerIcon, SlidersIcon, StopIcon,
-	SwipeIcon,
+	SwipeIcon, UnlinkIcon,
 } from "../icons.tsx";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd, startOs } from "./RelaySheet.tsx";
@@ -177,10 +177,12 @@ const clockOf = (at: number) => {
 	const d = new Date(at);
 	return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 };
-/** A step's icon: the person's, the link's, or the AI's by its verb. */
+/** The link's rows of a connection that did not hold: a broken link. */
+const UNLINKED: ReadonlySet<string> = new Set([LINK_ROWS.dropped, LINK_ROWS.noPath, LINK_ROWS.old]);
+/** A step's icon: the person's, the link's (a broken one for a drop, no path or an older program), or the AI's by its verb. */
 function stepIcon(s: AgentStep): ReactNode {
 	if (s.by === "person") return <PersonIcon size={14} />;
-	if (s.by === "link") return <LinkIcon size={14} />;
+	if (s.by === "link") return UNLINKED.has(s.text) ? <UnlinkIcon size={14} /> : <LinkIcon size={14} />;
 	const t = s.text;
 	if (t.startsWith("Needs you")) return <HandIcon size={14} />;
 	if (/^(Tap|Long press) /.test(t)) return <PointerIcon size={14} />;

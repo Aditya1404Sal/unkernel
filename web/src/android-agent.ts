@@ -85,7 +85,7 @@ interface Run { tool: AgentTool; ac: AbortController; ended: Promise<void> }
 interface Plan { step: string | null; work: (s: AbortSignal) => Promise<Record<string, unknown>> }
 
 /** One line of plain text, at most max code points: no control or direction characters, spaces folded. */
-const plain = (s: string, max: number) => [...s.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim()].slice(0, max).join("");
+export const plain = (s: string, max: number) => [...s.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim()].slice(0, max).join("");
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function agentSession(o: {

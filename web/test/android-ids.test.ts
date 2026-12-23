@@ -564,7 +564,7 @@ test("names: Download, Share and Download status carry the tab's name", () => {
 	assert.ok(!/name: \(\) => null/.test(src));
 	assert.match(fnBody(src, "async function downloadOf("), /const m = \{ \.\.\.saved\.manifest, \.\.\.\(name \? \{ name \} : \{\}\) \};[^]*fileName\(m\)/);
 	assert.match(fnBody(src, "async function sendSaved("), /manifest: \{ \.\.\.saved\.manifest, name: androidUi\.get\(\)\.tab!\.name \}/);
-	assert.match(src, /const title = t \? tabTitle\(t\.name, version\) : "wasmdroid";\n\tif \(document\.title !== title\) document\.title = title;/);
+	assert.match(src, /const title = t \? agentTitle\(t\.name, version, agentOf\(s\)\) : "wasmdroid";\n\tif \(document\.title !== title\) document\.title = title;/);
 });
 
 test("names: a phone's name never reaches a status line, the facts, a report or a server", () => {

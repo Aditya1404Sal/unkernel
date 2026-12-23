@@ -44,6 +44,8 @@ const TEXT = {
 } as const;
 
 export type LinkState = "off" | "waiting" | "asking" | "connecting" | "connected" | "lost" | "no_path" | "ended" | "old";
+/** The link's own rows for the panel's Steps: an AI asked, the person's Accept and Refuse, the AI gone, a drop and its end, no path, an older program. */
+export type LinkRow = "asked" | "accepted" | "refused" | "left" | "dropped" | "back" | "noPath" | "old";
 /** The panel's view: the mode, the state, the link's start only, the card's words and the AI's name, the path. */
 export interface LinkUi { on: boolean; state: LinkState; shown: string | null; words: readonly [string, string] | null; who: string | null; path: Via | null }
 
@@ -108,6 +110,8 @@ export function agentLink(o: {
 	facts: () => { name: string; android: AndroidVersion; lite: boolean; screen: { w: number; h: number; dpi: number } };
 	net: AgentNet;
 	ui: (l: LinkUi) => void;
+	/** A row for the Steps, once per event. */
+	row?: (r: LinkRow) => void;
 	opened?: OpenedLink;
 }): AgentLink {
 	const { env } = o;
@@ -169,9 +173,23 @@ export function agentLink(o: {
 	// An opened tab's link is the AI's own: nothing of it to show, and no card's words.
 	const shownOf = () => (secret && !op ? linkOf(origin, secret).slice(0, linkOf(origin, "").length + 4) : null);
 	const publish = () => o.ui({ on, state, shown: shownOf(), words: op ? null : seat?.words ?? null, who: seat?.who ?? null, path: live ? path : null });
+	const row = (r: LinkRow) => o.row?.(r);
+	/** The new state; a card, a drop, its end, no path and an older program write their row as they come. */
 	const to = (s: LinkState) => {
+		const was = state;
 		state = s;
+		if (s !== was) {
+			if (s === "asking") row("asked");
+			else if (s === "lost") row("dropped");
+			else if (s === "connected" && was === "lost") row("back");
+			else if (s === "no_path") row("noPath");
+			else if (s === "old") row("old");
+		}
 		publish();
+	};
+	/** The AI's program went while it asked, connected or held the phone. */
+	const leftRow = (had: boolean, was: LinkState) => {
+		if (had || was === "asking" || was === "connecting" || was === "connected" || was === "lost") row("left");
 	};
 
 	const say = (m: ClientMsg) => {
@@ -632,6 +650,7 @@ export function agentLink(o: {
 		joiner = null;
 		closePeer();
 		letGo("link_lost");
+		row("left");
 		to("ended");
 	};
 
@@ -648,6 +667,7 @@ export function agentLink(o: {
 				seat = null;
 				joiner = null;
 				closePeer();
+				leftRow(holding, state);
 				if (holding) letGo("link_lost");
 				to("ended");
 			});
@@ -656,12 +676,15 @@ export function agentLink(o: {
 			arm("seat", SEAT_MS, () => {
 				seat = null;
 				closePeer();
+				leftRow(false, state);
 				to("waiting");
 			});
 		}
 	};
 	const agentCancel = (why?: string) => {
 		const had = holding;
+		// The room's own ends (the card's 10 minutes, no path) are not the AI leaving.
+		if (why !== "expired" && why !== "no-path") leftRow(had, state);
 		seat = null;
 		closePeer();
 		stop("no-path");
@@ -675,6 +698,7 @@ export function agentLink(o: {
 		seat = null;
 		closePeer();
 		stop("no-path");
+		if (why !== "old") leftRow(had, was);
 		if (had) letGo("link_ended");
 		if (why === "old") to("old");
 		else if (had || was === "connecting" || was === "connected" || was === "lost") to("ended");
@@ -924,10 +948,12 @@ export function agentLink(o: {
 			steps = steps.then(() => (on && h.p === pc ? apply(h.p, h.sdp) : undefined)).catch(fault);
 			tell();
 			armNoPath();
+			row("accepted");
 			to("connecting");
 		},
 		refuse() {
 			if (!on || state !== "asking" || !seat) return;
+			row("refused");
 			say({ t: "refuse", why: TEXT.refused });
 			seat = null;
 			closePeer();

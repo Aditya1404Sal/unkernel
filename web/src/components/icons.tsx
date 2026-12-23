@@ -126,6 +126,24 @@ export const HandIcon = (p: P) => (
 export const SwipeIcon = (p: P) => <Icon {...p}><path d="M12 20V4M6.5 9.5 12 4l5.5 5.5" /></Icon>;
 /** A clock face: a wait. */
 export const ClockIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></Icon>;
+/** A broken chain: the AI's connection dropped. */
+export const UnlinkIcon = (p: P) => (
+	<Icon {...p}><path d="M11 6.6l1.7-1.7a4 4 0 0 1 5.7 5.7l-1.7 1.7" /><path d="M13 17.4l-1.7 1.7a4 4 0 0 1-5.7-5.7l1.7-1.7" /><path d="M3.5 3.5l2.5 2.5M20.5 20.5 18 18M8.5 3v2M3 8.5h2" /></Icon>
+);
+/** Two arrows, one each way: the AI connecting. */
+export const SwapIcon = (p: P) => <Icon {...p}><path d="M4 8h14M14.5 4.5 18 8l-3.5 3.5" /><path d="M20 16H6M9.5 12.5 6 16l3.5 3.5" /></Icon>;
+/** An eye struck through: the AI sees nothing during the person's turn. */
+export const EyeOffIcon = (p: P) => (
+	<Icon {...p}><path d="M3.5 3.5l17 17M10.7 6.1A9.7 9.7 0 0 1 12 6c5.6 0 9 6 9 6a16 16 0 0 1-2.5 3.1M6.3 7.7A16 16 0 0 0 3 12s3.4 6 9 6a9.2 9.2 0 0 0 3.7-.8M9.9 10a3 3 0 0 0 4.1 4.1" /></Icon>
+);
+/** A map pin: an internet address. */
+export const PlaceIcon = (p: P) => <Icon {...p}><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></Icon>;
+/** The kinds of the AI's ask: a lock (a password), a hash (a code), a card (a payment), a ticked box (a captcha), three dots (anything else). */
+export const LockIcon = (p: P) => <Icon {...p}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></Icon>;
+export const HashIcon = (p: P) => <Icon {...p}><path d="M5 9h14M5 15h14M10 4.5 8 19.5M16 4.5l-2 15" /></Icon>;
+export const CardIcon = (p: P) => <Icon {...p}><rect x="2.5" y="5.5" width="19" height="13" rx="2" /><path d="M2.5 10h19M6 14.5h4" /></Icon>;
+export const CaptchaIcon = (p: P) => <Icon {...p}><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="m8 12.2 2.8 2.8L16 9.5" /></Icon>;
+export const DotsIcon = (p: P) => <Icon {...p}><path d="M6 12h.01M12 12h.01M18 12h.01" /></Icon>;
 /** Two crossing arrows: the Save card's New name. */
 export const NewNameIcon = (p: P) => <Icon {...p}><path d="M16 3.5h4.5V8M4 20 20.5 3.5M20.5 16v4.5H16M14.5 14.5l6 6M4 4l5 5" /></Icon>;
 /** An arrow pointing left: Back (the android page's dock). */
