@@ -13,7 +13,7 @@
 // The platform starts the worker (Platform.spawnWorker: node/worker.ts,
 // web/worker.ts).
 
-import { isDiskSpec, isNetSpec, startTailscale, type DiskSpec, type DiskState, type NetSpec, type SkippedDisk } from "./devices.ts";
+import { isDiskSpec, isNetSpec, startTailscale, type DiskSpec, type DiskState, type NetSpec, type NetUse, type SkippedDisk } from "./devices.ts";
 import type { TailscaleClient } from "./tailscale/client.ts";
 import { distroSpecOf, readOnlySpec, type DistroInfo } from "./distro.ts";
 import type { DisplayFrame, DisplayMode, DisplayOption, DisplaySize } from "./display.ts";
@@ -808,6 +808,12 @@ export class WorkerKernel implements KernelHandle {
 		if (!this.#result) this.#endpoint.post({ t: "net-shape", shape: s });
 	}
 
+	async netUse(to: NetUse): Promise<void> {
+		// The port goes in the transfer list (the endpoint's type lists only buffers).
+		if ("port" in to) await this.#diskMsg((id) => ({ t: "net-use", id, port: to.port }), [to.port as unknown as ArrayBuffer]);
+		else await this.#diskMsg((id) => ({ t: "net-use", id, servers: [...to.servers] }));
+	}
+
 	/** Set the console window size; the guest's foreground process gets SIGWINCH. */
 	resize(cols: number, rows: number): void {
 		if (this.#result) return;
@@ -1201,12 +1207,12 @@ export class WorkerKernel implements KernelHandle {
 		return this.#diskMsg((id) => ({ t: "disk", id, index, op }));
 	}
 
-	#diskMsg(msg: (id: number) => ToWorker): Promise<unknown> {
+	#diskMsg(msg: (id: number) => ToWorker, transfer?: ArrayBuffer[]): Promise<unknown> {
 		if (this.#result) return Promise.reject(new Error(`the kernel has exited (${this.#result.reason})`));
 		const id = this.#nextSync++;
 		return new Promise((resolve, reject) => {
 			this.#diskOps.set(id, { resolve, reject });
-			this.#endpoint.post(msg(id));
+			this.#endpoint.post(msg(id), transfer);
 		});
 	}
 

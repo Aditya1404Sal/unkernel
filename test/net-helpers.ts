@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // Test helpers for the network stack: synthetic guest frames, a stack whose
-// output is parsed and checksum-checked, a TCP echo run, a fake Wisp server.
+// output is parsed and checksum-checked, a TCP echo run, a fake Wisp server
+// and a page's end of a Wisp port piped to one.
 import assert from "node:assert/strict";
 import { createServer, type AddressInfo } from "node:net";
 import { createServer as createHttpServer } from "node:http";
@@ -223,14 +224,53 @@ export const collect = (b: NetBackend, host: string, port: number) => {
 	let resolveClose!: (e: Error | null) => void;
 	const r = {
 		data: "",
+		closes: 0,
 		closed: new Promise<Error | null>((res) => { resolveClose = res; }),
 		h: undefined as unknown as ReturnType<NetBackend["connect"]>,
 	};
 	r.h = b.connect({ host, port }, {
 		onConnect() {}, onEnd() {}, onDrain() {},
 		onData: (u8) => { r.data += Buffer.from(u8).toString(); },
-		onClose: (err) => resolveClose(err),
+		onClose: (err) => { r.closes++; resolveClose(err); },
 	});
 	return r;
 };
+
+/**
+ * The page's end of a portSocket (net-port.ts) piped to the Wisp server at `url`: a WebSocket per "open", closed
+ * at "close"; `ctl` lists the control messages in order, end() is the page's side ending ("closed").
+ */
+export function pipePort(port: MessagePort, url: string) {
+	let ws: WebSocket | null = null;
+	const p = {
+		ctl: [] as string[],
+		end() {
+			ws?.close();
+			ws = null;
+			port.postMessage({ t: "closed" });
+		},
+		close() {
+			ws?.close();
+			port.close();
+		},
+	};
+	port.onmessage = (e: MessageEvent) => {
+		const d = e.data as ArrayBuffer | { t: string };
+		if (d instanceof ArrayBuffer) return ws?.send(d);
+		p.ctl.push(d.t);
+		if (d.t === "close") {
+			ws?.close();
+			ws = null;
+		} else if (d.t === "open") {
+			const s = (ws = new WebSocket(url));
+			s.binaryType = "arraybuffer";
+			s.onmessage = (m) => {
+				if (ws !== s) return;
+				const b = m.data as ArrayBuffer;
+				port.postMessage(b, [b]);
+			};
+		}
+	};
+	return p;
+}
 

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for shapedBackend() (net-shape.ts) against a fake backend and a fake clock: the rate and the delay each
-// way, a switch to a faster shape, the pass-through, and a connection's `buffered`.
+// way, a switch to a faster shape, the pass-through, a connection's `buffered`, and the shape kept across a NetSwitch.
 //
 //   node --test test/net-shape.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { NetBackend, NetConnection, NetConnectionEvents } from "../js/core/net.ts";
 import { SHAPE_CAP, shapedBackend, type ShapeClock } from "../js/core/net-shape.ts";
+import { NetSwitch, buildNet, type DeviceRegistry, type NetSpec } from "../js/core/devices.ts";
 
 /** A clock the test moves: timers run in order of their time as `advance` passes it. */
 function fakeClock() {
@@ -306,4 +307,25 @@ test("shape: a connection's events do not wait while another's download owes the
 	assert.ok(at("data") <= 100 + 200 + (MSG * 8000) / SLOW.bps + 1, `data at ${at("data")} ms`);
 	assert.ok(at("end") <= 1700 + 200 + 1, `end at ${at("end")} ms`);
 	assert.ok(at("close") <= 1700 + 200 + 1, `close at ${at("close")} ms`);
+});
+
+test("shape: a switch keeps the network preset", async () => {
+	const made: ReturnType<typeof fakeBackend>[] = [];
+	const registry: DeviceRegistry = { disks: {}, backends: { wisp: () => { const f = fakeBackend(); made.push(f); return f.backend; } } };
+	const ctx = { module: undefined as unknown as WebAssembly.Module, log: () => {}, onDiskError: () => {} };
+	const spec: NetSpec = { kind: "net", backend: { kind: "wisp", servers: "ws://a.test/" } };
+	const stack = buildNet(spec, registry, ctx)!;
+	const sw = new NetSwitch(stack, spec, registry, ctx);
+	sw.shape({ bps: 400_000, rttMs: 400 });
+	await sw.use({ servers: ["ws://b.test/"] });
+	assert.equal(made.length, 2);
+	const c = stack.backend.connect({ host: "x", port: 1 }, guestEvents().ev);
+	c.write(new Uint8Array(1000));
+	assert.equal(c.buffered, 1000, "the preset holds the new backend's bytes");
+	assert.equal(made[1]!.written.length, 0);
+	// A preset changed after the switch reaches the new backend.
+	sw.shape(null);
+	assert.equal(c.buffered, 0);
+	assert.equal(made[1]!.written.length, 1);
+	assert.equal(made[0]!.written.length, 0);
 });

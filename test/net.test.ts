@@ -14,9 +14,12 @@ import { fold, sum16 } from "../js/core/net-checksum.ts";
 import { RemoteTunnel } from "../js/core/net-tunnel.ts";
 import { wispBackend } from "../js/core/net-wisp.ts";
 import { fetchRoutes } from "../js/core/net-fetch.ts";
+import { NetSwitch, buildNet, coreDevices, type DeviceRegistry, type NetSpec } from "../js/core/devices.ts";
+import { serveKernel } from "../js/core/worker-serve.ts";
+import type { FromWorker, ToWorker } from "../js/core/worker-protocol.ts";
 import { directBackend } from "../js/node/net.ts";
 import { acceptWebSocket } from "./ws-server.ts";
-import { GUEST, GUEST_MAC, collect, csum, echoTest, eth, ipv4, mkStack, parse, tcp, udp, until, withWisp } from "./net-helpers.ts";
+import { GUEST, GUEST_MAC, collect, csum, echoTest, eth, ipv4, mkStack, parse, pipePort, tcp, udp, until, withWisp } from "./net-helpers.ts";
 
 test("Internet checksum covers short and full-size packets at an odd offset", () => {
 	const bytes = Uint8Array.from({ length: 65537 }, (_, i) => (i * 73 + (i >>> 8)) & 255);
@@ -542,6 +545,185 @@ test("Wisp handshake headers: none by default, `headers` sent as given", async (
 		srv.closeAllConnections();
 		srv.close();
 	}
+});
+
+test("wisp: the socket option replaces new WebSocket for every url", async () => {
+	await withWisp(async (_b, seen, url) => {
+		const asked: string[] = [];
+		// Neither name is a URL new WebSocket() takes: only the option can reach the server.
+		const b = wispBackend(["wisp-a:", "wisp-b:"], { socket: (u) => { asked.push(u); return new WebSocket(url); } });
+		try {
+			const c = collect(b, "echo.test", 7);
+			c.h.write(new TextEncoder().encode("hi bye"));
+			assert.equal(await c.closed, null);
+			assert.equal(c.data, "hi bye");
+			assert.deepEqual(asked, ["wisp-a:", "wisp-b:"]);
+			assert.deepEqual(seen.hosts, ["echo.test:7"]);
+		} finally {
+			b.close();
+		}
+	});
+});
+
+// --- a running machine's Wisp moved (NetSwitch, KernelHandle.netUse()) ---
+
+const devCtx = { module: undefined as unknown as WebAssembly.Module, log: () => {}, onDiskError: () => {} };
+const wispSpec = (url: string, routes?: Record<string, string>): NetSpec => ({ kind: "net", backend: { kind: "wisp", servers: [url], ...(routes && { routes }) } });
+/** A stack built from `spec` as a boot builds it, and its switch. */
+function switchable(spec: NetSpec, registry: DeviceRegistry = coreDevices) {
+	const stack = buildNet(spec, registry, devCtx)!;
+	return { stack, sw: new NetSwitch(stack, spec, registry, devCtx) };
+}
+const enc = (s: string) => new TextEncoder().encode(s);
+
+test("net-use: to a port, the open streams close once and the next stream goes over the port", async () => {
+	await withWisp(async (_a, seenA, urlA) => withWisp(async (_b, seenB, urlB) => {
+		const { stack, sw } = switchable(wispSpec(urlA));
+		const { port1, port2 } = new MessageChannel();
+		const pipe = pipePort(port2, urlB);
+		try {
+			const old = collect(stack.backend, "echo.test", 7);
+			old.h.write(enc("hi"));
+			await until(() => old.data === "hi");
+			await sw.use({ port: port1 });
+			assert.match((await old.closed)!.message, /wisp connection closed/);
+			const next = collect(stack.backend, "echo.test", 8);
+			next.h.write(enc("over the port bye"));
+			assert.equal(await next.closed, null);
+			assert.equal(next.data, "over the port bye");
+			await new Promise((r) => setTimeout(r, 50));
+			assert.equal(old.closes, 1);
+			assert.deepEqual(seenA.hosts, ["echo.test:7"]);
+			assert.deepEqual(seenB.hosts, ["echo.test:8"]);
+			assert.deepEqual(pipe.ctl, ["open"]);
+		} finally {
+			stack.backend.close?.();
+			pipe.close();
+			port1.close();
+		}
+	}));
+});
+
+test("net-use: back to servers, the next stream reaches the server, and a name resolved before keeps its fake address", async () => {
+	await withWisp(async (_a, _seenA, urlA) => withWisp(async (_b, seenB, urlB) => {
+		const { stack, sw } = switchable(wispSpec(urlA));
+		const { port1, port2 } = new MessageChannel();
+		const pipe = pipePort(port2, urlA);
+		try {
+			const [echo] = await stack.backend.lookup("echo.test");
+			await sw.use({ port: port1 });
+			assert.deepEqual(await stack.backend.lookup("echo.test"), [echo]);
+			const p = collect(stack.backend, echo!, 7);
+			p.h.write(enc("p"));
+			await until(() => p.data === "p");
+			await sw.use({ servers: [urlB] });
+			assert.match((await p.closed)!.message, /wisp connection closed/);
+			await until(() => pipe.ctl.length === 2);
+			assert.deepEqual(pipe.ctl, ["open", "close"]);
+			// The guest's cached answer from before both switches still means its name.
+			const back = collect(stack.backend, echo!, 9);
+			back.h.write(enc("back bye"));
+			assert.equal(await back.closed, null);
+			assert.equal(back.data, "back bye");
+			assert.deepEqual(seenB.hosts, ["echo.test:9"]);
+			assert.deepEqual(await stack.backend.lookup("echo.test"), [echo]);
+			const [fresh] = await stack.backend.lookup("new.test");
+			assert.notEqual(fresh, echo);
+		} finally {
+			stack.backend.close?.();
+			pipe.close();
+			port1.close();
+		}
+	}));
+});
+
+test("net-use: the fetch routes and the network shape in force survive the switch", async () => {
+	const http = createHttpServer((req, res) => res.end(`routed ${req.url}`));
+	await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+	try {
+		await withWisp(async (_a, _seenA, urlA) => withWisp(async (_b, seenB, urlB) => {
+			const { stack, sw } = switchable(wispSpec(urlA, { "files.test": `http://127.0.0.1:${(http.address() as AddressInfo).port}/base` }));
+			try {
+				sw.shape({ bps: 1_000_000, rttMs: 400 });
+				await sw.use({ servers: [urlB] });
+				const [ip] = await stack.backend.lookup("files.test");
+				assert.match(ip!, /^198\.51\.100\./, "a routed name's address");
+				const c = collect(stack.backend, ip!, 80);
+				const req = enc("GET /x HTTP/1.1\r\nHost: files.test\r\nConnection: close\r\n\r\n");
+				c.h.write(req);
+				assert.equal(c.h.buffered, req.length, "the shape holds the request");
+				sw.shape(null);
+				assert.equal(await c.closed, null);
+				assert.match(c.data, /^HTTP\/1\.1 200 [\s\S]*routed \/base\/x$/);
+				assert.deepEqual(seenB.hosts, []);
+			} finally {
+				stack.backend.close?.();
+			}
+		}));
+	} finally {
+		http.closeAllConnections();
+		http.close();
+	}
+});
+
+test("net-use: two switches at once run one after the other", async () => {
+	await withWisp(async (_a, _seenA, urlA) => withWisp(async (_b, seenB, urlB) => {
+		const { stack, sw } = switchable(wispSpec(urlA));
+		const { port1, port2 } = new MessageChannel();
+		const pipe = pipePort(port2, urlA);
+		try {
+			const old = collect(stack.backend, "echo.test", 7);
+			old.h.write(enc("a"));
+			await until(() => old.data === "a");
+			const order: number[] = [];
+			const first = sw.use({ port: port1 }).then(() => order.push(1));
+			const second = sw.use({ servers: [urlB] }).then(() => order.push(2));
+			await Promise.all([first, second]);
+			assert.deepEqual(order, [1, 2]);
+			assert.match((await old.closed)!.message, /wisp connection closed/);
+			const next = collect(stack.backend, "echo.test", 8);
+			next.h.write(enc("bye"));
+			assert.equal(await next.closed, null);
+			assert.deepEqual(seenB.hosts, ["echo.test:8"]);
+			await new Promise((r) => setTimeout(r, 50));
+			assert.deepEqual(pipe.ctl, [], "the port's backend was replaced before it opened");
+			assert.equal(old.closes, 1);
+		} finally {
+			stack.backend.close?.();
+			pipe.close();
+			port1.close();
+		}
+	}));
+});
+
+test("net-use: a machine with no network rejects and changes nothing", async () => {
+	// The kernel worker with no machine (or one without a network).
+	const sent: FromWorker[] = [];
+	let send: (m: ToWorker) => void = () => {};
+	serveKernel({ post: (m) => void sent.push(m), listen: (h) => { send = h; } });
+	const { port1, port2 } = new MessageChannel();
+	const heard: unknown[] = [];
+	port2.onmessage = (e) => heard.push(e.data);
+	try {
+		send({ t: "net-use", id: 3, port: port1 });
+		send({ t: "net-use", id: 4, servers: ["ws://127.0.0.1:1/"] });
+		await new Promise((r) => setTimeout(r, 50));
+		const why = "net-use: the machine has no network";
+		assert.deepEqual(sent.filter((m) => m.t !== "ready"), [
+			{ t: "disk-result", id: 3, ok: false, error: why }, { t: "disk-result", id: 4, ok: false, error: why }]);
+		assert.deepEqual(heard, []);
+	} finally {
+		port1.close();
+		port2.close();
+	}
+
+	// A switch that cannot build its backend (no Wisp on this platform, no servers) leaves the stack as it was.
+	const backend = { connect() { throw new Error("no backend"); }, lookup: async () => [] } as unknown as NetBackend;
+	const { stack, sw } = switchable({ kind: "net", backend: { kind: "direct" } }, { disks: {}, backends: { direct: () => backend } });
+	const was = stack.backend;
+	await assert.rejects(sw.use({ servers: ["ws://127.0.0.1:1/"] }), /network backend "wisp" is not available/);
+	await assert.rejects(switchable(wispSpec("ws://127.0.0.1:1/")).sw.use({ servers: [] }), /no Wisp servers/);
+	assert.equal(stack.backend, was);
 });
 
 // --- a layer-3 tunnel beside the backend (net-tunnel.ts) ---

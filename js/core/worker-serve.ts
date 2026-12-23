@@ -27,7 +27,7 @@
 // kernel. The message handlers below stay, for the frames' fallback and for
 // owners that send messages anyway.
 
-import { diskState, type DeviceRegistry, type DiskState } from "./devices.ts";
+import { NO_NETWORK, diskState, type DeviceRegistry, type DiskState } from "./devices.ts";
 import { createKernelOn, type InstanceStats, type KernelInstance, type Platform } from "./instance.ts";
 import type { ExitResult, Kernel } from "./kernel.ts";
 import { DistroDisk } from "./distro.ts";
@@ -35,7 +35,6 @@ import { BaseDisk, CowDisk, type BlockDevice, type FrontReader } from "./block.t
 import { httpBaseOf } from "./remap.ts";
 import { OpfsDisk } from "./opfs-disk.ts";
 import { BootError } from "./load.ts";
-import { NetStack } from "./net.ts";
 import type { NetShape } from "./net-shape.ts";
 import { RemoteTunnel } from "./net-tunnel.ts";
 import type { DisplayMode, DisplaySize } from "./display.ts";
@@ -281,12 +280,9 @@ export function refusalBridge(post: (msg: FromWorker) => void): { ask(status: nu
 export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}): void {
 	let instance: KernelInstance | undefined;
 	let tunnel: RemoteTunnel | undefined;
-	/** The last "net-shape", applied to the kernel built after it too. */
+	/** The last "net-shape", applied to the kernel built after it too, and kept by a "net-use". */
 	let netShape: NetShape | null = null;
-	const shapeNet = () => {
-		const b = instance?.net instanceof NetStack ? instance.net.backend : undefined;
-		if (b && "shape" in b) (b as { shape(s: NetShape | null): void }).shape(netShape);
-	};
+	const shapeNet = () => instance?.netSwitch?.shape(netShape);
 	let booting = false;
 	const abort = new AbortController();
 	const post = (msg: FromWorker, transfer?: ArrayBuffer[]) => port.post(msg, transfer);
@@ -879,6 +875,14 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 			netShape = msg.shape;
 			shapeNet();
 			break;
+		case "net-use": {
+			const { id } = msg;
+			const to = "port" in msg ? { port: msg.port } : { servers: msg.servers };
+			(instance ? instance.netUse(to) : Promise.reject(new Error(NO_NETWORK))).then(
+				() => post({ t: "disk-result", id, ok: true }),
+				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
+			break;
+		}
 		case "serial":
 			if (instance) for (const m of msg.ops) instance.kernel.serial.receive(m);
 			break;

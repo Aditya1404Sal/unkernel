@@ -47,6 +47,8 @@ export interface WispBackendOptions {
 	 * the server.
 	 */
 	lookup?: (name: string) => Promise<string[]>;
+	/** A WebSocket-shaped transport for each URL in place of `new WebSocket(url)` (net-port.ts portSocket); `headers` are not sent. */
+	socket?: (url: string) => WebSocket;
 }
 
 /** Browsers (window or worker) cannot set WebSocket handshake headers. */
@@ -143,7 +145,7 @@ export function wispBackend(url: string | readonly string[], opts: WispBackendOp
 			const timer = setTimeout(fail, HANDSHAKE_TIMEOUT_MS);
 			for (const u of urls) {
 				let s: WebSocket;
-				try { s = new WebSocket(u, wsInit); } catch { if (--pending === 0) fail(); continue; }
+				try { s = opts.socket ? opts.socket(u) : new WebSocket(u, wsInit); } catch { if (--pending === 0) fail(); continue; }
 				sockets.push(s);
 				s.binaryType = "arraybuffer";
 				s.onerror = () => {};

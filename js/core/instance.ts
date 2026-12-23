@@ -32,7 +32,7 @@ import { Kernel, bundledBoot, moduleIsMemory64, type ExitResult, type KernelStat
 import { BootError, loadBytes, loadKernelModule, type BytesSource, type DownloadProgress, type KernelSource } from "./load.ts";
 import { NetStack, type NetBackend, type NetStats, type NetTunnel } from "./net.ts";
 import type { TailscaleClient, TailscaleEvent } from "./tailscale/client.ts";
-import { buildDisks, buildNet, isNetSpec, startTailscale, type DeviceRegistry, type DiskSpec, type NetSpec, type SkippedDisk } from "./devices.ts";
+import { NO_NETWORK, NetSwitch, buildDisks, buildNet, isNetSpec, startTailscale, type DeviceRegistry, type DiskSpec, type NetSpec, type NetUse, type SkippedDisk } from "./devices.ts";
 import { openDistro, type DistroInfo, type DistroSource } from "./distro.ts";
 import { ConsoleOutput } from "./output.ts";
 import { GpuRestoreError, snapshotCpuMismatch, snapshotHoldsGpu, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
@@ -698,6 +698,11 @@ export interface KernelHandle {
 	readonly va: VaHost | undefined;
 	/** With `net.tailscale`: the guest's Tailscale node (status(), resolve(), logout()); on this thread in both modes, closed at exit. */
 	readonly tailscale: TailscaleClient | undefined;
+	/**
+	 * Move the guest's Wisp while it runs, to `servers` or to `port` (net-port.ts; transferred), built as at boot with the
+	 * fake addresses kept; open connections close once; calls run in turn. Rejects, changing nothing, with no network.
+	 */
+	netUse(to: NetUse): Promise<void>;
 }
 
 /** The serial option's `attach`: backend i to slot i (one that cannot be attached is logged). */
@@ -748,6 +753,8 @@ export class KernelInstance implements KernelHandle {
 	#usb: UsbHost | undefined;
 	/** @internal Worker mode, in the worker: the bridge to the owner's UsbRemote. */
 	usbWorker: UsbWorkerSide | undefined;
+	/** @internal The network built from a spec, which netUse() moves (the worker shapes it, "net-shape"). */
+	netSwitch: NetSwitch | undefined;
 	#mounts = new MountTable(undefined, () => {});
 	#commands = new CommandTable(undefined, () => {});
 	#gl: GlHost | undefined;
@@ -1181,6 +1188,11 @@ export class KernelInstance implements KernelHandle {
 		return this.kernel.display.enabled ? this.kernel.display.readRGBA(out) : null;
 	}
 
+	netUse(to: NetUse): Promise<void> {
+		if (this.kernel.result) return Promise.reject(new Error(`net-use: the kernel has exited (${this.kernel.result.reason})`));
+		return this.netSwitch ? this.netSwitch.use(to) : Promise.reject(new Error(NO_NETWORK));
+	}
+
 	/** frame(), as a promise (the same call as WorkerKernel.readFrame(), which needs a round trip). */
 	readFrame(out?: Uint8ClampedArray): Promise<DisplayFrame | null> {
 		return Promise.resolve(this.frame(out));
@@ -1411,6 +1423,7 @@ async function bootKernelOn(platform: Platform, opts: CreateKernelOptions & Work
 	}
 	instance.skippedDisks = skipped;
 	instance.distro = distro?.disk.info;
+	if (net instanceof NetStack && isNetSpec(opts.net)) instance.netSwitch = new NetSwitch(net, opts.net, platform.devices, devCtx);
 	instance.own(owned);
 	if (opts.consoleSize) kernel.setConsoleSize(opts.consoleSize.cols, opts.consoleSize.rows);
 	if (raw?.keep) kernel.vsock.keep = new Set(raw.keep);

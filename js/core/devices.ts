@@ -42,8 +42,9 @@ import { LAN_PEERS, LanLink, lanPeerOf, type LanChannel } from "./net-lan.ts";
 import type { ControlState } from "./tailscale/control.ts";
 import type { TailscaleClient, TailscaleEvent } from "./tailscale/client.ts";
 import { fetchRoutes } from "./net-fetch.ts";
-import { shapedBackend } from "./net-shape.ts";
-import { wispBackend } from "./net-wisp.ts";
+import { portSocket } from "./net-port.ts";
+import { shapedBackend, type NetShape } from "./net-shape.ts";
+import { wispBackend, type WispBackendOptions } from "./net-wisp.ts";
 
 /** The spec format. A spec may carry `v`; a factory refuses other versions. */
 export const DEVICE_SPEC_VERSION = 1;
@@ -198,6 +199,8 @@ export interface DeviceContext {
 	onRefused?: (status: number) => Promise<boolean>;
 	/** The disk's index in the specs (-1: the distro image). */
 	index: number;
+	/** A Wisp backend's transport in place of a WebSocket per server (netBackendOf()'s `socket`). */
+	socket?: WispBackendOptions["socket"];
 }
 
 export interface DeviceRegistry {
@@ -218,7 +221,7 @@ export const coreDevices: DeviceRegistry = {
 	},
 	backends: {
 		wisp: (spec: Extract<NetBackendSpec, { kind: "wisp" }>, ctx: DeviceContext) =>
-			wispBackend(spec.servers, { headers: spec.headers, log: ctx.log }),
+			wispBackend(spec.servers, { headers: spec.headers, log: ctx.log, socket: ctx.socket }),
 	},
 };
 
@@ -280,19 +283,25 @@ export async function buildDisks(items: ReadonlyArray<BlockDevice | DiskSpec>, r
 	return { disks, skipped };
 }
 
+/** A spec's backend chain: its kind from `registry` (a Wisp one over `socket` when given), its fetch routes, then the shaper. */
+export function netBackendOf(spec: NetSpec, registry: DeviceRegistry | undefined, ctx: Omit<DeviceContext, "index">,
+	socket?: WispBackendOptions["socket"]): NetBackend & { shape(s: NetShape | null): void } {
+	const make = registry?.backends[spec.backend.kind] as ((s: NetBackendSpec, c: DeviceContext) => NetBackend) | undefined;
+	if (!make) throw new BootError("support", `network backend "${spec.backend.kind}" is not available on this platform`);
+	const inner = make(spec.backend, { ...ctx, index: 0, ...(socket && { socket }) });
+	const routes = spec.backend.kind === "wisp" ? spec.backend.routes : undefined;
+	const routed = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
+	return shapedBackend(routed);
+}
+
 /** Build the network device of a spec; `tunnel` is the spec's `tailscale` (or a worker's RemoteTunnel), built by the caller. */
 export function buildNet(spec: NetSpec, registry: DeviceRegistry | undefined, ctx: Omit<DeviceContext, "index">, tunnel?: NetTunnel): NetStack | undefined {
 	checkVersion(spec, "net");
-	const make = registry?.backends[spec.backend.kind] as ((s: NetBackendSpec, c: DeviceContext) => NetBackend) | undefined;
 	try {
-		if (!make) throw new BootError("support", `network backend "${spec.backend.kind}" is not available on this platform`);
 		if (spec.tailscale && !tunnel) throw new BootError("support", "net.tailscale: this platform cannot load the Tailscale client (Platform.tailscale)");
 		const guest = spec.lan ? lanGuest(spec.lan.n, spec.guest) : spec.guest;
-		const inner = make(spec.backend, { ...ctx, index: 0 });
-		const routes = spec.backend.kind === "wisp" ? spec.backend.routes : undefined;
-		const routed = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
 		// Only the backend is shaped: a tunnel's traffic and a LAN beside it are not.
-		const backend = shapedBackend(routed);
+		const backend = netBackendOf(spec, registry, ctx);
 		// The channel is this thread's (the kernel worker's), so the packets never pass the page.
 		const lan = spec.lan && new LanLink({ n: spec.lan.n, channel: new BroadcastChannel(spec.lan.channel) as unknown as LanChannel });
 		return new NetStack({ backend, tunnel, hostLoopback: spec.hostLoopback, mtu: spec.mtu, mac: spec.mac, guest, lan, log: ctx.log });
@@ -300,6 +309,62 @@ export function buildNet(spec: NetSpec, registry: DeviceRegistry | undefined, ct
 		if (!spec.optional) throw e;
 		ctx.log(`[host] network left out: ${(e as Error)?.message ?? e}`);
 		return undefined;
+	}
+}
+
+/** Where a running machine's Wisp moves (KernelHandle.netUse()): to servers, or to a MessagePort that carries it (net-port.ts). */
+export type NetUse = { servers: readonly string[] } | { port: MessagePort };
+
+/** Why netUse() refused: the machine has no network built from a spec. */
+export const NO_NETWORK = "net-use: the machine has no network";
+
+/** A port transport's name in the Wisp log, in place of a server's URL. */
+const PORT_NAME = "message port";
+
+/**
+ * A running machine's network that can move (KernelHandle.netUse()): use() builds a backend as the boot did, with the
+ * shape in force and the old one's fake addresses, swaps it in and closes the old one (its connections close once).
+ */
+export class NetSwitch {
+	readonly stack: NetStack;
+	#spec: NetSpec;
+	#registry: DeviceRegistry | undefined;
+	#ctx: Omit<DeviceContext, "index">;
+	#shape: NetShape | null = null;
+	#turn: Promise<unknown> = Promise.resolve();
+
+	constructor(stack: NetStack, spec: NetSpec, registry: DeviceRegistry | undefined, ctx: Omit<DeviceContext, "index">) {
+		this.stack = stack;
+		this.#spec = spec;
+		this.#registry = registry;
+		this.#ctx = ctx;
+	}
+
+	/** The shape in force (null: none), on the backend now and on each one use() builds. */
+	shape(s: NetShape | null): void {
+		this.#shape = s;
+		(this.stack.backend as Partial<ReturnType<typeof netBackendOf>>).shape?.(s);
+	}
+
+	use(to: NetUse): Promise<void> {
+		const run = this.#turn.then(() => this.#use(to));
+		this.#turn = run.catch(() => {});
+		return run;
+	}
+
+	#use(to: NetUse): void {
+		const port = "port" in to ? to.port : undefined;
+		const servers = "servers" in to ? [...to.servers] : [PORT_NAME];
+		if (!servers.length) throw new Error("net-use: no Wisp servers");
+		const was = this.#spec.backend.kind === "wisp" ? this.#spec.backend : undefined;
+		const backend = { kind: "wisp" as const, servers, ...(was?.headers && { headers: was.headers }), ...(was?.routes && { routes: was.routes }) };
+		const next = netBackendOf({ ...this.#spec, backend }, this.#registry, this.#ctx, port && (() => portSocket(port)));
+		next.shape(this.#shape);
+		const old = this.stack.backend;
+		const names = old.saveState?.();
+		if (names) next.restoreState?.(names);
+		this.stack.backend = next;
+		old.close?.();
 	}
 }
 

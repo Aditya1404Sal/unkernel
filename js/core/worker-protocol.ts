@@ -236,6 +236,11 @@ export type ToWorker =
 	| { t: "tunnel-config"; config: NetTunnelConfig }
 	/** The guest's network backend is held to this rate and delay (null: not shaped); one-way, kept for a kernel not yet built. */
 	| { t: "net-shape"; shape: NetShape | null }
+	/**
+	 * The guest's Wisp moved to `servers`, or to `port` (transferred; net-port.ts portSocket), while it runs
+	 * (KernelHandle.netUse()). Answered by "disk-result"; `ok` false, with the reason, changed nothing.
+	 */
+	| { t: "net-use"; id: number; servers: string[] } | { t: "net-use"; id: number; port: MessagePort }
 	/** A kwshm call (shm.ts) for the worker's ShmDevice; answered by "shm-result" with the same rid. */
 	| { t: "shm"; rid: number; call: ShmCall }
 	/** kwserial, the ports' end (the owner's SerialHost) to the kernel's (SerialDevice.receive()), in order. */
