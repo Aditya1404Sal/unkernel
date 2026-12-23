@@ -382,7 +382,7 @@ test("device: the language helper's dex is the one its checksum names", () => {
 test("android.ts wires the device session beside the network's, and a new machine starts at Fast", () => {
 	const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(src, /const deviceSession = deviceControl\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm,/);
-	assert.match(src, /setDeviceApi\((?:deviceSession\);|\{\n\t\.\.\.deviceSession,)/);
+	assert.match(src, /setDeviceApi\(\{\n\t\.\.\.deviceSession,\n\tset: \(w\) => \{\n\t\tagent\.personInput\("device"\);\n\t\treturn deviceSession\.set\(w\);\n\t\},\n\treset: \(\) => \{\n\t\tagent\.personInput\("device"\);\n\t\treturn deviceSession\.reset\(\);\n\t\},\n\}\);/);
 	assert.match(src, /netVm = vm;\n\tnetSession\.ready\(\);/);
 	assert.equal(src.split("deviceSession.ready(vm)").length - 1, 2, "a boot's and a restore's start");
 });
