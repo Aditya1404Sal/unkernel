@@ -156,7 +156,7 @@ import { agentApps } from "./agent-apps.ts";
 import { agentLink } from "./agent-link.ts";
 import { AgentError } from "./agent-error.ts";
 import { agentNet, socketChannel, type AgentNet } from "./agent-net.ts";
-import { OPEN_TEXT, openTab, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
+import { OPEN_TEXT, openTab, saveAgain, takeAgentOpen, type OpenFacts } from "./agent-open.ts";
 import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
@@ -530,7 +530,7 @@ function startOpenedLink() {
 		net, ui: (l) => uiAgent(phone, () => ({ link: l, net: net.via })),
 		opened: {
 			secret: run.secret, fp: run.facts.fp, starting: () => !openedRan,
-			save: async () => (await (phoneSave?.("save") ?? Promise.resolve("refused"))) === "saved",
+			save: () => saveAgain(() => phoneSave?.("save") ?? Promise.resolve("refused")),
 			end: () => endMachine?.(),
 			close: () => window.close(),
 			say: (text) => {

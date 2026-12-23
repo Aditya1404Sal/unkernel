@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
 import {
 	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_TEXT, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openTab,
-	takeAgentOpen, type FromTab, type OpenFacts,
+	saveAgain, takeAgentOpen, type FromTab, type OpenFacts,
 } from "../src/agent-open.ts";
 import { AgentError } from "../src/agent-error.ts";
 import { ANDROID_VERSIONS } from "../src/android-versions.ts";
@@ -345,4 +345,26 @@ test("open: an Android version this site does not serve is refused bad_target, w
 	const claim = page.slice(page.indexOf("async function agentClaim("), page.indexOf("async function main()"));
 	assert.match(claim, /if \(f\.android !== version\) throw new AgentError\("bad_target", `this site does not serve Android \$\{f\.android\}`\);/);
 	assert.ok(!claim.includes('new AgentError("phone_busy"'));
+});
+
+test("open: an agent tab's save tries again every 1 s while it is refused, until 40 s have passed", async () => {
+	// Refused twice (soon after the phone started: no home screen yet, or the look not in place), then saved.
+	const c = fakeClock();
+	const answers = ["refused", "refused", "saved"], at: number[] = [];
+	assert.equal(await c.run(saveAgain(async () => (at.push(c.now), answers.shift()!), c.clock)), true);
+	assert.deepEqual(at, [0, 1000, 2000]);
+	// Refused all along: the last try at 40 s, then it gives up as before (the AI gets saved: false).
+	const d = fakeClock();
+	const tries: number[] = [];
+	assert.equal(await d.run(saveAgain(async () => (tries.push(d.now), "refused"), d.clock)), false);
+	assert.deepEqual([tries.length, tries.at(-1)], [41, 40_000]);
+	// No phone that can save yet answers refused too; any other answer ends it at once.
+	const e = fakeClock();
+	let n = 0;
+	assert.equal(await e.run(saveAgain(async () => (n++, "saving"), e.clock)), false);
+	assert.equal(n, 1);
+	// android.ts: the opened link's save is the Save path's, tried this way.
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const block = page.slice(page.indexOf("function startOpenedLink("), page.indexOf("function openedRuns("));
+	assert.match(block, /save: \(\) => saveAgain\(\(\) => phoneSave\?\.\("save"\) \?\? Promise\.resolve\("refused"\)\),/);
 });

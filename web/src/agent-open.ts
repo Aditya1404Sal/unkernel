@@ -187,6 +187,19 @@ export function agentOpen(o: { port: number; open: string; room: string; WebSock
 	return { opened, claimed: (name, continued) => answer({ t: "claimed", name, continued }), refused: (why) => answer({ t: "refused", why }) };
 }
 
+/** A refused save of an agent tab's phone is tried again this often, until this long after the first try (in close_phone's 55 s). */
+export const SAVE_AGAIN_MS = 1_000, SAVE_TRIES_MS = 40_000;
+
+/** `save` (the Save path's outcome) tried again while it answers "refused" (a refusal soon after boot clears by itself); true when saved. */
+export async function saveAgain(save: () => Promise<string>, clock: AgentClock = pageClock): Promise<boolean> {
+	const t0 = clock.now();
+	for (;;) {
+		const r = await save();
+		if (r !== "refused" || clock.now() - t0 >= SAVE_TRIES_MS) return r === "saved";
+		await clock.sleep(SAVE_AGAIN_MS);
+	}
+}
+
 /** An agent tab's start before its human check: the check-in, `claim`, then claimed; a refusal closes the tab (`close`). */
 // Null when nothing starts (`stop` says why); an error other than the four refusals refuses phone_busy and is thrown on.
 export async function openTab(o: {
