@@ -236,8 +236,6 @@ test("open: a busy answer shows \"This link from the AI has expired.\" and start
 	assert.equal(OPEN_TEXT.expired, "This link from the AI has expired.");
 	const cases: Array<[string, (ws: { open(): void; tell(m: unknown): void; drop(): void } | undefined, c: ReturnType<typeof fakeClock>) => Promise<void>, string?]> = [
 		["busy", async (ws) => { ws!.open(); ws!.tell({ t: "busy", why: "expired" }); }],
-		["a socket that fails", async (ws) => ws!.drop()],
-		["a closed socket after open", async (ws) => { ws!.open(); ws!.drop(); }],
 		["an answer that is no message", async (ws) => { ws!.open(); ws!.tell("opened"); }],
 		["a socket that never opens (2 minutes)", async (_ws, c) => { await c.advance(OPEN_ID_LIFE_MS - 1); await flush(); await c.advance(1); }],
 		["no relay of this computer in ?wisp=", async () => {}, "wss://relay.example.test/"],
@@ -401,4 +399,30 @@ test("open: an agent tab refuses a person's saved phone, a loaded file and a sha
 	before(bodyOf(page, "function startReceive("), "if (agentTabRefuses()) return ((shareSecret = null), false);", "receiveRuns = true", "uiWelcome(", "shareReceive(");
 	const hash = page.slice(page.indexOf('addEventListener("hashchange"'), page.indexOf("// One paint per animation frame"));
 	before(hash, 'if (ui.phase === "landing" && agentTabRefuses()) return;', "shareSecret = secret", "reloadKeepingShare(", "startReceive(");
+});
+
+test("open: a relay this tab cannot reach says so, not that the link expired; a stopped agent tab lets its agent lock go", async () => {
+	assert.equal(OPEN_TEXT.unreachable, "This tab could not reach the AI's program on this computer. You can close this tab.");
+	// The relay is not running, or the person answered No to Chrome's local-network question.
+	const cases: Array<[string, (ws: { open(): void; drop(): void }) => void]> = [
+		["a socket that fails", (ws) => ws.drop()],
+		["a closed socket after open", (ws) => { ws.open(); ws.drop(); }],
+	];
+	for (const [what, play] of cases) {
+		const { WS, made } = fakeWs();
+		const said: string[] = [];
+		let claims = 0, closes = 0;
+		const run = openTab({
+			took: { secret: S, open: I }, wisp: WISP, WebSocket: WS, clock: fakeClock().clock,
+			claim: async () => (claims++, { name: "x", continued: false }), stop: (t) => void said.push(t), close: () => void closes++,
+		});
+		await flush();
+		play(made[0]!);
+		assert.equal(await run, null, what);
+		assert.deepEqual([said, claims, closes], [[OPEN_TEXT.unreachable], 0, 0], what);
+	}
+	// After the claim, a landing that stops (a failed human check, the daily limit, a GPU refusal, a failed continue)
+	// frees the tab's agent lock, so it does not count toward the four.
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(bodyOf(page, "function stopsLanding("), /\tagentRun\?\.agentLock\.release\(\);\n/);
 });

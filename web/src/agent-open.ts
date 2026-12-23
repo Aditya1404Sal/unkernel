@@ -33,6 +33,7 @@ export type FromTab = { t: "open"; v: number; id: string; room: string } | { t: 
 /** What an agent tab says to the person (the owner's words, 2026-12-23). */
 export const OPEN_TEXT = {
 	expired: "This link from the AI has expired.",
+	unreachable: "This tab could not reach the AI's program on this computer. You can close this tab.",
 	reloaded: "This tab was opened by the AI. Its link ended with the reload.",
 	refused: "The AI asked for a phone this browser cannot give it. You can close this tab.",
 	closed: "The AI closed this phone. You can close this tab.",
@@ -222,8 +223,8 @@ export async function openTab(o: {
 	let facts: OpenFacts;
 	try {
 		facts = await c.opened;
-	} catch {
-		return (o.stop(OPEN_TEXT.expired), null);
+	} catch (e) {
+		return (o.stop(e instanceof OpenFailed && e.why === "unreachable" ? OPEN_TEXT.unreachable : OPEN_TEXT.expired), null);
 	}
 	let got: { name: string; continued: boolean };
 	try {

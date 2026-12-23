@@ -2510,10 +2510,11 @@ function closeLoad() {
 	loadOpen = false;
 	uiLoad({ canLoad: false });
 }
-/** The visit stops at the circle `c`, and no file loads after it. */
+/** The visit stops at the circle `c`, and no file loads after it; an agent tab's agent lock goes too. */
 function stopsLanding(c: Parameters<typeof setCircle>[0]) {
 	closeLoad();
 	letTabGo();
+	agentRun?.agentLock.release();
 	setCircle(c);
 }
 
