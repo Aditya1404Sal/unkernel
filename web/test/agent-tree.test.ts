@@ -328,6 +328,21 @@ test("refs: a ref to a textbox still finds it after its text changes", () => {
 	assert.equal(found.text, "mira.holt@lumen.example");
 });
 
+test("refs: ref gives a node the ref it has, or a new one that find knows until the next snapshot", () => {
+	const t = parseTree(SETTINGS_TREE);
+	const refs = new Refs();
+	const snap = refs.snapshot(t, "interactive");
+	const vpn = t.nodes.find((n) => n.name === "VPN")!;
+	assert.equal(refs.ref(t, vpn), snap.nodes.find((s) => s.name === "VPN")!.ref);
+	const group = t.nodes.find((n) => n.role === "group" && n.visible)!;
+	const fresh = refs.ref(t, group);
+	assert.equal(fresh, `e${snap.nodes.length + 1}`);
+	assert.equal(refs.ref(t, group), fresh);
+	assert.equal(refs.find(t, { ref: fresh }), group);
+	refs.snapshot(t, "interactive");
+	fails(() => refs.find(t, { ref: fresh }), "stale_ref");
+});
+
 test("find: an old ref finds its node after a line was added above it", () => {
 	const t = parseTree(SETTINGS_TREE);
 	const refs = new Refs();

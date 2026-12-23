@@ -141,6 +141,11 @@ export class Refs {
 		throw new AgentError("ambiguous", `${all.length} nodes match ${what}; add nth (from 0) or narrow it. The first ${first.shown.length}:\n${first.lines}`, { count: all.length, matches: first.shown });
 	}
 
+	/** The node's ref, the one it has or a new one; it stays known until the next snapshot. */
+	ref(t: UiTree, n: UiNode): string {
+		return this.#give(n, equalsBefore(t)[n.index]!).ref;
+	}
+
 	/** The node's ref, a new one unless this node already has one. */
 	#give(n: UiNode, nth: number): ShownNode {
 		const key = JSON.stringify([n.role, n.name, n.id, nth]);
