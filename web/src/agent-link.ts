@@ -62,6 +62,8 @@ const LABELS: readonly Label[] = ["ctl", "net", "file"];
 interface Seat { commit: string | null; fp: string | null; who: string | null; words: [string, string] | null; approved: boolean; present: boolean }
 /** A program's call: its abort, whether the session runs it, and for install_app the file it waits for. */
 interface Call { id: number; tool: AgentTool; args: Record<string, unknown>; ac: AbortController; ran: boolean; lost: boolean; file: FileIn | null }
+/** A call's result as ctl sends it: its text, and a picture's bytes after it. */
+interface Result { call: number; items: Array<string | ArrayBuffer> }
 /** install_app's file coming in on `file`: counted and hashed; `dropped`: its call ended, the rest is read and thrown away. */
 interface FileIn { head: FileHead; sha: Sha256; parts: Uint8Array[]; got: number; call: Call | null; dropped: boolean }
 
@@ -127,8 +129,8 @@ export function agentLink(o: {
 	let moving = -1;
 	let steps: Promise<void> = Promise.resolve();
 	const calls = new Map<number, Call>();
-	// Results that came while the channels were down, for the next ctl.
-	let pending: Array<Array<string | ArrayBuffer>> = [];
+	// Results that came while ctl was not open, for the next ctl.
+	let pending: Result[] = [];
 	let fileIn: FileIn | null = null;
 	// install_app calls answered before their file came: a late head's bytes are read and thrown away.
 	const gaveUp = new Set<number>();
@@ -641,7 +643,7 @@ export function agentLink(o: {
 		if (stateSays === said) sayState();
 		stop("lost-calls");
 		stop("let-go");
-		for (const items of pending.splice(0)) ctlSend(items);
+		for (const r of pending.splice(0)) resultOut(r);
 		to("connected");
 	};
 
@@ -677,24 +679,29 @@ export function agentLink(o: {
 		}
 		const errOf = (e: unknown) => (e instanceof AgentError ? e : new AgentError("timeout", TEXT.failed));
 		let items: Array<string | ArrayBuffer>;
-		const fail = (e: AgentError) => {
-			try {
-				return [encodeFromPage({ t: "result", call: c.id, ok: false, error: { code: e.code, text: e.message, ...(e.data ? { data: e.data } : {}) } })];
-			} catch {
-				return [encodeFromPage({ t: "result", call: c.id, ok: false, error: { code: "timeout", text: TEXT.failed } })];
-			}
-		};
-		if (c.lost) items = fail(new AgentError("link_lost", TEXT.link_lost));
-		else if (r.err !== undefined || !r.data) items = fail(errOf(r.err));
+		if (c.lost) items = failItems(c.id, new AgentError("link_lost", TEXT.link_lost));
+		else if (r.err !== undefined || !r.data) items = failItems(c.id, errOf(r.err));
 		else {
 			try {
 				items = okItems(c, r.data);
 			} catch (e) {
-				items = fail(errOf(e));
+				items = failItems(c.id, errOf(e));
 			}
 		}
-		if (live) ctlSend(items);
-		else if (holding) pending.push(items);
+		if (live && ctlOpen()) resultOut({ call: c.id, items });
+		else if (holding) pending.push({ call: c.id, items });
+	};
+	const failItems = (id: number, e: AgentError): string[] => {
+		try {
+			return [encodeFromPage({ t: "result", call: id, ok: false, error: { code: e.code, text: e.message, ...(e.data ? { data: e.data } : {}) } })];
+		} catch {
+			return [encodeFromPage({ t: "result", call: id, ok: false, error: { code: "timeout", text: TEXT.failed } })];
+		}
+	};
+	/** A result on ctl, measured against the peer that sends it: one too big for it answers bad_target instead. */
+	const resultOut = (r: Result) => {
+		const head = r.items[0], max = pc?.sctp?.maxMessageSize ?? MESSAGE_MIN;
+		ctlSend(typeof head === "string" && utf8Bytes(head) > max ? failItems(r.call, new AgentError("bad_target", TEXT.too_big)) : r.items);
 	};
 	const okItems = (c: Call, data: Record<string, unknown>): Array<string | ArrayBuffer> => {
 		if (c.tool === "screenshot" && typeof data.base64 === "string" && (data.mime === "image/png" || data.mime === "image/jpeg")) {
@@ -705,10 +712,7 @@ export function agentLink(o: {
 			for (let i = 0; i < bytes.length; i += PART_MAX) parts.push(bytes.slice(i, i + PART_MAX).buffer);
 			return [head, ...parts];
 		}
-		const text = encodeFromPage({ t: "result", call: c.id, ok: true, data });
-		const max = pc?.sctp?.maxMessageSize ?? MESSAGE_MIN;
-		if (utf8Bytes(text) > max) throw new AgentError("bad_target", TEXT.too_big);
-		return [text];
+		return [encodeFromPage({ t: "result", call: c.id, ok: true, data })];
 	};
 
 	// file.

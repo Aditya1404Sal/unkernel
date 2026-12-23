@@ -782,6 +782,42 @@ test("link: a result too big for the link answers bad_target, and one the wire r
 	assert.equal(w.ui().state, "connected", "the link goes on");
 });
 
+test("link: a result made while ctl is not open waits for the next ctl, and its size is measured on the channel that sends it", async (t) => {
+	const w = world(t);
+	const done = new Map<AgentTool, (data: Record<string, unknown>) => void>();
+	w.s.answer = (tool) => new Promise((resolve) => done.set(tool, resolve));
+	const { a } = await connected(w);
+	const back = async () => {
+		w.ro.noPath = false;
+		await until(() => !!w.pagePeers().at(-1)!.remoteDescription, "the answer in");
+		const peers = w.pagePeers().length;
+		w.pagePeers().at(-1)!.close();
+		await until(() => w.pagePeers().length > peers && w.ui().state === "connected" && a.ch.get("ctl")?.readyState === "open", "connected again");
+	};
+	// The result comes just as ctl closes, before the page has heard the close.
+	a.send({ t: "call", call: 1, tool: "snapshot", args: {} });
+	await until(() => done.has("snapshot"), "the first call");
+	w.ro.noPath = true;
+	done.get("snapshot")!({ done: true });
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost");
+	await back();
+	await until(() => resultOf(a, 1) !== undefined, "the first answer on the next ctl");
+	assert.deepEqual(resultOf(a, 1), { t: "result", call: 1, ok: true, data: { done: true } });
+	// A 100 KB answer made during a drop: the next channel takes 256 KiB, so it goes whole.
+	a.send({ t: "call", call: 2, tool: "logs", args: {} });
+	await until(() => done.has("logs"), "the second call");
+	w.ro.noPath = true;
+	a.ch.get("ctl")!.close();
+	await until(() => w.ui().state === "lost", "lost again");
+	done.get("logs")!({ lines: ["x".repeat(100_000)] });
+	await flush();
+	await back();
+	await until(() => resultOf(a, 2) !== undefined, "the second answer");
+	assert.equal(resultOf(a, 2)!.ok, true, JSON.stringify(resultOf(a, 2)!.error));
+	assert.equal(((resultOf(a, 2)!.data as { lines: string[] }).lines[0] ?? "").length, 100_000);
+});
+
 test("link: a file on file is counted and hashed, a mismatch is file_refused, and a good one reaches the install tool as a File of its name; a file with no install_app in flight ends the session as broken", async (t) => {
 	const w = world(t);
 	const files: File[] = [];
