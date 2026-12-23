@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cardKey, cardTakesFocus, focusAfter, panelFocus } from "../src/agent-badge.ts";
+import { cardKey, cardTakesFocus, focusAfter, leaveFull, panelFocus } from "../src/agent-badge.ts";
 import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
 
 const L = 1004, R = 1218, OFF = 1348;
@@ -83,4 +83,27 @@ test("focus: Show the switch focuses the switch though the panel's Close comes f
 	assert.equal(panelFocus(null), null);
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
 	assert.match(badge, /panelFocus<HTMLElement>\(document\.getElementById\("ai-panel"\)\)\?\.focus\(\{ preventScroll: true \}\);/);
+});
+
+test("focus: Show the switch in full screen leaves full screen first, as the panel is outside the stage", async () => {
+	const doc = (full: boolean, refuse = false) => {
+		const calls: string[] = [];
+		return {
+			calls,
+			fullscreenElement: full ? {} : null,
+			exitFullscreen: () => (calls.push("exit"), refuse ? Promise.reject(new Error("refused")) : Promise.resolve()),
+		};
+	};
+	const full = doc(true);
+	leaveFull(full);
+	assert.deepEqual(full.calls, ["exit"]);
+	const page = doc(false);
+	leaveFull(page);
+	assert.deepEqual(page.calls, [], "outside full screen: nothing to leave");
+	const refused = doc(true, true);
+	leaveFull(refused);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(refused.calls, ["exit"], "a refusal is caught");
+	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
+	assert.match(badge, /function openPanel\(\) \{\n\tleaveFull\(document\);\n\tflushSync\(\(\) => uiAgentPanel\(true\)\);/, "before the panel opens");
 });

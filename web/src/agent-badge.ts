@@ -149,6 +149,11 @@ export function focusAfter(b: BadgeButton): "phone" | "switch" | "badge" {
 	}
 }
 
+/** Show the switch in full screen: full screen ends first, as the panel is outside the stage (`d`: the document). */
+export function leaveFull(d: { readonly fullscreenElement: unknown; exitFullscreen(): Promise<void> }): void {
+	if (d.fullscreenElement) void d.exitFullscreen().catch(() => {});
+}
+
 /** What Show the switch focuses in the panel: its switch, else (off limits) its Close; Close comes first in the page. */
 export function panelFocus<E>(panel: { querySelector(sel: string): E | null } | null): E | null {
 	return panel?.querySelector(".ai-switch:not(:disabled)") ?? panel?.querySelector(".ai-close") ?? null;

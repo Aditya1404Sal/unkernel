@@ -8,7 +8,7 @@
 // full screen and before the phone runs. The steps are read politely, a card at once.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { badgeOf, badgeStrip, cardKey, cardTakesFocus, focusAfter, panelFocus, type Badge, type BadgeButton, type BadgeRow } from "../../agent-badge.ts";
+import { badgeOf, badgeStrip, cardKey, cardTakesFocus, focusAfter, leaveFull, panelFocus, type Badge, type BadgeButton, type BadgeRow } from "../../agent-badge.ts";
 import { agentApi, agentLinkApi, agentOf, agentStop, shareArrives, uiAgentPanel, useAndroidUi } from "../../android-ui.ts";
 import {
 	AI_GO_ON, ASK_KINDS, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_SHOW_SWITCH, BADGE_STOP, BADGE_TIP,
@@ -47,8 +47,9 @@ function useFull(): boolean {
 	return full;
 }
 
-/** Opens the AI panel, its switch (or on a phone the AI opened, its Close) taking the focus. */
+/** Opens the AI panel (full screen ends first), its switch (or on a phone the AI opened, its Close) taking the focus. */
 function openPanel() {
+	leaveFull(document);
 	flushSync(() => uiAgentPanel(true));
 	panelFocus<HTMLElement>(document.getElementById("ai-panel"))?.focus({ preventScroll: true });
 }
