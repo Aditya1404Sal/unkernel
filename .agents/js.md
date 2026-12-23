@@ -2326,12 +2326,10 @@ parts that are easy to get wrong.
   kernel.
 - http: only. The connection always goes to the guest's 127.0.0.1 at the
   URL's port (default 80); the hostname goes only into `Host` (`url.host`,
-  so `localhost:8000`; Vite checks it). A caller's `Host` header wins where
-  the platform lets one through.
+  so `localhost:8000`; Vite checks it). A caller's `Host` header wins.
 - One connection per request, `Connection: close`, no redirects followed,
-  `Accept-Encoding: identity` unless the caller set one (browsers drop a
-  caller's, so it is always identity there). Hop-by-hop request headers
-  are dropped and set by the client.
+  `Accept-Encoding: identity` unless the caller set one (the body is not
+  decoded). Hop-by-hop request headers are dropped and set by the client.
 - Request bodies: an `init.body` of known length (string, buffer, view,
   Blob, URLSearchParams, FormData) and a Request's own body are read in
   full and sent with Content-Length; any other `init.body` (a
