@@ -113,7 +113,7 @@ function StateLine({ link }: { link: LinkUi }) {
 	return (
 		<div className="dbg-status ai-line" data-state={box} role="status">
 			<span className="cc-dot" data-tone={dot} aria-hidden="true" />
-			<span className="dbg-status-text"><b>{linkLine(link)}</b>{hint && <small>{hint}</small>}</span>
+			<span className="dbg-status-text"><b>{linkLine(link)}</b>{hint && <small>{hint.map((p, i) => (typeof p === "string" ? p : <bdi key={i}>{p.who}</bdi>))}</small>}</span>
 		</div>
 	);
 }

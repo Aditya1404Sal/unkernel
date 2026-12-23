@@ -1040,17 +1040,19 @@ const LINK_LINES: Record<Exclude<LinkUi["state"], "off">, string> = {
 	old: "The AI's program is older than this page",
 };
 export const linkLine = (l: LinkUi): string => (l.state === "off" ? "" : LINK_LINES[l.state]);
-export function linkHint(l: LinkUi): string | null {
+/** A hint's parts: words, and the AI's name as its client gives it, which the state line isolates (<bdi>). */
+export type HintPart = string | { who: string };
+export function linkHint(l: LinkUi): readonly HintPart[] | null {
 	switch (l.state) {
 		case "connected": {
-			const who = l.who ? `It calls itself “${l.who}”.` : null;
 			const path = l.path === "direct" ? "Direct and encrypted, between this browser and its computer."
 				: l.path === "relay" ? "Encrypted, through a relay server between this browser and its computer." : null;
-			return who && path ? `${who} ${path}` : who ?? path;
+			if (!l.who) return path ? [path] : null;
+			return ["It calls itself “", { who: l.who }, path ? `”. ${path}` : "”."];
 		}
-		case "lost": return "The phone has no internet until the connection is back.";
-		case "no_path": return "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.";
-		case "old": return "On the AI's computer, run the set-up command again (Set up your agent, below).";
+		case "lost": return ["The phone has no internet until the connection is back."];
+		case "no_path": return ["The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels."];
+		case "old": return ["On the AI's computer, run the set-up command again (Set up your agent, below)."];
 		default: return null;
 	}
 }

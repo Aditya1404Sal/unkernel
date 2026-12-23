@@ -1346,6 +1346,8 @@ test("setup: the command lines are the design's, with the site's origin and the 
 });
 
 const link = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi => ({ on: true, state, shown: null, words: null, who: null, path: null, ...o });
+/** The hint as one line of text, the name in its place. */
+const hintText = (l: LinkUi) => linkHint(l)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
 
 test("link: the state line's five texts", () => {
 	assert.deepEqual(["waiting", "asking", "connected", "no_path", "ended"].map((s) => linkLine(link(s as LinkUi["state"]))), [
@@ -1355,20 +1357,24 @@ test("link: the state line's five texts", () => {
 	assert.equal(linkLine(link("connecting")), "AI connecting…", "the badge's words while it connects");
 	assert.equal(linkLine(link("off", { on: false })), "", "none on a fresh page");
 	// A second line where a next step helps: the connected one names the AI in its own words and the path the page sees.
-	assert.equal(linkHint(link("connected", { who: "claude-code", path: "direct" })), "It calls itself “claude-code”. Direct and encrypted, between this browser and its computer.");
-	assert.equal(linkHint(link("connected", { who: "claude-code", path: "relay" })), "It calls itself “claude-code”. Encrypted, through a relay server between this browser and its computer.");
-	assert.equal(linkHint(link("connected", { who: "claude-code", path: null })), "It calls itself “claude-code”.");
-	assert.equal(linkHint(link("connected", { who: null, path: "direct" })), "Direct and encrypted, between this browser and its computer.");
+	assert.equal(hintText(link("connected", { who: "claude-code", path: "direct" })), "It calls itself “claude-code”. Direct and encrypted, between this browser and its computer.");
+	assert.equal(hintText(link("connected", { who: "claude-code", path: "relay" })), "It calls itself “claude-code”. Encrypted, through a relay server between this browser and its computer.");
+	assert.equal(hintText(link("connected", { who: "claude-code", path: null })), "It calls itself “claude-code”.");
+	assert.equal(hintText(link("connected", { who: null, path: "direct" })), "Direct and encrypted, between this browser and its computer.");
 	assert.equal(linkHint(link("connected")), null);
-	assert.equal(linkHint(link("no_path")), "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.");
+	assert.equal(hintText(link("no_path")), "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.");
 	for (const s of ["waiting", "asking", "connecting", "ended", "off"] as const) assert.equal(linkHint(link(s)), null, s);
+	// The AI's name is a part of its own, which the state line isolates from the words around it.
+	assert.deepEqual(linkHint(link("connected", { who: "claude-code", path: "direct" })), ["It calls itself “", { who: "claude-code" }, "”. Direct and encrypted, between this browser and its computer."]);
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	assert.match(panel, /hint\.map\(\(p, i\) => \(typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>\)\)/);
 });
 
 test("link: old says \"The AI's program is older than this page\" and lost says \"AI connection lost · trying again\"", () => {
 	assert.equal(linkLine(link("old")), "The AI's program is older than this page");
 	assert.equal(linkLine(link("lost")), "AI connection lost · trying again");
-	assert.equal(linkHint(link("old")), "On the AI's computer, run the set-up command again (Set up your agent, below).");
-	assert.equal(linkHint(link("lost")), "The phone has no internet until the connection is back.");
+	assert.equal(hintText(link("old")), "On the AI's computer, run the set-up command again (Set up your agent, below).");
+	assert.equal(hintText(link("lost")), "The phone has no internet until the connection is back.");
 });
 
 test("agent: the relay's three states use adb's words", () => {

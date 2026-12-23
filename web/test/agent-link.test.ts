@@ -277,6 +277,16 @@ test("link: the mode cannot go on before the human check", async (t) => {
 	assert.equal(w.room.urls.length, 1);
 });
 
+test("link: the agent's name keeps one line on the page: its line and paragraph separators go, the wire's whoOf is kept", async (t) => {
+	const w = world(t);
+	await w.link.on();
+	const who = "Made-up\u2028 Agent\u2029";
+	await FakeAgent.join(w.env, w.room, await w.copied(), { who });
+	await until(() => w.ui().state === "asking", "the card");
+	assert.equal(whoOf(who), who, "the wire's rule, which the program shares, keeps them");
+	assert.equal(w.ui().who, "Made-up Agent");
+});
+
 test("link: the words, the agent's name and the card come before any remote description, candidate or channel", async (t) => {
 	const w = world(t);
 	await w.link.on();

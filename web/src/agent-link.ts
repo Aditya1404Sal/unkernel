@@ -25,6 +25,9 @@ import { pathOf, type PeerEnv, type Via } from "./share.ts";
 export const LINK_PATH = "/ai";
 export const linkOf = (origin: string, secret: string): string => `${origin}${LINK_PATH}#ai=${secret}`;
 
+/** The AI's name as the page draws it (the accept card, the panel's hint): whoOf's, without line or paragraph separators. */
+const oneLine = (who: string | null): string | null => who?.replace(/[\u2028\u2029]/g, "") || null;
+
 /** No channel this long after Accept is no path; a call in flight answers link_lost this long into a drop, and the AI is let go at LET_GO_MS. */
 export const NO_PATH_MS = 30_000, LOST_CALLS_MS = 30_000, LET_GO_MS = 60_000;
 /** After the agent's room socket goes, its ctl pong within PONG_MS; a file head waits FILE_CALL_MS for its call; a gone agent keeps its seat SEAT_MS. */
@@ -503,7 +506,7 @@ export function agentLink(o: {
 			return say({ t: "refuse", why: "busy" });
 		}
 		s.fp = theirs;
-		s.who = whoOf(m.who);
+		s.who = oneLine(whoOf(m.who));
 		s.words = await checkWords(k!, fp, theirs);
 		if (theirs === accepted) {
 			// The program run the person accepted, back after a drop or a deploy: approved at once, no card.
