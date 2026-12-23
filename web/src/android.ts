@@ -2203,8 +2203,8 @@ async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: Phone
 	const r = await openTab({
 		took: agentTake, wisp: wispParam,
 		claim: async (f) => {
-			// The relay asks for this page's version (its ?android=): another is a phone this page cannot run.
-			if (f.android !== version) throw new AgentError("phone_busy", `this page runs Android ${version}`);
+			// The relay asks for this page's version (its ?android=): another is one this site does not serve.
+			if (f.android !== version) throw new AgentError("bad_target", `this site does not serve Android ${f.android}`);
 			got = await claimAgentPhone({ v: version, locks: navigator.locks, fits: pageRuns, name: f.name || null, fresh: f.fresh, n, list: () => listPhones(version, { locks: navigator.locks }) });
 			return { name: got.name, continued: got.kind === "continue" };
 		},

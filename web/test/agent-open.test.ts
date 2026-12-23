@@ -319,3 +319,30 @@ test("wire: agent-open.json's messages decode or are refused as it says", () => 
 		assert.equal(agentPortOf(w), null, String(w));
 	}
 });
+
+test("open: an Android version this site does not serve is refused bad_target, which never clears, not phone_busy", async () => {
+	// The tab's refusal travels as the fixture says, and the relay passes it on to the program.
+	const row = FIX.fromTab.find((r) => r.note === "refused bad_target");
+	assert.ok(row && !row.refused, "the fixture's row");
+	assert.equal(encodeFromTab(JSON.parse(row.text) as FromTab), row.text);
+	assert.ok(FIX.enums.busyWhy!.includes("bad_target"));
+	const { WS, made } = fakeWs();
+	const said: string[] = [];
+	let closes = 0;
+	const run = openTab({
+		took: { secret: S, open: I }, wisp: WISP, WebSocket: WS, clock: fakeClock().clock,
+		claim: async () => { throw new AgentError("bad_target", "made-up"); },
+		stop: (t) => void said.push(t), close: () => void closes++,
+	});
+	await flush();
+	made[0]!.open();
+	made[0]!.tell({ ...OPENED, android: "15", lite: false });
+	assert.equal(await run, null, "a known refusal: nothing thrown on");
+	assert.deepEqual(JSON.parse(made[0]!.sent[1]!), { t: "refused", why: "bad_target" });
+	assert.deepEqual([said, closes], [[OPEN_TEXT.refused], 1]);
+	// android.ts: the relay asked for a version this page does not run.
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const claim = page.slice(page.indexOf("async function agentClaim("), page.indexOf("async function main()"));
+	assert.match(claim, /if \(f\.android !== version\) throw new AgentError\("bad_target", `this site does not serve Android \$\{f\.android\}`\);/);
+	assert.ok(!claim.includes('new AgentError("phone_busy"'));
+});

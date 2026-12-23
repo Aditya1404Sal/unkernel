@@ -19,10 +19,10 @@ export const OPEN_V = 1, OPEN_ID_LIFE_MS = 120_000, OPEN_MAX = 65536;
 /** The screen sizes an open names, by their short side. */
 export const OPEN_SCREENS = ["1440", "1080", "720", "480"] as const;
 export type OpenScreen = (typeof OPEN_SCREENS)[number];
-/** Why the relay answers an open busy (the page's own refusals are the last three but expired). */
-export const BUSY_WHYS = ["browser_full", "name_taken", "expired", "phone_busy"] as const;
-export type RefuseWhy = "name_taken" | "browser_full" | "phone_busy";
-const REFUSE_WHYS: readonly AgentCode[] = ["name_taken", "browser_full", "phone_busy"];
+/** Why the relay answers an open busy (the page's own refusals are all but expired). */
+export const BUSY_WHYS = ["browser_full", "name_taken", "expired", "phone_busy", "bad_target"] as const;
+export type RefuseWhy = "name_taken" | "browser_full" | "phone_busy" | "bad_target";
+const REFUSE_WHYS: readonly AgentCode[] = ["name_taken", "browser_full", "phone_busy", "bad_target"];
 
 /** The relay's facts of the phone the program asked for; name "": the page makes one up; fp: the program's certificate. */
 export interface OpenFacts { name: string; fresh: boolean; android: AndroidVersion; lite: boolean; screen: OpenScreen; fp: string }
@@ -188,7 +188,7 @@ export function agentOpen(o: { port: number; open: string; room: string; WebSock
 }
 
 /** An agent tab's start before its human check: the check-in, `claim`, then claimed; a refusal closes the tab (`close`). */
-// Null when nothing starts (`stop` says why); an error other than the three refusals refuses phone_busy and is thrown on.
+// Null when nothing starts (`stop` says why); an error other than the four refusals refuses phone_busy and is thrown on.
 export async function openTab(o: {
 	took: { secret: string; open: string } | null; wisp: string | null;
 	claim: (f: OpenFacts) => Promise<{ name: string; continued: boolean }>; stop: (text: string) => void; close: () => void;
