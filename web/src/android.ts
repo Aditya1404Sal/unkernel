@@ -3739,17 +3739,17 @@ async function saveAndSwitch() {
 }
 
 // A share link opened in this tab after its load (the hash changed: no load, so no first script): its secret out of
-// the address bar at once; refused while a phone loads into the browser, received on the landing, a reload with it
-// after the phone ended, or asked about where a phone runs.
+// the address bar at once; refused on an agent tab and while a phone loads into the browser, received on the landing, a
+// reload with it after the phone ended, or asked about where a phone runs.
 addEventListener("hashchange", () => {
 	const secret = secretOf(location.hash);
 	if (!secret) return;
 	try {
 		history.replaceState(history.state, "", location.pathname + location.search);
 	} catch { /* a browser that refuses a burst of history calls: the address keeps it for now, the page still takes it */ }
+	// An agent tab takes no share in any phase, its check-in too (no reload ends the AI's phone): it opens in another tab.
+	if (agentTab) return void uiToast({ msg: OPEN_TEXT.yours, stay: true });
 	const ui = androidUi.get();
-	// An agent tab's landing takes no share: the link opens in another tab.
-	if (ui.phase === "landing" && agentTabRefuses()) return;
 	if (ui.phase === "landing" && (receiveRuns || ui.loading)) return uiToast({ msg: RECEIVE_WAITS, stay: true });
 	shareSecret = secret;
 	// A link of another version than this visit's (one without ?android= is 17's: versionOf) opens on a reload into it.

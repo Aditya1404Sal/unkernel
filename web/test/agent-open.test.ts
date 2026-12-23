@@ -403,7 +403,7 @@ test("open: an agent tab refuses a person's saved phone, a loaded file and a sha
 	before(bodyOf(page, "async function loadSaveFile("), "if (agentTabRefuses()) return say(`refused: ${OPEN_TEXT.yours}`);", 'mark("load")', "uiLoad(", "loadFile(", "takeKey(");
 	before(bodyOf(page, "function startReceive("), "if (agentTabRefuses()) return ((shareSecret = null), false);", "receiveRuns = true", "uiWelcome(", "shareReceive(");
 	const hash = page.slice(page.indexOf('addEventListener("hashchange"'), page.indexOf("// One paint per animation frame"));
-	before(hash, 'if (ui.phase === "landing" && agentTabRefuses()) return;', "shareSecret = secret", "reloadKeepingShare(", "startReceive(");
+	before(hash, "if (agentTab) return void uiToast({ msg: OPEN_TEXT.yours, stay: true });", "shareSecret = secret", "reloadKeepingShare(", "startReceive(");
 });
 
 test("open: a relay this tab cannot reach says so, not that the link expired; a stopped agent tab lets its agent lock go", async () => {
@@ -443,4 +443,16 @@ test("open: deleting an agent tab's claimed phone from the drawer while its chec
 	for (const x of ["claimPhone(", "takeKey(", "offerSaved("]) assert.ok(card.indexOf(x) > g, `before ${x}`);
 	// Nothing is marked: a save marks only the claimed phone's key.
 	assert.deepEqual(agentMark({ v: "17", id: "fedcba9876543210" }, { key: { v: "17", id: "0123456789abcdef" } }), {});
+});
+
+test("open: a share link opened in an agent tab is refused while its phone runs and during its check-in too, and never reloads the tab", () => {
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const hash = page.slice(page.indexOf('addEventListener("hashchange"'), page.indexOf("// One paint per animation frame"));
+	// The address's agent=1, known before the check-in claims anything; the same text as the landing's refusal.
+	assert.match(page, /const agentTab = q\.get\("agent"\) === "1";/);
+	const g = hash.indexOf("if (agentTab) return void uiToast({ msg: OPEN_TEXT.yours, stay: true });");
+	assert.ok(g > hash.indexOf("history.replaceState("), "after the secret left the address bar");
+	// Before any phase is looked at: no secret kept, no reload of the tab, no receive and no question while it runs.
+	for (const x of ["const ui = androidUi.get();", "shareSecret = secret", "reloadKeepingShare(", "startReceive(", "receiveWhileRunning("]) assert.ok(hash.indexOf(x) > g, x);
+	assert.ok(!hash.includes("agentTabRefuses()"), "not the landing's guard alone");
 });
