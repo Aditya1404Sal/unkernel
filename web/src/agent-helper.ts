@@ -72,8 +72,13 @@ export function uiHelper(vm: KernelHandle, o: { dex: () => Promise<Uint8Array>; 
 		} finally {
 			l.done();
 		}
-		const p = await vm.spawn("sh", ["-c", UI_START_SH], { pty: false, user: 0 });
 		unchecked = true;
+		const spawned = vm.spawn("sh", ["-c", UI_START_SH], { pty: false, user: 0 });
+		const p = await timed(spawned, START_MS);
+		if (!p) {
+			void spawned.then((late) => late.kill("KILL"), () => {});
+			throw new Error("the ui helper did not start");
+		}
 		void p.stderr.cancel().catch(() => {});
 		let ready!: (line: string | null) => void;
 		const first = new Promise<string | null>((r) => (ready = r));

@@ -260,6 +260,31 @@ test("helper: stop() closes stdin, sends KILL after 2 s, and rejects when UI_GON
 	assert.equal(ok.goneChecks, 1);
 });
 
+test("helper: a spawn that never answers fails the call after 30 s, stop() does not wait for it, and a late process is killed", async () => {
+	const h = fakeVm();
+	let late!: (p: FakeProc) => void;
+	(h.vm as unknown as { spawn: unknown }).spawn = (file: string, args: readonly string[], opts: Record<string, unknown>) => {
+		h.spawns.push({ file, args, opts });
+		return new Promise<FakeProc>((r) => (late = r));
+	};
+	const { ui, c } = helper(h);
+	let err: unknown = null;
+	ui.tree(signal()).catch((e: unknown) => (err = e));
+	await until("the spawn", () => h.spawns.length === 1);
+	await c.advance(29_999);
+	assert.equal(err, null);
+	await c.advance(1);
+	assert.match(String(err), /did not start/);
+	let stopped = false;
+	void ui.stop().then(() => (stopped = true));
+	await c.advance(10);
+	assert.ok(stopped, "a Save would not wait for the spawn");
+	const p = fakeProc({ exitOnEof: true, ready: true });
+	late(p);
+	await until("the late process killed", () => p.kills.length > 0);
+	assert.deepEqual(p.kills, ["KILL"]);
+});
+
 test('helper: a process that ends in mid call rejects with "ended"', async () => {
 	const h = fakeVm({ answer: () => {} });
 	const { ui } = helper(h);
