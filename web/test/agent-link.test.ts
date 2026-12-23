@@ -699,6 +699,29 @@ test("link: a reload starts with the mode off, and nothing of the secret is in s
 	for (const f of ["android-gpu.ts", "saved-phones.ts", "saved-phone.ts", "android-manifest.ts"]) {
 		assert.ok(!/agent-link|agentLink/.test(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")), f);
 	}
+	// android.ts wires the saves: it names the link only in its imports, its own block (Stop's linkOff to the harness) and pagehide.
+	const android = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const from = android.indexOf("\tlinkOff: () => {"), to = android.indexOf("// The Debug panel's network speed");
+	assert.ok(from > 0 && to > from, "the link's block");
+	const rest = (android.slice(0, from) + android.slice(to))
+		.replace(/^import[\s\S]*?from "[^"]+";$/gm, "")
+		.replace('addEventListener("pagehide", () => agentLinkApi()?.pagehide());', "");
+	assert.ok(!/agent-link|agentLink/i.test(rest), "no save path of android.ts reaches the link");
+});
+
+test("link: pagehide says bye tab on ctl and in the room, turns the mode off and lets the AI go", async (t) => {
+	const w = world(t);
+	const { a } = await connected(w);
+	w.link.pagehide();
+	assert.deepEqual([w.ui().on, w.ui().state], [false, "off"]);
+	await until(() => a.fromPage("bye").length === 1 && w.room.sent("bye").length === 1, "both byes");
+	assert.deepEqual(a.fromPage("bye"), [{ t: "bye", why: "tab" }]);
+	assert.deepEqual(w.room.sent("bye"), [{ t: "bye", why: "tab" }]);
+	assert.deepEqual(w.s.h.letGos, ["link_ended"]);
+	await assert.rejects(w.link.copy(), "the secret is gone");
+	w.link.pagehide();
+	await flush();
+	assert.equal(w.room.sent("bye").length, 1, "once");
 });
 
 test("link: Stop on the person's phone turns the mode off and ends the link", async (t) => {
