@@ -157,6 +157,9 @@ export function focusAfter(b: BadgeButton): "phone" | "switch" | "badge" {
 	}
 }
 
+/** On a stacked page, outside full screen, the badge floats at the window's top while its place on the stage is above the view. */
+export const badgeFloats = (o: { stack: boolean; full: boolean; above: boolean }): boolean => o.stack && !o.full && o.above;
+
 /** Show the switch in full screen: full screen ends first, as the panel is outside the stage (`d`: the document). */
 export function leaveFull(d: { readonly fullscreenElement: unknown; exitFullscreen(): Promise<void> }): void {
 	if (d.fullscreenElement) void d.exitFullscreen().catch(() => {});

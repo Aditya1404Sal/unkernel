@@ -7,6 +7,7 @@
 //   node --test web/test/android-side.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { FLOAT_ROOM } from "../src/android-layout.ts";
 import { growSide, scrollToRow } from "../src/android-side.ts";
 
 type Ended = { target: unknown; propertyName: string };
@@ -95,4 +96,18 @@ test("scrollToRow: the stacked page scrolls the slim row to its top; on the land
 	scrollToRow(page("phone"), true);
 	scrollToRow(page("landing"), true);
 	assert.deepEqual(scrolled, [490, 340]);
+});
+
+test("scrollToRow: with the AI's badge on the stage, the row stops under the badge's float at the window's top", () => {
+	const scrolled: number[] = [];
+	const page = (band: boolean) => ({
+		dataset: { phase: "phone" }, scrollTop: 100,
+		getBoundingClientRect: () => ({ top: 10 }),
+		querySelector: (sel: string) => (sel === ".android-cc" ? { getBoundingClientRect: () => ({ top: 400 }) } : sel === "#left[data-band]" && band ? {} : null),
+		scrollTo: (o: { top: number }) => void scrolled.push(o.top),
+	}) as unknown as HTMLElement;
+	scrollToRow(page(true), true);
+	scrollToRow(page(false), true);
+	assert.deepEqual(scrolled, [490 - FLOAT_ROOM, 490]);
+	assert.equal(FLOAT_ROOM, 54, "6 px, the 44 px badge, 4 px");
 });

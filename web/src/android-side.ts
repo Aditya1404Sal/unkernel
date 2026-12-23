@@ -4,6 +4,8 @@
 // (or 0), then auto, and from one panel's height to the other's when they switch (Debug, the drawer, AI); scrollToRow
 // brings the slim row (on the landing, the welcome card) and the panel into view. The wide page's is android.css's.
 
+import { FLOAT_ROOM } from "./android-layout.ts";
+
 /** The listener of a growth still under way, per element: a new growth takes its place. */
 const pending = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();
 
@@ -36,10 +38,14 @@ export function growSide(el: HTMLElement, open: boolean, reduced: boolean, done?
 	el.addEventListener("transitionend", end);
 }
 
-/** Scrolls the stacked page (`page`, #android) so the slim row (on the landing, the welcome card) is at its top, the panel under it. */
+/**
+ * Scrolls the stacked page (`page`, #android) so the slim row (on the landing, the welcome card) is at its top, the panel
+ * under it; while the AI's badge has its strip on the stage (#left's data-band), FLOAT_ROOM under the badge's float.
+ */
 export function scrollToRow(page: HTMLElement, reduced: boolean): void {
 	const row = page.querySelector<HTMLElement>(page.dataset.phase === "landing" ? "#welcome" : ".android-cc");
 	if (!row) return;
-	const top = row.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+	const room = page.querySelector("#left[data-band]") ? FLOAT_ROOM : 0;
+	const top = row.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - room;
 	page.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
 }

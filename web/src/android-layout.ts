@@ -38,6 +38,11 @@ export function stageTop(layout: "wide" | "stack", phase: "landing" | "phone", b
 	if (band === "under") return layout === "wide" ? BADGE_PAD_TOP : BADGE_PAD_STACK;
 	return layout === "wide" ? STAGE_PAD_TOP : phase === "phone" ? RUN_PAD_TOP : STAGE_PAD_Y;
 }
+/**
+ * The badge's float on a stacked page whose stage scrolled away (AgentBadge.tsx, android.css .ai-float): at the
+ * window's top, its sides, its width at most; and the room the scroll to the slim row leaves above that row for it.
+ */
+export const FLOAT_TOP = 6, FLOAT_SIDE = 8, FLOAT_MAX = 440, FLOAT_ROOM = 54;
 /** Wide, while the side column (the Debug panel, the saved-phones drawer or the AI panel) is open: its track, the gaps beside it and the stage's side padding. */
 export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
 /** With the side column open, a wide page stays wide while its phone keeps this share of its closed height. */

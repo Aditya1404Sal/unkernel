@@ -105,6 +105,10 @@
 .ai-top { position: absolute; z-index: 3; top: 12px; left: 8px; right: 8px; display: flex; justify-content: center; pointer-events: none; }
 .ai-top > * { pointer-events: auto; }
 .ai-top .ai-bar { width: min(440px, 100%); }
+/* A stacked page whose stage scrolled away: the badge at the window's top (AgentBadge.tsx, android-layout.ts FLOAT_*), out
+   of #left (its size containment holds a fixed child), until the mark at its place on the stage is back in view. */
+.ai-mark { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
+.ai-float { position: fixed; z-index: 45; top: max(6px, var(--st)); left: 8px; right: 8px; max-width: 440px; margin-inline: auto; }
 #android[data-layout="stack"] .ai-top { top: 8px; }
 /* Under the name label (12 + 32 + 6 px; stacked 8 + 30 + 6), its own rule winning over these in full screen. */
 :where(#android[data-phase="phone"]) #left[data-band="under"] .ai-top { top: 50px; }

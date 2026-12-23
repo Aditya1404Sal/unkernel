@@ -8,7 +8,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { agentTitle, badgeOf, badgeStrip, cardDescribedBy, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
+import { agentTitle, badgeFloats, badgeOf, badgeStrip, cardDescribedBy, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
+import { FLOAT_MAX, FLOAT_SIDE, FLOAT_TOP } from "../src/android-layout.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import type { AgentApi } from "../src/android-agent.ts";
 import { AGENT_NONE, agentStop, agentSwitch, androidUi, setAgentApi, setAgentLinkApi, uiAgent, uiAgentHuman, type AgentUi } from "../src/android-ui.ts";
@@ -251,3 +252,26 @@ test("full screen: the badge and both cards are inside #left", () => {
 	assert.ok(css.includes("#android #left:fullscreen .ai-top {"), "its place in full screen");
 	assert.match(css, /@media \(min-aspect-ratio: 1\/1\) \{\n\t#android #left:fullscreen \.ai-top \{ top: 20px; left: calc\(50% \+ 50cqh \* var\(--pw\) \/ var\(--ph\) \+ 20px\); right: 20px;/);
 });
+
+test("float: on a stacked page, outside full screen, the badge leaves #left for the window's top while its place scrolled away", () => {
+	assert.equal(badgeFloats({ stack: true, full: false, above: true }), true);
+	assert.equal(badgeFloats({ stack: true, full: false, above: false }), false, "its place in view: on the stage");
+	assert.equal(badgeFloats({ stack: true, full: true, above: true }), false, "full screen shows #left alone");
+	assert.equal(badgeFloats({ stack: false, full: false, above: true }), false, "a wide page's stage does not scroll");
+	// The slot: fixed, outside #left (whose size containment holds a fixed child), 6 px from the top, 8 px sides, 440 px at most.
+	assert.deepEqual([FLOAT_TOP, FLOAT_SIDE, FLOAT_MAX], [6, 8, 440]);
+	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+	assert.match(css, /\n\.ai-float \{ position: fixed; z-index: 45; top: max\(6px, var\(--st\)\); left: 8px; right: 8px; max-width: 440px; margin-inline: auto; \}/);
+	assert.match(css, /\n\.ai-mark \{ position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; \}/);
+	const badge = src("AgentBadge.tsx");
+	// A 1 px mark at the badge's place in #left, watched against the window's top less 6 px.
+	assert.match(badge, /<div className="ai-top"><i className="ai-mark" ref=\{mark\} aria-hidden="true" \/>\{!floatIn && section\}<\/div>/);
+	assert.match(badge, /\{floatIn && createPortal\(<div className="ai-float">\{section\}<\/div>, floatIn\)\}/);
+	assert.match(badge, /new IntersectionObserver\(/);
+	assert.match(badge, /rootMargin: `-\$\{FLOAT_TOP\}px 0px 0px 0px`/);
+	assert.match(badge, /badgeFloats\(\{ stack, full, above: !e\.isIntersecting && e\.boundingClientRect\.top < \(e\.rootBounds\?\.top \?\? FLOAT_TOP\) \}\)/);
+	// Its host is #android, so the float is out of the stage but in the page; the focus stays where it was across the move.
+	assert.match(badge, /el\.closest<HTMLElement>\("#android"\)/);
+	assert.match(badge, /useLayoutEffect\(\(\) => \{\n\t\tconst at = moved\.current;/);
+});
+
