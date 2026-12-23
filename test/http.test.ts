@@ -313,6 +313,32 @@ test("POST with a stream body is sent chunked", async () => {
 	assert.equal(t.slice(t.indexOf("\r\n\r\n") + 4), "3\r\nabc\r\ne\r\ndefghijklmnopq\r\n0\r\n\r\n");
 });
 
+test("bodies are sent where Request has no body getter (Firefox 159)", async (t) => {
+	const getter = Object.getOwnPropertyDescriptor(Request.prototype, "body")!;
+	delete (Request.prototype as { body?: unknown }).body;
+	t.after(() => Object.defineProperty(Request.prototype, "body", getter));
+	const url = "http://localhost:8000/";
+	const sent = async (input: string | Request, init?: RequestInit) => {
+		const f = fake(respond("HTTP/1.1 204 No Content\r\n\r\n"));
+		await fetchOver(f.connect, input, init);
+		return f.conns[0]!.text;
+	};
+
+	assert.match(await sent(url, { method: "POST", body: "direct" }), /\r\nContent-Length: 6\r\n[^]*\r\n\r\ndirect$/);
+	assert.match(await sent(new Request(url, { method: "POST", body: "direct" })), /\r\nContent-Length: 6\r\n[^]*\r\n\r\ndirect$/);
+	assert.doesNotMatch(await sent(url, { method: "DELETE" }), /content-length/i);
+
+	const f = fake(async (c) => {
+		await c.until((s) => s.endsWith("0\r\n\r\n"));
+		c.send("HTTP/1.1 204 No Content\r\n\r\n");
+	});
+	const body = new Blob(["abc"]).stream();
+	await fetchOver(f.connect, url, { method: "POST", body });
+	assert.match(f.conns[0]!.text, /\r\nTransfer-Encoding: chunked\r\n[^]*\r\n\r\n3\r\nabc\r\n0\r\n\r\n$/);
+	assert.doesNotMatch(f.conns[0]!.text, /content-type/i);
+	await assert.rejects(fetchOver(f.connect, url, { method: "POST", body }), TypeError);
+});
+
 test("a response that arrives before the upload ends", async () => {
 	const f = fake(respond("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 3\r\n\r\nbig"));
 	const body = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }); // never ends

@@ -189,6 +189,10 @@ function signalReason(signal: AbortSignal): unknown {
  */
 export async function fetchOver(connect: GuestConnect, input: string | URL | Request, init?: RequestInit): Promise<Response> {
 	const streaming = init?.body != null && !knownLength(init.body);
+	// Older Firefox (159) has no Request.body, and its Request turns a stream into the text "[object ReadableStream]".
+	const ownStream = !("body" in Request.prototype) && init?.body instanceof ReadableStream ? init.body : null;
+	if (ownStream?.locked) throw new TypeError("fetchOver: the body stream is locked");
+	if (ownStream) init = { ...init, body: EMPTY as BodyInit };
 	const req = new Request(input, streaming && !("duplex" in init!) ? ({ ...init, duplex: "half" } as RequestInit) : init);
 	const url = new URL(req.url);
 	if (url.protocol !== "http:") throw new TypeError(`fetchOver: only http: URLs are supported, not ${url.protocol}`);
@@ -199,10 +203,13 @@ export async function fetchOver(connect: GuestConnect, input: string | URL | Req
 
 	// Body: bytes of known length, or a stream to send chunked.
 	let bodyBytes: Uint8Array | null = null;
-	let bodyStream: ReadableStream<Uint8Array> | null = null;
+	let bodyStream: ReadableStream<Uint8Array> | null = ownStream;
 	if (req.body) {
 		if (streaming) bodyStream = req.body;
 		else bodyBytes = new Uint8Array(await req.arrayBuffer());
+	} else if (req.body === undefined && !ownStream) {
+		const bytes = new Uint8Array(await req.arrayBuffer());
+		if (bytes.length) bodyBytes = bytes;
 	}
 
 	let head = `${method} ${url.pathname}${url.search} HTTP/1.1\r\nHost: ${req.headers.get("host") ?? url.host}\r\n`;
