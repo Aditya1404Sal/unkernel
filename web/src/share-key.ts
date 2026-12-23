@@ -5,6 +5,7 @@
 // an answer bound to its offer) and the check words' key. android.html's first script takes the secret out of the
 // address bar and hands it over once (takeShareSecret); it is never a global value, and in sessionStorage only across
 // the page's own reload. A receiving browser keeps the room ids (never the secrets) of links it opened for a day.
+// An AI link derives its keys the same way under its own names (LINK_NAMES).
 
 import type { AndroidVersion } from "./android-versions.ts";
 import { CHECK_WORDS } from "./share-words.ts";
@@ -84,16 +85,22 @@ export function keepForReload(store: Pick<Storage, "setItem">, secret: string): 
 
 const hkdf = (info: string): HkdfParams => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: enc.encode(info) });
 
+/** The HKDF infos of the room id, the MAC key and the words key. */
+export interface KeyNames { room: string; mac: string; words: string }
+/** A share's names, and an AI link's: one secret gives each its own keys, so the two never meet. */
+export const SHARE_NAMES: KeyNames = Object.freeze({ room: "wasmdroid share room 1", mac: "wasmdroid share mac 1", words: "wasmdroid share words 1" });
+export const LINK_NAMES: KeyNames = Object.freeze({ room: "wasmdroid ai room 1", mac: "wasmdroid ai mac 1", words: "wasmdroid ai words 1" });
+
 /**
- * HKDF-SHA-256 over the secret's 16 bytes, salt empty: `wasmdroid share room 1` gives the room id (16 bytes as hex),
- * `wasmdroid share mac 1` and `wasmdroid share words 1` the two HMAC keys (32 bytes each, not extractable).
+ * HKDF-SHA-256 over the secret's 16 bytes, salt empty: `names.room` gives the room id (16 bytes as hex), `names.mac` and
+ * `names.words` the two HMAC keys (32 bytes each, not extractable).
  */
-export async function shareKeys(secret: string): Promise<ShareKeys> {
+export async function shareKeys(secret: string, names: KeyNames = SHARE_NAMES): Promise<ShareKeys> {
 	if (!isSecret(secret)) throw new TypeError("a share secret is 22 base64url characters");
 	const base = await crypto.subtle.importKey("raw", unb64url(secret), "HKDF", false, ["deriveBits", "deriveKey"]);
 	const hmacKey = (info: string, uses: KeyUsage[]) => crypto.subtle.deriveKey(hkdf(info), base, { name: "HMAC", hash: "SHA-256", length: 256 }, false, uses);
-	const room = hexOf(new Uint8Array(await crypto.subtle.deriveBits(hkdf("wasmdroid share room 1"), base, 128)));
-	return { room, mac: await hmacKey("wasmdroid share mac 1", ["sign", "verify"]), words: await hmacKey("wasmdroid share words 1", ["sign"]) };
+	const room = hexOf(new Uint8Array(await crypto.subtle.deriveBits(hkdf(names.room), base, 128)));
+	return { room, mac: await hmacKey(names.mac, ["sign", "verify"]), words: await hmacKey(names.words, ["sign"]) };
 }
 
 async function sign(key: CryptoKey, text: string): Promise<string> {
@@ -113,6 +120,16 @@ export function fpMac(k: ShareKeys, side: ShareSide, fp: string): Promise<string
 /** Whether `mac` is fpMac's for this side and fingerprint (crypto.subtle.verify; false for a mac that is not base64url). */
 export function fpMacOk(k: ShareKeys, side: ShareSide, fp: string, mac: string): Promise<boolean> {
 	return verify(k.mac, `${side}\n${fp}`, mac);
+}
+
+/** An AI link agent's hello: its fingerprint and its client's name under one MAC, `${side}\n${fp}\n${who}`, base64url. */
+export function helloMac(k: ShareKeys, side: ShareSide, fp: string, who: string): Promise<string> {
+	return sign(k.mac, `${side}\n${fp}\n${who}`);
+}
+
+/** Whether `mac` is helloMac's for this side, fingerprint and name (false for a mac that is not base64url). */
+export function helloMacOk(k: ShareKeys, side: ShareSide, fp: string, who: string, mac: string): Promise<boolean> {
+	return verify(k.mac, `${side}\n${fp}\n${who}`, mac);
 }
 
 /** The commitment to a fingerprint: the MAC of `commit\n${fp}`, base64url. */
