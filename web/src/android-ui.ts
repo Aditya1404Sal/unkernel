@@ -944,8 +944,11 @@ export const uiAgentHuman = () => androidUi.set((s) => ({ agent: { ...s.agent, h
 export const uiAgentRelay = (relay: AdbUi["relay"]) => androidUi.set((s) => ({ agent: { ...s.agent, relay } }));
 /** The link as the panel shows it: an off link that was on in this page reads ended (turn it on again for a new one). */
 export const linkShown = (a: AgentUi): LinkUi | null => (a.link && !a.link.on && a.linked && a.link.state === "off" ? { ...a.link, state: "ended" } : a.link);
-/** The link field's text: the link's start and a few characters, while the mode is on. */
-export const linkField = (l: LinkUi | null): string | null => (l?.on && l.shown ? l.shown : null);
+/** The link field's text while the mode is on: the link up to its `#ai=`, nothing of the secret (the field's … stands for it). */
+export function linkField(l: LinkUi | null): string | null {
+	const at = l?.on && l.shown ? l.shown.indexOf("#ai=") : -1;
+	return at < 0 ? null : l!.shown!.slice(0, at + 4);
+}
 /** The mode's switch: on makes a new link (only after the human check) and ends a Stop's "AI stopped" row, off ends the link. */
 export async function agentSwitch(on: boolean): Promise<void> {
 	const link = agentLinkApi();

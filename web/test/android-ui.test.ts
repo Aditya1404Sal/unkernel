@@ -1544,7 +1544,8 @@ test("agent: the link field shows only its start, and Copy asks the link for the
 	t.after(resetAgent);
 	const secret = "AbCdEfGhIjKlMnOpQrStUv";
 	const l = linkUi("waiting", { shown: `${LINK_START}${secret.slice(0, 4)}` });
-	assert.equal(linkField(l), `${LINK_START}AbCd`);
+	assert.equal(linkField(l), LINK_START, "up to #ai= and nothing of the secret: the field's … stands for all of it");
+	assert.equal(linkField(linkUi("waiting", { shown: "https://wasmdroid.dev/ai" })), null, "no #ai=: no field");
 	assert.equal(linkField(linkUi("off")), null, "none while the mode is off");
 	assert.equal(linkField(linkUi("waiting", { on: false })), null);
 	uiAgentLink(0, l, "own");
