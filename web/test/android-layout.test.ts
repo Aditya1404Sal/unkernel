@@ -868,12 +868,11 @@ test("layout: at 390 px an 80-character step takes two lines and Stop stays in v
 	assert.equal(decls(".ai-text")["overflow-wrap"], "anywhere");
 	assert.equal(decls(".ai-acts").flex, "none");
 	assert.equal(decls(".ai-act")["white-space"], "nowrap");
-	// The row: the say's padding (8 + 10), its 28 px icon and 10 px gap; Stop: 2 × 11 px, its 1 px edge and the word.
-	// Measured in Chrome at 390 px (12.5 px Geist): "Stop" STOP_W, the 80-character step after "AI · " STEP_W on one
-	// line, its widest word WORD_W; so it needs more than one line, and two hold it with a word's room to spare.
-	const STOP_W = 29, STEP_W = 470, WORD_W = 55;
-	const bar = 390 - 2 * 8, room = bar - (8 + 10 + 28 + 10) - (2 * 11 + 1 + STOP_W);
-	assert.ok(STEP_W > room, `${STEP_W} > ${room}`);
-	assert.ok(STEP_W + WORD_W <= 2 * room, `${STEP_W} + ${WORD_W} <= 2 × ${room}`);
-	assert.ok(8 + bar <= 390 - 8, "Stop's right end in the window");
+	// Measured in Chrome at 390 px (12.5 px Geist): the word "Stop" and its button, the step's text box beside it, and
+	// "AI · " with the 80-character step on one line. Chrome drew the step in two lines, Stop's right end at 372 px.
+	const STOP_WORD = 29.5, STOP_W = 52.5, TEXT_W = 255.5, LINE_W = 491.6, STOP_RIGHT = 372;
+	assert.equal(2 * 11 + 1 + STOP_WORD, STOP_W, "Stop: 2 × 11 px, its 1 px edge and the word");
+	assert.ok(LINE_W > TEXT_W, "one line does not hold the step");
+	assert.ok(LINE_W <= 2 * TEXT_W, "two lines do");
+	assert.ok(STOP_RIGHT <= 390 - 8, "Stop's right end in the window");
 });

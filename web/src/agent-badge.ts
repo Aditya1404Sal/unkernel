@@ -148,3 +148,8 @@ export function focusAfter(b: BadgeButton): "phone" | "switch" | "badge" {
 			return "badge";
 	}
 }
+
+/** What Show the switch focuses in the panel: its switch, else (off limits) its Close; Close comes first in the page. */
+export function panelFocus<E>(panel: { querySelector(sel: string): E | null } | null): E | null {
+	return panel?.querySelector(".ai-switch:not(:disabled)") ?? panel?.querySelector(".ai-close") ?? null;
+}

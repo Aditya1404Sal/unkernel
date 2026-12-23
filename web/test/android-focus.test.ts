@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cardKey, cardTakesFocus, focusAfter } from "../src/agent-badge.ts";
+import { cardKey, cardTakesFocus, focusAfter, panelFocus } from "../src/agent-badge.ts";
 import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
 
 const L = 1004, R = 1218, OFF = 1348;
@@ -70,4 +70,17 @@ test("focus: each card takes the focus, cardKey makes Enter choose nothing, and 
 	assert.match(badge, /if \(cardTakesFocus\(was\.current, b\?\.card \?\? null\)\) bar\.current\?\.focus\(\{ preventScroll: true \}\);/);
 	assert.match(badge, /if \(cardKey\(e\.key, onButton\) === "nothing"\) e\.preventDefault\(\);/);
 	assert.match(badge, /document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test("focus: Show the switch focuses the switch though the panel's Close comes first, and Close when the switch is off limits", () => {
+	// A panel as querySelector sees it: the first element in document order that matches any of the list's selectors.
+	const panel = (switchUsable: boolean) => {
+		const order = [{ name: "close", is: [".ai-close"] }, { name: "switch", is: switchUsable ? [".ai-switch", ".ai-switch:not(:disabled)"] : [".ai-switch"] }];
+		return { querySelector: (sel: string) => order.find((e) => sel.split(",").some((s) => e.is.includes(s.trim()))) ?? null };
+	};
+	assert.equal((panelFocus(panel(true)) as { name: string } | null)?.name, "switch");
+	assert.equal((panelFocus(panel(false)) as { name: string } | null)?.name, "close");
+	assert.equal(panelFocus(null), null);
+	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
+	assert.match(badge, /panelFocus<HTMLElement>\(document\.getElementById\("ai-panel"\)\)\?\.focus\(\{ preventScroll: true \}\);/);
 });
