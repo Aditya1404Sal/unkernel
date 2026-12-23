@@ -18,6 +18,7 @@ import { agentNet, type AgentNet, type Channel } from "../src/agent-net.ts";
 import { PART_MAX, whoOf } from "../src/agent-wire.ts";
 import { agentSession, type AgentApi, type AgentTool } from "../src/android-agent.ts";
 import { agentOf, androidUi, uiAgent, type AgentState } from "../src/android-ui.ts";
+import { LINK_NAMES, commitOf, helloMac, shareKeys } from "../src/share-key.ts";
 import { linkUrl, roomLink } from "../src/share-signal.ts";
 import type { PeerEnv } from "../src/share.ts";
 import { fakeClock } from "./fake-clock.ts";
@@ -657,15 +658,17 @@ test("link: a deploy's re-join is approved with no card", async (t) => {
 	assert.ok(w.room.seat("agent"));
 });
 
-/** A stranger that has the room's id but not the secret: it joins, commits and sends a hello whose MAC is made up. */
-function stranger(w: World) {
-	const got: Array<Record<string, unknown>> = [];
+type Msg = Record<string, unknown>;
+const FORGED: Msg = { t: "hello", fp: `${"AB:".repeat(31)}CD`, mac: "m".repeat(43), who: "Stranger" };
+/** Another program on the room's agent seat: it joins, commits, and at the page's hello sends `then` back to back. */
+function stranger(w: World, then: Msg[] = [FORGED], commit = "c".repeat(43)) {
+	const got: Msg[] = [];
 	const s = w.room.socket(`ws://127.0.0.1:8505/link/${w.room.id}?side=agent`);
 	s.onmessage = (e) => {
-		const m = JSON.parse(e.data as string) as Record<string, unknown>;
+		const m = JSON.parse(e.data as string) as Msg;
 		got.push(m);
-		if (m.t === "joined") s.send(json({ t: "commit", c: "c".repeat(43) }));
-		if (m.t === "hello") s.send(json({ t: "hello", fp: `${"AB:".repeat(31)}CD`, mac: "m".repeat(43), who: "Stranger" }));
+		if (m.t === "joined") s.send(json({ t: "commit", c: commit }));
+		if (m.t === "hello") for (const x of then) s.send(json(x));
 	};
 	return got;
 }
@@ -697,18 +700,33 @@ test("link: while an AI holds the phone another program's join is refused busy a
 		assert.deepEqual(b.heard("refuse"), [{ t: "refuse", why: "busy" }], what);
 		assert.equal(b.heard("end")[0]!.why, "refused", what);
 		assert.equal(b.offers, 0, `${what}: no offer`);
-		// A stranger whose hello does not check frees only its own seat.
-		const s = stranger(w);
-		await until(() => s.some((m) => m.t === "end"), `${what}: the stranger let go`);
-		assert.deepEqual(s.at(-1), { t: "end", why: "freed" }, what);
-		assert.equal(ctl.readyState, "open", `${what}: the AI's channels run on`);
-		assert.deepEqual([w.pagePeers().length, w.pagePeers()[0]!.closed], [1, false], `${what}: no new peer`);
-		assert.ok(!w.uis.slice(shown).some((u) => u.state !== "connected"), `${what}: no card, no other state`);
-		assert.deepEqual([w.ui().on, w.ui().who, w.s.h.letGos], [true, WHO, []], what);
-		a.send({ t: "call", call: 9, tool: "snapshot", args: {} });
-		await until(() => resultOf(a, 9) !== undefined, `${what}: the call's answer`);
-		assert.deepEqual(resultOf(a, 9), { t: "result", call: 9, ok: true, data: { done: true } }, what);
-		// The accepted program run takes its seat back with no card.
+		// Strangers, and a second program that leaves at once: what the room relays from that seat after the page refused
+		// or freed it (before the room read that) is not the AI's.
+		const k = await shareKeys(link.slice(START.length), LINK_NAMES);
+		const fp2 = `${"CD:".repeat(31)}EF`;
+		const sdp = { t: "sdp", kind: "answer", sdp: `v=0\r\na=fingerprint:sha-256 ${FORGED.fp}\r\n`, mac: "m".repeat(43) };
+		const tries: Array<[string, Msg[], string?]> = [
+			["a hello that does not check", [FORGED]],
+			["a hello that does not check, then bye", [FORGED, { t: "bye", why: "left" }]],
+			["a hello that does not check, then a bad message", [FORGED, { t: "zzz" }]],
+			["an answer before its hello", [sdp, FORGED]],
+			["a second program's hello, then bye", [{ t: "hello", fp: fp2, mac: await helloMac(k, "get", fp2, "Second"), who: "Second" }, { t: "bye", why: "left" }], await commitOf(k, fp2)],
+		];
+		let call = 10;
+		for (const [how, then, commit] of tries) {
+			const s = stranger(w, then, commit);
+			await until(() => s.some((m) => m.t === "end"), `${what}, ${how}: let go`);
+			await flush();
+			await advance(t, 3_000);
+			assert.equal(ctl.readyState, "open", `${what}, ${how}: the AI's channels run on`);
+			assert.deepEqual([w.pagePeers().length, w.pagePeers()[0]!.closed], [1, false], `${what}, ${how}: no new peer`);
+			assert.ok(!w.uis.slice(shown).some((u) => u.state !== "connected"), `${what}, ${how}: no card, no other state`);
+			assert.deepEqual([w.ui().on, w.ui().who, w.s.h.letGos], [true, WHO, []], `${what}, ${how}`);
+			a.send({ t: "call", call: ++call, tool: "snapshot", args: {} });
+			await until(() => resultOf(a, call) !== undefined, `${what}, ${how}: the call's answer`);
+			assert.deepEqual(resultOf(a, call), { t: "result", call, ok: true, data: { done: true } }, `${what}, ${how}`);
+		}
+		// The accepted program run takes its seat back with no card (its join replaces the last refused seat).
 		a.connect();
 		await until(() => w.room.phase === "approved", `${what}: approved again`);
 		assert.ok(!w.uis.slice(shown).some((u) => u.state === "asking"), `${what}: no card`);

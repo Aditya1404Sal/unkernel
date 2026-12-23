@@ -60,8 +60,10 @@ export interface AgentLink {
 
 type Label = "ctl" | "net" | "file";
 const LABELS: readonly Label[] = ["ctl", "net", "file"];
-/** One agent seat in the room: its commitment, its hello's fingerprint and name, the words, approve sent. */
-interface Seat { commit: string | null; fp: string | null; who: string | null; words: [string, string] | null; approved: boolean; present: boolean }
+/** One agent seat in the room: its commitment, its hello's fingerprint and name, the words, approve sent; `dead`: a joiner refused or gone. */
+interface Seat { commit: string | null; fp: string | null; who: string | null; words: [string, string] | null; approved: boolean; present: boolean; dead: boolean }
+/** The room's messages about its agent seat. */
+const AGENT_SEAT = new Set<LinkMsg["t"]>(["gone", "back", "bye", "cancel", "commit", "hello", "sdp", "cand"]);
 /** A program's call: its abort, whether the session runs it, and for install_app the file it waits for. */
 interface Call { id: number; tool: AgentTool; args: Record<string, unknown>; ac: AbortController; ran: boolean; lost: boolean; file: FileIn | null }
 /** A call's result as ctl sends it: its text, and a picture's bytes after it. */
@@ -302,6 +304,9 @@ export function agentLink(o: {
 	};
 
 	const step = async (m: LinkMsg): Promise<void> => {
+		// What the room still relays from a dead joiner's seat (it frees it only when our refuse or free arrives) is
+		// that joiner's, never the AI's: dropped until the next join.
+		if (joiner?.dead && AGENT_SEAT.has(m.t)) return;
 		switch (m.t) {
 			case "end":
 				// A 4404 on the way back, or the room ended this side's seat: it opens again; anything else ends the link.
@@ -317,10 +322,10 @@ export function agentLink(o: {
 				return again();
 			// A joiner's own end leaves the AI that holds the phone as it is.
 			case "bye":
-				if (joiner) return void (joiner = null);
+				if (joiner) return void (joiner.dead = true);
 				return programBye(m.why);
 			case "cancel":
-				if (joiner) return void (joiner = null);
+				if (joiner) return void (joiner.dead = true);
 				return agentCancel(m.why);
 			case "open":
 				if (state === "off") to("waiting");
@@ -362,7 +367,7 @@ export function agentLink(o: {
 	};
 
 	const newSeat = () => {
-		const s: Seat = { commit: null, fp: null, who: null, words: null, approved: false, present: true };
+		const s: Seat = { commit: null, fp: null, who: null, words: null, approved: false, present: true, dead: false };
 		// While an AI holds the phone, its seat stays; the join waits beside it.
 		joiner = holding ? s : null;
 		if (holding) return;
@@ -376,7 +381,7 @@ export function agentLink(o: {
 	/** A joiner that broke the order frees only its own seat; any other agent ends the link as unverified. */
 	const strange = (s: Seat) => {
 		if (s !== joiner) return unverified();
-		joiner = null;
+		s.dead = true;
 		say({ t: "free" });
 	};
 
@@ -388,9 +393,12 @@ export function agentLink(o: {
 		if (!(await helloMacOk(k!, "get", theirs, m.who, m.mac)) || (await commitOf(k!, theirs)) !== s.commit) return strange(s);
 		if ((joiner ?? seat) !== s) return;
 		if (s === joiner) {
-			joiner = null;
 			// Another program while an AI holds the phone: refused, and nothing of the AI's link changes.
-			if (holding && theirs !== accepted) return say({ t: "refuse", why: "busy" });
+			if (holding && theirs !== accepted) {
+				s.dead = true;
+				return say({ t: "refuse", why: "busy" });
+			}
+			joiner = null;
 			seat = s;
 		}
 		s.fp = theirs;
