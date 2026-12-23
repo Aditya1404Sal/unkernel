@@ -634,7 +634,11 @@ export function agentLink(o: {
 				if (g === gen) broken();
 				return;
 			}
-			if (g !== gen || !on) return;
+			if (g !== gen || !on) {
+				// That peer went during the move: with no AI held, nothing else takes the internet back.
+				if (on && !holding && moving === g) void o.net.back().catch(() => {});
+				return;
+			}
 		}
 		live = true;
 		const f = o.facts();

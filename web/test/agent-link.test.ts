@@ -414,6 +414,52 @@ test("link: the internet moves to the program before the phone's facts go and th
 	assert.deepEqual([v.ui().on, v.ui().state, v.net.via], [true, "ended", "own"]);
 	assert.equal(v.room.sent("free").length, 1);
 	assert.ok(!v.m.uses.some((u) => "servers" in u), "no move at all");
+
+	// The channels drop during the move: with no AI held, the internet goes back once the move is done.
+	const u = world(t);
+	let go!: () => void;
+	const held = new Promise<void>((r) => (go = r));
+	const move = u.fake.net.toProgram.bind(u.fake.net);
+	let moves = 0;
+	u.fake.net.toProgram = async (ch, ctl) => {
+		moves++;
+		await held;
+		return move(ch, ctl);
+	};
+	await u.link.on();
+	const c = await FakeAgent.join(u.env, u.room, await u.copied());
+	await until(() => u.ui().state === "asking", "the card");
+	u.link.accept();
+	await until(() => moves === 1, "the move asked");
+	u.ro.noPath = true;
+	c.ch.get("ctl")!.close();
+	await until(() => u.pagePeers().length === 2, "a new peer");
+	go();
+	await until(() => u.fake.h.backs === 1, "the internet back");
+	assert.deepEqual([u.net.via, c.fromPage("phone").length, u.s.h.accepts], ["own", 0, 0]);
+
+	// The next peer's move starts before the old one ends: the old one takes nothing back after it.
+	const x = world(t);
+	let open!: () => void;
+	const slow = new Promise<void>((r) => (open = r));
+	const moveX = x.fake.net.toProgram.bind(x.fake.net);
+	let movesX = 0;
+	x.fake.net.toProgram = async (ch, ctl) => {
+		movesX++;
+		await slow;
+		return moveX(ch, ctl);
+	};
+	await x.link.on();
+	const d = await FakeAgent.join(x.env, x.room, await x.copied());
+	await until(() => x.ui().state === "asking", "the card");
+	x.link.accept();
+	await until(() => movesX === 1, "the first move asked");
+	d.ch.get("ctl")!.close();
+	await until(() => movesX === 2, "the next peer's move asked");
+	open();
+	await until(() => x.ui().state === "connected", "connected");
+	await flush();
+	assert.deepEqual([x.fake.h.backs, x.net.via, x.s.h.accepts], [0, "program", 1]);
 });
 
 test("link: during a drop the phone has no internet and never the shared relay", async (t) => {
