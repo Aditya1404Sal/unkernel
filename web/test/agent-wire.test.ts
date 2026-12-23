@@ -153,7 +153,7 @@ test("wire: whoOf takes out control characters and cuts at 40 characters; an emp
 });
 
 test("wire: whoOf removes bidi controls as well as control characters", () => {
-	const bidi = ["\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"];
+	const bidi = ["\u061c", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"];
 	for (const c of bidi) assert.equal(whoOf(`Test${c}Agent`), "TestAgent", c.codePointAt(0)!.toString(16));
 	assert.equal(whoOf(bidi.join("")), null);
 	assert.equal(whoOf("\u2066one\u2069 \u2067two\u2069 \u2068three\u2069"), "one two three");
