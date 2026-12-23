@@ -149,6 +149,8 @@ import { createAudioOut, type AudioOut, type AudioOutState } from "../../js/web/
 import { webCpuBlocker } from "../../js/web/cpu.ts";
 import { importDataDisk, resetDataDisk } from "../../js/web/disk.ts";
 import { webPlatform } from "../../js/web/platform.ts";
+import { pacedClock, pageClock } from "./agent-clock.ts";
+import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
@@ -416,6 +418,8 @@ const apk = apkInstall({
 	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
 	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
 	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
+	// The person's APK is their input: a driving AI pauses before it installs.
+	onTake: () => agent.personInput("file"),
 	// A file drag opens the portal while the phone runs on a wide page and no save runs (a drop would be refused then);
 	// it closes when the drag leaves or ends.
 	drag: (over) => {
@@ -453,13 +457,48 @@ page.term = term.runs;
 const debug = debugSession({ save: (blob, name) => void downloadBlob(blob, name, "log", false, false) });
 setDebugApi(debug);
 page.debug = debug.runs;
+// The AI's session on the tab's phone (android-agent.ts): its waits sleep on a clock the link paces (agentClock.beat at
+// each program message), its touches and keys go straight to the phone. window.android.agent holds its runs, no texts.
+const agentClock = pacedClock(pageClock);
+const agent = agentSession({
+	draw: (force) => paintNow?.(force) ?? null,
+	canvas: () => canvas,
+	touch: () => touch.device,
+	key: (code, down) => void inputVm?.evdev?.key(code, down),
+	clock: agentClock,
+});
+page.agent = agent.runs;
+// The agent's driver for local checks: in a dev server, or a build with KW_AGENT_HARNESS=1 (never the site's).
+if (import.meta.env.DEV || __KW_AGENT_HARNESS__) {
+	(window as unknown as { androidAgent: unknown }).androidAgent = {
+		call: (tool: AgentTool, args: Record<string, unknown> = {}, signal: AbortSignal = new AbortController().signal) => agent.call(tool, args, signal),
+		accept: () => agent.accept(), stop: () => agent.stop(), resume: () => agent.resume(), choose: (by: "person" | "ai") => agent.choose(by), handBack: () => agent.handBack(),
+	};
+}
 // The Debug panel's network speed: the running machine's worker holds the shape; the tab's phone is the store's.
 let netVm: WorkerKernel | null = null;
 const netSession = netControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm });
-setNetApi(netSession);
+// A change in Debug > Device is the person's input: a driving AI pauses first.
+setNetApi({
+	...netSession,
+	set: (p) => {
+		agent.personInput("device");
+		return netSession.set(p);
+	},
+});
 // The phone's screen, language, time zone and location: set and read on the running machine; a new machine starts at Fast.
 const deviceSession = deviceControl({ phone: () => androidUi.get().debug.phone, vm: () => netVm, version, res: () => androidUi.get().res, pageZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
-setDeviceApi(deviceSession);
+setDeviceApi({
+	...deviceSession,
+	set: (w) => {
+		agent.personInput("device");
+		return deviceSession.set(w);
+	},
+	reset: () => {
+		agent.personInput("device");
+		return deviceSession.reset();
+	},
+});
 // Download status: the phone's setup, this browser, the app under test, the crashes and its recent log as one file; the tab's phone is the store's.
 const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()),
@@ -2580,6 +2619,9 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		debug.ready(vm, androidUi.get().debug.phone);
 		deviceSession.ready(vm);
 	}
+	// The AI's session reads the screen by a guest command, so it starts with the exec path too.
+	if (booted) onBoot.push(() => agent.ready(vm, androidUi.get().debug.phone, "person"));
+	else agent.ready(vm, androidUi.get().debug.phone, "person");
 	// A fresh boot has LineageOS's stats on (the saved phones have them off).
 	if (booted) onBoot.push(() => void statsOffNow(vm));
 	void vm.exited.then((r) => {
@@ -2591,6 +2633,7 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 		term.machineEnded();
 		debug.machineEnded();
 		adb.machineEnded();
+		agent.machineEnded();
 		if (netVm === vm) netVm = null;
 	});
 	paint(vm);
@@ -2830,7 +2873,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			// The terminal's shell and the Debug panel's readers end before the snapshot, which ends the session (its note:
 			// Off's); from the hook's start neither has a machine (machineEnded, while END_SH runs), so nothing starts again.
 			const beforeSnapshot = () => {
-				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot("save")]).then(() => {});
+				const done = Promise.all([term.end("off"), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot("save"), agent.beforeSnapshot()]).then(() => {});
 				term.machineEnded();
 				debug.machineEnded();
 				return done;
@@ -2854,9 +2897,10 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				term.ready(vm);
 				debug.ready(vm, androidUi.get().debug.phone);
 			}
-			// A refusal after the hook: Offline's eth0 goes down again and adb's link comes back (nothing to do without a machine).
+			// A refusal after the hook: Offline's eth0 goes down again, adb's link and the AI come back (nothing to do without a machine).
 			netSession.afterSnapshot();
 			adb.afterSnapshot("save");
+			agent.afterSnapshot();
 			const late = night.release();
 			// The refusal stays on the status line until the save's state changes.
 			button.disabled = ended || !!night.saveWaits();
@@ -3048,6 +3092,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			debug.afterSnapshot();
 			netSession.afterSnapshot();
 			adb.afterSnapshot(snap);
+			agent.afterSnapshot();
 		};
 		// A save into the browser reads the phone's setup once the phone runs on (beside the data disk's compression).
 		let setupRead: ReturnType<typeof setupInputs> | null = null;
@@ -3057,7 +3102,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		};
 		// The terminal's shell, the Debug panel's readers and adb end before the snapshot (after the look check): a share's
 		// note says so, else a save's; a share leaves Allow adb off.
-		const beforeSnapshot = () => Promise.all([term.end(snap), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot(snap)]).then(() => {});
+		// The AI's action in flight ends first, and its ui helper stops (accessibility off) before the quiet.
+		const beforeSnapshot = () => Promise.all([term.end(snap), debug.beforeSnapshot(), netSession.beforeSnapshot(), deviceSession.settled(), statusSession.settled(), adb.beforeSnapshot(snap), agent.beforeSnapshot()]).then(() => {});
 		const said = (m: SaveManifest) => `${sec(f.totalMs)} s (the phone waited ${sec(f.pausedMs)} s, then ran on): ${MiB(m.bytes)} MiB in ${m.pieces.length} pieces, the data disk and its head (${m.scheme ? `the ${m.scheme} look` : `no look: ${f.scheme}`})`;
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;
@@ -3123,6 +3169,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 			debug.afterSnapshot();
 			netSession.afterSnapshot();
 			adb.afterSnapshot(snap);
+			agent.afterSnapshot();
 			const late = night.release();
 			if (late && !androidUi.get().ended) void applyNight(vm);
 		}
@@ -3559,6 +3606,11 @@ function startProbe() {
 	if (scanoutShown) probe = { ref: canvas.getContext("2d")!.getImageData(0, 0, W, H).data, t: performance.now(), n: 0 };
 	else if (lastImage) probe = { ref: new Uint8ClampedArray(lastImage.data), t: performance.now(), n: 0 };
 }
+/**
+ * The AI session's look (paint()): the renderer's newest present drawn now, also in a hidden tab that paints no frames
+ * (force: drawn again when it is not new); true when a new picture came since its last look, null with no scanout yet.
+ */
+let paintNow: ((force: boolean) => boolean | null) | null = null;
 function paint(vm: WorkerKernel) {
 	const ctx = canvas.getContext("2d")!;
 	// kwfb may give a smaller mode than asked: such frames are drawn scaled up.
@@ -3592,22 +3644,34 @@ function paint(vm: WorkerKernel) {
 		status("tap", `screen changed ${(dt / 1000).toFixed(2)} s after the click (${(100 * c).toFixed(0)}% of samples, ${probe.n} ${what})`);
 		probe = null;
 	};
+	const newPicture = () => {
+		scanoutShown = true;
+		facts.pictures = ++pictures;
+		inWindow++;
+		first("scanout");
+		if (marks.first_scanout === undefined) {
+			mark("first_scanout");
+			status("scanout", `first present drawn at ${secs()} s`);
+		}
+		touchable();
+		if (probe) probed(ctx.getImageData(0, 0, W, H).data, "presents");
+	};
+	let seen = -1;
+	paintNow = (force) => {
+		const gpu = vm.gl?.gpu;
+		const drew = drawScanout(gpu);
+		if (drew === null) return null;
+		if (drew) newPicture();
+		else if (force) gpu?.drawFrame(ctx, true);
+		const fresh = pictures !== seen;
+		seen = pictures;
+		return fresh;
+	};
 	const step = () => {
 		// Each present drawn is a new picture; null while no 3D resource is on the scanout.
 		const drew = drawScanout(vm.gl?.gpu);
 		if (drew !== null) {
-			if (drew) {
-				scanoutShown = true;
-				facts.pictures = ++pictures;
-				inWindow++;
-				first("scanout");
-				if (marks.first_scanout === undefined) {
-					mark("first_scanout");
-					status("scanout", `first present drawn at ${secs()} s`);
-				}
-				touchable();
-				if (probe) probed(ctx.getImageData(0, 0, W, H).data, "presents");
-			}
+			if (drew) newPicture();
 		} else if (vm.frameSeq !== shown) {
 			const f = vm.frame(image.data);
 			// Another size (kwfb's mode): an ImageData of its own, which takes no view of a shared buffer.
@@ -3677,15 +3741,18 @@ function inputs(vm: KernelHandle) {
 		touch.input({ kind: "cancel", x: 0, y: 0 });
 	};
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+	// The person's input pauses a driving AI before it reaches the phone (android-agent.ts personInput).
 	canvas.addEventListener("pointerdown", (e) => {
 		canvas.focus();
 		if (touch.saving) return;
 		if (e.pointerType === "mouse" && e.button === 2) {
+			agent.personInput("nav");
 			startProbe();
 			touch.input({ kind: "context", ...point(e) });
 			return;
 		}
 		if (e.button !== 0) return;
+		agent.personInput("touch");
 		active = e.pointerId;
 		canvas.setPointerCapture(e.pointerId);
 		startProbe();
@@ -3706,6 +3773,7 @@ function inputs(vm: KernelHandle) {
 		e.preventDefault();
 		// In pixels: a line (Firefox's mouse wheel, 3 a notch) is a third of a notch, a page the screen's height.
 		const px = e.deltaMode === 1 ? (e.deltaY * WHEEL_PIXELS) / 3 : e.deltaMode === 2 ? e.deltaY * canvas.clientHeight : e.deltaY;
+		if (!touch.saving && px !== 0) agent.personInput("touch");
 		touch.input({ kind: "wheel", ...point(e), deltaY: px });
 	}, { passive: false });
 	const keys = { guestCaps: false }; // Android's Caps Lock as the page set it: off in every saved set
@@ -3719,6 +3787,7 @@ function inputs(vm: KernelHandle) {
 			if (!down && code !== KEY_CAPSLOCK) vm.evdev?.key(code, false);
 			return;
 		}
+		if (down) agent.personInput("key");
 		for (const [c, d] of keyEvents(code, down, e.getModifierState("CapsLock"), keys)) vm.evdev?.key(c, d);
 	};
 	document.addEventListener("keydown", onKey(true));
@@ -3733,9 +3802,14 @@ function inputs(vm: KernelHandle) {
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden") releaseAll();
 	});
-	$("row-back").onclick = () => { if (!touch.saving) keyTap(KEY_BACK); };
-	$("row-home").onclick = () => { if (!touch.saving) keyTap(KEY_HOMEPAGE); };
-	$("row-apps").onclick = () => { if (!touch.saving) void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}); };
+	const nav = (press: () => void) => () => {
+		if (touch.saving) return;
+		agent.personInput("nav");
+		press();
+	};
+	$("row-back").onclick = nav(() => keyTap(KEY_BACK));
+	$("row-home").onclick = nav(() => keyTap(KEY_HOMEPAGE));
+	$("row-apps").onclick = nav(() => void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}));
 	// Off and Stop wait for a save that runs: the machine's end would cut the save short. The terminal's session ends
 	// with the machine at once (machineEnded: no END_SH to wait for), so Off is never held by it.
 	const stop = () => {
@@ -3744,6 +3818,7 @@ function inputs(vm: KernelHandle) {
 			term.machineEnded();
 			debug.machineEnded();
 			adb.machineEnded();
+			agent.machineEnded();
 			return;
 		}
 		log(`[host] android: Off or Stop refused: ${SAVE_HOLDS}`);
@@ -3782,6 +3857,7 @@ main().catch((e: unknown) => {
 	apk.never("Android did not start");
 	files.never("Android did not start");
 	term.never("Android did not start");
+	agent.machineEnded();
 	for (const id of NEEDS_MACHINE) $<HTMLButtonElement>(id).disabled = true;
 	console.error(e);
 });

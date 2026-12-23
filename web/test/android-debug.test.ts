@@ -651,7 +651,7 @@ test("android.ts wires the session: ready with the terminal, every snapshot's ho
 	assert.match(src, /\t\tterm\.ready\(vm\);\n\t\tdebug\.ready\(vm, androidUi\.get\(\)\.debug\.phone\);\n/);
 	assert.equal(src.split("debug.machineEnded()").length, src.split("term.machineEnded()").length, "beside each term.machineEnded()");
 	assert.equal(src.split("debug.beforeSnapshot()").length - 1, 2, "Save snapshot's hook and Save my phone's");
-	assert.match(src, /const goesOn = \(\) => \{\n\s*touch\.saving = false;\n\s*debug\.afterSnapshot\(\);\n\s*netSession\.afterSnapshot\(\);\n\s*adb\.afterSnapshot\(snap\);\n\s*\};/);
+	assert.match(src, /const goesOn = \(\) => \{\n\s*touch\.saving = false;\n\s*debug\.afterSnapshot\(\);\n\s*netSession\.afterSnapshot\(\);\n\s*adb\.afterSnapshot\(snap\);\n(?:\s*agent\.afterSnapshot\(\);\n)?\s*\};/);
 	assert.match(src, /installed: \(pkg\) => debug\.installed\(pkg\)/);
 	assert.ok(!/debug\.runs\.\w|JSON\.stringify\(debug/.test(src), "the runs go to window.android as they are");
 });

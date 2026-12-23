@@ -10,7 +10,8 @@
 // Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
-// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the saved-phones
+// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
+// phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the saved-phones
 // drawer's (uiPhonesOpen: it and Debug take turns in the side column; its rows and toast), with Node's
 // mock timers for the clock (and the frame: a timer where there are no frames).
 //
@@ -44,6 +45,7 @@ import {
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
+import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent, uiAgentStep, type AgentPanelUi } from "../src/android-ui.ts";
 import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 
@@ -1375,4 +1377,42 @@ test("lanShown: the tab's LAN address while its machine has one and the Network 
 	assert.equal(lanShown(androidUi.get()), "10.0.2.16");
 	uiLan(null);
 	assert.equal(lanShown(androidUi.get()), null, "the machine ended");
+});
+
+const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {} };
+
+test("ui: the last 50 steps, newest first", (t) => {
+	t.after(() => androidUi.set({ agent: AGENT_START }));
+	assert.deepEqual(androidUi.get().agent, AGENT_START);
+	assert.deepEqual(AGENT_NONE, { by: "person", state: "off", step: null, ask: null, steps: [], note: null });
+	assert.deepEqual([AGENT_STEPS_MAX, STEP_CHARS, REASON_CHARS], [50, 80, 120]);
+	const t0 = Date.now();
+	for (let i = 1; i <= 60; i++) uiAgentStep(2, `made-up step ${i}`, i % 3 === 0 ? "person" : "ai");
+	uiAgentStep(2, "An AI asked to connect", "link");
+	const steps = agentOf(androidUi.get(), 2).steps;
+	assert.equal(steps.length, 50);
+	assert.deepEqual(steps.slice(0, 3).map((x) => [x.text, x.by]), [["An AI asked to connect", "link"], ["made-up step 60", "person"], ["made-up step 59", "ai"]]);
+	assert.equal(steps.at(-1)!.text, "made-up step 12", "the oldest kept");
+	assert.ok(steps.every((x, i) => i === 0 || x.id < steps[i - 1]!.id), "newest first");
+	assert.ok(steps.every((x) => x.at >= t0 && x.at <= Date.now()), "each with its time");
+});
+
+test("ui: each phone number keeps its own agent state", (t) => {
+	t.after(() => androidUi.set({ agent: AGENT_START, debug: DEBUG_START, tab: null }));
+	uiAgent(0, () => ({ state: "driving", step: 'Tap "Next"' }));
+	uiAgent(1, () => ({ state: "asking", ask: { kind: "password", reason: "made-up reason" }, by: "agent" }));
+	uiAgentStep(1, "Needs you: made-up reason", "ai");
+	const s = androidUi.get();
+	assert.deepEqual([agentOf(s, 0).state, agentOf(s, 0).step, agentOf(s, 0).ask, agentOf(s, 0).steps.length, agentOf(s, 0).by], ["driving", 'Tap "Next"', null, 0, "person"]);
+	assert.deepEqual([agentOf(s, 1).state, agentOf(s, 1).step, agentOf(s, 1).ask, agentOf(s, 1).steps.length, agentOf(s, 1).by], ["asking", null, { kind: "password", reason: "made-up reason" }, 1, "agent"]);
+	assert.equal(agentOf(s), agentOf(s, 0), "the tab's phone (agent.phone) by default");
+	assert.equal(agentOf(s, 5), AGENT_NONE, "a phone with no state yet");
+	// The tab's number moves the default, as it does the Debug panel's.
+	uiPhoneNumber(1);
+	assert.deepEqual([androidUi.get().agent.phone, agentOf(androidUi.get()).state], [1, "asking"]);
+	uiTab({ n: 3, v: "17", id: "made-up-id", name: "made-up", saved: false });
+	assert.deepEqual([androidUi.get().agent.phone, androidUi.get().debug.phone, agentOf(androidUi.get())], [3, 3, AGENT_NONE]);
+	// A change of one phone leaves the others as they were.
+	uiAgent(3, (a) => ({ state: "accepted", steps: [...a.steps] }));
+	assert.deepEqual([agentOf(androidUi.get(), 0).state, agentOf(androidUi.get(), 1).state, agentOf(androidUi.get(), 3).state], ["driving", "asking", "accepted"]);
 });

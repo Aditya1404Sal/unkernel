@@ -101,6 +101,8 @@ interface Options {
 	onPortal?: (target: EventTarget | null) => boolean;
 	/** The files a drop sends into the phone instead of an install (the folders counted, and refused). Set: drops anywhere on the page route. */
 	files?: (files: File[], folders: number, onPortal: boolean) => void;
+	/** The person's APK, dropped or picked, goes to an install now: an AI that drives pauses first. */
+	onTake?: () => void;
 }
 
 /** The save image's bytes (android-manifest.ts dataRawBytes) after `bytes` more are written onto `blocks` changed blocks. */
@@ -636,6 +638,7 @@ export function apkInstall(o: Options) {
 			o.status("apk refused", `${files.length} files: drop or pick one APK at a time (at ${s(performance.now())} s)`);
 			return;
 		}
+		o.onTake?.();
 		void install(files[0]!, via);
 	}
 

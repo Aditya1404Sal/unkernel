@@ -50,6 +50,8 @@
 // /distros/android-15.erofs and /distros/android-16.erofs).
 // A build that has it also needs KW_TURNSTILE_SITE_KEY (the human check's site key, __KW_TURNSTILE__); it refuses Cloudflare's
 // test key unless KW_TURNSTILE_TEST=1 (scripts/turnstile.ts). A local run (KW_WASMDROID_LOCAL=1) needs no key.
+// KW_AGENT_HARNESS=1: the android page's agent harness (window.androidAgent, __KW_AGENT_HARNESS__) in a build, for local
+// end-to-end runs; a dev server always has it, and the site's builds never set it.
 // KW_BASE=/v7/: the path the pages are served under (Vite's base, __KW_BASE__; default /), as wasmdroid.dev serves
 // each release's page from its own folder (src/releases.ts). A build of the android page writes android-release.json
 // beside it: its release (RELEASE, RELEASE_CHANGES), that path, the build a save of it records (servedBuild), the image
@@ -241,7 +243,8 @@ export default defineConfig({
 				const wasmdroidLocal = localBuildFor(process.env);
 				const turnstile = turnstileKeyFor(process.env, command === "serve", android, wasmdroidLocal);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_BASE__: JSON.stringify(base) } };
+				const agentHarness = process.env.KW_AGENT_HARNESS === "1";
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_AGENT_HARNESS__: JSON.stringify(agentHarness), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{

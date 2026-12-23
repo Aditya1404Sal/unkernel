@@ -4,9 +4,9 @@
 // from `cmd package list packages -f` (codePaths), Android's reason from `cmd package install`'s output
 // (androidReason), the installs the page refuses before any guest command (apkInstall: one at a time, and none
 // while the page is busy), and what the page's Install APK button is told while one runs (setBusy), against a fake
-// machine and fake page elements; and the toasts the page shows for the status lines a run writes (android-view.ts
-// toastFor reads their texts); and a bundle's install session (installSession, apkInstall) against a fake Android
-// that answers as Android 17 measured.
+// machine and fake page elements, and the hook a drop's or a pick's APK calls first (onTake); and the toasts the page
+// shows for the status lines a run writes (android-view.ts toastFor reads their texts); and a bundle's install session
+// (installSession, apkInstall) against a fake Android that answers as Android 17 measured.
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
@@ -276,6 +276,43 @@ test("a .wasmdroid file dropped on the phone, or picked, goes to the load path a
 		assert.match(statuses.find(([k]) => k === "apk refused")![1], /^2 files: drop or pick one APK at a time/);
 		assert.equal(apk.runs.length, 1);
 		assert.equal(apk.runs[0]!.file, "Etar.apk");
+	} finally {
+		g.document = was.document;
+		g.Node = was.Node;
+	}
+});
+
+test("onTake: a drop's or a pick's one APK is the person's input before any guest command; a saved phone's file and two files are not", async () => {
+	const listeners: Record<string, (e: unknown) => void> = {};
+	const g = globalThis as { document?: unknown; Node?: unknown };
+	const was = { document: g.document, Node: g.Node };
+	class FakeNode {}
+	g.document = { addEventListener: (t: string, f: (e: unknown) => void) => { listeners[t] = f; } };
+	g.Node ??= FakeNode;
+	try {
+		const target = new (g.Node as typeof FakeNode)();
+		const seen: string[] = [];
+		let change: (() => void) | undefined;
+		const input = { files: null as unknown, value: "", addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
+		const zone = { contains: (n: unknown) => n === target, classList: { toggle: () => {}, remove: () => {} } };
+		const apk = apkInstall({
+			zone: zone as unknown as HTMLElement, setBusy: () => {}, input: input as unknown as HTMLInputElement, status: () => {}, log: () => {},
+			saveFile: () => void seen.push("load"), onTake: () => void seen.push("take"),
+		});
+		const { vm } = fakeVm((cmd) => (seen.push(cmd), done("", 1, "no list here")));
+		apk.ready(vm);
+		const drop = (files: File[]) => listeners.drop!({ dataTransfer: { types: ["Files"], files }, target, preventDefault: () => {} });
+		drop([apkFile("Etar.apk")]);
+		await new Promise((r) => setTimeout(r, 10));
+		input.files = [apkFile("Notes.apk")];
+		change!();
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(seen, ["take", "cmd", "take", "cmd"], "each before its install's first command");
+		seen.length = 0;
+		drop([apkFile("Phone.wasmdroid")]);
+		drop([apkFile("a.apk"), apkFile("b.apk")]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(seen, ["load"]);
 	} finally {
 		g.document = was.document;
 		g.Node = was.Node;

@@ -184,6 +184,23 @@ export const PHONE_DEBUG_NONE: PhoneDebug = {
 	device: { screen: { preset: "this" }, lang: "en-US", tz: "auto", loc: { kind: "off" }, net: "fast", read: false, note: null },
 };
 
+/**
+ * An AI's hold on a phone (android-agent.ts): off (none accepted), accepted, driving (from its first call), paused (the
+ * person's input), asking (ask_person's card), person (the person's turn), stopped, saving.
+ */
+export type AgentState = "off" | "accepted" | "driving" | "paused" | "asking" | "person" | "stopped" | "saving";
+export type AskKind = "password" | "code" | "payment" | "captcha" | "confirm" | "other";
+/** A row of the AI panel's Steps: at is its time (Date.now()); by: the AI's step, the person's, or the link's. */
+export interface AgentStep { id: number; at: number; text: string; by: "ai" | "person" | "link" }
+/** One phone's AI state: the person's phone or an agent's, the state, the step shown, the open ask, the steps (newest first), a note. */
+export interface AgentUi { by: "person" | "agent"; state: AgentState; step: string | null; ask: { kind: AskKind; reason: string } | null; steps: readonly AgentStep[]; note: string | null }
+/** The AI panel: open, for the tab's phone number, and each phone's state. */
+export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>> }
+/** A phone with no AI state yet. */
+export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null };
+/** The steps a phone keeps; a step's and an ask's reason's most characters (code points). */
+export const AGENT_STEPS_MAX = 50, STEP_CHARS = 80, REASON_CHARS = 120;
+
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
 	status: Record<string, string>;
@@ -338,6 +355,8 @@ export interface AndroidUi {
 	switchProgress: SwitchProgress | null;
 	/** The Debug panel (DebugUi). */
 	debug: DebugUi;
+	/** The AI panel and each phone's AI state (AgentPanelUi); android-agent.ts writes it through uiAgent. */
+	agent: AgentPanelUi;
 	/** The phone this tab runs, once claimed (uiTab), else null. */
 	tab: TabPhone | null;
 	/** The Save card (null: closed). */
@@ -375,7 +394,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, tab: null, saveName: null,
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {} }, tab: null, saveName: null,
 	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
 
@@ -864,10 +883,19 @@ export function uiDebugTab(tab: DebugTab) {
 	androidUi.set((s) => ({ debug: { ...(tab === "crashes" && debugShown(s) ? withPhone(s, s.debug.phone, { unseen: 0 }) : s.debug), tab } }));
 }
 /** Changes phone `phone`'s Debug state. */
-/** The tab's phone number, known before its phone (takePhoneNumber): the Debug state and the start mark are its. */
-export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n } }));
-/** The tab's phone (null: none); its number is the Debug panel's phone too. */
-export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n } } : {}) }));
+/** The tab's phone number, known before its phone (takePhoneNumber): the Debug and AI states and the start mark are its. */
+export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n }, agent: { ...s.agent, phone: n } }));
+/** The tab's phone (null: none); its number is the Debug and AI panels' phone too. */
+export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n }, agent: { ...s.agent, phone: t.n } } : {}) }));
+/** Phone `phone`'s AI state (the tab's phone by default). */
+export const agentOf = (s: AndroidUi, phone = s.agent.phone): AgentUi => s.agent.phones[phone] ?? AGENT_NONE;
+/** Changes phone `phone`'s AI state. */
+export const uiAgent = (phone: number, f: (a: AgentUi) => Partial<AgentUi>) =>
+	androidUi.set((s) => ({ agent: { ...s.agent, phones: { ...s.agent.phones, [phone]: { ...agentOf(s, phone), ...f(agentOf(s, phone)) } } } }));
+let agentStepId = 0;
+/** A new row in phone `phone`'s Steps, newest first; the last AGENT_STEPS_MAX stay. */
+export const uiAgentStep = (phone: number, text: string, by: AgentStep["by"]) =>
+	uiAgent(phone, (a) => ({ steps: [{ id: ++agentStepId, at: Date.now(), text, by }, ...a.steps].slice(0, AGENT_STEPS_MAX) }));
 export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
 /** The crash rows a phone keeps, newest last. */
 export const CRASH_ROWS_MAX = 200;

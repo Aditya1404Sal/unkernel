@@ -183,7 +183,7 @@ test("net: a new page starts at Fast (the speed is not saved)", async () => {
 
 test("android.ts wires the session beside the Debug panel's: the hooks of every snapshot, the machine, the Device tab", () => {
 	const src = src_("../src/android.ts");
-	assert.match(src, /const netSession = netControl\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm \}\);\nsetNetApi\(netSession\);/);
+	assert.match(src, /const netSession = netControl\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm \}\);\n\s*setNetApi\((?:netSession\);|\{\n\t\.\.\.netSession,)/);
 	assert.equal(src.split("netSession.beforeSnapshot()").length - 1, 2, "Off's hook and Save's");
 	assert.equal(src.split("netSession.afterSnapshot()").length - 1, 3, "a save that goes on, a refused Save my phone and a refused Save snapshot");
 	assert.equal(src.split("deviceSession.settled()").length - 1, 2, "both hooks wait for the device's picks");

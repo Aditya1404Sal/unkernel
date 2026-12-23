@@ -29,3 +29,37 @@ export const pageClock: AgentClock = {
 			signal?.addEventListener("abort", onAbort, { once: true });
 		}),
 };
+
+/**
+ * A clock whose sleeps also end at the first beat() at or past their time: a hidden tab's page timers run in 1 s
+ * steps, so the link beats at each program message and the waits keep their pace.
+ */
+export function pacedClock(base: AgentClock): AgentClock & { beat(): void } {
+	const waiting = new Set<{ at: number; end(): void }>();
+	return {
+		now: () => base.now(),
+		sleep: (ms, signal) =>
+			new Promise<void>((resolve, reject) => {
+				if (signal?.aborted) {
+					reject(signal.reason);
+					return;
+				}
+				const timer = new AbortController();
+				const done = (f: () => void) => {
+					if (!waiting.delete(w)) return;
+					timer.abort();
+					signal?.removeEventListener("abort", onAbort);
+					f();
+				};
+				const w = { at: base.now() + ms, end: () => done(resolve) };
+				const onAbort = () => done(() => reject(signal?.reason));
+				waiting.add(w);
+				signal?.addEventListener("abort", onAbort, { once: true });
+				base.sleep(ms, timer.signal).then(w.end, () => {});
+			}),
+		beat() {
+			const now = base.now();
+			for (const w of [...waiting]) if (now >= w.at) w.end();
+		},
+	};
+}
