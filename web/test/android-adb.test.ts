@@ -4,7 +4,7 @@
 // WebSockets (a new one, an older one that serves Wisp only, or none), and a fake machine that records its commands and
 // gives vsock connections whose bytes the test reads and writes. Also adb's AUTH packet cut on its way to the phone, the
 // guest commands under this computer's sh, the start's vsock address, the pane's words, and from the sources as text how
-// android.ts and the Debug panel wire it.
+// android.ts and the Debug panel wire it. Also the AI panel's look for the relay's /agent/ (the agent's protocol).
 //
 //   node --test web/test/android-adb.test.ts
 import test from "node:test";
@@ -17,8 +17,9 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import { ADB_PROTOCOL, ADB_WINDOW, decodeAdbFrame, encodeAdbFrame, type AdbFrame } from "../src/adb-wire.ts";
 import {
 	ADBD_START_SH, ADBD_STOP_SH, ADB_GONE_SH, ADB_KEYS_STRIP_SH, ADB_LISTEN_SH, ADB_OFF_SH, ADB_VSOCK_PORT, adbBridge, adbBusy, adbNameCut, adbPortShown, adbRelayUrl,
-	adbStatus, probeRelay,
+	adbStatus, agentRelayUrl, checkAgentRelay, probeRelay, relayPort,
 } from "../src/android-adb.ts";
+import { AGENT_PROTOCOL } from "../src/agent-open.ts";
 import { deviceControl } from "../src/android-device.ts";
 import { PHONE_DEBUG_NONE, androidUi, phoneDebugOf, type AdbUi, type DebugUi } from "../src/android-ui.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
@@ -103,7 +104,7 @@ class FakeWs {
 	}
 }
 
-/** The person's relay: a new one (adb on /adb/), an older one (Wisp only), none, or one that never answers; phone n listens on base + 2n. */
+/** The person's relay: a new one (adb on /adb/, the agent's check-in on /agent/), an older one (Wisp only), none, or one that never answers; phone n listens on base + 2n. */
 class FakeRelay {
 	mode: RelayMode = "adb";
 	base = 15555;
@@ -118,7 +119,8 @@ class FakeRelay {
 			if (this.mode === "none") return w.fail();
 			// An older relay serves Wisp on any path and picks no subprotocol: the browser fails a socket that asked for one.
 			if (this.mode === "old") return w.asked ? w.fail() : w.accept("");
-			return w.asked === ADB_PROTOCOL ? w.accept(ADB_PROTOCOL) : w.fail();
+			const serves = new URL(w.url).pathname === "/agent/" ? AGENT_PROTOCOL : ADB_PROTOCOL;
+			return w.asked === serves ? w.accept(serves) : w.fail();
 		});
 		return w as unknown as WebSocket;
 	};
@@ -308,7 +310,7 @@ for (const sh of SHELLS) {
 test("probeRelay: a relay that refuses the adb protocol reads \"old\" and gets no frame", async () => {
 	const relay = new FakeRelay();
 	relay.mode = "old";
-	assert.equal(await probeRelay(URL_6001, relay.open), "old");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, relay.open), "old");
 	// The adb protocol was asked first, then a plain socket found the Wisp relay; both closed, no frame sent on either.
 	assert.deepEqual(relay.opens.map((w) => [w.url, w.asked, w.closed]), [[URL_6001, ADB_PROTOCOL, true], [URL_6001, "", true]]);
 	assert.deepEqual(relay.frames(), []);
@@ -320,7 +322,7 @@ test("probeRelay: a relay that refuses the adb protocol reads \"old\" and gets n
 		queueMicrotask(() => w.accept(""));
 		return w as unknown as WebSocket;
 	}) as FakeRelay["open"];
-	assert.equal(await probeRelay(URL_6001, lax.open), "old");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, lax.open), "old");
 	assert.deepEqual(lax.opens.map((w) => [w.asked, w.closed]), [[ADB_PROTOCOL, true]]);
 	assert.deepEqual(lax.frames(), []);
 });
@@ -328,10 +330,10 @@ test("probeRelay: a relay that refuses the adb protocol reads \"old\" and gets n
 test("probeRelay: nothing on the port reads \"none\"; the adb protocol reads \"running\"", async () => {
 	const relay = new FakeRelay();
 	relay.mode = "none";
-	assert.equal(await probeRelay(URL_6001, relay.open), "none");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, relay.open), "none");
 	assert.equal(relay.opens.length, 2);
 	relay.mode = "adb";
-	assert.equal(await probeRelay(URL_6001, relay.open), "running");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, relay.open), "running");
 	assert.equal(relay.opens.length, 3, "one socket, with the adb protocol");
 	assert.ok(relay.last().closed);
 	assert.deepEqual(relay.frames(), []);
@@ -342,10 +344,46 @@ test("probeRelay: nothing on the port reads \"none\"; the adb protocol reads \"r
 		silent.opens.push(w);
 		return w as unknown as WebSocket;
 	}) as FakeRelay["open"];
-	assert.equal(await probeRelay(URL_6001, silent.open, 5), "none");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, silent.open, 5), "none");
 	assert.ok(silent.opens.every((w) => w.closed));
 	// A socket the browser refuses to make (a bad address): none.
-	assert.equal(await probeRelay(URL_6001, () => { throw new SyntaxError("bad"); }), "none");
+	assert.equal(await probeRelay(URL_6001, ADB_PROTOCOL, () => { throw new SyntaxError("bad"); }), "none");
+});
+
+test("probeRelay: with the agent protocol, running, old and none", async () => {
+	const URL_AGENT = "ws://127.0.0.1:6001/agent/";
+	const relay = new FakeRelay();
+	assert.equal(await probeRelay(URL_AGENT, AGENT_PROTOCOL, relay.open), "running");
+	assert.deepEqual(relay.opens.map((w) => [w.url, w.asked, w.closed]), [[URL_AGENT, AGENT_PROTOCOL, true]], "one socket, with the agent's protocol, closed");
+	// The adb protocol on /agent/ is refused, and so is a plain socket there: the probe names the path's own protocol.
+	assert.equal(await probeRelay(URL_AGENT, ADB_PROTOCOL, relay.open), "none");
+	relay.mode = "old";
+	assert.equal(await probeRelay(URL_AGENT, AGENT_PROTOCOL, relay.open), "old", "a relay before the agent's check-in serves Wisp there");
+	relay.mode = "none";
+	assert.equal(await probeRelay(URL_AGENT, AGENT_PROTOCOL, relay.open), "none");
+	assert.ok(relay.opens.every((w) => w.closed));
+	assert.deepEqual(relay.frames(), [], "no frame on any of them");
+});
+
+test("checkAgentRelay: Look for it and Check again look on the relay's /agent/ at the page's relay port, and say what they found", async () => {
+	const own = (url: string): RelayUse => ({ kind: "own", url, host: new URL(url).host, loopback: true, typed: true });
+	assert.deepEqual([relayPort(OURS), relayPort(own("ws://127.0.0.1:6002/")), relayPort({ kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true })], [6001, 6002, 6001]);
+	assert.equal(agentRelayUrl(OURS), "ws://127.0.0.1:6001/agent/");
+	assert.equal(agentRelayUrl(own("ws://127.0.0.1:6002/")), "ws://127.0.0.1:6002/agent/");
+	const relay = new FakeRelay();
+	const seen: string[] = [];
+	const stop = androidUi.subscribe(() => seen.push(androidUi.get().agent.relay));
+	try {
+		assert.equal(androidUi.get().agent.relay, "unknown", "nothing looked for before a press");
+		await checkAgentRelay(own("ws://127.0.0.1:6002/"), relay.open);
+		assert.deepEqual([seen, relay.opens.map((w) => w.url)], [["checking", "running"], ["ws://127.0.0.1:6002/agent/"]]);
+		relay.mode = "none";
+		await checkAgentRelay(OURS, relay.open);
+		assert.equal(androidUi.get().agent.relay, "none");
+	} finally {
+		stop();
+		androidUi.set((s) => ({ agent: { ...s.agent, relay: "unknown" } }));
+	}
 });
 
 test("adbRelayUrl: the chosen loopback relay's port, else 6001; never a server relay", () => {

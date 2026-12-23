@@ -26,12 +26,14 @@
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
 // has claimed it (tab-phone.ts); the number comes first (uiPhoneNumber), and names the tab's start mark.
-// The saved-phones drawer (phones: open, its rows, its toast) shares the side column with the Debug panel, one at a
-// time (uiPhonesOpen, uiDebugOpen); android.ts sets its rows (uiPhones) and its actions (setPhonesApi), which
-// PhonesDrawer.tsx calls through phonesApi.
+// The saved-phones drawer (phones: open, its rows, its toast) shares the side column with the Debug panel and the AI
+// panel, one at a time (uiPhonesOpen, uiDebugOpen, uiAgentPanel); android.ts sets its rows (uiPhones) and its actions
+// (setPhonesApi), which PhonesDrawer.tsx calls through phonesApi. The AI panel reaches the AI's session and the link
+// through agentApi and agentLinkApi, as termApi.
 import { useSyncExternalStore } from "react";
 import type { AgentLink, LinkUi } from "./agent-link.ts";
 import type { AgentNet } from "./agent-net.ts";
+import type { AgentApi } from "./android-agent.ts";
 import type { AdbApi } from "./android-adb.ts";
 import type { DebugApi } from "./android-debug.ts";
 import type { DrawerGroup } from "./phones-drawer.ts";
@@ -55,7 +57,8 @@ import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
-	AFTER_SWITCH, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab, type Kept,
+	AFTER_SWITCH, AI_MARKS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, savedRow, savingRow, switchingTitle, type FilesTab,
+	type Kept,
 } from "./wasmdroid-text.ts";
 import type { Circle, Res } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
@@ -196,16 +199,20 @@ export type AskKind = "password" | "code" | "payment" | "captcha" | "confirm" | 
 export interface AgentStep { id: number; at: number; text: string; by: "ai" | "person" | "link" }
 /**
  * One phone's AI state: the person's phone or an agent's, the state, the step shown, the open ask, the steps (newest
- * first), a note; its AI link (agent-link.ts: null before its phone runs) and where its internet goes.
+ * first), a note; its AI link (agent-link.ts: null before its phone runs), where its internet goes, and whether its
+ * link was on in this page (linked: an off link after that reads ended).
  */
 export interface AgentUi {
 	by: "person" | "agent"; state: AgentState; step: string | null; ask: { kind: AskKind; reason: string } | null; steps: readonly AgentStep[]; note: string | null;
-	link: LinkUi | null; net: AgentNet["via"];
+	link: LinkUi | null; net: AgentNet["via"]; linked: boolean;
 }
-/** The AI panel: open, for the tab's phone number, and each phone's state. */
-export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>> }
+/**
+ * The AI panel: open, for the tab's phone number, and each phone's state; whether this page passed the human check
+ * (the mode goes on only after it), and the last look for the relay on this computer (its /agent/: checkAgentRelay).
+ */
+export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>>; human: boolean; relay: AdbUi["relay"] }
 /** A phone with no AI state yet. */
-export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none" };
+export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none", linked: false };
 /** The steps a phone keeps; a step's and an ask's reason's most characters (code points). */
 export const AGENT_STEPS_MAX = 50, STEP_CHARS = 80, REASON_CHARS = 120;
 
@@ -402,7 +409,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {} }, tab: null, saveName: null,
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown" }, tab: null, saveName: null,
 	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
 
@@ -803,6 +810,10 @@ let agentLinkNow: AgentLink | null = null;
 /** The running phone's AI link (android.ts makes it with the phone), which the AI panel calls; null: none. */
 export const setAgentLinkApi = (api: AgentLink | null) => void (agentLinkNow = api);
 export const agentLinkApi = () => agentLinkNow;
+let agentApiNow: AgentApi | null = null;
+/** The AI's session on the tab's phone (android.ts makes it), which the AI panel calls; null: none. */
+export const setAgentApi = (api: AgentApi | null) => void (agentApiNow = api);
+export const agentApi = () => agentApiNow;
 
 /** No Debug panel now: no phone runs, the session ended, the exec path does not serve yet, or a share is received. */
 export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
@@ -813,8 +824,12 @@ export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
  * landing when the Continue card's Choose another phone opened it.
  */
 export const phonesShown = (s: AndroidUi) => s.phones.open && (s.phase === "phone" || (s.phase === "landing" && s.phones.landing));
-/** The side column (#side) is open: it shows the Debug panel or the saved-phones drawer. */
-export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s);
+/** No AI tile or panel now: no phone runs, the session ended, or a share is received. */
+export const agentOff = (s: AndroidUi) => s.runningSince === null || s.ended || arrives(s.receive);
+/** The AI panel shows: open, and not off. */
+export const agentShown = (s: AndroidUi) => s.agent.open && !agentOff(s);
+/** The side column (#side) is open: it shows the Debug panel, the saved-phones drawer or the AI panel. */
+export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s) || agentShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
 /** The tab's LAN address as the Device tab and the status file show it: while its machine has one, unless Offline (eth0 down). */
@@ -831,17 +846,28 @@ export function uiDebugOpen(open: boolean) {
 	androidUi.set((s): Partial<AndroidUi> => {
 		if (!open) return { debug: { ...s.debug, open: false } };
 		if (debugOff(s)) return {};
-		return { popover: false, phones: { ...s.phones, open: false }, debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" } };
+		return {
+			popover: false, phones: { ...s.phones, open: false }, agent: { ...s.agent, open: false },
+			debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" },
+		};
 	});
 }
 /**
- * Opens the saved-phones drawer (More's popover and the Debug panel close: it takes the side column), or closes it;
- * `landing`: from the Continue card, so it shows on the landing too.
+ * Opens the saved-phones drawer (More's popover, the Debug panel and the AI panel close: it takes the side column), or
+ * closes it; `landing`: from the Continue card, so it shows on the landing too.
  */
 export function uiPhonesOpen(open: boolean, landing = false) {
 	androidUi.set((s): Partial<AndroidUi> => (open
-		? { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: true, landing } }
+		? { popover: false, debug: { ...s.debug, open: false }, agent: { ...s.agent, open: false }, phones: { ...s.phones, open: true, landing } }
 		: { phones: { ...s.phones, open: false, landing: false } }));
+}
+/** Opens the AI panel (More's popover, the Debug panel and the drawer close), unless it is off; or closes it. */
+export function uiAgentPanel(open: boolean) {
+	androidUi.set((s): Partial<AndroidUi> => {
+		if (!open) return { agent: { ...s.agent, open: false } };
+		if (agentOff(s)) return {};
+		return { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: false, landing: false }, agent: { ...s.agent, open: true } };
+	});
 }
 /** The drawer's rows (android.ts, at each refresh). */
 export const uiPhones = (groups: readonly DrawerGroup[]) => androidUi.set((s) => ({ phones: { ...s.phones, groups } }));
@@ -908,6 +934,54 @@ let agentStepId = 0;
 /** A new row in phone `phone`'s Steps, newest first; the last AGENT_STEPS_MAX stay. */
 export const uiAgentStep = (phone: number, text: string, by: AgentStep["by"]) =>
 	uiAgent(phone, (a) => ({ steps: [{ id: ++agentStepId, at: Date.now(), text, by }, ...a.steps].slice(0, AGENT_STEPS_MAX) }));
+/** Phone `phone`'s link as agent-link.ts shows it, and where its internet goes (agent-net.ts via). */
+export const uiAgentLink = (phone: number, link: LinkUi, net: AgentNet["via"]) => uiAgent(phone, (a) => ({ link, net, linked: a.linked || link.on }));
+/** This page passed the human check: the mode can go on. */
+export const uiAgentHuman = () => androidUi.set((s) => ({ agent: { ...s.agent, human: true } }));
+/** The look for the relay's /agent/ on this computer (android-adb.ts checkAgentRelay). */
+export const uiAgentRelay = (relay: AdbUi["relay"]) => androidUi.set((s) => ({ agent: { ...s.agent, relay } }));
+/** The link as the panel shows it: an off link that was on in this page reads ended (turn it on again for a new one). */
+export const linkShown = (a: AgentUi): LinkUi | null => (a.link && !a.link.on && a.linked && a.link.state === "off" ? { ...a.link, state: "ended" } : a.link);
+/** The link field's text: the link's start and a few characters, while the mode is on. */
+export const linkField = (l: LinkUi | null): string | null => (l?.on && l.shown ? l.shown : null);
+/** The mode's switch: on makes a new link (only after the human check), off ends the link. */
+export async function agentSwitch(on: boolean): Promise<void> {
+	const link = agentLinkApi();
+	if (!link) return;
+	if (!on) return link.off("off");
+	if (androidUi.get().agent.human) await link.on();
+}
+/** Copy: the whole link to the clipboard; false when there is no link or the clipboard refused it. */
+export async function agentCopy(): Promise<boolean> {
+	const link = agentLinkApi();
+	if (!link) return false;
+	try {
+		await link.copy();
+		return true;
+	} catch {
+		return false;
+	}
+}
+/**
+ * The AI tile's mark (AI_MARKS) and its tone: the person's part first (an ask, the person's turn, a pause), then the
+ * link while the AI holds the phone; on the person's phone the link's own (its accept card, or on and waiting).
+ */
+export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on" | "wait" } {
+	const l = a.link?.on ? a.link.state : null;
+	if (a.state === "asking") return { mark: AI_MARKS.needs, tone: "wait" };
+	if (a.state === "person") return { mark: AI_MARKS.turn, tone: "wait" };
+	if (a.state === "paused") return { mark: AI_MARKS.paused, tone: "wait" };
+	if (a.state !== "stopped") {
+		if (l === "lost") return { mark: AI_MARKS.lost, tone: "wait" };
+		if (a.state === "driving" || a.state === "saving" || a.state === "accepted" || l === "connected") return { mark: AI_MARKS.on, tone: "on" };
+		if (l === "connecting") return { mark: AI_MARKS.connecting, tone: "on" };
+	}
+	if (a.by === "person") {
+		if (l === "asking") return { mark: AI_MARKS.needs, tone: "wait" };
+		if (l === "waiting" || l === "no_path" || l === "old") return { mark: AI_MARKS.linkOn, tone: "off" };
+	}
+	return { mark: null, tone: "off" };
+}
 export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
 /** The crash rows a phone keeps, newest last. */
 export const CRASH_ROWS_MAX = 200;

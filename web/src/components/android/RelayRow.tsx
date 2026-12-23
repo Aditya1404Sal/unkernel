@@ -9,12 +9,12 @@
 // with its address, else the stored choice); a choice made here takes ?wisp= off the address (uiRelayChosen) and
 // applies when Android restarts, so while it is pending a banner says so: Restart Android (#relay-restart asks) and
 // Later (#relay-later: RELAY_PENDING's line instead, until what the group shows changes). #relay-note names the relay
-// in use now. A local build has only the note. This group is the only place that stores a typed relay.
+// in use now, or the AI's computer while its program carries the phone's internet. A local build has only the note. This group is the only place that stores a typed relay.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { androidUi, openRelayGuide, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
+import { agentOf, androidUi, openRelayGuide, relayUseOf, uiRelayChosen, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
 import { OURS, RELAY_KEY, checkOwnRelay, choiceRow, chooseOurRelay, chooseOwnRelay, readRelay, relayRow, type RelayChoice } from "../../wasmdroid-relay.ts";
 import {
-	RELAY_ALLOW_LOCAL, RELAY_LABEL, RELAY_LATER, RELAY_LOCAL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OURS_LINE, RELAY_OURS_TAG,
+	AI_NET_NOW, RELAY_ALLOW_LOCAL, RELAY_LABEL, RELAY_LATER, RELAY_LOCAL, RELAY_NOT_KEPT, RELAY_OURS, RELAY_OURS_LINE, RELAY_OURS_TAG,
 	RELAY_OWN, RELAY_OWN_LINE, RELAY_OWN_TAG, RELAY_PENDING, RELAY_PLACEHOLDER, RELAY_SET_UP, RELAY_URL_LABEL, RELAY_USE, RESTART_LABEL, relayNote, relaySwitchTitle,
 } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
@@ -40,6 +40,7 @@ function arrows(e: KeyboardEvent<HTMLButtonElement>) {
 
 export function RelayRow() {
 	const use = useAndroidUi(relayUseOf);
+	const carried = useAndroidUi((s) => agentOf(s).net === "program");
 	const relay = useAndroidUi((s) => s.relay);
 	// The stored choice before android.ts read the relay.
 	const [early, setEarly] = useState<RelayChoice>(storedChoice);
@@ -166,7 +167,7 @@ export function RelayRow() {
 					</div>
 				</div>
 			))}
-			<p id="relay-note" className="android-pop-note">{relayNote(use)}</p>
+			<p id="relay-note" className="android-pop-note">{carried ? AI_NET_NOW : relayNote(use)}</p>
 		</div>
 	);
 }

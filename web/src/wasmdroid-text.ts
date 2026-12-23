@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // wasmdroid.dev's words: what the circle says for each state, and the landing's, the footer's, the APK panel's, the
-// relay's, the root terminal's, the Debug panel's and What's new's copy, without a DOM.
+// relay's, the root terminal's, the Debug panel's, the AI panel's and What's new's copy, without a DOM.
 
-import type { CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
+import type { LinkUi } from "./agent-link.ts";
+import type { AdbUi, CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
 import type { CpuCount } from "./android-manifest.ts";
 import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
@@ -794,8 +795,9 @@ export const RELAY_OWN_LINE = "Runs on your computer.";
 /** The Private relay choice's button (#relay-cautious), which opens the relay guide. */
 export const RELAY_SET_UP = "Set up";
 export const RELAY_URL_LABEL = "Your relay's address";
-/** The local relay's address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
-export const RELAY_LOCAL = "ws://127.0.0.1:6001/";
+/** The local relay's port and address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
+export const RELAY_PORT = 6001;
+export const RELAY_LOCAL = `ws://127.0.0.1:${RELAY_PORT}/`;
 export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
 export const RELAY_USE = "Use";
 export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
@@ -986,3 +988,94 @@ export const DELETE_ROW_ASK = ["Delete ", "? This cannot be undone."] as const;
 
 /** The Device tab's line: the address this tab's phone has on the browser's LAN. */
 export const lanLine = (address: string) => `On the LAN as ${address}`;
+
+/** The AI tile and panel (PhoneRow.tsx #row-ai, AgentPanel.tsx): the tile's name and marks, the mode and its link, the state line, the set-up. */
+export const AI_LABEL = "AI";
+/** The tile's mark per state (android-ui.ts agentTile): words beside the name on a wide page, a dot on the slim row. */
+export const AI_MARKS = { linkOn: "link on", needs: "needs you", connecting: "connecting", on: "on", lost: "lost", paused: "paused", turn: "your turn" } as const;
+/** The tile's name for screen readers, with its mark. */
+export const agentTileLabel = (mark: string | null) => (mark ? `${AI_LABEL}, AI ${mark}` : AI_LABEL);
+/** Off's name (#row-off), its aria-label too: below 640 px the button is its icon. */
+export const OFF_LABEL = "Off";
+export const AI_MODE = "Let an AI use this phone";
+export const AI_MODE_NOTE = "You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.";
+/** The link's field: its start, then the hidden secret. */
+export const AI_LINK_TIP = "The secret is hidden. Copy copies all of it.";
+export const AI_LINK_HIDDEN = "the secret, hidden";
+export const AI_LINK_NOTE = "Anyone with this link can ask to use this phone. The link ends when you turn this off or close the tab.";
+export const AI_COPY_REFUSED = "The link was not copied: this browser refused the clipboard.";
+export const AI_NET = "While an AI is connected, this phone's internet goes through the AI's computer. Open connections drop once when it connects and once when it leaves.";
+/** The Internet group's line, and the panel's, while the AI's program carries the phone's internet. */
+export const AI_NET_NOW = "Through the AI's computer (while it is connected)";
+/** A phone the AI opened: its card, its note, and Let the AI go on after Stop. */
+export const AI_OPENED = "The AI opened this phone.";
+export const AI_OPENED_NOTE = "You see each step and can stop it.";
+export const AI_GO_ON = "Let the AI go on";
+/** The link's state line (linkLine), and a second line where a next step helps (linkHint). */
+const LINK_LINES: Record<Exclude<LinkUi["state"], "off">, string> = {
+	waiting: "Waiting for an AI", asking: "An AI wants to use this phone", connecting: "AI connecting…", connected: "An AI uses this phone",
+	lost: "AI connection lost · trying again", no_path: "The AI's computer could not connect to this browser", ended: "The link ended: turn it on again for a new link",
+	old: "The AI's program is older than this page",
+};
+export const linkLine = (l: LinkUi): string => (l.state === "off" ? "" : LINK_LINES[l.state]);
+export function linkHint(l: LinkUi): string | null {
+	switch (l.state) {
+		case "connected": {
+			const who = l.who ? `It calls itself “${l.who}”.` : null;
+			const path = l.path === "direct" ? "Direct and encrypted, between this browser and its computer."
+				: l.path === "relay" ? "Encrypted, through a relay server between this browser and its computer." : null;
+			return who && path ? `${who} ${path}` : who ?? path;
+		}
+		case "lost": return "The phone has no internet until the connection is back.";
+		case "no_path": return "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.";
+		case "old": return "On the AI's computer, run the set-up command again (Set up your agent, below).";
+		default: return null;
+	}
+}
+/** Set up your agent: the system switch's name, the steps, and the AI's own phones on this computer. */
+export const AI_SETUP = "Set up your agent";
+export const AI_OS_LABEL = "The AI's computer";
+export const AI_ONCE = "Once, on the AI's computer:";
+export const AI_ONCE_NOTE = "It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.";
+export const AI_OTHER: readonly [string, string, string] = ["Any other client: this command, with the argument ", "mcp", ":"];
+export const AI_MAC_NET = "On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.";
+export const AI_PASTE = "Then paste the link into your agent.";
+export const AI_OWN_PHONES = "Let your AI open its own phones";
+export const AI_OWN_NOTE = "Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.";
+export const AI_BROWSER: readonly [string, string, string] = ["Your agent's phones open in your default browser. Use wasmdroid there, or set ", "WASMDROID_BROWSER", "."];
+/**
+ * The set-up's commands from `origin` (the site's, or the test site's own copies): the agent's program, the relay with
+ * the AI's own phones allowed (relay.sh takes WASMDROID_AGENT=open in lower case), on `port` when not the script's.
+ */
+export function setupLines(os: RelayOs, o: { origin: string; port: number }): { agent: string; relay: string; other: string } {
+	const other = o.port === RELAY_PORT ? null : String(o.port);
+	return os === "windows"
+		? {
+			agent: `irm ${o.origin}/agent.ps1 | iex`,
+			relay: `$env:WASMDROID_AGENT = 'open'; ${other ? `$env:WASMDROID_RELAY_PORT = '${other}'; ` : ""}irm ${o.origin}/relay.ps1 | iex`,
+			other: "$env:USERPROFILE\\.wasmdroid-relay\\wasmdroid-relay.exe",
+		}
+		: {
+			agent: `curl -fsSL ${o.origin}/agent.sh | sh`,
+			relay: `curl -fsSL ${o.origin}/relay.sh | WASMDROID_AGENT=open ${other ? `WASMDROID_RELAY_PORT=${other} ` : ""}sh`,
+			other: "~/.wasmdroid-relay/wasmdroid-relay",
+		};
+}
+/** The relay's line under the AI's own phones: adb's words, and before the first look a button only. */
+export const AI_RELAY_NOT = "Your relay: not looked for yet";
+export const AI_LOOK = "Look for it";
+export function agentRelayLine(r: AdbUi["relay"]): { text: string; tone: "ok" | "warn" | null; again: string | null } {
+	switch (r) {
+		case "unknown": return { text: AI_RELAY_NOT, tone: null, again: AI_LOOK };
+		case "checking": return { text: ADB_CHECKING, tone: null, again: null };
+		case "running": return { text: ADB_RELAY_RUNNING, tone: "ok", again: ADB_CHECK_AGAIN };
+		case "none": return { text: ADB_RELAY_NONE, tone: "warn", again: ADB_CHECK_AGAIN };
+		case "old": return { text: ADB_RELAY_OLD, tone: "warn", again: ADB_CHECK_AGAIN };
+	}
+}
+/** What the AI sees, and its Steps. */
+export const AI_SEES = "What the AI sees";
+export const AI_SEES_TEXT = "This phone's screen, its apps' text, your app's log and crashes. While it is your turn, nothing of this phone. While it is connected, its computer carries this phone's internet.";
+export const AI_STEPS = "Steps";
+export const AI_NO_STEPS = "No steps yet. They show here as the AI works.";
+export const AI_NOW = "now";

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for wasmdroid.dev's words (src/wasmdroid-text.ts): what the circle says for each state, and the page's
-// constant copy.
+// constant copy; the AI panel's set-up commands, link line and relay line.
 //
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
 import { lanLine } from "../src/wasmdroid-text.ts";
+import {
+	ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
+	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
+	AI_STEPS, agentRelayLine, linkHint, linkLine, setupLines,
+} from "../src/wasmdroid-text.ts";
+import type { LinkUi } from "../src/agent-link.ts";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
@@ -935,7 +941,9 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.match(row, /setText\(row\.text\);\s*setPicking\(false\);\s*setLater\(false\);\s*\}, \[row\.value, row\.text\]\);/);
 	// A local build has the title and the note only.
 	assert.equal(row.match(/\{!LOCAL_RUN && /g)?.length, 2, "the choices and the banner");
-	assert.match(row, /\n\t\t\t<p id="relay-note" className="android-pop-note">\{relayNote\(use\)\}<\/p>\n\t\t<\/div>/);
+	// The note names the relay in use, or the AI's computer while its program carries the phone's internet.
+	assert.match(row, /\n\t\t\t<p id="relay-note" className="android-pop-note">\{carried \? AI_NET_NOW : relayNote\(use\)\}<\/p>\n\t\t<\/div>/);
+	assert.match(row, /const carried = useAndroidUi\(\(s\) => agentOf\(s\)\.net === "program"\);/);
 	for (const c of ['inputMode="url"', 'autoCapitalize="none"', "spellCheck={false}", 'autoComplete="off"', 'role="alert"', 'htmlFor="relay-url"']) assert.ok(row.includes(c), c);
 	const pop = src("SettingsPopover.tsx");
 	assert.match(pop, /<RelayRow \/>/);
@@ -1283,4 +1291,95 @@ test("welcomeFacts: the name first", () => {
 test("lanLine: On the LAN as the tab's address", () => {
 	assert.equal(lanLine("10.0.2.16"), "On the LAN as 10.0.2.16");
 	assert.equal(lanLine("10.0.2.15"), "On the LAN as 10.0.2.15");
+});
+
+// The AI panel (AgentPanel.tsx): the set-up's commands, the link's state line, the relay's line, and the panel's words.
+const SITE_ORIGIN = "https://wasmdroid.dev";
+
+test("setup: the command lines are the design's, with the site's origin and the chosen port", () => {
+	assert.deepEqual(setupLines("unix", { origin: SITE_ORIGIN, port: 6001 }), {
+		agent: "curl -fsSL https://wasmdroid.dev/agent.sh | sh",
+		relay: "curl -fsSL https://wasmdroid.dev/relay.sh | WASMDROID_AGENT=open sh",
+		other: "~/.wasmdroid-relay/wasmdroid-relay",
+	});
+	assert.deepEqual(setupLines("windows", { origin: SITE_ORIGIN, port: 6001 }), {
+		agent: "irm https://wasmdroid.dev/agent.ps1 | iex",
+		relay: "$env:WASMDROID_AGENT = 'open'; irm https://wasmdroid.dev/relay.ps1 | iex",
+		other: "$env:USERPROFILE\\.wasmdroid-relay\\wasmdroid-relay.exe",
+	});
+	// Another port: the scripts' own variable, set as the relay's port-in-use answer sets it (sh's and PowerShell's).
+	const test = "https://test.wasmdroid.dev";
+	assert.deepEqual(setupLines("unix", { origin: test, port: 6002 }), {
+		agent: "curl -fsSL https://test.wasmdroid.dev/agent.sh | sh",
+		relay: "curl -fsSL https://test.wasmdroid.dev/relay.sh | WASMDROID_AGENT=open WASMDROID_RELAY_PORT=6002 sh",
+		other: "~/.wasmdroid-relay/wasmdroid-relay",
+	});
+	assert.equal(setupLines("windows", { origin: test, port: 6002 }).relay,
+		"$env:WASMDROID_AGENT = 'open'; $env:WASMDROID_RELAY_PORT = '6002'; irm https://test.wasmdroid.dev/relay.ps1 | iex");
+	// relay.sh takes WASMDROID_AGENT=open in lower case only, and relay.ps1 compares it with -ceq 'open'.
+	for (const os of ["unix", "windows"] as const) assert.match(setupLines(os, { origin: SITE_ORIGIN, port: 6001 }).relay, /WASMDROID_AGENT(=| = ')open/);
+	// The other relay command, without the allowance, is the relay guide's.
+	assert.equal(setupLines("unix", { origin: SITE_ORIGIN, port: 6001 }).relay.replace(" WASMDROID_AGENT=open", ""), relayCommand("unix", "wasmdroid.dev"));
+	assert.equal(setupLines("windows", { origin: SITE_ORIGIN, port: 6001 }).relay.replace("$env:WASMDROID_AGENT = 'open'; ", ""), relayCommand("windows", "wasmdroid.dev"));
+	assert.deepEqual([AI_SETUP, AI_ONCE, AI_ONCE_NOTE, AI_OTHER, AI_MAC_NET, AI_PASTE, AI_OWN_PHONES, AI_OWN_NOTE, AI_BROWSER, AI_OS_LABEL], [
+		"Set up your agent", "Once, on the AI's computer:", "It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.",
+		["Any other client: this command, with the argument ", "mcp", ":"],
+		"On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.",
+		"Then paste the link into your agent.", "Let your AI open its own phones",
+		"Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.",
+		["Your agent's phones open in your default browser. Use wasmdroid there, or set ", "WASMDROID_BROWSER", "."], "The AI's computer",
+	]);
+});
+
+const link = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi => ({ on: true, state, shown: null, words: null, who: null, path: null, ...o });
+
+test("link: the state line's five texts", () => {
+	assert.deepEqual(["waiting", "asking", "connected", "no_path", "ended"].map((s) => linkLine(link(s as LinkUi["state"]))), [
+		"Waiting for an AI", "An AI wants to use this phone", "An AI uses this phone", "The AI's computer could not connect to this browser",
+		"The link ended: turn it on again for a new link",
+	]);
+	assert.equal(linkLine(link("connecting")), "AI connecting…", "the badge's words while it connects");
+	assert.equal(linkLine(link("off", { on: false })), "", "none on a fresh page");
+	// A second line where a next step helps: the connected one names the AI in its own words and the path the page sees.
+	assert.equal(linkHint(link("connected", { who: "claude-code", path: "direct" })), "It calls itself “claude-code”. Direct and encrypted, between this browser and its computer.");
+	assert.equal(linkHint(link("connected", { who: "claude-code", path: "relay" })), "It calls itself “claude-code”. Encrypted, through a relay server between this browser and its computer.");
+	assert.equal(linkHint(link("connected", { who: "claude-code", path: null })), "It calls itself “claude-code”.");
+	assert.equal(linkHint(link("connected", { who: null, path: "direct" })), "Direct and encrypted, between this browser and its computer.");
+	assert.equal(linkHint(link("connected")), null);
+	assert.equal(linkHint(link("no_path")), "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.");
+	for (const s of ["waiting", "asking", "connecting", "ended", "off"] as const) assert.equal(linkHint(link(s)), null, s);
+});
+
+test("link: old says \"The AI's program is older than this page\" and lost says \"AI connection lost · trying again\"", () => {
+	assert.equal(linkLine(link("old")), "The AI's program is older than this page");
+	assert.equal(linkLine(link("lost")), "AI connection lost · trying again");
+	assert.equal(linkHint(link("old")), "On the AI's computer, run the set-up command again (Set up your agent, below).");
+	assert.equal(linkHint(link("lost")), "The phone has no internet until the connection is back.");
+});
+
+test("agent: the relay's three states use adb's words", () => {
+	assert.deepEqual(agentRelayLine("running"), { text: ADB_RELAY_RUNNING, tone: "ok", again: ADB_CHECK_AGAIN });
+	assert.deepEqual(agentRelayLine("none"), { text: ADB_RELAY_NONE, tone: "warn", again: ADB_CHECK_AGAIN });
+	assert.deepEqual(agentRelayLine("old"), { text: ADB_RELAY_OLD, tone: "warn", again: ADB_CHECK_AGAIN });
+	assert.deepEqual([ADB_RELAY_RUNNING, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_CHECK_AGAIN],
+		["Your relay: running", "Your relay: not found on this computer", "Your relay is an older version: run its command again to update it.", "Check again"]);
+	// Before any look a button and no answer; while it looks, adb's words with no button.
+	assert.deepEqual(agentRelayLine("unknown"), { text: "Your relay: not looked for yet", tone: null, again: "Look for it" });
+	assert.deepEqual(agentRelayLine("checking"), { text: ADB_CHECKING, tone: null, again: null });
+	assert.equal(ADB_CHECKING, "Looking for your relay on this computer. Allow local network access when your browser asks.");
+});
+
+test("agent: the panel's words are the approved ones", () => {
+	assert.deepEqual([AI_LABEL, AI_MODE, AI_MODE_NOTE, AI_LINK_TIP, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_GO_ON, AI_SEES, AI_SEES_TEXT, AI_STEPS, AI_NO_STEPS, AI_NOW], [
+		"AI", "Let an AI use this phone",
+		"You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.",
+		"The secret is hidden. Copy copies all of it.",
+		"Anyone with this link can ask to use this phone. The link ends when you turn this off or close the tab.",
+		"While an AI is connected, this phone's internet goes through the AI's computer. Open connections drop once when it connects and once when it leaves.",
+		"Through the AI's computer (while it is connected)", "The AI opened this phone.", "You see each step and can stop it.", "Let the AI go on", "What the AI sees",
+		"This phone's screen, its apps' text, your app's log and crashes. While it is your turn, nothing of this phone. While it is connected, its computer carries this phone's internet.",
+		"Steps", "No steps yet. They show here as the AI works.", "now",
+	]);
+	// The panel names the AI as "the AI": no "your AI's" or "your agent" outside the set-up, which speaks of the person's own program.
+	for (const t of [AI_MODE, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_SEES, AI_SEES_TEXT, AI_NO_STEPS, linkLine(link("old"))]) assert.ok(!/your (AI's|agent)/i.test(t), t);
 });

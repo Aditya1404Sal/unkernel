@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The android page (android.html, rendered by android-main.tsx before android.ts runs), in unkernel.dev's look: the
 // phone on its green stage (Phone.tsx, the circle in its screen before Start), the side column (#side: the Debug panel,
-// DebugPanel.tsx, or the saved-phones drawer, PhonesDrawer.tsx, one at a time; #android's data-side while it is open,
-// data-debug while it shows Debug, data-phones while it shows the drawer) and the column (Column.tsx:
+// DebugPanel.tsx, the saved-phones drawer, PhonesDrawer.tsx, or the AI panel, AgentPanel.tsx, one at a time; #android's
+// data-side while it is open, data-debug while it shows Debug, data-phones while it shows the drawer) and the column (Column.tsx:
 // the landing's words, then the panel's slot), side by side on a wide window and stacked on a narrow one (#android's
 // data-layout, setLayout, measured here), in one DOM tree that android.css lays out. Over the column (at the top of
 // the stacked page) the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh),
@@ -14,7 +14,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { growSide, scrollToRow } from "../../android-side.ts";
-import { androidUi, debugShown, phonesShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
+import { agentShown, androidUi, debugShown, phonesShown, relayUseOf, setLayout, sideOpen, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
 import { reducedMotion } from "../../hooks.ts";
 import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
 import { RES } from "../../wasmdroid-visit.ts";
@@ -24,6 +24,7 @@ import { RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, lowMemoryText, relayDo
 import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
+import { AgentPanel } from "./AgentPanel.tsx";
 import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { WhatsNewSheet } from "./WhatsNewSheet.tsx";
 import { Column } from "./Column.tsx";
@@ -110,7 +111,7 @@ export function Page() {
  * one panel's height to the other's when they switch (lastH: its height before the change, as the observer saw it).
  */
 function Side() {
-	const which = useAndroidUi((s) => (debugShown(s) ? "debug" : phonesShown(s) ? "phones" : null));
+	const which = useAndroidUi((s) => (debugShown(s) ? "debug" : phonesShown(s) ? "phones" : agentShown(s) ? "ai" : null));
 	const open = which !== null;
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const ref = useRef<HTMLDivElement>(null);
@@ -147,7 +148,7 @@ function Side() {
 			page.style.removeProperty("--side-h");
 		};
 	}, [stack]);
-	return <div id="side" ref={ref}><DebugPanel /><PhonesDrawer /></div>;
+	return <div id="side" ref={ref}><DebugPanel /><PhonesDrawer /><AgentPanel /></div>;
 }
 
 /**

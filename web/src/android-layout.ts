@@ -24,7 +24,7 @@ export const landingStage = (room: number): number => Math.max(room - LANDING_PE
  * page while the phone runs. A stacked page before Start has no label (STAGE_PAD_Y).
  */
 export const STAGE_PAD_TOP = 54, RUN_PAD_TOP = 46;
-/** Wide, while the side column (the Debug panel or the saved-phones drawer) is open: its track, the gaps beside it and the stage's side padding. */
+/** Wide, while the side column (the Debug panel, the saved-phones drawer or the AI panel) is open: its track, the gaps beside it and the stage's side padding. */
 export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
 /** With the side column open, a wide page stays wide while its phone keeps this share of its closed height. */
 export const SIDE_KEEP = 2 / 3;

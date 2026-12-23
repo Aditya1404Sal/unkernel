@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's adb tab: Allow adb, the relay's line with Check again, then the steps (the relay guide, adb connect
+// The Debug panel's adb tab: Allow adb, the relay's line with Check again (RelayLine.tsx), then the steps (the relay guide, adb connect
 // on the tab's port with Copy, the install command), Android's question and the notes. The switch and Check again go
 // through adb's session (adbApi); the port is the relay's once it listens, else the tab's phone's own.
 import { useId } from "react";
@@ -10,6 +10,7 @@ import {
 	ADB_ALLOW, ADB_ASK, ADB_CHECK_AGAIN, ADB_IN_TERMINAL, ADB_INSTALL, ADB_INSTALL_COMMAND, ADB_OFF_NOTE, ADB_ONLY_HERE, ADB_RELAY_LINE, ADB_STEP_CONNECT,
 	ADB_STEP_RELAY, adbConnectCommand,
 } from "../../wasmdroid-text.ts";
+import { RelayLine } from "./RelayLine.tsx";
 import { Cmd } from "./RelaySheet.tsx";
 
 export function AdbPane() {
@@ -29,13 +30,7 @@ export function AdbPane() {
 					</div>
 				</div>
 				<p className="android-pop-note">{ADB_OFF_NOTE}</p>
-				{st && (
-					<p className="dbg-status" data-state={st.tone === "ok" ? "ok" : st.tone === "warn" ? "none" : undefined} role="status">
-						<span className="cc-dot" data-tone={st.tone ?? undefined} aria-hidden="true" />
-						<span className="dbg-status-text">{st.text}</span>
-						{st.again && <button type="button" className="cc-link dbg-recheck" onClick={() => void adbApi()?.check()}>{ADB_CHECK_AGAIN}</button>}
-					</p>
-				)}
+				{st && <RelayLine line={{ ...st, again: st.again ? ADB_CHECK_AGAIN : null }} onAgain={() => void adbApi()?.check()} />}
 				{adb.note && <p className="android-pop-note dbg-adb-note">{adb.note}</p>}
 			</div>
 			<div className="dbg-adb-b">

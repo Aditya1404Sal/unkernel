@@ -178,7 +178,7 @@ import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
@@ -493,6 +493,7 @@ const agent = agentSession({
 		else agent.letGo("link_ended");
 	},
 });
+setAgentApi(agent);
 page.agent = agent.runs;
 // The running phone's AI link (agent-link.ts), made with its machine and ended with it, and its internet over the link
 // (agent-net.ts: back to relayFor's servers of this load). The mode goes on only after the human check.
@@ -507,7 +508,7 @@ function startLink(vm: WorkerKernel) {
 	setAgentLinkApi(agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
 		facts: () => ({ name: androidUi.get().tab?.name ?? "phone", android: version, lite: false, screen: { w: W, h: H, dpi: DPI } }),
-		net, ui: (l) => uiAgent(phone, () => ({ link: l, net: net.via })),
+		net, ui: (l) => uiAgentLink(phone, l, net.via),
 	}));
 }
 /** The machine's end turns the link off (bye "ended"): a new phone needs a new link. */
@@ -533,7 +534,7 @@ function startOpenedLink() {
 	const link = agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
 		facts: () => ({ name: androidUi.get().tab?.name ?? run.name, android: version, lite: run.facts.lite, screen: { w: W, h: H, dpi: DPI } }),
-		net, ui: (l) => uiAgent(phone, () => ({ link: l, net: net.via })),
+		net, ui: (l) => uiAgentLink(phone, l, net.via),
 		opened: {
 			secret: run.secret, fp: run.facts.fp, starting: () => !openedRan,
 			save: () => saveAgain(() => phoneSave?.("save") ?? Promise.resolve("refused")),
@@ -2469,6 +2470,7 @@ async function main() {
 		}
 		expiresAt = Date.now() + SESSION.lifeMs;
 		humanChecked = true;
+		uiAgentHuman();
 		for (const ev of ["focus", "online"]) addEventListener(ev, checkSession);
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));

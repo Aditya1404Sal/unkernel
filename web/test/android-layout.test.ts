@@ -4,8 +4,9 @@
 // running phone never smaller than the page before this layout drew it; android.css drawing with the rule's numbers;
 // the files portal's place, and android.css timing its move with files-flow.ts's MOVE; the settings' Phone card and
 // Internet choices; the root terminal's sheet and panel (the keyboard, the theme's palettes); and the side column with
-// the Debug panel (its track, gaps and motion; the Debug tile and its badge); the saved-phones drawer, which takes turns
-// with Debug there, and the phone's name label in the stage's top edge (its band in the phone's height).
+// the Debug panel (its track, gaps and motion; the Debug tile and its badge); the saved-phones drawer and the AI panel,
+// which take turns with Debug there (the AI tile in the controls row and the slim row), and the phone's name label in
+// the stage's top edge (its band in the phone's height).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -128,6 +129,9 @@ function decls(sel: string, from = 0): Record<string, string> {
 	return Object.fromEntries(body.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
 }
 
+/** The wide panel's grid areas, one space between the names and between the rows. */
+const areas = () => (decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "").replace(/\s+/g, " ");
+
 test("android.css draws with the rule's numbers", () => {
 	const page = decls("#android");
 	assert.equal(page["--gutter"], `${GUTTER}px`);
@@ -239,7 +243,7 @@ test("android.css times the move with MOVE's numbers", () => {
 });
 
 test("android.css: the files tiles sit after Install APK in the wide grid; each layout hides the other's buttons", () => {
-	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"apk addfiles" "getfiles full" "look restart"/);
+	assert.ok(areas().includes('"apk apk apk addfiles addfiles addfiles" "getfiles getfiles getfiles full full full" "look look look restart restart restart"'), areas());
 	assert.equal(decls('#android[data-layout="wide"] #row-addfiles')["grid-area"], "addfiles");
 	assert.equal(decls('#android[data-layout="wide"] #row-getfiles')["grid-area"], "getfiles");
 	assert.match(css, /#android\[data-layout="stack"\] :is\(#row-addfiles, #row-getfiles\) \{ display: none; \}/);
@@ -281,7 +285,7 @@ test("android.css: on a stacked page a Save's move plays over the Files sheet, a
 test("the settings are one item of the wide grid: the Phone card's rows, then Internet's choices as tiles", () => {
 	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
 	assert.match(row, /<div className="cc-relay">/);
-	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"rule2 rule2" "settings settings" "rule3 rule3"/);
+	assert.ok(areas().includes('"rule2 rule2 rule2 rule2 rule2 rule2" "settings settings settings settings settings settings" "rule3 rule3 rule3 rule3 rule3 rule3"'), areas());
 	assert.equal(decls('#android[data-layout="wide"] .cc-settings')["grid-area"], "settings");
 	// A card row: the label at the start, the control at the end, 12 px between them at least; a hairline between rows.
 	const cardRow = decls(".cc-card-row");
@@ -306,7 +310,7 @@ test("the settings are one item of the wide grid: the Phone card's rows, then In
 
 test("the Terminal tile is its own row under the tiles, and the column holds the overlay", () => {
 	// Under the last tile row (the files tiles sit between Install APK and Full screen).
-	assert.match(css, /"look restart" "term debug" "nostore nostore"/);
+	assert.ok(areas().includes('"look look look restart restart restart" "term term debug debug ai ai" "nostore nostore nostore nostore nostore nostore"'), areas());
 	assert.match(css, /#android\[data-layout="wide"\] #row-term \{[^}]*grid-area: term/);
 	assert.match(css, /#android\[data-layout="wide"\] #android-column \{[^}]*position: relative/);
 	assert.match(css, /\.android-cc\[data-ended\] :is\([^)]*#row-term/);
@@ -578,8 +582,8 @@ test("side: with reduced motion nothing moves and the content fades in 120 ms", 
 	assert.match(page, /behavior: reduced \? "auto" : "smooth"/);
 });
 
-test("debug: the tile shares the Terminal row on a wide page", () => {
-	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"look restart" "term debug" "nostore nostore"/);
+test("debug: the tile shares the Terminal row with AI on a wide page", () => {
+	assert.ok(areas().includes('"look look look restart restart restart" "term term debug debug ai ai" "nostore nostore nostore nostore nostore nostore"'), areas());
 	const tile = decls('#android[data-layout="wide"] #row-debug');
 	assert.deepEqual([tile["grid-area"], tile["margin-top"]], ["debug", "8px"]);
 	const row = tsxSrc("PhoneRow.tsx");
@@ -608,6 +612,44 @@ test("debug: the badge uses --color-err", () => {
 	assert.equal(badge.background, "var(--color-err)");
 	assert.equal(badge.color, "var(--color-bg)");
 	assert.equal(badge.position, "absolute");
+});
+
+test("side: three tiles share the controls row wide, and the slim row keeps two lines at 390 px", () => {
+	const cc = decls('#android[data-layout="wide"] .android-cc');
+	assert.equal(cc["grid-template-columns"], "repeat(6, minmax(0, 1fr))");
+	const rows = [...areas().matchAll(/"([^"]+)"/g)].map((m) => m[1]!.split(" "));
+	assert.ok(rows.length > 20 && rows.every((r) => r.length === 6), "six columns in every row");
+	assert.ok(rows.some((r) => r.join(" ") === "term term debug debug ai ai"), "Terminal, Debug and AI, a third each");
+	const tile = decls('#android[data-layout="wide"] #row-ai');
+	assert.deepEqual([tile["grid-area"], tile["margin-top"]], ["ai", "8px"]);
+	// With no AI tile (a share arrives), Terminal and Debug take the row's halves.
+	assert.equal(decls('#android[data-layout="wide"] .android-cc:not(:has(#row-ai)) #row-term')["grid-column"], "1 / 4");
+	assert.equal(decls('#android[data-layout="wide"] .android-cc:not(:has(#row-ai)) #row-debug')["grid-column"], "4 / 7");
+	const row = tsxSrc("PhoneRow.tsx");
+	assert.ok(row.indexOf('id="row-debug"') < row.indexOf('id="row-ai"') && row.indexOf('id="row-ai"') < row.indexOf('id="row-look"'), "AI after Debug, before Theme");
+	assert.match(row, /id="row-ai"[^>]*aria-label=\{agentTileLabel\(tile\.mark\)\}[^>]*aria-expanded=\{agentIsShown\}[^>]*aria-controls="ai-panel"/);
+	assert.match(row, /<BotIcon size=\{16\} \/><span className="ai-tile-name"><span className="cc-ai-name">\{AI_LABEL\}<\/span>/);
+	assert.match(row, /id="row-off"[^>]*aria-label=\{OFF_LABEL\}[^>]*><PowerIcon size=\{16\} \/><span className="cc-off-name">\{OFF_LABEL\}<\/span><\/button>/);
+	// Below 640 px AI and Off are icons too (Terminal, Files, Debug, Theme and Full screen are already), 4 px apart.
+	const narrow = narrowAt();
+	assert.equal(decls('#android[data-layout="stack"] #row-ai .cc-ai-name', narrow).display, "none");
+	assert.equal(decls('#android[data-layout="stack"] #row-off .cc-off-name', narrow).display, "none");
+	for (const name of ["#row-ai .cc-ai-name", "#row-off .cc-off-name"]) assert.ok(!css.slice(0, narrow).includes(name), `${name} hides only below 640 px`);
+	assert.equal(decls('#android[data-layout="stack"] .android-cc-keys', narrow)["column-gap"], "4px");
+	// The second line at 390 px: "?" and eight icon buttons (Files, Terminal, Debug, AI, Theme, Full screen, Off, More),
+	// each .btn-sm's 10 px sides round a 16 px icon, in 390 px less the row's 8 px sides. Measured in Chrome at 390 px:
+	// an icon button 36 px, "?" 27 px, Off with its name 60 px.
+	assert.match(readFileSync(new URL("../src/style.css", import.meta.url), "utf8"), /\.btn-sm \{ @apply h-7 rounded-md px-2\.5 /);
+	const icon = 16 + 2 * 10, q = 27, offNamed = 60, line = 390 - 2 * 8;
+	assert.ok(q + 8 * icon + 8 * 4 <= line, `${q + 8 * icon + 8 * 4} px`);
+	assert.ok(q + 7 * icon + offNamed + 8 * 6 > line, "Off with its name and v11's 6 px would wrap it to a third line");
+	// The tile's pressed look and its mark: words beside the name wide, a dot on the slim row's corner ("!" for a card).
+	assert.equal(decls("#row-ai").position, "relative");
+	assert.equal(decls('#android[data-layout="stack"] .ai-tile-name').display, "contents");
+	const dot = decls('#android[data-layout="stack"] .ai-pip');
+	assert.deepEqual([dot.position, dot.top, dot.right, dot["box-shadow"]], ["absolute", "-4px", "-4px", "0 0 0 2px var(--color-bg)"]);
+	assert.equal(decls('.ai-pip[data-state="wait"]')["--pip"], "var(--color-warn)");
+	assert.equal(decls('.ai-pip[data-state="off"]')["--pip"], "var(--color-muted)");
 });
 
 test("layout: the stage's width leaves the side track and two gaps (0 + 2 × 24 closed, 440 + 2 × 20 open)", () => {
@@ -684,7 +726,7 @@ test("debug: on touch the panel's tabs are touch-sized", () => {
 
 test("phones: the drawer and Debug share #side; switching cross-fades, one out in 140 ms while the other comes in", () => {
 	const page = tsxSrc("Page.tsx");
-	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><\/div>/, "the drawer is the column's second panel");
+	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><AgentPanel \/><\/div>/, "the drawer is the column's second panel, the AI panel its third");
 	assert.match(page, /data-phones=\{phones \? "open" : undefined\}/);
 	assert.match(tsxSrc("PhonesDrawer.tsx"), /<section id="phones-drawer" className="ph"[^>]*data-on=\{shown \|\| undefined\} inert=\{!shown\}/);
 	// The one going fades out in 140 ms while the shown one fades in (200 ms, 40 ms late) in the same 440 px box.
@@ -693,7 +735,8 @@ test("phones: the drawer and Debug share #side; switching cross-fades, one out i
 	assert.equal(decls('#android[data-layout="wide"] #side > *').width, `${SIDE_W}px`);
 	// The column stays open while they switch (either one opens it), so its track does not move; stacked, its height goes
 	// from the going panel's to the shown one's.
-	assert.match(readFileSync(new URL("../src/android-ui.ts", import.meta.url), "utf8"), /export const sideOpen = \(s: AndroidUi\) => debugShown\(s\) \|\| phonesShown\(s\);/);
+	assert.match(readFileSync(new URL("../src/android-ui.ts", import.meta.url), "utf8"), /export const sideOpen = \(s: AndroidUi\) => debugShown\(s\) \|\| phonesShown\(s\) \|\| agentShown\(s\);/);
+	assert.match(tsxSrc("AgentPanel.tsx"), /<section id="ai-panel" className="dbg ai-panel"[^>]*data-on=\{shown \|\| undefined\} inert=\{!shown\}/);
 	assert.match(page, /growSide\(el, true, reduced, undefined, lastH\.current\)/);
 	// Wide, the list scrolls in the column; stacked, the page scrolls.
 	assert.equal(decls(".ph-body")["overflow-y"], "auto");
@@ -756,7 +799,7 @@ test("layout: the label's band is in the stage's height (54 px over a wide stage
 });
 
 test("the Save card has its own row of the wide grid, above the saved card's, so the two never lie on each other", () => {
-	assert.match(decls('#android[data-layout="wide"] .android-cc')["grid-template-areas"] ?? "", /"namecard namecard" "savecard savecard"/);
+	assert.ok(areas().includes('"namecard namecard namecard namecard namecard namecard" "savecard savecard savecard savecard savecard savecard"'), areas());
 	assert.equal(decls('#android[data-layout="wide"] .cc-namecard')["grid-area"], "namecard");
 	assert.equal(decls('#android[data-layout="wide"] .cc-savecard')["grid-area"], "savecard");
 	assert.equal(decls(".cc-namecard").display, "flex");

@@ -11,8 +11,9 @@
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
 // state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
-// phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the saved-phones
-// drawer's (uiPhonesOpen: it and Debug take turns in the side column; its rows and toast), with Node's
+// phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the AI panel (uiAgentPanel, agentOff, the tile's
+// marks, the switch, the link's field and Copy), the saved-phones drawer's (uiPhonesOpen: it, Debug and the AI panel
+// take turns in the side column; its rows and toast), with Node's
 // mock timers for the clock (and the frame: a timer where there are no frames).
 //
 //   node --test web/test/android-ui.test.ts
@@ -48,6 +49,11 @@ import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
 import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent, uiAgentStep, type AgentPanelUi } from "../src/android-ui.ts";
 import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
+import {
+	agentCopy, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, uiAgentRelay, type AgentUi,
+} from "../src/android-ui.ts";
+import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
+import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -1379,12 +1385,12 @@ test("lanShown: the tab's LAN address while its machine has one and the Network 
 	assert.equal(lanShown(androidUi.get()), null, "the machine ended");
 });
 
-const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {} };
+const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {}, human: false, relay: "unknown" };
 
 test("ui: the last 50 steps, newest first", (t) => {
 	t.after(() => androidUi.set({ agent: AGENT_START }));
 	assert.deepEqual(androidUi.get().agent, AGENT_START);
-	assert.deepEqual(AGENT_NONE, { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none" });
+	assert.deepEqual(AGENT_NONE, { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none", linked: false });
 	assert.deepEqual([AGENT_STEPS_MAX, STEP_CHARS, REASON_CHARS], [50, 80, 120]);
 	const t0 = Date.now();
 	for (let i = 1; i <= 60; i++) uiAgentStep(2, `made-up step ${i}`, i % 3 === 0 ? "person" : "ai");
@@ -1415,4 +1421,177 @@ test("ui: each phone number keeps its own agent state", (t) => {
 	// A change of one phone leaves the others as they were.
 	uiAgent(3, (a) => ({ state: "accepted", steps: [...a.steps] }));
 	assert.deepEqual([agentOf(androidUi.get(), 0).state, agentOf(androidUi.get(), 1).state, agentOf(androidUi.get(), 3).state], ["driving", "asking", "accepted"]);
+});
+
+// --- The AI tile and panel ---------------------------------------------------------------------------------------
+
+const LINK_START = "https://wasmdroid.dev/ai#ai=";
+/** A link's view as agent-link.ts gives it: the link's start and four characters of its made-up secret. */
+const linkUi = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi =>
+	({ on: state !== "off" && state !== "ended", state, shown: state === "off" || state === "ended" ? null : `${LINK_START}AbCd`, words: null, who: null, path: null, ...o });
+/** A fake link: what the panel asked of it, in order. */
+function fakeLink(asked: string[], o: { copy?: () => Promise<void> } = {}): AgentLink {
+	return {
+		on: async () => void asked.push("on"), off: (why) => void asked.push(`off ${why}`), accept: () => void asked.push("accept"), refuse: () => void asked.push("refuse"),
+		copy: o.copy ?? (async () => void asked.push("copy")), pagehide: () => void asked.push("pagehide"), ran: () => void asked.push("ran"),
+	};
+}
+const resetAgent = () => {
+	androidUi.set({ agent: AGENT_START, debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null, popover: false, ended: false, phase: "landing", phones: { ...androidUi.get().phones, open: false, landing: false } });
+	setAgentLinkApi(null);
+	setAgentApi(null);
+};
+
+test("agent: opening AI closes Debug and the drawer, and each of them closes AI", (t) => {
+	t.after(resetAgent);
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", popover: true });
+	assert.deepEqual([agentShown(androidUi.get()), sideOpen(androidUi.get())], [false, false]);
+	uiAgentPanel(true);
+	assert.deepEqual([androidUi.get().agent.open, agentShown(androidUi.get()), sideOpen(androidUi.get()), androidUi.get().popover], [true, true, true, false], "More's popover closes");
+	uiDebugOpen(true);
+	assert.deepEqual([androidUi.get().agent.open, debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	uiAgentPanel(true);
+	assert.deepEqual([androidUi.get().debug.open, agentShown(androidUi.get())], [false, true], "AI takes it back");
+	uiPhonesOpen(true);
+	assert.deepEqual([androidUi.get().agent.open, phonesShown(androidUi.get())], [false, true], "the drawer takes it");
+	uiAgentPanel(true);
+	assert.deepEqual([androidUi.get().phones.open, androidUi.get().debug.open, agentShown(androidUi.get())], [false, false, true], "one at a time");
+	uiAgentPanel(false);
+	assert.deepEqual([androidUi.get().agent.open, sideOpen(androidUi.get())], [false, false]);
+	// The layout rule sees the AI panel as the side column: a window too small for the phone beside it stacks.
+	const S = { w: 1080, h: 1920 }, win = { w: 1024, h: 768 };
+	setLayout(win, S);
+	assert.equal(androidUi.get().layout, "wide");
+	uiAgentPanel(true);
+	setLayout(win, S);
+	assert.equal(androidUi.get().layout, "stack", "the panel under the phone");
+	uiAgentPanel(false);
+	setLayout(win, S);
+	assert.equal(androidUi.get().layout, "wide");
+});
+
+test("agent: no tile while a share is received, none before the phone runs", (t) => {
+	t.after(resetAgent);
+	const on = { ...androidUi.get(), ...RUNNING, phase: "phone" as const };
+	assert.equal(agentOff(on), false);
+	const offs: Partial<AndroidUi>[] = [
+		{ runningSince: null }, { ended: true }, { receive: { stage: "joining" } }, { receive: { stage: "words", words: ["a", "b"] } },
+		{ receive: { stage: "receiving", n: 1, total: 2, via: "direct" } },
+	];
+	for (const off of offs) assert.equal(agentOff({ ...on, ...off }), true, JSON.stringify(off));
+	assert.equal(agentOff({ ...on, receive: { stage: "ended", text: "x" } }), false, "a receive that ended");
+	assert.equal(agentOff({ ...on, term: TERM_NONE }), false, "the tile comes with the running phone, before the exec path serves");
+	// The tile cannot open the panel then, and an open panel stops showing.
+	androidUi.set({ runningSince: null, phase: "landing" });
+	uiAgentPanel(true);
+	assert.equal(androidUi.get().agent.open, false, "not opened before the phone runs");
+	androidUi.set({ ...RUNNING, phase: "phone" });
+	uiAgentPanel(true);
+	assert.equal(agentShown(androidUi.get()), true);
+	androidUi.set({ receive: { stage: "joining" } });
+	assert.deepEqual([androidUi.get().agent.open, agentShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, false], "a share that arrives hides it");
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /\{!agentIsOff && <button id="row-ai"/, "no tile while agentOff");
+});
+
+test("agent: each phone number keeps its own state", (t) => {
+	t.after(resetAgent);
+	androidUi.set({ ...RUNNING, phase: "phone", agent: AGENT_START, debug: DEBUG_START });
+	uiAgentLink(0, linkUi("waiting"), "own");
+	uiAgentLink(1, linkUi("connected", { who: "made-up-ai", path: "direct" }), "program");
+	uiAgent(1, () => ({ state: "driving", by: "agent" }));
+	const s = androidUi.get();
+	assert.deepEqual([agentOf(s, 0).link?.state, agentOf(s, 0).net, agentOf(s, 0).linked, agentTile(agentOf(s, 0)).mark], ["waiting", "own", true, "link on"]);
+	assert.deepEqual([agentOf(s, 1).link?.state, agentOf(s, 1).net, agentOf(s, 1).by, agentTile(agentOf(s, 1)).mark], ["connected", "program", "agent", "on"]);
+	assert.deepEqual([agentOf(s, 2).linked, agentTile(agentOf(s, 2))], [false, { mark: null, tone: "off" }], "a phone with no state");
+	// The tile and the panel read the tab's phone.
+	uiPhoneNumber(1);
+	assert.equal(agentTile(agentOf(androidUi.get())).mark, "on");
+	// Phone 0's link goes off: it reads ended there, phone 1's stays connected; the relay's look is this computer's.
+	uiAgentLink(0, linkUi("off"), "own");
+	assert.deepEqual([linkShown(agentOf(androidUi.get(), 0))?.state, linkShown(agentOf(androidUi.get(), 1))?.state], ["ended", "connected"]);
+	uiAgentRelay("running");
+	assert.deepEqual([androidUi.get().agent.relay, androidUi.get().agent.phone], ["running", 1]);
+});
+
+test("agent: the mode is off on every load and cannot go on before the human check", async (t) => {
+	t.after(resetAgent);
+	assert.deepEqual(androidUi.get().agent, AGENT_START, "a fresh page: no link, no human check, no look for the relay");
+	assert.deepEqual([AGENT_NONE.link, AGENT_NONE.linked, linkShown(AGENT_NONE)], [null, false, null], "the mode off, no state line");
+	const asked: string[] = [];
+	await agentSwitch(true);
+	assert.deepEqual(asked, [], "no link yet: nothing to turn on");
+	setAgentLinkApi(fakeLink(asked));
+	await agentSwitch(true);
+	assert.deepEqual(asked, [], "before the human check the switch does nothing");
+	uiAgentHuman();
+	assert.equal(androidUi.get().agent.human, true);
+	await agentSwitch(true);
+	await agentSwitch(false);
+	assert.deepEqual(asked, ["on", "off off"]);
+	// Off on every load: nothing of the mode or the link is kept anywhere.
+	for (const f of ["../src/agent-link.ts", "../src/components/android/AgentPanel.tsx"]) {
+		const src = readFileSync(new URL(f, import.meta.url), "utf8");
+		assert.ok(!/localStorage|sessionStorage|indexedDB/.test(src), f);
+	}
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	assert.match(panel, /role="switch" aria-checked=\{on\}[^>]*disabled=\{!on && !human\}/, "the switch is off until the human check");
+	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(main, /humanChecked = true;\n\t\tuiAgentHuman\(\);/, "the store hears of the human check where android.ts does");
+});
+
+test("agent: the link field shows only its start, and Copy asks the link for the whole", async (t) => {
+	t.after(resetAgent);
+	const secret = "AbCdEfGhIjKlMnOpQrStUv";
+	const l = linkUi("waiting", { shown: `${LINK_START}${secret.slice(0, 4)}` });
+	assert.equal(linkField(l), `${LINK_START}AbCd`);
+	assert.equal(linkField(linkUi("off")), null, "none while the mode is off");
+	assert.equal(linkField(linkUi("waiting", { on: false })), null);
+	uiAgentLink(0, l, "own");
+	assert.ok(!JSON.stringify(androidUi.get()).includes(secret.slice(4)), "the store has the link's start only");
+	// Copy: the link puts its whole self on the clipboard; a refusal says so.
+	const asked: string[] = [];
+	assert.equal(await agentCopy(), false, "no link");
+	setAgentLinkApi(fakeLink(asked));
+	assert.equal(await agentCopy(), true);
+	assert.deepEqual(asked, ["copy"]);
+	setAgentLinkApi(fakeLink(asked, { copy: async () => { throw new Error("refused"); } }));
+	assert.equal(await agentCopy(), false);
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	assert.match(panel, /<span className="field ai-link-field" id="ai-link"[^>]*>\{field\}<i/, "the field shows linkField's start");
+	assert.match(panel, /id="ai-copy"[^>]*onClick=\{copy\}/);
+	assert.match(panel, /const copy = \(\) => void agentCopy\(\)/);
+});
+
+test("tile: the marks of each state", () => {
+	const a = (o: Partial<AgentUi>): AgentUi => ({ ...AGENT_NONE, ...o });
+	const rows: Array<[string, AgentUi, string | null, "off" | "on" | "wait"]> = [
+		["off", a({}), null, "off"],
+		["link on, waiting", a({ link: linkUi("waiting") }), "link on", "off"],
+		["no path", a({ link: linkUi("no_path") }), "link on", "off"],
+		["an older program", a({ link: linkUi("old") }), "link on", "off"],
+		["the accept card", a({ link: linkUi("asking") }), "needs you", "wait"],
+		["connecting", a({ link: linkUi("connecting") }), "connecting", "on"],
+		["connected", a({ state: "accepted", link: linkUi("connected") }), "on", "on"],
+		["driving", a({ state: "driving", link: linkUi("connected") }), "on", "on"],
+		["saving", a({ state: "saving", link: linkUi("connected") }), "on", "on"],
+		["connection lost", a({ state: "driving", link: linkUi("lost") }), "lost", "wait"],
+		["paused", a({ state: "paused", link: linkUi("connected") }), "paused", "wait"],
+		["asks for the person", a({ state: "asking", link: linkUi("connected") }), "needs you", "wait"],
+		["the person's turn", a({ state: "person", link: linkUi("connected") }), "your turn", "wait"],
+		["stopped, the link off", a({ state: "stopped", link: linkUi("off"), linked: true }), null, "off"],
+		["stopped, the link on again", a({ state: "stopped", link: linkUi("waiting") }), "link on", "off"],
+		["the link ended by itself", a({ link: linkUi("ended") }), null, "off"],
+		// A phone the AI opened: the tab waits for its program, with no mark, until it connects; its Stop keeps the link.
+		["agent phone, waiting", a({ by: "agent", link: linkUi("waiting") }), null, "off"],
+		["agent phone, connecting", a({ by: "agent", link: linkUi("connecting") }), "connecting", "on"],
+		["agent phone, driving", a({ by: "agent", state: "driving", link: linkUi("connected") }), "on", "on"],
+		["agent phone, stopped", a({ by: "agent", state: "stopped", link: linkUi("connected") }), null, "off"],
+	];
+	for (const [what, ui, mark, tone] of rows) assert.deepEqual(agentTile(ui), { mark, tone }, what);
+	assert.deepEqual(Object.values(AI_MARKS).sort(), ["connecting", "link on", "lost", "needs you", "on", "paused", "your turn"]);
+	// The tile's name for screen readers; on the slim row "!" only where the person must answer (both cards).
+	assert.deepEqual([agentTileLabel(null), agentTileLabel("needs you")], ["AI", "AI, AI needs you"]);
+	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	assert.match(row, /stack \? \(tile\.mark === AI_MARKS\.needs \? "!" : ""\) : tile\.mark/);
 });

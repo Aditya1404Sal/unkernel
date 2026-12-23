@@ -771,7 +771,8 @@ test("android.ts wires the link: Stop's linkOff, a link with each running phone 
 	assert.match(src, /human: \(\) => humanChecked, session: agent, clock: agentClock,/);
 	assert.equal(count(src, "humanChecked = true"), 1);
 	assert.match(src, /expiresAt = Date\.now\(\) \+ SESSION\.lifeMs;\n\t\thumanChecked = true;/);
-	assert.match(src, /net, ui: \(l\) => uiAgent\(phone, \(\) => \(\{ link: l, net: net\.via \}\)\),/);
+	// Both links' views go to the store with their phone's internet (uiAgentLink: the AI panel's linked mark too).
+	assert.equal(src.match(/net, ui: \(l\) => uiAgentLink\(phone, l, net\.via\),/g)?.length, 2);
 	assert.match(src, /setAgentLinkApi\(agentLink\(\{/);
 	// Made with the running phone; ended at each machine end, where the link answers its calls in flight no_phone before its bye "ended".
 	assert.match(src, /else ready\(\);\n\tif \(agentRun\) openedRuns\(vm\);\n\telse startLink\(vm\);/);

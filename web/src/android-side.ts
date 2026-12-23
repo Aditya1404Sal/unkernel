@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The side column's motion on a stacked page (#side under the slim row): growSide grows it to the shown panel's height
-// (or 0), then auto, and from one panel's height to the other's when they switch; scrollToRow brings the slim row (on the
-// landing, the welcome card) and the panel into view. The wide page's is android.css's.
+// (or 0), then auto, and from one panel's height to the other's when they switch (Debug, the drawer, AI); scrollToRow
+// brings the slim row (on the landing, the welcome card) and the panel into view. The wide page's is android.css's.
 
 /** The listener of a growth still under way, per element: a new growth takes its place. */
 const pending = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();

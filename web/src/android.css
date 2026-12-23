@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The android page's layout (android.html, components/android/), on style.css's tokens and components: the phone on a
-   green stage (#left, its name on top), the side column (#side: the Debug panel or the saved-phones drawer) and the
+   green stage (#left, its name on top), the side column (#side: the Debug panel, the saved-phones drawer or the AI panel) and the
    column (#android-column) in one grid on the window, over the safe areas. #android's data-layout (setLayout, android-layout.ts) picks how: "wide", the stage on the
    left, the side column (0 px until it opens) and the column (--col wide) on the right, the page fixed and the column
    scrolling; "stack", the stage on top and the column under it (the side column under that), the page scrolling
@@ -307,7 +307,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"] .android-col-landing:has(> .android-welcome) { margin-top: 0; }
 #android[data-layout="stack"] .android-col-landing { align-self: center; width: min(100%, 560px); margin-top: 24px; }
 
-/* The side column (#side, Page.tsx Side: the Debug panel or the saved-phones drawer, one at a time): wide, a 0 -> 440 px
+/* The side column (#side, Page.tsx Side: the Debug panel, the saved-phones drawer or the AI panel, one at a time): wide, a 0 -> 440 px
    track beside the phone with its panel right-aligned; stacked, under the slim row out of the flow (growSide grows it;
    --side-h puts the legal footer under it). Switching panels cross-fades while the column stays open. */
 #side { grid-area: side; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
@@ -535,8 +535,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 
 /* The running phone's Control Center (ControlPanel.tsx), one tree in two layouts. Wide: a two-column grid in the
    column, top to bottom the brand row, the state line, the card after a save, the tiles (Save my phone, the primary one,
-   and Download; Install APK, Add files, Get files, Full screen, Look, Restart), Terminal (#row-term) and Debug
-   (#row-debug) as the tile row under them, the rows
+   and Download; Install APK, Add files, Get files, Full screen, Look, Restart), Terminal (#row-term), Debug
+   (#row-debug) and AI (#row-ai) as the tile row under them, a third each (six columns), the rows
    Back, Home and Apps, the settings (the Phone card and Internet's choices) and the links with Off beside them; #android-settings and
    #android-row are `display: contents` there, so their buttons are the grid's items, placed by area (Tab follows the
    grid's rows: ControlPanel.tsx). The one-overlay rule (wide): the Get files panel or the terminal's panel covers the
@@ -547,12 +547,16 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-cc { position: relative; touch-action: manipulation; }
 #android[data-layout="wide"] .android-cc {
 	--off-w: 76px;
-	display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px;
+	display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 8px;
 	grid-template-areas:
-		"brand brand" "state state" "namecard namecard" "savecard savecard" "save save" "phones phones" "newtab newtab"
-		"apk addfiles" "getfiles full" "look restart" "term debug" "nostore nostore" "apkinfo apkinfo" "rule1 rule1"
-		"back back" "home home" "apps apps" "rule2 rule2" "settings settings" "rule3 rule3"
-		"links links" "report report" "adv adv";
+		"brand brand brand brand brand brand" "state state state state state state" "namecard namecard namecard namecard namecard namecard"
+		"savecard savecard savecard savecard savecard savecard" "save save save save save save" "phones phones phones phones phones phones"
+		"newtab newtab newtab newtab newtab newtab" "apk apk apk addfiles addfiles addfiles" "getfiles getfiles getfiles full full full"
+		"look look look restart restart restart" "term term debug debug ai ai" "nostore nostore nostore nostore nostore nostore"
+		"apkinfo apkinfo apkinfo apkinfo apkinfo apkinfo" "rule1 rule1 rule1 rule1 rule1 rule1" "back back back back back back"
+		"home home home home home home" "apps apps apps apps apps apps" "rule2 rule2 rule2 rule2 rule2 rule2"
+		"settings settings settings settings settings settings" "rule3 rule3 rule3 rule3 rule3 rule3" "links links links links links links"
+		"report report report report report report" "adv adv adv adv adv adv";
 }
 #android[data-layout="wide"] :is(#android-settings, #android-row) { display: contents; }
 #android[data-layout="wide"] :is(#settings, #row-files, .cc-apk-q, .android-pop-close, :is(.cc-restart, .cc-newtab) > .android-pop-note) { display: none; }
@@ -573,6 +577,10 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 #android[data-layout="wide"] .cc-restart { grid-area: restart; display: grid; }
 #android[data-layout="wide"] #row-term { grid-area: term; margin-top: 8px; }
 #android[data-layout="wide"] #row-debug { grid-area: debug; margin-top: 8px; }
+#android[data-layout="wide"] #row-ai { grid-area: ai; margin-top: 8px; }
+/* With no AI tile (no phone runs, or a share arrives), Terminal and Debug take the row's halves. */
+#android[data-layout="wide"] .android-cc:not(:has(#row-ai)) #row-term { grid-column: 1 / 4; }
+#android[data-layout="wide"] .android-cc:not(:has(#row-ai)) #row-debug { grid-column: 4 / 7; }
 #android[data-layout="wide"] .cc-nostore { grid-area: nostore; margin-top: 8px; }
 #android[data-layout="wide"] #apk-panel { grid-area: apkinfo; }
 #android[data-layout="wide"] .cc-rule-1 { grid-area: rule1; }
@@ -903,6 +911,25 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 }
 #android[data-layout="stack"] .dbg-count { top: -7px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; box-shadow: 0 0 0 2px var(--color-bg); }
 
+/* The AI tile (#row-ai, PhoneRow.tsx): pressed while its panel shows; its mark (.ai-pip, agentTile) says what the AI
+   does, in words beside the name on a wide page, on the slim row a dot on the button's corner ("!" for a card). */
+#row-ai { position: relative; }
+#row-ai[aria-expanded="true"] {
+	border-color: color-mix(in srgb, var(--color-fg) 45%, transparent); background: color-mix(in srgb, var(--color-ink) 14%, transparent); color: var(--color-fg);
+}
+.ai-tile-name { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ai-pip {
+	--pip: var(--color-accent);
+	padding: 0 6px; border: 1px solid color-mix(in srgb, var(--pip) 58%, var(--color-bg)); border-radius: 999px;
+	background: color-mix(in srgb, var(--pip) 12%, var(--color-bg)); color: color-mix(in srgb, var(--pip) 80%, var(--color-ink)); font: 600 10.5px/15px var(--font-sans); white-space: nowrap;
+}
+.ai-pip[data-state="wait"] { --pip: var(--color-warn); }
+.ai-pip[data-state="off"] { --pip: var(--color-muted); }
+#android[data-layout="stack"] .ai-tile-name { display: contents; }
+#android[data-layout="stack"] .ai-pip { position: absolute; top: -4px; right: -4px; min-width: 12px; height: 12px; padding: 0; border: 0; background: var(--pip); box-shadow: 0 0 0 2px var(--color-bg); }
+#android[data-layout="stack"] .ai-pip:not(:empty) { top: -7px; right: -7px; min-width: 18px; height: 18px; color: var(--color-bg); font: 700 12px/18px var(--font-mono); text-align: center; }
+@media (min-width: 640px) { #android[data-layout="stack"] .ai-pip:not(:empty) { top: -10px; right: -10px; } }
+
 /* The Debug panel (DebugPanel.tsx), the mockup's layout A: a head (the title, the tabs, Close), then the shown tab's pane,
    which scrolls inside the panel (stacked, the page scrolls). Its panes: Crashes (CrashesPane.tsx), Live log, adb and
    Device. */
@@ -1158,6 +1185,89 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .relay-guide .relay-use-mine { margin-top: 4px; min-width: 160px; }
 .relay-guide .relay-done { color: var(--color-ok); font-weight: 600; }
 .relay-guide .relay-more details > p + p { margin-top: -4px; }
+
+/* The AI panel (AgentPanel.tsx), after the relay guide's rules it builds on: the head (the AI, Close); on the person's
+   phone the mode's switch, the link's start with Copy, the link's state line (a hint under it where there is one) and
+   where the phone's internet goes, then Set up your agent, folded; on a phone the AI opened, its card. Then What the AI
+   sees and the Steps, which fill the rest of the panel on a wide page. */
+.ai-close { position: relative; margin-left: auto; }
+.ai-close::before { content: ""; position: absolute; inset: -6px -8px; }
+.ai-pane { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+#android[data-layout="wide"] .dbg-pane[data-pane="ai"] { height: 100%; }
+/* A 40 px target round the 36 x 20 switch; off until the human check. */
+.ai-switch::before { content: ""; position: absolute; inset: -11px -8px; }
+.ai-switch:disabled { opacity: .5; cursor: default; }
+.ai-pane > .android-pop-note { margin-top: -4px; font-size: 12px; color: var(--color-muted); }
+.ai-net { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 9px; background: var(--color-hover); font-size: 12.5px; line-height: 1.45; color: var(--color-fg); }
+.ai-net svg { flex: none; margin-top: 2px; color: var(--color-muted); }
+.ai-net[data-done] { padding: 0 2px; background: none; font-size: 12px; color: var(--color-muted); }
+.ai-opened { --tone: var(--color-accent); display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 8px; }
+.ai-opened > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-opened b { font-size: 13px; font-weight: 600; }
+.ai-opened .ai-ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
+/* The link: its start only, the secret hidden; Copy copies all of it. */
+.ai-link { display: flex; align-items: center; gap: 8px; }
+.ai-link-field { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; padding: 0 10px; overflow: hidden; font-size: 12.5px; white-space: nowrap; }
+.ai-link-field i { margin-left: 1px; font-style: normal; color: var(--color-muted); }
+.ai-line { flex-wrap: nowrap; align-items: flex-start; }
+.ai-line .dbg-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ai-line b { font-weight: 600; }
+.ai-line small { font-size: 12px; line-height: 1.45; color: var(--color-muted); }
+.ai-line .cc-dot { align-self: flex-start; margin-top: 5px; }
+.dbg-status[data-state="err"] { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: color-mix(in srgb, var(--color-err) 7%, transparent); }
+.cc-dot[data-tone="accent"] { background: var(--color-accent); }
+.cc-dot[data-tone="err"] { background: var(--color-err); }
+/* Set up your agent: the agent's program once, the link, then the AI's own phones on this computer with the relay's line. */
+.ai-fold { flex: none; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); }
+.ai-fold > summary { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; border-radius: 11px; list-style: none; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ai-fold > summary::-webkit-details-marker { display: none; }
+.ai-fold > summary:hover { background: var(--color-hover); }
+.ai-fold > summary svg { flex: none; color: var(--color-muted); }
+.ai-fold-chev { margin-left: auto; transition: transform .15s; }
+.ai-fold[open] > summary .ai-fold-chev { transform: rotate(90deg); }
+.ai-fold-body { padding: 0 12px 12px; }
+.ai-fold-body .relay-os { margin-top: 2px; }
+.ai-fold .relay-steps { gap: 14px; }
+.ai-fold .relay-steps h3 { font-weight: 600; }
+.ai-fold .relay-steps li:last-child h3 { margin-bottom: 0; }
+.ai-fold .relay-small { color: var(--color-muted); line-height: 1.45; }
+.ai-fold .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
+.ai-fold .relay-cmd { background: var(--color-bg); }
+.ai-fold .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
+.ai-own-phones { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.ai-own-phones h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.ai-own-phones h3 svg { flex: none; color: var(--color-muted); }
+.ai-own-phones .relay-cmd { margin: 0; }
+.ai-relay { margin: 0; flex-wrap: nowrap; align-items: flex-start; }
+.ai-relay .dbg-status-text { flex: 1; min-width: 0; }
+.ai-relay .cc-dot { margin-top: 5px; }
+.ai-relay .dbg-recheck { flex: none; }
+/* What the AI sees, and the Steps: newest first, the person's rows and the link's in their own tones, the AI's newest
+   marked now while it drives. */
+.ai-sees h3.cc-group, .ai-stepbox h3.cc-group { margin: 4px 0 5px; }
+.ai-sees p { font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
+.ai-stepbox { flex: 1 0 auto; display: flex; flex-direction: column; }
+.ai-stepbox h3 span { letter-spacing: 0; color: var(--color-muted); }
+.ai-none { padding: 14px 12px; border: 1px dashed var(--color-line-strong); border-radius: 10px; font-size: 12.5px; color: var(--color-muted); }
+.ai-steps { border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.ai-steps li { display: grid; grid-template-columns: max-content 16px minmax(0, 1fr) auto; align-items: baseline; gap: 9px; padding: 7px 12px; font-size: 13px; line-height: 1.35; color: var(--color-fg); }
+.ai-steps li + li { border-top: 1px solid var(--color-line); }
+.ai-steps time { font: 11.5px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-faint); }
+.ai-steps svg { align-self: start; margin-top: 1px; color: var(--color-muted); }
+.ai-steps span { overflow-wrap: anywhere; }
+.ai-steps li[data-by="person"] { background: color-mix(in srgb, var(--color-ink) 5%, transparent); color: var(--color-muted); }
+.ai-steps li[data-by="person"] time { color: var(--color-muted); }
+.ai-steps li[data-by="person"] svg { color: var(--color-ok); }
+.ai-steps li[data-by="link"] { color: var(--color-muted); }
+.ai-steps li[data-by="link"] svg { color: var(--color-accent); }
+.ai-steps li[data-now] { font-weight: 600; box-shadow: inset 3px 0 0 var(--color-accent); }
+.ai-steps li[data-now]:first-child { border-radius: 10px 10px 0 0; }
+.ai-steps li[data-now] svg { color: var(--color-accent); }
+.ai-steps em { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent); border-radius: 999px; font: 600 10.5px/15px var(--font-sans); font-style: normal; color: var(--color-accent); }
+/* Touch: 40 px for the panel's buttons and the relay line's. */
+.dbg-status .dbg-recheck { position: relative; }
+.dbg-status .dbg-recheck::before { content: ""; position: absolute; inset: -11px -8px; }
+@media (pointer: coarse) { :is(.ai-link-field, .ai-pane .btn, .ai-pane .relay-os button) { height: var(--hit); } }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
 .android-details .alert-msg { text-align: left; }
@@ -1186,6 +1296,11 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 	#android[data-layout="stack"] #row-debug .cc-debug-name { display: none; }
 	#android[data-layout="stack"] #row-look .cc-look-name { display: none; }
 	#android[data-layout="stack"] #row-full .cc-full-name { display: none; }
+	/* AI and Off are their icons too, 4 px between the buttons: one button more and still two lines at 390 px. */
+	#android[data-layout="stack"] #row-ai .cc-ai-name { display: none; }
+	#android[data-layout="stack"] #row-off .cc-off-name { display: none; }
+	#android[data-layout="stack"] .android-cc-keys { column-gap: 4px; }
+	#row-ai::before { content: ""; position: absolute; inset: -6px -3px -10px; }
 	/* About, What's new, the relay guide and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;

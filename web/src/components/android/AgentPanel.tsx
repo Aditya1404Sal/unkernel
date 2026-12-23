@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The AI panel (#ai-panel) in the side column, the third beside Debug and the drawer: its head (the AI, Close), then on
+// the person's phone the mode's switch (#ai-mode: off on every load, on only after the human check), the link's start
+// with Copy (#ai-link, #ai-copy: the whole link goes to the clipboard, never to the page), the link's state line, where
+// the phone's internet goes, and Set up your agent, folded; on a phone the AI opened, its card instead. Then What the AI
+// sees and the Steps. Always rendered, inert while hidden; Close gives the focus back to the tile (#row-ai).
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { checkAgentRelay, relayPort } from "../../android-adb.ts";
+import {
+	agentApi, agentCopy, agentOf, agentShown, agentSwitch, linkField, linkShown, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
+} from "../../android-ui.ts";
+import { TEST_SITE } from "../../wasmdroid.ts";
+import {
+	AI_BROWSER, AI_COPY_REFUSED, AI_GO_ON, AI_LABEL, AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET, AI_NET_NOW, AI_NOW,
+	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
+	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, relayNote, setupLines, type RelayOs,
+} from "../../wasmdroid-text.ts";
+import type { LinkUi } from "../../agent-link.ts";
+import {
+	BotIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, KeyboardIcon, LinkIcon, PersonIcon, PhonesIcon, PointerIcon, SlidersIcon, StopIcon,
+	SwipeIcon,
+} from "../icons.tsx";
+import { RelayLine } from "./RelayLine.tsx";
+import { Cmd, startOs } from "./RelaySheet.tsx";
+
+/** The set-up's commands name the test site's own copies there, else wasmdroid.dev's. */
+const ORIGIN = TEST_SITE ? location.origin : "https://wasmdroid.dev";
+const OS: RelayOs[] = ["unix", "windows"];
+
+/** The state line's box and dot tones per state (an off link has no line). */
+const LINE_TONES: Record<Exclude<LinkUi["state"], "off">, readonly [string | undefined, string | undefined]> = {
+	waiting: [undefined, "accent"], asking: ["none", "warn"], connecting: [undefined, "accent"], connected: ["ok", "ok"], lost: ["none", "warn"],
+	no_path: ["err", "err"], old: ["none", "warn"], ended: [undefined, undefined],
+};
+
+/** Closes the panel; the focus goes back to the tile. */
+const close = () => {
+	uiAgentPanel(false);
+	document.getElementById("row-ai")?.focus({ preventScroll: true });
+};
+
+export function AgentPanel() {
+	const shown = useAndroidUi(agentShown);
+	const by = useAndroidUi((s) => agentOf(s).by);
+	return (
+		<section id="ai-panel" className="dbg ai-panel" role="region" aria-label={AI_LABEL} data-on={shown || undefined} inert={!shown}>
+			<div className="dbg-head">
+				<h2><BotIcon size={15} />{AI_LABEL}</h2>
+				<button type="button" className="cc-link dbg-close ai-close" onClick={close}>{CLOSE_LABEL}</button>
+			</div>
+			<div className="dbg-body">
+				<div className="dbg-pane" data-pane="ai">
+					<div className="ai-pane">
+						{by === "agent" ? <Opened /> : <><Mode /><SetUp /></>}
+						<section className="ai-sees"><h3 className="cc-group">{AI_SEES}</h3><p>{AI_SEES_TEXT}</p></section>
+						<Steps />
+					</div>
+				</div>
+			</div>
+		</section>
+	);
+}
+
+/** The person's phone: the switch, the link with Copy, its state line, and where the phone's internet goes. */
+function Mode() {
+	// The phone's state as the store keeps it (one object until it changes); an ended link's view is made here.
+	const agent = useAndroidUi((s) => agentOf(s));
+	const link = linkShown(agent), net = agent.net;
+	const human = useAndroidUi((s) => s.agent.human);
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const t = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(t);
+	}, [copied]);
+	const on = link?.on ?? false;
+	const field = linkField(link);
+	// A link that does not come on ends itself, and its state line says so.
+	const toggle = () => void agentSwitch(!on).catch(() => {});
+	const copy = () => void agentCopy().then((ok) => (ok ? setCopied(true) : uiToast({ msg: AI_COPY_REFUSED })));
+	return (
+		<>
+			<div className="cc-card">
+				<div className="cc-card-row dbg-switch-row">
+					<span id="ai-mode">{AI_MODE}</span>
+					<button type="button" role="switch" aria-checked={on} aria-labelledby="ai-mode" aria-describedby="ai-mode-note" className="dbg-switch ai-switch" disabled={!on && !human}
+						onClick={toggle} />
+				</div>
+			</div>
+			<p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>
+			{field && (
+				<>
+					<div className="ai-link">
+						<span className="field ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field}<i aria-label={AI_LINK_HIDDEN}>…</i></span>
+						<button id="ai-copy" type="button" className="btn btn-sm btn-primary" onClick={copy}>{copied ? COPIED_LABEL : COPY_LABEL}</button>
+					</div>
+					<p className="android-pop-note ai-link-note">{AI_LINK_NOTE}</p>
+				</>
+			)}
+			{link && link.state !== "off" && <StateLine link={link} />}
+			{net === "program"
+				? <p className="ai-net" data-done><GlobeIcon size={14} /><span>{AI_NET_NOW}</span></p>
+				: <p className="ai-net"><GlobeIcon size={14} /><span>{AI_NET}</span></p>}
+		</>
+	);
+}
+
+/** The link's state in words, with a second line where a next step helps. */
+function StateLine({ link }: { link: LinkUi }) {
+	const [box, dot] = link.state === "off" ? [undefined, undefined] : LINE_TONES[link.state];
+	const hint = linkHint(link);
+	return (
+		<div className="dbg-status ai-line" data-state={box} role="status">
+			<span className="cc-dot" data-tone={dot} aria-hidden="true" />
+			<span className="dbg-status-text"><b>{linkLine(link)}</b>{hint && <small>{hint}</small>}</span>
+		</div>
+	);
+}
+
+/** A phone the AI opened: its card (Let the AI go on after Stop), its note, and the relay its internet goes through. */
+function Opened() {
+	const stopped = useAndroidUi((s) => agentOf(s).state === "stopped");
+	const use = useAndroidUi(relayUseOf);
+	return (
+		<>
+			<div className="cc-card ai-opened">
+				<span className="ai-ico"><BotIcon size={16} /></span>
+				<div><b>{AI_OPENED}</b>{stopped && <button type="button" className="btn btn-sm" onClick={() => agentApi()?.goOn()}>{AI_GO_ON}</button>}</div>
+			</div>
+			<p className="android-pop-note">{AI_OPENED_NOTE}</p>
+			<p className="ai-net" data-done><GlobeIcon size={14} /><span>{relayNote(use)}</span></p>
+		</>
+	);
+}
+
+/** Set up your agent, folded: the agent's program once, the link, then the AI's own phones with the relay's line. */
+function SetUp() {
+	const [os, setOs] = useState<RelayOs>(startOs);
+	const use = useAndroidUi(relayUseOf);
+	const relay = useAndroidUi((s) => s.agent.relay);
+	const agentId = useId(), otherId = useId(), relayId = useId();
+	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
+	return (
+		<details className="ai-fold">
+			<summary><SlidersIcon size={15} />{AI_SETUP}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
+			<div className="ai-fold-body relay-guide">
+				<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
+					{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
+				</div>
+				<ol className="relay-steps">
+					<li>
+						<h3>{AI_ONCE}</h3>
+						<Cmd id={agentId} text={c.agent} />
+						<p className="relay-small">{AI_ONCE_NOTE}</p>
+						<p className="relay-small">{AI_OTHER[0]}<code>{AI_OTHER[1]}</code>{AI_OTHER[2]}</p>
+						<Cmd id={otherId} text={c.other} />
+						{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
+					</li>
+					<li><h3>{AI_PASTE}</h3></li>
+				</ol>
+				<section className="ai-own-phones">
+					<h3><PhonesIcon size={15} />{AI_OWN_PHONES}</h3>
+					<p className="relay-small">{AI_OWN_NOTE}</p>
+					<Cmd id={relayId} text={c.relay} />
+					<RelayLine className="ai-relay" line={agentRelayLine(relay)} onAgain={() => void checkAgentRelay(use)} />
+					<p className="relay-small">{AI_BROWSER[0]}<code>{AI_BROWSER[1]}</code>{AI_BROWSER[2]}</p>
+				</section>
+			</div>
+		</details>
+	);
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+/** A step's time of day, to the second. */
+const clockOf = (at: number) => {
+	const d = new Date(at);
+	return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+};
+/** A step's icon: the person's, the link's, or the AI's by its verb. */
+function stepIcon(s: AgentStep): ReactNode {
+	if (s.by === "person") return <PersonIcon size={14} />;
+	if (s.by === "link") return <LinkIcon size={14} />;
+	const t = s.text;
+	if (t.startsWith("Needs you")) return <HandIcon size={14} />;
+	if (/^(Tap|Long press) /.test(t)) return <PointerIcon size={14} />;
+	if (/^(Type|Press) /.test(t)) return <KeyboardIcon size={14} />;
+	if (/^(Swipe|Scroll) /.test(t)) return <SwipeIcon size={14} />;
+	if (t.startsWith("Wait ")) return <ClockIcon size={14} />;
+	if (t === "Install an app") return <DownloadIcon size={14} />;
+	if (t === "Open a link") return <GlobeIcon size={14} />;
+	if (t.startsWith("Open ")) return <GridIcon size={14} />;
+	if (t.startsWith("Stop ")) return <StopIcon size={14} />;
+	return <BotIcon size={14} />;
+}
+
+/** The Steps, newest first; while the AI drives, its newest step is marked now. */
+function Steps() {
+	const steps = useAndroidUi((s) => agentOf(s).steps);
+	const driving = useAndroidUi((s) => agentOf(s).state === "driving");
+	const now = driving ? steps.findIndex((s) => s.by === "ai") : -1;
+	return (
+		<section className="ai-stepbox">
+			<h3 className="cc-group">{AI_STEPS}{steps.length > 0 && <> <span>{steps.length}</span></>}</h3>
+			{steps.length === 0 ? <p className="ai-none">{AI_NO_STEPS}</p> : (
+				<ol className="ai-steps" reversed>
+					{steps.map((s, i) => (
+						<li key={s.id} data-by={s.by} data-now={i === now || undefined}>
+							<time>{clockOf(s.at)}</time>{stepIcon(s)}<span>{s.text}</span>{i === now && <em>{AI_NOW}</em>}
+						</li>
+					))}
+				</ol>
+			)}
+		</section>
+	);
+}

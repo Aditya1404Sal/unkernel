@@ -105,6 +105,27 @@ export const GlobeIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" />
 export const HeartIcon = (p: P) => <Icon {...p}><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" /></Icon>;
 /** Two phones, one behind the other: the saved phones. */
 export const PhonesIcon = (p: P) => <Icon {...p}><rect x="8.5" y="2.5" width="11" height="17" rx="2.2" /><path d="M5.5 6.5v12a3 3 0 0 0 3 3h7" /></Icon>;
+/** A robot's head with its antenna: the AI (its tile, its panel, its steps). */
+export const BotIcon = (p: P) => (
+	<Icon {...p}><rect x="4.5" y="8" width="15" height="11.5" rx="3" /><path d="M12 8V5M9.3 12.8v1.7M14.7 12.8v1.7M1.8 12.5v3M22.2 12.5v3" /><circle cx="12" cy="3.6" r="1.2" /></Icon>
+);
+/** Two chain links: the AI link's own steps. */
+export const LinkIcon = (p: P) => (
+	<Icon {...p}><path d="M9.5 14.5l5-5" /><path d="M11 6.6l1.7-1.7a4 4 0 0 1 5.7 5.7l-1.7 1.7" /><path d="M13 17.4l-1.7 1.7a4 4 0 0 1-5.7-5.7l1.7-1.7" /></Icon>
+);
+/** A head and shoulders: the person's steps. */
+export const PersonIcon = (p: P) => <Icon {...p}><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></Icon>;
+/** A raised hand: the AI needs the person. */
+export const HandIcon = (p: P) => (
+	<Icon {...p}>
+		<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" />
+		<path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+	</Icon>
+);
+/** An arrow up: a swipe or a scroll. */
+export const SwipeIcon = (p: P) => <Icon {...p}><path d="M12 20V4M6.5 9.5 12 4l5.5 5.5" /></Icon>;
+/** A clock face: a wait. */
+export const ClockIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></Icon>;
 /** Two crossing arrows: the Save card's New name. */
 export const NewNameIcon = (p: P) => <Icon {...p}><path d="M16 3.5h4.5V8M4 20 20.5 3.5M20.5 16v4.5H16M14.5 14.5l6 6M4 4l5 5" /></Icon>;
 /** An arrow pointing left: Back (the android page's dock). */

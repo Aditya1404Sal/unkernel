@@ -21,7 +21,8 @@ import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 
 const HOST = TEST_SITE ? location.host : "wasmdroid.dev";
 const OS: RelayOs[] = ["unix", "windows"];
-const startOs = (): RelayOs => (/Windows/i.test(navigator.userAgent) ? "windows" : "unix");
+/** The visitor's system, where the guides start (also the AI panel's set-up). */
+export const startOs = (): RelayOs => (/Windows/i.test(navigator.userAgent) ? "windows" : "unix");
 
 /** A command or an address on its own line, with Copy; where the clipboard refuses, Copy selects it to copy by hand (also the adb pane's). */
 export function Cmd({ id, text }: { id: string; text: string }) {

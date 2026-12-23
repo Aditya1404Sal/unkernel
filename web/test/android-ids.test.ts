@@ -60,6 +60,15 @@ test("the wired ids are each rendered exactly once", () => {
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
+test("#row-ai, #ai-link, #ai-copy and #ai-panel are rendered once", () => {
+	for (const id of ["row-ai", "ai-link", "ai-copy", "ai-panel", "ai-mode", "ai-mode-note"])
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	// The tile opens the panel it names; the panel's Close gives the focus back to the tile.
+	const row = readFileSync(`${web}src/components/android/PhoneRow.tsx`, "utf8"), panel = readFileSync(`${web}src/components/android/AgentPanel.tsx`, "utf8");
+	assert.match(row, /id="row-ai"[^>]*aria-controls="ai-panel"/);
+	assert.match(panel, /document\.getElementById\("row-ai"\)\?\.focus\(\{ preventScroll: true \}\)/);
+});
+
 test("the Android switch's items and its question's buttons are each rendered once, their ids written out", () => {
 	// Written out, not android-${v}: a template would make "android-" a prefix and every android-* id pass the check above.
 	for (const id of ["android-15", "android-16", "android-17", "android-ask-save", "android-ask-switch", "android-ask-cancel"])
@@ -308,7 +317,7 @@ test("the Debug tile, the side column and the Debug panel are each rendered once
 	const page = component("Page.tsx");
 	const phone = page.indexOf("<Phone />"), side = page.indexOf("<Side />"), column = page.indexOf("<Column />");
 	assert.ok(phone > 0 && phone < side && side < column, "Phone, then the side column, then Column");
-	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><\/div>/);
+	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><AgentPanel \/><\/div>/);
 	assert.match(component("PhoneRow.tsx"), /id="row-debug"[^>]*aria-controls="debug-panel"/);
 });
 

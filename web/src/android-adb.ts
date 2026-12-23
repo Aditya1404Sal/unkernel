@@ -8,7 +8,8 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { VsockConnection } from "../../js/core/vsock.ts";
 import { ADB_PROTOCOL, ADB_WINDOW, AdbWireError, adbPortOf, decodeAdbFrame, encodeAdbFrame, type AdbFrame } from "./adb-wire.ts";
 import { execWithin, firstLine } from "./android-manifest.ts";
-import { androidUi, phoneDebugOf, uiPhoneDebug, type AdbUi } from "./android-ui.ts";
+import { AGENT_PATH, AGENT_PROTOCOL } from "./agent-open.ts";
+import { androidUi, phoneDebugOf, uiAgentRelay, uiPhoneDebug, type AdbUi } from "./android-ui.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
 import {
 	ADB_CHECKING, ADB_CONNECTED, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, ADB_STARTING, ADB_WAITING, adbBusy, adbStartFailed, adbStopFailed, adbStopNote,
@@ -164,18 +165,21 @@ type OpenWs = (url: string, protocol: string) => WebSocket;
 const openWs: OpenWs = (url, protocol) => (protocol ? new WebSocket(url, protocol) : new WebSocket(url));
 const portOf = (u: URL) => u.port || (u.protocol === "wss:" ? "443" : "80");
 
-/** adb's WebSocket on the relay: the relay on this computer the page uses (typed, a link's or a local build's), else 6001's. */
-export function adbRelayUrl(use: RelayUse): string {
-	let port = String(ADB_RELAY_PORT);
+/** The port of the relay on this computer the page uses (typed, a link's or a local build's), else 6001. */
+export function relayPort(use: RelayUse): number {
 	try {
-		if (use.kind === "own" && use.loopback) port = portOf(new URL(use.url));
-		else if (use.kind === "local") {
+		if (use.kind === "own" && use.loopback) return Number(portOf(new URL(use.url)));
+		if (use.kind === "local") {
 			const u = new URL(`ws://${use.host}/`);
-			if (isLoopbackHost(u.hostname)) port = portOf(u);
+			if (isLoopbackHost(u.hostname)) return Number(portOf(u));
 		}
 	} catch { /* not an address: the default */ }
-	return `ws://127.0.0.1:${port}/adb/`;
+	return ADB_RELAY_PORT;
 }
+/** adb's WebSocket on the relay on this computer (relayPort). */
+export const adbRelayUrl = (use: RelayUse): string => `ws://127.0.0.1:${relayPort(use)}/adb/`;
+/** The check-in of the tabs the AI opens, on the same relay: the AI panel looks for it there. */
+export const agentRelayUrl = (use: RelayUse): string => `ws://127.0.0.1:${relayPort(use)}${AGENT_PATH}`;
 
 /** One socket: opened with `protocol` ("other": opened without it), or not; closed at once, no frame sent. */
 function knock(url: string, protocol: string, open: OpenWs, ms: number): Promise<"open" | "other" | "fail"> {
@@ -204,13 +208,20 @@ function knock(url: string, protocol: string, open: OpenWs, ms: number): Promise
 }
 
 /**
- * Whether the person's relay answers at `url`: "running" (the adb protocol), "old" (a relay that refuses it but serves
- * Wisp: the browser fails the adb socket, a plain one opens) or "none". Each socket is closed before any frame.
+ * Whether the person's relay answers at `url` with `protocol` (adb's on /adb/, the agent's on /agent/): "running", "old"
+ * (a relay that refuses it but serves Wisp: the browser fails that socket, a plain one opens) or "none". Each socket is
+ * closed before any frame.
  */
-export async function probeRelay(url: string, open: OpenWs = openWs, ms = PROBE_MS): Promise<"running" | "old" | "none"> {
-	const adb = await knock(url, ADB_PROTOCOL, open, ms);
-	if (adb !== "fail") return adb === "open" ? "running" : "old";
+export async function probeRelay(url: string, protocol = ADB_PROTOCOL, open: OpenWs = openWs, ms = PROBE_MS): Promise<"running" | "old" | "none"> {
+	const first = await knock(url, protocol, open, ms);
+	if (first !== "fail") return first === "open" ? "running" : "old";
 	return (await knock(url, "", open, ms)) === "open" ? "old" : "none";
+}
+
+/** The AI panel's Look for it and Check again: the relay's /agent/ on this computer, its answer in the store. */
+export async function checkAgentRelay(use: RelayUse, open: OpenWs = openWs, ms = PROBE_MS): Promise<void> {
+	uiAgentRelay("checking");
+	uiAgentRelay(await probeRelay(agentRelayUrl(use), AGENT_PROTOCOL, open, ms));
 }
 
 /** The port the pane's command names: the relay's once it listens, else the phone's own. */
@@ -464,7 +475,7 @@ export function adbBridge(o: { phone: () => number; vm: () => KernelHandle | nul
 	/** Looks for the relay, then links while Allow adb is on and the relay runs adb. */
 	async function lookThenLink(g: number, first: Partial<AdbUi> = {}) {
 		patch({ ...first, relay: "checking" });
-		const r = await probeRelay(adbRelayUrl(o.relayUse()), open);
+		const r = await probeRelay(adbRelayUrl(o.relayUse()), ADB_PROTOCOL, open);
 		if (g !== gen) return;
 		if (r === "running" && ui().allow) link({ relay: r });
 		else patch({ relay: r });
