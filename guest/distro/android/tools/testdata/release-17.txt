@@ -103,6 +103,7 @@ file=product/etc/default-permissions/kw-apps.xml
 file=product/etc/permissions/privapp-permissions-microg.xml
 file=product/etc/preferred-apps/kw-browser.xml
 file=product/etc/sysconfig/microg.xml
+file=system/etc/init/zz-kw-android-17.rc
 file=system/etc/init/zz-kw-android.rc
 file=system/etc/kw-apps.sh
 file=usr/lib/kw-android/kw-wallpaper.dex

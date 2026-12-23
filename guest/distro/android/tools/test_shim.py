@@ -47,6 +47,7 @@ class Shim(unittest.TestCase):
             f.write(f'. "{v17}/version.sh"\n' + "".join(f"{l}\n" for l in lines))
         for n in ("restore-files", "warm-files", "apk-edits"):
             shutil.copy(os.path.join(v17, n), os.path.join(d, "t", n))
+        shutil.copytree(os.path.join(v17, "rootfs"), os.path.join(d, "t", "rootfs"))
         return d
 
     def assertStops(self, r, *words):

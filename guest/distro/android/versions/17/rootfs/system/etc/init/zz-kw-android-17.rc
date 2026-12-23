@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Aditya Salunkhe
+# Android 17's low-memory mode: every line runs only when booted with androidboot.kw_lite=1.
+
+on early-init && property:ro.boot.kw_lite=1
+    # The low-RAM tuning of the framework.
+    setprop ro.config.low_ram true
+    # lmkd's pressure settings of a low-RAM phone (go_defaults_common.prop).
+    setprop ro.lmk.critical_upgrade true
+    setprop ro.lmk.upgrade_pressure 40
+    setprop ro.lmk.downgrade_pressure 60
+    setprop ro.lmk.kill_heaviest_task false
+
+on property:sys.boot_completed=1 && property:ro.boot.kw_lite=1
+    # No app compaction: there is no swap to gain from it.
+    exec -- /system/bin/device_config put activity_manager_native_boot use_compaction false

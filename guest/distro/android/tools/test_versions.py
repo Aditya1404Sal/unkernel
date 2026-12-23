@@ -215,11 +215,34 @@ class Versions(unittest.TestCase):
                 else:
                     self.assertEqual(len(s), 1)
 
+    def test_only_17_has_the_lite_switch(self):
+        trees = [os.path.join(VERSIONS, "15"), os.path.join(VERSIONS, "16"),
+                 os.path.join(ANDROID, "families"), os.path.join(ANDROID, "rootfs")]
+        for t in trees:
+            for d, _, ns in os.walk(t):
+                for n in ns:
+                    with self.subTest(path=os.path.join(d, n)):
+                        with open(os.path.join(d, n), "rb") as f:
+                            self.assertNotIn(b"kw_lite", f.read())
+
+    def test_every_lite_line_sits_under_the_switch(self):
+        rc = os.path.join(VERSIONS, "17", "rootfs", "system", "etc", "init", "zz-kw-android-17.rc")
+        self.assertEqual(rc_sections(rc), [
+            ("on early-init && property:ro.boot.kw_lite=1", [
+                "setprop ro.config.low_ram true",
+                "setprop ro.lmk.critical_upgrade true",
+                "setprop ro.lmk.upgrade_pressure 40",
+                "setprop ro.lmk.downgrade_pressure 60",
+                "setprop ro.lmk.kill_heaviest_task false"]),
+            ("on property:sys.boot_completed=1 && property:ro.boot.kw_lite=1", [
+                "exec -- /system/bin/device_config put activity_manager_native_boot use_compaction false"])])
+
     def test_the_versions_rootfs_files_have_a_header_install_tree_strips(self):
         # all with comment syntax: no .license files
         own = {"16": ["system/etc/init/zz-kw-android-16.rc"],
-               "15": ["system/etc/init/zz-kw-android-15.rc", "usr/lib/kw-android/look.sh"]}
-        for rel in WANT:
+               "15": ["system/etc/init/zz-kw-android-15.rc", "usr/lib/kw-android/look.sh"],
+               "17": ["system/etc/init/zz-kw-android-17.rc"]}
+        for rel in own:
             root = os.path.join(VERSIONS, rel, "rootfs")
             found = sorted(os.path.relpath(os.path.join(d, n), root) for d, _, ns in os.walk(root) for n in ns)
             self.assertEqual(found, own[rel])
