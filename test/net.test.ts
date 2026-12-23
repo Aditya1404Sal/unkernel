@@ -726,6 +726,45 @@ test("net-use: a machine with no network rejects and changes nothing", async () 
 	assert.equal(stack.backend, was);
 });
 
+test("net: a switch with a preset on still closes a stream whose close waits in the shaper", async () => {
+	// A backend whose server side the test drives; close() closes the streams still open, once each, as Wisp's does.
+	const servers: NetConnectionEvents[] = [];
+	const open = new Set<NetConnectionEvents>();
+	const backend = (): NetBackend => ({
+		connect(_a, ev) {
+			servers.push(ev);
+			open.add(ev);
+			return { write() {}, end() {}, destroy() { open.delete(ev); }, pause() {}, resume() {}, buffered: 0 };
+		},
+		lookup: async () => ["192.0.2.1"],
+		close() {
+			for (const ev of [...open]) {
+				open.delete(ev);
+				ev.onClose(new Error("transport closed"));
+			}
+		},
+	});
+	const { stack, sw } = switchable({ kind: "net", backend: { kind: "wisp", servers: "ws://a.test/" } }, { disks: {}, backends: { wisp: backend } });
+	sw.shape({ bps: 1_000_000, rttMs: 400 });
+	const done = collect(stack.backend, "a.test", 1), live = collect(stack.backend, "b.test", 1);
+	// The server's last bytes and its close of the first stream wait in the shaper (rttMs / 2).
+	const s = servers[0]!;
+	s.onConnect();
+	s.onData(enc("last"));
+	open.delete(s);
+	s.onClose(null);
+	assert.equal(done.closes, 0);
+	await sw.use({ servers: ["ws://b.test/"] });
+	assert.equal(done.closes, 1, "the waiting close reached the guest at the switch");
+	assert.equal(await done.closed, null);
+	assert.equal(done.data, "last");
+	// The stream still open closes once, through the old backend's own close.
+	assert.match((await live.closed)!.message, /transport closed/);
+	await new Promise((r) => setTimeout(r, 50));
+	assert.deepEqual([done.closes, live.closes], [1, 1]);
+	stack.backend.close?.();
+});
+
 // --- a layer-3 tunnel beside the backend (net-tunnel.ts) ---
 
 const TUN = ip4("100.64.0.5"), PEER = ip4("100.64.0.7"), NOWHERE = ip4("100.64.0.99"), SUBNET_HOST = ip4("192.168.7.1");

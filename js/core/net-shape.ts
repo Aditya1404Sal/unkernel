@@ -16,8 +16,8 @@ export const SHAPE_CAP = 64 * 1024 * 1024;
 export interface ShapeClock { now(): number; after(f: () => void, ms: number): unknown; cancel(handle: unknown): void }
 const REAL_CLOCK: ShapeClock = { now: () => performance.now(), after: (f, ms) => setTimeout(f, ms), cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
-/** One connection or flow: its queued bytes (guest to server), whether the stack paused it, whether it is over. */
-interface Flow { up: number; paused: boolean; dead: boolean; drainDue: boolean }
+/** One connection or flow: its queued bytes (guest to server), whether the stack paused it, whether it is over or closing. */
+interface Flow { up: number; paused: boolean; dead: boolean; drainDue: boolean; closeDue: boolean }
 /** Something waiting in a direction: when it came, its size in bytes (0 for an event), what it belongs to and what it does. */
 interface Item { at: number; size: number; flow: Flow; run(waited: boolean): void }
 /** A flow's queue: its items from `head` on (taking one moves `head`, so a long queue costs no copying per item). */
@@ -135,7 +135,7 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 	}
 	const up = new Lane(false), down = new Lane(true);
 	const item = (flow: Flow, size: number, run: (waited: boolean) => void): Item => ({ at: clock.now(), size, flow, run });
-	const newFlow = (): Flow => ({ up: 0, paused: false, dead: false, drainDue: false });
+	const newFlow = (): Flow => ({ up: 0, paused: false, dead: false, drainDue: false, closeDue: false });
 
 	const out: NetBackend & { shape(s: NetShape | null): void } = {
 		connect(addr, ev: NetConnectionEvents): NetConnection {
@@ -148,7 +148,10 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 				onData: (d) => toGuest(d.length, () => ev.onData(d)),
 				onEnd: () => toGuest(0, () => ev.onEnd()),
 				onDrain: () => toGuest(0, () => ev.onDrain()),
-				onClose: (e) => toGuest(0, () => { flow.dead = true; ev.onClose(e); }),
+				onClose: (e) => {
+					flow.closeDue = true;
+					toGuest(0, () => { flow.dead = true; ev.onClose(e); });
+				},
 			});
 			// Bytes that waited here left: that frees room in the guest's window, which the inner backend does not say.
 			// Said once after the caller's turn (a cap flush runs inside the stack's own write).
@@ -207,7 +210,10 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 			};
 			const sock = innerUdp(addr, {
 				onMessage: (d) => toGuest(d.length, () => ev.onMessage(d)),
-				onClose: (e) => toGuest(0, () => { flow.dead = true; ev.onClose(e); }),
+				onClose: (e) => {
+					flow.closeDue = true;
+					toGuest(0, () => { flow.dead = true; ev.onClose(e); });
+				},
 			});
 			return {
 				send: (data) => { if (!flow.dead) up.put(item(flow, data.length, () => sock.send(data))); },
@@ -224,6 +230,8 @@ export function shapedBackend(inner: NetBackend, clock: ShapeClock = REAL_CLOCK)
 	if (inner.saveState) out.saveState = inner.saveState.bind(inner);
 	if (inner.restoreState) out.restoreState = inner.restoreState.bind(inner);
 	out.close = () => {
+		// A close the inner backend gave already still reaches the guest, after what came before it.
+		for (const flow of [...down.flows.keys()]) if (flow.closeDue) down.flush(flow);
 		up.clear();
 		down.clear();
 		inner.close?.();
