@@ -123,6 +123,8 @@ export function agentLink(o: {
 	// applied: this peer has a remote description (only after Accept); hello: the program's, before all three opened;
 	// live: the program's hello was answered; holding: the session has the AI.
 	let applied = false, hello = false, live = false, holding = false, path: Via | null = null;
+	// The peer (its gen) whose internet move is under way.
+	let moving = -1;
 	let steps: Promise<void> = Promise.resolve();
 	const calls = new Map<number, Call>();
 	// Results that came while the channels were down, for the next ctl.
@@ -500,7 +502,7 @@ export function agentLink(o: {
 			path = v;
 			publish();
 		});
-		if (hello) programHello();
+		if (hello) void programHello().catch(fault);
 	};
 	const lost = (g: number) => {
 		if (!on || g !== gen || !applied) return;
@@ -594,7 +596,7 @@ export function agentLink(o: {
 		}
 		switch (m.t) {
 			case "hello":
-				return programHello();
+				return void programHello().catch(fault);
 			case "call":
 				return callIn(m);
 			case "cancel":
@@ -614,10 +616,22 @@ export function agentLink(o: {
 		}
 	};
 
-	const programHello = () => {
-		if (live || !chans) return;
+	const programHello = async () => {
+		if (live || !chans || moving === gen) return;
 		hello = true;
 		if (opened.size < LABELS.length) return;
+		const ch = chans.net, g = gen;
+		// The phone's internet moves to the program before the AI gets the phone; a failed move ends the session.
+		if (o.net.via !== "none") {
+			moving = g;
+			try {
+				await o.net.toProgram(ch, (m) => g === gen && ctlSay(m));
+			} catch {
+				if (g === gen) broken();
+				return;
+			}
+			if (g !== gen || !on) return;
+		}
 		live = true;
 		const f = o.facts();
 		ctlSay({ t: "phone", v: WIRE_V, name: NAME_OK.test(f.name) ? f.name : "phone", android: f.android, lite: f.lite, screen: f.screen, opened: false });
@@ -629,8 +643,6 @@ export function agentLink(o: {
 		stop("let-go");
 		for (const items of pending.splice(0)) ctlSend(items);
 		to("connected");
-		const ch = chans.net, g = gen;
-		if (o.net.via !== "none") void o.net.toProgram(ch, (m) => g === gen && ctlSay(m)).catch(() => {}).then(publish);
 	};
 
 	const callIn = (m: { call: number; tool: AgentTool; args: Record<string, unknown> }) => {

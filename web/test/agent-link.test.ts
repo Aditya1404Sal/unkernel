@@ -378,6 +378,44 @@ test("link: the internet moves to the program when the channels open, and back t
 	assert.equal(w.m.uses.length, 0);
 });
 
+test("link: the internet moves to the program before the phone's facts go and the session takes the AI; a failed move ends it as broken", async (t) => {
+	const w = world(t);
+	let release!: () => void;
+	const gate = new Promise<void>((r) => (release = r));
+	let asked = 0;
+	w.fake.net.toProgram = async () => {
+		asked++;
+		await gate;
+	};
+	await w.link.on();
+	const a = await FakeAgent.join(w.env, w.room, await w.copied());
+	await until(() => w.ui().state === "asking", "the card");
+	w.link.accept();
+	await until(() => asked === 1, "the move asked");
+	await flush();
+	assert.deepEqual([a.fromPage("phone").length, w.s.h.accepts, w.ui().state], [0, 0, "connecting"], "nothing before the move");
+	release();
+	await until(() => w.ui().state === "connected", "connected");
+	assert.deepEqual([a.fromPage("phone").length, w.s.h.accepts], [1, 1]);
+
+	// The worker refuses the port: the session ends as broken, the AI never had the phone, the internet never moved.
+	const v = world(t, { net: "real" });
+	v.m.vm.netUse = async (to: NetUse) => {
+		v.m.uses.push(to);
+		if ("port" in to) throw new Error("the worker refused the port");
+	};
+	await v.link.on();
+	const b = await FakeAgent.join(v.env, v.room, await v.copied());
+	await until(() => v.ui().state === "asking", "the card");
+	v.link.accept();
+	await until(() => b.fromPage("bye").length === 1, "the bye");
+	assert.deepEqual(b.fromPage("bye"), [{ t: "bye", why: "broken" }]);
+	assert.deepEqual([b.fromPage("phone").length, v.s.h.accepts, v.s.h.letGos], [0, 0, []]);
+	assert.deepEqual([v.ui().on, v.ui().state, v.net.via], [true, "ended", "own"]);
+	assert.equal(v.room.sent("free").length, 1);
+	assert.ok(!v.m.uses.some((u) => "servers" in u), "no move at all");
+});
+
 test("link: during a drop the phone has no internet and never the shared relay", async (t) => {
 	const w = world(t, { net: "real" });
 	const { a } = await connected(w);
