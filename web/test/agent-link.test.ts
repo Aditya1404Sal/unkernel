@@ -1336,6 +1336,53 @@ test("link: close ends the machine but keeps the link until window.close() or le
 	assert.deepEqual([c.fromPage("bye"), x.ui().on], [[{ t: "bye", why: "ended" }], false]);
 });
 
+test("link: an opened tab whose first room open fails keeps its link on and comes up on the next try", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	const pages = (w: World) => w.room.urls.filter((u) => u.includes("side=page")).length;
+	const w = world(t, { opened: { fp: VOUCHED } });
+	w.room.down = true;
+	await w.link.on();
+	assert.deepEqual([w.ui().on, w.ui().state, pages(w)], [true, "waiting", 1], "on, with no one to turn it on again");
+	w.room.down = false;
+	await advance(t, 30_500);
+	await until(() => w.room.phase === "open", "the room on the next try");
+	assert.equal(pages(w), 2);
+	await openedConnected(w);
+	await advance(t, 60_000);
+	assert.deepEqual([w.tab.log, w.ui().state], [[], "connected"], "its program came in time");
+	// No program within 60 s of the failed open: the phone saved under its name, ended, the tab closed.
+	const v = world(t, { opened: { fp: VOUCHED } });
+	v.room.down = true;
+	await v.link.on();
+	await advance(t, 60_500);
+	await until(() => v.tab.said.length === 1, "the end");
+	assert.deepEqual(v.tab.log, ["save", "end", "close", `say ${OPEN_TEXT.left(FACTS.name)}`]);
+});
+
+test("link: an opened tab whose link ends by itself (unverified) saves its phone, ends it and closes; the page's own ends do not", async (t) => {
+	const w = world(t, { opened: { fp: VOUCHED } });
+	const { a } = await openedConnected(w);
+	// An answer no offer of this link MACs: unverified.
+	a.say({ t: "sdp", kind: "answer", sdp: "v=0\r\n", mac: "m".repeat(43) });
+	await until(() => w.tab.said.length === 1, "the end", () => seenOf(w, a));
+	assert.deepEqual(w.tab.log, ["save", "end", "close", `say ${OPEN_TEXT.left(FACTS.name)}`]);
+	assert.deepEqual([w.ui().on, w.room.sent("bye")], [false, [{ t: "bye", why: "unverified" }]]);
+	// A save that fails says so without a name.
+	const u = world(t, { opened: { fp: VOUCHED, saved: false } });
+	const { a: b } = await openedConnected(u);
+	b.say({ t: "sdp", kind: "answer", sdp: "v=0\r\n", mac: "m".repeat(43) });
+	await until(() => u.tab.said.length === 1, "the end");
+	assert.deepEqual(u.tab.said, [OPEN_TEXT.leftUnsaved]);
+	// The tab's own pagehide and the machine's end leave the phone to the page.
+	for (const end of [(v: World) => v.link.pagehide(), (v: World) => v.link.off("ended")]) {
+		const v = world(t, { opened: { fp: VOUCHED } });
+		await openedConnected(v);
+		end(v);
+		await flush();
+		assert.deepEqual([v.ui().on, v.tab.log], [false, []]);
+	}
+});
+
 test("link: an opened tab's internet stays on the relay at connect, at a drop and at 60 s", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 	const w = world(t, { opened: { fp: VOUCHED }, net: "real" });

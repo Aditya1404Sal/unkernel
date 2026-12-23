@@ -260,12 +260,17 @@ export function agentLink(o: {
 		joiner = null;
 		closePeer();
 		if (holding) letGo("link_lost");
+		await phoneGoes(() => finish("ended", "ended", null));
+	};
+	/** An opened tab's phone that no AI can reach: saved under its name, then `then`, the machine ended, the tab closed, the person told. */
+	const phoneGoes = async (then: () => void) => {
+		leaving = true;
 		const name = o.facts().name;
-		const saved = await op.save().catch(() => false);
-		finish("ended", "ended", null);
-		op.end();
-		op.close();
-		op.say(saved ? OPEN_TEXT.left(name) : OPEN_TEXT.leftUnsaved);
+		const saved = await op!.save().catch(() => false);
+		then();
+		op!.end();
+		op!.close();
+		op!.say(saved ? OPEN_TEXT.left(name) : OPEN_TEXT.leftUnsaved);
 	};
 	/** The program's close_phone: saved (when asked), closed, the machine ended with the link kept, then the tab closed. */
 	const closeIn = async (save: boolean) => {
@@ -285,8 +290,8 @@ export function agentLink(o: {
 		});
 	};
 
-	/** The link ends: bye on ctl and in the room, the mode off; `st` its state after. */
-	const finish = (st: LinkState, why: string, ctlWhy: ByeWhy | null) => {
+	/** The link ends: bye on ctl and in the room, the mode off; `st` its state after; `byPage`: the page's own off or pagehide. */
+	const finish = (st: LinkState, why: string, ctlWhy: ByeWhy | null, byPage = false) => {
 		if (!on) return;
 		const bye = !!ctlWhy && ctlOpen();
 		// The machine's end: the calls in flight answer no_phone first (the program answers another bye link_ended).
@@ -314,6 +319,8 @@ export function agentLink(o: {
 		offers.length = 0;
 		gaveUp.clear();
 		to(st);
+		// An opened tab's link that ended by itself leaves a phone no AI can reach: it goes as when its program left.
+		if (op && !byPage && !closing && !leaving) void phoneGoes(() => {});
 	};
 	const unverified = () => finish("ended", "unverified", null);
 
@@ -889,6 +896,11 @@ export function agentLink(o: {
 				publish();
 				await openRoom();
 			} catch (e) {
+				// An opened tab has no person to turn it on again: its room is tried again, and its program gets 60 s.
+				if (op && k && on && secret === s) {
+					arm("reopen", PING_MS, reopen);
+					return armLeft();
+				}
 				if (secret === s) finish("ended", "unreachable", null);
 				throw e instanceof SignalRefused ? new Error(`the link's room refused it: ${e.why}`) : e;
 			}
@@ -897,7 +909,7 @@ export function agentLink(o: {
 			// An opened tab's link outlives its machine while the tab closes, and its Stop keeps the link (Let the AI go on).
 			if (op && (why === "stop" || (why === "ended" && closing))) return;
 			const had = holding;
-			if (on) finish("off", why, why);
+			if (on) finish("off", why, why, true);
 			// Stop lets the AI go even with the mode off already (finish did when the link held it).
 			if (!had) o.session.letGo("link_ended");
 		},
@@ -927,7 +939,7 @@ export function agentLink(o: {
 			await navigator.clipboard.writeText(linkOf(origin, secret));
 		},
 		pagehide() {
-			finish("off", "tab", "tab");
+			finish("off", "tab", "tab", true);
 		},
 		ran() {
 			if (live) sayState();
