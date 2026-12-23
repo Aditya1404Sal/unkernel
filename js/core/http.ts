@@ -179,6 +179,12 @@ function signalReason(signal: AbortSignal): unknown {
 	return signal.reason ?? new DOMException("This operation was aborted", "AbortError");
 }
 
+/** A Response with `headers` as they are: a browser's own drops Set-Cookie (and so does a clone() of this one). */
+function response(body: ReadableStream<Uint8Array> | null, head: Head, headers: Headers): Response {
+	const res = new Response(body, { status: head.status, statusText: head.statusText, headers });
+	return Object.defineProperty(res, "headers", { value: headers });
+}
+
 /**
  * Fetch from a server in the guest: always connects to the guest's
  * 127.0.0.1:<port>, the URL's port (default 80). Only http: URLs. The
@@ -193,6 +199,9 @@ export async function fetchOver(connect: GuestConnect, input: string | URL | Req
 	const ownStream = !("body" in Request.prototype) && init?.body instanceof ReadableStream ? init.body : null;
 	if (ownStream?.locked) throw new TypeError("fetchOver: the body stream is locked");
 	if (ownStream) init = { ...init, body: EMPTY as BodyInit };
+	// A browser's Request drops Cookie, Host and other headers: send the caller's as given.
+	const given = init?.headers && new Headers(init.headers);
+	if (given) init = { ...init, headers: given };
 	const req = new Request(input, streaming && !("duplex" in init!) ? ({ ...init, duplex: "half" } as RequestInit) : init);
 	const url = new URL(req.url);
 	if (url.protocol !== "http:") throw new TypeError(`fetchOver: only http: URLs are supported, not ${url.protocol}`);
@@ -212,12 +221,15 @@ export async function fetchOver(connect: GuestConnect, input: string | URL | Req
 		if (bytes.length) bodyBytes = bytes;
 	}
 
-	let head = `${method} ${url.pathname}${url.search} HTTP/1.1\r\nHost: ${req.headers.get("host") ?? url.host}\r\n`;
-	for (const [name, value] of req.headers) {
+	const sent = new Headers(given || req.headers);
+	const type = req.headers.get("content-type"); // Request adds the body's
+	if (type !== null) sent.set("content-type", type);
+	let head = `${method} ${url.pathname}${url.search} HTTP/1.1\r\nHost: ${sent.get("host") ?? url.host}\r\n`;
+	for (const [name, value] of sent) {
 		if (name === "host" || SKIP_REQUEST.has(name)) continue;
 		head += `${name}: ${value}\r\n`;
 	}
-	if (!req.headers.has("accept-encoding")) head += "Accept-Encoding: identity\r\n";
+	if (!sent.has("accept-encoding")) head += "Accept-Encoding: identity\r\n";
 	if (bodyStream) head += "Transfer-Encoding: chunked\r\n";
 	else if (bodyBytes) head += `Content-Length: ${bodyBytes.length}\r\n`;
 	else if (method === "POST" || method === "PUT" || method === "PATCH") head += "Content-Length: 0\r\n";
@@ -338,7 +350,7 @@ export async function fetchOver(connect: GuestConnect, input: string | URL | Req
 
 	if (body.kind === "none") {
 		finish();
-		return new Response(null, { status: res.status, statusText: res.statusText, headers });
+		return response(null, res, headers);
 	}
 
 	let left = body.kind === "length" ? body.length : 0;
@@ -419,5 +431,5 @@ export async function fetchOver(connect: GuestConnect, input: string | URL | Req
 		},
 	}, { highWaterMark: 0 });
 
-	return new Response(stream, { status: res.status, statusText: res.statusText, headers });
+	return response(stream, res, headers);
 }

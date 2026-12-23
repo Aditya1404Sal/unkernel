@@ -2352,9 +2352,11 @@ parts that are easy to get wrong.
   errors the body stream.
 - The body stream has highWaterMark 0 and reads the connection only on a
   pull, so vsock credit follows the consumer. Keep it that way.
-- Browsers drop `Set-Cookie` from a constructed Response (the "response"
-  header guard), and `res.url` is empty; Node keeps `Set-Cookie`
-  (`headers.getSetCookie()`).
+- Browsers drop `Cookie`, `Host` and others from a constructed Request and
+  `Set-Cookie` from a Response (their header guards), so `init.headers` are
+  sent as given and the Response's `headers` is replaced by a plain
+  `Headers`. A Request passed as `input` has already lost them, and a
+  `clone()` of the Response loses `Set-Cookie`. `res.url` is empty.
 
 ## Network (`js/core/net.ts`, `net-wisp.ts`, `js/node/net.ts`)
 
