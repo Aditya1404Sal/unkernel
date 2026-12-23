@@ -152,11 +152,25 @@ test("wire: whoOf takes out control characters and cuts at 40 characters; an emp
 	for (const name of ["", "\n\r\t", "\u0080\u009f", undefined, null, 42, ["Test"], { name: "Test" }]) assert.equal(whoOf(name), null, JSON.stringify(name));
 });
 
+test("wire: whoOf removes bidi controls as well as control characters", () => {
+	const bidi = ["\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"];
+	for (const c of bidi) assert.equal(whoOf(`Test${c}Agent`), "TestAgent", c.codePointAt(0)!.toString(16));
+	assert.equal(whoOf(bidi.join("")), null);
+	assert.equal(whoOf("\u2066one\u2069 \u2067two\u2069 \u2068three\u2069"), "one two three");
+	// Removed before the cut: 41 code points with one bidi control give the whole 40.
+	assert.equal(whoOf("a".repeat(20) + "\u2067" + "b".repeat(20)), "a".repeat(20) + "b".repeat(20));
+	assert.equal(whoOf("\u202e" + "a".repeat(40) + "\u202c"), "a".repeat(40));
+	// Their neighbours stay: ZWJ, a hyphen, a paragraph separator, a narrow space, U+2065 and U+206A; no trimming.
+	assert.equal(whoOf("a\u200db\u2010c\u2029d\u202fe\u2065f\u206ag"), "a\u200db\u2010c\u2029d\u202fe\u2065f\u206ag");
+	assert.equal(whoOf(" \u202eTest "), " Test ");
+	for (const r of F.who) assert.equal(whoOf(r.name), r.who, JSON.stringify(r.name));
+});
+
 test("wire: whoOf counts code points, so an emoji is one", () => {
 	assert.equal(whoOf("🤖".repeat(41)), "🤖".repeat(40));
 	assert.equal([...whoOf("🤖".repeat(41))!].length, 40);
 	assert.equal(whoOf("🤖".repeat(40)), "🤖".repeat(40), "80 UTF-16 units, 40 code points");
 	assert.equal(whoOf("a" + "🤖".repeat(40)), "a" + "🤖".repeat(39));
 	// Code points, not what a person sees as one character: a joined emoji is three.
-	assert.equal(whoOf("👩‍💻".repeat(14)), "👩‍💻".repeat(13) + "👩");
+	assert.equal(whoOf("👩\u200d💻".repeat(14)), "👩\u200d💻".repeat(13) + "👩");
 });

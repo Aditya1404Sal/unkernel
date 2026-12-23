@@ -204,13 +204,16 @@ export function listStateOf(s: AgentState, starting: boolean): ListState {
 	return starting ? "starting" : LIST_OF[s];
 }
 
-/** The client's name for the accept card: control characters out, cut at WHO_MAX code points, no trimming; null when nothing is left. */
+// Control characters (Cc) and the bidi controls, which could reorder the card's own text around the name.
+const hidden = (cp: number) =>
+	cp < 0x20 || (cp >= 0x7f && cp <= 0x9f) || cp === 0x200e || cp === 0x200f || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+
+/** The client's name for the accept card: control and bidi characters out, then cut at WHO_MAX code points, no trimming; null when nothing is left. */
 export function whoOf(name: unknown): string | null {
 	if (typeof name !== "string") return null;
 	let who = "", n = 0;
 	for (const c of name) {
-		const cp = c.codePointAt(0)!;
-		if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) continue;
+		if (hidden(c.codePointAt(0)!)) continue;
 		if (n === WHO_MAX) break;
 		who += c;
 		n++;
