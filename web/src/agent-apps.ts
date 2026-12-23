@@ -3,7 +3,7 @@
 // The agent's app tools: install, launch, stop, list, open a link, logs and crashes. Every guest command is an
 // argument list; consent is the session's, and a wait sleeps on the session's clock.
 import type { KernelHandle } from "../../js/core/instance.ts";
-import type { AgentClock } from "./agent-clock.ts";
+import { clockLimit, type AgentClock } from "./agent-clock.ts";
 import { AgentError } from "./agent-error.ts";
 import type { UiHelper } from "./agent-helper.ts";
 import type { ApkRun } from "./android-apk.ts";
@@ -73,13 +73,7 @@ export function agentApps(o: {
 	debug: DebugApi;
 	clock: AgentClock;
 }): AgentApps {
-	/** `s` and a limit that sleeps on the session's clock. */
-	function limited(s: AbortSignal, ms: number): { signal: AbortSignal; done(): void } {
-		const stop = new AbortController();
-		const limit = new AbortController();
-		o.clock.sleep(ms, stop.signal).then(() => limit.abort(new AgentError("timeout", "the phone did not answer in time")), () => {});
-		return { signal: AbortSignal.any([s, limit.signal]), done: () => stop.abort() };
-	}
+	const limited = (s: AbortSignal, ms: number) => clockLimit(o.clock, ms, () => new AgentError("timeout", "the phone did not answer in time"), s);
 	async function guest(args: string[], s: AbortSignal) {
 		const lim = limited(s, EXEC_MS);
 		try {

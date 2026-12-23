@@ -3,9 +3,9 @@
 // One phone's agent session: the person's consent (the link's Accept), its states, one call at a time, the pause at
 // the person's input, Stop, the hand-over (ask_person) and the tools on the phone. The store's `agent` shows it.
 import type { KernelHandle } from "../../js/core/instance.ts";
-import type { AgentApps } from "./agent-apps.ts";
+import { URL_MAX, type AgentApps } from "./agent-apps.ts";
 import { agentAct, type ActPhone, type AgentAct, type AgentKey, type Direction } from "./agent-act.ts";
-import { pageClock, type AgentClock } from "./agent-clock.ts";
+import { abortable, pageClock, type AgentClock } from "./agent-clock.ts";
 import { AgentError, type AgentCode } from "./agent-error.ts";
 import { kwUiDex, uiHelper, type UiHelper } from "./agent-helper.ts";
 import { takeShot } from "./agent-shot.ts";
@@ -47,7 +47,7 @@ export interface AgentApi {
 
 /** A driving AI with no call for this long is only accepted again; "Let the AI type it" lasts as long. */
 export const DRIVE_IDLE_MS = 300_000, SECRET_MS = 300_000;
-const RUNS_MAX = 500, FILL_MAX = 2000, TYPE_MAX = 500, WAIT_MAX = 50_000, ASK_WAIT_MS = 45_000, URL_MAX = 2000;
+const RUNS_MAX = 500, FILL_MAX = 2000, TYPE_MAX = 500, WAIT_MAX = 50_000, ASK_WAIT_MS = 45_000;
 
 const TEXT = {
 	link_ended: "the phone's AI link is off: ask your user to turn it on again and send you the new link",
@@ -84,16 +84,6 @@ interface Plan { step: string | null; work: (s: AbortSignal) => Promise<Record<s
 /** One line of plain text, at most max code points: no control or direction characters, spaces folded. */
 const plain = (s: string, max: number) => [...s.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim()].slice(0, max).join("");
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** p, or the signal's reason as soon as it aborts. */
-function raced<T>(p: Promise<T>, s: AbortSignal): Promise<T> {
-	if (s.aborted) return Promise.reject(s.reason);
-	return new Promise<T>((resolve, reject) => {
-		const onAbort = () => reject(s.reason);
-		s.addEventListener("abort", onAbort, { once: true });
-		p.then(resolve, reject).finally(() => s.removeEventListener("abort", onAbort));
-	});
-}
 
 export function agentSession(o: {
 	draw: (force: boolean) => boolean | null;
@@ -420,14 +410,14 @@ export function agentSession(o: {
 		chain = new Promise<void>((r) => (free = r));
 		try {
 			if (!TOOLS.has(tool) || !record(args)) throw bad("there is no such tool, or its arguments are no object");
-			await raced(before, signal);
+			await abortable(before, signal);
 			check(tool, args);
 			const p = plan(tool, args);
 			const ac = new AbortController(), s = AbortSignal.any([signal, ac.signal]);
 			begin(tool, p.step);
 			const op = p.work(s);
 			run = current = { tool, ac, ended: op.then(() => {}, () => {}) };
-			const r = await raced(op, s);
+			const r = await abortable(op, s);
 			ok = true;
 			return r;
 		} catch (e) {

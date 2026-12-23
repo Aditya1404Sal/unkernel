@@ -15,56 +15,10 @@ import { UI_GONE_SH, type UiHelper } from "../src/agent-helper.ts";
 import { DRIVE_IDLE_MS, SECRET_MS, agentSession, type AgentApps, type AgentTool } from "../src/android-agent.ts";
 import { agentOf, androidUi } from "../src/android-ui.ts";
 import { LOGIN_TREE } from "./agent-trees.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 const flush = async () => { for (let i = 0; i < 30; i++) await new Promise<void>((r) => setImmediate(r)); };
 
-/** A clock whose time moves only when every task waits on it; its sleeps wake in time order. */
-function fakeClock() {
-	let now = 0;
-	const sleeping = new Set<{ at: number; wake(): void }>();
-	const clock: AgentClock = {
-		now: () => now,
-		sleep: (ms, s) => new Promise<void>((resolve, reject) => {
-			if (s?.aborted) return reject(s.reason);
-			const z = { at: now + ms, wake: () => { s?.removeEventListener("abort", onAbort); resolve(); } };
-			const onAbort = () => { sleeping.delete(z); reject(s!.reason); };
-			s?.addEventListener("abort", onAbort, { once: true });
-			sleeping.add(z);
-		}),
-	};
-	const wake = (end: number) => {
-		const next = [...sleeping].sort((a, b) => a.at - b.at)[0];
-		if (!next || next.at > end) return false;
-		sleeping.delete(next);
-		now = Math.max(now, next.at);
-		next.wake();
-		return true;
-	};
-	return {
-		clock,
-		get now() { return now; },
-		async advance(ms: number) {
-			const end = now + ms;
-			for (;;) {
-				await flush();
-				if (!wake(end)) break;
-			}
-			now = end;
-			await flush();
-		},
-		/** Runs the clock until p settles. */
-		async run<T>(p: Promise<T>): Promise<T> {
-			let done = false;
-			p.then(() => (done = true), () => (done = true));
-			for (;;) {
-				await flush();
-				if (done || !wake(Infinity)) break;
-			}
-			assert.ok(done, "never settled");
-			return p;
-		},
-	};
-}
 
 type Outcome<T> = { ok: T } | { error: unknown } | "pending";
 /** How p stands once the microtasks ran, with no time passing. */

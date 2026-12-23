@@ -15,10 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { PtyEnd } from "../../js/core/tty.ts";
-import type { AgentClock } from "../src/agent-clock.ts";
 import { parseTree } from "../src/agent-tree.ts";
 import { ANDROID_ENV_SH } from "../src/android-device.ts";
 import { UI_GONE_SH, UI_PROCESS, UI_START_SH, kwUiDex, uiHelper } from "../src/agent-helper.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 /** After every microtask, stream read and digest that is due. */
@@ -32,37 +32,6 @@ const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const treeLine = (gen: number) => JSON.stringify({ gen, w: 1080, h: 1920, pkg: "org.example.notes", nodes: [{ d: 0, o: 0, c: "android.widget.FrameLayout", b: [0, 0, 1080, 1920], f: 258 }] });
 const signal = () => new AbortController().signal;
 
-/** A clock whose time moves only by advance(); its sleeps wake in time order. */
-function fakeClock() {
-	let now = 0;
-	const sleeping = new Set<{ at: number; wake(): void }>();
-	const clock: AgentClock = {
-		now: () => now,
-		sleep: (ms, s) => new Promise<void>((resolve, reject) => {
-			if (s?.aborted) return reject(s.reason);
-			const z = { at: now + ms, wake: () => { s?.removeEventListener("abort", onAbort); sleeping.delete(z); resolve(); } };
-			const onAbort = () => { sleeping.delete(z); reject(s!.reason); };
-			s?.addEventListener("abort", onAbort, { once: true });
-			sleeping.add(z);
-		}),
-	};
-	return {
-		clock,
-		get now() { return now; },
-		async advance(ms: number) {
-			const end = now + ms;
-			for (;;) {
-				await settle();
-				const next = [...sleeping].sort((a, b) => a.at - b.at)[0];
-				if (!next || next.at > end) break;
-				now = Math.max(now, next.at);
-				next.wake();
-			}
-			now = end;
-			await settle();
-		},
-	};
-}
 
 /** A scripted kw-ui: stdin's lines recorded and handed to `answer`, stdout pushed by the test, its end by the test or a KILL. */
 function fakeProc(o: { answer?: (p: FakeProc, line: string) => void; exitOnEof: boolean; ready: boolean }) {

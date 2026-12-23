@@ -45,7 +45,8 @@ export async function takeShot(o: {
 	return { base64: base64(new Uint8Array(await blob.arrayBuffer())), mime, width: size.w, height: size.h, scale: size.scale, age_ms };
 }
 
-function base64(u: Uint8Array): string {
+/** Bytes as base64, in pieces small enough for String.fromCharCode. */
+export function base64(u: Uint8Array): string {
 	let s = "";
 	for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
 	return btoa(s);

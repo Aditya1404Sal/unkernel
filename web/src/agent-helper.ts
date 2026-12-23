@@ -4,7 +4,8 @@
 // its stdin and one answer a line on its stdout, in order; stopped 60 s after the last call, or by stop().
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { Subprocess } from "../../js/core/tty.ts";
-import type { AgentClock } from "./agent-clock.ts";
+import { abortable, clockLimit, type AgentClock } from "./agent-clock.ts";
+import { base64 } from "./agent-shot.ts";
 import { ANDROID_ENV_SH } from "./android-device.ts";
 
 export const UI_PROCESS = "kw-ui";
@@ -58,12 +59,7 @@ export function uiHelper(vm: KernelHandle, o: { dex: () => Promise<Uint8Array>; 
 			wake.abort();
 		}
 	};
-	/** A signal that aborts after ms of the clock, and its release. */
-	const limit = (ms: number) => {
-		const ac = new AbortController(), wake = new AbortController();
-		clock.sleep(ms, wake.signal).then(() => ac.abort(new Error("the ui helper's phone did not answer")), () => {});
-		return { signal: ac.signal, done: () => wake.abort() };
-	};
+	const limit = (ms: number) => clockLimit(clock, ms, () => new Error("the ui helper's phone did not answer"));
 
 	async function start(): Promise<Run> {
 		await stopping?.catch(() => {});
@@ -202,7 +198,7 @@ export function uiHelper(vm: KernelHandle, o: { dex: () => Promise<Uint8Array>; 
 		},
 		async setText(gen, index, text, signal) {
 			if (!Number.isInteger(gen) || !Number.isInteger(index) || gen < 0 || index < 0) throw new RangeError("setText takes a tree's gen and a node's index");
-			const line = await ask(`settext ${gen} ${index} ${base64(text)}`, signal);
+			const line = await ask(`settext ${gen} ${index} ${base64(new TextEncoder().encode(text))}`, signal);
 			const a = parse(line);
 			if (a?.ok === true) return "set";
 			if (a?.ok === false && (a.why === "stale" || a.why === "refused")) return a.why;
@@ -225,15 +221,6 @@ export function uiHelper(vm: KernelHandle, o: { dex: () => Promise<Uint8Array>; 
 	};
 }
 
-/** p, or the signal's reason as soon as it aborts. */
-function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-	return new Promise<T>((resolve, reject) => {
-		const onAbort = () => reject(signal.reason);
-		signal.addEventListener("abort", onAbort, { once: true });
-		p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-	});
-}
-
 function parse(line: string): Record<string, unknown> | null {
 	try {
 		const v: unknown = JSON.parse(line);
@@ -247,13 +234,6 @@ function parse(line: string): Record<string, unknown> | null {
 function failed(line: string): Error {
 	const why = parse(line)?.error;
 	return new Error(`the ui helper could not answer${typeof why === "string" && /^[\w.$]{1,80}$/.test(why) ? ` (${why})` : ""}`);
-}
-
-function base64(text: string): string {
-	const u = new TextEncoder().encode(text);
-	let s = "";
-	for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
-	return btoa(s);
 }
 
 async function sha256(b: Uint8Array): Promise<string> {

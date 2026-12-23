@@ -6,7 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
-import { pacedClock, pageClock, type AgentClock } from "../src/agent-clock.ts";
+import { abortable, clockLimit, pacedClock, pageClock, type AgentClock } from "../src/agent-clock.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 test("clock: sleep rejects at once on an abort, before and during the wait", async () => {
 	const why = new Error("stopped");
@@ -104,4 +105,33 @@ test("clock: a paced sleep ends at the first beat past its deadline, or at its b
 	b.set(5000);
 	paced.beat();
 	await turns();
+});
+
+test("clock: abortable rejects at once on an abort, also one before the call; clockLimit aborts at its time unless let go", async () => {
+	const why = new Error("stopped");
+	const gone = new AbortController();
+	gone.abort(why);
+	await assert.rejects(abortable(new Promise(() => {}), gone.signal), (e) => e === why);
+	const ac = new AbortController();
+	const held = abortable(new Promise(() => {}), ac.signal);
+	ac.abort(why);
+	await assert.rejects(held, (e) => e === why);
+	assert.equal(await abortable(Promise.resolve(7), new AbortController().signal), 7);
+	assert.equal(getEventListeners(ac.signal, "abort").length, 0);
+
+	const c = fakeClock();
+	const late = new Error("late");
+	const l = clockLimit(c.clock, 1000, () => late);
+	await c.advance(999);
+	assert.equal(l.signal.aborted, false);
+	await c.advance(1);
+	assert.equal(l.signal.reason, late);
+	const outer = new AbortController();
+	const both = clockLimit(c.clock, 1000, () => late, outer.signal);
+	outer.abort(why);
+	assert.equal(both.signal.reason, why);
+	const freed = clockLimit(c.clock, 1000, () => late);
+	freed.done();
+	await c.advance(5000);
+	assert.equal(freed.signal.aborted, false);
 });

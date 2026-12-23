@@ -30,6 +30,23 @@ export const pageClock: AgentClock = {
 		}),
 };
 
+/** p, or the signal's reason as soon as it aborts (at once when it already has). */
+export function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+	});
+}
+
+/** A signal that aborts with why() after ms of the clock, or as s does; done() lets go of the wait. */
+export function clockLimit(clock: AgentClock, ms: number, why: () => unknown, s?: AbortSignal): { signal: AbortSignal; done(): void } {
+	const limit = new AbortController(), wake = new AbortController();
+	clock.sleep(ms, wake.signal).then(() => limit.abort(why()), () => {});
+	return { signal: s ? AbortSignal.any([s, limit.signal]) : limit.signal, done: () => wake.abort() };
+}
+
 /**
  * A clock whose sleeps also end at the first beat() at or past their time: a hidden tab's page timers run in 1 s
  * steps, so the link beats at each program message and the waits keep their pace.

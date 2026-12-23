@@ -7,65 +7,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ACTION_WAIT_MS, LONG_PRESS_MS, SETTLE_MAX_MS, SETTLE_QUIET_MS, TREE_EVERY_MS, agentAct, type ActPhone } from "../src/agent-act.ts";
-import type { AgentClock } from "../src/agent-clock.ts";
 import { AgentError, type AgentCode } from "../src/agent-error.ts";
 import { Refs, parseTree, type UiTree } from "../src/agent-tree.ts";
 import { SWIPE_MARGIN } from "../src/android-input.ts";
 import { F, LOGIN_TREE, ON, PERMISSION_TREE, TAP, treeLine, type Box, type LineNode } from "./agent-trees.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 const W = "android.widget.";
 const SHIFT = 42, ENTER = 28, SPACE = 57;
 const KEY_A = 30, KEY_B = 48, DIGIT_2 = 3;
 
-/** A clock whose time moves only when every task waits on it; its sleeps wake in time order. */
-function fakeClock() {
-	let now = 0;
-	const sleeping = new Set<{ at: number; wake(): void }>();
-	const clock: AgentClock = {
-		now: () => now,
-		sleep: (ms, s) => new Promise<void>((resolve, reject) => {
-			if (s?.aborted) return reject(s.reason);
-			const z = { at: now + ms, wake: () => { s?.removeEventListener("abort", onAbort); resolve(); } };
-			const onAbort = () => { sleeping.delete(z); reject(s!.reason); };
-			s?.addEventListener("abort", onAbort, { once: true });
-			sleeping.add(z);
-		}),
-	};
-	const flush = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r)); };
-	/** Wakes the first sleeper due by end; false when none is. */
-	const wake = (end: number) => {
-		const next = [...sleeping].sort((a, b) => a.at - b.at)[0];
-		if (!next || next.at > end) return false;
-		sleeping.delete(next);
-		now = Math.max(now, next.at);
-		next.wake();
-		return true;
-	};
-	return {
-		clock,
-		get now() { return now; },
-		async advance(ms: number) {
-			const end = now + ms;
-			for (;;) {
-				await flush();
-				if (!wake(end)) break;
-			}
-			now = end;
-			await flush();
-		},
-		/** Runs the clock until p settles. */
-		async run<T>(p: Promise<T>): Promise<T> {
-			let done = false;
-			p.then(() => (done = true), () => (done = true));
-			for (;;) {
-				await flush();
-				if (done || !wake(Infinity)) break;
-			}
-			assert.ok(done, "never settled");
-			return p;
-		},
-	};
-}
 
 type Call = { e: "move"; x: number; y: number } | { e: "down" | "up" | "back" | "apps" } | { e: "key"; code: number; down: boolean };
 type Ev = Call & { at: number };
