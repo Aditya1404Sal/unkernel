@@ -53,6 +53,8 @@ function world(o: { by?: "person" | "agent"; link?: boolean; clock?: AgentClock 
 	const h = {
 		events: [] as string[], line: () => LOGIN_TREE, picture: (): boolean | null => false, draws: [] as boolean[], trees: 0, texts: [] as string[],
 		helperStops: 0, stopFails: false, linkOffs: 0, apps: [] as string[], execs: [] as string[][], treeError: null as Error | null,
+		// Runs inside the helper's tree read, before its error: the phone's state changes while the call runs.
+		inTree: null as (() => void) | null,
 	};
 	const vm = {
 		async exec(file: string, args: string[]) {
@@ -64,6 +66,7 @@ function world(o: { by?: "person" | "agent"; link?: boolean; clock?: AgentClock 
 		async tree(s) {
 			s.throwIfAborted();
 			h.trees++;
+			h.inTree?.();
 			if (h.treeError) throw h.treeError;
 			return h.line();
 		},
@@ -380,6 +383,28 @@ test("session: an error that is no AgentError answers timeout and stops the help
 	await w.fails(w.call("tap", { target: { ref: "e999" } }), "stale_ref");
 	assert.equal(w.h.helperStops, 2);
 	assert.equal(w.ui().state, "driving");
+});
+
+test("session: an error that is no AgentError answers the phone's own state when it changed during the call", async () => {
+	type W = ReturnType<typeof world>;
+	const cases: Array<[string, AgentCode, string, (w: W) => void]> = [
+		["the machine ended", "no_phone", "this phone's machine has ended: call list_phones", (w) => w.s.machineEnded()],
+		["a save began", "phone_busy", "the phone is saving: wait a few seconds, then call again", (w) => void w.s.beforeSnapshot()],
+		["the AI was let go", "link_ended", "the phone's AI link is off: ask your user to turn it on again and send you the new link", (w) => w.s.letGo("link_ended")],
+		["the person stopped it", "stopped_by_person", "the person stopped you on this phone: ask the person in your chat", (w) => w.s.stop()],
+		["the person touched the phone", "paused_by_person", "the person touched the phone, so you are paused until they press Resume AI: ask the person in your chat", (w) => w.s.personInput("touch")],
+	];
+	for (const [what, code, text, change] of cases) {
+		const w = world({ by: "agent" });
+		await driving(w);
+		w.h.treeError = new Error("the ui helper ended");
+		w.h.inTree = () => {
+			w.h.inTree = null;
+			change(w);
+		};
+		const e = await w.fails(w.call("snapshot"), code);
+		assert.equal(e.message, text, what);
+	}
 });
 
 test("session: during the person's turn a screenshot, a tree, logs and crashes all answer person_turn", async () => {

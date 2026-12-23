@@ -405,6 +405,12 @@ export function agentSession(o: {
 		if (run?.ac.signal.aborted && why instanceof AgentError) return why;
 		if (signal.aborted) return fail("timeout", TEXT.cancelled);
 		if (e instanceof AgentError) return e;
+		// The phone's state changed while the call ran (its failure came from that): its own answer.
+		if (ended) return fail("no_phone", TEXT.no_phone);
+		if (saving) return fail("phone_busy", TEXT.saving);
+		if (!held) return fail("link_ended", TEXT.link_ended);
+		if (st === "stopped") return fail("stopped_by_person", TEXT.stopped_by_person);
+		if (st === "paused") return fail("paused_by_person", TEXT.paused_by_person);
 		stopHelper();
 		return fail("timeout", TEXT.failed);
 	}

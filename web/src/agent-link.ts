@@ -35,7 +35,7 @@ const DISCONNECTED_MS = 5_000, BYE_MS = 1_000, LEFT_OPEN_MS = 1_000;
 const FOLD_BYTES = 8 << 20;
 const TEXT = {
 	link_lost: "the connection to the phone was lost: call connect_phone again with the link",
-	failed: "the phone did not answer; try the call again",
+	unsent: "the page could not send this answer",
 	cancelled: "the call was cancelled",
 	too_big: "the answer is too big for the link; ask for less",
 	file_bad: "the file's bytes or name do not match the call's: send it again",
@@ -772,7 +772,7 @@ export function agentLink(o: {
 			gaveUp.add(c.id);
 			if (gaveUp.size > 16) gaveUp.delete(gaveUp.values().next().value!);
 		}
-		const errOf = (e: unknown) => (e instanceof AgentError ? e : new AgentError("timeout", TEXT.failed));
+		const errOf = (e: unknown) => (e instanceof AgentError ? e : new AgentError("timeout", TEXT.unsent));
 		let items: Array<string | ArrayBuffer>;
 		if (c.lost) items = failItems(c.id, new AgentError("link_lost", TEXT.link_lost));
 		else if (r.err !== undefined || !r.data) items = failItems(c.id, errOf(r.err));
@@ -790,7 +790,7 @@ export function agentLink(o: {
 		try {
 			return [encodeFromPage({ t: "result", call: id, ok: false, error: { code: e.code, text: e.message, ...(e.data ? { data: e.data } : {}) } })];
 		} catch {
-			return [encodeFromPage({ t: "result", call: id, ok: false, error: { code: "timeout", text: TEXT.failed } })];
+			return [encodeFromPage({ t: "result", call: id, ok: false, error: { code: "timeout", text: TEXT.unsent } })];
 		}
 	};
 	/** A result on ctl, measured against the peer that sends it: one too big for it answers bad_target instead. */

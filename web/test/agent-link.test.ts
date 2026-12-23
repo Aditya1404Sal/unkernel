@@ -930,6 +930,24 @@ test("link: a result too big for the link answers bad_target, and one the wire r
 	assert.equal(w.ui().state, "connected", "the link goes on");
 });
 
+test("link: an answer the page itself could not send is timeout with the page's own text, not the phone's", async (t) => {
+	const w = world(t);
+	w.s.answer = async (tool) => {
+		if (tool === "logs") throw new Error("made-up");
+		if (tool === "list_apps") return null as unknown as Record<string, unknown>;
+		// Data the wire refuses, and an AgentError whose data it refuses (its second try).
+		if (tool === "crashes") return [1] as unknown as Record<string, unknown>;
+		if (tool === "snapshot") throw new AgentError("not_found", "made-up", [1] as unknown as Record<string, unknown>);
+		return { done: true };
+	};
+	const { a } = await connected(w);
+	const tools = ["logs", "list_apps", "crashes", "snapshot"] as const;
+	tools.forEach((tool, i) => a.send({ t: "call", call: i + 1, tool, args: {} }));
+	await until(() => tools.every((_, i) => resultOf(a, i + 1) !== undefined), "the answers");
+	tools.forEach((tool, i) => assert.deepEqual(resultOf(a, i + 1)!.error, { code: "timeout", text: "the page could not send this answer" }, tool));
+	assert.equal(w.ui().state, "connected", "the link goes on");
+});
+
 test("link: a result made while ctl is not open waits for the next ctl, and its size is measured on the channel that sends it", async (t) => {
 	const w = world(t);
 	const done = new Map<AgentTool, (data: Record<string, unknown>) => void>();
