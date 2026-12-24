@@ -2254,6 +2254,118 @@ test "a64 jit: vector loads with writeback that fill the data TLB or fault in co
     }
 }
 
+test "a64 jit: every single-structure LD1-LD4, ST1-ST4 and LD1R-LD4R matches the reference in a page, across a page end and on a fault" {
+    // Per form one program of its three addressing modes (none, post-index
+    // by immediate and by register), V30 up (the lists wrap to V0). Each
+    // run moves one of the three to a page end or a page that faults.
+    const vec = @import("vec.zig");
+    var forms: [272]u32 = undefined;
+    var nf: usize = 0;
+    for (0..2) |q| for (0..4) |s1| {
+        const selem: u32 = @intCast((q << 30) | ((s1 & 1) << 21) | ((s1 >> 1) << 13));
+        for (0..2) |l| {
+            const w: u32 = 0x0d00_0000 | selem | @as(u32, @intCast(l << 22));
+            for (0..8) |i| { // B lanes: S, size
+                forms[nf] = w | @as(u32, @intCast(i << 10));
+                nf += 1;
+            }
+            for (0..4) |i| { // H: S, size<1>
+                forms[nf] = w | 0x4000 | @as(u32, @intCast(i << 11));
+                nf += 1;
+            }
+            for (0..2) |i| { // S: S
+                forms[nf] = w | 0x8000 | @as(u32, @intCast(i << 12));
+                nf += 1;
+            }
+            forms[nf] = w | 0x8400; // D
+            nf += 1;
+        }
+        for (0..4) |size| { // replicate
+            forms[nf] = 0x0d40_c000 | selem | @as(u32, @intCast(size << 10));
+            nf += 1;
+        }
+    };
+    try t.expectEqual(forms.len, nf);
+
+    var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
+    defer for (&ms) |*m| m.deinit();
+    for (&ms) |*m| {
+        m.mapData(0x40000, 2); // 0x42000: not mapped
+        m.mapData(0x43000, 2);
+        m.map(0x44000, m.paOf(0x44000), 2); // read only; 0x45000: not mapped
+        m.mapData(0x46000, 1);
+        m.code(0x10000, &.{svc});
+    }
+    var prng = std.Random.DefaultPrng.init(7);
+    const r = prng.random();
+    for (forms) |form| {
+        const load = form & (1 << 22) != 0;
+        const selem = (((form >> 13) & 1) << 1 | ((form >> 21) & 1)) + 1;
+        const esz = @as(u64, 1) << @intCast(switch ((form >> 14) & 3) {
+            0 => @as(u32, 0),
+            1 => 1,
+            2 => 2 + ((form >> 10) & 1),
+            else => (form >> 10) & 3,
+        });
+        const total = esz * selem;
+        const words = [_]u32{
+            form | (5 << 5) | 30, // [x5]
+            form | (1 << 23) | (31 << 16) | (6 << 5) | 30, // [x6], #total
+            form | (1 << 23) | (8 << 16) | (31 << 5) | 30, // [sp], x8
+            svc,
+        };
+        if (jc.enabled and jc.simd_ok) for (words[0..3]) |w| try t.expect(vec.decode(w) != null);
+        for (&ms) |*m| {
+            @memcpy(m.at(0x10000)[0 .. 4 * words.len], std.mem.sliceAsBytes(&words));
+            m.cpu.resetCache();
+            m.cpu.flushAll();
+            try m.cpu.probe(0x40000, .read);
+            try m.cpu.probe(0x40000, .write);
+        }
+        // The page end crossed (or the page hit): both pages mapped, the
+        // second one not mapped, read only, the first one not mapped.
+        for ([_]u64{ 0x41000, 0x42000, 0x44000, 0x46000 }) |end| {
+            // In the first element, between two, in the last one, before it.
+            for ([_]u64{ 1, esz, total - @min(total - 1, 1), total }) |before| {
+                for (0..3) |odd| {
+                    var regs: c.Regs = .{};
+                    for (&regs.v) |*v| v.* = (@as(u128, r.int(u64)) << 64) | r.int(u64);
+                    regs.x[8] = r.int(u64);
+                    regs.x[5] = if (odd == 0) end - before else 0x40101;
+                    regs.x[6] = if (odd == 1) end - before else 0x40203;
+                    regs.sp = if (odd == 2) end - before else 0x40308;
+                    regs.pc = 0x10000;
+                    for (&ms) |*m| m.regs = regs;
+                    const Counts = struct { entries: u64 = 0, handbacks: u64 = 0 };
+                    var was: Counts = .{};
+                    if (jc.enabled) was = .{ .entries = jitStats(&ms[0]).entries, .handbacks = jitStats(&ms[0]).handbacks };
+                    const et = ms[0].run(100);
+                    const er = ms[1].runRef(100);
+                    errdefer std.debug.print("form {x:0>8}, op {d} at 0x{x} - {d}\n", .{ form, odd, end, before });
+                    try t.expectEqual(er, et);
+                    if (et == mach.EV_FAULT) try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].cpu.ev), std.mem.asBytes(&ms[1].cpu.ev)));
+                    try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+                    try t.expectEqual(ms[1].cpu.icount, ms[0].cpu.icount);
+                    try t.expect(std.mem.eql(u8, ms[0].mem[0..@intCast(ms[0].next)], ms[1].mem[0..@intCast(ms[1].next)]));
+                    if (before < total or end == 0x46000) {
+                        // The interpreter's outcome is the one meant.
+                        const faults = end == 0x42000 or end == 0x46000 or (end == 0x44000 and !load);
+                        try t.expectEqual(@as(u32, if (faults) mach.EV_FAULT else mach.EV_SYSCALL), er);
+                    }
+                    if (jc.enabled and jc.simd_ok and jc.table_ok) {
+                        const st = jitStats(&ms[0]);
+                        try t.expect(st.entries > was.entries);
+                        // Loads run on across a page end; stores and faults
+                        // are handed back.
+                        const back = st.handbacks > was.handbacks;
+                        if (er == mach.EV_FAULT or (!load and before < total)) try t.expect(back) else if (load) try t.expect(!back);
+                    }
+                }
+            }
+        }
+    }
+}
+
 test "a64 jit: a vector load's TLB fill that evicts a hoisted base's entry leaves the loop exact" {
     // ldr x1, [x20] has a loop-invariant base, checked once before the loop
     // (l_hoist); ldr q0, [x21] moves a page per pass, and its middle page

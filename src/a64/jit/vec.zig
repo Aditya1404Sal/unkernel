@@ -110,11 +110,12 @@ pub const Kind = enum(u8) {
     /// LD2-LD4, ST2-ST4 (multiple structures, sh = selem in 2..4); x as for ld1
     ldn,
     stn,
-    /// LD1, ST1 (single structure: lane `idx[0]` of Vt, 1 << size bytes),
-    /// LD1R (Q: both halves); x as for ld1
-    ld1s,
-    st1s,
-    ld1r,
+    /// LD1-LD4, ST1-ST4 (single structure: lane `idx[0]` of sh = selem
+    /// registers, 1 << size bytes each), LD1R-LD4R (Q: both halves); x as
+    /// for ld1
+    ldlane,
+    stlane,
+    ldrep,
     /// LDP, STP (and the no-allocate forms) of S, D, Q registers: Rt in d,
     /// Rt2 in m, Xn in n; x: 0 no-allocate, 1 post-index, 2 offset, 3
     /// pre-index; imm the scaled offset; 4 << size bytes each (size 2..4)
@@ -1384,14 +1385,14 @@ fn ldst(raw: u32) ?V {
     return v;
 }
 
-/// simd_ldst.single with one structure element: LD1/ST1 (one lane), LD1R.
+/// simd_ldst.single: LD1-LD4/ST1-ST4 (one lane), LD1R-LD4R.
 fn single(raw: u32) ?V {
     const post = bit(raw, 23);
     if (!post and bits(raw, 20, 16) != 0) return null;
     const opcode = bits(raw, 15, 13);
-    if (opcode & 1 != 0 or bit(raw, 21)) return null; // LD2-LD4, ST2-ST4: calls
     const load = bit(raw, 22);
-    var v = regs3(raw, if (load) .ld1s else .st1s);
+    var v = regs3(raw, if (load) .ldlane else .stlane);
+    const selem: u8 = @intCast((((opcode & 1) << 1) | bits(raw, 21, 21)) + 1);
     const qb: u8 = @intFromBool(v.q);
     const sbit: u8 = @intFromBool(bit(raw, 12));
     const size: u8 = @intCast(bits(raw, 11, 10));
@@ -1416,16 +1417,16 @@ fn single(raw: u32) ?V {
         },
         else => {
             if (!load or sbit != 0) return null;
-            v.k = .ld1r;
+            v.k = .ldrep;
             v.size = @intCast(size);
         },
     }
     v.idx[0] = index;
-    v.sh = 1;
+    v.sh = selem;
     if (post) {
         if (v.m == 31) {
             v.x = 1;
-            v.imm = @as(u64, 1) << v.size;
+            v.imm = @as(u64, selem) << v.size;
         } else v.x = 2;
     }
     return v;
@@ -1749,12 +1750,18 @@ pub fn usage(v: V) Use {
             if (v.x == 1 or v.x == 3) u = u.with(cm.wr(v.n));
             break :blk u.with(if (v.k == .ldpv) vw(v.d).with(vw(v.m)) else vr(v.d).with(vr(v.m)));
         },
-        .ld1, .st1, .ldn, .stn, .ld1s, .st1s, .ld1r => blk: {
+        .ld1, .st1, .ldn, .stn, .ldlane, .stlane, .ldrep => blk: {
             var u = cm.rd(v.n); // Rn = 31 is SP (slot 31)
             if (v.x != 0) u = u.with(cm.wr(v.n));
             if (v.x == 2) u = u.with(cm.rd(v.m));
-            for (0..v.sh) |j| u = u.with(if (v.k == .ld1 or v.k == .ldn or v.k == .ld1r) vw(v.d + @as(u8, @intCast(j))) else vr(v.d + @as(u8, @intCast(j))));
-            if (v.k == .ld1s) u = u.with(vr(v.d)).with(vw(v.d));
+            for (0..v.sh) |j| {
+                const t = v.d + @as(u8, @intCast(j));
+                u = u.with(switch (v.k) {
+                    .ld1, .ldn, .ldrep => vw(t),
+                    .ldlane => vr(t).with(vw(t)),
+                    else => vr(t),
+                });
+            }
             break :blk u;
         },
         .addlv, .clz, .rbit => vr(v.n).with(vw(v.d)),
@@ -2139,7 +2146,7 @@ pub fn emit(e: *Emit, v: V, at: At) void {
         },
         .ld1, .st1 => ldst1(e, v, at),
         .ldn, .stn => ldstN(e, v, at),
-        .ld1s, .st1s, .ld1r => ldstSingle(e, v, at),
+        .ldlane, .stlane, .ldrep => ldstSingle(e, v, at),
         .ldpv, .stpv => pairEmit(e, v, at),
         .aese, .aesd => {
             // AddRoundKey now; the rest waits for an AESMC/AESIMC (`Ext`).
@@ -4452,34 +4459,38 @@ fn pairEmit(e: *Emit, v: V, at: At) void {
     }
 }
 
-/// LD1/ST1 of one lane, LD1R: one access of 1 << size bytes.
+/// LD1-LD4/ST1-ST4 of one lane, LD1R-LD4R: one TLB check over the
+/// structure's elements, then one access of 1 << size bytes per register.
 fn ldstSingle(e: *Emit, v: V, at: At) void {
     const n: u64 = @as(u64, 1) << v.size;
+    const total = n * v.sh; // 1..32
     cm.get(e, v.n);
     e.set(cm.l_va);
-    if (v.k == .st1s) e.tlbCheck(at.k, at.pc, jc.tlb_w_off, n) else e.tlbCheckSplit(at.k, at.pc, n);
-    switch (v.k) {
-        .ld1s => {
-            get(e, v.d);
-            e.vop(@as(u32, 0x54) + v.size); // v128.load{8,16,32,64}_lane
-            e.uleb(0);
-            e.uleb(0);
-            e.op(v.idx[0]);
-            cm.setV(e, v.d);
-        },
-        .st1s => {
-            get(e, v.d);
-            e.vop(@as(u32, 0x58) + v.size); // v128.store{8,16,32,64}_lane
-            e.uleb(0);
-            e.uleb(0);
-            e.op(v.idx[0]);
-        },
-        else => {
-            e.vop(@as(u32, 0x07) + v.size); // v128.load{8,16,32,64}_splat
-            e.uleb(0);
-            e.uleb(0);
-            cm.setVq(e, v.d, v.q);
-        },
+    if (v.k == .stlane) e.tlbCheck(at.k, at.pc, jc.tlb_w_off, total) else e.tlbCheckSplit(at.k, at.pc, total);
+    if (v.sh > 1) {
+        if (e.mem32) e.op(W.i64_ext_u);
+        e.set(lu);
+    }
+    for (0..v.sh) |j| {
+        const r: u8 = @intCast((v.d + j) & 31);
+        if (v.sh > 1) {
+            e.get(lu);
+            e.addr();
+        }
+        if (v.k != .ldrep) get(e, r);
+        e.vop(@as(u32, switch (v.k) {
+            .ldlane => 0x54, // v128.load{8,16,32,64}_lane
+            .stlane => 0x58, // v128.store{8,16,32,64}_lane
+            else => 0x07, // v128.load{8,16,32,64}_splat
+        }) + v.size);
+        e.uleb(0);
+        e.uleb(n * j);
+        if (v.k != .ldrep) e.op(v.idx[0]);
+        switch (v.k) {
+            .ldlane => cm.setV(e, r),
+            .stlane => {},
+            else => cm.setVq(e, r, v.q),
+        }
     }
     if (v.x != 0) {
         cm.get(e, v.n);
@@ -5445,8 +5456,8 @@ fn genLd1(r: std.Random, out: []u32, pc: u64) usize {
     out[1] = 0x9280_0000 | (r.uintLessThan(u32, 128) << 5) | 10; // movn x10, #k
     out[2] = if (r.uintLessThan(u32, 3) == 0)
         0x0c00_0000 | q | l | post | (opc << 12) | (r.uintLessThan(u32, 4) << 10) | (base << 5) | t
-    else // single structure: LD1/ST1 lane, LD1R (and LD2-4 neighbours)
-        0x0d00_0000 | q | l | post | (r.uintLessThan(u32, 8) << 13) | (r.uintLessThan(u32, 2) << 12) | (r.uintLessThan(u32, 4) << 10) | (if (r.uintLessThan(u32, 4) == 0) @as(u32, 1) << 21 else 0) | (base << 5) | t;
+    else // single structure: LD1-4/ST1-4 lane, LD1R-LD4R (and unallocated neighbours)
+        0x0d00_0000 | q | l | post | (r.uintLessThan(u32, 8) << 13) | (r.uintLessThan(u32, 2) << 12) | (r.uintLessThan(u32, 4) << 10) | (r.uintLessThan(u32, 2) << 21) | (base << 5) | t;
     if (out[2] & 0x0100_0000 != 0 and post == 0) out[2] &= ~@as(u32, 0x1f << 16);
     if (r.uintLessThan(u32, 4) == 0) // LDP/STP/LDNP/STNP of S, D, Q (opc 3: reserved)
         out[2] = 0x2c00_0000 | (r.uintLessThan(u32, 4) << 30) | (r.uintLessThan(u32, 4) << 23) | l | (r.uintLessThan(u32, 128) << 15) | (vreg(r) << 10) | (base << 5) | t;

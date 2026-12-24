@@ -28,13 +28,13 @@ What is translated:
 | `branch.zig` | side exits, terminators, b_f/bl_f, br/blr, goto; the region hooks `selfLoop`, `targets`, `memberTail`, `indirect` |
 | `generic.zig` | frequent `generic` ops inline: FP/general moves, MOVI, DUP, UMOV, INS, vector logic, MRS of FPCR/FPSR/NZCV/DCZID, FCMP, scalar FP arithmetic and conversions with fast paths, loads into XZR, SVC |
 | `atomic.zig` | exclusives, LDAR/STLR, LSE LD<op>/SWP/CAS, CLREX, barriers, DC ZVA |
-| `vec.zig` | with SIMD: integer AdvSIMD (SDOT/UDOT included), AdvSIMD FP fast paths, permutes, LD1-4/ST1-4 (multiple structures), LD1/ST1 single lane, LD1R, V-register pairs, AES, PMULL, SHA1, SHA256, SHA512, SHA3 |
+| `vec.zig` | with SIMD: integer AdvSIMD (SDOT/UDOT included), AdvSIMD FP fast paths, permutes, LD1-4/ST1-4 (multiple structures and single lane), LD1R-LD4R, V-register pairs, AES, PMULL, SHA1, SHA256, SHA512, SHA3 |
 | `crc.zig` | CRC32B/H/W/X, CRC32CB/CH/CW/CX |
 | `emit.zig` | the core's hooks, family dispatch, `generic` calls |
 | `common.zig` | locals, slot access, `Use` helpers |
 | `kindtest.zig`, `tests.zig` | test helpers and the core's tests |
 
-The other `generic` ops (LD2-4/ST2-4 single lane and replicate, the rest of AdvSIMD
+The other `generic` ops (the rest of AdvSIMD
 (also all of it without SIMD), other system ops, exclusive pairs, CASP,
 FP off its fast path) are calls of the reference interpreter through the
 kernel's function table (Generic ops, below); a host without the table
@@ -295,7 +295,7 @@ guest, where CPU 0's `kw_cpu` lies above 2 GiB: `cb-nbody` +6%, `chol`
   2^64), an STP Q whose 32 bytes cross a page end, and stores into a
   page holding decoded code (the interpreter stores and tracks them).
 - Except loads into V registers (LDR B/H/S/D/Q in every addressing mode,
-  LDP Q here; LDP S/D/Q, LD1-4 and LD1 one lane/LD1R in vec.zig; a
+  LDP Q here; LDP S/D/Q, LD1-4 (also one lane) and LD1R-LD4R in vec.zig; a
   literal within its page and a load whose base the member computes from
   constants keep a plain `tlbCheck`: `vCheck`, `planMember`): on the
   miss `tlbCheckSplit` calls `Cpu.jitLoadSplit` (through env.table; 4 i64
@@ -693,11 +693,11 @@ exactly that meaning.
   TBL/TBX: `i8x16.swizzle` per table register on the index minus 16 j
   (swizzle gives 0 from 16 on, TBL's rule), TBX a bitselect.
 - **Loads and stores.** LD1-4/ST1-4 (multiple structures, 1-4 registers),
-  LD1/ST1 (one lane), LD1R, LDP/STP/LDNP/STNP of S, D and Q: one TLB check
+  LD1-4/ST1-4 (one lane), LD1R-LD4R, LDP/STP/LDNP/STNP of S, D and Q: one TLB check
   over the whole access (else handed back; a load runs on after a miss
   unless it faults, Memory), then v128 loads and stores
-  (with byte shuffles for LD2-4/ST2-4), writeback last. LD2-4/ST2-4 single
-  lane and replicate are calls.
+  (with byte shuffles for LD2-4/ST2-4; one lane or splat access per
+  register for the single-structure forms), writeback last.
 - **AES.** Table lookups in `jc.AesTab` (cpu-relative, filled from core.aes
   by `jitcore.init`). AESE/AESD do AddRoundKey and leave the state pending
   in a v128 scratch (`vec.Ext`); if the next op is AESMC (AESIMC) of that
