@@ -2808,8 +2808,10 @@ panel's rows, tiles and settings with their components.
   `Column.tsx`). `#android`'s `data-layout` is `setLayout()`'s
   (`src/android-ui.ts`: `chooseLayout()` of `src/android-layout.ts`
   for the window, `#android`'s border box, and the screen's native
-  size in CSS px, `nativeSize()`: its device pixels over the device
-  pixel ratio, the most the phone is drawn at; measured before the
+  size in CSS px, `nativeSize()`: its device pixels, raised to the
+  1080 floor (`NATIVE_FLOOR`: a 480p or 720p phone is drawn as large as
+  a 1080p one), over the device pixel ratio, the most the phone is drawn
+  at; measured before the
   first paint, by a ResizeObserver and again when the screen size
   changes; `web/test/android-layout.test.ts`,
   `web/test/android-ui.test.ts`):
@@ -2839,7 +2841,8 @@ panel's rows, tiles and settings with their components.
   windows). In the stage the
   phone's screen (`.android-screen`: `#fb` and, before Start, the
   circle) is the largest rectangle of the screen size's ratio, drawn
-  at most at its native size (its width in device pixels); a dark
+  at most at its native size (its width in device pixels, at least 1080
+  of them, so 480p and 720p are drawn upscaled); a dark
   bezel (`.android-frame`: 6 px of #161616, 24 px corners outside and
   18 px on the screen) lies in the stage's padding, and the stage
   clips the frame's shadow. The screen is dark in both looks, so the
@@ -2857,13 +2860,19 @@ panel's rows, tiles and settings with their components.
   works under them); the headline and the lead
   (`leadText`, and `#how`'s `howSteps`, name the visit's version); a
   hairline; the rows, with uppercase mono labels (Screen: the size
-  switch, `#res-1080` and `#res-1440`, and on a version without a set of
-  every size at the visit's CPUs the note of what boots fresh, `setNote`;
+  switch, `#res-480`, `#res-720`, `#res-1080` and `#res-1440`, each with its
+  note (`resChoices`: the size's own words, or that it boots fresh at the
+  visit's CPUs where the version has no set of it), and, on a version
+  whose sizes are not all saved at some count, the note of what is saved and
+  what boots fresh, `setNote`;
   Android: `ANDROID_VERSION` on a page that serves 17 alone, else the
   version switch, `AndroidSwitch.tsx`: `#android-15`, `#android-16` and
   `#android-17` (the served ones, ids written out), `versionNote` under it,
   off while a share is pending or arriving; a pick reloads with
-  `?android=N`, android-ui.ts `pickAndroid`, 15 and 16 at 1440p and 4 CPUs);
+  `?android=N`, android-ui.ts `pickAndroid`: the stored size and CPUs stand
+  where the version has a set of them, else its default set's, `switchPick`:
+  15's and 16's 1440p with 4 CPUs, 17's 1080p with 4); A tab the AI opens boots at the screen the AI asked for
+  (`agent-open.ts`'s `screen`, set before the visit by android.ts), not the stored one;
   Download: `downloadRow` of `src/wasmdroid-text.ts`, "N MB before
   Start" from the store's `downloadTotal`, which `visitFor` sets to
   every item the visit fetches before Start, kernel included, or
@@ -2941,7 +2950,7 @@ panel's rows, tiles and settings with their components.
   `#android-ask`: Save and switch `#android-ask-save`, which saves the
   phone and then switches, Switch `#android-ask-switch`, Cancel
   `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select in unkernel's `.field`),
-  Screen (the screen size switch, `#res-1080` and `#res-1440`: a change
+  Screen (the screen size switch, `#res-480`, `#res-720`, `#res-1080` and `#res-1440`: a change
   takes effect after a restart) and Theme (Auto, Dark, Light: three radio
   inputs drawn as a segmented control), with one note under the card
   (`phoneRestartNote`: changing CPUs or Screen restarts Android); and
@@ -3186,7 +3195,7 @@ panel's rows, tiles and settings with their components.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no
   typed or printed text, `error`) and `globalThis.vm`; `#fb`, a
-  2D canvas of the screen size (1080x1920, or 1440x2560 on the larger size), focusable, the first canvas on the page, with no
+  2D canvas of the screen size (480x854, 720x1280, 1080x1920 or 1440x2560), focusable, the first canvas on the page, with no
   border or padding of its own; `#left`; `#log`, one element whose text
   holds the console's last lines, there before `DOMContentLoaded`;
   `#cpus`, a native select (its options, value, `disabled` and its
@@ -3779,7 +3788,10 @@ panel's rows, tiles and settings with their components.
 visit with no `?restore=` restores its Android version's set of the chosen
 screen size at the visit's CPU count (`defaultRestore`, `VERSIONS[v].set`:
 17's `/lineage/v11/17/1080/set.json` or `/lineage/v11/17/1440/set.json` at 4 or 8
-CPUs; 15's and 16's only at 1440 with 4, and a fresh boot at 1080 or 8 CPUs;
+CPUs; 15's and 16's only at 1440 with 4; a fresh boot at 480, 720 and 15's and
+16's 1080, or at a count a size has no set of (the table `VERSIONS[v].saved`
+and `.set` per size; `variant` "full" or "lite", the lite phone's own
+`liteSet`);
 the count comes from `visitCpus` before any fetch: over 17's sets' counts,
 and over a fresh boot's for 15 and 16, which their CPUs selector also offers
 after their set's restore;
@@ -3827,11 +3839,13 @@ A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
 KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
 (17's `/lineage/v11/17/sets.json`, 15's and 16's with one set, `1440-4`;
-`parseSets`): per set (`setIdOf`: `1080-4`, `1080-8`, `1440-4`, `1440-8`)
+`parseSets`): per set (`setIdOf(res, cpus, variant)`: `1080-4`, `1080-8`, `1440-4`,
+`1440-8`, `720-4`, `480-4` and the lite phone's `480-4-lite`; 480 and 720 have
+4 CPUs only)
 its manifest, its full file with its page count and its data disk, and the
 switch diffs between sets. Every name is plain and under the index's folder
 on the page's origin, every file has a size and a SHA-256, and a diff joins
-two different sets of the index, one diff a pair; anything else is refused
+two different full-memory sets of the index (none to or from lite), one diff a pair; anything else is refused
 as a manifest is (`NotRestored("manifest")`). Store keys: `full-<id>`,
 `data-<id>`, `diff-<from>-<to>`. `planSet` decides what a visit fetches:
 the target's full file when the store holds it (no download); else, in a
@@ -4380,7 +4394,7 @@ a share is received): four tabs. Crashes: the crash and `am_anr` readers (`logca
 crash held until its tombstone lines are in) make the rows; the ANR reader runs with the phone and, waiting, forks
 nothing. Live log: one app's lines by its uid (the app under test is the last installed; others from a list), up to
 5000 lines kept, with Pause, Clear, a filter and Download full log; a reader's replay of old lines is skipped. adb:
-below. Device: the screen (presets, "This phone" the image's own), language, time zone ("auto" is the page's own),
+below. Device: the screen (presets, "This phone" the running phone's own size, 480p, 720p, 1080p or 1440p: `phoneRes`), language, time zone ("auto" is the page's own),
 location (a city) and network speed. Network speed: Fast, 4G, 3G and Slow shape the worker's Wisp backend
 (`WorkerKernel.netShape`, `net-shape.ts`: a delay of half the round trip each way and a token bucket, one queue per
 connection; the LAN and a tunnel are not shaped), Offline takes eth0 down and the others bring it up with
