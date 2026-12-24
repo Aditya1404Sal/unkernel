@@ -9,8 +9,8 @@ import { cpusWarning, memoryWarning } from "./wasmdroid-text.ts";
 
 /** Memory one running phone uses, in GB (a 17 phone measured 2.6-2.8 GiB resident). */
 export const PHONE_GB = 3;
-/** Memory one running lite phone uses, in GB: a full phone's until it is measured at idle. */
-export const LITE_PHONE_GB = 3;
+/** Memory one running lite phone uses, in GB (a lite 17 measured 2.44 GiB in the tab at idle, rounded up). */
+export const LITE_PHONE_GB = 2.5;
 /** Chrome reports no more than this (navigator.deviceMemory): at it, the memory may be larger. */
 const MEMORY_CAP_GB = 8;
 

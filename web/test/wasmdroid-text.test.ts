@@ -1266,30 +1266,36 @@ test("notes: 15 and 16 say \"Saved phones at 1440p, 720p and 480p. 1080p boots f
 	assert.equal(at8.get("480"), "480p with 8 CPUs boots fresh.");
 	assert.equal(at8.get("1080"), "(the usual size)");
 	assert.equal(at8.get("1440"), "(sharper, a little slower)");
-	assert.equal(new Map(resChoices("17", 4, V12).map((c) => [c.res, c.note])).get("720"), "(lighter to run than 1080p, a little softer)");
+	assert.equal(new Map(resChoices("17", 4, V12).map((c) => [c.res, c.note])).get("720"), "(about 4 % less memory than 1080p, a little softer)");
 });
 
 test("sizes: resChoices runs upwards, each with its note", () => {
 	assert.deepEqual(SIZE_NOTES, {
-		"480": "(the lightest to run, a softer picture)",
-		"720": "(lighter to run than 1080p, a little softer)",
+		"480": "(about 7 % less memory than 1080p, a softer picture)",
+		"720": "(about 4 % less memory than 1080p, a little softer)",
 		"1080": "(the usual size)",
 		"1440": "(sharper, a little slower)",
 	});
 	assert.deepEqual(resChoices("17", 4, V12), [
-		{ res: "480", label: "480p", note: "(the lightest to run, a softer picture)" },
-		{ res: "720", label: "720p", note: "(lighter to run than 1080p, a little softer)" },
+		{ res: "480", label: "480p", note: "(about 7 % less memory than 1080p, a softer picture)" },
+		{ res: "720", label: "720p", note: "(about 4 % less memory than 1080p, a little softer)" },
 		{ res: "1080", label: "1080p", note: "(the usual size)" },
 		{ res: "1440", label: "1440p", note: "(sharper, a little slower)" },
 	]);
 	// A size without a set at the count says it boots fresh, with 15's and 16's minutes.
 	assert.deepEqual(resChoices("16", 4, V12).map((c) => [c.label, c.note]), [
-		["480p", "(the lightest to run, a softer picture)"],
-		["720p", "(lighter to run than 1080p, a little softer)"],
+		["480p", "(about 7 % less memory than 1080p, a softer picture)"],
+		["720p", "(about 4 % less memory than 1080p, a little softer)"],
 		["1080p", "1080p with 4 CPUs boots fresh (about 1 min)."],
 		["1440p", "(sharper, a little slower)"],
 	]);
 	for (const v of ["15", "16", "17"] as const) assert.deepEqual(resChoices(v, 4).map((c) => c.res), ["480", "720", "1080", "1440"], v);
+});
+
+test("notes: 720p and 480p name their measured saving", () => {
+	// The tab's memory at idle (renderer and GPU process) against 1080p, Android 17 with 4 CPUs.
+	assert.equal(SIZE_NOTES["720"], "(about 4 % less memory than 1080p, a little softer)");
+	assert.equal(SIZE_NOTES["480"], "(about 7 % less memory than 1080p, a softer picture)");
 });
 
 test("the question's copy", () => {

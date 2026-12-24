@@ -25,10 +25,10 @@ export const ANDROID_VERSION = "17 · LineageOS 24";
 /** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
 export const versionNote = (f: Pick<VersionFacts, "lineage" | "patch" | "signIn">) =>
 	`LineageOS ${f.lineage} · security patches from ${f.patch}${f.signIn ? "" : " · Google sign-in does not work on this version"}`;
-/** Each size's words on the landing's Screen switch. */
+/** Each size's words on the landing's Screen switch; 720p's and 480p's saving is the tab's measured memory at idle against 1080p's. */
 export const SIZE_NOTES: Readonly<Record<Res, string>> = {
-	"480": "(the lightest to run, a softer picture)",
-	"720": "(lighter to run than 1080p, a little softer)",
+	"480": "(about 7 % less memory than 1080p, a softer picture)",
+	"720": "(about 4 % less memory than 1080p, a little softer)",
 	"1080": "(the usual size)",
 	"1440": "(sharper, a little slower)",
 };
