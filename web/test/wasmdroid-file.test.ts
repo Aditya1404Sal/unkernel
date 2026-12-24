@@ -313,8 +313,8 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 
 test("file and share: a lite phone's file is loaded as lite", async () => {
 	const { root, tree } = fakeOpfs();
-	// saveManifest()'s 64 MiB as a lite phone's, on a page of lite 64 MiB phones beside full 128 MiB ones.
-	const lite = fakeSave({ phoneId: "L", variant: "lite" });
+	// saveManifest()'s 64 MiB as a lite phone's (Android 17 at 480p on 4 CPUs), on a page of lite 64 MiB phones beside full 128 MiB ones.
+	const lite = fakeSave({ phoneId: "L", variant: "lite", display: { width: 480, height: 854, dpi: 213 } });
 	const f = await fileOfSave(lite.m, lite.part);
 	const got = await loadFile(f, loading(root, { kinds: { full: 128, lite: MIB } }).ctx);
 	assert.equal(got.saved.manifest.variant, "lite");
@@ -329,6 +329,22 @@ test("file and share: a lite phone's file is loaded as lite", async () => {
 	await assert.rejects(loadFile(f, loading(root, { kinds: { full: 128, lite: 32 }, add: async () => assert.fail("added") }).ctx),
 		refusedWith(/^the saved lite phone has 64 MiB of memory: this page runs lite phones of 32 MiB$/));
 	assert.deepEqual([...(tree as Map<string, any>).get("wasmdroid-phones-17").keys()], before);
+});
+
+test("file: a lite phone's file is refused unless it is Android 17 at 480p on 4 CPUs, before any write", async () => {
+	const { root, tree } = fakeOpfs();
+	const at480 = { width: 480, height: 854, dpi: 213 };
+	const cases: Array<[Partial<SaveManifest>, string]> = [
+		[{ display: { width: 1080, height: 1920, dpi: 480 } }, "Android 17 at 1080x1920 on 4 CPUs"],
+		[{ display: at480, cpus: 8 }, "Android 17 at 480x854 on 8 CPUs"],
+		[{ display: at480, build: B16, data: D16 }, "Android 16 at 480x854 on 4 CPUs"],
+	];
+	for (const [over, is] of cases) {
+		const lite = fakeSave({ phoneId: "L", variant: "lite", ...over });
+		const ctx = loading(root, { kinds: { full: 128, lite: MIB }, fits: async () => assert.fail("fits ran"), add: async () => assert.fail("added") }).ctx;
+		await assert.rejects(loadFile(await fileOfSave(lite.m, lite.part), ctx), refusedWith(new RegExp(`^the saved lite phone is ${is}: a lite phone is Android 17 at 480x854 on 4 CPUs$`)), is);
+	}
+	assert.equal(anyPhones(tree as Map<string, unknown>), false);
 });
 
 test("a saved phone this page cannot read stays; a loaded file is added beside it", async () => {

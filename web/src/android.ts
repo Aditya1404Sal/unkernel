@@ -187,7 +187,7 @@ import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
-	CPU_COUNTS, CPUS_KEY, MiB, NightMode, NotRestored, PHONE_KINDS, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, machineMiB, memoryRefusal, nightOf, notRestored, planOf,
+	CPU_COUNTS, CPUS_KEY, MiB, NightMode, NotRestored, PHONE_KINDS, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, liteRefusal, lookLine, machineMiB, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
@@ -2658,8 +2658,8 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	try {
 		cpus = savedCpus(m, bootOffered, cpuWish.cores);
 		res = savedRes(m);
-		const memory = memoryRefusal(m);
-		if (memory) throw memory;
+		const refused = memoryRefusal(m) ?? liteRefusal(m, version);
+		if (refused) throw refused;
 	} catch (e) {
 		notContinued(notRestored(e), 1);
 		if (agentRun) return agentNotContinued();

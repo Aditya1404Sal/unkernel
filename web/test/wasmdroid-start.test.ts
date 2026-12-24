@@ -492,6 +492,14 @@ test("android.ts: a visit's kind comes from its address (lite=1, a new tab's), a
 	assert.ok(fn("async function boot(").includes("${machineMiB(undefined, phoneKind)} MiB"));
 });
 
+test("android.ts: a continued lite phone is held to Android 17 at 480p on 4 CPUs, as a lite file and a lite share are, before it runs", () => {
+	const go = fn("async function continueTo(");
+	const at = go.indexOf("const refused = memoryRefusal(m) ?? liteRefusal(m, version);");
+	assert.ok(at >= 0 && at < go.indexOf("enterPhone("), "refused before the phone is entered");
+	// A share's check holds it the same way (receivedRefusal), a file's loadFile (wasmdroid-file.ts).
+	assert.ok(recv.includes("receivedRefusal(m, version, builds)"));
+});
+
 test("android.ts: a receive's end is the visit's receipt", () => {
 	assert.ok(recv.includes("shareEnd = got.then("));
 	const offer = recv.indexOf("offerLoaded(saved, gpu)");

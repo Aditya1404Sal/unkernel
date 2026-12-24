@@ -33,7 +33,7 @@ import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion, type 
 import { RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, runsKind, servedBuild, versionOfImage, type PageBuilds, type PhoneKinds, type ReleaseBuild } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
-import type { Variant } from "./wasmdroid-visit.ts";
+import { LITE, RES, resOfDisplay, type Variant } from "./wasmdroid-visit.ts";
 
 export const MiB = (n: number) => (n / 1048576).toFixed(1);
 /** A SHA-256 (hex) shortened for a message. */
@@ -326,10 +326,17 @@ export function diskMismatch(m: { data: { name: string; version: string } }, v: 
 	return sameDisk(m.data, disk) ? null : new NotRestored("manifest", `the saved phone's data disk is ${diskName(m.data)}, not Android ${v}'s ${diskName(disk)}`);
 }
 
-/** A received phone a visit of version `v` (serving `builds`) refuses before any write: another version's build or data disk; else null. */
+/** A saved lite phone of version `v` that is not LITE's (Android 17 at 480p on 4 CPUs), refused ("manifest"), else null. */
+export function liteRefusal(m: { variant?: Variant; cpus: number; display: { width: number; height: number } }, v: AndroidVersion): NotRestored | null {
+	if (variantOf(m) !== "lite" || (v === LITE.android && resOfDisplay(m.display) === LITE.res && m.cpus === LITE.cpus)) return null;
+	const lite = RES[LITE.res];
+	return new NotRestored("manifest", `the saved lite phone is Android ${v} at ${m.display.width}x${m.display.height} on ${m.cpus} CPUs: a lite phone is Android ${LITE.android} at ${lite.width}x${lite.height} on ${LITE.cpus} CPUs`);
+}
+
+/** A received phone a visit of version `v` (serving `builds`) refuses before any write: another version's build or data disk, a lite phone not LITE's; else null. */
 export function receivedRefusal(m: SaveManifest, v: AndroidVersion, builds: PageBuilds): NotRestored | null {
 	const of = versionOfImage(builds, m.build);
-	return of && of !== v ? new NotRestored("mismatch", `the phone is Android ${of}'s, this page runs Android ${v}`) : diskMismatch(m, v);
+	return of && of !== v ? new NotRestored("mismatch", `the phone is Android ${of}'s, this page runs Android ${v}`) : diskMismatch(m, v) ?? liteRefusal(m, v);
 }
 
 /** What the page restores: the manifest, the URLs of its files (checked: planOf), and the data disk it seeds (the visit's). */

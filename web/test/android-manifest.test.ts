@@ -28,7 +28,7 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	PHONE_KINDS, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, machineMiB, memoryRefusal, runsHere, saveBuildMismatch, variantOf,
+	PHONE_KINDS, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, liteRefusal, machineMiB, memoryRefusal, runsHere, saveBuildMismatch, variantOf,
 	CPU_COUNTS, CPUS_KEY, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf, pageBuildMismatch, receivedRefusal,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
@@ -37,7 +37,7 @@ import {
 	shaMismatch, sizeMismatch, snapshotMismatch, snapshotSetOf, soundOf, startOf, storedCpus, visibleFor, wakeAfterRestore, wakeAfterSnapshot, type CpuWish, type Manifest,
 	type Served,
 } from "../src/android-manifest.ts";
-import { VERSIONS } from "../src/android-versions.ts";
+import { VERSIONS, type AndroidVersion } from "../src/android-versions.ts";
 import { RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, type PageBuilds } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
@@ -1713,6 +1713,30 @@ test("receivedRefusal: a 16 phone with kwdisk:android is refused", () => {
 	const e = receivedRefusal(saveManifest({ build: B16 }), "16", BUILDS);
 	assert.ok(e instanceof NotRestored && e.kind === "manifest");
 	assert.equal(e.message, "the saved phone's data disk is kwdisk:android-gpu1, not Android 16's kwdisk:android16-gpu1");
+});
+
+test("liteRefusal: a lite phone is Android 17 at 480p on 4 CPUs, else refused with one text; a full phone is never refused here", () => {
+	const at480 = { width: 480, height: 854, dpi: 213 };
+	assert.equal(liteRefusal(saveManifest({ variant: "lite", display: at480, cpus: 4 }), "17"), null);
+	const refused: Array<[Parameters<typeof saveManifest>[0], AndroidVersion, string]> = [
+		[{ variant: "lite", display: at480, cpus: 4 }, "16", "the saved lite phone is Android 16 at 480x854 on 4 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs"],
+		[{ variant: "lite", display: at480, cpus: 4 }, "15", "the saved lite phone is Android 15 at 480x854 on 4 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs"],
+		[{ variant: "lite", display: { width: 1080, height: 1920, dpi: 480 }, cpus: 4 }, "17", "the saved lite phone is Android 17 at 1080x1920 on 4 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs"],
+		[{ variant: "lite", display: at480, cpus: 8 }, "17", "the saved lite phone is Android 17 at 480x854 on 8 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs"],
+		[{ variant: "lite" }, "17", "the saved lite phone is Android 17 at 1080x2400 on 4 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs"],
+	];
+	for (const [over, v, text] of refused) {
+		const e = liteRefusal(saveManifest(over), v);
+		assert.ok(e instanceof NotRestored && e.kind === "manifest", JSON.stringify(over));
+		assert.equal(e.message, text);
+	}
+	// A full phone (no kind, or full) at any version, size or count: its own checks decide.
+	for (const over of [{}, { variant: "full" as const }, { display: { width: 1080, height: 1920, dpi: 480 }, cpus: 8 }]) {
+		for (const v of ["15", "16", "17"] as const) assert.equal(liteRefusal(saveManifest(over), v), null, `${v} ${JSON.stringify(over)}`);
+	}
+	// A received lite phone is held to it before any write.
+	assert.equal(receivedRefusal(saveManifest({ variant: "lite" }), "17", BUILDS)?.message, "the saved lite phone is Android 17 at 1080x2400 on 4 CPUs: a lite phone is Android 17 at 480x854 on 4 CPUs");
+	assert.equal(receivedRefusal(saveManifest({ variant: "lite", display: at480 }), "17", BUILDS), null);
 });
 
 test("receivedRefusal: a 16 phone on a 16 visit passes", () => {

@@ -9,7 +9,7 @@
 // as a new saved phone of its own Android version (its build's: versionOfImage), whatever version the visit runs, and
 // replaces none.
 
-import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
+import { NotRestored, checkSaveManifest, diskMismatch, liteRefusal, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { saveChoice, versionOfImage, type PageBuilds, type PhoneKinds, type Release } from "./releases.ts";
 import type { SaveWriter, Saved } from "./saved-phone.ts";
@@ -194,7 +194,7 @@ export class OnRelease extends Error {
  * (readFile), its build, kind and memory (one of this page's versions' builds, which is the file's version:
  * versionOfImage, pageBuildMismatch, memoryRefusal; another kept release's is OnRelease, one that no kept release runs
  * says so, and without the releases list the build's or memory's own refusal stands; a lite phone's file stays lite),
- * its data disk (its version's: diskMismatch),
+ * its data disk (its version's: diskMismatch), a lite phone's version, screen and CPUs (LITE's: liteRefusal),
  * whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then its
  * parts are written as a new phone (ctx.add), with no question. Any refusal or failure leaves every saved phone as it
  * was. Resolves to the new phone (its read, key and name) and its version.
@@ -211,8 +211,8 @@ export async function loadFile(f: Blob, ctx: LoadContext): Promise<{ saved: Save
 	}
 	// One of the page's builds (pageBuildMismatch passed), so one version's.
 	const android = versionOfImage(ctx.builds, m.build)!;
-	const disk = diskMismatch(m, android);
-	if (disk) throw disk;
+	const refused = diskMismatch(m, android) ?? liteRefusal(m, android);
+	if (refused) throw refused;
 	await ctx.fits?.(m);
 	const parts = partsOf(m);
 	for (const [i, { what, f: p }] of parts.entries()) {
