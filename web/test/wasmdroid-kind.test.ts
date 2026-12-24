@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-kind.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KIND_KEY, hasPhoneRow, kindCpus, kindHref, pickKind, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
+import { KIND_KEY, hasPhoneRow, kindCpus, pickKind, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
 import { savedCpus } from "../src/android-manifest.ts";
 import { saveManifest } from "./save-manifest.ts";
 import { visitKind } from "../src/wasmdroid-visit.ts";
@@ -62,18 +62,26 @@ test("kind: a continued phone of the other kind (a lite file under a stored Full
 	assert.deepEqual(page.match(/localStorage\.setItem\(RES_KEY, [^)]*\)/g), ["localStorage.setItem(RES_KEY, linkSet.res)", "localStorage.setItem(RES_KEY, res)"]);
 });
 
-test("kind: the pick stores the choice and reloads without lite=1, restore, fresh and cpus; the same kind or a write in progress does nothing", () => {
+test("kind: the pick stores the choice and reloads without lite=1, restore and cpus, start and fresh as written; the same kind or a write in progress does nothing", () => {
 	const mem = new Map<string, string>();
 	const local = { setItem: (k: string, v: string) => void mem.set(k, v), getItem: (k: string) => mem.get(k) ?? null };
 	const loads: string[] = [];
-	const seams = (kind: "full" | "lite", writing = false) => ({ local, reload: (h: string) => void loads.push(h), href: "https://x.test/v12/?android=17&lite=1&wisp=0&cpus=4&restore=/a/set.json&fresh=1", current: kind, writing: () => writing });
+	const seams = (kind: "full" | "lite", writing = false) => ({ local, reload: (h: string) => void loads.push(h), href: "https://x.test/v12/?android=17&lite=1&wisp=0&cpus=4&restore=/a/set.json&fresh=1&start=0", current: kind, writing: () => writing });
 	assert.equal(pickKind("lite", seams("lite")), false);
 	assert.equal(pickKind("full", seams("lite", true)), false);
 	assert.deepEqual([mem.size, loads.length], [0, 0]);
 	assert.equal(pickKind("full", seams("lite")), true);
 	assert.equal(mem.get(KIND_KEY), "full");
-	assert.deepEqual(loads, ["/v12/?wisp=0&android=17"]);
-	assert.equal(kindHref("https://x.test/v12/?lite=1&android=17"), "/v12/?android=17");
+	assert.deepEqual(loads, ["/v12/?wisp=0&fresh=1&start=0&android=17"], "the dev page's start=0 still holds the boot");
+});
+
+test("kind: without storage a Lite pick reloads with lite=1, so the reload runs Lite; a Full pick reloads without it", () => {
+	const loads: string[] = [];
+	const local = { setItem: () => { throw new Error("storage refused"); } };
+	const seams = (current: "full" | "lite") => ({ local, reload: (h: string) => void loads.push(h), href: "https://x.test/v12/?android=17&wisp=0&start=0", current, writing: () => false });
+	assert.equal(pickKind("lite", seams("full")), true);
+	assert.equal(pickKind("full", seams("lite")), true);
+	assert.deepEqual(loads, ["/v12/?wisp=0&start=0&android=17&lite=1", "/v12/?wisp=0&start=0&android=17"]);
 });
 
 test("kind: the Phone row is KindSwitch.tsx, ids kind-full and kind-lite, with the kind's note", async () => {

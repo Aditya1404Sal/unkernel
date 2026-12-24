@@ -26,25 +26,21 @@ export const resPress = (kind: Variant, res: Res): Res | null => (sizeOff(kind, 
 /** The CPU counts a phone of `kind` may run: LITE's alone for a lite one, else `offered` (a fresh boot's). */
 export const kindCpus = (kind: Variant, offered: readonly CpuCount[]): CpuCount[] => (kind === "lite" ? [LITE.cpus] : [...offered]);
 
-/** This page with the kind's own address parameter (lite=1) and the visit's start left out. */
-export const kindHref = (href: string): string => {
-	const u = new URL(href);
-	return releaseHref(u.pathname, u.search, (new URLSearchParams(u.search).get("android") ?? LITE.android) as AndroidVersion, ["lite"]);
-};
-
 /**
  * Picks `kind` for this browser: unless it is the visit's (`current`) or a write of the saved phone runs (`writing`), it
- * is stored and `href` reloads without lite=1 (the stored choice decides) and without the visit's own start (restore,
- * fresh, cpus, start).
+ * is stored and `href` reloads without lite=1 (the stored choice decides), ?cpus= (the kind's own) and ?restore= (another
+ * kind's snapshot); start and fresh stay as written. Where storage refuses, a Lite pick's reload asks for lite=1 itself.
  */
 export function pickKind(kind: Variant, seams: { local: Pick<Storage, "setItem">; reload: (href: string) => void; href: string; current: Variant; writing: () => boolean }): boolean {
 	if (kind === seams.current || seams.writing()) return false;
+	let kept = true;
 	try {
 		seams.local.setItem(KIND_KEY, kind);
 	} catch {
-		// Not kept: the reload runs the address's kind (lite=1), else full.
+		kept = false;
 	}
 	const u = new URL(seams.href);
-	seams.reload(releaseHref(u.pathname, u.search, LITE.android, ["lite", "cpus", "fresh", "start", "restore"]));
+	const href = releaseHref(u.pathname, u.search, LITE.android, ["lite", "cpus", "restore"]);
+	seams.reload(!kept && kind === "lite" ? `${href}&lite=1` : href);
 	return true;
 }
