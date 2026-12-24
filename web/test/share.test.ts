@@ -226,6 +226,21 @@ test("a share end to end", async () => {
 	assert.ok(!JSON.stringify([sent, got, r.getUi]).includes(secret));
 });
 
+test("file and share: a lite phone's share is received as lite", async () => {
+	const r = share({ save: { variant: "lite" } });
+	await r.waiting();
+	r.join();
+	await r.ready();
+	r.send.approve();
+	const [sent, got] = await r.both();
+	assert.equal(sent.kind, "sent");
+	assert.equal(got.kind, "received");
+	if (got.kind !== "received") return;
+	assert.equal(got.manifest.variant, "lite");
+	assert.deepEqual(got.manifest, r.m);
+	assert.equal((await savedIn(r.root)).manifest.variant, "lite");
+});
+
 test("Send waits for approve()", async () => {
 	const r = share();
 	await r.waiting();

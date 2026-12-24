@@ -24,6 +24,15 @@ export const RES: Record<Res, { width: number; height: number; dpi: number }> = 
 /** The sizes upwards, as the Screen switch shows them. */
 export const RES_ORDER: readonly Res[] = ["480", "720", "1080", "1440"];
 
+/** A lite phone: Android 17 only, at 480p and 4 CPUs (its memory: android-manifest.ts PHONE_KINDS.lite). */
+export const LITE: { readonly android: AndroidVersion; readonly res: Res; readonly cpus: CpuCount } = { android: "17", res: "480", cpus: 4 };
+
+/** The kind a visit of version `v` starts: lite where a new tab's address (`newTab`), else the visit's (lite=1), asks for it, on LITE's version only. */
+export function visitKind(v: AndroidVersion, q: URLSearchParams, newTab: Variant | null): Variant {
+	const asked = newTab ?? (q.get("lite") === "1" ? "lite" : "full");
+	return v === LITE.android && asked === "lite" ? "lite" : "full";
+}
+
 /**
  * The set a visit restores when its link names none: version `v`'s set of the screen size `res` (its lite set for a
  * lite pick) when the version has one at `cpus` (VERSIONS[v].saved), else null (a fresh boot).

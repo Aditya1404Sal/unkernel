@@ -60,7 +60,7 @@ import {
 	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices, savedRow, savingRow, switchingTitle,
 	type FilesTab, type Kept, type ResChoice,
 } from "./wasmdroid-text.ts";
-import { resOf, type Circle, type Res } from "./wasmdroid-visit.ts";
+import { resOf, type Circle, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
 /**
@@ -360,6 +360,8 @@ export interface AndroidUi {
 	term: TermUi;
 	/** The visit's Android version, the versions the page serves (ascending), and the landing's Screen note for them (setNote; null: none). */
 	android: AndroidVersion;
+	/** The kind of phone the visit starts (android.ts visitVariant): New phone in a new tab asks for the same. */
+	kind: Variant;
 	versions: readonly AndroidVersion[];
 	freshNote: string | null;
 	/** The Screen switch's sizes for the version at the visit's CPU count, upwards, with their notes (resChoices). */
@@ -410,7 +412,7 @@ export const androidUi = createStore<AndroidUi>({
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
-	android: DEFAULT_ANDROID, versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
+	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown" }, tab: null, saveName: null,
 	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
@@ -615,7 +617,7 @@ export const writesSaved = () => {
 export const shareRuns = () => sends(androidUi.get().share);
 export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
 /** The visit's version, the served versions, the Screen note and sizes (android.ts, once). */
-export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote"> & Partial<Pick<AndroidUi, "sizes">>) => androidUi.set(a);
+export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote"> & Partial<Pick<AndroidUi, "sizes" | "kind">>) => androidUi.set(a);
 /** The other served versions' saved phones (android.ts, once it has read them). */
 export const uiOtherSaves = (otherSaves: readonly AndroidVersion[]) => androidUi.set({ otherSaves });
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */

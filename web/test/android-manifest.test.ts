@@ -28,7 +28,7 @@ import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { LINEAGE_CMDLINE, gpuGl, gpuManifestPart, lineageCmdline, saveGpuSnapshot, scanoutPainter } from "../src/android-gpu.ts";
 import {
-	GUEST_MEMORY_MIB, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, memoryRefusal, saveBuildMismatch,
+	PHONE_KINDS, SAVE_FORMAT, SAVE_MEMORY_MAX_MIB, checkSaveManifest, machineMiB, memoryRefusal, runsHere, saveBuildMismatch, variantOf,
 	CPU_COUNTS, CPUS_KEY, NETWORK_RENEW, NightMode, NotRestored, SCANOUT_WAKE, SCREEN_CHECK_MS, SET_FORMAT, SET_FORMAT_2, SNAPSHOT_FORMAT, alongside, buildIdOf, cpusChosen,
 	cpusMismatch, cpusOffered, diskMismatch, fetchManifest, fetchOk, lookLine, manifestUrlOf, pageBuildMismatch, receivedRefusal,
 	networkMismatch, nightOf, nightToSet, notRestored, pickSnapshot, planOf, quietForSnapshot, readScheme, restoreManifest, restoreTwice, retriesOf, SAVE_NOT_QUIET, saveRefusalText, savedCpus,
@@ -38,7 +38,7 @@ import {
 	type Served,
 } from "../src/android-manifest.ts";
 import { VERSIONS } from "../src/android-versions.ts";
-import { RELEASE_MEMORY_MIB, type PageBuilds } from "../src/releases.ts";
+import { RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, type PageBuilds } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const PAGE = new URL("http://127.0.0.1:8080/android.html?restore=/s/manifest.json");
@@ -1288,6 +1288,21 @@ test("lineageCmdline: the visitor's look as an init argument after LINEAGE_CMDLI
 	assert.ok(light.indexOf("androidboot.kw_look") > light.indexOf(" -- "), "after init's separator");
 });
 
+test("cmdline: a full phone's line is byte for byte v11's; a lite one ends with androidboot.kw_lite=1", () => {
+	for (const night of [null, nightOf(null, false), nightOf("1", false)]) {
+		for (const dpi of [213, 320, 480, 640]) {
+			const full = lineageCmdline(night, dpi);
+			assert.equal(lineageCmdline(night, dpi, false), full);
+			assert.doesNotMatch(full, /kw_lite/);
+			assert.equal(lineageCmdline(night, dpi, true), `${full} androidboot.kw_lite=1`);
+		}
+	}
+	// v11's line for a 1080p phone in the light look, as it boots.
+	assert.equal(lineageCmdline(nightOf(null, false), 480), "console=hvc0 rdinit=/init printk.devkmsg=on kwinput.touch=1 -- androidboot.hardware=virtio androidboot.selinux=permissive " +
+		"androidboot.verifiedbootstate=orange androidboot.lcd_density=480 androidboot.hwui_renderer=skiagl androidboot.nobootanim=1 androidboot.kw_look=light");
+	assert.match(lineageCmdline(null, 213, true), /androidboot\.lcd_density=213 .*androidboot\.kw_lite=1$/);
+});
+
 test("lineageCmdline: the screen's density replaces LINEAGE_CMDLINE's", () => {
 	assert.match(lineageCmdline(null, 480), /androidboot\.lcd_density=480 /);
 	assert.doesNotMatch(lineageCmdline(null, 640), /lcd_density=320/);
@@ -1732,24 +1747,67 @@ test("checkSaveManifest caps a loaded file's machine: its memory at SAVE_MEMORY_
 
 test("checkSaveManifest takes a 2048 MiB save and refuses 8192: a save of more memory than this page's is still a save", () => {
 	assert.equal(SAVE_MEMORY_MAX_MIB, 4096);
-	for (const mib of [2048, GUEST_MEMORY_MIB, GUEST_MEMORY_MIB + 512, SAVE_MEMORY_MAX_MIB]) assert.equal(checkSaveManifest(ofMemory(mib)).memoryMiB, mib, String(mib));
+	for (const mib of [1536, 2048, PHONE_KINDS.full + 512, SAVE_MEMORY_MAX_MIB]) assert.equal(checkSaveManifest(ofMemory(mib)).memoryMiB, mib, String(mib));
 	for (const mib of [SAVE_MEMORY_MAX_MIB + 32, 8192])
 		saveRefused(ofMemory(mib), new RegExp(`^the saved phone's manifest is refused: its machine has ${mib} MiB of memory, more than 4096 MiB$`));
 });
 
-test("GUEST_MEMORY_MIB is RELEASE_MEMORY_MIB: the page runs its release's memory", () => {
-	assert.equal(GUEST_MEMORY_MIB, RELEASE_MEMORY_MIB);
+test("PHONE_KINDS are the release's: full phones of RELEASE_MEMORY_MIB, lite ones of RELEASE_LITE_MEMORY_MIB", () => {
+	assert.deepEqual(PHONE_KINDS, { full: RELEASE_MEMORY_MIB, lite: RELEASE_LITE_MEMORY_MIB });
+	assert.deepEqual(PHONE_KINDS, { full: 2048, lite: 1536 });
 });
 
 test("memoryRefusal still needs an exact match: a save of other memory is never continued here", () => {
-	assert.equal(memoryRefusal({ memoryMiB: GUEST_MEMORY_MIB }), null);
-	for (const mib of [64, GUEST_MEMORY_MIB - 512, GUEST_MEMORY_MIB + 512, SAVE_MEMORY_MAX_MIB]) {
+	assert.equal(memoryRefusal({ memoryMiB: PHONE_KINDS.full }), null);
+	for (const mib of [64, PHONE_KINDS.full - 512, PHONE_KINDS.full + 512, SAVE_MEMORY_MAX_MIB]) {
 		const e = memoryRefusal({ memoryMiB: mib });
-		assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === `the saved phone has ${mib} MiB of memory: this page runs ${GUEST_MEMORY_MIB} MiB`, String(e));
+		assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === `the saved phone has ${mib} MiB of memory: this page runs ${PHONE_KINDS.full} MiB`, String(e));
 	}
-	const e = memoryRefusal({ memoryMiB: 2048 }, 1536);
+	const e = memoryRefusal({ memoryMiB: 2048 }, { full: 1536 });
 	assert.ok(e instanceof NotRestored && e.kind === "manifest" && e.message === "the saved phone has 2048 MiB of memory: this page runs 1536 MiB", String(e));
-	assert.equal(memoryRefusal({ memoryMiB: 1536 }, 1536), null);
+	assert.equal(memoryRefusal({ memoryMiB: 1536 }, { full: 1536 }), null);
+});
+
+test("runsHere: full 2048 and lite 1536; lite 2048, full 1536 and full 4096 are refused, and the text names both numbers", () => {
+	for (const m of [{ memoryMiB: 2048 }, { memoryMiB: 2048, variant: "full" as const }, { memoryMiB: 1536, variant: "lite" as const }]) {
+		assert.equal(runsHere(m), true, JSON.stringify(m));
+		assert.equal(memoryRefusal(m), null, JSON.stringify(m));
+	}
+	const refused: Array<[{ memoryMiB: number; variant?: "full" | "lite" }, number]> = [
+		[{ memoryMiB: 2048, variant: "lite" }, 1536], [{ memoryMiB: 1536, variant: "full" }, 2048], [{ memoryMiB: 1536 }, 2048], [{ memoryMiB: 4096 }, 2048],
+	];
+	for (const [m, page] of refused) {
+		assert.equal(runsHere(m), false, JSON.stringify(m));
+		const e = memoryRefusal(m);
+		assert.ok(e instanceof NotRestored && e.kind === "manifest", JSON.stringify(m));
+		assert.ok(e.message.includes(`${m.memoryMiB} MiB`) && e.message.includes(`${page} MiB`), e.message);
+		if (m.variant === "lite") assert.match(e.message, /lite/);
+	}
+	// A page that runs no lite phone says so.
+	assert.equal(memoryRefusal({ memoryMiB: 1536, variant: "lite" }, { full: 2048 })?.message, "the saved lite phone has 1536 MiB of memory: this page runs no lite phones");
+	assert.equal(memoryRefusal({ memoryMiB: 2048, variant: "lite" })?.message, "the saved lite phone has 2048 MiB of memory: this page runs lite phones of 1536 MiB");
+});
+
+test("manifest: a save without a variant is full; \"tiny\" is refused", () => {
+	const plain = checkSaveManifest(clone());
+	assert.equal("variant" in plain, false);
+	assert.equal(variantOf(plain), "full");
+	for (const variant of ["full", "lite"] as const) {
+		const m = checkSaveManifest({ ...clone(), variant });
+		assert.equal(m.variant, variant);
+		assert.equal(variantOf(m), variant);
+	}
+	for (const variant of ["tiny", "", "Lite", null, 1, ["lite"]])
+		saveRefused({ ...clone(), variant }, /^the saved phone's manifest is refused: its kind .* is neither full nor lite$/);
+});
+
+test("create: a fresh lite phone gets 1536 MiB, a restore its snapshot's size", () => {
+	assert.equal(machineMiB(undefined, "lite"), 1536);
+	assert.equal(machineMiB(undefined, "full"), 2048);
+	for (const variant of ["full", "lite"] as const) {
+		assert.equal(machineMiB({ memory: { byteLength: 1536 * 1048576 } }, variant), 1536, variant);
+		assert.equal(machineMiB({ memory: { byteLength: 2048 * 1048576 } }, variant), 2048, variant);
+	}
 });
 
 test("checkSaveManifest checks the data disk's fields and caps what it unpacks to", () => {

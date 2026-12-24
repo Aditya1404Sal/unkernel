@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { NotRestored, type SaveManifest, type Served } from "../src/android-manifest.ts";
 import type { AndroidVersion } from "../src/android-versions.ts";
-import { savedPhone } from "../src/saved-phone.ts";
+import { isSaved, savedPhone } from "../src/saved-phone.ts";
 import { LEGACY, addPhone, listPhones, newPhoneId, phoneSlot } from "../src/saved-phones.ts";
 import { FILE_MAGIC, OnRelease, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile, type LoadContext } from "../src/wasmdroid-file.ts";
 import { servedBuild, type PageBuilds, type Release } from "../src/releases.ts";
@@ -172,10 +172,10 @@ async function slotHashes(root: FileSystemDirectoryHandle) {
 	return { saved, out };
 }
 
-/** loadFile's context on this page (its builds, its memory, or `over`'s), adding as the page does: a new id each time (addPhone in `root`); `added` names each add's version. */
+/** loadFile's context on this page (its builds, its phones' memory, or `over`'s), adding as the page does: a new id each time (addPhone in `root`); `added` names each add's version. */
 function loading(root: FileSystemDirectoryHandle, over: Partial<LoadContext> = {}) {
 	const added: AndroidVersion[] = [];
-	const ctx: LoadContext = { builds: BUILDS, memoryMiB: MIB, add: (v, m, put) => (added.push(v), addPhone(v, m, put, { id: newPhoneId(), root })), ...over };
+	const ctx: LoadContext = { builds: BUILDS, kinds: { full: MIB }, add: (v, m, put) => (added.push(v), addPhone(v, m, put, { id: newPhoneId(), root })), ...over };
 	return { ctx, added };
 }
 
@@ -298,7 +298,7 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	const v7: Release = { id: "v7", path: "/v7/", date: "2026-12-09", build, images: {}, memoryMiB: 2048, changes: ["Saves."] };
 	const v9: Release = { id: "v9", path: "/v9/", date: "2026-12-12", build, images: {}, memoryMiB: 1536, changes: ["Lighter."] };
 	const page = (releases?: () => Promise<Release[]>) =>
-		loading(root, { memoryMiB: 1536, ...(releases ? { releases } : {}), fits: async () => assert.fail("fits ran"), add: async () => assert.fail("added") }).ctx;
+		loading(root, { kinds: { full: 1536 }, ...(releases ? { releases } : {}), fits: async () => assert.fail("fits ran"), add: async () => assert.fail("added") }).ctx;
 	await assert.rejects(loadFile(f, page(async () => [v7, v9])),
 		(e: unknown) => e instanceof OnRelease && e.release === v7 && e.message === fileOnRelease("v7"));
 	// No kept release of its memory: gone; no list: the memory's own refusal.
@@ -307,8 +307,28 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	await assert.rejects(loadFile(f, page()), refusedWith(/^the saved phone has 2048 MiB of memory: this page runs 1536 MiB$/));
 	assert.equal(anyPhones(tree as Map<string, unknown>), false);
 	// On v7's page (2048 MiB) it loads, without the list.
-	const ok = await loadFile(f, loading(root, { memoryMiB: 2048, releases: async () => assert.fail("the list was read") }).ctx);
+	const ok = await loadFile(f, loading(root, { kinds: { full: 2048 }, releases: async () => assert.fail("the list was read") }).ctx);
 	assert.equal(ok.saved.manifest.memoryMiB, 2048);
+});
+
+test("file and share: a lite phone's file is loaded as lite", async () => {
+	const { root, tree } = fakeOpfs();
+	// saveManifest()'s 64 MiB as a lite phone's, on a page of lite 64 MiB phones beside full 128 MiB ones.
+	const lite = fakeSave({ phoneId: "L", variant: "lite" });
+	const f = await fileOfSave(lite.m, lite.part);
+	const got = await loadFile(f, loading(root, { kinds: { full: 128, lite: MIB } }).ctx);
+	assert.equal(got.saved.manifest.variant, "lite");
+	assert.deepEqual(got.saved.manifest, lite.m);
+	const list = await listPhones("17", { root, locks: fakeLocks() });
+	const listed = list.find((e) => e.key.id === got.key.id)!.saved;
+	assert.ok(isSaved(listed) && listed.manifest.variant === "lite", "the phone listed is lite");
+	// A page that runs no lite phone, or full ones of its memory only, refuses it before any write.
+	const before = [...(tree as Map<string, any>).get("wasmdroid-phones-17").keys()];
+	await assert.rejects(loadFile(f, loading(root, { kinds: { full: MIB }, add: async () => assert.fail("added") }).ctx),
+		refusedWith(/^the saved lite phone has 64 MiB of memory: this page runs no lite phones$/));
+	await assert.rejects(loadFile(f, loading(root, { kinds: { full: 128, lite: 32 }, add: async () => assert.fail("added") }).ctx),
+		refusedWith(/^the saved lite phone has 64 MiB of memory: this page runs lite phones of 32 MiB$/));
+	assert.deepEqual([...(tree as Map<string, any>).get("wasmdroid-phones-17").keys()], before);
 });
 
 test("a saved phone this page cannot read stays; a loaded file is added beside it", async () => {

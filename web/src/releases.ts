@@ -4,14 +4,16 @@
 // and the guest memory its phones run), frozen at its own path (/v7/, /v9/ ...) so that its saved phones keep running;
 // wasmdroid.dev/ shows the latest. The site's list (/releases.json: id, path, date, build, memory, change lines; latest
 // last) is written when the site is assembled, from what each build says of itself: vite.config.ts writes this page's
-// release (RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB, the path it is built for and servedBuild) beside the page. A
-// visit with a saved phone (saveChoice) continues it when its build and memory are this page's, whatever release it
-// names; else it offers the kept release that runs that build and memory (the update card), or says that none does.
+// release (RELEASE, RELEASE_CHANGES, RELEASE_MEMORY_MIB and RELEASE_LITE_MEMORY_MIB, the path it is built for and
+// servedBuild) beside the page. A visit with a saved phone (saveChoice) continues it when its build is this page's and
+// its kind (full or lite) and memory a pair the page runs, whatever release it names; else it offers the kept release
+// that runs that build, kind and memory (the update card), or says that none does.
 // A release serves 17 (`build`) and may serve 15 and 16 beside it, which differ from 17's build by the image (`images`).
 // No runtime imports: vite.config.ts imports this file.
 
 import type { AndroidPage, SaveManifest } from "./android-manifest.ts";
 import type { AndroidVersion, OtherVersion } from "./android-versions.ts";
+import type { Variant } from "./wasmdroid-visit.ts";
 
 /** This page's release, which a saved phone's manifest names (SaveManifest.release). */
 export const RELEASE = "v11";
@@ -23,8 +25,10 @@ export const RELEASE_CHANGES: readonly string[] = [
 	"Several phones, one per tab, on one local network: each has a name, saves, and shows in Saved phones.",
 ];
 
-/** The guest memory this release's phones run (android-manifest.ts GUEST_MEMORY_MIB): part of its build, as a save's memoryMiB. */
+/** The guest memory this release's full phones run (android-manifest.ts PHONE_KINDS): part of its build, as a save's memoryMiB. */
 export const RELEASE_MEMORY_MIB = 2048;
+/** The guest memory of its lite phones (Android 17's low-memory mode). */
+export const RELEASE_LITE_MEMORY_MIB = 1536;
 /** A kept release's memory when /releases.json names none: the releases listed before memory joined the build ran 2048 MiB. */
 const UNLISTED_MEMORY_MIB = 2048;
 
@@ -44,9 +48,23 @@ export interface Release {
 	build: ReleaseBuild;
 	/** The image the guest sees of each version it serves beside 17 ({} for 17 alone): its build is 17's but for that. */
 	images: Partial<Record<OtherVersion, string>>;
-	/** The guest memory its phones run, in MiB (a save's memoryMiB). */
+	/** The guest memory its full phones run, in MiB (a save's memoryMiB). */
 	memoryMiB: number;
+	/** Its lite phones' memory, in MiB; absent: the release runs no lite phone. */
+	liteMemoryMiB?: number;
 	changes: string[];
+}
+
+/** The memory of each kind of phone a page or a release runs (MiB); a kind it does not run is absent. */
+export type PhoneKinds = Readonly<Partial<Record<Variant, number>>>;
+
+/** The kinds a kept release runs. */
+const releaseKinds = (r: Release): PhoneKinds => (r.liteMemoryMiB === undefined ? { full: r.memoryMiB } : { full: r.memoryMiB, lite: r.liteMemoryMiB });
+
+/** Whether `kinds` runs the phone `m`: its kind (absent: full) with exactly its memory. */
+export function runsKind(kinds: PhoneKinds, m: { memoryMiB: number; variant?: Variant }): boolean {
+	const v = m.variant ?? "full";
+	return (v === "full" || v === "lite") && kinds[v] === m.memoryMiB;
 }
 
 /** The versions Release.images may name (android-versions.ts's but 17; no runtime imports here). */
@@ -89,15 +107,15 @@ export function releaseName(raw: string): string {
 }
 
 /**
- * What to offer for the saved phone `m` on a page that serves `builds` with `memoryMiB` of guest memory, given the site's
- * kept `releases` (latest last): continue when its build is one of this page's and its memory this page's (whatever
- * release it names: a page-only fix keeps both); else the update card with the kept release of its build and memory
- * (the one it names, else the newest of them) and the latest; else gone, with the release it names.
+ * What to offer for the saved phone `m` on a page that serves `builds` and runs phones of `kinds`, given the site's
+ * kept `releases` (latest last): continue when its build is one of this page's and its kind and memory a pair the page
+ * runs (whatever release it names: a page-only fix keeps both); else the update card with the kept release of its
+ * build, kind and memory (the one it names, else the newest of them) and the latest; else gone, with the release it names.
  */
-export function saveChoice(m: SaveManifest, builds: PageBuilds, releases: Release[], memoryMiB: number): SaveChoice {
+export function saveChoice(m: Pick<SaveManifest, "build" | "release" | "memoryMiB" | "variant">, builds: PageBuilds, releases: Release[], kinds: PhoneKinds): SaveChoice {
 	const here = versionOfImage(builds, m.build);
-	if (here && m.memoryMiB === memoryMiB) return { kind: "continue", android: here };
-	const runs = releases.filter((r) => versionOfImage(releaseBuilds(r), m.build) && r.memoryMiB === m.memoryMiB);
+	if (here && runsKind(kinds, m)) return { kind: "continue", android: here };
+	const runs = releases.filter((r) => versionOfImage(releaseBuilds(r), m.build) && runsKind(releaseKinds(r), m));
 	const old = runs.find((r) => r.id === m.release) ?? runs.at(-1);
 	const latest = releases.at(-1);
 	return old && latest ? { kind: "update", old, latest, android: versionOfImage(releaseBuilds(old), m.build)! } : { kind: "gone", old: releaseName(m.release) };
@@ -138,6 +156,8 @@ export function parseReleases(json: unknown): Release[] {
 		for (const k of ["image", "virgl", "glue"]) if (!HEX64.test(String(b[k]))) bad(`${r.id} has no SHA-256 for its ${k}`);
 		const memoryMiB = r.memoryMiB === undefined ? UNLISTED_MEMORY_MIB : r.memoryMiB;
 		if (!Number.isSafeInteger(memoryMiB) || memoryMiB <= 0) bad(`${r.id} names a memory (${JSON.stringify(r.memoryMiB)}) that is not a whole number of MiB`);
+		const lite = r.liteMemoryMiB;
+		if (lite !== undefined && (!Number.isSafeInteger(lite) || lite <= 0)) bad(`${r.id} names a lite memory (${JSON.stringify(lite)}) that is not a whole number of MiB`);
 		if (!Array.isArray(r.changes) || !r.changes.every((c: unknown) => typeof c === "string")) bad(`${r.id} has no change lines`);
 		const images = r.images === undefined ? {} : r.images;
 		if (typeof images !== "object" || images === null || Array.isArray(images)) bad(`${r.id} names images that are not an object`);
@@ -145,7 +165,10 @@ export function parseReleases(json: unknown): Release[] {
 			if (!IMAGE_VERSIONS.includes(v as OtherVersion)) bad(`${r.id} names an image of Android ${JSON.stringify(v)}, not 15 or 16`);
 			if (typeof h !== "string" || !HEX64.test(h)) bad(`${r.id} has no SHA-256 for its Android ${v} image`);
 		}
-		return { id: r.id, path: r.path, date: r.date, build: { kernel: b.kernel, image: b.image, virgl: b.virgl, glue: b.glue }, images: { ...images }, memoryMiB, changes: [...r.changes] };
+		return {
+			id: r.id, path: r.path, date: r.date, build: { kernel: b.kernel, image: b.image, virgl: b.virgl, glue: b.glue }, images: { ...images }, memoryMiB,
+			...(lite === undefined ? {} : { liteMemoryMiB: lite }), changes: [...r.changes],
+		};
 	});
 }
 

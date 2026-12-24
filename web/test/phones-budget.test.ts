@@ -6,14 +6,24 @@
 //   node --test web/test/phones-budget.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cpuLock } from "../src/phone-locks.ts";
-import { PHONE_GB, checkPhones, phonesBudget, phonesWarning } from "../src/phones-budget.ts";
+import { cpuLock, memLock } from "../src/phone-locks.ts";
+import { LITE_PHONE_GB, PHONE_GB, checkPhones, phonesBudget, phonesWarning } from "../src/phones-budget.ts";
 import { cpusWarning, memoryWarning } from "../src/wasmdroid-text.ts";
 import { fakeLocks, hold, settle } from "./fake-locks.ts";
 
 test("phonesBudget: counts phones and CPUs from the held CPU locks; other names ignored", () => {
-	assert.deepEqual(phonesBudget([]), { phones: 0, cpus: 0 });
-	assert.deepEqual(phonesBudget(["wasmdroid.cpus:0:4", "wasmdroid.cpus:1:8", "wasmdroid.phone:0", "wasmdroid.store:17", "wasmdroid.cpus:x:4"]), { phones: 2, cpus: 12 });
+	assert.deepEqual(phonesBudget([]), { phones: 0, cpus: 0, gb: 0 });
+	assert.deepEqual(phonesBudget(["wasmdroid.cpus:0:4", "wasmdroid.cpus:1:8", "wasmdroid.phone:0", "wasmdroid.store:17", "wasmdroid.cpus:x:4"]), { phones: 2, cpus: 12, gb: 2 * PHONE_GB });
+});
+
+test("budget: two full and one lite count 6 GB plus LITE_PHONE_GB; a v11 tab's lock counts as full", () => {
+	assert.equal(LITE_PHONE_GB, 3, "a full phone's until lite is measured at idle");
+	const held = [cpuLock(0, 4), memLock(0, 2048), cpuLock(1, 8), memLock(1, 2048), cpuLock(2, 4), memLock(2, 1536), "wasmdroid.phone:2"];
+	assert.deepEqual(phonesBudget(held), { phones: 3, cpus: 16, gb: 6 + LITE_PHONE_GB });
+	// A v11 tab holds its CPU lock alone: a full phone.
+	assert.deepEqual(phonesBudget([cpuLock(0, 4), cpuLock(3, 4), memLock(3, 1536)]), { phones: 2, cpus: 8, gb: PHONE_GB + LITE_PHONE_GB });
+	// A memory lock without its phone's CPU lock is no phone.
+	assert.deepEqual(phonesBudget([memLock(5, 1536)]), { phones: 0, cpus: 0, gb: 0 });
 });
 
 test("phonesWarning: two phones of 4 CPUs on 18 cores: none; 8 + 8 + 4 CPUs on 18 cores: the CPU sentence; four phones on 4 GB: the memory sentence; both joined; no deviceMemory: the CPU rule only", () => {

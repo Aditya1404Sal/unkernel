@@ -455,7 +455,7 @@ test("#new-tab-phone and #phones-warn rendered once", () => {
 
 test("tabs: New phone in a new tab is a link of its own browsing context group whose address asks for a new phone, read once", () => {
 	const pop = readFileSync(`${web}src/components/android/SettingsPopover.tsx`, "utf8");
-	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
+	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	const src = page();
 	assert.ok(!src.includes("new-tab-phone") && !src.includes("openPhoneTab") && !src.includes("window.open("), "no wiring: a link works with or without a machine");
 	// Taken out of the address bar before the page reads it; Next "start" for that load only.
@@ -614,7 +614,7 @@ test("phones: a save reads the phone's status once right after its goesOn; the s
 	const inputs = fnBody(src, "async function setupInputs(");
 	assert.match(inputs, /readPhoneStatus\(vm, \{ pkg: null \}\)/, "no app-under-test keys");
 	assert.match(inputs, /device\.read \? null : deviceSession\.read\(\)\.catch\(\(\) => \{\}\)/, "the device values read first when unread");
-	assert.match(fnBody(src, "async function setupOfSave("), /setupOf\(\{ v: version, res: ui\.ran \?\? ui\.res, cpus: m\.cpus, \.\.\.got, pageZone: Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone \}\)/);
+	assert.match(fnBody(src, "async function setupOfSave("), /setupOf\(\{ v: version, res: ui\.ran \?\? ui\.res, cpus: m\.cpus, memoryMiB: m\.memoryMiB, variant: variantOf\(m\), \.\.\.got, pageZone: Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone \}\)/);
 	// The save does not wait for the read: it ends (uiSaving false), then keepSetup writes the setup.
 	assert.ok(!/await setupOfSave\(/.test(saves), "the save never awaits the read");
 	const end = saves.indexOf("uiSaving(false);"), keep = saves.indexOf("if (setupRead && keptM) setupKept = keepSetup(setupRead, keptM, n, k0, slot0);");
@@ -824,7 +824,7 @@ test("landing: Delete in the drawer of the phone the Continue card names: the ca
 test("tabs: the net spec names the guest address and LAN_CHANNEL with the tab's number", () => {
 	const src = page();
 	const make = fnBody(src, "async function create(");
-	const n = /cpuLock\((androidUi\.get\(\)\.debug\.phone|[\w.]+), cpus\)/.exec(make)![1]!;
+	const n = /holdMachine\(navigator\.locks, (androidUi\.get\(\)\.debug\.phone|[\w.]+), cpus, memoryMiB\)/.exec(make)![1]!;
 	assert.ok(make.includes(`...(net ? { net: { ...net, guest: lanAddress(${n}), lan: { channel: LAN_CHANNEL, n: ${n} } } } : {}),`));
 	assert.ok(src.includes("lan: () => lanShown(androidUi.get())"), "the status file reads the Device tab's rule");
 	assert.ok(!src.includes("lan: () => null"));
@@ -835,5 +835,5 @@ test("tabs: create() keeps the tab's LAN address in androidUi once its machine i
 	assert.ok(make.includes("const run = started;"));
 	assert.ok(make.includes("uiLan(net ? lanAddress(androidUi.get().debug.phone) : null);"));
 	assert.ok(make.indexOf("uiLan(net ?") > make.indexOf("createKernelOn("), "set once the machine is made");
-	assert.match(make, /void vm\.exited\.then\(\(\) => \{\n\t\tcpuHeld\.release\(\);\n\t\tif \(run === started\) uiLan\(null\);/);
+	assert.match(make, /void vm\.exited\.then\(\(\) => \{\n\t\tmachineHeld\.release\(\);\n\t\tif \(run === started\) uiLan\(null\);/);
 });

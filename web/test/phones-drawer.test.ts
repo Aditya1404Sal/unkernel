@@ -26,8 +26,8 @@ import { saveManifest } from "./save-manifest.ts";
 
 const A = "00000000000000a0", B = "00000000000000b0", C = "00000000000000c0", D = "00000000000000d0";
 
-const SETUP_A: PhoneSetup = { android: "17", screen: "1440p", cpus: 4, language: "English (United States)", zone: "Same as this computer (Europe/Helsinki)", location: null, apps: { count: 3, names: ["Etar", "debug-check", "Fossify Gallery"] } };
-const SETUP_B: PhoneSetup = { android: "17", screen: "Small phone 720 × 1280", cpus: 4, language: "Deutsch (Deutschland)", zone: "Helsinki", location: "London", apps: { count: 1, names: ["debug-check"] } };
+const SETUP_A: PhoneSetup = { android: "17", screen: "1440p", cpus: 4, memoryMiB: 2048, variant: "full", language: "English (United States)", zone: "Same as this computer (Europe/Helsinki)", location: null, apps: { count: 3, names: ["Etar", "debug-check", "Fossify Gallery"] } };
+const SETUP_B: PhoneSetup = { android: "17", screen: "Small phone 720 × 1280", cpus: 4, memoryMiB: 2048, variant: "full", language: "Deutsch (Deutschland)", zone: "Helsinki", location: "London", apps: { count: 1, names: ["debug-check"] } };
 
 /** A listed phone by hand: saved at `made` with `bytes`, or (`made` null) one this page cannot read. */
 const entry = (k: PhoneKey, name: string, made: string | null, bytes = 1.4e9, setup: PhoneSetup | null = null): PhoneEntry => ({
@@ -97,8 +97,8 @@ test("exactTime: Thursday 17 December 2026, 16:52", () => {
 const READ: DeviceUi = { ...PHONE_DEBUG_NONE.device, read: true };
 const PAIRS: [string, string][] = [["android", "17"], ["language", "de-DE"], ["zone", "Europe/Helsinki"], ["user_apps", "org.fossify.gallery:7 at.bitfire.etar:4 com.example.debugcheck:1 org.x.y:2"]];
 const APPS: AppRef[] = [{ pkg: "at.bitfire.etar", uid: 10100, label: "Etar" }, { pkg: "org.fossify.gallery", uid: 10101, label: "Fossify Gallery" }, { pkg: "org.x.y", uid: 10102, label: null }];
-const setup = (device: Partial<DeviceUi>, o: { res?: "1080" | "1440"; pairs?: [string, string][] | { error: string } } = {}) =>
-	setupOf({ v: "17", res: o.res ?? "1080", cpus: 4, device: { ...READ, ...device }, pairs: o.pairs ?? PAIRS, apps: APPS, pageZone: "Europe/Helsinki" });
+const setup = (device: Partial<DeviceUi>, o: { res?: "480" | "1080" | "1440"; pairs?: [string, string][] | { error: string }; memoryMiB?: number; variant?: "full" | "lite" } = {}) =>
+	setupOf({ v: "17", res: o.res ?? "1080", cpus: 4, memoryMiB: o.memoryMiB ?? 2048, variant: o.variant ?? "full", device: { ...READ, ...device }, pairs: o.pairs ?? PAIRS, apps: APPS, pageZone: "Europe/Helsinki" });
 
 test("setupOf: each screen pick's words, a language and a zone by their labels, auto with the page's zone, a city, a custom location, apps by label then package, no apps on an error", () => {
 	assert.equal(setup({ screen: { preset: "small" } }).screen, "Small phone 720 × 1280");
@@ -119,7 +119,9 @@ test("setupOf: each screen pick's words, a language and a zone by their labels, 
 	assert.equal(setup({ loc: { kind: "city", city: "London, United Kingdom" } }).location, "London");
 	assert.equal(setup({ loc: { kind: "custom", lat: 60.1, lon: 24.9 } }).location, "60.1, 24.9");
 	const s = setup({});
-	assert.deepEqual([s.android, s.cpus], ["17", 4]);
+	assert.deepEqual([s.android, s.cpus, s.memoryMiB, s.variant], ["17", 4, 2048, "full"]);
+	const lite = setup({}, { res: "480", memoryMiB: 1536, variant: "lite" });
+	assert.deepEqual([lite.memoryMiB, lite.variant], [1536, "lite"], "the save's memory and kind");
 	assert.deepEqual(s.apps, { count: 4, names: ["Fossify Gallery", "Etar", "com.example.debugcheck"] }, "a label where the panel knows the app, else its package; three at most");
 	assert.deepEqual(setup({}, { pairs: [["language", "en-US"]] }).apps, { count: 0, names: [] }, "no user_apps line: none");
 	assert.equal(setup({}, { pairs: { error: "no answer within 10 s" } }).apps, null, "not known");

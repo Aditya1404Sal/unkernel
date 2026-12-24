@@ -30,9 +30,10 @@ import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
-import { RELEASE_MEMORY_MIB, servedBuild, versionOfImage, type PageBuilds, type ReleaseBuild } from "./releases.ts";
+import { RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, runsKind, servedBuild, versionOfImage, type PageBuilds, type PhoneKinds, type ReleaseBuild } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
 import { coresNote } from "./wasmdroid-text.ts";
+import type { Variant } from "./wasmdroid-visit.ts";
 
 export const MiB = (n: number) => (n / 1048576).toFixed(1);
 /** A SHA-256 (hex) shortened for a message. */
@@ -167,6 +168,8 @@ export interface SaveManifest {
 	made: string;
 	cpus: number;
 	memoryMiB: number;
+	/** The phone's kind: Android 17's lite phone, or full (absent: full, as every save before v12). */
+	variant?: Variant;
 	display: { width: number; height: number; dpi?: number };
 	scheme?: Scheme;
 	gpuSaved: SavedGpu;
@@ -191,8 +194,13 @@ const PIECE_MAX = 256 * 1048576;
 /** A head's raw size: it holds the GPU blob (about 160 MB raw), and a continue allocates it before it unpacks. */
 export const HEAD_RAW_MAX = 512 * 1048576;
 const TOTAL_MAX = 4 * 1024 ** 3;
-/** The guest memory this page runs (a fresh boot's; a saved phone's must be the same): its release's. */
-export const GUEST_MEMORY_MIB = RELEASE_MEMORY_MIB;
+/** The guest memory of each kind of phone this page runs (a fresh boot's; a saved phone's must be its kind's): its release's. */
+export const PHONE_KINDS: Readonly<Record<Variant, number>> = { full: RELEASE_MEMORY_MIB, lite: RELEASE_LITE_MEMORY_MIB };
+/** A save's kind: its variant, else full. */
+export const variantOf = (m: { variant?: Variant }): Variant => m.variant ?? "full";
+/** The memory of a machine in MiB: a restore's is its snapshot's, a fresh boot's its kind's (PHONE_KINDS). */
+export const machineMiB = (restore: { memory: { byteLength: number } } | undefined, variant: Variant): number =>
+	restore ? restore.memory.byteLength / 1048576 : PHONE_KINDS[variant];
 /** A saved phone's memory at most: one of more than this page's is still a save, which another release runs. */
 export const SAVE_MEMORY_MAX_MIB = 4096;
 /** A saved phone's data disk at most: the disk's size, and its kwsparse image once gunzipped (a continue holds it whole). */
@@ -230,6 +238,7 @@ export function checkSaveManifest(m: unknown): SaveManifest {
 	if (Number.isNaN(Date.parse(o.made))) bad(`its time ${JSON.stringify(o.made.slice(0, 40))} is not a time`);
 	if (!whole(o.cpus) || !whole(o.memoryMiB)) bad(`its machine is no machine (cpus ${JSON.stringify(o.cpus)}, memoryMiB ${JSON.stringify(o.memoryMiB)})`);
 	if (o.memoryMiB > SAVE_MEMORY_MAX_MIB) bad(`its machine has ${o.memoryMiB} MiB of memory, more than ${SAVE_MEMORY_MAX_MIB} MiB`);
+	if (o.variant !== undefined && o.variant !== "full" && o.variant !== "lite") bad(`its kind ${JSON.stringify(o.variant)} is neither full nor lite`);
 	if (!whole(o.display?.width) || !whole(o.display?.height) || o.display.width > 8192 || o.display.height > 8192) bad("no display size");
 	if (o.display.dpi !== undefined && (!whole(o.display.dpi) || o.display.dpi < DPI_MIN || o.display.dpi > DPI_MAX)) bad(`its screen's density ${JSON.stringify(o.display.dpi)} is not one from ${DPI_MIN} to ${DPI_MAX}`);
 	if (typeof o.build !== "object" || o.build === null || !/^[0-9a-f]+$/.test(String(o.build.kernel))) bad("no kernel build id");
@@ -946,9 +955,15 @@ export function savedCpus(m: SaveManifest, offered: readonly CpuCount[], cores: 
 	return { cpus, why: coresNote(cpus, coresOf(cores)), offered: CPU_COUNTS.filter((n) => n === cpus || offered.includes(n)) };
 }
 
-/** A saved phone whose memory is not the guest memory this page runs (`mib`), refused ("manifest"), else null. */
-export function memoryRefusal(m: Pick<SaveManifest, "memoryMiB">, mib = GUEST_MEMORY_MIB): NotRestored | null {
-	return m.memoryMiB === mib ? null : new NotRestored("manifest", `the saved phone has ${m.memoryMiB} MiB of memory: this page runs ${mib} MiB`);
+/** Whether this page runs the saved phone `m`: its kind and memory are one of PHONE_KINDS' pairs. */
+export const runsHere = (m: { memoryMiB: number; variant?: Variant }): boolean => runsKind(PHONE_KINDS, m);
+
+/** A saved phone whose kind and memory are no pair of `kinds` (this page's: PHONE_KINDS), refused ("manifest"), else null. */
+export function memoryRefusal(m: { memoryMiB: number; variant?: Variant }, kinds: PhoneKinds = PHONE_KINDS): NotRestored | null {
+	if (runsKind(kinds, m)) return null;
+	if (variantOf(m) !== "lite") return new NotRestored("manifest", `the saved phone has ${m.memoryMiB} MiB of memory: this page runs ${kinds.full} MiB`);
+	const runs = kinds.lite === undefined ? "no lite phones" : `lite phones of ${kinds.lite} MiB`;
+	return new NotRestored("manifest", `the saved lite phone has ${m.memoryMiB} MiB of memory: this page runs ${runs}`);
 }
 
 /**

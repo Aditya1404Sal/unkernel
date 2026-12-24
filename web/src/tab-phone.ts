@@ -15,6 +15,7 @@ import { PHONE_N_KEY, heldNames, holdLock, tryLock, type Held } from "./phone-lo
 import { madeUpName, sameName } from "./phone-names.ts";
 import { isSaved } from "./saved-phone.ts";
 import { LEGACY, newPhoneId, phoneLock, type PhoneEntry, type PhoneKey } from "./saved-phones.ts";
+import { RES_ORDER, type Res, type Variant } from "./wasmdroid-visit.ts";
 
 /** sessionStorage: the phone id the drawer opened. */
 export const OPEN_KEY = "wasmdroid.open";
@@ -154,25 +155,32 @@ export async function claimAgentPhone(o: {
 	}
 }
 
-/** New phone in a new tab's address: version `v` of page `path`, asking for a new phone (takeNewTab). */
-export const newTabHref = (path: string, v: AndroidVersion): string => `${path}?android=${v}&new=1`;
+/** New phone in a new tab's address: version `v` of page `path`, asking for a new phone (takeNewTab) of the screen size and kind `o` names. */
+export const newTabHref = (path: string, v: AndroidVersion, o: { res?: Res; variant?: Variant } = {}): string =>
+	`${path}?android=${v}&new=1${o.res ? `&screen=${o.res}` : ""}${o.variant === "lite" ? "&lite=1" : ""}`;
+
+/** A new tab's ask: its screen size (null: none the site runs, or none named) and its kind. */
+export type NewTab = { res: Res | null; variant: Variant };
 
 /**
- * Whether this load's address asks for a new phone (newTabHref's new=1): read once, taken out of the address bar, and
- * any copy of another tab's number, phone or opened phone dropped from sessionStorage.
+ * Whether this load's address asks for a new phone (newTabHref's new=1, with its screen= and lite=): read once, all
+ * three taken out of the address bar, and any copy of another tab's number, phone or opened phone dropped from
+ * sessionStorage; null when it does not.
  */
 export function takeNewTab(g: {
 	location: { href: string }; history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
 	sessionStorage: Pick<Storage, "removeItem">;
-}): boolean {
-	const url = new URL(g.location.href);
-	if (url.searchParams.get("new") !== "1") return false;
-	url.searchParams.delete("new");
+}): NewTab | null {
+	const url = new URL(g.location.href), q = url.searchParams;
+	if (q.get("new") !== "1") return null;
+	const screen = q.get("screen");
+	const asked: NewTab = { res: RES_ORDER.find((r) => r === screen) ?? null, variant: q.get("lite") === "1" ? "lite" : "full" };
+	for (const k of ["new", "screen", "lite"]) q.delete(k);
 	g.history.replaceState(g.history.state, "", url.pathname + url.search + url.hash);
 	try {
 		for (const k of [PHONE_N_KEY, TAB_PHONE_KEY, OPEN_KEY]) g.sessionStorage.removeItem(k);
 	} catch { /* no session storage: nothing was copied */ }
-	return true;
+	return asked;
 }
 
 /**

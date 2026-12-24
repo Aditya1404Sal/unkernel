@@ -101,6 +101,24 @@ test("statusDownload: the file's [agent] section is the tab's phone's AI state",
 	assert.match(await saved!.text(), /\[agent\]\nlink: on\nai: driving\ninternet: ai program\n/);
 });
 
+test("status: names the variant and memory", async () => {
+	const dev = (o: Partial<StatusInput>) => sectionOf(statusText(input(o)), "device");
+	assert.match(dev({ kind: { variant: "lite", memoryMiB: 1536 } }), /^\[device\]\nkind: lite\nmemory: 1536 MiB\nscreen: /);
+	assert.match(dev({ kind: { variant: "full", memoryMiB: 2048 } }), /^\[device\]\nkind: full\nmemory: 2048 MiB\nscreen: /);
+	assert.match(dev({ kind: { variant: "lite", memoryMiB: 1536 }, device: { ...DEVICE, read: false } }), new RegExp(`^\\[device\\]\\nkind: lite\\nmemory: 1536 MiB\\n${DEVICE_UNREAD.replace(".", "\\.")}\\n`));
+	// No running phone: neither line.
+	assert.doesNotMatch(dev({}), /kind:|memory:/);
+	assert.doesNotMatch(dev({ kind: null }), /kind:|memory:/);
+	// The download's file takes them from the running phone.
+	const { vm } = fakeVm();
+	let saved: Blob | null = null;
+	await statusDownload({
+		phone: () => 0, vm: () => vm, facts: async () => FACTS, state: () => ({ ...PHONE_DEBUG_NONE, device: DEVICE }), device: async () => {}, res: () => "480",
+		recentLog: async () => null, lan: () => null, now: () => MADE, save: (b) => void (saved = b), kind: () => ({ variant: "lite", memoryMiB: 1536 }),
+	}).download();
+	assert.match(await saved!.text(), /\n\[device\]\nkind: lite\nmemory: 1536 MiB\nscreen: This phone \(default\), 480 × 854 px · 213 dpi\n/);
+});
+
 test("statusText: the page section is reportText's lines for the same facts", () => {
 	const t = statusText(input());
 	assert.equal(sectionOf(t, "page"), `[page]\n${reportText({ ...FACTS, what: "status" })}`);

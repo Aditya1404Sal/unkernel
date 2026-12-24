@@ -13,7 +13,7 @@ import { savedGpuUrl } from "../src/wasmdroid-gpu-check.ts";
 import type { StoreItem } from "../src/wasmdroid-store.ts";
 import { VERSIONS, type AndroidVersion, type VersionFacts } from "../src/android-versions.ts";
 import {
-	RES, RES_ORDER, answerKind, defaultRestore, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems,
+	LITE, RES, RES_ORDER, answerKind, defaultRestore, frontBytesOf, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, visitKind,
 	type OldHold,
 } from "../src/wasmdroid-visit.ts";
 
@@ -106,6 +106,23 @@ test("defaultRestore: 720p and 480p boot fresh on every version until their sets
 		assert.equal(defaultRestore(v, "480", 4, "lite"), null, `${v} lite`);
 	}
 });
+test("visitKind: lite=1 on a plain visit's address or a new tab's runs a lite phone on Android 17; 15 and 16 ignore it; a lite phone is 480p and 4 CPUs", () => {
+	const q = (s: string) => new URLSearchParams(s);
+	// A save script's dev page, a plain visit, and a new tab's lite (taken out of the address before this reads it).
+	assert.equal(visitKind("17", q("android=17&fresh=1&wisp=ws://127.0.0.1:8487/&cpus=4&lite=1"), null), "lite");
+	assert.equal(visitKind("17", q("lite=1"), null), "lite");
+	assert.equal(visitKind("17", q(""), "lite"), "lite");
+	// A new tab's kind is its own, whatever is left in the address.
+	assert.equal(visitKind("17", q("lite=1"), "full"), "full");
+	for (const v of ["15", "16"] as const) {
+		assert.equal(visitKind(v, q("lite=1"), null), "full", v);
+		assert.equal(visitKind(v, q(""), "lite"), "full", v);
+	}
+	for (const s of ["", "lite=0", "lite=true", "lite=", "lite=1x", "Lite=1"]) assert.equal(visitKind("17", q(s), null), "full", s);
+	assert.deepEqual(LITE, { android: "17", res: "480", cpus: 4 });
+	assert.deepEqual(RES[LITE.res], { width: 480, height: 854, dpi: 213 });
+});
+
 test("defaultRestore: a lite pick restores the version's liteSet, and boots fresh while it is null", () => {
 	const LITE = "/lineage/v12/17/480-lite/set.json";
 	const with17 = (f: Partial<VersionFacts>): Record<AndroidVersion, VersionFacts> => ({ ...VERSIONS, "17": { ...VERSIONS["17"], ...f } });

@@ -10,7 +10,7 @@ import { LINE_CHARS, fullLogText } from "./android-logcat.ts";
 import { SH } from "./android-term.ts";
 import { AGENT_NONE, type AdbUi, type AgentUi, type AppRef, type CrashRow, type DeviceUi, type PhoneDebug } from "./android-ui.ts";
 import { nameForFile } from "./phone-names.ts";
-import { RES, type Res } from "./wasmdroid-visit.ts";
+import { RES, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { reportText, type ReportFacts } from "./wasmdroid-report.ts";
 import { NET_NAMES, NET_NOTES, SCREEN_NAMES, SCREEN_SIZE, STATUS_AGENT } from "./wasmdroid-text.ts";
 
@@ -109,6 +109,8 @@ export interface StatusInput {
 	agent?: AgentUi;
 	/** The running phone's own screen, which "This phone" is. */
 	own?: { width: number; height: number; dpi: number };
+	/** The running phone's kind and its machine's memory; null or absent: no machine yet. */
+	kind?: { variant: Variant; memoryMiB: number } | null;
 }
 
 /** Every kwdisk: name and the tab's phone id (exact value) go out of the file. */
@@ -139,7 +141,7 @@ export const STATUS_NOTE = "The page adds no IDs, keys or internet addresses. Th
 /** The [device] section's line when the phone's own values were not read. */
 export const DEVICE_UNREAD = "The phone's own values could not be read.";
 
-/** The file's text: its header, then [page], [phone], [device], [adb] and [app], then the full log. */
+/** The file's text: its header, then [page], [phone], [device] (the phone's kind and memory first), [adb] and [app], then the full log. */
 export function statusText(s: StatusInput): string {
 	const zoneLabel = ZONES.find((z) => z.id === s.device.tz)?.label ?? s.device.tz;
 	const zone = s.device.tz === "auto" ? `${zoneLabel} (${s.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone})` : zoneLabel;
@@ -148,6 +150,7 @@ export function statusText(s: StatusInput): string {
 	out.push(...section("page", [reportText({ ...s.page, what: "status" })]));
 	out.push(...section("phone", Array.isArray(s.phone) ? s.phone.map(([k, v]) => `${k}: ${v}`) : [`error: ${s.phone.error}`]));
 	out.push(...section("device", [
+		...(s.kind ? [`kind: ${s.kind.variant}`, `memory: ${s.kind.memoryMiB} MiB`] : []),
 		...(s.device.read ? [
 			`screen: ${screenText(s.device.screen, s.own)}`,
 			`language: ${LANGUAGES.find((l) => l.tag === s.device.lang)?.label ?? s.device.lang}`,
@@ -182,6 +185,8 @@ export function statusDownload(o: {
 	state: () => PhoneDebug;
 	/** The tab's phone's AI state. */
 	agent?: () => AgentUi;
+	/** The running phone's kind and memory (StatusInput.kind). */
+	kind?: () => StatusInput["kind"];
 	/** Reads the phone's own screen, language, zone and location into the state. */
 	device: () => Promise<void>;
 	res: () => Res;
@@ -212,7 +217,7 @@ export function statusDownload(o: {
 		d = o.state();
 		const page = await o.facts();
 		const made = (o.now ?? (() => new Date()))();
-		const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan(), phoneId: o.phoneId?.() ?? null, own: RES[o.res()], ...(o.agent ? { agent: o.agent() } : {}) });
+		const text = statusText({ made, page, phone, n: o.phone(), device: d.device, adb: d.adb, app: d.app, rows: d.crashes, appLog, lan: o.lan(), phoneId: o.phoneId?.() ?? null, own: RES[o.res()], ...(o.agent ? { agent: o.agent() } : {}), ...(o.kind ? { kind: o.kind() } : {}) });
 		o.save(new Blob([text], { type: "text/plain" }), statusName(d.app, made, o.name?.() ?? null));
 	}
 	return {

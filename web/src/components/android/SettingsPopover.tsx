@@ -13,7 +13,8 @@
 //   Download (#row-download, beside it: the same save, then its download as one file); each tile's title says what it does;
 // - Saved phones (#saved-phones, with how many): opens or closes the saved-phones drawer (PhonesDrawer.tsx) beside the
 //   phone (stacked: under the slim row, More closing); Esc on it closes the drawer;
-// - New phone in a new tab (#new-tab-phone): a link to this page's version that asks for a new phone (newTabHref),
+// - New phone in a new tab (#new-tab-phone): a link to this page's version that asks for a new phone of this tab's
+//   screen size and kind (newTabHref),
 //   opened with noopener, so the new tab is its own browsing context group (its own process and main thread);
 // - Restart Android (#restart, a tile on a wide page), with what it does (with a saved phone: that the reload offers it
 //   again); it asks first (RestartQuestion.tsx), and waits while a save runs (android-ui.ts reloadWith);
@@ -115,6 +116,9 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 	const report = useAndroidUi((s) => s.report);
 	const canSave = useAndroidUi((s) => s.canSave);
 	const android = useAndroidUi((s) => s.android);
+	// A new tab's phone is of this tab's chosen size and kind.
+	const res = useAndroidUi((s) => s.res);
+	const kind = useAndroidUi((s) => s.kind);
 	const saving = useAndroidUi((s) => s.saving);
 	const naming = useAndroidUi((s) => s.saveName !== null);
 	const saveProgress = useAndroidUi((s) => s.saveProgress);
@@ -140,7 +144,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<SavedPhones />
 			<div className="cc-newtab">
-				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android)} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
+				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android, { res, variant: kind })} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
 				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
 			</div>
 			<hr className="cc-rule cc-rule-1" />

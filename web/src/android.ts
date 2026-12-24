@@ -187,9 +187,9 @@ import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
-	CPU_COUNTS, CPUS_KEY, GUEST_MEMORY_MIB, MiB, NightMode, NotRestored, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, memoryRefusal, nightOf, notRestored, planOf,
+	CPU_COUNTS, CPUS_KEY, MiB, NightMode, NotRestored, PHONE_KINDS, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, lookLine, machineMiB, memoryRefusal, nightOf, notRestored, planOf,
 	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
-	sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, visibleFor, visitCpus,
+	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
@@ -213,12 +213,12 @@ import { gpuOk, inFrame, isBrave, memoHeaders, pageHeaders, reportLinks, staleSt
 import { fileNameOf, memoryStore, openStore, askPersist, type Store, type StoreItem } from "./wasmdroid-store.ts";
 import { isSaved, savedIdle, type PhoneSlot, type SaveWriter, type Saved } from "./saved-phone.ts";
 import { LEGACY, addPhone, freePhone, listPhones, newPhoneWriter, phoneDisk, phoneLock, phoneSlot, readInfo, removePhone, sweepDisks, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "./saved-phones.ts";
-import { LAN_CHANNEL, PHONES_CHANNEL, PHONE_N_KEY, lanAddress, cpuLock, heldNames, holdLock, holdStore, phonesMessage, storeLock, takePhoneNumber, whileFree, type Held, type PhonesMessage } from "./phone-locks.ts";
+import { LAN_CHANNEL, PHONES_CHANNEL, PHONE_N_KEY, lanAddress, heldNames, holdLock, holdMachine, holdStore, phonesMessage, storeLock, takePhoneNumber, whileFree, type Held, type PhonesMessage } from "./phone-locks.ts";
 import { askRename, drawerAtNext, drawerGroups, renameInfo, renamePhone, runsOf, sameKey, setupOf, takeDrawerFlag, type DrawerRow } from "./phones-drawer.ts";
 import { checkPhones } from "./phones-budget.ts";
 import { madeUpName } from "./phone-names.ts";
 import { OPEN_KEY, TAB_PHONE_KEY, claimAgentPhone, claimOpened, claimPhone, newKey, phoneClaim, releaseAfter, takeNewTab, type TabPick } from "./tab-phone.ts";
-import { RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, type Answer, type OldHold, type OldHoldEvent, type Res, type Variant } from "./wasmdroid-visit.ts";
+import { LITE, RES, answerKind, kernelItem, oldHoldAfter, pieceItems, pruneKeep, resOf, resOfDisplay, restingUntil, totalBytes, visitItems, visitKind, type Answer, type OldHold, type OldHoldEvent, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { keepForReload, secretOf, takeShareSecret, usedRooms } from "./share-key.ts";
 import { browserEnv, shareReceive, shareSend, type GetOutcome, type GetState, type SendOutcome, type SendState, type Via } from "./share.ts";
 
@@ -260,6 +260,11 @@ const visitVersion = versionOf({
 	stored: (() => { try { return localStorage.getItem(ANDROID_KEY); } catch { return null; } })(),
 });
 const version = visitVersion.v;
+/** The kind of phone the visit starts: lite on 17 where its address asks for one (lite=1, or a new tab's: visitKind), at LITE's screen and CPUs. */
+const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null);
+/** The kind of phone the tab runs or starts (enterPhone: the visit's, or a continued save's), and its machine's memory once made (create). */
+let phoneKind: Variant = visitVariant;
+let phoneMiB: number | null = null;
 if (visitVersion.store) {
 	try {
 		localStorage.setItem(ANDROID_KEY, version);
@@ -324,20 +329,17 @@ const storedRes = (): Res => {
 		return "1080";
 	}
 };
-/** LineageOS's screen (the chosen size's: useScreen at Start), and the machine a fresh boot gets: bootCpus and MEMORY_MIB (a restore gets its snapshot's CPUs and memory). */
+/** LineageOS's screen (the chosen size's: useScreen at Start), and the machine a fresh boot gets: bootCpus and its kind's memory (a restore gets its snapshot's CPUs and memory). */
 let W: number = RES["1080"].width, H: number = RES["1080"].height, DPI: number = RES["1080"].dpi;
-const MEMORY_MIB = GUEST_MEMORY_MIB;
 const DEV = import.meta.env.DEV;
-/** The visit's wish for a CPU count (cpusChosen): ?cpus=, else the stored choice, and this machine's cores. */
-const cpuWish: CpuWish = { param: q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
+/** The visit's wish for a CPU count (cpusChosen): ?cpus= (a lite visit's LITE.cpus), else the stored choice, and this machine's cores. */
+const cpuWish: CpuWish = { param: visitVariant === "lite" ? String(LITE.cpus) : q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
 /** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow. */
 const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 /** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
 const visitCounts: CpuCounts = visitCpus(version, cpuWish);
-uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus), sizes: resChoices(version, visitCounts.cpus) });
-/** The kind of phone a visit starts: full, the only kind the landing offers. */
-const visitVariant: Variant = "full";
+uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus), sizes: resChoices(version, visitCounts.cpus), kind: visitVariant });
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -510,7 +512,7 @@ function startLink(vm: WorkerKernel) {
 	const net = (agentNetNow = agentNet({ vm: () => vm, servers: wispServers }));
 	setAgentLinkApi(agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
-		facts: () => ({ name: androidUi.get().tab?.name ?? "phone", android: version, lite: false, screen: { w: W, h: H, dpi: DPI } }),
+		facts: () => ({ name: androidUi.get().tab?.name ?? "phone", android: version, lite: phoneKind === "lite", screen: { w: W, h: H, dpi: DPI } }),
 		net, ui: (l) => uiAgentLink(phone, l, net.via), row: (r) => uiLinkRow(phone, r),
 	}));
 }
@@ -536,7 +538,7 @@ function startOpenedLink() {
 	const net = (agentNetNow = agentNet({ vm: () => { if (!linkVm) throw new Error("no phone runs"); return linkVm; }, servers: wispServers }));
 	const link = agentLink({
 		env: browserEnv, page: new URL(location.href), human: () => humanChecked, session: agent, clock: agentClock,
-		facts: () => ({ name: androidUi.get().tab?.name ?? run.name, android: version, lite: run.facts.lite, screen: { w: W, h: H, dpi: DPI } }),
+		facts: () => ({ name: androidUi.get().tab?.name ?? run.name, android: version, lite: phoneKind === "lite", screen: { w: W, h: H, dpi: DPI } }),
 		net, ui: (l) => uiAgentLink(phone, l, net.via), row: (r) => uiLinkRow(phone, r),
 		opened: {
 			secret: run.secret, fp: run.facts.fp, starting: () => !openedRan,
@@ -610,6 +612,7 @@ const statusSession = statusDownload({ phone: () => androidUi.get().debug.phone,
 	vm: () => netVm, facts: async () => reportFacts("status", await seenHeaders()), state: () => phoneDebugOf(androidUi.get()), agent: () => agentOf(androidUi.get(), androidUi.get().debug.phone),
 	device: () => deviceSession.read(), res: () => phoneRes(androidUi.get()), phoneId: () => androidUi.get().tab?.id ?? null,
 	recentLog: () => debug.recentLog(), save: (blob, name) => void downloadBlob(blob, name, "status", false, false), name: () => androidUi.get().tab?.name ?? null, lan: () => lanShown(androidUi.get()),
+	kind: () => (phoneMiB === null ? null : { variant: phoneKind, memoryMiB: phoneMiB }),
 });
 setStatusApi(statusSession);
 // adb through the person's relay: looked for only on Allow adb and Check again; the tab's phone is the store's.
@@ -1237,7 +1240,7 @@ async function readGles(vm: KernelHandle, gpu: AndroidGpuFacts, tries = 6) {
 let started = 0;
 
 /**
- * The machine, booted (no `restore`: bootCpus and MEMORY_MIB) or restored from a snapshot (a set's or the saved
+ * The machine, booted (no `restore`: bootCpus and phoneKind's memory, its lite switch for a lite phone) or restored from a snapshot (a set's or the saved
  * phone's: its CPUs and memory, which snapshotMismatch or savedSnapshotMismatch has checked against its manifest), in
  * worker mode in GPU mode, on the page's kernel, image and GL renderer, with the sound card when soundOf says so.
  */
@@ -1249,15 +1252,15 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 	const sound = soundOf(restore, soundSink);
 	soundStatus(sound, restore);
 	const kernelUrl = new URL(s.kernel.url, PAGE);
-	// The CPUs this phone uses stay held until its machine ends, so every tab can count the phones.
+	// The CPUs and memory this phone uses stay held until its machine ends, so every tab can count the phones.
 	const cpus = restore ? restore.cpus ?? 1 : bootCpus.cpus;
-	const cpuHeld = await holdLock(navigator.locks, cpuLock(androidUi.get().debug.phone, cpus));
+	const memoryMiB = machineMiB(restore, phoneKind);
+	const machineHeld = await holdMachine(navigator.locks, androidUi.get().debug.phone, cpus, memoryMiB);
 	void phonesCheck();
 	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
 	const vm = await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
 		worker: true, cpus, kernel: await kernelBytes(s),
-		memoryMiB: restore ? restore.memory.byteLength / 1048576 : MEMORY_MIB,
-		vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI), restore: onDisk, transferRestore: true, sound,
+		memoryMiB, vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI, !restore && phoneKind === "lite"), restore: onDisk, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...disk }],
 		...(net ? { net: { ...net, guest: lanAddress(androidUi.get().debug.phone), lan: { channel: LAN_CHANNEL, n: androidUi.get().debug.phone } } } : {}),
@@ -1274,12 +1277,13 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 			if (st.mouse) mark("mouse_open");
 			if (st.tablet) mark("touch_open");
 		},
-	}).catch((e) => { cpuHeld.release(); throw e; }) as WorkerKernel;
+	}).catch((e) => { machineHeld.release(); throw e; }) as WorkerKernel;
 	// A later machine of this tab (a retry, a restart) keeps its own address when this one's end comes after its start.
 	const run = started;
+	phoneMiB = memoryMiB;
 	uiLan(net ? lanAddress(androidUi.get().debug.phone) : null);
 	void vm.exited.then(() => {
-		cpuHeld.release();
+		machineHeld.release();
 		if (run === started) uiLan(null);
 		return phonesCheck();
 	});
@@ -1309,7 +1313,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	const cut = sizeMismatch("image", distroUrl, length === null ? null : Number(length), s.distro.size);
 	if (cut) throw cut;
 	await resetDataDisk(disk);
-	status("stage", `booting: ${bootCpus.cpus} CPUs, ${MEMORY_MIB} MiB, a fresh data disk (the phone's own store)`);
+	status("stage", `booting: ${bootCpus.cpus} CPUs, ${machineMiB(undefined, phoneKind)} MiB${phoneKind === "lite" ? ", lite" : ""}, a fresh data disk (the phone's own store)`);
 	return create(s);
 }
 
@@ -1423,9 +1427,9 @@ function openOf(): { id: string | null; drawer: boolean } {
 	}
 }
 
-/** This page runs saved phone `e`: its build and memory are this page's (the claims' fits). */
+/** This page runs saved phone `e`: its build is this page's, its kind and memory a pair it runs (the claims' fits). */
 const pageRuns = (e: PhoneEntry): boolean =>
-	!!served && isSaved(e.saved) && !(saveBuildMismatch(e.saved.manifest, served) ?? memoryRefusal(e.saved.manifest, MEMORY_MIB));
+	!!served && isSaved(e.saved) && !(saveBuildMismatch(e.saved.manifest, served) ?? memoryRefusal(e.saved.manifest));
 
 /**
  * The tab runs phone `key` from now (`held`: its lock, taken), named `name`; `saved`: it has a save. Its saved phone and
@@ -1509,10 +1513,10 @@ function phoneSavedHere(k: PhoneKey, name?: string) {
 async function releaseOf(e: PhoneEntry): Promise<Pick<DrawerRow, "release" | "href">> {
 	if (!isSaved(e.saved)) return { release: "gone", href: null };
 	const m = e.saved.manifest;
-	if (versionOfImage(builds, m.build) && m.memoryMiB === MEMORY_MIB) return { release: "this", href: null };
+	if (versionOfImage(builds, m.build) && runsHere(m)) return { release: "this", href: null };
 	// The releases list is read once a phone runs (the drawer shows then), never before the human check.
 	if (androidUi.get().phase !== "phone") return { release: "gone", href: null };
-	const c = await releases().then((list) => saveChoice(m, builds, list, MEMORY_MIB), () => null);
+	const c = await releases().then((list) => saveChoice(m, builds, list, PHONE_KINDS), () => null);
 	if (c?.kind !== "update") return { release: "gone", href: null };
 	return { release: "other", href: releaseHref(c.old.path, location.search, c.android, SWITCH_DROPS) + (e.key.id === LEGACY ? "" : `#open=${e.key.id}`) };
 }
@@ -1630,7 +1634,7 @@ async function startSaved(k: PhoneKey): Promise<string | null> {
 		const phones = await listPhones(version, { locks: navigator.locks }).catch(() => [] as PhoneEntry[]);
 		const e = phones.find((x) => sameKey(x.key, k));
 		if (!e) return START_GONE;
-		const no = isSaved(e.saved) ? (saveBuildMismatch(e.saved.manifest, served!) ?? memoryRefusal(e.saved.manifest, MEMORY_MIB)) : null;
+		const no = isSaved(e.saved) ? (saveBuildMismatch(e.saved.manifest, served!) ?? memoryRefusal(e.saved.manifest)) : null;
 		if (!isSaved(e.saved) || no) return no?.message ?? OPEN_UNREADABLE_TIP;
 		const got = await claimOpened({ locks: navigator.locks, phones, fits: pageRuns, open: k.id, tries: 1 });
 		if (!got) return RUNS_OTHER_OPEN;
@@ -2073,8 +2077,11 @@ document.addEventListener("click", (e) => {
 	// The version question's Save and switch (AndroidQuestion.tsx: its Switch and Cancel are the component's).
 	else if (t?.closest("#android-ask-save")) void saveAndSwitch();
 });
-setRes(storedRes());
+// A lite visit runs at LITE's screen; a new tab at the size its address names, else the stored one (none is stored here).
+setRes(visitVariant === "lite" ? LITE.res : newTab?.res ?? storedRes());
 let chosen = androidUi.get().res;
+/** The screen size the visit's phone starts at: LITE's for a lite visit, else the chosen one. */
+const visitRes = (): Res => (visitVariant === "lite" ? LITE.res : androidUi.get().res);
 androidUi.subscribe(() => {
 	const { res } = androidUi.get();
 	if (res === chosen) return;
@@ -2164,7 +2171,7 @@ function startLatest() {
 /** Visits until one stands at Start, and what Start does there (settleVisit), with this page's steps. */
 function settle(s: Served, auto: StartChoice | null): Promise<{ visit: Visit; choice: StartChoice }> {
 	return settleVisit<Visit, Res>({
-		res: () => androidUi.get().res,
+		res: visitRes,
 		visit: (res, signal) => visitFor(s, res, visitVariant, signal),
 		running: (ac) => void (current = ac),
 		ready: () => {
@@ -2199,7 +2206,7 @@ async function gpuCheckOf(check: Promise<GpuCheck | null>, what: string): Promis
  */
 async function choiceOf(m: SaveManifest, s: Served): Promise<SaveChoice | null> {
 	try {
-		const c = saveChoice(m, { [version]: servedBuild(s) }, await releases(), MEMORY_MIB);
+		const c = saveChoice(m, { [version]: servedBuild(s) }, await releases(), PHONE_KINDS);
 		status("saved phone", c.kind === "update" ? `of ${c.old.id}'s build: the update card offers it there (latest ${c.latest.id})` : c.kind === "gone" ? `of ${c.old}, which no kept release runs` : "of this page's build");
 		return c;
 	} catch (e) {
@@ -2355,7 +2362,7 @@ async function main() {
 	// fresh boot saves nothing to compare, so it skips the check. A load with a share link asks nothing of the set:
 	// the shared phone's own check decides.
 	const shareAtLoad = !!shareSecret;
-	reportSet = siteStart(q, androidUi.get().res, version, visitCounts.cpus, visitVariant).restore ?? undefined;
+	reportSet = siteStart(q, visitRes(), version, visitCounts.cpus, visitVariant).restore ?? undefined;
 	const gpuCheck = reportSet && !shareAtLoad ? siteGpu().then((g) => (g ? checkGpuAgainst(glUrl!, g) : null)).catch(() => null) : null;
 	facts.served = { kernel: s.kernel.buildId, image: s.distro.imageId ?? s.distro.imageSha256 };
 	status("android", `kernel #${s.kernel.buildId}, image ${s.distro.imageId ?? `sha256 ${s.distro.imageSha256.slice(0, 12)}…`}`);
@@ -2418,7 +2425,7 @@ async function main() {
 	void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});
 	const saved = entry && isSaved(entry.saved) ? entry.saved : null;
 	// Another build or memory than this page's: another release's phone (saveChoice).
-	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest, MEMORY_MIB));
+	const other = saved && (saveBuildMismatch(saved.manifest, s) ?? memoryRefusal(saved.manifest));
 	// An agent tab continues the agent's phone, or starts its new one, at once.
 	const how0 = agentRun ? (agentRun.continued ? "continue" : "new") : autoStart(next, q, !!saved && !other);
 	const how = missed && how0 === "continue" ? "card" : how0;
@@ -2530,9 +2537,12 @@ function stopsLanding(c: Parameters<typeof setCircle>[0]) {
 
 /** The network's first status (probeWisp), at the first Start. */
 let netProbed = false;
-/** Start: the circle goes and the phone's screen, of size `res` (with a saved phone's own density, `dpi`), takes the stage; the start's mark is set. */
+/**
+ * Start: the circle goes and the phone's screen, of size `res` (with a saved phone's own density, `dpi`), takes the
+ * stage; the start's mark is set. The tab's phone is of kind `variant` from here (the link is told it).
+ */
 let phoneEntered = false;
-function enterPhone(res: Res, dpi?: number) {
+function enterPhone(res: Res, variant: Variant, dpi?: number) {
 	phoneEntered = true;
 	setCircle({ kind: "starting" });
 	uiLastStopped(null);
@@ -2541,6 +2551,7 @@ function enterPhone(res: Res, dpi?: number) {
 	setRan(res);
 	useScreen(res);
 	if (dpi) DPI = dpi;
+	phoneKind = variant;
 	// An agent tab's link opens as its phone starts: the program hears "starting" until the machine runs.
 	if (agentRun) startOpenedLink();
 	if (netProbed) return;
@@ -2556,7 +2567,7 @@ function enterPhone(res: Res, dpi?: number) {
 async function newPhone(s: Served, visit: Visit, releaseLock: () => void) {
 	oldSave("start-new");
 	if (androidUi.get().tab?.saved) await newTabPhone();
-	enterPhone(visit.res);
+	enterPhone(visit.res, visitVariant);
 	let vm: WorkerKernel, plan = visit.plan, tries = 1;
 	// A restore that failed (`tries` times), or a link that was refused, boots LineageOS fresh instead, with the
 	// reason on the status line `snapshot`.
@@ -2627,14 +2638,14 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	try {
 		cpus = savedCpus(m, bootOffered, cpuWish.cores);
 		res = savedRes(m);
-		const memory = memoryRefusal(m, MEMORY_MIB);
+		const memory = memoryRefusal(m);
 		if (memory) throw memory;
 	} catch (e) {
 		notContinued(notRestored(e), 1);
 		if (agentRun) return agentNotContinued();
 		return false;
 	}
-	enterPhone(res, m.display.dpi);
+	enterPhone(res, variantOf(m), m.display.dpi);
 	status("cpus", cpus.why);
 	cpusShown(cpus);
 	const r = await restoreTwice((again) => continueSaved(s, saved, again), {
@@ -3196,7 +3207,7 @@ async function setupOfSave(read: ReturnType<typeof setupInputs> | null, m: SaveM
 	const got = await read?.catch(() => null);
 	if (!got) return null;
 	const ui = androidUi.get();
-	return setupOf({ v: version, res: ui.ran ?? ui.res, cpus: m.cpus, ...got, pageZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+	return setupOf({ v: version, res: ui.ran ?? ui.res, cpus: m.cpus, memoryMiB: m.memoryMiB, variant: variantOf(m), ...got, pageZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 }
 
 /**
@@ -3293,7 +3304,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				// The wake's tweaks end first (a snapshot never catches one halfway), then the night chain.
 				await waitForTweaks();
 				await night.hold();
-				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: progress });
+				const m = await savePhone(vm, gpu, { ...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, variant: phoneKind, into: async () => copy, goesOn, beforeSnapshot }, f, { onProgress: progress });
 				mark(`phone_saved_${n}`);
 				Object.assign(save, { outcome: "copied", bytes: m.bytes, pieces: m.pieces.length });
 				status("save", `a copy made in ${said(m)}`);
@@ -3317,7 +3328,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					await waitForTweaks();
 					await night.hold();
 					const m = await savePhone(vm, gpu, {
-						...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn: goesOnSaved, beforeSnapshot,
+						...saveContext(s), release: RELEASE, phoneId, gpuSaved, name: named, phone, variant: phoneKind, ...(previousBytes !== undefined ? { previousBytes } : {}), goesOn: goesOnSaved, beforeSnapshot,
 					}, f, { onProgress: progress });
 					mark(`phone_saved_${n}`);
 					await tabSaved(named);
@@ -3424,7 +3435,7 @@ async function loadSaveFile(f: File) {
 	const added = phoneClaim();
 	try {
 		const ctx: LoadContext = {
-			builds, memoryMiB: MEMORY_MIB, releases, fits, stage: say,
+			builds, kinds: PHONE_KINDS, releases, fits, stage: say,
 			add: async (v, m, put) => {
 				const k = await newKey(v, navigator.locks);
 				try {
@@ -3474,7 +3485,7 @@ async function loadSaveFile(f: File) {
 async function fitsHere(m: SaveManifest, say: (x: string) => void, keep: (gpu: Promise<GpuCheck | null>) => void): Promise<void> {
 	savedCpus(m, bootOffered, cpuWish.cores);
 	savedRes(m);
-	const memory = memoryRefusal(m, MEMORY_MIB);
+	const memory = memoryRefusal(m);
 	if (memory) throw memory;
 	say("checking this device's GPU against the file's");
 	const gpu = checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
@@ -3730,7 +3741,7 @@ async function saveAndSwitch() {
 	const locks = navigator.locks, page = android;
 	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores);
 	// The save's own room check (roomFor adds 10 %); with no saved phone, a third of all the memory at most.
-	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, MEMORY_MIB * 1048576) * 1.1);
+	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, (phoneMiB ?? PHONE_KINDS[phoneKind]) * 1048576) * 1.1);
 	await switchFlow(version, v, {
 		// The reload waits for the save's setup to be written beside it (keepSetup).
 		save: async (onProgress) => {

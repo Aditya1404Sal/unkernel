@@ -3,7 +3,7 @@
 // The Web Locks that let several tabs each run a phone: a tab's phone number (the lowest free wasmdroid.phone:<n>, held
 // for the page's life), the version's stored files (wasmdroid.store:<v>: shared by every tab that runs a phone of it,
 // exclusive for a prune or removal, and only while /v10/'s one-tab lock lockOf(v) is free too), each saved phone's lock
-// and the CPUs a running phone uses. The browser frees them all when a tab closes or crashes.
+// and the CPUs and memory a running phone uses. The browser frees them all when a tab closes or crashes.
 
 import { ADB_PHONES } from "./adb-wire.ts";
 import { ANDROID_VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
@@ -39,6 +39,8 @@ export const phoneNumberLock = (n: number) => `wasmdroid.phone:${n}`;
 export const storeLock = (v: AndroidVersion) => `wasmdroid.store:${v}`;
 export const savedLock = (v: AndroidVersion, id: string) => `wasmdroid.saved:${v}:${id}`;
 export const cpuLock = (n: number, cpus: number) => `wasmdroid.cpus:${n}:${cpus}`;
+/** Phone n's memory in MiB, held beside its cpuLock; a name of its own, so /v11/'s count of cpuLock names stays as it is. */
+export const memLock = (n: number, mib: number) => `wasmdroid.mem:${n}:${mib}`;
 /** Phone n's address on the tabs' LAN; phone 0 keeps every phone's 10.0.2.15. */
 export const lanAddress = (n: number) => `10.0.2.${15 + n}`;
 
@@ -57,6 +59,18 @@ function ask(locks: Pick<LockManager, "request">, name: string, o: LockOptions):
 /** Waits for lock `name` (exclusive by default); it is held until release(). */
 export async function holdLock(locks: LockManager, name: string, mode: LockMode = "exclusive"): Promise<Held> {
 	return (await ask(locks, name, { mode }))!;
+}
+
+/** Phone n's machine: its cpuLock and its memLock, held together until release(). */
+export async function holdMachine(locks: LockManager, n: number, cpus: number, mib: number): Promise<Held> {
+	const c = await holdLock(locks, cpuLock(n, cpus));
+	const m = await holdLock(locks, memLock(n, mib));
+	return {
+		release() {
+			m.release();
+			c.release();
+		},
+	};
 }
 
 /** Lock `name`, exclusive, if no tab holds it or waits for it; else null. */

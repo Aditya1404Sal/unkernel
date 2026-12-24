@@ -28,6 +28,7 @@ import { gunzipAtMost } from "./save-pool-worker.ts";
 import { NoStore, roomFor, type PhoneSlot, type SaveWriter } from "./saved-phone.ts";
 import { gpuOk, type GpuCheck, type SavedGpu } from "./wasmdroid-report.ts";
 import { roomLine, saveDataTooBig, saveGpuTooBig } from "./wasmdroid-text.ts";
+import type { Variant } from "./wasmdroid-visit.ts";
 
 /** What the page learnt of GPU mode: the WebGL2 implementation, the guest's GLES line, the capset profile. */
 export type AndroidGpuFacts = { renderer: string; guestGles: string; profile: 0 | 1 };
@@ -44,10 +45,12 @@ export const LINEAGE_CMDLINE = "console=hvc0 rdinit=/init printk.devkmsg=on kwin
  * LINEAGE_CMDLINE for a boot whose visitor wants `night` (nightOf's; null: a restore, whose look is its snapshot's,
  * or no scheme, the image's default, dark): androidboot.kw_look names the look a fresh data disk starts in, set before
  * SystemUI and the launcher start (guest/distro/android, look.sh first). `dpi` is the screen's density (LINEAGE_CMDLINE's is 320).
+ * A `lite` phone's line ends with androidboot.kw_lite=1, Android 17's low-memory mode; a full phone's has no such word.
  */
-export function lineageCmdline(night: Night | null, dpi = 320): string {
+export function lineageCmdline(night: Night | null, dpi = 320, lite = false): string {
 	const base = dpi === 320 ? LINEAGE_CMDLINE : LINEAGE_CMDLINE.replace("androidboot.lcd_density=320", `androidboot.lcd_density=${dpi}`);
-	return night ? `${base} androidboot.kw_look=${night.mode === "yes" ? "dark" : "light"}` : base;
+	const line = night ? `${base} androidboot.kw_look=${night.mode === "yes" ? "dark" : "light"}` : base;
+	return lite ? `${line} androidboot.kw_lite=1` : line;
 }
 
 /**
@@ -307,7 +310,11 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
  * browser's saved phone (wasmdroid-file.ts blobSave, for a download; the browser's room is not asked then). `phone`:
  * the visit's version's saved phone, which the save goes into otherwise.
  */
-export type PhoneSaveContext = GpuSaveContext & { release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter> };
+export type PhoneSaveContext = GpuSaveContext & {
+	release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter>;
+	/** The phone's kind: a lite phone's manifest says so, a full one's leaves it out (as before v12). */
+	variant?: Variant;
+};
 
 /** The bytes a save asks the browser's room for (roomFor adds 10 %): the saved phone's size, else a third of the memory in use. */
 export const saveGuess = (previousBytes: number | undefined, inUse: number) => previousBytes ?? Math.ceil(inUse / 3);
@@ -457,7 +464,7 @@ export async function savePhone(vm: WorkerKernel, gpu: AndroidGpuFacts, ctx: Pho
 		manifest = checkSaveManifest({
 			format: SAVE_FORMAT, release: ctx.release,
 			build: { kernel: point.build, image: ctx.distro.sha256, virgl: ctx.gl.virgl.sha256, glue: ctx.gl.glue.sha256 },
-			phoneId: ctx.phoneId, made: point.made, cpus: point.cpus, memoryMiB: point.memoryMiB, display: ctx.screen,
+			phoneId: ctx.phoneId, made: point.made, cpus: point.cpus, memoryMiB: point.memoryMiB, ...(ctx.variant === "lite" ? { variant: "lite" } : {}), display: ctx.screen,
 			...(scheme ? { scheme } : {}), gpuSaved: ctx.gpuSaved, head, pieces, data: dataFile, kernel: ctx.kernel, distro: ctx.distro, ...(ctx.name ? { name: ctx.name } : {}),
 			gpu: gpuManifestPart(gpu, ctx.gl, { homeMs: Math.round(ctx.homeMs), saveMs: since() }), bytes,
 		} satisfies SaveManifest);

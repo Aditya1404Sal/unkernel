@@ -425,7 +425,7 @@ const hash = src.slice(src.indexOf('addEventListener("hashchange"'));
 test("android.ts: a link's one-set choices are stored before the screen and the CPU wish are read", () => {
 	const at = src.indexOf("linkChoices(version, visitVersion.store, { res: localStorage.getItem(RES_KEY), cpus: localStorage.getItem(CPUS_KEY) })");
 	assert.ok(at > 0 && at > src.indexOf("const visitVersion = versionOf("), "after the version is chosen");
-	assert.ok(at < src.indexOf("const cpuWish: CpuWish") && at < src.indexOf("setRes(storedRes())"), "before the CPU wish and the screen");
+	assert.ok(at < src.indexOf("const cpuWish: CpuWish") && at < src.indexOf("?? storedRes());"), "before the CPU wish and the screen");
 	assert.match(src, /if \(linkSet\) \{\n\ttry \{\n\t\tlocalStorage\.setItem\(RES_KEY, linkSet\.res\);\n\t\tlocalStorage\.setItem\(CPUS_KEY, String\(linkSet\.cpus\)\);/);
 });
 
@@ -455,6 +455,7 @@ test("android.ts: a link opened in the tab stops the running visit only when its
 test("android.ts: the visits until Start are settleVisit's, `current` is only its running visit, and a visit left at Start drops its switch file", () => {
 	const settle = fn("function settle(");
 	assert.ok(settle.includes("return settleVisit<Visit, Res>({"));
+	assert.ok(settle.includes("res: visitRes,"));
 	assert.ok(settle.includes("visit: (res, signal) => visitFor(s, res, visitVariant, signal),"));
 	assert.ok(settle.includes("running: (ac) => void (current = ac),"));
 	assert.ok(settle.includes("left: (v) => v.set?.stop.abort(new ResSwitched()),"));
@@ -473,6 +474,22 @@ test("android.ts: a visit holds the store, its one prune through holdStore, befo
 	assert.ok(at >= 0, "visitFor holds the store");
 	assert.ok(visit.indexOf("storeItems(") > at, "storeItems(");
 	assert.ok(!visit.includes("await prune("), "no prune of its own");
+});
+
+test("android.ts: a visit's kind comes from its address (lite=1, a new tab's), and a lite visit runs at LITE's screen and CPUs and its kind's memory", () => {
+	assert.ok(once(src, "const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null);"));
+	assert.ok(src.indexOf("const visitVariant: Variant") < src.indexOf("const cpuWish: CpuWish"), "decided before the CPU wish");
+	assert.ok(src.includes('const cpuWish: CpuWish = { param: visitVariant === "lite" ? String(LITE.cpus) : q.get("cpus"),'), "4 CPUs");
+	assert.ok(once(src, 'const visitRes = (): Res => (visitVariant === "lite" ? LITE.res : androidUi.get().res);'));
+	assert.ok(once(src, 'setRes(visitVariant === "lite" ? LITE.res : newTab?.res ?? storedRes());'), "a new tab's size, else the stored one");
+	assert.ok(src.includes("kind: visitVariant })"), "the landing knows the visit's kind (New phone in a new tab)");
+	const make = fn("async function create(");
+	assert.ok(make.includes("const memoryMiB = machineMiB(restore, phoneKind);"));
+	assert.ok(make.includes("memoryMiB, vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI, !restore && phoneKind === \"lite\"),"), "the lite switch on a fresh lite boot only");
+	assert.ok(make.includes("holdMachine(navigator.locks, androidUi.get().debug.phone, cpus, memoryMiB)"), "its memory's lock with its CPUs'");
+	assert.ok(make.includes("phoneMiB = memoryMiB;"));
+	assert.ok(!/\bMEMORY_MIB\b/.test(src), "no page-wide memory");
+	assert.ok(fn("async function boot(").includes("${machineMiB(undefined, phoneKind)} MiB"));
 });
 
 test("android.ts: a receive's end is the visit's receipt", () => {
@@ -505,7 +522,7 @@ test("android.ts: a visit restores its version's own set at the count decided be
 	assert.ok(visit.includes("siteStart(q, res, version, visitCounts.cpus, variant)"), "the visit's set");
 	assert.ok(fn("async function setVisitFor(").includes("const id = setIdOf(res, r.cpus.cpus, variant)"), "the set of the visit's kind");
 	assert.ok(visit.includes("setVisitFor(r, res, variant, signal)"), "the visit's kind to its set");
-	assert.ok(main.includes("siteStart(q, androidUi.get().res, version, visitCounts.cpus, visitVariant)"), "the GPU check's set");
+	assert.ok(main.includes("siteStart(q, visitRes(), version, visitCounts.cpus, visitVariant)"), "the GPU check's set");
 	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
 	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
 	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");

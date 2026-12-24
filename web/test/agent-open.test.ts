@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInContext, runInNewContext } from "node:vm";
 import {
-	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openTab,
+	AGENT_OPEN_KEY, AGENT_PATH, AGENT_PROTOCOL, AGENT_TAKE, BUSY_WHYS, LITE_SCREEN_RULE, OPEN_ID_LIFE_MS, OPEN_SCREENS, OPEN_V, agentPortOf, decodeToTab, encodeFromTab, openRefusal, openTab,
 	agentMark, saveAgain, takeAgentOpen, type FromTab, type OpenFacts,
 } from "../src/agent-open.ts";
 import { OPEN_TEXT } from "../src/wasmdroid-text.ts";
@@ -129,8 +129,8 @@ test("open: takeNewTab on an agent tab's new=1 leaves what the first script took
 	const replaced: string[] = [];
 	const calls: string[][] = [];
 	const history = { state: null, replaceState: (_s: unknown, _t: string, url: string) => void replaced.push(url) };
-	assert.equal(takeNewTab({ location: { href: `https://wasmdroid.dev/${SEARCH}` }, history, sessionStorage: storageOf(session, calls) }), true);
-	assert.deepEqual(replaced, ["/?android=17&agent=1&screen=480&lite=1&wisp=ws%3A%2F%2F127.0.0.1%3A6002%2F"]);
+	assert.deepEqual(takeNewTab({ location: { href: `https://wasmdroid.dev/${SEARCH}` }, history, sessionStorage: storageOf(session, calls) }), { res: "480", variant: "lite" });
+	assert.deepEqual(replaced, ["/?android=17&agent=1&wisp=ws%3A%2F%2F127.0.0.1%3A6002%2F"], "its screen and kind are the visit's from here");
 	assert.deepEqual([...session], [], "the copied keys go");
 	assert.deepEqual(takeAgentOpen(b.ctx), { secret: S, open: I }, "the closure keeps the agent's open");
 });
@@ -349,6 +349,48 @@ test("open: an Android version this site does not serve is refused bad_target, w
 	const claim = page.slice(page.indexOf("async function agentClaim("), page.indexOf("async function main()"));
 	assert.match(claim, /if \(f\.android !== version\) throw new AgentError\("bad_target", `this site does not serve Android \$\{f\.android\}`\);/);
 	assert.ok(!claim.includes('new AgentError("phone_busy"'));
+});
+
+test("open: lite at a screen other than 480p is refused bad_target with one plain sentence, before any claim; lite at 480p and full at any size pass", async () => {
+	const facts = (o: Partial<OpenFacts>): OpenFacts => ({ name: "shopping", fresh: false, android: "17", lite: true, screen: "480", fp: FP, ...o });
+	for (const screen of ["1440", "1080", "720"] as const) {
+		const e = openRefusal(facts({ screen }));
+		assert.ok(e instanceof AgentError && e.code === "bad_target", screen);
+		assert.equal(e.message, LITE_SCREEN_RULE);
+		assert.match(LITE_SCREEN_RULE, /^[^.\n]*480p[^.\n]*$/, "one plain sentence");
+	}
+	assert.equal(openRefusal(facts({})), null);
+	for (const screen of OPEN_SCREENS) assert.equal(openRefusal(facts({ lite: false, screen })), null, screen);
+	// The tab answers refused bad_target and closes, and claims nothing.
+	for (const screen of ["1080", "720"] as const) {
+		const { WS, made } = fakeWs();
+		const said: string[] = [];
+		let closes = 0, claims = 0;
+		const run = openTab({
+			took: { secret: S, open: I }, wisp: WISP, WebSocket: WS, clock: fakeClock().clock,
+			claim: async () => (claims++, { name: "shopping", continued: false }),
+			stop: (t) => void said.push(t), close: () => void closes++,
+		});
+		(await socketOf(made)).open();
+		made[0]!.tell({ ...OPENED, screen });
+		assert.equal(await run, null, screen);
+		assert.deepEqual(JSON.parse(made[0]!.sent[1]!), { t: "refused", why: "bad_target" }, screen);
+		assert.deepEqual([said, closes, claims], [[OPEN_TEXT.refused], 1, 0], screen);
+	}
+});
+
+test("open: the link is told lite only when the tab's phone is lite: a new phone's kind is the visit's, a continued one's its save's", () => {
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	const facts = page.match(/facts: \(\) => \(\{ name: [^\n]*\}\),/g) ?? [];
+	assert.equal(facts.length, 2, "the person's link and the opened tab's");
+	for (const f of facts) {
+		assert.ok(f.includes('lite: phoneKind === "lite"'), f);
+		assert.ok(!f.includes("run.facts.lite") && !f.includes("lite: false"), f);
+	}
+	const enter = page.slice(page.indexOf("function enterPhone("), page.indexOf("async function newPhone("));
+	assert.ok(enter.indexOf("phoneKind = variant;") >= 0 && enter.indexOf("phoneKind = variant;") < enter.indexOf("startOpenedLink()"), "known before the opened tab's link starts");
+	assert.ok(page.includes("enterPhone(visit.res, visitVariant);"), "a new phone: the visit's kind");
+	assert.ok(page.includes("enterPhone(res, variantOf(m), m.display.dpi);"), "a continued phone: its save's");
 });
 
 test("open: an agent tab's save tries again every 1 s while it is refused, until 40 s have passed", async () => {

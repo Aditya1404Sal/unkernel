@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ADB_PHONES } from "../src/adb-wire.ts";
 import { lockOf } from "../src/android-versions.ts";
-import { LAN_CHANNEL, PHONES_CHANNEL, PHONES_MAX, PHONE_N_KEY, cpuLock, heldNames, holdStore, lanAddress, phoneNumberLock, phonesMessage, savedLock, storeLock, takePhoneNumber, whileFree } from "../src/phone-locks.ts";
+import { LAN_CHANNEL, PHONES_CHANNEL, PHONES_MAX, PHONE_N_KEY, cpuLock, heldNames, holdMachine, memLock, holdStore, lanAddress, phoneNumberLock, phonesMessage, savedLock, storeLock, takePhoneNumber, whileFree } from "../src/phone-locks.ts";
 import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { LAN_PEERS } from "../../js/core/net-lan.ts";
 
@@ -182,6 +182,15 @@ test("heldNames: the held names query() lists", async () => {
 	assert.deepEqual((await heldNames(locks)).sort(), ["wasmdroid.cpus:3:4", "wasmdroid.phone:3", "wasmdroid.store:17"], "a waiting request is not held");
 });
 
+test("holdMachine: a running phone's CPU lock and its memory lock, held together and let go together", async () => {
+	const locks = fakeLocks();
+	const h = await holdMachine(locks, 2, 4, 1536);
+	assert.deepEqual((await heldNames(locks)).sort(), ["wasmdroid.cpus:2:4", "wasmdroid.mem:2:1536"]);
+	h.release();
+	await settle();
+	assert.deepEqual(await heldNames(locks), []);
+});
+
 test("lanAddress: 0 is 10.0.2.15, 7 is 10.0.2.22", () => {
 	assert.equal(lanAddress(0), "10.0.2.15");
 	assert.equal(lanAddress(1), "10.0.2.16");
@@ -193,6 +202,9 @@ test("lock and channel names: the phone, store, saved-phone and CPU locks; the t
 	assert.equal(storeLock("16"), "wasmdroid.store:16", "the name /v10/ also checks");
 	assert.equal(savedLock("17", "3f9c0a7d5e21b864"), "wasmdroid.saved:17:3f9c0a7d5e21b864");
 	assert.equal(cpuLock(1, 8), "wasmdroid.cpus:1:8");
+	assert.equal(memLock(1, 1536), "wasmdroid.mem:1:1536");
+	assert.match(memLock(3, 2048), /^wasmdroid\.mem:3:2048$/);
+	assert.doesNotMatch(memLock(1, 1536), /^wasmdroid\.cpus:\d+:(\d+)$/, "/v11/'s count of cpus locks never takes it for a phone");
 	assert.equal(PHONE_N_KEY, "wasmdroid.phone-n");
 	assert.deepEqual([LAN_CHANNEL, PHONES_CHANNEL], ["wasmdroid.lan", "wasmdroid.phones"]);
 });

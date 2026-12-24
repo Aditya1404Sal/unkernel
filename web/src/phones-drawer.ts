@@ -16,7 +16,7 @@ import {
 	OPEN_GONE_TIP, OPEN_LEGACY_TIP, OPEN_THIS_TIP, OPEN_UNREADABLE_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, SAVED_AGO_WORDS, SCREEN_NAMES, SETUP_BEFORE_V11, SETUP_NOT_KNOWN, ZONE_LABELS, appsText, clock, cpusText,
 	phoneUnreadable, phonesSum, timeAgo,
 } from "./wasmdroid-text.ts";
-import type { Res } from "./wasmdroid-visit.ts";
+import type { Res, Variant } from "./wasmdroid-visit.ts";
 
 /**
  * A row: the phone, its name, when it was saved (ISO) and its size (null: not known), its setup's and apps' lines,
@@ -90,13 +90,15 @@ function appsOf(value: string, known: readonly AppRef[]): NonNullable<PhoneSetup
  * The phone's setup at a save, for the drawer: the status's `pairs` (the language, the apps; `{ error }`: not read) and
  * the Device tab's picks. Picks the panel has not read from the phone (device.read false) are left out, never its defaults.
  */
-export function setupOf(o: { v: AndroidVersion; res: Res; cpus: number; device: DeviceUi; pairs: [string, string][] | { error: string }; apps: readonly AppRef[]; pageZone: string }): PhoneSetup {
+export function setupOf(o: {
+	v: AndroidVersion; res: Res; cpus: number; memoryMiB: number; variant: Variant; device: DeviceUi; pairs: [string, string][] | { error: string }; apps: readonly AppRef[]; pageZone: string;
+}): PhoneSetup {
 	const d = o.device, pairs = Array.isArray(o.pairs) ? new Map(o.pairs) : null;
 	const tag = pairs?.get("language") ?? (d.read ? d.lang : null);
 	const zone = d.tz === "auto" ? `${ZONE_LABELS.auto} (${o.pageZone})` : (ZONES.find((z) => z.id === d.tz)?.label ?? d.tz).split(" (")[0]!;
 	const loc = d.loc.kind === "off" ? null : d.loc.kind === "city" ? d.loc.city.split(",")[0]! : `${d.loc.lat}, ${d.loc.lon}`;
 	return {
-		android: o.v, screen: d.read ? screenWords(d.screen, o.res) : "", cpus: o.cpus,
+		android: o.v, screen: d.read ? screenWords(d.screen, o.res) : "", cpus: o.cpus, memoryMiB: o.memoryMiB, variant: o.variant,
 		language: tag === null ? "" : LANGUAGES.find((l) => l.tag === tag)?.label ?? tag,
 		zone: d.read ? zone : "", location: d.read ? loc : null,
 		apps: pairs ? appsOf(pairs.get("user_apps") ?? "", o.apps) : null,

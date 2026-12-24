@@ -29,6 +29,11 @@ const REFUSE_WHYS: readonly AgentCode[] = ["name_taken", "browser_full", "phone_
 
 /** The relay's facts of the phone the program asked for; name "": the page makes one up; fp: the program's certificate. */
 export interface OpenFacts { name: string; fresh: boolean; android: AndroidVersion; lite: boolean; screen: OpenScreen; fp: string }
+
+/** Why a lite phone at another screen is refused: a lite phone runs at 480p (wasmdroid-visit.ts LITE). */
+export const LITE_SCREEN_RULE = "a lite phone runs at 480p only: leave screen out or ask for 480p";
+/** The page's own refusal of an open, before any claim (bad_target): lite at a screen other than 480p; else null. */
+export const openRefusal = (f: OpenFacts): AgentError | null => (f.lite && f.screen !== "480" ? new AgentError("bad_target", LITE_SCREEN_RULE) : null);
 export type ToTab = ({ t: "opened" } & OpenFacts) | { t: "busy"; why: "expired" };
 export type FromTab = { t: "open"; v: number; id: string; room: string } | { t: "claimed"; name: string; continued: boolean } | { t: "refused"; why: (typeof BUSY_WHYS)[number] };
 
@@ -215,6 +220,8 @@ export async function openTab(o: {
 	}
 	let got: { name: string; continued: boolean };
 	try {
+		const no = openRefusal(facts);
+		if (no) throw no;
 		got = await o.claim(facts);
 	} catch (e) {
 		const known = e instanceof AgentError && REFUSE_WHYS.includes(e.code);

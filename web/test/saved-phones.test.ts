@@ -25,7 +25,7 @@ import { fakeSave } from "./save-manifest.ts";
 type Tree = Map<string, any>;
 const A = "0123456789abcdef", B = "fedcba9876543210", C = "00000000000000c0";
 const D16 = { ...fakeSave().m.data, name: "android16" };
-const SETUP: PhoneSetup = { android: "17", screen: "1080p", cpus: 4, language: "English", zone: "Helsinki", location: null, apps: { count: 2, names: ["Fennec", "Termux"] } };
+const SETUP: PhoneSetup = { android: "17", screen: "1080p", cpus: 4, memoryMiB: 2048, variant: "full", language: "English", zone: "Helsinki", location: null, apps: { count: 2, names: ["Fennec", "Termux"] } };
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
 /** `save` (a fakeSave) committed as phone `k`'s save in `root`. */
@@ -129,6 +129,22 @@ test("listPhones: every saved phone of the version with its name and setup, and 
 	assert.deepEqual(await listPhones("16", { root, locks }).then((l) => l.map((p) => p.key)), [{ v: "16", id: A }]);
 	assert.deepEqual(await listPhones("15", { root, locks }), [], "no folder: no phones, and none made");
 	assert.equal((tree as Tree).has("wasmdroid-phones-15"), false);
+});
+
+test("setup: a phone's memory and kind are kept with its setup; an older phone.json reads null and \"full\"", async () => {
+	const { root } = fakeOpfs();
+	const k: PhoneKey = { v: "17", id: A };
+	const lite: PhoneSetup = { ...SETUP, screen: "480p", memoryMiB: 1536, variant: "lite" };
+	await writeInfo(k, { name: "small one", setup: lite }, root);
+	assert.deepEqual((await readInfo(k, root))!.setup, lite);
+	const { memoryMiB: _m, variant: _v, ...older } = SETUP;
+	await writeInfo(k, { name: "older one", setup: older as PhoneSetup }, root);
+	assert.deepEqual((await readInfo(k, root))!.setup, { ...older, memoryMiB: null, variant: "full" });
+	// A memory that is no whole number of MiB is not known; a kind of neither is a full phone's.
+	for (const [memoryMiB, variant] of [[-1, "lite"], [1.5, "full"], ["1536", "tiny"]] as const) {
+		await writeInfo(k, { name: "odd one", setup: { ...SETUP, memoryMiB, variant } as unknown as PhoneSetup }, root);
+		assert.deepEqual((await readInfo(k, root))!.setup, { ...SETUP, memoryMiB: null, variant: variant === "lite" ? "lite" : "full" }, JSON.stringify([memoryMiB, variant]));
+	}
 });
 
 test("listPhones: a phone without phone.json gets a made-up name once, the same at the next list", async () => {

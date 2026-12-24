@@ -11,7 +11,7 @@
 
 import { NotRestored, checkSaveManifest, diskMismatch, memoryRefusal, pageBuildMismatch, sha256Hex, short, type ManifestFile, type SaveManifest } from "./android-manifest.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion } from "./android-versions.ts";
-import { saveChoice, versionOfImage, type PageBuilds, type Release } from "./releases.ts";
+import { saveChoice, versionOfImage, type PageBuilds, type PhoneKinds, type Release } from "./releases.ts";
 import type { SaveWriter, Saved } from "./saved-phone.ts";
 import { nameForFile } from "./phone-names.ts";
 import type { PhoneKey } from "./saved-phones.ts";
@@ -163,14 +163,15 @@ export function blobSave(): SaveWriter & { file(): Promise<Blob> } {
 }
 
 /**
- * What loadFile needs of the page: the build of each version it serves (releases.ts pageBuilds) and the guest memory
- * it runs (GUEST_MEMORY_MIB: a save of other memory is another release's), the site's kept releases (for a file of
- * another build or memory: releases.ts fetchReleases), whether it can run the save (`fits`: rejects when this computer
- * or page cannot, as a continue would: its CPUs, its memory, its screen, this device's GPU), the add and its stages.
+ * What loadFile needs of the page: the build of each version it serves (releases.ts pageBuilds) and the memory of each
+ * kind of phone it runs (android-manifest.ts PHONE_KINDS: a save of another kind or memory is another release's), the
+ * site's kept releases (for a file of another build, kind or memory: releases.ts fetchReleases), whether it can run
+ * the save (`fits`: rejects when this computer or page cannot, as a continue would: its CPUs, its memory, its screen,
+ * this device's GPU), the add and its stages.
  */
 export interface LoadContext {
 	builds: PageBuilds;
-	memoryMiB: number;
+	kinds: PhoneKinds;
 	releases?: () => Promise<Release[]>;
 	fits?: (m: SaveManifest) => Promise<void>;
 	/** Adds the file as a new phone of version `v` (saved-phones.ts addPhone with a new id); `put` writes its files. */
@@ -190,9 +191,10 @@ export class OnRelease extends Error {
 
 /**
  * Load from file: the .wasmdroid file `f` added as a new saved phone of its version. Its header and manifest
- * (readFile), its build and memory (one of this page's versions' builds, which is the file's version: versionOfImage,
- * pageBuildMismatch, memoryRefusal; another kept release's is OnRelease, one that no kept release runs says so, and
- * without the releases list the build's or memory's own refusal stands), its data disk (its version's: diskMismatch),
+ * (readFile), its build, kind and memory (one of this page's versions' builds, which is the file's version:
+ * versionOfImage, pageBuildMismatch, memoryRefusal; another kept release's is OnRelease, one that no kept release runs
+ * says so, and without the releases list the build's or memory's own refusal stands; a lite phone's file stays lite),
+ * its data disk (its version's: diskMismatch),
  * whether the page can run it (ctx.fits) and every part's SHA-256 (one part read at a time) are checked first; then its
  * parts are written as a new phone (ctx.add), with no question. Any refusal or failure leaves every saved phone as it
  * was. Resolves to the new phone (its read, key and name) and its version.
@@ -201,10 +203,10 @@ export async function loadFile(f: Blob, ctx: LoadContext): Promise<{ saved: Save
 	const stage = ctx.stage ?? (() => {});
 	stage("reading the file");
 	const { manifest: m, part } = await readFile(f);
-	const other = pageBuildMismatch(m, ctx.builds) ?? memoryRefusal(m, ctx.memoryMiB);
+	const other = pageBuildMismatch(m, ctx.builds) ?? memoryRefusal(m, ctx.kinds);
 	if (other) {
 		const list = await ctx.releases?.().catch(() => null);
-		const c = list ? saveChoice(m, ctx.builds, list, ctx.memoryMiB) : null;
+		const c = list ? saveChoice(m, ctx.builds, list, ctx.kinds) : null;
 		throw c?.kind === "update" ? new OnRelease(c.old) : c?.kind === "gone" ? new NotRestored("mismatch", fileGone(c.old)) : other;
 	}
 	// One of the page's builds (pageBuildMismatch passed), so one version's.

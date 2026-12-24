@@ -180,7 +180,7 @@ const SAVED_GPU = { build: "5eab0f68f0a995fd", profile: 1, capset1: "00ff", caps
 const LOOK: LookSeen = { look: "dark", applied: true };
 
 /** savePhone's context for phone `phoneId`; `stages` collects its status stages, `events` when the phone went on. */
-function context(o: { phoneId?: string; previousBytes?: number; events?: string[]; stages?: string[] } = {}) {
+function context(o: { phoneId?: string; previousBytes?: number; events?: string[]; stages?: string[]; variant?: "full" | "lite" } = {}) {
 	return {
 		kernel: { file: "unkernel.wasm", size: 5, sha256: "f".repeat(64) },
 		distro: { file: "android.erofs", size: 6, sha256: "a".repeat(64) },
@@ -190,6 +190,7 @@ function context(o: { phoneId?: string; previousBytes?: number; events?: string[
 		stage: (w: string) => void o.stages?.push(w),
 		release: "v7", phoneId: o.phoneId ?? "phone-1", gpuSaved: SAVED_GPU,
 		...(o.previousBytes === undefined ? {} : { previousBytes: o.previousBytes }),
+		...(o.variant ? { variant: o.variant } : {}),
 		goesOn: () => void o.events?.push("goes on"),
 	};
 }
@@ -254,6 +255,19 @@ test("savePhone saves the paused memory in pieces into the browser, and the phon
 	assert.ok(Buffer.from(back).equals(Buffer.from(want)), "the pieces give the memory back, its free pages zero");
 	assert.equal(gunzipSync(fileOf(tree, slot, m.data.file)).length, DISK_IMAGE);
 	assert.ok(stages.some((s) => /^compressing the memory: piece 4 of 4 /.test(s)), stages.join("\n"));
+});
+
+test("savePhone: a lite phone's save names its kind and its machine's memory; a full one's leaves the kind out, as v11's", async () => {
+	for (const variant of [undefined, "full", "lite"] as const) {
+		const copy = blobSave();
+		const m = await savePhone(machine({ snap: parked().snap }).vm, GPU, { ...context(variant ? { variant } : {}), into: async () => copy }, {}, seams(fakeOpfs().root));
+		assert.equal(m.memoryMiB, 2, "the machine's own memory");
+		if (variant === "lite") assert.equal(m.variant, "lite");
+		else assert.equal("variant" in m, false, String(variant));
+		assert.deepEqual(checkSaveManifest(structuredClone(m)), m);
+		// Its file loads as the same kind.
+		assert.deepEqual((await readFile(await copy.file())).manifest, m);
+	}
 });
 
 test("savePhone: the snapshot's disk record is the phone's store (ctx.store) and the manifest names the version's disk", async () => {
@@ -530,7 +544,7 @@ test("a downloaded copy loads into another browser and continues there", async (
 		gl: c.gl,
 	};
 	const id = newPhoneId();
-	const loaded = await loadFile(await copy.file(), { builds: { "17": servedBuild(served) }, memoryMiB: m.memoryMiB, add: (v, lm, put) => addPhone(v, lm, put, { id, root: other.root }) });
+	const loaded = await loadFile(await copy.file(), { builds: { "17": servedBuild(served) }, kinds: { full: m.memoryMiB }, add: (v, lm, put) => addPhone(v, lm, put, { id, root: other.root }) });
 	assert.equal(loaded.android, "17");
 	assert.deepEqual(loaded.key, { v: "17", id });
 	const saved = loaded.saved;

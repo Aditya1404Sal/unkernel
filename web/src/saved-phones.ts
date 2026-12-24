@@ -11,6 +11,7 @@ import { cleanName, madeUpName, uniqueName } from "./phone-names.ts";
 import {
 	NoStore, isSaved, isUnreadable, opfsRoot, phoneSlotIn, readText, savedPhone, writeWhole, type PhoneSlot, type SaveWriter, type Saved, type Unreadable,
 } from "./saved-phone.ts";
+import type { Variant } from "./wasmdroid-visit.ts";
 
 /** The id of the phone saved before v11. */
 export const LEGACY = "legacy";
@@ -58,8 +59,14 @@ export function freePhone<T>(locks: Pick<LockManager, "request"> | undefined, k:
 	return whileFree(locks, [phoneLock(k)], () => f(phoneSlot(k, root)));
 }
 
-/** A phone's setup when it was saved, as the drawer shows it. */
-export interface PhoneSetup { android: AndroidVersion; screen: string; cpus: number; language: string; zone: string; location: string | null; apps: { count: number; names: string[] } | null }
+/**
+ * A phone's setup when it was saved, as the drawer shows it; memoryMiB and variant are its machine's (null and "full"
+ * in a phone.json written before v12).
+ */
+export interface PhoneSetup {
+	android: AndroidVersion; screen: string; cpus: number; memoryMiB: number | null; variant: Variant; language: string; zone: string; location: string | null;
+	apps: { count: number; names: string[] } | null;
+}
 /** phone.json (LEGACY: phonesDir/legacy.json); setup null: not known; by "agent": a phone an AI agent opened (its lasting mark). */
 export interface PhoneInfo { name: string; setup: PhoneSetup | null; by?: "agent" }
 export interface PhoneEntry { key: PhoneKey; info: PhoneInfo; saved: Saved | Unreadable }
@@ -74,7 +81,8 @@ function setupOf(x: unknown): PhoneSetup | null {
 	const apps = a === null ? null : typeof a === "object" && count(a.count) && Array.isArray(a.names) && a.names.every(short) ? { count: a.count, names: [...a.names] } : undefined;
 	if (!ANDROID_VERSIONS.includes(s.android as AndroidVersion) || !short(s.screen) || !count(s.cpus) || !short(s.language) || !short(s.zone)) return null;
 	if (!(s.location === null || short(s.location)) || apps === undefined) return null;
-	return { android: s.android as AndroidVersion, screen: s.screen, cpus: s.cpus, language: s.language, zone: s.zone, location: s.location, apps };
+	const memoryMiB = Number.isSafeInteger(s.memoryMiB) && (s.memoryMiB as number) > 0 ? (s.memoryMiB as number) : null;
+	return { android: s.android as AndroidVersion, screen: s.screen, cpus: s.cpus, memoryMiB, variant: s.variant === "lite" ? "lite" : "full", language: s.language, zone: s.zone, location: s.location, apps };
 }
 
 /** A phone's stored info, else null (none, or not a name by the rule). */
