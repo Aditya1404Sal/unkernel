@@ -131,6 +131,8 @@ export interface Manifest {
 	format?: string;
 	/** The kernel's banner (its linux_banner): its #id is the kernel build the snapshot needs (buildIdOf). */
 	fingerprint: string; cpus: number; memoryMiB: number;
+	/** The phone's kind: Android 17's lite phone, or full (absent: full, as every snapshot before v12). */
+	variant?: Variant;
 	/** The screen the snapshot was saved at (the Save button's); none in older saves. */
 	display?: { width: number; height: number; dpi?: number };
 	/** The kernel the session booted (the page's own then): a record, never fetched. */

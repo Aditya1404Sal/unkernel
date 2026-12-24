@@ -270,6 +270,15 @@ test("savePhone: a lite phone's save names its kind and its machine's memory; a 
 	}
 });
 
+test("saveGpuSnapshot: a lite phone's snapshot manifest names its kind, as savePhone's; a full one's leaves the kind out, as v11's", async () => {
+	for (const variant of [undefined, "full", "lite"] as const) {
+		const { manifest: m } = await saveGpuSnapshot(machine({ snap: { ...parked().snap, freePages: undefined } }).vm, GPU, context(variant ? { variant } : {}));
+		assert.equal(m.memoryMiB, 2, "the machine's own memory");
+		if (variant === "lite") assert.equal(m.variant, "lite");
+		else assert.equal("variant" in m, false, String(variant));
+	}
+});
+
 test("savePhone: the snapshot's disk record is the phone's store (ctx.store) and the manifest names the version's disk", async () => {
 	const { root, tree } = fakeOpfs();
 	const k = { v: "17", id: "0123456789abcdef" } as const;
@@ -413,7 +422,8 @@ test("Advanced's Save snapshot leaves no machine to the terminal and the Debug p
 	// The shell's end and the readers' starts, and in the same task the tile and New shell go off (machineEnded), not once
 	// END_SH returned: no shell or reader can start while END_SH runs or in the quiet before the snapshot.
 	assert.match(button, /const beforeSnapshot = \(\) => \{\n\s*const done = Promise\.all\(\[term\.end\("off"\), debug\.beforeSnapshot\(\), netSession\.beforeSnapshot\(\), deviceSession\.settled\(\), statusSession\.settled\(\), adb\.beforeSnapshot\("save"\), agent\.beforeSnapshot\(\)\]\)\.then\(\(\) => \{\}\);\n\s*term\.machineEnded\(\);\n\s*debug\.machineEnded\(\);\n\s*return done;\n\s*\};/);
-	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), beforeSnapshot \}, f\)/);
+	// The running phone's kind, as Save my phone's.
+	assert.match(button, /saveGpuSnapshot\(vm, gpu, \{ \.\.\.saveContext\(s\), variant: phoneKind, beforeSnapshot \}, f\)/);
 	assert.ok(!button.includes(".then(() => term.machineEnded())"), "machineEnded is not left until END_SH returned");
 	// A refused save: the phone runs on, New shell works again and the readers start again.
 	const refused = button.slice(button.indexOf("} catch (e) {"));

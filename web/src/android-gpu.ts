@@ -84,6 +84,8 @@ export interface GpuManifest {
 	cpus: number;
 	memoryMiB: number;
 	display: { width: number; height: number; dpi: number };
+	/** The phone's kind: Android 17's lite phone, or full (absent, as before v12). */
+	variant?: Variant;
 	/**
 	 * The look the snapshot holds: Android's night mode, read from the guest before the quiet (readScheme), once the
 	 * image's look service has that look in place (schemeRefusal); left out when the night mode names none.
@@ -110,6 +112,8 @@ export interface GpuSaveContext {
 	disk: Disk;
 	/** The phone's name, which the manifest carries (a file or a share of the save then holds it). */
 	name?: string;
+	/** The phone's kind: a lite phone's manifest says so, a full one's leaves it out (as before v12). */
+	variant?: Variant;
 	/** The phone's own data disk, which the snapshot holds (default `disk`). */
 	store?: Disk;
 	screen: { width: number; height: number; dpi: number };
@@ -239,6 +243,7 @@ export async function saveGpuSnapshot(vm: WorkerKernel, gpu: AndroidGpuFacts, ct
 			format: SNAPSHOT_FORMAT,
 			made: new Date().toISOString(),
 			fingerprint: snap.fingerprint, cpus: snap.cpus ?? 1, memoryMiB: snap.memory.byteLength / 1048576,
+			...(ctx.variant === "lite" ? { variant: "lite" } : {}),
 			display: ctx.screen,
 			...(scheme ? { scheme } : {}),
 			devices: Object.keys(snap.devices),
@@ -312,8 +317,6 @@ const pieceFile = (i: number) => `piece-${String(i).padStart(3, "0")}.gz`;
  */
 export type PhoneSaveContext = GpuSaveContext & {
 	release: string; phoneId: string; gpuSaved: SavedGpu; phone: Pick<PhoneSlot, "begin">; previousBytes?: number; goesOn?: () => void; into?: () => Promise<SaveWriter>;
-	/** The phone's kind: a lite phone's manifest says so, a full one's leaves it out (as before v12). */
-	variant?: Variant;
 };
 
 /** The bytes a save asks the browser's room for (roomFor adds 10 %): the saved phone's size, else a third of the memory in use. */

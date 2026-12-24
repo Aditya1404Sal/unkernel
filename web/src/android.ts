@@ -3087,7 +3087,7 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				debug.machineEnded();
 				return done;
 			};
-			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), beforeSnapshot }, f);
+			const r = await saveGpuSnapshot(vm, gpu, { ...saveContext(s), variant: phoneKind, beforeSnapshot }, f);
 			mark("saved");
 			const manifest = new Blob([`${JSON.stringify(r.manifest, null, "\t")}\n`], { type: "application/json" });
 			Object.assign(save, { outcome: "saved", manifest: r.manifest });
