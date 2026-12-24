@@ -194,12 +194,12 @@ test("newTabHref: carries size and kind, and takeNewTab gives them back once", (
 	const g = { get location() { return { href }; }, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => { replaced.push(url); href = `https://wasmdroid.dev${url}`; } }, sessionStorage: storageOf(new Map()) };
 	href = `https://wasmdroid.dev${newTabHref("/v12/", "17", { res: "480", variant: "lite" })}`;
 	assert.deepEqual(takeNewTab(g), { res: "480", variant: "lite" });
-	assert.deepEqual(replaced, ["/v12/?android=17"], "new, screen and lite leave the address bar");
+	assert.deepEqual(replaced, ["/v12/?android=17&lite=1"], "new and screen leave the address bar; lite=1 stays, so Restart runs a lite phone again");
 	assert.equal(takeNewTab(g), null, "once");
 	// The relay's address for an AI's tab names the same two; a screen the site does not run is none.
 	href = "https://wasmdroid.dev/?android=17&new=1&agent=1&screen=480&lite=1&wisp=ws://127.0.0.1:6001/#ai=x";
 	assert.deepEqual(takeNewTab(g), { res: "480", variant: "lite" });
-	assert.equal(replaced.at(-1), "/?android=17&agent=1&wisp=ws%3A%2F%2F127.0.0.1%3A6001%2F#ai=x");
+	assert.equal(replaced.at(-1), "/?android=17&agent=1&lite=1&wisp=ws%3A%2F%2F127.0.0.1%3A6001%2F#ai=x");
 	for (const [q, want] of [["screen=1080", { res: "1080", variant: "full" }], ["screen=999&lite=0", { res: null, variant: "full" }], ["lite=1", { res: null, variant: "lite" }]] as const) {
 		href = `https://wasmdroid.dev/v12/?android=17&new=1&${q}`;
 		assert.deepEqual(takeNewTab(g), want, q);

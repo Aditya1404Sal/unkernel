@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The landing's Phone row without a DOM: which versions have it (Android 17 alone: Full or Lite), the stored choice, the
-// sizes Lite leaves on (480p alone), what a size press or a continued phone stores, and the pick's reload.
+// sizes Lite leaves on (480p alone), what a size press stores, and the pick's reload.
 
 import type { AndroidVersion } from "./android-versions.ts";
 import { releaseHref } from "./releases.ts";
@@ -21,10 +21,6 @@ export const sizeOff = (kind: Variant, res: Res): boolean => kind === "lite" && 
 
 /** The size a press on `res` chooses under `kind`, or null (a press on an off size changes nothing). */
 export const resPress = (kind: Variant, res: Res): Res | null => (sizeOff(kind, res) ? null : res);
-
-/** What a phone that runs as `ran` stores when the visit's kind (`visit`) was another: its kind, and LITE's size for a lite one (null: the size stands). */
-export const ranChoices = (ran: Variant, visit: Variant): { kind: Variant; res: Res | null } | null =>
-	ran === visit ? null : { kind: ran, res: ran === "lite" ? LITE.res : null };
 
 /** This page with the kind's own address parameter (lite=1) and the visit's start left out. */
 export const kindHref = (href: string): string => {

@@ -192,7 +192,7 @@ import {
 	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { KIND_KEY, ranChoices, storedKind } from "./wasmdroid-kind.ts";
+import { KIND_KEY, storedKind } from "./wasmdroid-kind.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
@@ -2564,17 +2564,8 @@ function enterPhone(res: Res, variant: Variant, dpi?: number) {
 	useScreen(res);
 	if (dpi) DPI = dpi;
 	phoneKind = variant;
+	// The page's cards and the settings' new-tab link show the running phone's kind; the stored choice stays the person's.
 	uiKind(variant);
-	// A phone of another kind than the visit's stores its own kind and size, so the settings' new-tab link opens the same.
-	const ran = ranChoices(variant, visitVariant);
-	if (ran) {
-		try {
-			localStorage.setItem(KIND_KEY, ran.kind);
-			if (ran.res) localStorage.setItem(RES_KEY, ran.res);
-		} catch {
-			// Not kept: the next plain visit runs the stored choice.
-		}
-	}
 	// An agent tab's link opens as its phone starts: the program hears "starting" until the machine runs.
 	if (agentRun) startOpenedLink();
 	if (netProbed) return;

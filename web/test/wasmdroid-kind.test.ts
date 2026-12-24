@@ -6,7 +6,7 @@
 //   node --test web/test/wasmdroid-kind.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KIND_KEY, hasPhoneRow, kindHref, pickKind, ranChoices, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
+import { KIND_KEY, hasPhoneRow, kindHref, pickKind, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
 import { visitKind } from "../src/wasmdroid-visit.ts";
 import { KIND_FULL, KIND_LABEL, KIND_LITE, KIND_NOTE_FULL, KIND_NOTE_LITE, LITE_SCREEN_NOTE } from "../src/wasmdroid-text.ts";
 
@@ -35,11 +35,16 @@ test("kind: the choice is kept (localStorage wasmdroid.kind) and another version
 	assert.equal(visitKind("17", q(""), null), "full", "no stored choice");
 });
 
-test("kind: a continued phone stores the kind and size it runs, once it differs from the visit's", () => {
-	assert.deepEqual(ranChoices("lite", "full"), { kind: "lite", res: "480" });
-	assert.deepEqual(ranChoices("full", "lite"), { kind: "full", res: null });
-	assert.equal(ranChoices("lite", "lite"), null);
-	assert.equal(ranChoices("full", "full"), null);
+test("kind: a continued phone of the other kind (a lite file under a stored Full 1440p) leaves the stored kind and size as they were; the page shows the kind it runs", async () => {
+	const { readFileSync } = await import("node:fs");
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+	const enter = page.slice(page.indexOf("function enterPhone("), page.indexOf("\n}\n", page.indexOf("function enterPhone(")));
+	assert.ok(enter.includes("phoneKind = variant;") && enter.includes("uiKind(variant);"), "the running phone's kind, for the page's own cards and links");
+	assert.ok(!enter.includes("localStorage"), "no choice of the person's is written");
+	// The stored kind is read once (the visit's), and only the Phone row's pick writes it (pickKind); the size only the Screen switch and a link's set.
+	assert.deepEqual(page.match(/\bKIND_KEY\b/g), ["KIND_KEY", "KIND_KEY"], "its import and the visit's read");
+	assert.ok(page.includes("storedKind(readStored(KIND_KEY))"));
+	assert.deepEqual(page.match(/localStorage\.setItem\(RES_KEY, [^)]*\)/g), ["localStorage.setItem(RES_KEY, linkSet.res)", "localStorage.setItem(RES_KEY, res)"]);
 });
 
 test("kind: the pick stores the choice and reloads without lite=1, restore, fresh and cpus; the same kind or a write in progress does nothing", () => {

@@ -163,9 +163,9 @@ export const newTabHref = (path: string, v: AndroidVersion, o: { res?: Res; vari
 export type NewTab = { res: Res | null; variant: Variant };
 
 /**
- * Whether this load's address asks for a new phone (newTabHref's new=1, with its screen= and lite=): read once, all
- * three taken out of the address bar, and any copy of another tab's number, phone or opened phone dropped from
- * sessionStorage; null when it does not.
+ * Whether this load's address asks for a new phone (newTabHref's new=1, with its screen= and lite=): read once, new and
+ * screen taken out of the address bar (lite=1 stays, so a reload runs the same kind), and any copy of another tab's
+ * number, phone or opened phone dropped from sessionStorage; null when it does not.
  */
 export function takeNewTab(g: {
 	location: { href: string }; history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
@@ -175,7 +175,7 @@ export function takeNewTab(g: {
 	if (q.get("new") !== "1") return null;
 	const screen = q.get("screen");
 	const asked: NewTab = { res: RES_ORDER.find((r) => r === screen) ?? null, variant: q.get("lite") === "1" ? "lite" : "full" };
-	for (const k of ["new", "screen", "lite"]) q.delete(k);
+	for (const k of ["new", "screen"]) q.delete(k);
 	g.history.replaceState(g.history.state, "", url.pathname + url.search + url.hash);
 	try {
 		for (const k of [PHONE_N_KEY, TAB_PHONE_KEY, OPEN_KEY]) g.sessionStorage.removeItem(k);

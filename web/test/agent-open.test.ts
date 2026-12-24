@@ -130,7 +130,7 @@ test("open: takeNewTab on an agent tab's new=1 leaves what the first script took
 	const calls: string[][] = [];
 	const history = { state: null, replaceState: (_s: unknown, _t: string, url: string) => void replaced.push(url) };
 	assert.deepEqual(takeNewTab({ location: { href: `https://wasmdroid.dev/${SEARCH}` }, history, sessionStorage: storageOf(session, calls) }), { res: "480", variant: "lite" });
-	assert.deepEqual(replaced, ["/?android=17&agent=1&wisp=ws%3A%2F%2F127.0.0.1%3A6002%2F"], "its screen and kind are the visit's from here");
+	assert.deepEqual(replaced, ["/?android=17&agent=1&lite=1&wisp=ws%3A%2F%2F127.0.0.1%3A6002%2F"], "its screen is the visit's from here; lite=1 stays for its reloads");
 	assert.deepEqual([...session], [], "the copied keys go");
 	assert.deepEqual(takeAgentOpen(b.ctx), { secret: S, open: I }, "the closure keeps the agent's open");
 });
