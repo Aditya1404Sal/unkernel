@@ -38,7 +38,7 @@ test("17's names are v9's, its sets v12's", () => {
 	assert.equal(FRESH_BOOT_MIN["17"], undefined);
 });
 
-test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p with 4 CPUs", () => {
+test("16's and 15's rows: their LineageOS, their own names, and sets at 1440p, 720p and 480p with 4 CPUs", () => {
 	assert.deepEqual(VERSIONS["16"], {
 		lineage: "23.2",
 		patch: "October 2026",

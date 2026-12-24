@@ -167,8 +167,8 @@ test("prefetchVersion: skipped without room for the save and the download both; 
 	assert.equal(asked.length, 4, "nothing fetched again");
 });
 
-test("switchSet: a version's only set; else the stored Screen and CPUs, as many CPUs as this machine runs", () => {
-	assert.equal(switchSet("16", { res: "1080", cpus: "8" }, 16), "1440-4", "16's only set, whatever is stored");
+test("switchSet: the stored Screen and CPUs where the version has a set of them, else 1440p with 4 (15 and 16 at 1080p); as many CPUs as this machine runs", () => {
+	assert.equal(switchSet("16", { res: "1080", cpus: "8" }, 16), "1440-4", "16 has no 1080p set: 1440p with 4 CPUs");
 	assert.equal(switchSet("15", { res: "1080", cpus: null }, 16), "1440-4");
 	assert.equal(switchSet("17", { res: "1440", cpus: "8" }, 16), "1440-8");
 	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 4), "1080-4", "8 CPUs are more than 4 cores");

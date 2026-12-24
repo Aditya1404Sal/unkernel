@@ -3159,7 +3159,7 @@ panel's rows, tiles and settings with their components.
   localStorage `wasmdroid.news-seen` holds that entry's date
   (`src/wasmdroid-news.ts`; a refused read shows no sign, a stored value
   that is not a date counts as unread), and the button's name says
-  "What's new: new version v11" while it shows. The sign rises once and
+  "What's new: new version v12" while it shows. The sign rises once and
   winks every 7 s; with reduced motion it is still. Before React draws the
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
@@ -3788,9 +3788,9 @@ panel's rows, tiles and settings with their components.
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores its Android version's set of the chosen
 screen size at the visit's CPU count (`defaultRestore`, `VERSIONS[v].set`:
-17's `/lineage/v11/17/1080/set.json` or `/lineage/v11/17/1440/set.json` at 4 or 8
-CPUs; 15's and 16's only at 1440 with 4; a fresh boot at 480, 720 and 15's and
-16's 1080, or at a count a size has no set of (the table `VERSIONS[v].saved`
+17's `/lineage/v12/17/1080/set.json` or `/lineage/v12/17/1440/set.json` at 4 or 8
+CPUs, and its 720 and 480 sets with 4; 15's and 16's at 1440, 720 and 480 with 4; a
+fresh boot at 15's and 16's 1080, or at a count a size has no set of (the table `VERSIONS[v].saved`
 and `.set` per size; `variant` "full" or "lite", the lite phone's own
 `liteSet`);
 the count comes from `visitCpus` before any fetch: over 17's sets' counts,
@@ -3832,7 +3832,7 @@ check's site key from `KW_TURNSTILE_SITE_KEY` and refuses a production
 android build without it, or with Cloudflare's test key unless
 `KW_TURNSTILE_TEST=1` (`scripts/turnstile.ts`); a local run
 (`KW_WASMDROID_LOCAL=1`) needs no key. The snapshot sets the
-page restores (`web/public/lineage/v11/<version>/<size>/set.json`, `sets.json` and the
+page restores (`web/public/lineage/v12/<version>/<size>/set.json`, `sets.json` and the
 folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
@@ -3868,10 +3868,10 @@ kind and memory. The AI's accept and hand-over cards say "Android 17 Lite" for a
 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
 KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
-(17's `/lineage/v11/17/sets.json`, 15's and 16's with one set, `1440-4`;
+(17's `/lineage/v12/17/sets.json`, 15's and 16's with three sets, `1440-4`, `720-4` and `480-4`;
 `parseSets`): per set (`setIdOf(res, cpus, variant)`: `1080-4`, `1080-8`, `1440-4`,
 `1440-8`, `720-4`, `480-4` and the lite phone's `480-4-lite`; 480 and 720 have
-4 CPUs only)
+4 CPUs only, and 15 and 16 have 1440, 720 and 480 at 4)
 its manifest, its full file with its page count and its data disk, and the
 switch diffs between sets. Every name is plain and under the index's folder
 on the page's origin, every file has a size and a SHA-256, and a diff joins
@@ -4318,7 +4318,7 @@ deploy's assembly writes the site's `/releases.json` (kept releases, latest
 last; an entry without `memoryMiB`, v7's, reads 2048; one without `images`
 serves 17 alone; a kept release may gain a version's image, never change
 or lose one); the sets stay at
-`/lineage/` (v11's under `/lineage/v11/`, the earlier release's under `/lineage/v10/`, which
+`/lineage/` (v12's under `/lineage/v12/`, v11's under `/lineage/v11/`, which `/v11/` keeps reading, the earlier release's under `/lineage/v10/`, which
 `/v10/` keeps reading: a phone saved on v10 continues there). A release is one phone build per version (`releaseBuilds`,
 `pageBuilds`; a save's version is the one whose build it is,
 `versionOfImage`) and one memory, and stays runnable: a
@@ -4338,7 +4338,7 @@ A visit that restores a set checks the GPU before the big download
 kept for a first save's GPU facts, `keptRead`; then `checkGpuAgainst`,
 started while the human check runs;
 `?fresh=1` and a fresh boot of 15 or 16 skip it): the version's gpu.json
-(`savedGpuUrl`: 17's `/lineage/v11/17/gpu.json`; untracked, like the
+(`savedGpuUrl`: 17's `/lineage/v12/17/gpu.json`; untracked, like the
 sets; a 404 or bad JSON skips the check) holds the capsets the snapshots were
 saved on, and the check compares them with the renderer of this device. A
 device that cannot run them gets the `gpu` circle (`GPU_TEXT`; in Brave,
