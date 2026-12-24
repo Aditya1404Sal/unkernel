@@ -27,7 +27,7 @@ const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 
 /**
  * The sets index served at `url`. Every name is a plain relative name under sets.json's folder on `page`'s origin, every
- * file has a size and a SHA-256, and each diff joins two different sets of the index, one diff a pair. Anything else is
+ * file has a size and a SHA-256, and each diff joins two different full-memory sets of the index (none to or from lite), one diff a pair. Anything else is
  * NotRestored("manifest"). Store keys: `full-<id>`, `data-<id>`, `diff-<from>-<to>`.
  */
 export function parseSets(json: unknown, url: URL, page: URL): SetsIndex {
@@ -67,6 +67,7 @@ export function parseSets(json: unknown, url: URL, page: URL): SetsIndex {
 		const r: Record<string, unknown> = isRecord(d) ? d : {};
 		const from = SET_IDS.find((s) => s === r.from && sets.has(s)), to = SET_IDS.find((s) => s === r.to && sets.has(s));
 		if (!from || !to) throw refuse(`has a diff of an unknown set (${JSON.stringify(r.from)} to ${JSON.stringify(r.to)})`);
+		if (from.endsWith("-lite") || to.endsWith("-lite")) throw refuse(`has a diff from set ${from} to ${to}: lite is another memory size, so no diff goes to it or from it`);
 		if (from === to) throw refuse(`has a diff from set ${from} to itself`);
 		if (diffs.some((x) => x.from === from && x.to === to)) throw refuse(`has two diffs from set ${from} to ${to}`);
 		diffs.push({ from, to, item: file(`the diff from ${from} to ${to}`, `diff-${from}-${to}`, r) });
