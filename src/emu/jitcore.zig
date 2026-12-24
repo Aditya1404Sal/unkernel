@@ -210,8 +210,15 @@ pub const FpCap = extern struct {
     until: u32,
     level: u8,
     backoff: u8,
-    _: u16 = 0,
+    /// 1: no TLB check in the block covers more than one access's bytes
+    /// (`spanHandBack`). Holds as long as the entry, whatever `until` says.
+    narrow: u16 = 0,
 };
+/// A span check across a page end misses on every pass, though each access
+/// would hit. This many such hand-backs of a module within
+/// 2^fp_window_shift instructions, and the block that made the last one is
+/// compiled again without span checks (`spanHandBack`).
+pub const span_miss_limit = 256;
 /// Page windows (A64 mem.zig `ivPlan`): a self-loop takes them only with
 /// at least this many passes per entry, as the interpreter counted them
 /// while its block counted towards the threshold (`ivCount`); a shorter
@@ -390,8 +397,8 @@ pub const State = if (enabled) extern struct {
     /// ... until when its blocks' caps hold (0: none does).
     fp_emit_hold: u32,
     /// Pool entry + 1 of a module to compile again at another FP level
-    /// (`fpHandBack`, `fpSample`), for `fpRelevel` at the start of the next
-    /// `run`.
+    /// (`fpHandBack`, `fpSample`) or without span checks (`spanHandBack`),
+    /// for `fpRelevel` at the start of the next `run`.
     fp_again: u32,
     /// Modules compiled again at a higher FP level.
     fp_raises: u32,
@@ -412,6 +419,10 @@ pub const State = if (enabled) extern struct {
     /// Set before a hand-back that the page windows caused, read by
     /// `ivHandBack`.
     iv_flag: u32,
+    /// Set (1) before a hand-back by a check over the span of several
+    /// accesses that crosses a page end (`Emit.tlbCheckSpan`), read by
+    /// `spanHandBack`.
+    span_flag: u32,
     buf: [buf_size]u8,
 } else extern struct {};
 
@@ -450,6 +461,10 @@ pub const PoolEntry = if (enabled) extern struct {
     /// The low 16 bits of each member's `op` when it was compiled (its
     /// code is that decode; see `noteHot`).
     member_op: [max_members]u16,
+    /// Hand-backs by span checks across a page end since `span_since` (the
+    /// instruction count >> 16, `spanHandBack`).
+    span_miss: u16,
+    span_since: u16,
 } else extern struct {};
 
 pub inline fn pool(cpu: *const Cpu) []PoolEntry {
@@ -931,7 +946,7 @@ pub inline fn handedBack(cpu: *Cpu) void {
 
 /// The `fp_cap` entry of pc: its page number folded in, so that blocks at the
 /// same offset of different pages (page-aligned functions) do not collide.
-fn fpCapIdx(pc: u64) usize {
+pub fn fpCapIdx(pc: u64) usize {
     return @intCast(((pc >> 2) ^ (pc >> 12)) & (fp_caps - 1));
 }
 
@@ -968,6 +983,8 @@ fn fpLower(cpu: *Cpu, pc: u64, level: u8, now: u32) void {
     const e = &cpu.priv.jit.fp_cap[fpCapIdx(pc)];
     if (e.key != ~pc) {
         e.* = .{ .key = ~pc, .until = 0, .level = level, .backoff = 0 };
+    } else if (e.until == 0) {
+        e.level = level; // made by `spanHandBack`: the first cap
     } else if (now < e.until) {
         e.level = @min(e.level, level); // another step down of the same try
     } else {
@@ -1045,6 +1062,43 @@ pub fn ivHandBack(cpu: *Cpu, s: u32, b: *const Block, code: u32, fp: bool) void 
     if (pool(cpu)[s].iv_up < iv_up_limit) return;
     ivEntry(st, b.pc).* = ivKey(b.pc) | iv_force | (ivFields(st, b.pc) & iv_passes);
     freeSlot(cpu, s, .other);
+}
+
+/// After a hand-back from pool entry s in block b, `insns` instructions
+/// retired so far: a span check across a page end (`span_flag`) counts
+/// against the module; at `span_miss_limit` b keeps no span checks and the
+/// module is compiled again at the start of the next `run` (`fpRelevel`).
+pub fn spanHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) void {
+    const st = &cpu.priv.jit;
+    if (st.span_flag == 0) return;
+    st.span_flag = 0;
+    const p = &pool(cpu)[s];
+    if (p.owner == 0) return; // `ivHandBack` freed it
+    const t: u16 = @truncate(insns >> 16);
+    if (p.span_miss == 0 or t -% p.span_since >= 1 << (fp_window_shift - 16)) {
+        p.span_miss = 0;
+        p.span_since = t;
+    }
+    p.span_miss +|= 1;
+    if (p.span_miss < span_miss_limit or st.fp_again != 0) return;
+    const e = &st.fp_cap[fpCapIdx(b.pc)];
+    if (e.key != ~b.pc) {
+        // Not over another block's mark or live cap: two blocks of a module
+        // could take the entry from each other, and each time compile it.
+        if (e.narrow != 0 or fpTime(insns) < e.until) {
+            p.span_miss = 0;
+            return;
+        }
+        e.* = .{ .key = ~b.pc, .until = 0, .level = 2, .backoff = 0 };
+    }
+    e.narrow = 1;
+    st.fp_again = s + 1;
+}
+
+/// Whether the block at pc is compiled without span checks.
+pub fn narrowChecks(cpu: *Cpu, pc: u64) bool {
+    const e = &cpu.priv.jit.fp_cap[fpCapIdx(pc)];
+    return e.key == ~pc and e.narrow != 0;
 }
 
 /// The block whose code returned from `enter`: the entered block, or the
@@ -1497,6 +1551,8 @@ fn addMember(rg: *Region, i: u32) void {
 ///                               the ISA keeps after them; `tenure`)
 ///   supported(o) bool           translated (else handed back before it)
 ///   blockUse(ops) Use           usage of a translated prefix
+///   beginModule(e, cpu, b, rg) (optional)
+///                               before anything of a module is emitted
 ///   beginMember(e, ops)         a block's or member's code starts (ops: its
 ///                               translated prefix): reset per-member state
 ///   helperCount(e, use) u32     helper functions the module needs (type
@@ -1892,6 +1948,14 @@ pub fn Jit(comptime I: type) type {
             /// (same test as Cpu.load/storeChk: tag == vpn of the last byte).
             /// `tlb_off`: tlb_r_off or tlb_w_off.
             pub fn tlbCheck(e: *Emit, k: usize, pc: u64, tlb_off: u64, size: u64) void {
+                e.tlbMiss(tlb_off, size);
+                e.handBack(k, pc);
+                e.close();
+                e.tlbHost(tlb_off);
+            }
+
+            /// Opens the `if` of `tlbCheck`'s miss.
+            fn tlbMiss(e: *Emit, tlb_off: u64, size: u64) void {
                 e.tlbTag(tlb_off);
                 e.get(I.l_va);
                 if (size > 1) {
@@ -1903,6 +1967,24 @@ pub fn Jit(comptime I: type) type {
                 e.op(W.i64_ne);
                 e.hintUnlikely();
                 e.open(W.@"if", W.void_t);
+            }
+
+            /// `tlbCheck` of the `size` bytes that several accesses share: a
+            /// miss because they cross a page end is flagged for
+            /// `spanHandBack`.
+            pub fn tlbCheckSpan(e: *Emit, k: usize, pc: u64, tlb_off: u64, size: u64) void {
+                e.tlbMiss(tlb_off, size);
+                e.get(l_cpu);
+                e.addr();
+                e.get(I.l_va);
+                e.k64(4095);
+                e.op(W.i64_and);
+                e.k64(size - 1);
+                e.op(W.i64_add);
+                e.k64(12);
+                e.op(W.i64_shr_u);
+                e.op(W.i32_wrap);
+                e.mem(W.i32_store, 2, jit_off + @offsetOf(State, "span_flag"));
                 e.handBack(k, pc);
                 e.close();
                 e.tlbHost(tlb_off);
@@ -2564,6 +2646,7 @@ pub fn Jit(comptime I: type) type {
             pool(cpu)[i].owner = rg.idx[0] + 1;
             pool(cpu)[i].fp_level = st.fp_emit_level;
             pool(cpu)[i].fp_miss = 0;
+            pool(cpu)[i].span_miss = 0;
             pool(cpu)[i].fp_up = if (st.fp_emit_can) 0 else fp_no_raise;
             pool(cpu)[i].fp_hold = st.fp_emit_hold;
             pool(cpu)[i].iv_miss = 0;
@@ -2707,8 +2790,9 @@ pub fn Jit(comptime I: type) type {
             cpu.priv.jit.fp_again = s + 1;
         }
 
-        /// `run` starts: compile the module that `fpHandBack` or `fpSample`
-        /// noted again at the level that the FP state (maybe another task's
+        /// `run` starts: compile the module that `fpHandBack`, `fpSample` or
+        /// `spanHandBack` noted again
+        /// at the level that the FP state (maybe another task's
         /// now) and its members' caps allow. It keeps its members: freed
         /// blocks would run interpreted until each is hot again and then
         /// gather into other, often smaller, regions.
@@ -2726,8 +2810,9 @@ pub fn Jit(comptime I: type) type {
             if (p.owner == 0) return;
             const old = p.fp_level;
             const lower = p.fp_miss >= fp_miss_limit;
+            const narrow = p.span_miss >= span_miss_limit;
             // (A module that could not be raised is still lowered.)
-            if (!lower and p.fp_up == fp_no_raise) return;
+            if (!lower and !narrow and p.fp_up == fp_no_raise) return;
             var level = I.fpStateLevel(cpu);
             var hold: u32 = 0;
             var rg: Region = .{ .cpu = cpu };
@@ -2738,7 +2823,7 @@ pub fn Jit(comptime I: type) type {
                 level = fpCapped(cpu, b.pc, level, &hold);
                 addMember(&rg, m - 1);
             }
-            if (!lower and level <= old) {
+            if (!lower and !narrow and level <= old) {
                 p.fp_hold = hold; // a cap from another module with the block
                 return;
             }
@@ -2751,11 +2836,11 @@ pub fn Jit(comptime I: type) type {
             }
             if (st.exit_grows != n) {
                 st.exit_grows = n; // no added block
-                if (!lower) st.fp_raises += 1;
+                if (!lower and level > old) st.fp_raises += 1;
             } else if (p.owner != 0 and p.fp_level == old) {
                 // It did not fit (a lower level's code is larger) or the host
                 // refused it.
-                if (lower) freeSlot(cpu, s, .other) else p.fp_up = fp_no_raise;
+                if (lower or narrow) freeSlot(cpu, s, .other) else p.fp_up = fp_no_raise;
             }
         }
 
@@ -2882,6 +2967,7 @@ pub fn Jit(comptime I: type) type {
             const can_grow = !closed and !self_loop and (if (rg) |r| r.n < max_m else max_m > 1);
 
             const e = newEmit(cpu, rg);
+            if (@hasDecl(I, "beginModule")) I.beginModule(e, cpu, b, rg);
             if (@hasDecl(I, "fpBegin")) I.fpBegin(e, cpu, b, rg);
             // b's per-member state (a region's members set their own).
             I.beginMember(e, all[0..u]);
@@ -3052,6 +3138,7 @@ pub fn Jit(comptime I: type) type {
             if (nc == 1) return null;
 
             const e = newEmit(cpu, rg);
+            if (@hasDecl(I, "beginModule")) I.beginModule(e, cpu, rg.block(0), rg);
             e.v2 = true;
             e.tail = cpu.priv.jit.caps & cap_tail != 0;
 

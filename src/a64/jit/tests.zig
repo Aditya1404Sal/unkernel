@@ -3780,6 +3780,106 @@ test "a64 jit: FP self-loops over strided loads and stores match the interpreter
     if (jc.enabled and jc.simd_ok) try t.expect(levels[1] and levels[2]);
 }
 
+/// `n` runs of `words` with x5 = va on the JIT and the reference: the same
+/// end state each time. Returns the hand-backs.
+fn spanRuns(ms: *[2]Machine, va: u64, n: usize) !u64 {
+    const was = if (jc.enabled) jitStats(&ms[0]).handbacks else 0;
+    for (0..n) |i| {
+        for (ms) |*m| {
+            m.regs.pc = 0x10000;
+            m.regs.x[5] = va;
+            m.regs.x[0] = 6;
+            m.regs.x[1] = i;
+            m.regs.x[2] = ~i;
+        }
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[0].run(1000));
+        try t.expectEqual(@as(u32, mach.EV_SYSCALL), ms[1].runRef(1000));
+        try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+        try t.expectEqual(ms[1].cpu.icount, ms[0].cpu.icount);
+    }
+    try t.expect(std.mem.eql(u8, ms[0].mem[0..@intCast(ms[0].next)], ms[1].mem[0..@intCast(ms[1].next)]));
+    return if (jc.enabled) jitStats(&ms[0]).handbacks - was else 0;
+}
+
+test "a64 jit: a block whose shared TLB check keeps crossing a page end is compiled again with a check for each access" {
+    const progs = [_][]const u32{
+        // A cluster of a block.
+        &.{
+            0xf900_00a1, // str x1, [x5]
+            0xf900_08a2, // str x2, [x5, #16]
+            0xf940_00a3, // ldr x3, [x5]
+            0xf940_08a4, // ldr x4, [x5, #16]
+            svc,
+        },
+        // A self-loop's preheader.
+        &.{
+            0xf940_00a3, // ldr x3, [x5]
+            0xf940_08a4, // ldr x4, [x5, #16]
+            0x8b03_00c6, // add x6, x6, x3
+            0xf100_0400, // subs x0, x0, #1
+            0x54ff_ff81, // b.ne the first ldr
+            svc,
+        },
+        // A loop of two blocks (a region's hoisted check).
+        &.{
+            0xf940_00a3, // ldr x3, [x5]
+            0xf940_08a4, // ldr x4, [x5, #16]
+            0x1400_0001, // b the next word
+            0x8b03_00c6, // add x6, x6, x3
+            0xf100_0400, // subs x0, x0, #1
+            0x54ff_ff61, // b.ne the first ldr
+            svc,
+        },
+    };
+    for (progs) |words| {
+        var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
+        defer for (&ms) |*m| m.deinit();
+        for (&ms) |*m| {
+            m.code(0x10000, words);
+            m.mapData(0x40000, 2);
+        }
+        if (jc.enabled) {
+            // Another block's mark or live cap keeps the table entry: the
+            // checks stay as they are, and nothing is compiled again.
+            const cap = &jitStats(&ms[0]).fp_cap[jc.fpCapIdx(0x10000)];
+            for ([_]jc.FpCap{
+                .{ .key = ~@as(u64, 0x7000_0000), .until = 0, .level = 2, .backoff = 0, .narrow = 1 },
+                .{ .key = ~@as(u64, 0x7000_0000), .until = 99, .level = 1, .backoff = 0 },
+            }) |other| {
+                _ = try spanRuns(&ms, 0x40100, 8);
+                const was = jitStats(&ms[0]).compiles;
+                cap.* = other;
+                try t.expect(try spanRuns(&ms, 0x40ff0, 3 * jc.span_miss_limit) >= 3 * jc.span_miss_limit);
+                try t.expectEqual(was, jitStats(&ms[0]).compiles);
+                try t.expectEqual(other.key, cap.key);
+            }
+            cap.* = .{ .key = 0, .until = 0, .level = 0, .backoff = 0 };
+        }
+        // Within a page nothing is handed back once the TLB is filled.
+        _ = try spanRuns(&ms, 0x40100, 4);
+        const in_page = try spanRuns(&ms, 0x40100, 300);
+        if (jc.enabled) try t.expectEqual(@as(u64, 0), in_page);
+        // One access on each side of the page end.
+        const crossing = try spanRuns(&ms, 0x40ff0, 2 * jc.span_miss_limit);
+        const compiles = if (jc.enabled) jitStats(&ms[0]).compiles else 0;
+        const after = try spanRuns(&ms, 0x40ff0, 600);
+        if (jc.enabled) {
+            errdefer std.debug.print("{d} words: {d} hand-backs, then {d}\n", .{ words.len, crossing, after });
+            try t.expect(crossing >= jc.span_miss_limit and crossing < 2 * jc.span_miss_limit);
+            try t.expect(jc.narrowChecks(ms[0].cpu, 0x10000));
+            try t.expectEqual(@as(u64, 0), after);
+            try t.expectEqual(compiles, jitStats(&ms[0]).compiles);
+        }
+        // An access that crosses the end itself is still handed back, and
+        // compiles nothing again.
+        const own = try spanRuns(&ms, 0x40ffc, 2 * jc.span_miss_limit);
+        if (jc.enabled) {
+            try t.expect(own >= 2 * jc.span_miss_limit);
+            try t.expectEqual(compiles, jitStats(&ms[0]).compiles);
+        }
+    }
+}
+
 /// A loop of 4 passes over x20 + 8 * x2 whose op 0, the load, is a window
 /// site and whose FADD is behind the FP entry check.
 const short_fp_loop = [_]u32{

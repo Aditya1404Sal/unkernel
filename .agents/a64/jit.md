@@ -334,7 +334,17 @@ call in it) are checked once outside the loop into `l_hoist`: before a
 self-loop's `loop` (`loopPreheader`, 128-byte span) and, in a v1
 region, on the first pass through a region loop (`beginRegion`, a bit
 in `l_g` per slot). A cluster or hoisted span that crosses a page end
-misses on every pass, also when each access alone would not.
+misses on every pass, also when each access alone would not, and the
+interpreter runs the rest of the block. `tlbCheckSpan` flags such a miss
+(`State.span_flag`); at 256 of them in one module within 2^24
+instructions (`jc.spanHandBack`, `span_miss_limit`) the block that made
+the last one is marked (`FpCap.narrow`, in the `fp_cap` table) and the
+module compiled again at the start of the next `run` with the same
+members (`fpRelevel`): a check in that block then covers one access's
+bytes only (`Ext.narrow`; accesses inside another's bytes still share
+it), and nothing in it is hoisted. The mark stays until another pc's FP
+cap takes its table entry; a mark takes no entry that has another
+block's mark or live cap.
 
 **Page windows** (`ivPlan`, `loopHead`, `fillExit`; with SIMD, not in
 v2). In a self-loop, accesses before the first side exit whose address
