@@ -14,7 +14,7 @@ import { servedFor, servedVersions, type AndroidPage } from "../src/android-mani
 
 const sha = (c: string) => c.repeat(64);
 
-test("17's names are v9's, its sets v11's", () => {
+test("17's names are v9's, its sets v12's", () => {
 	assert.deepEqual(ANDROID_VERSIONS, ["15", "16", "17"]);
 	assert.equal(DEFAULT_ANDROID, "17");
 	assert.equal(ANDROID_KEY, "wasmdroid.android");
@@ -26,12 +26,12 @@ test("17's names are v9's, its sets v11's", () => {
 		savedDir: "wasmdroid-saved",
 		phonesDir: "wasmdroid-phones-17",
 		storeDir: "wasmdroid",
-		sets: "/lineage/v11/17/sets.json",
-		gpu: "/lineage/v11/17/gpu.json",
-		set: { 480: null, 720: null, 1080: "/lineage/v11/17/1080/set.json", 1440: "/lineage/v11/17/1440/set.json" },
-		saved: ["1080-4", "1080-8", "1440-4", "1440-8"],
+		sets: "/lineage/v12/17/sets.json",
+		gpu: "/lineage/v12/17/gpu.json",
+		set: { 480: "/lineage/v12/17/480/set.json", 720: "/lineage/v12/17/720/set.json", 1080: "/lineage/v12/17/1080/set.json", 1440: "/lineage/v12/17/1440/set.json" },
+		saved: ["1080-4", "1080-8", "1440-4", "1440-8", "720-4", "480-4", "480-4-lite"],
 		defaultSet: "1080-4",
-		liteSet: null,
+		liteSet: "/lineage/v12/17/480-lite/set.json",
 		signIn: true,
 	});
 	assert.equal(lockOf("17"), "kwdisk:android");
@@ -47,10 +47,10 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		savedDir: "wasmdroid-saved-16",
 		phonesDir: "wasmdroid-phones-16",
 		storeDir: "wasmdroid-16",
-		sets: "/lineage/v11/16/sets.json",
-		gpu: "/lineage/v11/16/gpu.json",
-		set: { 480: null, 720: null, 1080: null, 1440: "/lineage/v11/16/1440/set.json" },
-		saved: ["1440-4"],
+		sets: "/lineage/v12/16/sets.json",
+		gpu: "/lineage/v12/16/gpu.json",
+		set: { 480: "/lineage/v12/16/480/set.json", 720: "/lineage/v12/16/720/set.json", 1080: null, 1440: "/lineage/v12/16/1440/set.json" },
+		saved: ["1440-4", "720-4", "480-4"],
 		defaultSet: "1440-4",
 		liteSet: null,
 		signIn: true,
@@ -63,10 +63,10 @@ test("16's and 15's rows: their LineageOS, their own names, and one set at 1440p
 		savedDir: "wasmdroid-saved-15",
 		phonesDir: "wasmdroid-phones-15",
 		storeDir: "wasmdroid-15",
-		sets: "/lineage/v11/15/sets.json",
-		gpu: "/lineage/v11/15/gpu.json",
-		set: { 480: null, 720: null, 1080: null, 1440: "/lineage/v11/15/1440/set.json" },
-		saved: ["1440-4"],
+		sets: "/lineage/v12/15/sets.json",
+		gpu: "/lineage/v12/15/gpu.json",
+		set: { 480: "/lineage/v12/15/480/set.json", 720: "/lineage/v12/15/720/set.json", 1080: null, 1440: "/lineage/v12/15/1440/set.json" },
+		saved: ["1440-4", "720-4", "480-4"],
 		defaultSet: "1440-4",
 		liteSet: null,
 		signIn: true,
@@ -175,9 +175,9 @@ test("switchPick: the stored size and count stand where the version has a set of
 	assert.equal(switchPick("16", { res: "1440", cpus: 4 }), null);
 	assert.deepEqual(switchPick("16", { res: "1080", cpus: 4 }), { res: "1440", cpus: 4 }, "no fresh 1080p boot after a switch");
 	assert.deepEqual(switchPick("15", { res: "1440", cpus: 8 }), { res: "1440", cpus: 4 });
-	assert.deepEqual(switchPick("16", { res: "720", cpus: 4 }), { res: "1440", cpus: 4 }, "720p has no set yet");
+	assert.equal(switchPick("16", { res: "720", cpus: 4 }), null, "720p has a set now");
 	for (const res of ["1080", "1440"] as const) for (const cpus of [4, 8] as const) assert.equal(switchPick("17", { res, cpus }), null, `17 ${res}/${cpus}`);
-	assert.deepEqual(switchPick("17", { res: "480", cpus: 4 }), { res: "1080", cpus: 4 });
+	assert.equal(switchPick("17", { res: "480", cpus: 4 }), null);
 	// With three sets a pick of 15 or 16 keeps a small size, and still leaves 1080p for its default.
 	assert.equal(switchPick("16", { res: "480", cpus: 4 }, V12), null);
 	assert.equal(switchPick("15", { res: "720", cpus: 4 }, V12), null);
@@ -223,4 +223,24 @@ test("servedVersions: ascending, 17 always", () => {
 	const d = page().distro;
 	assert.deepEqual(servedVersions(page({ "16": d })), ["16", "17"]);
 	assert.deepEqual(servedVersions(page({ "16": d, "15": d })), ["15", "16", "17"]);
+});
+
+test("versions: every set in saved has a path under /lineage/v12/", () => {
+	for (const v of ANDROID_VERSIONS) {
+		const f = VERSIONS[v];
+		for (const p of [f.sets, f.gpu, ...Object.values(f.set), f.liteSet]) if (p !== null) assert.match(p, new RegExp(`^/lineage/v12/${v}/`), `${v} ${p}`);
+		for (const id of f.saved) {
+			const [res, , kind] = id.split("-") as [keyof typeof f.set, string, string | undefined];
+			const path = kind === "lite" ? f.liteSet : f.set[res];
+			assert.ok(path, `${v}'s set ${id} has a path`);
+			assert.match(path!, /^\/lineage\/v12\//);
+		}
+	}
+});
+
+test("versions: 17 lite's set is 480-lite/set.json with 4 CPUs; 15 and 16 have no lite set", () => {
+	assert.equal(VERSIONS["17"].liteSet, "/lineage/v12/17/480-lite/set.json");
+	assert.ok(VERSIONS["17"].saved.includes("480-4-lite"));
+	assert.equal(VERSIONS["15"].liteSet, null);
+	assert.equal(VERSIONS["16"].liteSet, null);
 });

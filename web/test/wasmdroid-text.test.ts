@@ -416,11 +416,20 @@ const V11_1_NEWS = [
 	"No WebGL2: when the browser gives pages none, the page names the setting that may be off.",
 ];
 
-test("WHATS_NEW: v11.1's entry is first, v11's second, v10.1's third, v10's fourth; only a release and its patch may share a day", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
-	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
-	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
-	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
+/** v12's entry: the AI's own phone, the small sizes and the lite phone. */
+const V12_NEWS = [
+	"The AI's own phone: press AI in the phone's menu, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
+	"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
+	"Smaller phones: 720p and 480p, on Android 15, 16 and 17, quicker to download and lighter to run.",
+	"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory. It runs your apps, microG and Aurora Store too.",
+];
+
+test("WHATS_NEW: v12's entry is first, v11.1's second, v11's third, v10.1's fourth, v10's fifth; only a release and its patch may share a day", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-24", version: "v12", lines: V12_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
+	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[4], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
 	const days = WHATS_NEW.map((e) => `${e.date} ${e.version?.replace(/\.\d+$/, "") ?? ""}`);
 	assert.equal(new Set(WHATS_NEW.map((e) => e.date)).size, new Set(days).size, "two releases never share a day");
 	assert.equal(new Set(WHATS_NEW.map((e) => e.version ?? e.date)).size, WHATS_NEW.length, "each card has a key of its own");
@@ -430,18 +439,19 @@ test("WHATS_NEW: v11.1's entry is first, v11's second, v10.1's third, v10's four
 test("WHATS_NEW: the newest entry is this release's or a page-only patch of it (v11.1 keeps v11's phones), each version names one entry, newest first; Earlier holds the entries without one", () => {
 	assert.equal(WHATS_NEW[0]!.version?.replace(/\.\d+$/, ""), RELEASE);
 	const versions = WHATS_NEW.flatMap((e) => (e.version ? [e.version] : []));
-	assert.deepEqual(versions, ["v11.1", "v11", "v10.1", "v10", "v9"]);
+	assert.deepEqual(versions, ["v12", "v11.1", "v11", "v10.1", "v10", "v9"]);
 	assert.equal(new Set(versions).size, versions.length, "no version twice");
 	for (const v of versions) assert.match(v, /^v\d+(\.\d+)?$/);
 	// The entries with a version come first; the days before v9 have none.
 	const last = WHATS_NEW.findLastIndex((e) => e.version);
 	assert.ok(WHATS_NEW.slice(0, last + 1).every((e) => e.version));
 	assert.deepEqual(splitNews(WHATS_NEW).earlier.map((e) => e.date), ["2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"]);
-	assert.deepEqual([NEWS_NEW_TAG, NEWS_EARLIER, newsSignLabel("v11")], ["NEW", "Earlier", "What's new: new version v11"]);
+	assert.deepEqual([NEWS_NEW_TAG, NEWS_EARLIER, newsSignLabel("v12")], ["NEW", "Earlier", "What's new: new version v12"]);
 });
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2026-12-24", version: "v12", lines: V12_NEWS },
 		{ date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS },
 		{ date: "2026-12-21", version: "v11", lines: V11_NEWS },
 		{ date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS },
@@ -1225,13 +1235,13 @@ test("the Screen note, with and without minutes, at 4 and 8 CPUs", () => {
 	assert.equal(freshCpusNote(["1440", "720", "480"], 4, 8, 1), "Saved phones at 1440p, 720p and 480p with 4 CPUs. 8 CPUs boot fresh (about 1 min).");
 	assert.equal(sizeFreshNote("720", 8, undefined), "720p with 8 CPUs boots fresh.");
 	assert.equal(sizeFreshNote("480", 8, 2), "480p with 8 CPUs boots fresh (about 2 min).");
-	// Today: 15 and 16 have one set, and 17's small sizes none yet.
+	// 15 and 16 have 1440p, 720p and 480p at 4 CPUs; 17 has every size at 4, so it has nothing to say.
 	for (const v of ["15", "16"] as const) {
-		assert.equal(setNote(v, 4), "Saved phone at 1440p. 1080p, 720p and 480p boot fresh (about 1 min).", v);
-		assert.equal(setNote(v, 8), "Saved phone at 1440p with 4 CPUs. 8 CPUs boot fresh (about 1 min).", v);
+		assert.equal(setNote(v, 4), "Saved phones at 1440p, 720p and 480p. 1080p boots fresh (about 1 min).", v);
+		assert.equal(setNote(v, 8), "Saved phones at 1440p, 720p and 480p with 4 CPUs. 8 CPUs boot fresh (about 1 min).", v);
 	}
-	assert.equal(setNote("17", 4), "Saved phones at 1440p and 1080p. 720p and 480p boot fresh.");
-	assert.equal(setNote("17", 8), "Saved phones at 1440p and 1080p. 720p and 480p boot fresh.");
+	assert.equal(setNote("17", 4), null);
+	assert.equal(setNote("17", 8), null);
 	assert.equal(FRESH_BOOT_MIN["15"], 1);
 });
 

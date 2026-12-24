@@ -78,15 +78,15 @@ test("resOfDisplay: 720x1280 and 480x854 are sizes of the site", () => {
 	assert.equal(resOfDisplay({ width: 480, height: 853 }), null);
 	assert.equal(resOfDisplay({ width: 1280, height: 720 }), null, "a landscape display is not one");
 });
-test("defaultRestore: 17 at each of its four sets → its URLs under /lineage/v11/17/", () => {
-	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v11/17/1080/set.json");
-	assert.equal(defaultRestore("17", "1080", 8), "/lineage/v11/17/1080/set.json");
-	assert.equal(defaultRestore("17", "1440", 4), "/lineage/v11/17/1440/set.json");
-	assert.equal(defaultRestore("17", "1440", 8), "/lineage/v11/17/1440/set.json");
+test("defaultRestore: 17 at each of its four sets → its URLs under /lineage/v12/17/", () => {
+	assert.equal(defaultRestore("17", "1080", 4), "/lineage/v12/17/1080/set.json");
+	assert.equal(defaultRestore("17", "1080", 8), "/lineage/v12/17/1080/set.json");
+	assert.equal(defaultRestore("17", "1440", 4), "/lineage/v12/17/1440/set.json");
+	assert.equal(defaultRestore("17", "1440", 8), "/lineage/v12/17/1440/set.json");
 });
-test("defaultRestore: 16 at 1440/4 → /lineage/v11/16/1440/set.json (15 at its own)", () => {
-	assert.equal(defaultRestore("16", "1440", 4), "/lineage/v11/16/1440/set.json");
-	assert.equal(defaultRestore("15", "1440", 4), "/lineage/v11/15/1440/set.json");
+test("defaultRestore: 16 at 1440/4 → /lineage/v12/16/1440/set.json (15 at its own)", () => {
+	assert.equal(defaultRestore("16", "1440", 4), "/lineage/v12/16/1440/set.json");
+	assert.equal(defaultRestore("15", "1440", 4), "/lineage/v12/15/1440/set.json");
 });
 test("defaultRestore: 16 at 1080/4 → null (a fresh boot)", () => {
 	assert.equal(defaultRestore("16", "1080", 4), null);
@@ -97,13 +97,13 @@ test("defaultRestore: 16 at 1440/8 → null (a fresh boot), and at 1080/8", () =
 	assert.equal(defaultRestore("16", "1080", 8), null);
 	assert.equal(defaultRestore("15", "1440", 8), null);
 });
-test("defaultRestore: 720p and 480p boot fresh on every version until their sets are served", () => {
+test("defaultRestore: 720p and 480p restore their v12 sets at 4 CPUs and boot fresh at 8", () => {
 	for (const v of ["15", "16", "17"] as const) {
 		for (const res of ["720", "480"] as const) {
-			for (const cpus of [4, 8] as const) assert.equal(defaultRestore(v, res, cpus), null, `${v} ${res}/${cpus}`);
-			assert.equal(VERSIONS[v].set[res], null, `${v} names no ${res} set`);
+			assert.equal(defaultRestore(v, res, 4), `/lineage/v12/${v}/${res}/set.json`, `${v} ${res}/4`);
+			assert.equal(defaultRestore(v, res, 8), null, `${v} ${res}/8`);
 		}
-		assert.equal(defaultRestore(v, "480", 4, "lite"), null, `${v} lite`);
+		assert.equal(defaultRestore(v, "480", 4, "lite"), v === "17" ? "/lineage/v12/17/480-lite/set.json" : null, `${v} lite`);
 	}
 });
 test("visitKind: lite=1 on a plain visit's address or a new tab's runs a lite phone on Android 17; 15 and 16 ignore it; a lite phone is 480p and 4 CPUs", () => {
@@ -129,18 +129,18 @@ test("defaultRestore: a lite pick restores the version's liteSet, and boots fres
 	const lite = with17({ saved: [...VERSIONS["17"].saved, "480-4-lite"], liteSet: LITE });
 	assert.equal(defaultRestore("17", "480", 4, "lite", lite), LITE);
 	assert.equal(defaultRestore("17", "480", 8, "lite", lite), null, "lite has 4 CPUs only");
-	assert.equal(defaultRestore("17", "480", 4, "full", lite), null, "a full pick is not lite's set");
+	assert.equal(defaultRestore("17", "480", 4, "full", lite), "/lineage/v12/17/480/set.json", "a full pick is not lite's set");
 	assert.equal(defaultRestore("17", "1080", 4, "lite", lite), null, "lite runs at 480p");
 	assert.equal(defaultRestore("17", "480", 4, "lite", with17({ saved: [...VERSIONS["17"].saved, "480-4-lite"], liteSet: null })), null, "no lite set yet");
-	assert.equal(defaultRestore("17", "480", 4, "lite", with17({ liteSet: LITE })), null, "a set it does not list");
-	assert.equal(VERSIONS["17"].liteSet, null);
+	assert.equal(defaultRestore("17", "480", 4, "lite", with17({ saved: VERSIONS["17"].saved.filter((s) => s !== "480-4-lite"), liteSet: LITE })), null, "a set it does not list");
+	assert.equal(VERSIONS["17"].liteSet, LITE);
 	// A full pick is the version's set of that size, as before.
-	assert.equal(defaultRestore("17", "1080", 4, "full", lite), "/lineage/v11/17/1080/set.json");
+	assert.equal(defaultRestore("17", "1080", 4, "full", lite), "/lineage/v12/17/1080/set.json");
 });
 test("savedGpuUrl: each version's gpu.json", () => {
-	assert.equal(savedGpuUrl("17"), "/lineage/v11/17/gpu.json");
-	assert.equal(savedGpuUrl("16"), "/lineage/v11/16/gpu.json");
-	assert.equal(savedGpuUrl("15"), "/lineage/v11/15/gpu.json");
+	assert.equal(savedGpuUrl("17"), "/lineage/v12/17/gpu.json");
+	assert.equal(savedGpuUrl("16"), "/lineage/v12/16/gpu.json");
+	assert.equal(savedGpuUrl("15"), "/lineage/v12/15/gpu.json");
 });
 test("frontBytesOf: the prefetch, else 0", () => {
 	assert.equal(frontBytesOf(header(136, 5000000, 1000, 4000), 5000000), 1000);

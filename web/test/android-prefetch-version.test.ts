@@ -20,7 +20,7 @@ import { fakeLocks, heldNow, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
 const PAGE = new URL("https://wasmdroid.dev/v10/");
-const SETS_URL = "https://wasmdroid.dev/lineage/v11/16/sets.json";
+const SETS_URL = "https://wasmdroid.dev/lineage/v12/16/sets.json";
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const bytes = (n: number, fill: number) => new Uint8Array(new ArrayBuffer(n)).fill(fill);
 /** 16's first-visit files by store key. */
@@ -173,9 +173,9 @@ test("switchSet: a version's only set; else the stored Screen and CPUs, as many 
 	assert.equal(switchSet("17", { res: "1440", cpus: "8" }, 16), "1440-8");
 	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 4), "1080-4", "8 CPUs are more than 4 cores");
 	assert.equal(switchSet("17", { res: "1080", cpus: null }, 16), "1080-4");
-	// 720p and 480p have no set yet: a switch to them boots fresh on 17, and 15 and 16 go to their 1440p set.
-	assert.equal(switchSet("17", { res: "480", cpus: null }, 16), "1080-4", "17's default, as the switch stores it");
-	assert.equal(switchSet("16", { res: "720", cpus: "4" }, 16), "1440-4");
+	// 720p and 480p have their sets on every version.
+	assert.equal(switchSet("17", { res: "480", cpus: null }, 16), "480-4");
+	assert.equal(switchSet("16", { res: "720", cpus: "4" }, 16), "720-4");
 });
 
 test("switchSet: with three sets 15 and 16 keep a small size, and 1080p or 8 CPUs go to their 1440p set", () => {

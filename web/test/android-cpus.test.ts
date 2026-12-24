@@ -271,7 +271,7 @@ test("visitCpus: 16 with ?cpus=8 on 8 cores → 8, a fresh boot", () => {
 test("visitCpus: 16 with ?cpus=8 on 4 cores → 4, the set", () => {
 	const c = visitCpus("16", wish("8", 4));
 	assert.deepEqual(c, { cpus: 4, why: "?cpus=8: 8 CPUs are more than this machine's 4 cores, so 4 CPUs", offered: [4] });
-	assert.equal(defaultRestore("16", "1440", c.cpus), "/lineage/v11/16/1440/set.json");
+	assert.equal(defaultRestore("16", "1440", c.cpus), "/lineage/v12/16/1440/set.json");
 });
 
 test("visitCpus: 17 keeps today's counts", () => {

@@ -16,13 +16,13 @@ import type { AndroidVersion, OtherVersion } from "./android-versions.ts";
 import type { Variant } from "./wasmdroid-visit.ts";
 
 /** This page's release, which a saved phone's manifest names (SaveManifest.release). */
-export const RELEASE = "v11";
+export const RELEASE = "v12";
 
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
-	"Debug: your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.",
-	"Every new phone gets IDs of its own.",
-	"Several phones, one per tab, on one local network: each has a name, saves, and shows in Saved phones.",
+	"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
+	"Smaller phones: 720p and 480p, quicker to download and lighter to run.",
+	"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory.",
 ];
 
 /** The guest memory this release's full phones run (android-manifest.ts PHONE_KINDS): part of its build, as a save's memoryMiB. */

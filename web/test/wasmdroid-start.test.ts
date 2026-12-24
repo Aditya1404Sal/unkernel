@@ -25,24 +25,24 @@ test("siteStart: ?fresh=1 → null for every version", () => {
 	}
 });
 test("siteStart: ?restore= wins for 16", () => {
-	assert.equal(siteStart(params(""), "1440", "16", 4).restore, "/lineage/v11/16/1440/set.json", "16's own set without it");
+	assert.equal(siteStart(params(""), "1440", "16", 4).restore, "/lineage/v12/16/1440/set.json", "16's own set without it");
 	for (const res of ["1080", "1440"] as const) {
 		for (const cpus of [4, 8] as const) assert.deepEqual(siteStart(params("restore=/x/manifest.json"), res, "16", cpus), { restore: "/x/manifest.json", auto: false });
 	}
 	assert.equal(siteStart(params("restore=/x/manifest.json&fresh=1"), "1440", "16", 4).restore, "/x/manifest.json");
 });
-test("siteStart: 720p and 480p boot fresh on every version, full or lite, until their sets are served", () => {
+test("siteStart: 720p and 480p restore their v12 sets at 4 CPUs and boot fresh at 8, full or lite", () => {
 	for (const v of ANDROID_VERSIONS) {
 		for (const res of ["480", "720"] as const) {
-			for (const cpus of [4, 8] as const) {
-				assert.deepEqual(siteStart(params(""), res, v, cpus), { restore: null, auto: false }, `${v} ${res}/${cpus}`);
-				assert.deepEqual(siteStart(params("start=1"), res, v, cpus, "full"), { restore: null, auto: true }, `${v} ${res}/${cpus} full`);
-			}
+			const set = `/lineage/v12/${v}/${res}/set.json`;
+			assert.deepEqual(siteStart(params(""), res, v, 4), { restore: set, auto: false }, `${v} ${res}/4`);
+			assert.deepEqual(siteStart(params("start=1"), res, v, 4, "full"), { restore: set, auto: true }, `${v} ${res}/4 full`);
+			assert.deepEqual(siteStart(params(""), res, v, 8), { restore: null, auto: false }, `${v} ${res}/8`);
 		}
-		assert.equal(siteStart(params(""), "480", v, 4, "lite").restore, null, `${v} lite`);
+		assert.equal(siteStart(params(""), "480", v, 4, "lite").restore, v === "17" ? "/lineage/v12/17/480-lite/set.json" : null, `${v} lite`);
 		assert.equal(siteStart(params("restore=/x/manifest.json"), "480", v, 4, "lite").restore, "/x/manifest.json", "?restore= still wins");
 	}
-	assert.equal(siteStart(params(""), "1080", "17", 4, "full").restore, "/lineage/v11/17/1080/set.json", "a full pick at 1080p as before");
+	assert.equal(siteStart(params(""), "1080", "17", 4, "full").restore, "/lineage/v12/17/1080/set.json", "a full pick at 1080p as before");
 });
 test("siteStart: 16 at 1080 → a fresh boot", () => {
 	assert.deepEqual(siteStart(params(""), "1080", "16", 4), { restore: null, auto: false });
@@ -548,7 +548,7 @@ test("android.ts: a visit restores its version's own set at the count decided be
 	assert.ok(visit.includes("offered: visitCounts.offered"), "15 and 16 offer a fresh boot's counts after their set's restore");
 	assert.ok(fn("async function setVisitFor(").includes("new URL(VERSIONS[version].sets, PAGE)"), "the version's sets index");
 	assert.ok(once(src, "readSavedGpu(savedGpuUrl(version))"), "the version's gpu.json");
-	assert.ok(!src.includes("/lineage/v9/") && !src.includes("/lineage/v11/17/"), "no path of 17's in the page");
+	assert.ok(!src.includes("/lineage/v9/") && !src.includes("/lineage/v12/17/"), "no path of 17's in the page");
 });
 
 test("android.ts: only a visit sets what is kept, the image's front and the pieces, so a share visit shows no Delete download and fetches no front or pieces", () => {

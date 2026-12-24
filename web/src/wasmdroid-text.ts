@@ -604,6 +604,12 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly version?: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2026-12-24", version: "v12", lines: [
+		"The AI's own phone: press AI in the phone's menu, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
+		"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
+		"Smaller phones: 720p and 480p, on Android 15, 16 and 17, quicker to download and lighter to run.",
+		"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory. It runs your apps, microG and Aurora Store too.",
+	] },
 	{ date: "2026-12-21", version: "v11.1", lines: [
 		"Touch-only Linux devices: the page no longer takes them for an iPhone or iPad.",
 		"No WebGL2: when the browser gives pages none, the page names the setting that may be off.",

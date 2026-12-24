@@ -279,8 +279,10 @@ test("fetchReleases: /releases.json, not cached by the browser; a failed or wron
 	await assert.rejects(fetchReleases(async () => { throw new TypeError("Failed to fetch"); }), /Failed to fetch/);
 });
 
-test("this page is release v11, of 2048 MiB phones", () => {
-	assert.equal(RELEASE, "v11");
+test("release: v12 at /v12/, with 2048 and 1536 MiB", () => {
+	assert.equal(RELEASE, "v12");
+	assert.equal(`/${RELEASE}/`, "/v12/");
+	assert.equal(RELEASE_LITE_MEMORY_MIB, 1536);
 	assert.equal(RELEASE_MEMORY_MIB, 2048);
 });
 
@@ -301,11 +303,11 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 	assert.equal(releaseHref("/v10/", "?cpus=8", "17", []), "/v10/?cpus=8&android=17");
 });
 
-test("RELEASE_CHANGES: what v11 brings, in plain words", () => {
+test("RELEASE_CHANGES: what v12 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
-		"Debug: your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.",
-		"Every new phone gets IDs of its own.",
-		"Several phones, one per tab, on one local network: each has a name, saves, and shows in Saved phones.",
+		"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
+		"Smaller phones: 720p and 480p, quicker to download and lighter to run.",
+		"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory.",
 	]);
 });
 
