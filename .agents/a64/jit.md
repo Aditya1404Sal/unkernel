@@ -515,7 +515,8 @@ because a factor or the dividend is zero, scalar fused FMADD also an exact
 cancellation as in `fmaFused`), at
 level 2 that it is no NaN (Arm's payload); scalar FADD to FSQRT keep
 `fpDomain`'s V-register form and fused FMADD `fmaFused`'s, without their
-FPCR/FPSR test and cold paths. Anything else hands the op back. The
+FPCR/FPSR test and cold paths. Anything else hands the op back, or, in a
+block whose results failed often (Calls, below), calls the interpreter. The
 vector forms test all of it in one mask without a branch on zero lanes
 (`noFlagMask`): Geekbench's Object Remover squares pixel differences that
 are zero at random, and with such a branch its loop ran 1.3 times slower at
@@ -527,10 +528,21 @@ exact at every point: nothing is deferred.
 
 A module's level follows what the guest does:
 
-- **Down.** Each failure counts against the module (`fpFail`,
-  `jc.fpHandBack`). At 256 within 2^24 instructions that the CPU retired
-  (`fp_miss_limit`, `fp_window_shift`) the module is compiled again one
-  level lower at the start of the next `run`, down to level 0, where every
+- Each failure counts against the module (`fpFail`, `jc.fpHandBack`). At
+  256 within 2^24 instructions that the CPU retired (`fp_miss_limit`,
+  `fp_window_shift`) the module is compiled again at the start of the next
+  `run`, in one of two ways by what failed last.
+- **Calls.** An op's result: the block is marked (`FpCap.calls`) and the
+  module keeps its level (or takes a higher one that the FP state allows by
+  then). The marked block's ops call the interpreter for a result that fails
+  its check (`Ext.fp_calls`, `checkFailed`) and run on. A lower level would
+  not help: level 1 rejects every result that level 2 does (a NaN), and
+  level 0 calls the interpreter for them too. A block is marked once, so
+  this costs one compile per block (Ray Tracer's ray and box tests make a
+  NaN of infinity times zero). If other blocks' marks and caps hold its
+  set, or the host has no table, the module goes down instead.
+- **Down.** The FP state at a member's entry: the module is compiled one
+  level lower, down to level 0, where every
   op keeps its own guard and inline cold path. Rarer failures and short
   bursts (a new thread, whose FPSR is clear) lower nothing: compiling
   again costs more, as the engine runs a new module in its slow tier at
@@ -539,7 +551,7 @@ A module's level follows what the guest does:
 - **Caps.** Lowering caps the level of the module's blocks (`jc.fpCap`,
   `State.fp_cap`: 1024 pcs per CPU, 4 ways) for 2^28 instructions.
   A block that fails again soon after its cap ran out is capped four times
-  as long, up to 2^40 (`fpLower`), so values that always fail cost a
+  as long, up to 2^40 (`fpLower`), so entry checks that always fail cost a
   number of compiles that grows with the logarithm of the running time.
   A module keeps the end of its blocks' caps (`PoolEntry.fp_hold`), so an
   evicted cap does not let it be raised early.

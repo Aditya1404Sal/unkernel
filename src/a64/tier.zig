@@ -418,7 +418,7 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
                 jc.handedBack(cpu);
                 // A failed FP check is no page-window hand-back, and the
                 // reverse (both may hand op 0 back).
-                const fp_fail = jc.fpHandBack(cpu, xs, cpu.icount +% (start - left));
+                const fp_fail = jc.fpHandBack(cpu, xs, blk, cpu.icount +% (start - left));
                 jc.ivHandBack(cpu, xs, blk, code, fp_fail);
                 jc.spanHandBack(cpu, xs, blk, cpu.icount +% (start - left));
                 o = first + code;

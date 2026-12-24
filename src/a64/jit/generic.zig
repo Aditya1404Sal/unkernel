@@ -1231,7 +1231,7 @@ fn fpDomain(e: *Emit, f: Fast, at: At) void {
 /// does a product or quotient in range or an exact zero (a product with a
 /// zero factor; a quotient of a zero), and at level 2 only a NaN result
 /// (whose payload is Arm's, not wasm's) needs the interpreter. Anything else
-/// hands the op back. t0 holds the result's bits, vr the result as a v128
+/// hands the op back or calls it (`checkFailed`). t0 holds the result's bits, vr the result as a v128
 /// (other lanes zero); the operands are read only for a zero result.
 fn fpCheckedResult(e: *Emit, f: Fast, at: At, dbl: bool, t0: u32, vr: u32) void {
     if (e.x.fp_level == 2) {
@@ -1264,12 +1264,25 @@ fn fpCheckedResult(e: *Emit, f: Fast, at: At, dbl: bool, t0: u32, vr: u32) void 
         e.close();
     }
     e.open(W.@"if", W.void_t);
-    jit.fpFail(e);
-    e.handBack(at.k, at.pc);
-    e.close();
+    checkFailed(e, f, at);
     e.get(vr);
     if (f.neg) negLane0(e, dbl);
     cm.setV(e, f.d);
+    if (e.x.fp_calls) e.close();
+}
+
+/// The rest of an `if` that a failed check of f's result opened: hand the op
+/// back and close it, or (`fp_calls`) call the interpreter and leave the
+/// `else` open for the result.
+fn checkFailed(e: *Emit, f: Fast, at: At) void {
+    if (e.x.fp_calls) {
+        fpSlow(e, f, at);
+        e.op(W.@"else");
+        return;
+    }
+    jit.fpFail(e, jc.fp_fail_value);
+    e.handBack(at.k, at.pc);
+    e.close();
 }
 
 /// FADD, FSUB, FMUL, FNMUL, FDIV, FSQRT, FMAX/FMIN(NM), FMADD/FMSUB/FNMADD/
@@ -1690,7 +1703,7 @@ fn fmaFused(e: *Emit, f: Fast, at: At) void {
 /// e.x.fp_level), with the result in t0 (and, double, in l_q as a v128):
 /// FPCR and FPSR need no test. Level 2: only a NaN result goes back to the
 /// interpreter; level 1: anything but a result in range or an exact zero
-/// (as in fmaFused). A failure hands the op back.
+/// (as in fmaFused). A failure hands the op back or calls it (`checkFailed`).
 fn fmaChecked(e: *Emit, f: Fast, at: At, dbl: bool) void {
     const t0 = cm.l_t;
     if (e.x.fp_level == 2) {
@@ -1719,9 +1732,7 @@ fn fmaChecked(e: *Emit, f: Fast, at: At, dbl: bool) void {
         e.close();
     }
     e.open(W.@"if", W.void_t);
-    jit.fpFail(e);
-    e.handBack(at.k, at.pc);
-    e.close();
+    checkFailed(e, f, at);
     if (dbl) {
         e.get(cm.l_q);
         cm.setV64(e, f.d);
@@ -1729,6 +1740,7 @@ fn fmaChecked(e: *Emit, f: Fast, at: At, dbl: bool) void {
         e.get(t0);
         cm.setScalar(e, vlo(f.d));
     }
+    if (e.x.fp_calls) e.close();
 }
 
 /// The cold path of FMUL, FDIV, FSQRT (t0 the result, t7 FPCR and FPSR).

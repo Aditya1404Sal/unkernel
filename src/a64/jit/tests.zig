@@ -220,8 +220,8 @@ test "a64 jit: FP entry checks at levels 0, 1 and 2 match the interpreter; faili
     }
     if (!jc.enabled or !jc.simd_ok) return;
     // Overflow at level 1 fails a per-op test on every pass: after
-    // fp_miss_limit of them in one window the module is compiled again one
-    // level lower.
+    // fp_miss_limit of them in one window the module is compiled again at
+    // its level, and calls the interpreter for such results.
     var m = try Machine.init(t.allocator);
     defer m.deinit();
     m.code(0x10000, &fp_checked_words);
@@ -229,8 +229,11 @@ test "a64 jit: FP entry checks at levels 0, 1 and 2 match the interpreter; faili
         fpCase(&m, c.FPSR_IXC, inputs[2].in, inputs[2].v11, inputs[2].v12);
         try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(100));
     }
-    try t.expectEqual(@as(u8, 0), jc.fpCap(m.cpu, 0x10000));
-    try t.expect(jitStats(&m).frees >= 1);
+    try t.expectEqual(@as(u8, 2), jc.fpCap(m.cpu, 0x10000));
+    if (jitStats(&m).fp_emit_level == 0) return; // module format v2 takes no level
+    try t.expect(jc.fpCalls(m.cpu, 0x10000));
+    try t.expectEqual(@as(u8, 1), jitStats(&m).fp_emit_level);
+    try t.expectEqual(@as(u64, jc.fp_miss_limit), jitStats(&m).handbacks);
 }
 
 /// A self-loop of one inexact or exact FADD (d1 + d2) per pass.
@@ -385,9 +388,8 @@ test "a64 jit: a region keeps its members when its FP level is lowered and raise
     const n = T.members(&m);
     if (fpLevelNow(&m).? == 0) return error.SkipZigTest; // module format v2 takes no level
     try t.expect(n >= 1);
-    // One run fails often enough; the next one starts with the lower level.
-    const nan: f64 = @bitCast(@as(u64, 0x7ff8_0000_0000_1234));
-    for (0..2) |_| try fpLoopRun(&m, c.FPSR_IXC, nan, 1.0, 4000);
+    // Entered without IXC often enough; the next run starts with the lower level.
+    for (0..jc.fp_miss_limit + 1) |_| try fpLoopRun(&m, 0, 1.0, 1e-20, 100);
     try t.expectEqual(@as(?u8, 0), fpLevelNow(&m));
     try t.expectEqual(n, T.members(&m));
     m.cpu.icount += (1 << jc.fp_hold_shift) + (1 << jc.fp_time_shift);
@@ -396,20 +398,20 @@ test "a64 jit: a region keeps its members when its FP level is lowered and raise
     try t.expectEqual(n, T.members(&m));
 }
 
-test "a64 jit: a block whose FP checks always fail is compiled again ever more rarely" {
+test "a64 jit: a block whose FP entry checks keep failing is compiled again ever more rarely" {
     if (!jc.enabled) return error.SkipZigTest;
     var m = try Machine.init(t.allocator);
     defer m.deinit();
     if (!jc.simd_ok) return error.SkipZigTest;
     m.code(0x10000, &fp_loop);
     const st = jitStats(&m);
-    // A NaN result fails level 1 in every pass. Each step runs
-    // enough passes to be raised and lowered, then moves the clock 2^27
-    // instructions on, 2^37 in all.
-    const nan: f64 = @bitCast(@as(u64, 0x7ff8_0000_0000_1234));
+    // Each step runs often enough with IXC to be raised, enters without it
+    // often enough to be lowered, then moves the clock 2^27 instructions on,
+    // 2^37 in all.
     var tries: u32 = 0;
     for (0..1024) |_| {
-        for (0..jc.fp_sample_limit + 4) |_| try fpLoopRun(&m, c.FPSR_IXC, nan, 1.0, 2000);
+        for (0..jc.fp_sample_limit + 1) |_| try fpLoopRun(&m, c.FPSR_IXC, 1.0, 1e-20, 100);
+        if (fpLevelNow(&m).? != 0) for (0..jc.fp_miss_limit + 1) |_| try fpLoopRun(&m, 0, 1.0, 1e-20, 100);
         try t.expectEqual(@as(?u8, 0), fpLevelNow(&m));
         m.cpu.icount += 1 << 27;
         tries = @max(tries, st.fp_raises);
@@ -434,9 +436,59 @@ test "a64 jit: a module that could not be raised is still lowered when its FP ch
     for (0..4 * jc.fp_sample_limit) |_| try fpLoopRun(&m, c.FPSR_CUMULATIVE, 1.0, 1e-20, 1000);
     try t.expectEqual(@as(u32, 1), hook.requests);
     try t.expectEqual(@as(?u8, 1), fpLevelNow(&m));
-    const nan: f64 = @bitCast(@as(u64, 0x7ff8_0000_0000_1234));
-    for (0..2) |_| try fpLoopRun(&m, c.FPSR_IXC, nan, 1.0, 4000);
+    for (0..jc.fp_miss_limit + 1) |_| try fpLoopRun(&m, 0, 1.0, 1e-20, 100);
     try t.expectEqual(@as(?u8, 0), fpLevelNow(&m));
+}
+
+test "a64 jit: a block whose FP results keep failing their checks is compiled again once, at its level, and calls the interpreter" {
+    const nan: f64 = @bitCast(@as(u64, 0x7ff8_0000_0000_1234));
+    for ([_][]const u32{ &fp_loop, &fp_loop2 }) |words| for ([_]u32{ c.FPSR_IXC, c.FPSR_CUMULATIVE }, 1..) |fpsr, level| for ([_]bool{ false, true }) |taken| {
+        var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
+        defer for (&ms) |*m| m.deinit();
+        for (&ms) |*m| m.code(0x10000, words);
+        const skip = !jc.enabled or !jc.simd_ok or !jc.table_ok;
+        if (taken and skip) continue;
+        try fpLoopRun(&ms[0], fpsr, 1.0, 1e-20, 1000);
+        if (!skip and fpLevelNow(&ms[0]).? == 0) continue; // module format v2 takes no level
+        // Other blocks' marks keep the set: a level lower instead.
+        if (jc.enabled) if (taken) for (jc.fpCapSet(ms[0].cpu, 0x10000)) |*e| {
+            e.* = .{ .key = ~@as(u64, 0x7000_0000), .until = 0, .level = 2, .backoff = 0, .calls = 1 };
+        };
+        // One run fails often enough, and the next one starts with the new
+        // module. The state is the interpreter's all along.
+        for (0..6) |i| {
+            for (&ms) |*m| {
+                m.regs.pc = 0x10000;
+                m.regs.x[0] = 1 << 40;
+                m.regs.fpcr = 0;
+                m.regs.fpsr = fpsr;
+                m.regs.v[1] = @as(u64, @bitCast(if (i < 4) nan else 1.0));
+                m.regs.v[2] = @as(u64, @bitCast(@as(f64, 1e-20)));
+            }
+            const icount = [2]u64{ ms[0].cpu.icount, ms[1].cpu.icount };
+            try t.expectEqual(ms[1].runRef(4001), ms[0].run(4001));
+            try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+            try t.expectEqual(ms[1].cpu.icount - icount[1], ms[0].cpu.icount - icount[0]);
+        }
+        if (skip) continue;
+        const st = jitStats(&ms[0]);
+        if (taken) { // (its cap gave it an entry, which a later failure may mark)
+            try t.expect(fpLevelNow(&ms[0]).? < level);
+            continue;
+        }
+        try t.expect(jc.fpCalls(ms[0].cpu, 0x10000));
+        try t.expectEqual(@as(?u8, @intCast(level)), fpLevelNow(&ms[0]));
+        const n = st.compiles;
+        const hb = st.handbacks;
+        try t.expect(hb >= jc.fp_miss_limit);
+        // No later clock brings it back.
+        for (0..64) |_| {
+            ms[0].cpu.icount += 1 << 32;
+            for (0..jc.fp_sample_limit + 4) |_| try fpLoopRun(&ms[0], fpsr, nan, 1.0, 2000);
+        }
+        try t.expectEqual(n, st.compiles);
+        try t.expectEqual(hb, st.handbacks);
+    };
 }
 
 test "a64 jit: every checked FP op matches the interpreter on edge operands at levels 1 and 2" {
@@ -525,9 +577,14 @@ test "a64 jit: every checked FP op matches the interpreter on edge operands at l
         const edges: []const u64 = if (x.dbl) &d_edges else &s_edges;
         const sign: u64 = if (x.dbl) 1 << 63 else 1 << 31;
         const checked = jc.enabled and jc.simd_ok and (x.a == .none or jc.fma_ok);
-        for ([_]u32{ c.FPSR_IXC, c.FPSR_CUMULATIVE }, 1..) |fpsr, level| {
-            // Compiled anew at this level.
-            if (jc.enabled) jc.releaseAll(ms[0].cpu);
+        for ([_]u32{ c.FPSR_IXC, c.FPSR_CUMULATIVE }, 1..) |fpsr, level| for ([_]bool{ false, true }) |calls| {
+            // Compiled anew at this level, handing failed results back or
+            // calling the interpreter for them.
+            if (calls and !(checked and jc.table_ok)) continue;
+            if (jc.enabled) {
+                jc.releaseAll(ms[0].cpu);
+                jc.fpCapSet(ms[0].cpu, 0x10000)[0] = .{ .key = ~@as(u64, 0x10000), .until = 0, .level = 2, .backoff = 0, .calls = @intFromBool(calls) };
+            }
             const before = if (jc.enabled) jitStats(&ms[0]).handbacks else 0;
             var cases: u64 = 0;
             const n_a: usize = if (x.a == .none) 1 else edges.len;
@@ -564,9 +621,9 @@ test "a64 jit: every checked FP op matches the interpreter on edge operands at l
             if (checked) {
                 try t.expectEqual(@as(?u8, @intCast(level)), fpLevelNow(&ms[0]));
                 const hb = jitStats(&ms[0]).handbacks - before;
-                try t.expect(hb > 0 and hb < cases); // both paths ran
+                if (calls) try t.expectEqual(@as(u64, 0), hb) else try t.expect(hb > 0 and hb < cases); // both paths ran
             }
-        }
+        };
     }
 }
 
@@ -641,7 +698,7 @@ test "a64 jit: failed FP entry checks and zero results of non-zero operands hand
     }
 }
 
-test "a64 jit: FP levels: MSR FPCR/FPSR keep a module at level 0, failing modules step down 2, 1, 0" {
+test "a64 jit: FP levels: MSR FPCR/FPSR keep a module at level 0, failing entry checks step a module down 2, 1, 0" {
     if (!jc.enabled) return error.SkipZigTest;
     // msr fpcr, x0; msr fpsr, x0
     for ([_]u32{ 0xd51b_4400, 0xd51b_4420 }) |msr| {
@@ -654,16 +711,18 @@ test "a64 jit: FP levels: MSR FPCR/FPSR keep a module at level 0, failing module
         try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(100));
         try t.expectEqual(@as(u8, 0), jitStats(&m).fp_emit_level);
     }
-    // NaN results fail the checks at level 2 and at level 1.
+    // Compiled with every flag set, then entered with IXC alone, then with none.
     var m = try Machine.init(t.allocator);
     defer m.deinit();
     m.code(0x10000, &fp_checked_words);
-    const nan: f64 = @bitCast(@as(u64, 0x7ff8_0000_0000_1234));
-    for (0..4 * jc.fp_miss_limit) |_| {
-        fpCase(&m, c.FPSR_CUMULATIVE, .{ nan, 1.0, 3.0, 0.75 }, .{ 1.0, 2.0 }, .{ 2.0, 3.0 });
-        try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(100));
+    for ([_]u32{ c.FPSR_CUMULATIVE, c.FPSR_IXC, 0 }, [_]u8{ 2, 1, 0 }) |fpsr, cap| {
+        for (0..2 * jc.fp_miss_limit) |_| {
+            fpCase(&m, fpsr, .{ 1.5, 2.25, 3.0, 0.75 }, .{ 1.0, 2.0 }, .{ 2.0, 3.0 });
+            try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(100));
+        }
+        if (jitStats(&m).fp_emit_level == 0 and cap != 0) return; // module format v2 takes no level
+        try t.expectEqual(cap, jc.fpCap(m.cpu, 0x10000));
     }
-    try t.expectEqual(@as(u8, 0), jc.fpCap(m.cpu, 0x10000));
     try t.expect(jitStats(&m).frees >= 2);
 }
 
@@ -777,7 +836,7 @@ test "a64 jit: fused FMLA/FMLS behind the FP entry check match the interpreter a
     try fpLevelCase(&double, c.FPSR_IXC, 1, false, &E.setDouble);
 }
 
-test "a64 jit: an FMLA-only member gets the FP entry check: a failed check hands back, failing modules step down" {
+test "a64 jit: an FMLA-only member gets the FP entry check: a failed check hands back, or calls the interpreter once it failed often" {
     if (!jc.enabled) return error.SkipZigTest;
     {
         var probe = try Machine.init(t.allocator); // sets jc.simd_ok, jc.fma_ok
@@ -805,7 +864,7 @@ test "a64 jit: an FMLA-only member gets the FP entry check: a failed check hands
         }
         try t.expect(jitStats(&ms[0]).handbacks >= 1);
     }
-    // A NaN lane fails at level 2 and at level 1: the module steps down to 0.
+    // A NaN lane fails at any level: the module calls the interpreter for it.
     var m = try Machine.init(t.allocator);
     defer m.deinit();
     m.code(0x10000, &words);
@@ -818,8 +877,10 @@ test "a64 jit: an FMLA-only member gets the FP entry check: a failed check hands
         m.regs.v[14] = splat4(1.0);
         try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(100));
     }
-    try t.expectEqual(@as(u8, 0), jc.fpCap(m.cpu, 0x10000));
-    try t.expect(jitStats(&m).frees >= 2);
+    if (jitStats(&m).fp_emit_level == 0) return; // module format v2 takes no level
+    try t.expect(jc.fpCalls(m.cpu, 0x10000));
+    try t.expectEqual(@as(u8, 2), jitStats(&m).fp_emit_level);
+    try t.expectEqual(@as(u64, jc.fp_miss_limit), jitStats(&m).handbacks);
 }
 
 test "a64 jit: a run of grouped .4s FP ops behind the FP entry check matches the interpreter" {

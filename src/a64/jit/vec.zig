@@ -3133,10 +3133,6 @@ fn emitFpBinChecked(e: *Emit, v: V, at: At) void {
         e.get(r_loc);
         e.vop(if (dbl) cm.S.f64x2_ne else cm.S.f32x4_ne);
         e.vop(v128_any_true);
-        e.open(W.@"if", W.void_t);
-        jit.fpFail(e);
-        e.handBack(at.k, at.pc);
-        e.close();
     } else {
         const n_loc = cm.vloc(v.n & 31);
         const vm = if (v.bc) m_loc else cm.vloc(v.m & 31);
@@ -3144,13 +3140,25 @@ fn emitFpBinChecked(e: *Emit, v: V, at: At) void {
         noFlagMask(e, r_loc, factors, dbl, mask_loc);
         e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
         e.op(W.i32_eqz);
-        e.open(W.@"if", W.void_t);
-        jit.fpFail(e);
-        e.handBack(at.k, at.pc);
-        e.close();
     }
+    checkFailed(e, v, at);
     e.get(r_loc);
     cm.setV(e, v.d);
+    if (e.x.fp_calls) e.close();
+}
+
+/// The i32 "v's result r fails its check" is on the stack: hand the op back,
+/// or (`fp_calls`) call the interpreter and leave the `else` open for r.
+fn checkFailed(e: *Emit, v: V, at: At) void {
+    e.open(W.@"if", W.void_t);
+    if (e.x.fp_calls) {
+        vecFpSlow(e, v, at);
+        e.op(W.@"else");
+        return;
+    }
+    jit.fpFail(e, jc.fp_fail_value);
+    e.handBack(at.k, at.pc);
+    e.close();
 }
 
 /// Where a member behind an FP entry check at level 1 starts: set the .4s
@@ -3420,10 +3428,6 @@ fn emitFpMlaFused(e: *Emit, v: V, at: At) void {
             e.get(r_loc);
             e.vop(if (dbl) cm.S.f64x2_ne else cm.S.f32x4_ne);
             e.vop(v128_any_true);
-            e.open(W.@"if", W.void_t);
-            jit.fpFail(e);
-            e.handBack(at.k, at.pc);
-            e.close();
         } else {
             e.set(r_loc);
             const n_loc = cm.vloc(v.n & 31);
@@ -3431,13 +3435,11 @@ fn emitFpMlaFused(e: *Emit, v: V, at: At) void {
             noFlagMask(e, r_loc, if (vm == n_loc) &.{n_loc} else &.{ n_loc, vm }, dbl, mask_loc);
             e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
             e.op(W.i32_eqz);
-            e.open(W.@"if", W.void_t);
-            jit.fpFail(e);
-            e.handBack(at.k, at.pc);
-            e.close();
         }
+        checkFailed(e, v, at);
         e.get(r_loc);
         cm.setV(e, v.d & 31);
+        if (e.x.fp_calls) e.close();
         return;
     }
     const n_loc = lq;
