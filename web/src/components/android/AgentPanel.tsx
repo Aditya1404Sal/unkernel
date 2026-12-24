@@ -236,7 +236,7 @@ function StateLine({ link, words }: { link: LinkUi; words?: LinkUi["words"] }) {
 	return (
 		<div className="dbg-status ai-line" data-state={box} role="status">
 			<span className="cc-dot" data-tone={dot} aria-hidden="true" />
-			<span className="dbg-status-text">
+			<div className="dbg-status-text">
 				<b>{parts(linkTitle(link))}</b>
 				{hint && <small>{parts(hint)}</small>}
 				{words && (
@@ -245,7 +245,7 @@ function StateLine({ link, words }: { link: LinkUi; words?: LinkUi["words"] }) {
 						<small>{AI_ASK_CHECK}</small>
 					</>
 				)}
-			</span>
+			</div>
 		</div>
 	);
 }
