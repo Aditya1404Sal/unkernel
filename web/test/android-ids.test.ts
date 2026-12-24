@@ -816,7 +816,7 @@ test("landing: Delete in the drawer of the phone the Continue card names: the ca
 	assert.match(fnBody(src, "async function removeSaved("), /if \(androidUi\.get\(\)\.phase === "landing"\) void cardAfterDelete\(\);/);
 	const after = fnBody(src, "async function cardAfterDelete(");
 	assert.match(after, /offered = null;\n\tcardKey = null;\n\tuiWelcome\(null\);/);
-	assert.match(after, /claimPhone\(\{ v: version, locks: navigator\.locks, fits: pageRuns, open: null, list: /);
+	assert.match(after, /claimPhone\(\{ v: version, locks: navigator\.locks, fits: pageRuns, sameBuild: pageBuild, open: null, list: /);
 	assert.ok(after.indexOf("offerSaved(") > after.indexOf("takeKey(got.key, got.held, got.pick.entry.info.name, true);"));
 	assert.doesNotMatch(after, /choose\(/, "the card waits for the visitor");
 });

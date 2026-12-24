@@ -422,6 +422,7 @@ const V12_NEWS = [
 	"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
 	"Smaller phones: 720p and 480p, on Android 15, 16 and 17, lighter to run: about 4 % and 7 % less memory than 1080p.",
 	"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs. It runs your apps, microG and Aurora Store too.",
+	"Android 17 phones saved on v11 continue on v11: the page offers it.",
 ];
 
 test("WHATS_NEW: v12's entry is first, v11.1's second, v11's third, v10.1's fourth, v10's fifth; only a release and its patch may share a day", () => {

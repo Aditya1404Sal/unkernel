@@ -227,6 +227,12 @@ test("openTarget on the landing: Start this one for a free phone of the page's v
 	assert.equal(openTarget({ ...row(""), key: { v: "17", id: LEGACY } }, card, "this", true), "none");
 });
 
+test("releaseOf on the landing: the releases list is read once the human check has passed, and the drawer lists again then (a v11 phone's row opens on v11)", () => {
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(page, /phase !== "phone" && !humanChecked\) return \{ release: "gone"/);
+	assert.match(page, /humanChecked = true;\n\t\tuiAgentHuman\(\);\n\t\tvoid refreshPhones\(\);/);
+});
+
 test("choosesAnother: the Continue card's Choose another phone shows only while its version has two or more saved phones", () => {
 	const r = (v: "17" | "16", id: string): DrawerRow => ({ key: { v, id }, name: "x", made: null, bytes: null, setup: "", apps: null, run: "", unreadable: null, release: "this", href: null, known: true });
 	assert.equal(choosesAnother([{ v: "17", rows: [r("17", A), r("17", B)] }], "17"), true);

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Which phone a tab runs: the phone the drawer opened (OPEN_KEY), if no tab runs it; else the newest saved phone of the
-// tab's version that this page runs (build and memory) and no tab runs; else, with the pre-v11 phone of another build,
-// that phone's update card; else a new phone. The pre-v11 phone is never run here. claimPhone takes the pick's lock, so
-// two tabs that start at once never run one phone: the one refused picks again; the landing drawer's Start this one
-// takes its phone's lock the same way (claimOpened), never another's. New phone in a new tab's address
-// (newTabHref) asks that tab for a new phone (takeNewTab); the drawer's Open in a new tab's (openHref) names the phone
-// in its fragment (android.html's first script takes it). A tab an AI agent's relay opened takes its phone by the
+// tab's version that this page runs (build and memory) and no tab runs; else, with a free phone of another build
+// (pre-v11 or not), the newest one's update card; else a new phone. The pre-v11 phone is never run here. claimPhone
+// takes the pick's lock, so two tabs that start at once never run one phone: the one refused picks again; the landing
+// drawer's Start this one takes its phone's lock the same way (claimOpened), never another's. New phone in a new tab's
+// address (newTabHref) asks that tab for a new phone (takeNewTab); the drawer's Open in a new tab's (openHref) names the
+// phone in its fragment (android.html's first script takes it). A tab an AI agent's relay opened takes its phone by the
 // agent's rules (claimAgentPhone): only an agent phone of the name continues, and a browser runs at most four.
 
 import { AgentError } from "./agent-error.ts";
@@ -27,14 +27,22 @@ export type TabPick = { kind: "continue"; entry: PhoneEntry } | { kind: "other-b
 /** When a listed phone was saved (ms); -Infinity for one this page cannot read. */
 const madeOf = (e: PhoneEntry): number => (isSaved(e.saved) ? Date.parse(e.saved.manifest.made) || -Infinity : -Infinity);
 
-export function pickPhone(o: { phones: readonly PhoneEntry[]; runs: (k: PhoneKey) => boolean; fits: (e: PhoneEntry) => boolean; open: string | null }): TabPick {
+/** The newest of `phones` (madeOf), undefined for none. */
+const newestOf = (phones: readonly PhoneEntry[]): PhoneEntry | undefined =>
+	phones.reduce<PhoneEntry | undefined>((a, e) => (a && madeOf(a) >= madeOf(e) ? a : e), undefined);
+
+/** The tab's pick. `fits`: this page runs the phone (build, kind and memory); `sameBuild`: its build is this page's. */
+export function pickPhone(o: {
+	phones: readonly PhoneEntry[]; runs: (k: PhoneKey) => boolean; fits: (e: PhoneEntry) => boolean; sameBuild: (e: PhoneEntry) => boolean; open: string | null;
+}): TabPick {
 	const free = (e: PhoneEntry) => isSaved(e.saved) && !o.runs(e.key);
 	const runsHere = (e: PhoneEntry) => e.key.id !== LEGACY && free(e) && o.fits(e);
 	const opened = o.open === null ? undefined : o.phones.find((e) => e.key.id === o.open && runsHere(e));
-	const newest = o.phones.filter(runsHere).reduce<PhoneEntry | undefined>((a, e) => (a && madeOf(a) >= madeOf(e) ? a : e), undefined);
-	const entry = opened ?? newest;
+	const entry = opened ?? newestOf(o.phones.filter(runsHere));
 	if (entry) return { kind: "continue", entry };
-	const old = o.phones.find((e) => e.key.id === LEGACY && free(e) && !o.fits(e));
+	// The newest free phone of another build (pre-v11: any this page cannot run), for its update or gone card; one of
+	// this page's build that does not fit (its kind or memory) gets none.
+	const old = newestOf(o.phones.filter((e) => free(e) && !o.fits(e) && (e.key.id === LEGACY || !o.sameBuild(e))));
 	return old ? { kind: "other-build", entry: old } : { kind: "new" };
 }
 
@@ -78,7 +86,7 @@ export async function claimOpened(o: {
  * number is (claimOpened). `start`: a new phone at once (Next "start"). `phones`: the version's phones as listed.
  */
 export async function claimPhone(o: {
-	v: AndroidVersion; locks: LockManager; list: () => Promise<PhoneEntry[]>; fits: (e: PhoneEntry) => boolean; open: string | null; start?: boolean;
+	v: AndroidVersion; locks: LockManager; list: () => Promise<PhoneEntry[]>; fits: (e: PhoneEntry) => boolean; sameBuild: (e: PhoneEntry) => boolean; open: string | null; start?: boolean;
 	rand?: Parameters<typeof newPhoneId>[0]; tries?: number; pauseMs?: number;
 }): Promise<{ pick: TabPick; key: PhoneKey; held: Held; phones: PhoneEntry[] }> {
 	const running = new Set(await heldNames(o.locks));
@@ -91,7 +99,7 @@ export async function claimPhone(o: {
 		if (was) running.add(phoneLock(was.key));
 	}
 	for (;;) {
-		const pick: TabPick = o.start ? { kind: "new" } : pickPhone({ phones, runs: (k) => running.has(phoneLock(k)), fits: o.fits, open: o.open });
+		const pick: TabPick = o.start ? { kind: "new" } : pickPhone({ phones, runs: (k) => running.has(phoneLock(k)), fits: o.fits, sameBuild: o.sameBuild, open: o.open });
 		if (pick.kind !== "continue") return { pick, ...await newKey(o.v, o.locks, o.rand, phones.map((e) => e.key.id)), phones };
 		const held = await tryLock(o.locks, phoneLock(pick.entry.key));
 		if (held) return { pick, key: pick.entry.key, held, phones };

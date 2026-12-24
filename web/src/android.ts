@@ -1441,6 +1441,8 @@ function openOf(): { id: string | null; drawer: boolean } {
 /** This page runs saved phone `e`: its build is this page's, its kind and memory a pair it runs (the claims' fits). */
 const pageRuns = (e: PhoneEntry): boolean =>
 	!!served && isSaved(e.saved) && !(saveBuildMismatch(e.saved.manifest, served) ?? memoryRefusal(e.saved.manifest));
+/** Saved phone `e` is of this page's build, whatever its kind and memory (the claims' sameBuild: no update card then). */
+const pageBuild = (e: PhoneEntry): boolean => !!served && isSaved(e.saved) && !saveBuildMismatch(e.saved.manifest, served);
 
 /**
  * The tab runs phone `key` from now (`held`: its lock, taken), named `name`; `saved`: it has a save. Its saved phone and
@@ -1525,8 +1527,8 @@ async function releaseOf(e: PhoneEntry): Promise<Pick<DrawerRow, "release" | "hr
 	if (!isSaved(e.saved)) return { release: "gone", href: null };
 	const m = e.saved.manifest;
 	if (versionOfImage(builds, m.build) && runsHere(m)) return { release: "this", href: null };
-	// The releases list is read once a phone runs (the drawer shows then), never before the human check.
-	if (androidUi.get().phase !== "phone") return { release: "gone", href: null };
+	// The releases list is read once a phone runs or the human check has passed (the landing's drawer), never before it.
+	if (androidUi.get().phase !== "phone" && !humanChecked) return { release: "gone", href: null };
 	const c = await releases().then((list) => saveChoice(m, builds, list, PHONE_KINDS), () => null);
 	if (c?.kind !== "update") return { release: "gone", href: null };
 	return { release: "other", href: releaseHref(c.old.path, location.search, c.android, SWITCH_DROPS) + (e.key.id === LEGACY ? "" : `#open=${e.key.id}`) };
@@ -1616,7 +1618,7 @@ async function cardAfterDelete() {
 	// An agent tab runs only the phone it claimed: no other, which may be a person's, takes its place.
 	if (agentRun) return;
 	if (!tabHeld) return;
-	const got = await claimPhone({ v: version, locks: navigator.locks, fits: pageRuns, open: null, list: () => listPhones(version, { locks: navigator.locks }) })
+	const got = await claimPhone({ v: version, locks: navigator.locks, fits: pageRuns, sameBuild: pageBuild, open: null, list: () => listPhones(version, { locks: navigator.locks }) })
 		.catch(() => null);
 	if (!got) return;
 	// Nothing else to offer, or the visit went on meanwhile: the claim's lock goes.
@@ -2127,8 +2129,9 @@ androidUi.subscribe(() => {
 
 /**
  * Delete save (the welcome card's, or the update or gone card's): after its question, the saved phone the card offers
- * (cardKey) removed under its lock: the tab's own phone under the lock it holds, the pre-v11 one while no tab runs it
- * (lockOf); the card and the ring's Continue go. Another tab's lock, a removal that fails or a share that sends keeps it.
+ * (cardKey) removed under its lock: the tab's own phone under the lock it holds, one of another build while no tab runs
+ * it (phoneLock; the pre-v11 one's is lockOf); the card and the ring's Continue go. Another tab's lock, a removal that
+ * fails or a share that sends keeps it.
  */
 async function deleteSavePressed() {
 	const sends = shareRuns();
@@ -2404,11 +2407,11 @@ async function main() {
 	// The tab's phone (tab-phone.ts), each with its own lock, id and data disk: the one a page left to open, else the
 	// newest saved phone of this page's build and memory that no tab runs, offered on the welcome card (unless the load
 	// starts a new phone by itself: autoStart; Next "continue" continues it at once), its GPU check run beside the
-	// visit; else the pre-v11 phone of another build, whose update or gone card says which kept release runs it
-	// (choiceOf); else a new phone.
+	// visit; else the newest free phone of another build (pre-v11 or not), whose update or gone card says which kept
+	// release runs it (choiceOf); else a new phone.
 	const open = openOf();
 	const claim = agentGot ?? await claimPhone({
-		v: version, locks, fits: pageRuns, open: open.id, start: next === "start",
+		v: version, locks, fits: pageRuns, sameBuild: pageBuild, open: open.id, start: next === "start",
 		list: () => listPhones(version, { locks }).catch((e: unknown) => {
 			status("saved phone", `not read: ${firstLine(e)}`);
 			return [];
@@ -2498,6 +2501,7 @@ async function main() {
 		expiresAt = Date.now() + SESSION.lifeMs;
 		humanChecked = true;
 		uiAgentHuman();
+		void refreshPhones();
 		for (const ev of ["focus", "online"]) addEventListener(ev, checkSession);
 		document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
 		setInterval(checkSession, Math.min(60000, Math.max(1000, SESSION.marginMs / 2)));
