@@ -306,8 +306,8 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 test("RELEASE_CHANGES: what v12 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
 		"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
-		"Smaller phones: 720p and 480p, quicker to download and lighter to run.",
-		"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory.",
+		"Smaller phones: 720p and 480p, lighter to run.",
+		"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs.",
 	]);
 });
 

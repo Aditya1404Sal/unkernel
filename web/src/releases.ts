@@ -21,8 +21,8 @@ export const RELEASE = "v12";
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
 	"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
-	"Smaller phones: 720p and 480p, quicker to download and lighter to run.",
-	"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory.",
+	"Smaller phones: 720p and 480p, lighter to run.",
+	"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs.",
 ];
 
 /** The guest memory this release's full phones run (android-manifest.ts PHONE_KINDS): part of its build, as a save's memoryMiB. */

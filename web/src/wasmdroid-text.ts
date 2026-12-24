@@ -605,10 +605,10 @@ export type NewsEntry = { readonly date: string; readonly version?: string; read
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2026-12-24", version: "v12", lines: [
-		"The AI's own phone: press AI in the phone's menu, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
+		"AI, beside Debug: turn on Let an AI use this phone, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
 		"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
-		"Smaller phones: 720p and 480p, on Android 15, 16 and 17, quicker to download and lighter to run.",
-		"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory. It runs your apps, microG and Aurora Store too.",
+		"Smaller phones: 720p and 480p, on Android 15, 16 and 17, lighter to run: about 4 % and 7 % less memory than 1080p.",
+		"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs. It runs your apps, microG and Aurora Store too.",
 	] },
 	{ date: "2026-12-21", version: "v11.1", lines: [
 		"Touch-only Linux devices: the page no longer takes them for an iPhone or iPad.",
@@ -1003,7 +1003,7 @@ export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
 export const memoryText = (mib: number) => `${Number((mib / 1024).toFixed(1))} GB`;
 /** The Phone row (KindSwitch.tsx): its label, its two choices and the note under the chosen one; the Screen row's note while Lite is on. */
 export const KIND_LABEL = "Phone", KIND_FULL = "Full", KIND_LITE = "Lite";
-export const KIND_NOTE_FULL = "2 GB. Lite uses 1.5 GB, and is cheaper to run.";
+export const KIND_NOTE_FULL = "2 GB for Android. Lite gives it 1.5 GB.";
 export const KIND_NOTE_LITE = "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.";
 export const LITE_SCREEN_NOTE = "Lite always runs at 480p.";
 export const cpusText = (n: number) => (n === 1 ? "1 CPU" : `${n} CPUs`);

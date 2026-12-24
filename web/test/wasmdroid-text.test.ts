@@ -418,10 +418,10 @@ const V11_1_NEWS = [
 
 /** v12's entry: the AI's own phone, the small sizes and the lite phone. */
 const V12_NEWS = [
-	"The AI's own phone: press AI in the phone's menu, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
+	"AI, beside Debug: turn on Let an AI use this phone, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
 	"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
-	"Smaller phones: 720p and 480p, on Android 15, 16 and 17, quicker to download and lighter to run.",
-	"A lite Android 17: 1536 MiB, 480p and 4 CPUs, for computers and browsers with less memory. It runs your apps, microG and Aurora Store too.",
+	"Smaller phones: 720p and 480p, on Android 15, 16 and 17, lighter to run: about 4 % and 7 % less memory than 1080p.",
+	"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs. It runs your apps, microG and Aurora Store too.",
 ];
 
 test("WHATS_NEW: v12's entry is first, v11.1's second, v11's third, v10.1's fourth, v10's fifth; only a release and its patch may share a day", () => {
@@ -1528,7 +1528,7 @@ test("text: an agent tab's texts and the session's own Steps rows are here, with
 
 test("texts: the Phone row's notes, the memory words and the AI cards' Android line", async () => {
 	const t = await import("../src/wasmdroid-text.ts");
-	assert.equal(t.KIND_NOTE_FULL, "2 GB. Lite uses 1.5 GB, and is cheaper to run.");
+	assert.equal(t.KIND_NOTE_FULL, "2 GB for Android. Lite gives it 1.5 GB.");
 	assert.equal(t.KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
 	assert.deepEqual([2048, 1536, 4096, 1024].map(t.memoryText), ["2 GB", "1.5 GB", "4 GB", "1 GB"]);
 	assert.equal(t.cardAndroid("17"), "Android 17");

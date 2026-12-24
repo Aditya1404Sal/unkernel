@@ -88,7 +88,7 @@ test("kind: the Phone row is KindSwitch.tsx, ids kind-full and kind-lite, with t
 	const { readFileSync } = await import("node:fs");
 	const src = readFileSync(new URL("../src/components/android/KindSwitch.tsx", import.meta.url), "utf8");
 	for (const s of ['id="kind-full"', 'id="kind-lite"', 'aria-label="Phone"', "KIND_NOTE_FULL", "KIND_NOTE_LITE", "hasPhoneRow"]) assert.ok(src.includes(s), s);
-	assert.equal(KIND_NOTE_FULL, "2 GB. Lite uses 1.5 GB, and is cheaper to run.");
+	assert.equal(KIND_NOTE_FULL, "2 GB for Android. Lite gives it 1.5 GB.");
 	assert.equal(KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
 });
 
