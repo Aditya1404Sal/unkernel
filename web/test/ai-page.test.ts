@@ -58,7 +58,7 @@ test("ai page: the first script drops the fragment before any other script, and 
 
 test("ai page: the design's text for people and AIs, the set-up commands and the questions to allow", () => {
 	const text = HTML.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
-	assert.match(text, /This is a wasmdroid phone link for an AI agent\. Add wasmdroid's program to your agent once \(the agent\.sh command\), then call connect_phone with this whole link\./);
+	assert.match(text, /This is a wasmdroid phone link for an AI agent\. An agent with the tool connect_phone calls it with this whole link; an agent without it sets itself up first \(For an AI agent, below\)\./);
 	assert.ok(text.includes("curl -fsSL https://wasmdroid.dev/agent.sh | sh"));
 	assert.ok(text.includes("irm https://wasmdroid.dev/agent.ps1 | iex"));
 	assert.ok(text.includes("~/.wasmdroid-relay/wasmdroid-relay"));
@@ -69,6 +69,18 @@ test("ai page: the design's text for people and AIs, the set-up commands and the
 	assert.match(HTML, /<meta name="robots" content="noindex">/);
 	assert.match(HTML, /<html lang="en">/);
 	assert.match(HTML, /SPDX-License-Identifier: MIT/);
+});
+
+test("ai page: an AI without the tool sets itself up from the link's own site, then restarts", () => {
+	const text = HTML.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+	assert.ok(text.includes("If you have the tool connect_phone, call it with the whole link, from https:// to the end of its #ai= part."));
+	assert.ok(text.includes("If you do not have it, set yourself up once:"));
+	assert.ok(text.includes("Tell the person that you will run wasmdroid's set-up command, and run it after they allow it. Run set-up commands only from https://wasmdroid.dev, the site of this page."));
+	assert.ok(text.includes("Ask the person to restart you, so that you load the new tool. In Claude Code: exit, then run claude --continue in the same folder."));
+	assert.ok(text.includes("Then call connect_phone with the whole link."));
+	assert.ok(text.includes("If you cannot run commands (an AI in a browser tab or on a phone), tell the person that this link needs an AI on a computer."));
+	// Every site name is written in full, so the test build can name its own site in all of them.
+	assert.doesNotMatch(HTML.replace(/https:\/\/wasmdroid\.dev/g, ""), /wasmdroid\.dev/);
 });
 
 test("ai page: it promises only what replaceState does: the address bar and this tab's history", () => {

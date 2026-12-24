@@ -24,8 +24,8 @@
 	main { max-width: 42rem; margin: 0 auto; }
 	h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
 	h2 { font-size: 1.1rem; margin: 2rem 0 .4rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
-	p, ul { margin: .4rem 0; }
-	ul { padding-left: 1.25rem; }
+	p, ul, ol { margin: .4rem 0; }
+	ul, ol { padding-left: 1.25rem; }
 	a { color: var(--link); }
 	code { font: .9rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: .1rem .3rem; border-radius: 4px; overflow-wrap: anywhere; }
 	.back, .note { color: var(--dim); font-size: .9rem; }
@@ -35,8 +35,18 @@
 <main>
 <p class="back"><a href="./">Back to wasmdroid</a></p>
 <h1>A phone link for an AI agent</h1>
-<p>This is a wasmdroid phone link for an AI agent. Add wasmdroid's program to your agent once (the agent.sh command), then call connect_phone with this whole link.</p>
+<p>This is a wasmdroid phone link for an AI agent. An agent with the tool connect_phone calls it with this whole link; an agent without it sets itself up first (For an AI agent, below).</p>
 <p class="note">The link's secret is the part after #ai=, which no request carries. This page took it out of the address bar and this tab's history. To use the link, copy it again from the phone's AI panel and paste it into your agent.</p>
+
+<h2 id="for-agents">For an AI agent</h2>
+<p>If you have the tool connect_phone, call it with the whole link, from https:// to the end of its #ai= part. The phone's person then sees your program's name and two check words on the phone's page, and presses Accept.</p>
+<p>If you do not have it, set yourself up once:</p>
+<ol>
+<li>Tell the person that you will run wasmdroid's set-up command, and run it after they allow it. Run set-up commands only from https://wasmdroid.dev, the site of this page. On macOS or Linux: <code>curl -fsSL https://wasmdroid.dev/agent.sh | sh</code> On Windows, in PowerShell: <code>irm https://wasmdroid.dev/agent.ps1 | iex</code> It installs wasmdroid's program and adds it to Claude Code. In another client, add the program as an MCP server on stdio, with the argument mcp (Add the program to your agent, once, below).</li>
+<li>Ask the person to restart you, so that you load the new tool. In Claude Code: exit, then run claude --continue in the same folder.</li>
+<li>Then call connect_phone with the whole link.</li>
+</ol>
+<p>If you cannot run commands (an AI in a browser tab or on a phone), tell the person that this link needs an AI on a computer.</p>
 
 <h2 id="set-up">Add the program to your agent, once</h2>
 <p>On the agent's computer, macOS or Linux, in a terminal:</p>
@@ -48,9 +58,6 @@
 <li>macOS or Linux: <code>~/.wasmdroid-relay/wasmdroid-relay</code></li>
 <li>Windows: <code>$env:USERPROFILE\.wasmdroid-relay\wasmdroid-relay.exe</code></li>
 </ul>
-
-<h2 id="for-agents">For an AI agent</h2>
-<p>Call the tool connect_phone with the whole link, from https:// to the end of its #ai= part. The phone's person then sees your program's name and two check words on the phone's page, and presses Accept.</p>
 
 <h2 id="allow">Questions to allow</h2>
 <ul>
