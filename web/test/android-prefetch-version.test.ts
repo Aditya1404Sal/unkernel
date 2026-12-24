@@ -191,3 +191,12 @@ test("switchSet: with three sets 15 and 16 keep a small size, and 1080p or 8 CPU
 	assert.equal(switchSet("17", { res: "720", cpus: "8" }, 16, v12), "1080-4", "17 has no 8-CPU small set");
 	assert.equal(switchSet("17", { res: "480", cpus: "4" }, 16, v12), "480-4");
 });
+
+test("switchSet: a stored Lite on 17 is its lite set; 15 and 16 stay full", () => {
+	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 16, VERSIONS, "lite"), "480-4-lite", "lite's own screen and CPUs, whatever is stored");
+	assert.equal(switchSet("17", { res: "1080", cpus: "8" }, 16, VERSIONS, "full"), "1080-8");
+	assert.equal(switchSet("16", { res: "720", cpus: "4" }, 16, VERSIONS, "lite"), "720-4", "16 always runs full");
+	assert.equal(switchSet("15", { res: "1080", cpus: null }, 16, VERSIONS, "lite"), "1440-4");
+	const none: Record<AndroidVersion, VersionFacts> = { ...VERSIONS, "17": { ...VERSIONS["17"], saved: VERSIONS["17"].saved.filter((s) => s !== "480-4-lite") } };
+	assert.equal(switchSet("17", { res: "480", cpus: null }, 16, none, "lite"), null, "no lite set: a fresh boot");
+});

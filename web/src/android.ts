@@ -269,8 +269,10 @@ const readStored = (key: string): string | null => {
 		return null;
 	}
 };
+/** The stored kind (KIND_KEY), read once: the visit's, and Save and switch's set. */
+const storedKindChoice: Variant = storedKind(readStored(KIND_KEY));
 /** The kind of phone the visit starts: lite on 17 where a new tab's address, lite=1 or the stored choice (KIND_KEY) asks for one (visitKind), at LITE's screen and CPUs. */
-const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null, storedKind(readStored(KIND_KEY)));
+const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null, storedKindChoice);
 /** The kind of phone the tab runs or starts (enterPhone: the visit's, or a continued save's), and its machine's memory once made (create). */
 let phoneKind: Variant = visitVariant;
 let phoneMiB: number | null = null;
@@ -3753,7 +3755,7 @@ async function saveAndSwitch() {
 	const save = phoneSave;
 	if (!save) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
 	const locks = navigator.locks, page = android;
-	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores);
+	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores, VERSIONS, storedKindChoice);
 	// The save's own room check (roomFor adds 10 %); with no saved phone, a third of all the memory at most.
 	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, (phoneMiB ?? PHONE_KINDS[phoneKind]) * 1048576) * 1.1);
 	await switchFlow(version, v, {
