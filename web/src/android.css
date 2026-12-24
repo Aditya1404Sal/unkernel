@@ -1039,8 +1039,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-seg-item:hover { color: var(--color-fg); }
 /* The Android switch is off while a share is pending or arriving (AndroidSwitch.tsx). */
 .android-seg-item:disabled { opacity: .5; cursor: default; }
-/* Lite fixes the screen: the chosen size stays as bright as ever, the others off. */
-.android-seg-item[aria-checked="true"]:disabled { opacity: 1; }
 .android-seg-item:has(:checked) { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 .android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (pointer: coarse) {

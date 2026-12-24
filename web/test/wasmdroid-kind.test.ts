@@ -63,3 +63,10 @@ test("kind: the Phone row is KindSwitch.tsx, ids kind-full and kind-lite, with t
 	assert.equal(KIND_NOTE_FULL, "2 GB. Lite uses 1.5 GB, and is cheaper to run.");
 	assert.equal(KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
 });
+
+test("kind: a switch that is off dims whole, its checked item too (the Android and Phone rows while a share is pending, as v11's)", async () => {
+	const { readFileSync } = await import("node:fs");
+	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+	assert.ok(css.includes(".android-seg-item:disabled { opacity: .5; cursor: default; }"));
+	assert.doesNotMatch(css, /\[aria-checked="true"\]:disabled/, "no rule keeps a checked item bright while its switch is off");
+});
