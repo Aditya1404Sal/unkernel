@@ -2865,6 +2865,7 @@ panel's rows, tiles and settings with their components.
   visit's CPUs where the version has no set of it), and, on a version
   whose sizes are not all saved at some count, the note of what is saved and
   what boots fresh, `setNote`;
+  Phone, on 17 only: Full or Lite, `KindSwitch.tsx` (the lite phone, below);
   Android: `ANDROID_VERSION` on a page that serves 17 alone, else the
   version switch, `AndroidSwitch.tsx`: `#android-15`, `#android-16` and
   `#android-17` (the served ones, ids written out), `versionNote` under it,
@@ -3836,17 +3837,34 @@ folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
-The lite phone and each saved phone's memory. A visit of 17 with `?lite=1` (also beside
-`?fresh=1`), or a new tab's `newTabHref(path, v, { res, variant })` (`&screen=<res>&lite=1`, which
-`takeNewTab` takes out of the address once), starts a lite phone (`visitKind`; 15 and 16 ignore it):
-480p and 4 CPUs (`LITE`), 1536 MiB, and a fresh boot's `lineageCmdline(night, dpi, true)` ends with
-`androidboot.kw_lite=1` (a full phone's line has no such word). The page runs the pairs of
-`PHONE_KINDS` (full 2048, lite 1536; `runsHere`, `memoryRefusal`); a save's manifest names
-`variant: "lite"` (absent: full) and its own `memoryMiB`, `saveChoice` matches build, kind and memory
+The lite phone and each saved phone's memory. The kind a visit of 17 starts (`visitKind`; 15 and 16
+always run full) is, in this order: a new tab's (`newTabHref(path, v, { res, variant })`,
+`&screen=<res>&lite=1`; `takeNewTab` takes `new` and `screen` out of the address once and leaves
+`lite=1`, so Restart runs a lite phone again), `?lite=1` (also beside `?fresh=1`), else the stored
+choice `localStorage` `wasmdroid.kind` (`KIND_KEY`: "lite", else full). A continued phone (Continue, the
+drawer's Open, a loaded file, a received share, an agent's continue) runs its manifest's kind: the page's
+cards and the settings' new-tab link show the running phone's kind (`uiKind`), and the stored kind and
+screen stay the person's. On 17's landing the Phone row (`KindSwitch.tsx`, `#kind-full` and
+`#kind-lite`, `KIND_NOTE_FULL` or `KIND_NOTE_LITE` under it; above Screen, and after Android where the
+page serves more than one version) stores the pick and reloads without `lite`, `cpus` and `restore`
+(`pickKind`; `start` and `fresh` stay as written, and where storage refuses a Lite pick reloads with
+`lite=1`), not while a save writes or a share runs. A lite phone is 480p and 4 CPUs (`LITE`): under Lite
+the Screen switch keeps 480p on and the other sizes off ("Lite always runs at 480p.", `LITE_SCREEN_NOTE`;
+a press on one changes nothing), and the CPUs selector offers 4 alone, shown disabled (`kindCpus`, also
+for a continued lite phone). It has 1536 MiB, and a fresh boot's `lineageCmdline(night, dpi, true)`
+ends with `androidboot.kw_lite=1` (a full phone's line has no such word). The page runs the pairs of
+`PHONE_KINDS` (full 2048, lite 1536; `runsHere`, `memoryRefusal`), a lite file, share or continue only
+of Android 17 at 480p on 4 CPUs (`liteRefusal`), and a plain `?restore=` only of the visit's kind's
+memory (else it boots fresh). The manifests of Save my phone and of Advanced's Save snapshot name
+`variant: "lite"` (absent: full) and their own `memoryMiB`, `saveChoice` matches build, kind and memory
 (a releases.json entry's `liteMemoryMiB`, absent on releases without lite phones), phone.json's setup
 keeps `memoryMiB` and `variant`, a running phone holds `wasmdroid.mem:<n>:<mib>` beside its CPU lock
 (`holdMachine`; `phonesBudget` counts a lite phone's `LITE_PHONE_GB`, a lock without it as full), and
-Download status names `kind:` and `memory:` in `[device]`.
+Download status names `kind:` and `memory:` in `[device]`. The drawer's setup line names the phone's
+memory (`memoryText`: "2 GB", "1.5 GB"; none for an older setup without it) and a lite phone as "Android 17 Lite",
+with a Lite tag beside its name (`.ph-tag`); a phone with no setup (a loaded file's) shows its manifest's
+kind and memory. The AI's accept and hand-over cards say "Android 17 Lite" for a lite phone
+(`cardAndroid`).
 
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
 KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
@@ -4346,7 +4364,8 @@ The page keeps in the browser: the OPFS folders `wasmdroid` (the downloaded
 files), `wasmdroid-saved` (the pre-v11 saved phone) and `wasmdroid-phones-<v>`
 (the saved phones, below), the IndexedDB data disk
 `kwdisk:android-gpu1` (a v11 phone's `kwdisk:android-gpu1-<id>`), and the `localStorage` keys `wasmdroid.res`,
-`kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read) and `wasmdroid.starting`. The circle's Delete,
+`kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read), `wasmdroid.kind` (the Phone row's
+Full or Lite) and `wasmdroid.starting`. The circle's Delete,
 Advanced's Delete download, the panel's Restart Android (after its question),
 a CPU or screen change and the update card reload or open the page with a one-shot
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
@@ -4354,8 +4373,8 @@ a CPU or screen change and the update card reload or open the page with a one-sh
 only a fresh load can take them (Several phones: a removal takes only
 what no tab runs). `delete` removes everything the page keeps,
 the saved phone too; `delete-download` removes the files, the data disk and the
-start mark, and keeps the saved phone and the Theme, CPUs, screen and read news (with no
-saved phone left it clears those four keys too). Such a
+start mark, and keeps the saved phone and the Theme, CPUs, screen, read news, relay, Android version and
+kind of phone (`CHOICE_KEYS`; with no saved phone left it clears those keys too). Such a
 load skips the GPU check, takes the lock, runs `deleteStored`, shows the
 deleted circle and stops before the store and the human check. When another
 tab holds the lock or the removal fails, the flag is set again so Retry (a
@@ -4383,7 +4402,8 @@ pick's lock, so two tabs that start at once never run one phone. New phone in a 
 new tab open another tab, which the first script of `android.html` tells (`sessionStorage` `wasmdroid.open`, the
 address's fragment). A restore's data disk is moved onto the tab's phone store (`onStore`, js.md), not the image. The
 downloads of two tabs name their temporary files by the tab's number (`openStore`'s `tag`, `switchTemp`). Two or more
-running phones that outgrow this computer's cores or memory (`PHONE_GB` 3 each) show a warning.
+running phones that outgrow this computer's cores or memory (their added GB: `PHONE_GB` 3 for a full phone,
+`LITE_PHONE_GB` for a lite one) show a warning.
 
 A phone's name (`phone-names.ts`): made up as `<word>-<word>-<nn>` (`madeUpName`), or the person's, 1 to 40 letters
 of any script, digits, spaces, dashes and underscores, unique within a version without regard to case. It is asked at
