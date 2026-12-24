@@ -9,6 +9,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { ANDROID_VERSIONS, VERSIONS } from "../src/android-versions.ts";
+import { memoryRefusal } from "../src/android-manifest.ts";
 import { siteStart } from "../src/wasmdroid.ts";
 import { ResSwitched, ShareCame, settleVisit, startPhone, type SettleSteps, type StartChoice, type StartSteps } from "../src/wasmdroid-start.ts";
 
@@ -498,6 +499,19 @@ test("android.ts: a continued lite phone is held to Android 17 at 480p on 4 CPUs
 	assert.ok(at >= 0 && at < go.indexOf("enterPhone("), "refused before the phone is entered");
 	// A share's check holds it the same way (receivedRefusal), a file's loadFile (wasmdroid-file.ts).
 	assert.ok(recv.includes("receivedRefusal(m, version, builds)"));
+});
+
+test("android.ts: a plain ?restore= whose memory is not the visit's kind's is refused, and the visit boots fresh as at any refusal", () => {
+	const plan = visit.indexOf("const p = planOf(");
+	const kind = visit.indexOf('const kind = r.m.snapshot.encoding === "kwpset" ? null : memoryRefusal({ memoryMiB: r.m.memoryMiB, variant });');
+	assert.ok(plan >= 0 && kind > plan, "after the manifest's own checks");
+	assert.ok(visit.indexOf("if (kind) throw kind;", kind) > kind && visit.indexOf("if (kind) throw kind;", kind) < visit.indexOf("setVisitFor(r, res, variant, signal)"), "before any plan of its files");
+	assert.ok(visit.indexOf("fallback = notRestored(e);", kind) > kind, "the refusal is the fresh boot's reason");
+	// A lite visit refuses a full snapshot's 2048 MiB, a full visit a lite one's 1536 MiB.
+	assert.match(memoryRefusal({ memoryMiB: 2048, variant: "lite" })?.message ?? "", /^the saved lite phone has 2048 MiB/);
+	assert.match(memoryRefusal({ memoryMiB: 1536, variant: "full" })?.message ?? "", /^the saved phone has 1536 MiB/);
+	assert.equal(memoryRefusal({ memoryMiB: 1536, variant: "lite" }), null);
+	assert.equal(memoryRefusal({ memoryMiB: 2048, variant: "full" }), null);
 });
 
 test("android.ts: a receive's end is the visit's receipt", () => {

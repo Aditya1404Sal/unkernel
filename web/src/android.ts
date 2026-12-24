@@ -1965,6 +1965,9 @@ async function visitFor(s: Served, res: Res, variant: Variant, signal: AbortSign
 			cpusShown(counts);
 			const picked = r.set ? setPicked(r.set, r.cpus.cpus, r.url, r.night, want) : "";
 			const p = planOf(r.m, r.url, PAGE, s, !!net, versionDisk, RES[res]);
+			// A plain snapshot's memory must be the visit's kind's; a set is held to its kind by its id.
+			const kind = r.m.snapshot.encoding === "kwpset" ? null : memoryRefusal({ memoryMiB: r.m.memoryMiB, variant });
+			if (kind) throw kind;
 			// A release's set plans from its sets index; a gzip or none snapshot is the manifest's file beside it.
 			const sv = r.m.snapshot.encoding === "kwpset" ? await setVisitFor(r, res, variant, signal) : undefined;
 			const pp = sv ? undefined : plainPlan(r.m, r.url);
