@@ -130,7 +130,7 @@ export function AgentBadge() {
 	useEffect(() => {
 		const card = b?.card ?? null;
 		if (cardTakesFocus(was.current, card)) bar.current?.focus({ preventScroll: true });
-		else if (cardLeaves(was.current, card, inCard.current)) document.getElementById("fb")?.focus({ preventScroll: true });
+		else if (!refocus.current && cardLeaves(was.current, card, inCard.current)) document.getElementById("fb")?.focus({ preventScroll: true });
 		else if (refocus.current && bar.current && !bar.current.contains(document.activeElement)) {
 			(b?.card ? bar.current : bar.current.querySelector<HTMLElement>(".ai-act") ?? bar.current.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
 		}

@@ -135,7 +135,8 @@ test("focus: a card that goes by itself (the AI left, its time passed, the ask's
 	assert.equal(cardLeaves("accept", "ask", true), false, "another card takes it (cardTakesFocus)");
 	assert.equal(cardLeaves(null, null, true), false);
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
-	assert.match(badge, /else if \(cardLeaves\(was\.current, card, inCard\.current\)\) document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\);/);
+	// Stop on the hand-over card keeps the focus in the badge (refocus), not the phone.
+	assert.match(badge, /else if \(!refocus\.current && cardLeaves\(was\.current, card, inCard\.current\)\) document\.getElementById\("fb"\)\?\.focus\(\{ preventScroll: true \}\);/);
 	assert.match(badge, /onFocus=\{\(\) => void \(inCard\.current = !!b\.card\)\}/);
 	assert.match(badge, /onBlur=\{\(e\) => void \(inCard\.current = !!b\.card && !!bar\.current\?\.contains\(e\.relatedTarget as Node \| null\)\)\}/);
 });
