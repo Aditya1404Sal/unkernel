@@ -114,15 +114,15 @@ test("clearedKeys: Delete download keeps the visitor's choices, the relay too", 
 });
 
 test("clearedKeys: the full Delete clears the choices, the relay too, and the start mark", () => {
-	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.starting"]);
 });
 
-test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay and the Android version", () => {
-	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android"]);
+test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, the Android version and the kind of phone", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind"]);
 });
 
 test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {
-	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["other", "x"]]));
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["wasmdroid.kind", "lite"], ["other", "x"]]));
 	forgetChoices(s);
 	assert.deepEqual([...s.m.keys()], ["other"]);
 	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));

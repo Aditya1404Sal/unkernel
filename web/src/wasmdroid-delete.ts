@@ -17,6 +17,7 @@ import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
 import { heldNames, storeLock, whileFree } from "./phone-locks.ts";
 import { RES_KEY } from "./wasmdroid.ts";
 import { RELAY_KEY } from "./wasmdroid-relay.ts";
+import { KIND_KEY } from "./wasmdroid-kind.ts";
 
 export const NEXT_KEY = "wasmdroid.next";
 /**
@@ -72,8 +73,8 @@ export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: 
 	return true;
 }
 
-/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay and the Android version. Delete download keeps them while a saved phone stays. */
-export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY];
+/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay, the Android version and the kind of phone. Delete download keeps them while a saved phone stays. */
+export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY, KIND_KEY];
 
 /** The localStorage keys a delete clears: the choices and the start mark (`mark`: its key), or with Delete download the start mark only. */
 export function clearedKeys(saved: boolean, mark: string): readonly string[] {
