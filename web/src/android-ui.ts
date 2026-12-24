@@ -54,6 +54,7 @@ import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
+import { markSetUp, setUpSeen } from "./agent-setup.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
@@ -209,9 +210,9 @@ export interface AgentUi {
 }
 /**
  * The AI panel: open, for the tab's phone number, and each phone's state; whether this page passed the human check
- * (the mode goes on only after it), and the last look for the relay on this computer (its /agent/: checkAgentRelay).
+ * (the mode goes on only after it), the last look for the relay on this computer (its /agent/: checkAgentRelay), and whether an AI has connected before (the stored set-up mark).
  */
-export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>>; human: boolean; relay: AdbUi["relay"] }
+export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>>; human: boolean; relay: AdbUi["relay"]; setUp: boolean }
 /** A phone with no AI state yet. */
 export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none", linked: false };
 /** The steps a phone keeps; a step's and an ask's reason's most characters (code points). */
@@ -414,7 +415,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown" }, tab: null, saveName: null,
+	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
 });
 
@@ -953,13 +954,30 @@ let agentStepId = 0;
 export const uiAgentStep = (phone: number, text: string, by: AgentStep["by"]) =>
 	uiAgent(phone, (a) => ({ steps: [{ id: ++agentStepId, at: Date.now(), text, by }, ...a.steps].slice(0, AGENT_STEPS_MAX) }));
 /** Phone `phone`'s link as agent-link.ts shows it, and where its internet goes (agent-net.ts via). */
-export const uiAgentLink = (phone: number, link: LinkUi, net: AgentNet["via"]) => uiAgent(phone, (a) => ({ link, net, linked: a.linked || link.on }));
+export function uiAgentLink(phone: number, link: LinkUi, net: AgentNet["via"]): void {
+	uiAgent(phone, (a) => ({ link, net, linked: a.linked || link.on }));
+	if (link.state !== "connected" || androidUi.get().agent.setUp) return;
+	markSetUp((k, v) => localStorage.setItem(k, v));
+	androidUi.set((s) => ({ agent: { ...s.agent, setUp: true } }));
+}
 /** This page passed the human check: the mode can go on. */
 export const uiAgentHuman = () => androidUi.set((s) => ({ agent: { ...s.agent, human: true } }));
 /** The look for the relay's /agent/ on this computer (android-adb.ts checkAgentRelay). */
 export const uiAgentRelay = (relay: AdbUi["relay"]) => androidUi.set((s) => ({ agent: { ...s.agent, relay } }));
 /** The link as the panel shows it: an off link that was on in this page reads ended (turn it on again for a new one). */
 export const linkShown = (a: AgentUi): LinkUi | null => (a.link && !a.link.on && a.linked && a.link.state === "off" ? { ...a.link, state: "ended" } : a.link);
+/** The panel's layout for a link: off (the switch alone), the steps (waiting), the ask (asking, connecting, no path) or the connected state. */
+export type AiLayout = "off" | "steps" | "asking" | "connected";
+export function aiLayout(link: LinkUi | null): AiLayout {
+	switch (link?.state) {
+		case "waiting": case "old": return "steps";
+		case "asking": case "connecting": case "no_path": return "asking";
+		case "connected": case "lost": return "connected";
+		default: return "off";
+	}
+}
+/** Step 1 shows open: no AI has connected yet, or the AI's program is older and step 1 is where to fix it. */
+export const firstOpen = (link: LinkUi | null, setUp: boolean): boolean => !setUp || link?.state === "old";
 /** The link field's text while the mode is on: the link up to its `#ai=`, nothing of the secret (the field's … stands for it). */
 export function linkField(l: LinkUi | null): string | null {
 	const at = l?.on && l.shown ? l.shown.indexOf("#ai=") : -1;

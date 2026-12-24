@@ -114,11 +114,11 @@ test("clearedKeys: Delete download keeps the visitor's choices, the relay too", 
 });
 
 test("clearedKeys: the full Delete clears the choices, the relay too, and the start mark", () => {
-	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up", "wasmdroid.starting"]);
 });
 
-test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, the Android version and the kind of phone", () => {
-	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind"]);
+test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, the Android version, the kind of phone and the AI set-up mark", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up"]);
 });
 
 test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {

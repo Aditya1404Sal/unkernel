@@ -8,8 +8,12 @@ import test from "node:test";
 import { lanLine } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
-	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
+	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
 	AI_STEPS, OPEN_TEXT, SESSION_ROWS, agentRelayLine, linkHint, linkLine, needsYou, otherLine, setupLines,
+} from "../src/wasmdroid-text.ts";
+import {
+	AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BY_HAND, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GUIDE, AI_LINK_WHO, AI_NEEDS_COMPUTER, AI_PASTE_EXAMPLE, AI_SETUP_NOTE, AI_SET_UP,
+	AI_STEP_ACCEPT, AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, linkPathNote, linkTitle,
 } from "../src/wasmdroid-text.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { readFileSync } from "node:fs";
@@ -1408,11 +1412,11 @@ test("setup: the command lines are the design's, with the site's origin and the 
 	// The other relay command, without the allowance, is the relay guide's.
 	assert.equal(setupLines("unix", { origin: SITE_ORIGIN, port: 6001 }).relay.replace(" WASMDROID_AGENT=open", ""), relayCommand("unix", "wasmdroid.dev"));
 	assert.equal(setupLines("windows", { origin: SITE_ORIGIN, port: 6001 }).relay.replace("$env:WASMDROID_AGENT = 'open'; ", ""), relayCommand("windows", "wasmdroid.dev"));
-	assert.deepEqual([AI_SETUP, AI_ONCE, AI_ONCE_NOTE, AI_OTHER, AI_MAC_NET, AI_PASTE, AI_OWN_PHONES, AI_OWN_NOTE, AI_BROWSER, AI_OS_LABEL], [
-		"Set up your agent", "Once, on the AI's computer:", "It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.",
+	assert.deepEqual([AI_ONCE_NOTE, AI_OTHER, AI_MAC_NET, AI_OWN_PHONES, AI_OWN_NOTE, AI_BROWSER, AI_OS_LABEL], [
+		"It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.",
 		["Any other client: this command, with the argument ", "mcp", ":"],
 		"On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.",
-		"Then paste the link into your agent.", "Let your AI open its own phones",
+		"Let your AI open its own phones (an AI on this computer)",
 		"Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.",
 		["Your agent's phones open in your default browser. Use wasmdroid there, or set ", "WASMDROID_BROWSER", "."], "The AI's computer",
 	]);
@@ -1422,31 +1426,53 @@ const link = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi => ({ on:
 /** The hint as one line of text, the name in its place. */
 const hintText = (l: LinkUi) => linkHint(l)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
 
-test("link: the state line's five texts", () => {
-	assert.deepEqual(["waiting", "asking", "connected", "no_path", "ended"].map((s) => linkLine(link(s as LinkUi["state"]))), [
-		"Waiting for an AI", "An AI wants to use this phone", "An AI uses this phone", "The AI's computer could not connect to this browser",
-		"The link ended: turn it on again for a new link",
+test("agent panel: the steps' words are the design's", () => {
+	assert.deepEqual([AI_MODE_NOTE, AI_LINK_WHO, AI_GUIDE, AI_STEP_SETUP, AI_FIRST_TIME, AI_SETUP_NOTE, AI_BY_HAND, AI_SET_UP, AI_NEEDS_COMPUTER,
+		AI_STEP_COPY, AI_STEP_PASTE, AI_PASTE_EXAMPLE, AI_STEP_ACCEPT, AI_ACCEPT_NOTE, AI_FOLD_ABOUT, AI_OWN_PHONES, AI_FOLD_LINK, AI_ASK_CHECK], [
+		"Turn this on to get a link for your AI. You accept each AI before it sees anything.",
+		"You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.",
+		"The steps to connect an AI", "Your AI sets itself up", "First time only",
+		"The first time, it asks you to allow one command, then to restart it. This works in AI apps that can run commands, such as Claude Code.",
+		"Set it up by hand", "Your AI's computer is set up",
+		"The AI needs a computer: Claude in a browser tab or on a phone cannot use the link.",
+		"Copy the link", "Paste it into your AI's chat, with what it should do.",
+		"For example: \u201cUse this phone: <the link>. Add my 3 pm call to a calendar.\u201d",
+		"Press Accept on the phone when your AI asks.", "Accept only if its two words are the ones your AI tells you.",
+		"Who can use the link, what the AI sees, the phone's internet", "Let your AI open its own phones (an AI on this computer)",
+		"The link, what the AI sees, the phone's internet", "Same words in your AI's chat? Press Accept on the phone.",
 	]);
-	assert.equal(linkLine(link("connecting")), "AI connecting…", "the badge's words while it connects");
+});
+
+test("link: the state line's title, hint and path note per state", () => {
+	assert.equal(linkLine(link("waiting")), "Waiting for your AI");
+	assert.equal(linkLine(link("asking")), "Your AI asks to use this phone");
+	assert.deepEqual(linkTitle(link("connected", { who: "claude-code" })), ["\u201c", { who: "claude-code" }, "\u201d uses this phone"]);
+	assert.deepEqual(linkTitle(link("connected")), ["An AI uses this phone"]);
+	assert.deepEqual(linkTitle(link("waiting")), ["Waiting for your AI"]);
+	assert.equal(hintText(link("waiting")), "The link ends when you turn this off or close the tab.");
+	assert.deepEqual(linkHint(link("asking", { who: "claude-code", words: ["earth", "hammer"] })), ["It calls itself \u201c", { who: "claude-code" }, "\u201d. Its words:"]);
+	assert.equal(hintText(link("asking", { words: ["earth", "hammer"] })), "Its words:");
+	assert.equal(hintText(link("asking", { who: "claude-code" })), "It calls itself \u201cclaude-code\u201d.");
+	assert.equal(linkHint(link("asking")), null);
+	assert.equal(hintText(link("connected", { who: "claude-code", path: "direct" })), "Touch the phone to pause it. Stop ends it.");
+	assert.equal(hintText(link("old")), "On the AI's computer, run the set-up command again (step 1, Set it up by hand).");
+	assert.equal(linkPathNote(link("connected", { path: "direct" })), "Direct and encrypted, between this browser and its computer.");
+	assert.equal(linkPathNote(link("connected", { path: "relay" })), "Encrypted, through a relay server between this browser and its computer.");
+	assert.equal(linkPathNote(link("connected")), null);
+	// A right-to-left name stays one part of its own.
+	assert.deepEqual(linkTitle(link("connected", { who: "\u0645\u0633\u0627\u0639\u062f" })), ["\u201c", { who: "\u0645\u0633\u0627\u0639\u062f" }, "\u201d uses this phone"]);
+	assert.equal(linkLine(link("connecting")), "AI connecting\u2026", "the badge's words while it connects");
 	assert.equal(linkLine(link("off", { on: false })), "", "none on a fresh page");
-	// A second line where a next step helps: the connected one names the AI in its own words and the path the page sees.
-	assert.equal(hintText(link("connected", { who: "claude-code", path: "direct" })), "It calls itself “claude-code”. Direct and encrypted, between this browser and its computer.");
-	assert.equal(hintText(link("connected", { who: "claude-code", path: "relay" })), "It calls itself “claude-code”. Encrypted, through a relay server between this browser and its computer.");
-	assert.equal(hintText(link("connected", { who: "claude-code", path: null })), "It calls itself “claude-code”.");
-	assert.equal(hintText(link("connected", { who: null, path: "direct" })), "Direct and encrypted, between this browser and its computer.");
-	assert.equal(linkHint(link("connected")), null);
 	assert.equal(hintText(link("no_path")), "The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels.");
-	for (const s of ["waiting", "asking", "connecting", "ended", "off"] as const) assert.equal(linkHint(link(s)), null, s);
-	// The AI's name is a part of its own, which the state line isolates from the words around it.
-	assert.deepEqual(linkHint(link("connected", { who: "claude-code", path: "direct" })), ["It calls itself “", { who: "claude-code" }, "”. Direct and encrypted, between this browser and its computer."]);
-	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
-	assert.match(panel, /hint\.map\(\(p, i\) => \(typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>\)\)/);
+	assert.deepEqual(["connected", "no_path", "ended"].map((s) => linkLine(link(s as LinkUi["state"]))), [
+		"An AI uses this phone", "The AI's computer could not connect to this browser", "The link ended: turn it on again for a new link",
+	]);
+	for (const s of ["connecting", "ended", "off"] as const) assert.equal(linkHint(link(s)), null, s);
 });
 
 test("link: old says \"The AI's program is older than this page\" and lost says \"AI connection lost · trying again\"", () => {
 	assert.equal(linkLine(link("old")), "The AI's program is older than this page");
 	assert.equal(linkLine(link("lost")), "AI connection lost · trying again");
-	assert.equal(hintText(link("old")), "On the AI's computer, run the set-up command again (Set up your agent, below).");
 	assert.equal(hintText(link("lost")), "The phone has no internet until the connection is back.");
 });
 
@@ -1468,7 +1494,7 @@ test("agent: the relay's three states use adb's words", () => {
 test("agent: the panel's words are the approved ones", () => {
 	assert.deepEqual([AI_LABEL, AI_MODE, AI_MODE_NOTE, AI_LINK_TIP, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_GO_ON, AI_SEES, AI_SEES_TEXT, AI_STEPS, AI_NO_STEPS, AI_NOW], [
 		"AI", "Let an AI use this phone",
-		"You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.",
+		"Turn this on to get a link for your AI. You accept each AI before it sees anything.",
 		"The secret is hidden. Copy copies all of it.",
 		"Anyone with this link can ask to use this phone. The link ends when you turn this off or close the tab.",
 		"While an AI is connected, this phone's internet goes through the AI's computer. Open connections drop once when it connects and once when it leaves.",
@@ -1476,7 +1502,7 @@ test("agent: the panel's words are the approved ones", () => {
 		"This phone's screen, its apps' text, your app's log and crashes. While it is your turn, nothing of this phone. While it is connected, its computer carries this phone's internet.",
 		"Steps", "No steps yet. They show here as the AI works.", "now",
 	]);
-	// The panel names the AI as "the AI": no "your AI's" or "your agent" outside the set-up, which speaks of the person's own program.
+	// The panel names the AI as "the AI": no "your AI's" or "your agent" outside the steps and the state line's waiting and asking words, which speak of the person's own AI.
 	for (const t of [AI_MODE, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_SEES, AI_SEES_TEXT, AI_NO_STEPS, linkLine(link("old"))]) assert.ok(!/your (AI's|agent)/i.test(t), t);
 });
 

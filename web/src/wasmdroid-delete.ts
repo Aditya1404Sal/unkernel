@@ -13,6 +13,7 @@ import { opfsBlocker } from "../../js/web/opfs.ts";
 import { CPUS_KEY, type Disk } from "./android-manifest.ts";
 import { ANDROID_KEY, ANDROID_VERSIONS, VERSIONS, lockOf, type AndroidVersion } from "./android-versions.ts";
 import { THEME_KEY } from "./android-theme.ts";
+import { AI_SETUP_KEY } from "./agent-setup.ts";
 import { NEWS_SEEN_KEY } from "./wasmdroid-news.ts";
 import { heldNames, storeLock, whileFree } from "./phone-locks.ts";
 import { RES_KEY } from "./wasmdroid.ts";
@@ -73,8 +74,8 @@ export function reloadFor(next: Next, session: Pick<Storage, "setItem">, local: 
 	return true;
 }
 
-/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay, the Android version and the kind of phone. Delete download keeps them while a saved phone stays. */
-export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY, KIND_KEY];
+/** What the page keeps for the visitor: the screen, the CPUs, the Theme, the read news, the relay, the Android version, the kind of phone and the AI set-up mark. Delete download keeps them while a saved phone stays. */
+export const CHOICE_KEYS: readonly string[] = [RES_KEY, CPUS_KEY, THEME_KEY, NEWS_SEEN_KEY, RELAY_KEY, ANDROID_KEY, KIND_KEY, AI_SETUP_KEY];
 
 /** The localStorage keys a delete clears: the choices and the start mark (`mark`: its key), or with Delete download the start mark only. */
 export function clearedKeys(saved: boolean, mark: string): readonly string[] {

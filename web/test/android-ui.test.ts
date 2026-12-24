@@ -50,7 +50,7 @@ import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent
 import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
-	agentCopy, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, uiAgentRelay, type AgentUi,
+	agentCopy, aiLayout, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
 import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
@@ -1404,7 +1404,7 @@ test("lanShown: the tab's LAN address while its machine has one and the Network 
 	assert.equal(lanShown(androidUi.get()), null, "the machine ended");
 });
 
-const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {}, human: false, relay: "unknown" };
+const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {}, human: false, relay: "unknown", setUp: false };
 
 test("ui: the last 50 steps, newest first", (t) => {
 	t.after(() => androidUi.set({ agent: AGENT_START }));
@@ -1531,6 +1531,31 @@ test("agent: each phone number keeps its own state", (t) => {
 	assert.deepEqual([linkShown(agentOf(androidUi.get(), 0))?.state, linkShown(agentOf(androidUi.get(), 1))?.state], ["ended", "connected"]);
 	uiAgentRelay("running");
 	assert.deepEqual([androidUi.get().agent.relay, androidUi.get().agent.phone], ["running", 1]);
+});
+
+test("ai panel: the layout per link state, and when step 1 shows open", () => {
+	const l = (state: LinkUi["state"], on = true): LinkUi => ({ on, state, shown: null, words: null, who: null, path: null });
+	assert.equal(aiLayout(null), "off");
+	assert.deepEqual(["off", "ended", "waiting", "old", "asking", "connecting", "no_path", "connected", "lost"].map((s) => aiLayout(l(s as LinkUi["state"]))),
+		["off", "off", "steps", "steps", "asking", "asking", "asking", "connected", "connected"]);
+	assert.equal(firstOpen(l("waiting"), false), true);
+	assert.equal(firstOpen(l("waiting"), true), false);
+	assert.equal(firstOpen(l("old"), true), true, "the older program's hint sends the person to step 1");
+});
+
+test("ai panel: the first connection marks the set-up, once", (t) => {
+	t.after(() => androidUi.set({ agent: AGENT_START }));
+	const stored: string[] = [];
+	stubGlobal(t, "localStorage", { setItem: (k: string, v: string) => stored.push(`${k}=${v}`), getItem: () => null });
+	androidUi.set({ agent: AGENT_START });
+	uiAgentLink(0, linkUi("waiting"), "own");
+	assert.deepEqual([androidUi.get().agent.setUp, stored], [false, []]);
+	uiAgentLink(0, linkUi("connected", { who: "made-up-ai" }), "program");
+	assert.equal(androidUi.get().agent.setUp, true);
+	assert.deepEqual(stored, ["wasmdroid.ai-set-up=1"]);
+	uiAgentLink(0, linkUi("connected", { who: "made-up-ai" }), "program");
+	uiAgentLink(0, linkUi("off"), "own");
+	assert.deepEqual([androidUi.get().agent.setUp, stored], [true, ["wasmdroid.ai-set-up=1"]], "written once; turning the link off keeps it");
 });
 
 test("agent: the mode is off on every load and cannot go on before the human check", async (t) => {

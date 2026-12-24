@@ -919,13 +919,13 @@ export const STATUS_AGENT = {
 /** The relay guide's part for an AI (RelaySheet.tsx): the phones an agent opens on this computer, adb, and an AI anywhere. */
 export const RELAY_AI_TITLE = "For an AI agent";
 export const RELAY_AI: readonly string[] = [
-	"An AI agent on this computer can open phones of its own in new tabs of your browser. Start the relay with WASMDROID_AGENT=open (the Set up your agent part of the AI panel gives the whole command). The relay answers only the agent's program on this computer, which needs a token the relay writes into its folder.",
+	"An AI agent on this computer can open phones of its own in new tabs of your browser. Start the relay with WASMDROID_AGENT=open (Let your AI open its own phones, in the AI panel, gives the whole command). The relay answers only the agent's program on this computer, which needs a token the relay writes into its folder.",
 	"adb reaches the phone only from this computer, on 127.0.0.1 (the adb tab names its port).",
 	"An AI on any other computer reaches a phone only through its link, and only after you accept it in the page.",
 ];
 /** About's lines for the AI link (AboutSheet.tsx, under Internet). */
 export const ABOUT_AI: readonly string[] = [
-	"An AI agent can use a phone through the AI link: turn on Let an AI use this phone in the AI panel, paste the link into the agent, and accept it when it asks. agent.sh (agent.ps1 on Windows) sets up the agent's small program on its computer.",
+	"An AI agent can use a phone through the AI link: turn on Let an AI use this phone in the AI panel, paste the link into the agent's chat, and accept it when it asks. The first time, the agent runs agent.sh (agent.ps1 on Windows) on its computer to get wasmdroid's small program; an agent that can run commands does this by itself.",
 	"While an AI is connected, the phone's internet goes through the AI's computer. Turn the link off, or Stop, and it ends.",
 ];
 
@@ -1065,7 +1065,26 @@ export const agentTileLabel = (mark: string | null) => (mark ? `${AI_LABEL}, AI 
 /** Off's name (#row-off), its aria-label too: below 640 px the button is its icon. */
 export const OFF_LABEL = "Off";
 export const AI_MODE = "Let an AI use this phone";
-export const AI_MODE_NOTE = "You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.";
+export const AI_MODE_NOTE = "Turn this on to get a link for your AI. You accept each AI before it sees anything.";
+/** The note once the link shows (the layout's first state): who gets the link. */
+export const AI_LINK_WHO = "You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.";
+/** The steps (AgentPanel.tsx): the guide's name, step 1 (the AI sets itself up, or by hand), step 2 (copy), 3 (paste), 4 (accept). */
+export const AI_GUIDE = "The steps to connect an AI";
+export const AI_STEP_SETUP = "Your AI sets itself up";
+export const AI_FIRST_TIME = "First time only";
+export const AI_SETUP_NOTE = "The first time, it asks you to allow one command, then to restart it. This works in AI apps that can run commands, such as Claude Code.";
+export const AI_BY_HAND = "Set it up by hand";
+export const AI_SET_UP = "Your AI's computer is set up";
+export const AI_NEEDS_COMPUTER = "The AI needs a computer: Claude in a browser tab or on a phone cannot use the link.";
+export const AI_STEP_COPY = "Copy the link";
+export const AI_STEP_PASTE = "Paste it into your AI's chat, with what it should do.";
+export const AI_PASTE_EXAMPLE = "For example: \u201cUse this phone: <the link>. Add my 3 pm call to a calendar.\u201d";
+export const AI_STEP_ACCEPT = "Press Accept on the phone when your AI asks.";
+export const AI_ACCEPT_NOTE = "Accept only if its two words are the ones your AI tells you.";
+/** The folds: the about fold's name, the link's, and the question beside the words on the phone. */
+export const AI_FOLD_ABOUT = "Who can use the link, what the AI sees, the phone's internet";
+export const AI_FOLD_LINK = "The link, what the AI sees, the phone's internet";
+export const AI_ASK_CHECK = "Same words in your AI's chat? Press Accept on the phone.";
 /** The link's field: its start, then the hidden secret. */
 export const AI_LINK_TIP = "The secret is hidden. Copy copies all of it.";
 export const AI_LINK_HIDDEN = "the secret, hidden";
@@ -1080,29 +1099,34 @@ export const AI_OPENED = "The AI opened this phone.";
 export const AGENT_PHONE_LINE = "Opened by the AI";
 export const AI_OPENED_NOTE = "You see each step and can stop it.";
 export const AI_GO_ON = "Let the AI go on";
-/** The link's state line (linkLine), and a second line where a next step helps (linkHint). */
+/** The link's state line (linkLine, linkTitle), a second line where a next step helps (linkHint), and the path's note (linkPathNote). */
 const LINK_LINES: Record<Exclude<LinkUi["state"], "off">, string> = {
-	waiting: "Waiting for an AI", asking: "An AI wants to use this phone", connecting: "AI connecting…", connected: "An AI uses this phone",
+	waiting: "Waiting for your AI", asking: "Your AI asks to use this phone", connecting: "AI connecting…", connected: "An AI uses this phone",
 	lost: "AI connection lost · trying again", no_path: "The AI's computer could not connect to this browser", ended: "The link ended: turn it on again for a new link",
 	old: "The AI's program is older than this page",
 };
 export const linkLine = (l: LinkUi): string => (l.state === "off" ? "" : LINK_LINES[l.state]);
-/** A hint's parts: words, and the AI's name as its client gives it, which the state line isolates (<bdi>). */
+/** A line's parts: words, and the AI's name as its client gives it, which the panel isolates (<bdi>). */
 export type HintPart = string | { who: string };
+/** The state's title: the connected one names the AI, every other is the state line. */
+export const linkTitle = (l: LinkUi): readonly HintPart[] => (l.state === "connected" && l.who ? ["\u201c", { who: l.who }, "\u201d uses this phone"] : [linkLine(l)]);
 export function linkHint(l: LinkUi): readonly HintPart[] | null {
 	switch (l.state) {
-		case "connected": {
-			const path = l.path === "direct" ? "Direct and encrypted, between this browser and its computer."
-				: l.path === "relay" ? "Encrypted, through a relay server between this browser and its computer." : null;
-			if (!l.who) return path ? [path] : null;
-			return ["It calls itself “", { who: l.who }, path ? `”. ${path}` : "”."];
-		}
+		case "waiting": return ["The link ends when you turn this off or close the tab."];
+		case "asking":
+			if (l.words) return l.who ? ["It calls itself \u201c", { who: l.who }, "\u201d. Its words:"] : ["Its words:"];
+			return l.who ? ["It calls itself \u201c", { who: l.who }, "\u201d."] : null;
+		case "connected": return ["Touch the phone to pause it. Stop ends it."];
 		case "lost": return ["The phone has no internet until the connection is back."];
 		case "no_path": return ["The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels."];
-		case "old": return ["On the AI's computer, run the set-up command again (Set up your agent, below)."];
+		case "old": return ["On the AI's computer, run the set-up command again (step 1, Set it up by hand)."];
 		default: return null;
 	}
 }
+/** How the AI's computer reaches this browser, once the page knows. */
+export const linkPathNote = (l: LinkUi): string | null =>
+	l.path === "direct" ? "Direct and encrypted, between this browser and its computer."
+		: l.path === "relay" ? "Encrypted, through a relay server between this browser and its computer." : null;
 /** Set up your agent: the system switch's name, the steps, and the AI's own phones on this computer. */
 export const AI_SETUP = "Set up your agent";
 export const AI_OS_LABEL = "The AI's computer";
@@ -1114,7 +1138,7 @@ export const otherLine = (args: string): readonly [string, string, string] =>
 	(args === AI_OTHER[1] ? AI_OTHER : ["Any other client: this command, with the arguments ", args, ":"]);
 export const AI_MAC_NET = "On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.";
 export const AI_PASTE = "Then paste the link into your agent.";
-export const AI_OWN_PHONES = "Let your AI open its own phones";
+export const AI_OWN_PHONES = "Let your AI open its own phones (an AI on this computer)";
 export const AI_OWN_NOTE = "Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.";
 export const AI_BROWSER: readonly [string, string, string] = ["Your agent's phones open in your default browser. Use wasmdroid there, or set ", "WASMDROID_BROWSER", "."];
 /**
