@@ -52,11 +52,11 @@ function useFull(): boolean {
 	return full;
 }
 
-/** Opens the AI panel (full screen ends first), its switch (or on a phone the AI opened, its Close) taking the focus. */
+/** Opens the AI panel, its switch (or on a phone the AI opened, its Close) taking the focus once full screen has ended. */
 function openPanel() {
-	leaveFull(document);
+	const left = leaveFull(document);
 	flushSync(() => uiAgentPanel(true));
-	panelFocus<HTMLElement>(document.getElementById("ai-panel"))?.focus({ preventScroll: true });
+	void left.then(() => panelFocus<HTMLElement>(document.getElementById("ai-panel"))?.focus({ preventScroll: true }));
 }
 
 /** Where the focus is in the badge `el`: -1 on the card itself, else its button's place; null outside it. */

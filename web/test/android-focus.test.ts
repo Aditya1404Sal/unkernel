@@ -82,7 +82,7 @@ test("focus: Show the switch focuses the switch though the panel's Close comes f
 	assert.equal((panelFocus(panel(false)) as { name: string } | null)?.name, "close");
 	assert.equal(panelFocus(null), null);
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
-	assert.match(badge, /panelFocus<HTMLElement>\(document\.getElementById\("ai-panel"\)\)\?\.focus\(\{ preventScroll: true \}\);/);
+	assert.match(badge, /panelFocus<HTMLElement>\(document\.getElementById\("ai-panel"\)\)\?\.focus\(\{ preventScroll: true \}\)/);
 });
 
 test("focus: Show the switch in full screen leaves full screen first, as the panel is outside the stage", async () => {
@@ -105,7 +105,26 @@ test("focus: Show the switch in full screen leaves full screen first, as the pan
 	await new Promise((r) => setTimeout(r, 0));
 	assert.deepEqual(refused.calls, ["exit"], "a refusal is caught");
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
-	assert.match(badge, /function openPanel\(\) \{\n\tleaveFull\(document\);\n\tflushSync\(\(\) => uiAgentPanel\(true\)\);/, "before the panel opens");
+	assert.match(badge, /function openPanel\(\) \{\n\tconst left = leaveFull\(document\);\n\tflushSync\(\(\) => uiAgentPanel\(true\)\);/, "before the panel opens");
+});
+
+test("focus: Show the switch in full screen focuses the panel only once full screen has ended", async () => {
+	let end!: () => void;
+	const order: string[] = [];
+	const d = { fullscreenElement: {} as unknown, exitFullscreen: () => (order.push("exit"), new Promise<void>((r) => (end = () => { d.fullscreenElement = null; r(); }))) };
+	const left = leaveFull(d);
+	void left.then(() => order.push("focus"));
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(order, ["exit"], "still in full screen: nothing outside #left takes the focus");
+	end();
+	await left;
+	assert.deepEqual(order, ["exit", "focus"]);
+	// Outside full screen: nothing to leave, and it settles at once.
+	const page = leaveFull({ fullscreenElement: null, exitFullscreen: () => Promise.reject(new Error("not in full screen")) });
+	assert.ok(page instanceof Promise);
+	await page;
+	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
+	assert.match(badge, /void left\.then\(\(\) => panelFocus<HTMLElement>\(document\.getElementById\("ai-panel"\)\)\?\.focus\(\{ preventScroll: true \}\)\);/);
 });
 
 test("focus: a card that goes by itself (the AI left, its time passed, the ask's wait ended) gives the phone the focus it had", () => {
