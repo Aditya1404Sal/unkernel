@@ -3836,6 +3836,18 @@ folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
+The lite phone and each saved phone's memory. A visit of 17 with `?lite=1` (also beside
+`?fresh=1`), or a new tab's `newTabHref(path, v, { res, variant })` (`&screen=<res>&lite=1`, which
+`takeNewTab` takes out of the address once), starts a lite phone (`visitKind`; 15 and 16 ignore it):
+480p and 4 CPUs (`LITE`), 1536 MiB, and a fresh boot's `lineageCmdline(night, dpi, true)` ends with
+`androidboot.kw_lite=1` (a full phone's line has no such word). The page runs the pairs of
+`PHONE_KINDS` (full 2048, lite 1536; `runsHere`, `memoryRefusal`); a save's manifest names
+`variant: "lite"` (absent: full) and its own `memoryMiB`, `saveChoice` matches build, kind and memory
+(a releases.json entry's `liteMemoryMiB`, absent on releases without lite phones), phone.json's setup
+keeps `memoryMiB` and `variant`, a running phone holds `wasmdroid.mem:<n>:<mib>` beside its CPU lock
+(`holdMachine`; `phonesBudget` counts a lite phone's `LITE_PHONE_GB`, a lock without it as full), and
+Download status names `kind:` and `memory:` in `[device]`.
+
 The sets and the store (`src/android-sets.ts`). From v9 a release's sets are
 KWPSET1 files listed in its sets index, the version's `VERSIONS[v].sets`
 (17's `/lineage/v11/17/sets.json`, 15's and 16's with one set, `1440-4`;
