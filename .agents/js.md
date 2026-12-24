@@ -1980,7 +1980,9 @@ parts that are easy to get wrong.
   `DisplayHost.wantedSize()`, the size kwfb is offered too, fitted by
   `fitGpuSize()`: 64 to 4095 a side (an EDID detailed timing has 12 bits
   a side; Linux drops one under 64), shrunk with its aspect until the
-  60 Hz pixel clock fits the EDID's 16 bits (about 3840x2400). The stock
+  60 Hz pixel clock fits the EDID's 16 bits (about 3840x2400); the clock is
+  rounded down where rounding would pass 60.001 Hz (720x1280), which Android 15
+  and 16 refuse. The stock
   driver takes the EDID's one mode as the connector's only, preferred
   mode, odd sizes as they are (without an EDID it would use
   `drm_cvt_mode()`, which rounds the width down to a multiple of 8, plus

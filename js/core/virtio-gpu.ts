@@ -774,8 +774,12 @@ function resp(type: number, size = HDR): Uint8Array {
 
 /** CVT-RB vertical blanking lines of a mode `h` lines high at 60 Hz (makeEdid()). */
 const cvtVblank = (h: number) => Math.max(15, Math.ceil((460e-6 * 60 * (h + 3)) / (1 - 460e-6 * 60)));
-/** makeEdid()'s pixel clock in 10 kHz units: (w + 160) x (h + vblank) at 60 Hz. */
-const edidClock = (w: number, h: number) => Math.round(((w + 160) * (h + cvtVblank(h)) * 60) / 10000);
+/** makeEdid()'s pixel clock in 10 kHz units: (w + 160) x (h + vblank) at 60 Hz, rounded down where rounding would pass 60.001 Hz (Android 15 and 16 refuse that mode). */
+const edidClock = (w: number, h: number) => {
+	const t = (w + 160) * (h + cvtVblank(h));
+	const c = Math.round((t * 60) / 10000);
+	return (c * 10000) / t > 60.001 ? Math.floor((t * 60) / 10000) : c;
+};
 
 /**
  * The size the device offers for a wanted one (GET_DISPLAY_INFO and
