@@ -1371,7 +1371,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ai-link-field { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; padding: 0 10px; overflow: hidden; font-size: 12.5px; white-space: nowrap; }
 .ai-link-field i { margin-left: 1px; font-style: normal; color: var(--color-muted); }
 .ai-line { flex-wrap: nowrap; align-items: flex-start; }
-.ai-line .dbg-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ai-line .dbg-status-text { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
 .ai-line b { font-weight: 600; }
 .ai-line small { font-size: 12px; line-height: 1.45; color: var(--color-muted); }
 .ai-line .cc-dot { align-self: flex-start; margin-top: 5px; }
@@ -1395,13 +1395,13 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ai-pane .relay-guide .relay-steps { margin-top: 2px; }
 .ai-line .ai-words { font-size: 18px; margin-top: 6px; padding: 5px 10px 6px; }
 .ai-fold-body .relay-os { margin-top: 2px; }
-.ai-fold .relay-steps { gap: 14px; }
-.ai-fold .relay-steps h3 { font-weight: 600; }
-.ai-fold .relay-steps li:last-child h3 { margin-bottom: 0; }
-.ai-fold .relay-small { color: var(--color-muted); line-height: 1.45; }
-.ai-fold .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
-.ai-fold .relay-cmd { background: var(--color-bg); }
-.ai-fold .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
+.ai-pane .relay-steps { gap: 14px; }
+.ai-pane .relay-steps h3 { font-weight: 600; }
+.ai-pane .relay-steps li:last-child h3 { margin-bottom: 0; }
+.ai-pane .relay-small { color: var(--color-muted); line-height: 1.45; }
+.ai-pane .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
+.ai-pane .relay-cmd { background: var(--color-bg); }
+.ai-pane .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
 .ai-relay { margin: 0; flex-wrap: nowrap; align-items: flex-start; }
 .ai-relay .dbg-status-text { flex: 1; min-width: 0; }
 .ai-relay .cc-dot { margin-top: 5px; }

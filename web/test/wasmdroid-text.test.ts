@@ -1457,6 +1457,7 @@ test("agent panel: the four steps in their order, the layouts, and the set-up fo
 	assert.match(panel, /typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>/);
 	assert.match(panel, /linkTitle\(link\)/);
 	assert.match(panel, /linkHint\(link\)/);
+	assert.match(panel, /words=\{link\.state === "asking" \? link\.words : undefined\}/, "the words show only while it asks");
 });
 
 test("link: the state line's title, hint and path note per state", () => {

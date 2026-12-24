@@ -102,7 +102,7 @@ function Mode() {
 			)}
 			{layout === "asking" && link && (
 				<>
-					<StateLine link={link} words={link.words} />
+					<StateLine link={link} words={link.state === "asking" ? link.words : undefined} />
 					<Fold icon={<ListIcon size={15} />} title={AI_GUIDE}><Guide link={link} os={os} setOs={setOs} first={first} /></Fold>
 				</>
 			)}
@@ -129,7 +129,7 @@ function Fold({ icon, title, open, children }: { icon: ReactNode; title: string;
 	return (
 		<details className="ai-fold" open={open || undefined}>
 			<summary>{icon}{title}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
-			<div className="ai-fold-body">{children}</div>
+			<div className="ai-fold-body relay-guide">{children}</div>
 		</details>
 	);
 }
@@ -193,20 +193,17 @@ function ByHand({ os, setOs, old }: { os: RelayOs; setOs: (o: RelayOs) => void; 
 	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
 	const other = otherLine(c.args);
 	return (
-		<details className="ai-fold" key={old ? "old" : "new"} open={old || undefined}>
-			<summary><SlidersIcon size={15} />{AI_BY_HAND}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
-			<div className="ai-fold-body relay-guide">
-				<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
-					{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
-				</div>
-				<Cmd id={agentId} text={c.agent} />
-				<p className="relay-small">{AI_ONCE_NOTE}</p>
-				<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
-				<Cmd id={otherId} text={c.other} />
-				{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
-				<p className="relay-small">{AI_NEEDS_COMPUTER}</p>
+		<Fold key={old ? "old" : "new"} icon={<SlidersIcon size={15} />} title={AI_BY_HAND} open={old}>
+			<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
+				{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
 			</div>
-		</details>
+			<Cmd id={agentId} text={c.agent} />
+			<p className="relay-small">{AI_ONCE_NOTE}</p>
+			<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
+			<Cmd id={otherId} text={c.other} />
+			{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
+			<p className="relay-small">{AI_NEEDS_COMPUTER}</p>
+		</Fold>
 	);
 }
 
