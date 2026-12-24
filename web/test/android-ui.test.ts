@@ -50,7 +50,7 @@ import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent
 import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
-	agentCopy, aiLayout, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, uiAgentRelay, type AgentUi,
+	agentCopy, aiLayout, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
 import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
@@ -1535,6 +1535,15 @@ test("agent: each phone number keeps its own state", (t) => {
 
 test("ai panel: the layout per link state, and when step 1 shows open", () => {
 	const l = (state: LinkUi["state"], on = true): LinkUi => ({ on, state, shown: null, words: null, who: null, path: null });
+	// An ended link that is still on takes a new AI: the panel reads it as waiting; the rest is as linkShown gives it.
+	const ag = (state: LinkUi["state"], on: boolean): AgentUi => ({ ...AGENT_NONE, link: l(state, on), linked: true });
+	assert.equal(panelLink(ag("ended", true))?.state, "waiting");
+	assert.equal(aiLayout(panelLink(ag("ended", true))), "steps");
+	assert.equal(panelLink(ag("ended", true))?.on, true);
+	assert.equal(panelLink(ag("off", false))?.state, "ended", "an off link that was on stays ended");
+	assert.equal(aiLayout(panelLink(ag("off", false))), "off");
+	for (const s of ["off", "waiting", "old", "asking", "connecting", "no_path", "connected", "lost"] as const) assert.equal(panelLink(ag(s, true))?.state, s, s);
+	assert.equal(panelLink(AGENT_NONE), null);
 	assert.equal(aiLayout(null), "off");
 	assert.deepEqual(["off", "ended", "waiting", "old", "asking", "connecting", "no_path", "connected", "lost"].map((s) => aiLayout(l(s as LinkUi["state"]))),
 		["off", "off", "steps", "steps", "asking", "asking", "asking", "connected", "connected"]);

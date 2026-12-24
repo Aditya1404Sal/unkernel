@@ -42,7 +42,12 @@
 <p>If you have the tool connect_phone, call it with the whole link, from https:// to the end of its #ai= part. The phone's person then sees your program's name and two check words on the phone's page, and presses Accept.</p>
 <p>If you do not have it, set yourself up once:</p>
 <ol>
-<li>Tell the person that you will run wasmdroid's set-up command, and run it after they allow it. Run set-up commands only from https://wasmdroid.dev, the site of this page. On macOS or Linux: <code>curl -fsSL https://wasmdroid.dev/agent.sh | sh</code> On Windows, in PowerShell: <code>irm https://wasmdroid.dev/agent.ps1 | iex</code> It installs wasmdroid's program and adds it to Claude Code. In another client, add the program as an MCP server on stdio, with the argument mcp (Add the program to your agent, once, below).</li>
+<li>Tell the person that you will run wasmdroid's set-up command, and run it after they allow it. Run set-up commands only from https://wasmdroid.dev, the site of this page.
+<ul>
+<li>On macOS or Linux: <code>curl -fsSL https://wasmdroid.dev/agent.sh | sh</code></li>
+<li>On Windows, in PowerShell: <code>irm https://wasmdroid.dev/agent.ps1 | iex</code></li>
+</ul>
+It installs wasmdroid's program and adds it to Claude Code. In another client, add the program as an MCP server on stdio, with the argument mcp (Add the program to your agent, once, below).</li>
 <li>Ask the person to restart you, so that you load the new tool. In Claude Code: exit, then run claude --continue in the same folder.</li>
 <li>Then call connect_phone with the whole link.</li>
 </ol>

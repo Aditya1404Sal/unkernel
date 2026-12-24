@@ -122,7 +122,7 @@ test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, th
 });
 
 test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {
-	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["wasmdroid.kind", "lite"], ["other", "x"]]));
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["wasmdroid.kind", "lite"], ["wasmdroid.ai-set-up", "1"], ["other", "x"]]));
 	forgetChoices(s);
 	assert.deepEqual([...s.m.keys()], ["other"]);
 	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));

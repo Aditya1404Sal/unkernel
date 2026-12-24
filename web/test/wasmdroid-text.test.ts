@@ -1451,7 +1451,13 @@ test("agent panel: the four steps in their order, the layouts, and the set-up fo
 	assert.match(panel, /aiLayout\(link\)/);
 	assert.match(panel, /firstOpen\(link, /);
 	assert.match(panel, /\{AI_SET_UP\}/);
-	assert.match(panel, /aria-describedby=\{[^}]*"ai-mode-note"[^}]*\}/, "the note describes the switch only while it shows");
+	assert.match(panel, /aria-describedby=\{!on \? "ai-mode-note" : undefined\}/, "the note describes the switch only while it shows");
+	assert.match(panel, /\{!on && <p className="android-pop-note" id="ai-mode-note">/, "the note shows only while the switch is off");
+	assert.match(panel, /\{layout === "off" && <OwnPhones os=\{os\} \/>\}/, "the own-phones fold shows in the off layout too");
+	assert.match(panel, /panelLink\(agent\)/);
+	assert.match(panel, /old=\{link\.state === "old"\}/, "the by-hand fold starts open for an older program");
+	assert.match(panel, /key=\{old \? "old" : "new"\}[^\n]*open=\{old\}/, "its key restarts it with that");
+	assert.match(panel, /\{AI_STEP_SETUP\}\{" "\}<span className="ai-tag">/, "a space before the tag");
 	assert.doesNotMatch(panel, /id="ai-words"|id="ai-who"/, "the card's ids stay the card's");
 	assert.doesNotMatch(panel, /\{AI_SETUP\}|\{AI_ONCE\}|\{AI_PASTE\}/);
 	assert.match(panel, /typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>/);

@@ -1391,7 +1391,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .relay-steps .ai-fold { border: 0; background: none; }
 .relay-steps .ai-fold > summary { min-height: 32px; padding: 0; }
 .relay-steps .ai-fold-body { padding: 0 0 4px; }
-.ai-tag { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--color-accent); border-radius: 6px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--color-accent); }
+.ai-tag { white-space: nowrap; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--color-accent); border-radius: 6px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--color-accent); }
 .ai-pane .relay-guide .relay-steps { margin-top: 2px; }
 .ai-line .ai-words { font-size: 18px; margin-top: 6px; padding: 5px 10px 6px; }
 .ai-fold-body .relay-os { margin-top: 2px; }

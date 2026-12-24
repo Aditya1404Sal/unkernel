@@ -9,7 +9,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { checkAgentRelay, relayPort } from "../../android-adb.ts";
 import {
-	agentApi, agentCopy, agentOf, agentShown, agentSwitch, aiLayout, firstOpen, linkField, linkShown, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
+	agentApi, agentCopy, agentOf, agentShown, agentSwitch, aiLayout, firstOpen, linkField, panelLink, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
 } from "../../android-ui.ts";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
@@ -65,9 +65,9 @@ export function AgentPanel() {
 
 /** The person's phone: the switch, then what the link's layout shows. */
 function Mode() {
-	// The phone's state as the store keeps it (one object until it changes); an ended link's view is made here.
+	// The phone's state as the store keeps it (one object until it changes); the panel's view of the link is made here.
 	const agent = useAndroidUi((s) => agentOf(s));
-	const link = linkShown(agent);
+	const link = panelLink(agent);
 	const layout = aiLayout(link);
 	const human = useAndroidUi((s) => s.agent.human);
 	const setUp = useAndroidUi((s) => s.agent.setUp);
@@ -81,11 +81,11 @@ function Mode() {
 			<div className="cc-card">
 				<div className="cc-card-row dbg-switch-row">
 					<span id="ai-mode">{AI_MODE}</span>
-					<button type="button" role="switch" aria-checked={on} aria-labelledby="ai-mode" aria-describedby={layout === "off" ? "ai-mode-note" : undefined}
+					<button type="button" role="switch" aria-checked={on} aria-labelledby="ai-mode" aria-describedby={!on ? "ai-mode-note" : undefined}
 						className="dbg-switch ai-switch" disabled={!on && !human} onClick={toggle} />
 				</div>
 			</div>
-			{layout === "off" && <p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>}
+			{!on && <p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>}
 			{layout === "off" && link?.state === "ended" && <StateLine link={link} />}
 			{layout === "steps" && link && (
 				<>
@@ -120,6 +120,7 @@ function Mode() {
 				</>
 			)}
 			{layout !== "connected" && <Steps />}
+			{layout === "off" && <OwnPhones os={os} />}
 		</>
 	);
 }
@@ -169,7 +170,7 @@ function Sees() {
 function Guide({ link, os, setOs, first }: { link: LinkUi; os: RelayOs; setOs: (o: RelayOs) => void; first: boolean }) {
 	const one = (
 		<>
-			<h3>{AI_STEP_SETUP}<span className="ai-tag">{AI_FIRST_TIME}</span></h3>
+			<h3>{AI_STEP_SETUP}{" "}<span className="ai-tag">{AI_FIRST_TIME}</span></h3>
 			<p className="relay-small">{AI_SETUP_NOTE}</p>
 			<ByHand os={os} setOs={setOs} old={link.state === "old"} />
 		</>

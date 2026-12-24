@@ -966,6 +966,11 @@ export const uiAgentHuman = () => androidUi.set((s) => ({ agent: { ...s.agent, h
 export const uiAgentRelay = (relay: AdbUi["relay"]) => androidUi.set((s) => ({ agent: { ...s.agent, relay } }));
 /** The link as the panel shows it: an off link that was on in this page reads ended (turn it on again for a new one). */
 export const linkShown = (a: AgentUi): LinkUi | null => (a.link && !a.link.on && a.linked && a.link.state === "off" ? { ...a.link, state: "ended" } : a.link);
+/** The link as the panel reads it: an ended link that is still on takes a new AI (agent-link keeps it on), so it reads waiting. */
+export function panelLink(a: AgentUi): LinkUi | null {
+	const l = linkShown(a);
+	return l && l.on && l.state === "ended" ? { ...l, state: "waiting" } : l;
+}
 /** The panel's layout for a link: off (the switch alone), the steps (waiting), the ask (asking, connecting, no path) or the connected state. */
 export type AiLayout = "off" | "steps" | "asking" | "connected";
 export function aiLayout(link: LinkUi | null): AiLayout {
