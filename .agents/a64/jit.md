@@ -342,9 +342,10 @@ the last one is marked (`FpCap.narrow`, in the `fp_cap` table) and the
 module compiled again at the start of the next `run` with the same
 members (`fpRelevel`): a check in that block then covers one access's
 bytes only (`Ext.narrow`; accesses inside another's bytes still share
-it), and nothing in it is hoisted. The mark stays until another pc's FP
-cap takes its table entry; a mark takes no entry that has another
-block's mark or live cap.
+it), and nothing in it is hoisted. A mark takes no entry of its set (4
+ways) that has another block's live cap or a mark younger than 2^32
+instructions (`fp_mark_hold`), and gives way to another block's cap only
+when no other entry of the set can.
 
 **Page windows** (`ivPlan`, `loopHead`, `fillExit`; with SIMD, not in
 v2). In a self-loop, accesses before the first side exit whose address
@@ -536,7 +537,7 @@ A module's level follows what the guest does:
   first. The module keeps its members (`fpRelevel`): freed blocks would
   gather into other regions once each is hot again.
 - **Caps.** Lowering caps the level of the module's blocks (`jc.fpCap`,
-  `State.fp_cap`: 1024 pcs per CPU, direct-mapped) for 2^28 instructions.
+  `State.fp_cap`: 1024 pcs per CPU, 4 ways) for 2^28 instructions.
   A block that fails again soon after its cap ran out is capped four times
   as long, up to 2^40 (`fpLower`), so values that always fail cost a
   number of compiles that grows with the logarithm of the running time.

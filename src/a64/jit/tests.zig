@@ -3839,21 +3839,24 @@ test "a64 jit: a block whose shared TLB check keeps crossing a page end is compi
             m.mapData(0x40000, 2);
         }
         if (jc.enabled) {
-            // Another block's mark or live cap keeps the table entry: the
-            // checks stay as they are, and nothing is compiled again.
-            const cap = &jitStats(&ms[0]).fp_cap[jc.fpCapIdx(0x10000)];
+            // Other blocks' young marks or live caps keep every entry of the
+            // set: the checks stay as they are, and nothing is compiled again.
+            const set = jc.fpCapSet(ms[0].cpu, 0x10000);
             for ([_]jc.FpCap{
                 .{ .key = ~@as(u64, 0x7000_0000), .until = 0, .level = 2, .backoff = 0, .narrow = 1 },
-                .{ .key = ~@as(u64, 0x7000_0000), .until = 99, .level = 1, .backoff = 0 },
+                .{ .key = ~@as(u64, 0x7000_0000), .until = 999, .level = 1, .backoff = 0 },
             }) |other| {
                 _ = try spanRuns(&ms, 0x40100, 8);
                 const was = jitStats(&ms[0]).compiles;
-                cap.* = other;
+                for (set) |*cap| cap.* = other;
                 try t.expect(try spanRuns(&ms, 0x40ff0, 3 * jc.span_miss_limit) >= 3 * jc.span_miss_limit);
                 try t.expectEqual(was, jitStats(&ms[0]).compiles);
-                try t.expectEqual(other.key, cap.key);
+                for (set) |cap| try t.expectEqual(other.key, cap.key);
             }
-            cap.* = .{ .key = 0, .until = 0, .level = 0, .backoff = 0 };
+            // One entry with an old mark is enough, next to live caps.
+            set[2] = .{ .key = ~@as(u64, 0x7000_0000), .until = 0, .level = 2, .backoff = 0, .narrow = 1 };
+            ms[0].cpu.icount += 1 << 32;
+            ms[1].cpu.icount += 1 << 32;
         }
         // Within a page nothing is handed back once the TLB is filled.
         _ = try spanRuns(&ms, 0x40100, 4);

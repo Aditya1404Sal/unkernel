@@ -189,8 +189,10 @@ pub const fp_window_shift = 24;
 /// stopped it this many times (`fpSample`). The kernel's slices are 200,000
 /// instructions, so it ran for about 1.6M, near what a compile costs.
 pub const fp_sample_limit = 8;
-/// Blocks remembered with a lowered FP level (direct-mapped by pc).
+/// Blocks remembered with a lowered FP level or a mark (`FpCap`): sets of
+/// `fp_cap_ways` by pc.
 pub const fp_caps = 1024;
+pub const fp_cap_ways = 4;
 /// A cap holds for 2^(fp_hold_shift + 2 n) instructions, n = 0 at first and
 /// one more (up to fp_backoff_max) each time the block's checks fail again
 /// within as long after the cap ran out as it had held.
@@ -199,6 +201,11 @@ pub const fp_backoff_max = 6;
 /// Unit of `FpCap.until` and `PoolEntry.fp_hold`: 2^24 instructions, so that
 /// 32 bits of them last for months.
 pub const fp_time_shift = 24;
+/// Another block may take the entry of a marked one this long (2^32
+/// instructions, in that unit) after it was marked or its cap ran out: more
+/// marked blocks in a set than ways then cost a compile each that often, not
+/// one per `span_miss_limit` hand-backs.
+pub const fp_mark_hold = 1 << (32 - fp_time_shift);
 /// PoolEntry.fp_up: the module is never raised (nothing in it relies on a
 /// level, or compiling it again did not give a higher one).
 const fp_no_raise: u8 = 255;
@@ -206,12 +213,13 @@ const fp_no_raise: u8 = 255;
 pub const FpCap = extern struct {
     /// ~pc (0: empty).
     key: u64,
-    /// The cap holds before this time (cpu.icount >> fp_time_shift).
+    /// The cap holds before this time (cpu.icount >> fp_time_shift). Without
+    /// one (level 2): when the block was marked.
     until: u32,
     level: u8,
     backoff: u8,
     /// 1: no TLB check in the block covers more than one access's bytes
-    /// (`spanHandBack`). Holds as long as the entry, whatever `until` says.
+    /// (`spanHandBack`). Holds as long as the entry (`fp_mark_hold`).
     narrow: u16 = 0,
 };
 /// A span check across a page end misses on every pass, though each access
@@ -944,10 +952,38 @@ pub inline fn handedBack(cpu: *Cpu) void {
     cpu.priv.jit.handbacks += 1;
 }
 
-/// The `fp_cap` entry of pc: its page number folded in, so that blocks at the
-/// same offset of different pages (page-aligned functions) do not collide.
-pub fn fpCapIdx(pc: u64) usize {
-    return @intCast(((pc >> 2) ^ (pc >> 12)) & (fp_caps - 1));
+/// The `fp_cap` entries of pc: its page number folded in, so that blocks at
+/// the same offset of different pages (page-aligned functions) do not share
+/// a set.
+pub fn fpCapSet(cpu: *Cpu, pc: u64) *[fp_cap_ways]FpCap {
+    const set: usize = @intCast(((pc >> 2) ^ (pc >> 12)) & (fp_caps / fp_cap_ways - 1));
+    return cpu.priv.jit.fp_cap[set * fp_cap_ways ..][0..fp_cap_ways];
+}
+
+fn fpCapFind(cpu: *Cpu, pc: u64) ?*FpCap {
+    for (fpCapSet(cpu, pc)) |*e| if (e.key == ~pc) return e;
+    return null;
+}
+
+/// An entry of pc's set for the block at pc, which has none: one that holds
+/// neither a live cap nor a young mark, the longest unused. Without one:
+/// null, or (`force`) the one that ends first, unmarked if one is.
+fn fpCapTake(cpu: *Cpu, pc: u64, now: u32, force: bool) ?*FpCap {
+    var best: ?*FpCap = null;
+    var best_rank: u64 = std.math.maxInt(u64);
+    for (fpCapSet(cpu, pc)) |*e| {
+        const ends = if (e.key == 0) 0 else @as(u64, e.until) + if (e.narrow != 0) @as(u64, fp_mark_hold) else 0;
+        const free = ends <= now;
+        if (!free and !force) continue;
+        const rank = ends | @as(u64, @intFromBool(!free)) << 40 | @as(u64, @intFromBool(!free and e.narrow != 0)) << 41;
+        if (rank < best_rank) {
+            best = e;
+            best_rank = rank;
+        }
+    }
+    const e = best orelse return null;
+    e.* = .{ .key = ~pc, .until = now, .level = 2, .backoff = 0 };
+    return e;
 }
 
 fn fpTime(insns: u64) u32 {
@@ -957,8 +993,8 @@ fn fpTime(insns: u64) u32 {
 /// The cap on the FP level of modules that hold the block at pc, if one
 /// holds now (as of the start of this `run`, when icount was last added to).
 fn fpCapOf(cpu: *Cpu, pc: u64) ?*const FpCap {
-    const e = &cpu.priv.jit.fp_cap[fpCapIdx(pc)];
-    return if (e.key == ~pc and fpTime(cpu.icount) < e.until) e else null;
+    const e = fpCapFind(cpu, pc) orelse return null;
+    return if (e.level < 2 and fpTime(cpu.icount) < e.until) e else null;
 }
 
 /// Highest FP level a module holding the block at pc may take now: 2 unless
@@ -980,11 +1016,9 @@ pub fn fpCapped(cpu: *Cpu, pc: u64, level: u8, hold: *u32) u8 {
 /// compiled a number of times that grows with the logarithm of the time it
 /// runs; one whose last cap ran out longer ago than it held starts afresh.
 fn fpLower(cpu: *Cpu, pc: u64, level: u8, now: u32) void {
-    const e = &cpu.priv.jit.fp_cap[fpCapIdx(pc)];
-    if (e.key != ~pc) {
-        e.* = .{ .key = ~pc, .until = 0, .level = level, .backoff = 0 };
-    } else if (e.until == 0) {
-        e.level = level; // made by `spanHandBack`: the first cap
+    const e = fpCapFind(cpu, pc) orelse fpCapTake(cpu, pc, now, true).?;
+    if (e.level == 2) {
+        e.level = level; // new, or made by `spanHandBack`: the first cap
     } else if (now < e.until) {
         e.level = @min(e.level, level); // another step down of the same try
     } else {
@@ -1081,24 +1115,20 @@ pub fn spanHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) void {
     }
     p.span_miss +|= 1;
     if (p.span_miss < span_miss_limit or st.fp_again != 0) return;
-    const e = &st.fp_cap[fpCapIdx(b.pc)];
-    if (e.key != ~b.pc) {
-        // Not over another block's mark or live cap: two blocks of a module
-        // could take the entry from each other, and each time compile it.
-        if (e.narrow != 0 or fpTime(insns) < e.until) {
-            p.span_miss = 0;
-            return;
-        }
-        e.* = .{ .key = ~b.pc, .until = 0, .level = 2, .backoff = 0 };
-    }
+    // Not over another block's young mark or live cap: blocks of a module
+    // could take the entry from each other, and each time compile it.
+    const e = fpCapFind(cpu, b.pc) orelse fpCapTake(cpu, b.pc, fpTime(insns), false) orelse {
+        p.span_miss = 0;
+        return;
+    };
     e.narrow = 1;
     st.fp_again = s + 1;
 }
 
 /// Whether the block at pc is compiled without span checks.
 pub fn narrowChecks(cpu: *Cpu, pc: u64) bool {
-    const e = &cpu.priv.jit.fp_cap[fpCapIdx(pc)];
-    return e.key == ~pc and e.narrow != 0;
+    const e = fpCapFind(cpu, pc) orelse return false;
+    return e.narrow != 0;
 }
 
 /// The block whose code returned from `enter`: the entered block, or the
