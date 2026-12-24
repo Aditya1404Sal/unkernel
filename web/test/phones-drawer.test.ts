@@ -48,11 +48,11 @@ test("drawerGroups: 17, 16, 15, rows newest first, chips from runs", () => {
 	assert.deepEqual(groups[0]!.rows.map((r) => r.run), ["this", "other", ""]);
 	const [ra] = groups[0]!.rows;
 	assert.deepEqual([ra!.key, ra!.made, ra!.bytes, ra!.unreadable], [{ v: "17", id: A }, "2026-12-17T16:52:00Z", 1.4e9, null]);
-	assert.equal(ra!.setup, "Android 17 · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(ra!.setup, "Android 17 · 1440p · 4 CPUs · 2 GB · English (United States) · Same as this computer (Europe/Helsinki)");
 	assert.equal(ra!.apps, "Your apps: 3 · Etar, debug-check, Fossify Gallery");
 	assert.equal(groups[2]!.rows[0]!.setup, "Android 15 · Setup not known (saved before v11)", "the pre-v11 phone");
 	assert.equal(groups[2]!.rows[0]!.apps, null);
-	assert.equal(groups[0]!.rows[2]!.setup, "Android 17 · Setup not known", "a v11 phone with no setup (a loaded file)");
+	assert.equal(groups[0]!.rows[2]!.setup, "Android 17 · 0.1 GB · Setup not known", "a phone with no setup (a loaded file): the memory of its manifest (64 MiB here)");
 	// A version without phones is left out; one this page cannot read says so, and has no Open of its own.
 	const two = drawerGroups([a, legacy], () => "");
 	assert.deepEqual(two.map((g) => g.v), ["17", "15"]);
@@ -129,15 +129,41 @@ test("setupOf: each screen pick's words, a language and a zone by their labels, 
 	assert.equal(setup({ lang: "fr-FR" }, { pairs: { error: "x" } }).language, "Français (France)");
 	const unread = setup({ read: false, screen: { preset: "this" }, tz: "auto", loc: { kind: "off" } });
 	assert.deepEqual([unread.screen, unread.zone, unread.location, unread.language], ["", "", null, "Deutsch (Deutschland)"]);
-	assert.equal(setupLine(unread, "17"), "Android 17 · 4 CPUs · Deutsch (Deutschland)");
+	assert.equal(setupLine(unread, "17"), "Android 17 · 4 CPUs · 2 GB · Deutsch (Deutschland)");
+});
+
+test("drawer: \"Android 17 Lite · 480p · 4 CPUs · 1.5 GB · …\", full phones \"2 GB\", an older save no memory", () => {
+	const lite: PhoneSetup = { ...SETUP_A, screen: "480p", memoryMiB: 1536, variant: "lite" };
+	assert.equal(setupLine(lite, "17"), "Android 17 Lite · 480p · 4 CPUs · 1.5 GB · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(setupLine({ ...SETUP_A, memoryMiB: null }, "17"), "Android 17 · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(setupLine({ ...SETUP_A, memoryMiB: null, variant: "lite" }, "17"), "Android 17 Lite · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
+});
+
+test("drawer: a loaded file's phone shows its kind and memory from its manifest until its first save; Lite is a tag on the row", () => {
+	const mk = (key: PhoneKey, setup: PhoneSetup | null, manifest: Record<string, unknown>): PhoneEntry => ({
+		key, info: { name: "n", setup }, saved: { manifest: { ...saveManifest(), ...manifest } },
+	} as unknown as PhoneEntry);
+	const g = drawerGroups([
+		mk({ v: "17", id: A }, null, { variant: "lite", memoryMiB: 1536 }),
+		mk({ v: "17", id: B }, null, { memoryMiB: 2048 }),
+		mk({ v: "17", id: C }, null, { variant: undefined, memoryMiB: undefined }),
+		mk({ v: "17", id: D }, { ...SETUP_A, screen: "480p", memoryMiB: 1536, variant: "lite" }, { variant: "lite", memoryMiB: 1536 }),
+	], () => "")[0]!.rows;
+	const by = (id: string) => g.find((r) => r.key.id === id)!;
+	assert.equal(by(A).setup, "Android 17 Lite · 1.5 GB · Setup not known");
+	assert.equal(by(B).setup, "Android 17 · 2 GB · Setup not known");
+	assert.equal(by(C).setup, "Android 17 · Setup not known");
+	assert.deepEqual([by(A).lite, by(B).lite, by(C).lite, by(D).lite].map(Boolean), [true, false, false, true]);
+	const ui = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
+	assert.ok(ui.includes('row.lite && <span className="ph-tag">{KIND_LITE}</span>'), "the tag beside the name");
 });
 
 test("setupLine: the mockup's three lines", () => {
-	assert.equal(setupLine(SETUP_A, "17"), "Android 17 · 1440p · 4 CPUs · English (United States) · Same as this computer (Europe/Helsinki)");
-	assert.equal(setupLine(SETUP_B, "17"), "Android 17 · Small phone 720 × 1280 · 4 CPUs · Deutsch (Deutschland) · Helsinki · location London");
+	assert.equal(setupLine(SETUP_A, "17"), "Android 17 · 1440p · 4 CPUs · 2 GB · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(setupLine(SETUP_B, "17"), "Android 17 · Small phone 720 × 1280 · 4 CPUs · 2 GB · Deutsch (Deutschland) · Helsinki · location London");
 	assert.equal(setupLine(null, "15"), "Android 15 · Setup not known (saved before v11)");
 	assert.equal(setupLine(null, "17", false), "Android 17 · Setup not known");
-	assert.equal(setupLine({ ...SETUP_A, cpus: 1 }, "17"), "Android 17 · 1440p · 1 CPU · English (United States) · Same as this computer (Europe/Helsinki)");
+	assert.equal(setupLine({ ...SETUP_A, cpus: 1 }, "17"), "Android 17 · 1440p · 1 CPU · 2 GB · English (United States) · Same as this computer (Europe/Helsinki)");
 });
 
 test("drawer: an agent phone has the line \"Opened by the AI\", and Open, Rename, Download and Delete as every phone", () => {

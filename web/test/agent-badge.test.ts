@@ -275,3 +275,13 @@ test("float: on a stacked page, outside full screen, the badge leaves #left for 
 	assert.match(badge, /useLayoutEffect\(\(\) => \{\n\t\tconst at = moved\.current;/);
 });
 
+
+test("cards: the accept card and the hand-over card say Android 17 Lite for a lite running phone, from the phone's own kind", () => {
+	for (const f of ["AgentAccept.tsx", "AgentAsk.tsx"]) {
+		const s = src(f);
+		assert.ok(s.includes("const lite = useAndroidUi((s) => s.kind === \"lite\");"), `${f}: the running phone's kind`);
+		assert.ok(s.includes("cardAndroid(android, lite)"), f);
+	}
+	const a = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.ok(a.includes("uiKind(variant);"), "the store's kind is the running phone's (enterPhone)");
+});

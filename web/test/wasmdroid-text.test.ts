@@ -991,7 +991,7 @@ test("the settings' Phone group: Android (where more than one version is served)
 	// The running switch leaves its note to the card's; the landing's keeps its own: the version's, else the chosen size's.
 	const sw = src("ResSwitch.tsx");
 	assert.match(sw, /\{!running && note && <span className="android-res-note">\{note\}<\/span>\}/);
-	assert.match(sw, /const note = useAndroidUi\(\(s\) => s\.freshNote \?\? s\.sizes\.find\(\(c\) => c\.res === s\.res\)\?\.note \?\? null\);/);
+	assert.match(sw, /const own = useAndroidUi\(\(s\) => s\.freshNote \?\? s\.sizes\.find\(\(c\) => c\.res === s\.res\)\?\.note \?\? null\);/);
 	assert.match(sw, /\{sizes\.map\(\(\{ res: value, label \}\) => \(/);
 });
 
@@ -1508,4 +1508,14 @@ test("text: an agent tab's texts and the session's own Steps rows are here, with
 	const session = src("android-agent.ts");
 	assert.ok(!/row\((`|")(You |Needs you)/.test(session), "no row's words in android-agent.ts");
 	assert.match(session, /import \{ SESSION_ROWS, needsYou \} from "\.\/wasmdroid-text\.ts";/);
+});
+
+test("texts: the Phone row's notes, the memory words and the AI cards' Android line", async () => {
+	const t = await import("../src/wasmdroid-text.ts");
+	assert.equal(t.KIND_NOTE_FULL, "2 GB. Lite uses 1.5 GB, and is cheaper to run.");
+	assert.equal(t.KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
+	assert.deepEqual([2048, 1536, 4096, 1024].map(t.memoryText), ["2 GB", "1.5 GB", "4 GB", "1 GB"]);
+	assert.equal(t.cardAndroid("17"), "Android 17");
+	assert.equal(t.cardAndroid("17", true), "Android 17 Lite");
+	assert.equal(t.cardAndroid("16", true), "Android 16", "only 17 has a lite phone");
 });

@@ -28,8 +28,8 @@ export const RES_ORDER: readonly Res[] = ["480", "720", "1080", "1440"];
 export const LITE: { readonly android: AndroidVersion; readonly res: Res; readonly cpus: CpuCount } = { android: "17", res: "480", cpus: 4 };
 
 /** The kind a visit of version `v` starts: lite where a new tab's address (`newTab`), else the visit's (lite=1), asks for it, on LITE's version only. */
-export function visitKind(v: AndroidVersion, q: URLSearchParams, newTab: Variant | null): Variant {
-	const asked = newTab ?? (q.get("lite") === "1" ? "lite" : "full");
+export function visitKind(v: AndroidVersion, q: URLSearchParams, newTab: Variant | null, stored: Variant = "full"): Variant {
+	const asked = newTab ?? (q.get("lite") === "1" ? "lite" : stored);
 	return v === LITE.android && asked === "lite" ? "lite" : "full";
 }
 

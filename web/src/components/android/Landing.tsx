@@ -6,18 +6,20 @@
 // with a hint beside it when the browser holds no saved phone and the page can load a file, else a quiet link) and why
 // the last file was not loaded, with a link to its release's page (#load-release) when another kept release runs it;
 // a hairline; the rows of what Start runs (Screen: the size switch and its one note, ResSwitch.tsx: what boots fresh
-// on a version with a size that has no set, else the chosen size's; Android: the version switch and its note, AndroidSwitch.tsx, with a line
+// on a version with a size that has no set, else the chosen size's; Phone: Full or Lite on Android 17 (KindSwitch.tsx; Lite fixes Screen at 480p); Android: the version switch and its note, AndroidSwitch.tsx, with a line
 // when another served version keeps a saved phone, or 17's text on a page that serves 17 alone, where it comes after
 // Screen; Download: what Start fetches, or that it is kept); the line of how it works (#how,
 // which "How it works" scrolls to); a hairline; the requirements and the credits. The lead and the line of how it
 // works name the visit's version. Shown only in the landing phase (android.css).
 import { useAndroidUi } from "../../android-ui.ts";
-import { FOOT, HEADLINE, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
+import { hasPhoneRow } from "../../wasmdroid-kind.ts";
+import { FOOT, HEADLINE, KIND_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, REQS, downloadRow, howSteps, leadText, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { BrandRow } from "./BrandRow.tsx";
+import { KindSwitch } from "./KindSwitch.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 
 export function Landing() {
@@ -34,6 +36,9 @@ export function Landing() {
 	const otherSaves = useAndroidUi((s) => s.otherSaves);
 	const screenRow = phase === "landing" && has1440 && (
 		<div className="cc-set"><span className="cc-label">Screen</span><ResSwitch /></div>
+	);
+	const kindRow = phase === "landing" && hasPhoneRow(android) && (
+		<div className="cc-set"><span className="cc-label">{KIND_LABEL}</span><KindSwitch /></div>
 	);
 	const androidRow = (
 		<div className="cc-set"><span className="cc-label">Android</span><AndroidSwitch />{otherSaves.length > 0 && <p className="android-pop-note">{otherSavesText(otherSaves)}</p>}</div>
@@ -60,7 +65,7 @@ export function Landing() {
 			{/* The running phone's switches are in the panel's Phone card: one of each mounted at a time, so their ids stay unique. */}
 			<div className="android-col-rows">
 				{/* With more than one version the version comes first: it decides which screens have a set. */}
-				{versions.length > 1 ? <>{androidRow}{screenRow}</> : <>{screenRow}{androidRow}</>}
+				{versions.length > 1 ? <>{androidRow}{kindRow}{screenRow}</> : <>{kindRow}{screenRow}{androidRow}</>}
 				{download && <div className="cc-set"><span className="cc-label">Download</span><span className="android-row-value">{download}</span></div>}
 			</div>
 			<p id="how" className="android-how">

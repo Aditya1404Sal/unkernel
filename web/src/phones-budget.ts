@@ -40,11 +40,11 @@ export function phonesBudget(held: readonly string[]): { phones: number; cpus: n
  * The CPU sentence, the memory sentence (only under Chrome's cap of MEMORY_CAP_GB), both joined by a space, or null
  * when the phones fit or one runs alone (its own lines say so).
  */
-export function phonesWarning(o: { phones: number; cpus: number; cores: number; memGb: number | undefined }): string | null {
+export function phonesWarning(o: { phones: number; cpus: number; gb: number; cores: number; memGb: number | undefined }): string | null {
 	if (o.phones < 2) return null;
 	const out: string[] = [];
 	if (o.cpus > o.cores) out.push(cpusWarning(o.phones, o.cpus, o.cores));
-	const need = o.phones * PHONE_GB;
+	const need = o.gb;
 	if (o.memGb !== undefined && o.memGb < MEMORY_CAP_GB && need > o.memGb) out.push(memoryWarning(o.phones, need, o.memGb));
 	return out.length ? out.join(" ") : null;
 }

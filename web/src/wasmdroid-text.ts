@@ -993,6 +993,13 @@ export const PHONE_SIZE_TIP = "Size on this computer";
 export const SAVED_AGO_WORDS = { now: "just now", min: (n: number) => (n === 1 ? "1 minute ago" : `${n} minutes ago`) };
 /** Where a phone runs (its chip). */
 export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
+/** A phone's memory in words: 2048 MiB "2 GB", 1536 MiB "1.5 GB". */
+export const memoryText = (mib: number) => `${Number((mib / 1024).toFixed(1))} GB`;
+/** The Phone row (KindSwitch.tsx): its label, its two choices and the note under the chosen one; the Screen row's note while Lite is on. */
+export const KIND_LABEL = "Phone", KIND_FULL = "Full", KIND_LITE = "Lite";
+export const KIND_NOTE_FULL = "2 GB. Lite uses 1.5 GB, and is cheaper to run.";
+export const KIND_NOTE_LITE = "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.";
+export const LITE_SCREEN_NOTE = "Lite always runs at 480p.";
 export const cpusText = (n: number) => (n === 1 ? "1 CPU" : `${n} CPUs`);
 export const SETUP_NOT_KNOWN = "Setup not known", SETUP_BEFORE_V11 = "Setup not known (saved before v11)";
 /** The apps line: how many the person installed, and the first names. */
@@ -1199,7 +1206,7 @@ export const askLetNote = (kind: AskKind) => (kind === "payment"
 	: "The AI will ask in its own chat. What it is given there, it sees. Choose this only if you are the one talking to it.");
 export const ASK_KINDS: Readonly<Record<AskKind, string>> = { password: "Password", code: "Code", payment: "Payment", captcha: "Captcha", confirm: "Confirm", other: "Other" };
 /** The cards' first line: the phone's name, then its Android. */
-export const cardAndroid = (v: AndroidVersion) => `Android ${v}`;
+export const cardAndroid = (v: AndroidVersion, lite = false) => `Android ${v}${lite && v === "17" ? " Lite" : ""}`;
 /** The accept card: the AI's name as its client gives it, the two words, the notes, its choices. */
 export const ACCEPT_CALLS = "It calls itself";
 export const ACCEPT_WORDS_SR = "The check words: ";

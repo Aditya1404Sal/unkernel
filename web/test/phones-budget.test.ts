@@ -28,22 +28,22 @@ test("budget: two full and one lite count 6 GB plus LITE_PHONE_GB; a v11 tab's l
 
 test("phonesWarning: two phones of 4 CPUs on 18 cores: none; 8 + 8 + 4 CPUs on 18 cores: the CPU sentence; four phones on 4 GB: the memory sentence; both joined; no deviceMemory: the CPU rule only", () => {
 	assert.equal(PHONE_GB, 3);
-	assert.equal(phonesWarning({ phones: 2, cpus: 8, cores: 18, memGb: 8 }), null);
-	assert.equal(phonesWarning({ phones: 3, cpus: 20, cores: 18, memGb: 16 }), cpusWarning(3, 20, 18));
-	assert.equal(phonesWarning({ phones: 4, cpus: 16, cores: 18, memGb: 4 }), memoryWarning(4, 12, 4));
-	assert.equal(phonesWarning({ phones: 4, cpus: 20, cores: 18, memGb: 4 }), `${cpusWarning(4, 20, 18)} ${memoryWarning(4, 12, 4)}`);
-	assert.equal(phonesWarning({ phones: 4, cpus: 20, cores: 18, memGb: undefined }), cpusWarning(4, 20, 18));
-	assert.equal(phonesWarning({ phones: 0, cpus: 0, cores: 1, memGb: 1 }), null);
+	assert.equal(phonesWarning({ phones: 2, cpus: 8, gb: 6, cores: 18, memGb: 8 }), null);
+	assert.equal(phonesWarning({ phones: 3, cpus: 20, gb: 9, cores: 18, memGb: 16 }), cpusWarning(3, 20, 18));
+	assert.equal(phonesWarning({ phones: 4, cpus: 16, gb: 12, cores: 18, memGb: 4 }), memoryWarning(4, 12, 4));
+	assert.equal(phonesWarning({ phones: 4, cpus: 20, gb: 12, cores: 18, memGb: 4 }), `${cpusWarning(4, 20, 18)} ${memoryWarning(4, 12, 4)}`);
+	assert.equal(phonesWarning({ phones: 4, cpus: 20, gb: 12, cores: 18, memGb: undefined }), cpusWarning(4, 20, 18));
+	assert.equal(phonesWarning({ phones: 0, cpus: 0, gb: 0, cores: 1, memGb: 1 }), null);
 });
 
 test("phonesWarning: from two phones on; CPUs equal to the cores, or memory equal to the need: none; at Chrome's cap of 8 GB no memory sentence", () => {
-	assert.equal(phonesWarning({ phones: 1, cpus: 32, cores: 4, memGb: 2 }), null, "one phone: its own lines say it");
-	assert.equal(phonesWarning({ phones: 2, cpus: 18, cores: 18, memGb: undefined }), null, "CPUs = cores");
-	assert.equal(phonesWarning({ phones: 2, cpus: 19, cores: 18, memGb: undefined }), cpusWarning(2, 19, 18));
-	assert.equal(phonesWarning({ phones: 2, cpus: 8, cores: 18, memGb: 6 }), null, "need = memory");
-	assert.equal(phonesWarning({ phones: 3, cpus: 8, cores: 18, memGb: 6 }), memoryWarning(3, 9, 6));
-	assert.equal(phonesWarning({ phones: 4, cpus: 8, cores: 18, memGb: 8 }), null, "8 GB may be more: Chrome reports no more than 8");
-	assert.equal(phonesWarning({ phones: 4, cpus: 20, cores: 18, memGb: 8 }), cpusWarning(4, 20, 18));
+	assert.equal(phonesWarning({ phones: 1, cpus: 32, gb: 3, cores: 4, memGb: 2 }), null, "one phone: its own lines say it");
+	assert.equal(phonesWarning({ phones: 2, cpus: 18, gb: 6, cores: 18, memGb: undefined }), null, "CPUs = cores");
+	assert.equal(phonesWarning({ phones: 2, cpus: 19, gb: 6, cores: 18, memGb: undefined }), cpusWarning(2, 19, 18));
+	assert.equal(phonesWarning({ phones: 2, cpus: 8, gb: 6, cores: 18, memGb: 6 }), null, "need = memory");
+	assert.equal(phonesWarning({ phones: 3, cpus: 8, gb: 9, cores: 18, memGb: 6 }), memoryWarning(3, 9, 6));
+	assert.equal(phonesWarning({ phones: 4, cpus: 8, gb: 12, cores: 18, memGb: 8 }), null, "8 GB may be more: Chrome reports no more than 8");
+	assert.equal(phonesWarning({ phones: 4, cpus: 20, gb: 12, cores: 18, memGb: 8 }), cpusWarning(4, 20, 18));
 });
 
 test("checkPhones: the warning from the CPU locks held now, shown, then cleared once a phone ends", async () => {
@@ -55,4 +55,11 @@ test("checkPhones: the warning from the CPU locks held now, shown, then cleared 
 	await checkPhones({ locks, cores: 12, memGb: 4, show: (w) => void shown.push(w) });
 	assert.deepEqual(shown, [`${cpusWarning(2, 16, 12)} ${memoryWarning(2, 6, 4)}`, null]);
 	a();
+});
+
+test("warning: the memory sentence uses the added GB of the held phones, not phones x PHONE_GB", () => {
+	assert.equal(phonesWarning({ phones: 3, cpus: 8, gb: 7, cores: 18, memGb: 6 }), memoryWarning(3, 7, 6));
+	assert.equal(phonesWarning({ phones: 3, cpus: 8, gb: 6, cores: 18, memGb: 6 }), null, "gb = memory");
+	const gb = phonesBudget([cpuLock(0, 4), memLock(0, 2048), cpuLock(1, 4), memLock(1, 1536)]).gb;
+	assert.equal(gb, PHONE_GB + LITE_PHONE_GB);
 });

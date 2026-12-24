@@ -11,10 +11,11 @@ import { BotIcon, PersonIcon, PhoneIcon } from "../icons.tsx";
 
 export function AgentAsk({ b, press }: { b: Badge; press: (x: BadgeButton) => void }) {
 	const android = useAndroidUi((s) => s.android);
+	const lite = useAndroidUi((s) => s.kind === "lite");
 	const kind = b.kind ?? "other";
 	return (
 		<div className="ai-ask">
-			<p className="ai-which"><PhoneIcon size={15} /><b>{b.which}</b><span>{cardAndroid(android)}</span></p>
+			<p className="ai-which"><PhoneIcon size={15} /><b>{b.which}</b><span>{cardAndroid(android, lite)}</span></p>
 			<p className="ai-reason" id="ai-ask-reason"><bdi>{b.quote}</bdi></p>
 			<div className="ai-choices">
 				<button type="button" className="ai-choice" data-main onClick={() => press("mine")}><b><PersonIcon size={16} />{ASK_MINE}</b><span>{ASK_MINE_NOTE}</span></button>

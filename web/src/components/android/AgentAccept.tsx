@@ -13,10 +13,11 @@ import { CheckIcon, CloseIcon, GlobeIcon, PhoneIcon, PlaceIcon } from "../icons.
 
 export function AgentAccept({ b, press }: { b: Badge; press: (x: BadgeButton) => void }) {
 	const android = useAndroidUi((s) => s.android);
+	const lite = useAndroidUi((s) => s.kind === "lite");
 	const w = b.words;
 	return (
 		<div className="ai-ask ai-accept">
-			<p className="ai-which"><PhoneIcon size={15} /><b>{b.which}</b><span>{cardAndroid(android)}</span></p>
+			<p className="ai-which"><PhoneIcon size={15} /><b>{b.which}</b><span>{cardAndroid(android, lite)}</span></p>
 			{b.quote && <p className="ai-who" id="ai-who">{ACCEPT_CALLS} <q className="ai-own"><bdi>{b.quote}</bdi></q></p>}
 			{w && <p className="ai-words" id="ai-words"><span className="sr-only">{ACCEPT_WORDS_SR}</span><span>{w[0]}</span><i aria-hidden="true">·</i><span>{w[1]}</span></p>}
 			<p className="ai-words-note" id="ai-words-note">{ACCEPT_WORDS_NOTE}</p>

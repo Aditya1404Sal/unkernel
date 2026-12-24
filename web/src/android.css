@@ -1039,6 +1039,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-seg-item:hover { color: var(--color-fg); }
 /* The Android switch is off while a share is pending or arriving (AndroidSwitch.tsx). */
 .android-seg-item:disabled { opacity: .5; cursor: default; }
+/* Lite fixes the screen: the chosen size stays as bright as ever, the others off. */
+.android-seg-item[aria-checked="true"]:disabled { opacity: 1; }
 .android-seg-item:has(:checked) { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 .android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (pointer: coarse) {
@@ -1653,6 +1655,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ph-row[data-run="this"] { border-color: color-mix(in srgb, var(--color-ok) 40%, var(--color-line)); }
 .ph-top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .ph-name { min-width: 0; overflow: hidden; font: 600 13.5px/1.3 var(--font-mono); white-space: nowrap; text-overflow: ellipsis; }
+.ph-tag { flex: none; padding: 0 6px; border: 1px solid var(--color-line-strong); border-radius: 6px; font: 600 11px/1.5 var(--font-sans); color: var(--color-muted); }
 .ph-chip {
 	display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: auto; padding: 1px 8px 1px 7px; border: 1px solid transparent;
 	border-radius: 999px; font: 600 11px/1.45 var(--font-sans); white-space: nowrap;

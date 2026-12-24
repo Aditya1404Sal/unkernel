@@ -19,7 +19,7 @@ import { openHref } from "../../tab-phone.ts";
 import {
 	AGENT_PHONE_LINE, CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
 	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
-	START_THIS_ONE, gbText,
+	KIND_LITE, START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 import { BotIcon, CheckIcon, PhonesIcon } from "../icons.tsx";
@@ -210,6 +210,7 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 		<article className="ph-row" data-run={row.run} data-mode={mode ?? undefined} aria-label={row.name} onKeyDown={keys}>
 			<div className="ph-top">
 				<span className="ph-name">{row.name}</span>
+				{row.lite && <span className="ph-tag">{KIND_LITE}</span>}
 				<input ref={input} className="field ph-input" type="text" value={value} aria-label="Name" autoComplete="off" spellCheck={false}
 					aria-invalid={!("name" in problem) || !!err || undefined} onChange={(e) => { setValue(e.target.value); setErr(null); }}
 					onKeyDown={(e) => {

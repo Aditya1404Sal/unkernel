@@ -56,7 +56,7 @@ test("the wired ids are each rendered exactly once", () => {
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
 		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
 		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-down", "relay-ours", "about-relay", "relay-run", "relay-link", "relay-use-mine",
-		"relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
+		"kind-full", "kind-lite", "relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
@@ -142,7 +142,7 @@ test("Load from file is a button with a hint when nothing is saved, a quiet link
 test("the landing: Android above Screen when the page serves more than one version, Screen first for 17 alone; the other versions' saved phones under the switch", () => {
 	const src = component("Landing.tsx");
 	assert.match(src, /const versions = useAndroidUi\(\(s\) => s\.versions\);/);
-	assert.match(src, /\{versions\.length > 1 \? <>\{androidRow\}\{screenRow\}<\/> : <>\{screenRow\}\{androidRow\}<\/>\}/);
+	assert.match(src, /\{versions\.length > 1 \? <>\{androidRow\}\{kindRow\}\{screenRow\}<\/> : <>\{kindRow\}\{screenRow\}\{androidRow\}<\/>\}/);
 	// The Screen row's one note is the switch's own (ResSwitch.tsx).
 	assert.match(src, /const screenRow = phase === "landing" && has1440 && \(\n\t\t<div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/><\/div>\n\t\);/);
 	assert.ok(!src.includes("freshNote"));

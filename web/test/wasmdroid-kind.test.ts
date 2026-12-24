@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Aditya Salunkhe
+// The Phone row's rules (src/wasmdroid-kind.ts): which versions have the row, the stored choice, the sizes Lite leaves
+// on, what a size press stores, what a continued phone stores of its own kind, and the pick's reload.
+//
+//   node --test web/test/wasmdroid-kind.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { KIND_KEY, hasPhoneRow, kindHref, pickKind, ranChoices, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
+import { visitKind } from "../src/wasmdroid-visit.ts";
+import { KIND_FULL, KIND_LABEL, KIND_LITE, KIND_NOTE_FULL, KIND_NOTE_LITE, LITE_SCREEN_NOTE } from "../src/wasmdroid-text.ts";
+
+test("kind: only Android 17 has a Phone row, Full or Lite; Lite fixes 480p and 4 CPUs and shows the other sizes off with \"Lite always runs at 480p.\"", () => {
+	assert.deepEqual((["15", "16", "17"] as const).map(hasPhoneRow), [false, false, true]);
+	assert.deepEqual([KIND_LABEL, KIND_FULL, KIND_LITE], ["Phone", "Full", "Lite"]);
+	assert.equal(LITE_SCREEN_NOTE, "Lite always runs at 480p.");
+	// The sizes off: every size but 480p while Lite is on; none while Full is.
+	assert.deepEqual((["480", "720", "1080", "1440"] as const).map((r) => sizeOff("lite", r)), [false, true, true, true]);
+	assert.deepEqual((["480", "720", "1080", "1440"] as const).map((r) => sizeOff("full", r)), [false, false, false, false]);
+	// A size press while Lite is on changes nothing; with Full it is the press.
+	assert.equal(resPress("lite", "1440"), null);
+	assert.equal(resPress("lite", "480"), "480");
+	assert.equal(resPress("full", "720"), "720");
+});
+
+test("kind: the choice is kept (localStorage wasmdroid.kind) and another version ignores it", () => {
+	assert.equal(KIND_KEY, "wasmdroid.kind");
+	assert.deepEqual(["lite", "full", null, "", "LITE", "half"].map(storedKind), ["lite", "full", "full", "full", "full", "full"]);
+	const q = (s: string) => new URLSearchParams(s);
+	assert.equal(visitKind("17", q(""), null, "lite"), "lite", "the stored choice");
+	assert.equal(visitKind("17", q("lite=1"), null, "full"), "lite", "lite=1 on the address wins over it");
+	assert.equal(visitKind("17", q(""), null, "full"), "full");
+	assert.equal(visitKind("17", q(""), "full", "lite"), "full", "a new tab's kind is its own");
+	for (const v of ["15", "16"] as const) assert.equal(visitKind(v, q("lite=1"), null, "lite"), "full", v);
+	assert.equal(visitKind("17", q(""), null), "full", "no stored choice");
+});
+
+test("kind: a continued phone stores the kind and size it runs, once it differs from the visit's", () => {
+	assert.deepEqual(ranChoices("lite", "full"), { kind: "lite", res: "480" });
+	assert.deepEqual(ranChoices("full", "lite"), { kind: "full", res: null });
+	assert.equal(ranChoices("lite", "lite"), null);
+	assert.equal(ranChoices("full", "full"), null);
+});
+
+test("kind: the pick stores the choice and reloads without lite=1, restore, fresh and cpus; the same kind or a write in progress does nothing", () => {
+	const mem = new Map<string, string>();
+	const local = { setItem: (k: string, v: string) => void mem.set(k, v), getItem: (k: string) => mem.get(k) ?? null };
+	const loads: string[] = [];
+	const seams = (kind: "full" | "lite", writing = false) => ({ local, reload: (h: string) => void loads.push(h), href: "https://x.test/v12/?android=17&lite=1&wisp=0&cpus=4&restore=/a/set.json&fresh=1", current: kind, writing: () => writing });
+	assert.equal(pickKind("lite", seams("lite")), false);
+	assert.equal(pickKind("full", seams("lite", true)), false);
+	assert.deepEqual([mem.size, loads.length], [0, 0]);
+	assert.equal(pickKind("full", seams("lite")), true);
+	assert.equal(mem.get(KIND_KEY), "full");
+	assert.deepEqual(loads, ["/v12/?wisp=0&android=17"]);
+	assert.equal(kindHref("https://x.test/v12/?lite=1&android=17"), "/v12/?android=17");
+});
+
+test("kind: the Phone row is KindSwitch.tsx, ids kind-full and kind-lite, with the kind's note", async () => {
+	const { readFileSync } = await import("node:fs");
+	const src = readFileSync(new URL("../src/components/android/KindSwitch.tsx", import.meta.url), "utf8");
+	for (const s of ['id="kind-full"', 'id="kind-lite"', 'aria-label="Phone"', "KIND_NOTE_FULL", "KIND_NOTE_LITE", "hasPhoneRow"]) assert.ok(src.includes(s), s);
+	assert.equal(KIND_NOTE_FULL, "2 GB. Lite uses 1.5 GB, and is cheaper to run.");
+	assert.equal(KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
+});

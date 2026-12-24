@@ -35,7 +35,7 @@
 // release's build is not loaded here: the save slot links to that release's page, which loads it.
 // No ?restore= restores the version's set of the chosen screen size at the visit's CPU count (wasmdroid-visit.ts
 // defaultRestore, the count from visitCpus before any fetch; a size or count without a set boots fresh; ?fresh=1:
-// boot fresh; localStorage wasmdroid.res: 480, 720, 1080 or 1440, which the Screen switch sets). The cookie is renewed
+// boot fresh; localStorage wasmdroid.res: 480, 720, 1080 or 1440, which the Screen switch sets; localStorage wasmdroid.kind: lite or full, Android 17's Phone row, which ?lite=1 overrides). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
@@ -179,7 +179,7 @@ import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
-	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
+	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
@@ -192,6 +192,7 @@ import {
 	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
+import { KIND_KEY, ranChoices, storedKind } from "./wasmdroid-kind.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
@@ -260,8 +261,16 @@ const visitVersion = versionOf({
 	stored: (() => { try { return localStorage.getItem(ANDROID_KEY); } catch { return null; } })(),
 });
 const version = visitVersion.v;
-/** The kind of phone the visit starts: lite on 17 where its address asks for one (lite=1, or a new tab's: visitKind), at LITE's screen and CPUs. */
-const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null);
+/** A localStorage value, null when none or when storage throws. */
+const readStored = (key: string): string | null => {
+	try {
+		return localStorage.getItem(key);
+	} catch {
+		return null;
+	}
+};
+/** The kind of phone the visit starts: lite on 17 where a new tab's address, lite=1 or the stored choice (KIND_KEY) asks for one (visitKind), at LITE's screen and CPUs. */
+const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null, storedKind(readStored(KIND_KEY)));
 /** The kind of phone the tab runs or starts (enterPhone: the visit's, or a continued save's), and its machine's memory once made (create). */
 let phoneKind: Variant = visitVariant;
 let phoneMiB: number | null = null;
@@ -2552,6 +2561,17 @@ function enterPhone(res: Res, variant: Variant, dpi?: number) {
 	useScreen(res);
 	if (dpi) DPI = dpi;
 	phoneKind = variant;
+	uiKind(variant);
+	// A phone of another kind than the visit's stores its own kind and size, so the settings' new-tab link opens the same.
+	const ran = ranChoices(variant, visitVariant);
+	if (ran) {
+		try {
+			localStorage.setItem(KIND_KEY, ran.kind);
+			if (ran.res) localStorage.setItem(RES_KEY, ran.res);
+		} catch {
+			// Not kept: the next plain visit runs the stored choice.
+		}
+	}
 	// An agent tab's link opens as its phone starts: the program hears "starting" until the machine runs.
 	if (agentRun) startOpenedLink();
 	if (netProbed) return;

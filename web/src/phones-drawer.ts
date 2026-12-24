@@ -7,13 +7,14 @@
 // lock writes (renamePhone, askRename over PHONES_CHANNEL).
 
 import { LANGUAGES, SCREENS, ZONES } from "./android-device.ts";
+import { variantOf } from "./android-manifest.ts";
 import type { AppRef, DeviceUi, ScreenPick } from "./android-ui.ts";
 import { ANDROID_VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { phonesMessage, whileFree, type PhonesMessage } from "./phone-locks.ts";
 import { isSaved, isUnreadable } from "./saved-phone.ts";
 import { LEGACY, phoneLock, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "./saved-phones.ts";
 import {
-	OPEN_GONE_TIP, OPEN_LEGACY_TIP, OPEN_THIS_TIP, OPEN_UNREADABLE_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, SAVED_AGO_WORDS, SCREEN_NAMES, SETUP_BEFORE_V11, SETUP_NOT_KNOWN, ZONE_LABELS, appsText, clock, cpusText,
+	OPEN_GONE_TIP, OPEN_LEGACY_TIP, OPEN_THIS_TIP, OPEN_UNREADABLE_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, SAVED_AGO_WORDS, SCREEN_NAMES, SETUP_BEFORE_V11, SETUP_NOT_KNOWN, ZONE_LABELS, appsText, clock, cpusText, memoryText,
 	phoneUnreadable, phonesSum, timeAgo,
 } from "./wasmdroid-text.ts";
 import type { Res, Variant } from "./wasmdroid-visit.ts";
@@ -28,6 +29,8 @@ export interface DrawerRow {
 	release: "this" | "other" | "gone"; href: string | null; known: boolean;
 	/** "agent": a phone an AI opened. */
 	by?: "agent";
+	/** A lite phone (its setup's or, before a first save, its manifest's kind). */
+	lite?: boolean;
 }
 export type DrawerGroup = { v: AndroidVersion; rows: DrawerRow[] };
 
@@ -47,10 +50,11 @@ export function drawerGroups(entries: readonly PhoneEntry[], runs: (k: PhoneKey)
 			key: e.key, name: e.info.name,
 			made: isSaved(s) ? s.manifest.made : s.made ?? null,
 			bytes: isSaved(s) ? s.manifest.bytes : s.bytes ?? null,
-			setup: setupLine(setup, e.key.v, e.key.id === LEGACY), apps: appsLine(setup), run: runs(e.key),
+			setup: setupLine(setup, e.key.v, e.key.id === LEGACY, isSaved(s) && e.key.id !== LEGACY ? s.manifest : undefined), apps: appsLine(setup), run: runs(e.key),
 			unreadable: isUnreadable(s) ? phoneUnreadable(s.release ?? null) : null,
 			...(isSaved(s) ? release(e) : { release: "gone", href: null }), known: setup !== null,
 			...(e.info.by === "agent" ? { by: "agent" as const } : {}),
+			...((setup ? setup.variant : isSaved(s) ? variantOf(s.manifest) : "full") === "lite" ? { lite: true } : {}),
 		};
 	};
 	return [...ANDROID_VERSIONS].reverse()
@@ -105,10 +109,16 @@ export function setupOf(o: {
 	};
 }
 
-/** "Android 17 · 1440p · 4 CPUs · <language> · <zone>[ · location <where>]"; not known: "Android 15 · Setup not known" (`legacy`: saved before v11). */
-export function setupLine(s: PhoneSetup | null, v: AndroidVersion, legacy = true): string {
-	if (!s) return `Android ${v} · ${legacy ? SETUP_BEFORE_V11 : SETUP_NOT_KNOWN}`;
-	return [`Android ${s.android}`, s.screen, cpusText(s.cpus), s.language, s.zone, s.location === null ? "" : `location ${s.location}`].filter(Boolean).join(" · ");
+/**
+ * "Android 17[ Lite] · 1440p · 4 CPUs · 2 GB · <language> · <zone>[ · location <where>]" (no memory for a save that did not
+ * keep it); not known: "Android 15 · Setup not known" (`legacy`: saved before v11), with the kind and memory of the save's
+ * own manifest (`manifest`) when it has one.
+ */
+export function setupLine(s: PhoneSetup | null, v: AndroidVersion, legacy = true, manifest?: { variant?: Variant; memoryMiB?: number }): string {
+	const kind = (x: { variant?: Variant } | null | undefined) => (x && variantOf(x) === "lite" ? " Lite" : "");
+	const memory = (mib: number | null | undefined) => (mib ? memoryText(mib) : "");
+	if (!s) return [`Android ${v}${kind(manifest)}`, memory(manifest?.memoryMiB), legacy ? SETUP_BEFORE_V11 : SETUP_NOT_KNOWN].filter(Boolean).join(" · ");
+	return [`Android ${s.android}${kind(s)}`, s.screen, cpusText(s.cpus), memory(s.memoryMiB), s.language, s.zone, s.location === null ? "" : `location ${s.location}`].filter(Boolean).join(" · ");
 }
 
 /** "Your apps: 3 · Etar, debug-check, Fossify Gallery", "Your apps: none"; null when not known. */

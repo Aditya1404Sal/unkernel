@@ -477,7 +477,7 @@ test("android.ts: a visit holds the store, its one prune through holdStore, befo
 });
 
 test("android.ts: a visit's kind comes from its address (lite=1, a new tab's), and a lite visit runs at LITE's screen and CPUs and its kind's memory", () => {
-	assert.ok(once(src, "const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null);"));
+	assert.ok(once(src, "const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null, storedKind(readStored(KIND_KEY)));"));
 	assert.ok(src.indexOf("const visitVariant: Variant") < src.indexOf("const cpuWish: CpuWish"), "decided before the CPU wish");
 	assert.ok(src.includes('const cpuWish: CpuWish = { param: visitVariant === "lite" ? String(LITE.cpus) : q.get("cpus"),'), "4 CPUs");
 	assert.ok(once(src, 'const visitRes = (): Res => (visitVariant === "lite" ? LITE.res : androidUi.get().res);'));

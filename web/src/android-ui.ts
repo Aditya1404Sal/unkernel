@@ -48,6 +48,7 @@ import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY, storedCount } from "./android-manifest.ts";
 import { madeUpName, nameProblem } from "./phone-names.ts";
+import { pickKind } from "./wasmdroid-kind.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, switchPick, type AndroidVersion } from "./android-versions.ts";
 import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
@@ -618,6 +619,17 @@ export const shareRuns = () => sends(androidUi.get().share);
 export const uiShare = (share: ShareUi | null) => androidUi.set({ share });
 /** The visit's version, the served versions, the Screen note and sizes (android.ts, once). */
 export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote"> & Partial<Pick<AndroidUi, "sizes" | "kind">>) => androidUi.set(a);
+/** The kind of phone the tab runs (android.ts: the visit's, or a continued save's). */
+export const uiKind = (kind: Variant) => androidUi.set({ kind });
+/** The Phone row's pick (the landing's): held as a version switch is, then stored and a reload. */
+export function chooseKind(kind: Variant): boolean {
+	const holds = writesSaved() ? SAVE_HOLDS : shareRuns() ? SHARE_HOLDS : null;
+	if (holds) {
+		uiToast({ msg: holds, stay: true });
+		return false;
+	}
+	return pickKind(kind, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, current: androidUi.get().kind, writing: writesSaved });
+}
 /** The other served versions' saved phones (android.ts, once it has read them). */
 export const uiOtherSaves = (otherSaves: readonly AndroidVersion[]) => androidUi.set({ otherSaves });
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */
