@@ -1443,6 +1443,22 @@ test("agent panel: the steps' words are the design's", () => {
 	]);
 });
 
+test("agent panel: the four steps in their order, the layouts, and the set-up fold", () => {
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	const at = (s: string) => panel.indexOf(s);
+	for (const c of ["AI_STEP_SETUP", "AI_STEP_COPY", "AI_STEP_PASTE", "AI_STEP_ACCEPT"]) assert.ok(at(`{${c}}`) > 0, c);
+	assert.ok(at("{AI_STEP_SETUP}") < at("{AI_STEP_COPY}") && at("{AI_STEP_COPY}") < at("{AI_STEP_PASTE}") && at("{AI_STEP_PASTE}") < at("{AI_STEP_ACCEPT}"));
+	assert.match(panel, /aiLayout\(link\)/);
+	assert.match(panel, /firstOpen\(link, /);
+	assert.match(panel, /\{AI_SET_UP\}/);
+	assert.match(panel, /aria-describedby=\{[^}]*"ai-mode-note"[^}]*\}/, "the note describes the switch only while it shows");
+	assert.doesNotMatch(panel, /id="ai-words"|id="ai-who"/, "the card's ids stay the card's");
+	assert.doesNotMatch(panel, /\{AI_SETUP\}|\{AI_ONCE\}|\{AI_PASTE\}/);
+	assert.match(panel, /typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>/);
+	assert.match(panel, /linkTitle\(link\)/);
+	assert.match(panel, /linkHint\(link\)/);
+});
+
 test("link: the state line's title, hint and path note per state", () => {
 	assert.equal(linkLine(link("waiting")), "Waiting for your AI");
 	assert.equal(linkLine(link("asking")), "Your AI asks to use this phone");

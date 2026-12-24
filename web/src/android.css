@@ -1348,9 +1348,9 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .relay-guide .relay-more details > p + p { margin-top: -4px; }
 
 /* The AI panel (AgentPanel.tsx), after the relay guide's rules it builds on: the head (the AI, Close); on the person's
-   phone the mode's switch, the link's start with Copy, the link's state line (a hint under it where there is one) and
-   where the phone's internet goes, then Set up your agent, folded; on a phone the AI opened, its card. Then What the AI
-   sees and the Steps, which fill the rest of the panel on a wide page. */
+   phone the mode's switch, then by the link's layout the four numbered steps, the link's state line (a hint and the
+   check words under it where there are any), the Steps and the notes in folds; on a phone the AI opened, its card, What
+   the AI sees and the Steps, which fill the rest of the panel on a wide page. */
 .ai-close { position: relative; margin-left: auto; }
 .ai-close::before { content: ""; position: absolute; inset: -6px -8px; }
 .ai-pane { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
@@ -1378,7 +1378,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .dbg-status[data-state="err"] { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: color-mix(in srgb, var(--color-err) 7%, transparent); }
 .cc-dot[data-tone="accent"] { background: var(--color-accent); }
 .cc-dot[data-tone="err"] { background: var(--color-err); }
-/* Set up your agent: the agent's program once, the link, then the AI's own phones on this computer with the relay's line. */
+/* The folds: the notes, the by-hand set-up (the agent's program), the AI's own phones with the relay's line. */
 .ai-fold { flex: none; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); }
 .ai-fold > summary { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; border-radius: 11px; list-style: none; font-size: 13px; font-weight: 500; cursor: pointer; }
 .ai-fold > summary::-webkit-details-marker { display: none; }
@@ -1387,6 +1387,13 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ai-fold-chev { margin-left: auto; transition: transform .15s; }
 .ai-fold[open] > summary .ai-fold-chev { transform: rotate(90deg); }
 .ai-fold-body { padding: 0 12px 12px; }
+.ai-fold-body > * + * { margin-top: 8px; }
+.relay-steps .ai-fold { border: 0; background: none; }
+.relay-steps .ai-fold > summary { min-height: 32px; padding: 0; }
+.relay-steps .ai-fold-body { padding: 0 0 4px; }
+.ai-tag { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--color-accent); border-radius: 6px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--color-accent); }
+.ai-pane .relay-guide .relay-steps { margin-top: 2px; }
+.ai-line .ai-words { font-size: 18px; margin-top: 6px; padding: 5px 10px 6px; }
 .ai-fold-body .relay-os { margin-top: 2px; }
 .ai-fold .relay-steps { gap: 14px; }
 .ai-fold .relay-steps h3 { font-weight: 600; }
@@ -1395,10 +1402,6 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ai-fold .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
 .ai-fold .relay-cmd { background: var(--color-bg); }
 .ai-fold .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
-.ai-own-phones { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
-.ai-own-phones h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
-.ai-own-phones h3 svg { flex: none; color: var(--color-muted); }
-.ai-own-phones .relay-cmd { margin: 0; }
 .ai-relay { margin: 0; flex-wrap: nowrap; align-items: flex-start; }
 .ai-relay .dbg-status-text { flex: 1; min-width: 0; }
 .ai-relay .cc-dot { margin-top: 5px; }

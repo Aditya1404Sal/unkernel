@@ -1,25 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The AI panel (#ai-panel) in the side column, the third beside Debug and the drawer: its head (the AI, Close), then on
-// the person's phone the mode's switch (#ai-mode: off on every load, on only after the human check), the link's start
-// with Copy (#ai-link, #ai-copy: the whole link goes to the clipboard, never to the page), the link's state line, where
-// the phone's internet goes, and Set up your agent, folded; on a phone the AI opened, its card instead. Then What the AI
-// sees and the Steps. Always rendered, inert while hidden; Close gives the focus back to the tile (#row-ai).
+// the person's phone the mode's switch (#ai-mode: off on every load, on only after the human check) and, by the link's
+// layout (aiLayout), the four numbered steps (the AI sets itself up, copy the link with #ai-link and #ai-copy, paste it,
+// press Accept), the link's state line, and the notes in folds; the whole link goes to the clipboard, never to the page.
+// A phone the AI opened shows its card instead, then What the AI sees. Always rendered, inert while hidden; Close gives
+// the focus back to the tile (#row-ai).
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { checkAgentRelay, relayPort } from "../../android-adb.ts";
 import {
-	agentApi, agentCopy, agentOf, agentShown, agentSwitch, linkField, linkShown, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
+	agentApi, agentCopy, agentOf, agentShown, agentSwitch, aiLayout, firstOpen, linkField, linkShown, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
 } from "../../android-ui.ts";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
-	AI_BROWSER, AI_COPY_REFUSED, AI_GO_ON, AI_LABEL, AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET, AI_NET_NOW, AI_NOW,
-	AI_NO_STEPS, AI_ONCE, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE, AI_SEES, AI_SEES_TEXT, AI_SETUP,
-	AI_STEPS, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkLine, needsYou, otherLine, relayNote, setupLines, type RelayOs,
+	ACCEPT_WORDS_SR, AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BROWSER, AI_BY_HAND, AI_COPY_REFUSED, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GO_ON, AI_GUIDE, AI_LABEL,
+	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE,
+	AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE_EXAMPLE, AI_SEES, AI_SEES_TEXT, AI_SETUP_NOTE, AI_SET_UP, AI_STEPS, AI_STEP_ACCEPT,
+	AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkPathNote, linkTitle, needsYou,
+	otherLine, relayNote, setupLines, type HintPart, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import {
-	BotIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, KeyboardIcon, LinkIcon, PersonIcon, PhonesIcon, PointerIcon, SlidersIcon, StopFillIcon,
-	SwipeIcon, UnlinkIcon,
+	BotIcon, CheckIcon, ChevronIcon, ClockIcon, DownloadIcon, GlobeIcon, GridIcon, HandIcon, InfoIcon, KeyboardIcon, LinkIcon, ListIcon, PersonIcon, PhonesIcon, PointerIcon,
+	SlidersIcon, StopFillIcon, SwipeIcon, UnlinkIcon,
 } from "../icons.tsx";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd, startOs } from "./RelaySheet.tsx";
@@ -52,9 +55,7 @@ export function AgentPanel() {
 			<div className="dbg-body">
 				<div className="dbg-pane" data-pane="ai">
 					<div className="ai-pane">
-						{by === "agent" ? <Opened /> : <><Mode /><SetUp /></>}
-						<section className="ai-sees"><h3 className="cc-group">{AI_SEES}</h3><p>{AI_SEES_TEXT}</p></section>
-						<Steps />
+						{by === "agent" ? <><Opened /><Sees /><Steps always /></> : <Mode />}
 					</div>
 				</div>
 			</div>
@@ -62,58 +63,189 @@ export function AgentPanel() {
 	);
 }
 
-/** The person's phone: the switch, the link with Copy, its state line, and where the phone's internet goes. */
+/** The person's phone: the switch, then what the link's layout shows. */
 function Mode() {
 	// The phone's state as the store keeps it (one object until it changes); an ended link's view is made here.
 	const agent = useAndroidUi((s) => agentOf(s));
-	const link = linkShown(agent), net = agent.net;
+	const link = linkShown(agent);
+	const layout = aiLayout(link);
 	const human = useAndroidUi((s) => s.agent.human);
+	const setUp = useAndroidUi((s) => s.agent.setUp);
+	const first = firstOpen(link, setUp);
+	const [os, setOs] = useState<RelayOs>(startOs);
+	const on = link?.on ?? false;
+	// A link that does not come on ends itself, and its state line says so.
+	const toggle = () => void agentSwitch(!on).catch(() => {});
+	return (
+		<>
+			<div className="cc-card">
+				<div className="cc-card-row dbg-switch-row">
+					<span id="ai-mode">{AI_MODE}</span>
+					<button type="button" role="switch" aria-checked={on} aria-labelledby="ai-mode" aria-describedby={layout === "off" ? "ai-mode-note" : undefined}
+						className="dbg-switch ai-switch" disabled={!on && !human} onClick={toggle} />
+				</div>
+			</div>
+			{layout === "off" && <p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>}
+			{layout === "off" && link?.state === "ended" && <StateLine link={link} />}
+			{layout === "steps" && link && (
+				<>
+					<Guide link={link} os={os} setOs={setOs} first={first} />
+					<StateLine link={link} />
+					<Fold icon={<InfoIcon size={15} />} title={AI_FOLD_ABOUT}>
+						<p className="relay-small">{AI_LINK_WHO}</p>
+						<p className="relay-small">{AI_LINK_NOTE}</p>
+						<Net />
+						<Sees />
+					</Fold>
+					<OwnPhones os={os} />
+				</>
+			)}
+			{layout === "asking" && link && (
+				<>
+					<StateLine link={link} words={link.words} />
+					<Fold icon={<ListIcon size={15} />} title={AI_GUIDE}><Guide link={link} os={os} setOs={setOs} first={first} /></Fold>
+				</>
+			)}
+			{layout === "connected" && link && (
+				<>
+					<StateLine link={link} />
+					<Steps always />
+					<Fold icon={<LinkIcon size={15} />} title={AI_FOLD_LINK}>
+						<LinkField link={link} />
+						<p className="relay-small">{AI_LINK_NOTE}</p>
+						<Sees />
+						<Net />
+						{linkPathNote(link) && <p className="relay-small">{linkPathNote(link)}</p>}
+					</Fold>
+				</>
+			)}
+			{layout !== "connected" && <Steps />}
+		</>
+	);
+}
+
+/** A fold: a details with its title, open from the start when `open` (a key that changes with it restarts it). */
+function Fold({ icon, title, open, children }: { icon: ReactNode; title: string; open?: boolean; children: ReactNode }) {
+	return (
+		<details className="ai-fold" open={open || undefined}>
+			<summary>{icon}{title}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
+			<div className="ai-fold-body">{children}</div>
+		</details>
+	);
+}
+
+/** The link's start with Copy (the secret stays hidden); the one place #ai-link and #ai-copy are written. */
+function LinkField({ link }: { link: LinkUi }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
 		if (!copied) return;
 		const t = setTimeout(() => setCopied(false), 1500);
 		return () => clearTimeout(t);
 	}, [copied]);
-	const on = link?.on ?? false;
 	const field = linkField(link);
-	// A link that does not come on ends itself, and its state line says so.
-	const toggle = () => void agentSwitch(!on).catch(() => {});
 	const copy = () => void agentCopy().then((ok) => (ok ? setCopied(true) : uiToast({ msg: AI_COPY_REFUSED })));
+	if (!field) return null;
 	return (
-		<>
-			<div className="cc-card">
-				<div className="cc-card-row dbg-switch-row">
-					<span id="ai-mode">{AI_MODE}</span>
-					<button type="button" role="switch" aria-checked={on} aria-labelledby="ai-mode" aria-describedby="ai-mode-note" className="dbg-switch ai-switch" disabled={!on && !human}
-						onClick={toggle} />
-				</div>
-			</div>
-			<p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>
-			{field && (
-				<>
-					<div className="ai-link">
-						<span className="field ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field}<i aria-label={AI_LINK_HIDDEN}>…</i></span>
-						<button id="ai-copy" type="button" className="btn btn-sm btn-primary" onClick={copy}>{copied ? COPIED_LABEL : COPY_LABEL}</button>
-					</div>
-					<p className="android-pop-note ai-link-note">{AI_LINK_NOTE}</p>
-				</>
-			)}
-			{link && link.state !== "off" && <StateLine link={link} />}
-			{net === "program"
-				? <p className="ai-net" data-done><GlobeIcon size={14} /><span>{AI_NET_NOW}</span></p>
-				: <p className="ai-net"><GlobeIcon size={14} /><span>{AI_NET}</span></p>}
-		</>
+		<div className="ai-link">
+			<span className="field ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field}<i aria-label={AI_LINK_HIDDEN}>…</i></span>
+			<button id="ai-copy" type="button" className="btn btn-sm btn-primary" onClick={copy}>{copied ? COPIED_LABEL : COPY_LABEL}</button>
+		</div>
 	);
 }
 
-/** The link's state in words, with a second line where a next step helps. */
-function StateLine({ link }: { link: LinkUi }) {
+/** Where the phone's internet goes. */
+function Net() {
+	const program = useAndroidUi((s) => agentOf(s).net === "program");
+	return program
+		? <p className="ai-net" data-done><GlobeIcon size={14} /><span>{AI_NET_NOW}</span></p>
+		: <p className="ai-net"><GlobeIcon size={14} /><span>{AI_NET}</span></p>;
+}
+
+function Sees() {
+	return <section className="ai-sees"><h3 className="cc-group">{AI_SEES}</h3><p>{AI_SEES_TEXT}</p></section>;
+}
+
+/** The four steps. Step 1 is open with its by-hand fold while no AI has connected (or the AI's program is older), else one fold. */
+function Guide({ link, os, setOs, first }: { link: LinkUi; os: RelayOs; setOs: (o: RelayOs) => void; first: boolean }) {
+	const one = (
+		<>
+			<h3>{AI_STEP_SETUP}<span className="ai-tag">{AI_FIRST_TIME}</span></h3>
+			<p className="relay-small">{AI_SETUP_NOTE}</p>
+			<ByHand os={os} setOs={setOs} old={link.state === "old"} />
+		</>
+	);
+	return (
+		<div className="relay-guide">
+			<ol className="relay-steps" aria-label={AI_GUIDE}>
+				<li>{first ? one : <Fold icon={<CheckIcon size={15} />} title={AI_SET_UP}>{one}</Fold>}</li>
+				<li><h3>{AI_STEP_COPY}</h3><LinkField link={link} /></li>
+				<li><h3>{AI_STEP_PASTE}</h3><p className="relay-small">{AI_PASTE_EXAMPLE}</p></li>
+				<li><h3>{AI_STEP_ACCEPT}</h3><p className="relay-small">{AI_ACCEPT_NOTE}</p></li>
+			</ol>
+		</div>
+	);
+}
+
+/** Set it up by hand: the system switch, the agent's program and the other client's command. */
+function ByHand({ os, setOs, old }: { os: RelayOs; setOs: (o: RelayOs) => void; old: boolean }) {
+	const use = useAndroidUi(relayUseOf);
+	const agentId = useId(), otherId = useId();
+	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
+	const other = otherLine(c.args);
+	return (
+		<details className="ai-fold" key={old ? "old" : "new"} open={old || undefined}>
+			<summary><SlidersIcon size={15} />{AI_BY_HAND}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
+			<div className="ai-fold-body relay-guide">
+				<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
+					{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
+				</div>
+				<Cmd id={agentId} text={c.agent} />
+				<p className="relay-small">{AI_ONCE_NOTE}</p>
+				<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
+				<Cmd id={otherId} text={c.other} />
+				{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
+				<p className="relay-small">{AI_NEEDS_COMPUTER}</p>
+			</div>
+		</details>
+	);
+}
+
+/** Let your AI open its own phones: the relay's command and its line. */
+function OwnPhones({ os }: { os: RelayOs }) {
+	const use = useAndroidUi(relayUseOf);
+	const relay = useAndroidUi((s) => s.agent.relay);
+	const relayId = useId();
+	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
+	return (
+		<Fold icon={<PhonesIcon size={15} />} title={AI_OWN_PHONES}>
+			<p className="relay-small">{AI_OWN_NOTE}</p>
+			<Cmd id={relayId} text={c.relay} />
+			<RelayLine className="ai-relay" line={agentRelayLine(relay)} onAgain={() => void checkAgentRelay(use)} />
+			<p className="relay-small">{AI_BROWSER[0]}<code>{AI_BROWSER[1]}</code>{AI_BROWSER[2]}</p>
+		</Fold>
+	);
+}
+
+/** A line's parts as nodes: the AI's name, as its client gives it, isolated (<bdi>) from the words around it. */
+const parts = (ps: readonly HintPart[]) => ps.map((p, i) => (typeof p === "string" ? p : <bdi key={i}>{p.who}</bdi>));
+
+/** The link's state in words, with a second line where a next step helps, and the check words while it asks. */
+function StateLine({ link, words }: { link: LinkUi; words?: LinkUi["words"] }) {
 	const [box, dot] = link.state === "off" ? [undefined, undefined] : LINE_TONES[link.state];
 	const hint = linkHint(link);
 	return (
 		<div className="dbg-status ai-line" data-state={box} role="status">
 			<span className="cc-dot" data-tone={dot} aria-hidden="true" />
-			<span className="dbg-status-text"><b>{linkLine(link)}</b>{hint && <small>{hint.map((p, i) => (typeof p === "string" ? p : <bdi key={i}>{p.who}</bdi>))}</small>}</span>
+			<span className="dbg-status-text">
+				<b>{parts(linkTitle(link))}</b>
+				{hint && <small>{parts(hint)}</small>}
+				{words && (
+					<>
+						<p className="ai-words"><span className="sr-only">{ACCEPT_WORDS_SR}</span><span>{words[0]}</span><i aria-hidden="true">·</i><span>{words[1]}</span></p>
+						<small>{AI_ASK_CHECK}</small>
+					</>
+				)}
+			</span>
 		</div>
 	);
 }
@@ -131,44 +263,6 @@ function Opened() {
 			<p className="android-pop-note">{AI_OPENED_NOTE}</p>
 			<p className="ai-net" data-done><GlobeIcon size={14} /><span>{relayNote(use)}</span></p>
 		</>
-	);
-}
-
-/** Set up your agent, folded: the agent's program once, the link, then the AI's own phones with the relay's line. */
-function SetUp() {
-	const [os, setOs] = useState<RelayOs>(startOs);
-	const use = useAndroidUi(relayUseOf);
-	const relay = useAndroidUi((s) => s.agent.relay);
-	const agentId = useId(), otherId = useId(), relayId = useId();
-	const c = setupLines(os, { origin: ORIGIN, port: relayPort(use) });
-	const other = otherLine(c.args);
-	return (
-		<details className="ai-fold">
-			<summary><SlidersIcon size={15} />{AI_SETUP}<ChevronIcon size={14} className="ai-fold-chev" /></summary>
-			<div className="ai-fold-body relay-guide">
-				<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
-					{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
-				</div>
-				<ol className="relay-steps">
-					<li>
-						<h3>{AI_ONCE}</h3>
-						<Cmd id={agentId} text={c.agent} />
-						<p className="relay-small">{AI_ONCE_NOTE}</p>
-						<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
-						<Cmd id={otherId} text={c.other} />
-						{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
-					</li>
-					<li><h3>{AI_PASTE}</h3></li>
-				</ol>
-				<section className="ai-own-phones">
-					<h3><PhonesIcon size={15} />{AI_OWN_PHONES}</h3>
-					<p className="relay-small">{AI_OWN_NOTE}</p>
-					<Cmd id={relayId} text={c.relay} />
-					<RelayLine className="ai-relay" line={agentRelayLine(relay)} onAgain={() => void checkAgentRelay(use)} />
-					<p className="relay-small">{AI_BROWSER[0]}<code>{AI_BROWSER[1]}</code>{AI_BROWSER[2]}</p>
-				</section>
-			</div>
-		</details>
 	);
 }
 
@@ -197,11 +291,12 @@ function stepIcon(s: AgentStep): ReactNode {
 	return <BotIcon size={14} />;
 }
 
-/** The Steps, newest first; while the AI drives, its newest step is marked now. */
-function Steps() {
+/** The Steps, newest first; while the AI drives, its newest step is marked now. Without `always`, none while it has no steps. */
+function Steps({ always }: { always?: boolean }) {
 	const steps = useAndroidUi((s) => agentOf(s).steps);
 	const driving = useAndroidUi((s) => agentOf(s).state === "driving");
 	const now = driving ? steps.findIndex((s) => s.by === "ai") : -1;
+	if (!always && steps.length === 0) return null;
 	return (
 		<section className="ai-stepbox">
 			<h3 className="cc-group">{AI_STEPS}{steps.length > 0 && <> <span>{steps.length}</span></>}</h3>
