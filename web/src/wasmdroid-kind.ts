@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The landing's Phone row without a DOM: which versions have it (Android 17 alone: Full or Lite), the stored choice, the
-// sizes Lite leaves on (480p alone), what a size press stores, and the pick's reload.
+// sizes Lite leaves on (480p alone) and its CPUs (4 alone), what a size press stores, and the pick's reload.
 
+import type { CpuCount } from "./android-manifest.ts";
 import type { AndroidVersion } from "./android-versions.ts";
 import { releaseHref } from "./releases.ts";
 import { LITE, type Res, type Variant } from "./wasmdroid-visit.ts";
@@ -21,6 +22,9 @@ export const sizeOff = (kind: Variant, res: Res): boolean => kind === "lite" && 
 
 /** The size a press on `res` chooses under `kind`, or null (a press on an off size changes nothing). */
 export const resPress = (kind: Variant, res: Res): Res | null => (sizeOff(kind, res) ? null : res);
+
+/** The CPU counts a phone of `kind` may run: LITE's alone for a lite one, else `offered` (a fresh boot's). */
+export const kindCpus = (kind: Variant, offered: readonly CpuCount[]): CpuCount[] => (kind === "lite" ? [LITE.cpus] : [...offered]);
 
 /** This page with the kind's own address parameter (lite=1) and the visit's start left out. */
 export const kindHref = (href: string): string => {

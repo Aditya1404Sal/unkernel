@@ -192,7 +192,7 @@ import {
 	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
-import { KIND_KEY, storedKind } from "./wasmdroid-kind.ts";
+import { KIND_KEY, kindCpus, storedKind } from "./wasmdroid-kind.ts";
 import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
@@ -343,8 +343,8 @@ let W: number = RES["1080"].width, H: number = RES["1080"].height, DPI: number =
 const DEV = import.meta.env.DEV;
 /** The visit's wish for a CPU count (cpusChosen): ?cpus= (a lite visit's LITE.cpus), else the stored choice, and this machine's cores. */
 const cpuWish: CpuWish = { param: visitVariant === "lite" ? String(LITE.cpus) : q.get("cpus"), stored: storedCpus(() => localStorage.getItem(CPUS_KEY)), cores: navigator.hardwareConcurrency };
-/** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow. */
-const bootOffered = cpusOffered(CPU_COUNTS, cpuWish.cores);
+/** A fresh boot's CPU count (`why` when lowered), and the counts it may change to: CPU_COUNTS, as the cores allow (a lite visit's: LITE's alone). */
+const bootOffered = kindCpus(visitVariant, cpusOffered(CPU_COUNTS, cpuWish.cores));
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 /** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
 const visitCounts: CpuCounts = visitCpus(version, cpuWish);
@@ -2650,7 +2650,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 	mark("continue");
 	let cpus: CpuCounts, res: Res;
 	try {
-		cpus = savedCpus(m, bootOffered, cpuWish.cores);
+		cpus = savedCpus(m, kindCpus(variantOf(m), bootOffered), cpuWish.cores);
 		res = savedRes(m);
 		const refused = memoryRefusal(m) ?? liteRefusal(m, version);
 		if (refused) throw refused;

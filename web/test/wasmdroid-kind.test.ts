@@ -6,11 +6,13 @@
 //   node --test web/test/wasmdroid-kind.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KIND_KEY, hasPhoneRow, kindHref, pickKind, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
+import { KIND_KEY, hasPhoneRow, kindCpus, kindHref, pickKind, resPress, sizeOff, storedKind } from "../src/wasmdroid-kind.ts";
+import { savedCpus } from "../src/android-manifest.ts";
+import { saveManifest } from "./save-manifest.ts";
 import { visitKind } from "../src/wasmdroid-visit.ts";
 import { KIND_FULL, KIND_LABEL, KIND_LITE, KIND_NOTE_FULL, KIND_NOTE_LITE, LITE_SCREEN_NOTE } from "../src/wasmdroid-text.ts";
 
-test("kind: only Android 17 has a Phone row, Full or Lite; Lite fixes 480p and 4 CPUs and shows the other sizes off with \"Lite always runs at 480p.\"", () => {
+test("kind: only Android 17 has a Phone row, Full or Lite; Lite fixes 480p and 4 CPUs and shows the other sizes off with \"Lite always runs at 480p.\"", async () => {
 	assert.deepEqual((["15", "16", "17"] as const).map(hasPhoneRow), [false, false, true]);
 	assert.deepEqual([KIND_LABEL, KIND_FULL, KIND_LITE], ["Phone", "Full", "Lite"]);
 	assert.equal(LITE_SCREEN_NOTE, "Lite always runs at 480p.");
@@ -21,6 +23,19 @@ test("kind: only Android 17 has a Phone row, Full or Lite; Lite fixes 480p and 4
 	assert.equal(resPress("lite", "1440"), null);
 	assert.equal(resPress("lite", "480"), "480");
 	assert.equal(resPress("full", "720"), "720");
+	// The CPUs: LITE's 4 alone under Lite (the selector shows 4, disabled: one count), a fresh boot's offer under Full.
+	assert.deepEqual(kindCpus("lite", [4, 8]), [4]);
+	assert.deepEqual(kindCpus("full", [4, 8]), [4, 8]);
+	assert.deepEqual(kindCpus("full", [4]), [4]);
+	// A continued lite phone offers its 4 alone, also on a Full visit of an 8-core computer.
+	const lite = saveManifest({ variant: "lite", cpus: 4, display: { width: 480, height: 854, dpi: 213 } });
+	assert.deepEqual(savedCpus(lite, kindCpus("lite", [4, 8]), 8).offered, [4]);
+	assert.deepEqual(savedCpus(saveManifest({ cpus: 4 }), kindCpus("full", [4, 8]), 8).offered, [4, 8]);
+	// The page offers them so: a lite visit's fresh boot, and a continued phone by its own kind.
+	const { readFileSync } = await import("node:fs");
+	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.ok(page.includes("const bootOffered = kindCpus(visitVariant, cpusOffered(CPU_COUNTS, cpuWish.cores));"));
+	assert.ok(page.includes("cpus = savedCpus(m, kindCpus(variantOf(m), bootOffered), cpuWish.cores);"));
 });
 
 test("kind: the choice is kept (localStorage wasmdroid.kind) and another version ignores it", () => {
