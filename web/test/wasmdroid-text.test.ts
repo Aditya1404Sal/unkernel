@@ -8,7 +8,7 @@ import test from "node:test";
 import { lanLine } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
-	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
+	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
 	AI_STEPS, OPEN_TEXT, SESSION_ROWS, agentRelayLine, linkHint, linkLine, needsYou, otherLine, setupLines,
 } from "../src/wasmdroid-text.ts";
 import {
@@ -1403,7 +1403,7 @@ test("setup: the command lines are the design's, with the site's origin and the 
 	});
 	// The other client's line: "the argument mcp", or with a port "the arguments mcp -relay-port <p>".
 	assert.equal(otherLine("mcp"), AI_OTHER);
-	assert.deepEqual(otherLine("mcp -relay-port 6002"), ["Any other client: this command, with the arguments ", "mcp -relay-port 6002", ":"]);
+	assert.deepEqual(otherLine("mcp -relay-port 6002"), ["In the app's MCP settings, add a server with this command and the arguments ", "mcp -relay-port 6002", ":"]);
 	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
 	assert.match(panel, /const other = otherLine\(c\.args\);/);
 	assert.match(panel, /\{other\[0\]\}<code>\{other\[1\]\}<\/code>\{other\[2\]\}/);
@@ -1412,9 +1412,15 @@ test("setup: the command lines are the design's, with the site's origin and the 
 	// The other relay command, without the allowance, is the relay guide's.
 	assert.equal(setupLines("unix", { origin: SITE_ORIGIN, port: 6001 }).relay.replace(" WASMDROID_AGENT=open", ""), relayCommand("unix", "wasmdroid.dev"));
 	assert.equal(setupLines("windows", { origin: SITE_ORIGIN, port: 6001 }).relay.replace("$env:WASMDROID_AGENT = 'open'; ", ""), relayCommand("windows", "wasmdroid.dev"));
+	assert.deepEqual([AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART], ["Claude Code", "Other AI apps (Codex, Cursor, Gemini CLI and others)", "Run the command above. It fetches the program.", "Then restart the app."]);
+	const byHand = panel.slice(panel.indexOf("function ByHand"), panel.indexOf("\nfunction ", panel.indexOf("function ByHand") + 1));
+	const at = ["{AI_FOR_CLAUDE}", "text={c.agent}", "{AI_ONCE_NOTE}", "{AI_FOR_OTHERS}", "{AI_OTHER_FETCH}", "{other[0]}", "text={c.other}", "{AI_OTHER_RESTART}", "{AI_NEEDS_COMPUTER}"].map((k) => byHand.indexOf(k));
+	assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!)), `ByHand order: ${at}`);
+	const o2 = byHand.indexOf("{other[2]}");
+	assert.ok(byHand.indexOf("text={c.other}") > o2 && byHand.indexOf("text={c.other}") < byHand.indexOf("</li>", o2));
 	assert.deepEqual([AI_ONCE_NOTE, AI_OTHER, AI_MAC_NET, AI_OWN_PHONES, AI_OWN_NOTE, AI_BROWSER, AI_OS_LABEL], [
-		"It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.",
-		["Any other client: this command, with the argument ", "mcp", ":"],
+		"It fetches wasmdroid's small program, checks it, and adds it to Claude Code. Then restart Claude Code.",
+		["In the app's MCP settings, add a server with this command and the argument ", "mcp", ":"],
 		"On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.",
 		"Let your AI open its own phones (an AI on this computer)",
 		"Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.",

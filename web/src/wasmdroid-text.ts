@@ -1129,11 +1129,15 @@ export const linkPathNote = (l: LinkUi): string | null =>
 		: l.path === "relay" ? "Encrypted, through a relay server between this browser and its computer." : null;
 /** Set it up by hand: the system switch's name, the command's notes, and the AI's own phones on this computer. */
 export const AI_OS_LABEL = "The AI's computer";
-export const AI_ONCE_NOTE = "It fetches wasmdroid's small program, checks it, and adds it to Claude Code if Claude Code is there.";
-export const AI_OTHER: readonly [string, string, string] = ["Any other client: this command, with the argument ", "mcp", ":"];
-/** The other client's line for the program's arguments (setupLines args): "mcp", or with the relay's port more than one. */
+export const AI_FOR_CLAUDE = "Claude Code";
+export const AI_ONCE_NOTE = "It fetches wasmdroid's small program, checks it, and adds it to Claude Code. Then restart Claude Code.";
+export const AI_FOR_OTHERS = "Other AI apps (Codex, Cursor, Gemini CLI and others)";
+export const AI_OTHER_FETCH = "Run the command above. It fetches the program.";
+export const AI_OTHER: readonly [string, string, string] = ["In the app's MCP settings, add a server with this command and the argument ", "mcp", ":"];
+export const AI_OTHER_RESTART = "Then restart the app.";
+/** The other apps' line for the program's arguments (setupLines args): "mcp", or with the relay's port more than one. */
 export const otherLine = (args: string): readonly [string, string, string] =>
-	(args === AI_OTHER[1] ? AI_OTHER : ["Any other client: this command, with the arguments ", args, ":"]);
+	(args === AI_OTHER[1] ? AI_OTHER : ["In the app's MCP settings, add a server with this command and the arguments ", args, ":"]);
 export const AI_MAC_NET = "On a Mac, macOS may ask whether the app your agent runs in may find devices on your local network: allow it.";
 export const AI_OWN_PHONES = "Let your AI open its own phones (an AI on this computer)";
 export const AI_OWN_NOTE = "Only for an AI on this computer. Start your relay with this command, and your AI can open phones in new tabs, with no link.";

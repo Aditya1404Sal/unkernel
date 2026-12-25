@@ -14,7 +14,7 @@ import {
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
 	ACCEPT_WORDS_SR, AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BROWSER, AI_BY_HAND, AI_COPY_REFUSED, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GO_ON, AI_GUIDE, AI_LABEL,
-	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE,
+	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART,
 	AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE_EXAMPLE, AI_SEES, AI_SEES_TEXT, AI_SETUP_NOTE, AI_SET_UP, AI_STEPS, AI_STEP_ACCEPT,
 	AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkPathNote, linkTitle, needsYou,
 	otherLine, relayNote, setupLines, type HintPart, type RelayOs,
@@ -198,10 +198,15 @@ function ByHand({ os, setOs, old }: { os: RelayOs; setOs: (o: RelayOs) => void; 
 			<div className="relay-os" role="group" aria-label={AI_OS_LABEL}>
 				{OS.map((o) => <button key={o} type="button" aria-pressed={os === o} onClick={() => setOs(o)}>{RELAY_OS_LABEL[o]}</button>)}
 			</div>
+			<h4 className="ai-client">{AI_FOR_CLAUDE}</h4>
 			<Cmd id={agentId} text={c.agent} />
 			<p className="relay-small">{AI_ONCE_NOTE}</p>
-			<p className="relay-small">{other[0]}<code>{other[1]}</code>{other[2]}</p>
-			<Cmd id={otherId} text={c.other} />
+			<h4 className="ai-client">{AI_FOR_OTHERS}</h4>
+			<ol className="ai-sub">
+				<li>{AI_OTHER_FETCH}</li>
+				<li>{other[0]}<code>{other[1]}</code>{other[2]}<Cmd id={otherId} text={c.other} /></li>
+			</ol>
+			<p className="relay-small">{AI_OTHER_RESTART}</p>
 			{os === "unix" && <p className="relay-small">{AI_MAC_NET}</p>}
 			<p className="relay-small">{AI_NEEDS_COMPUTER}</p>
 		</Fold>

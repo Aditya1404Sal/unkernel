@@ -1401,6 +1401,11 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ai-pane .relay-small { color: var(--color-muted); line-height: 1.45; }
 .ai-pane .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
 .ai-pane .relay-cmd { background: var(--color-bg); }
+.ai-pane .ai-client { margin: 14px 0 0; font-size: 12.5px; font-weight: 600; }
+.ai-pane .ai-sub { margin: 6px 0 0; padding-left: 18px; list-style: decimal; font-size: 12px; line-height: 1.45; color: var(--color-muted); }
+.ai-pane .ai-sub > li + li { margin-top: 6px; }
+.ai-pane .ai-sub code { font: 11.5px var(--font-mono); color: var(--color-fg); }
+.ai-pane .ai-sub .relay-cmd { margin-top: 6px; color: var(--color-fg); }
 .ai-pane .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
 .ai-relay { margin: 0; flex-wrap: nowrap; align-items: flex-start; }
 .ai-relay .dbg-status-text { flex: 1; min-width: 0; }
