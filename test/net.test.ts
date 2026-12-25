@@ -16,6 +16,8 @@ import { wispBackend } from "../js/core/net-wisp.ts";
 import { fetchRoutes } from "../js/core/net-fetch.ts";
 import { buildNet, coreDevices } from "../js/core/devices.ts";
 import { directBackend } from "../js/node/net.ts";
+// The public entry: a custom backend's author imports its state type by name.
+import type { NetBackendState } from "../js/node.ts";
 import { acceptWebSocket } from "./ws-server.ts";
 import { GUEST, GUEST_MAC, collect, csum, echoTest, eth, ipv4, mkStack, parse, tcp, udp, until, withWisp } from "./net-helpers.ts";
 
@@ -631,6 +633,15 @@ test("Wisp backend: a restored table at the end of the fake range is taken only 
 		s.close();
 		t.close();
 	});
+});
+
+test("NetStack: a custom backend's state goes through a machine snapshot as it is (saveState, restoreState)", () => {
+	let kept: NetBackendState = { mine: 1, list: ["a"] };
+	const { stack } = mkStack({ saveState: () => kept, restoreState: (s: NetBackendState) => { kept = s; } });
+	assert.deepEqual(stack.saveState(), { mine: 1, list: ["a"] });
+	stack.restoreState({ mine: 2 });
+	assert.deepEqual(kept, { mine: 2 });
+	assert.equal(mkStack({}).stack.saveState(), undefined, "a backend that keeps none");
 });
 
 test("no Wisp server: TCP is reset", async () => {
