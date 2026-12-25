@@ -64,6 +64,8 @@ export { readGuestFile, writeGuestFile } from "./guest-files.ts";
 export type { GuestFileOptions, ReadGuestFileOptions, WriteGuestFileOptions } from "./guest-files.ts";
 export { HTTP_MAX_HEADER_BYTES, fetchOver } from "./http.ts";
 export type { ByteDuplex, GuestConnect } from "./http.ts";
+export { WebSocketHandshakeError, websocketOver } from "./ws.ts";
+export type { GuestWebSocket, WebSocketClose, WebSocketOverOptions } from "./ws.ts";
 export { FS_DEFAULT_OWNER, FsError } from "./fs.ts";
 export type { Fs, FsAttr, FsDirEntry, FsFile, FsFileType, FsOpenFlags, FsSetAttr, FsStatFs } from "./fs.ts";
 export { MemoryFs } from "./memfs.ts";
