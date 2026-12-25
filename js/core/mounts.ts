@@ -45,8 +45,28 @@ export interface MountOptions {
 	readOnly?: boolean;
 	/** How long mounting (or unmounting) may take, in ms, kwtty's start included. Default 30000; 120000 for createKernel's mounts. */
 	timeout?: number;
-	/** How long a handler may take before the guest's request fails with ETIMEDOUT (and a log line), in ms; 0 for never. Default 30000. */
+	/**
+	 * How long a handler may take before the guest's request fails with ETIMEDOUT (and a log line), in ms;
+	 * 0 for never. Default 30000. It does not cover nodeFs()'s synchronous calls, which block the Node
+	 * thread while a slow or hung host mount (NFS, sshfs, FUSE) does not answer.
+	 */
 	requestTimeout?: number;
+	/**
+	 * Where the guest's inode numbers come from: the file system's own
+	 * (`ino`, `dev`) where it gives them ("backend", the default), or a hash
+	 * of each path ("path"). With "path" a snapshot restores onto another
+	 * copy of the tree (a directory deleted and created again, a copy on
+	 * another host): the restored guest's directories, current directories
+	 * included, and the files it has open keep their inode numbers wherever
+	 * the same path holds the same kind of file. The cost: every name is a
+	 * file of its own to the guest (hard links show as separate files), a
+	 * file replaced at a path the guest has open is not told apart from the
+	 * one it opened, and a rename gives the file (or everything below a
+	 * renamed directory) new numbers, so a current directory there answers
+	 * ESTALE once the guest's attribute cache expires. A snapshot restores
+	 * only with the same setting.
+	 */
+	inodes?: "backend" | "path";
 }
 
 export interface MountSpec extends MountOptions {
@@ -109,7 +129,7 @@ export interface Mount {
 export interface MountsSnapshot {
 	/** The 9p server's next export number. */
 	next: number;
-	mounts: Array<{ path: string; readOnly: boolean; export: P9ExportSnapshot }>;
+	mounts: Array<{ path: string; readOnly: boolean; inodes?: "path"; export: P9ExportSnapshot }>;
 }
 
 /**
@@ -123,13 +143,14 @@ export function snapshotMountMismatch(saved: MountsSnapshot | undefined, given: 
 		const g = given.find((x) => x.path === m.path);
 		if (!g) return `the snapshot has a host file system at ${m.path}, which this machine is not given (mounts)`;
 		if (!!g.opts.readOnly !== m.readOnly) return `the host file system at ${m.path} is ${m.readOnly ? "" : "not "}read-only in the snapshot`;
+		if ((g.opts.inodes === "path") !== (m.inodes === "path")) return `the host file system at ${m.path} has inode numbers from ${m.inodes === "path" ? "its paths" : "the file system"} in the snapshot (inodes)`;
 	}
 	return null;
 }
 
 const BOOT_TIMEOUT_MS = 120000;
 const DEFAULT_TIMEOUT_MS = 30000;
-const SPEC_KEYS = new Set(["fs", "readOnly", "timeout", "requestTimeout"]);
+const SPEC_KEYS = new Set(["fs", "readOnly", "timeout", "requestTimeout", "inodes"]);
 
 const isFs = (v: unknown): v is Fs => !!v && typeof v === "object" && typeof (v as Fs).getattr === "function";
 
@@ -275,7 +296,7 @@ export class MountTable {
 		if (!this.#mounts.size || !this.#server) return undefined;
 		return {
 			next: this.#server.next,
-			mounts: [...this.#mounts.values()].map((h) => ({ path: h.path, readOnly: h.readOnly, export: this.#server!.saveExport(h.exp) })),
+			mounts: [...this.#mounts.values()].map((h) => ({ path: h.path, readOnly: h.readOnly, ...(h.exp.byPath ? { inodes: "path" as const } : {}), export: this.#server!.saveExport(h.exp) })),
 		};
 	}
 
@@ -298,7 +319,7 @@ export class MountTable {
 			const conn = vsock.adopt(m.export.conn);
 			// The kernel's socket: guest port (the connection's remote end) : host port.
 			keep.add(`${m.export.conn.remotePort}:${m.export.conn.localPort}`);
-			const exp = await this.#server.restoreExport(toFs(g.fs), { readOnly: m.readOnly, timeout: g.opts.requestTimeout }, m.export, conn);
+			const exp = await this.#server.restoreExport(toFs(g.fs), { readOnly: m.readOnly, timeout: g.opts.requestTimeout, inodes: m.inodes }, m.export, conn);
 			const h = new MountHandle(this, exp, m.path, m.readOnly);
 			h.state = "mounted";
 			this.#mounts.set(m.path, h);
@@ -322,10 +343,21 @@ export class MountTable {
 		return this.#boot ? this.#boot.then(fn) : fn();
 	}
 
-	/** Mount createKernel's `mounts` (already parsed) once kwtty answers. */
+	/** Mount createKernel's `mounts` (already parsed) once kwtty answers: all at once, but one inside others after them, which would hide it. */
 	mountAll(list: Parsed[]): void {
 		if (!list.length) return;
-		const boot = Promise.allSettled(list.map((m) => this.mount(m.path, m.fs, { timeout: BOOT_TIMEOUT_MS, ...m.opts }))).then((rs) => {
+		const started = new Map<Parsed, Promise<Mount>>();
+		const start = (m: Parsed): Promise<Mount> => {
+			let p = started.get(m);
+			if (!p) {
+				const mount = () => this.mount(m.path, m.fs, { timeout: BOOT_TIMEOUT_MS, ...m.opts });
+				const outer = list.filter((o) => m.path.startsWith(`${o.path}/`));
+				p = outer.length ? Promise.allSettled(outer.map(start)).then(mount) : mount();
+				started.set(m, p);
+			}
+			return p;
+		};
+		const boot = Promise.allSettled(list.map(start)).then((rs) => {
 			if (this.#boot === boot) this.#boot = undefined;
 			const failed = rs.flatMap((r) => (r.status === "rejected" ? [r.reason as Error] : []));
 			for (const e of failed) this.#log(`[host] ${e?.message ?? e}`);
@@ -349,7 +381,8 @@ export class MountTable {
 				throw new MountError("EBUSY", `cannot serve 9p on vsock port ${P9_PORT}: ${(e as Error)?.message ?? e}`, e);
 			}
 		}
-		const exp = this.#server.add(fs, { readOnly: opts.readOnly, timeout: opts.requestTimeout });
+		if (opts.inodes !== undefined && opts.inodes !== "backend" && opts.inodes !== "path") throw new MountError("EINVAL", `inodes must be "backend" or "path", not ${JSON.stringify(opts.inodes)}`);
+		const exp = this.#server.add(fs, { readOnly: opts.readOnly, timeout: opts.requestTimeout, inodes: opts.inodes });
 		const h = new MountHandle(this, exp, p, !!opts.readOnly);
 		this.#mounts.set(p, h);
 		this.#watch(h);

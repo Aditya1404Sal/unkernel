@@ -5,7 +5,8 @@
 
 export { frameToPpm } from "../core/display.ts";
 export { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domCodeToLinux } from "../core/input.ts";
-export { KernelInstance, createKernelOn } from "../core/instance.ts";
+export { createKernelOn } from "../core/create-kernel.ts";
+export { KernelInstance } from "../core/instance.ts";
 export { decodeSnapshot, encodeSnapshot } from "../core/snapshot.ts";
 export { bundledBoot, moduleIsMemory64 } from "../core/kernel.ts";
 export { smpKernelFromBundle } from "../core/kpatch.ts";
@@ -22,6 +23,7 @@ export { tailscaleArgs } from "./tailscale-args.ts";
 export { directBackend } from "./net.ts";
 export { nodeFs } from "./nodefs.ts";
 export { nodePlatform } from "./platform.ts";
+export { prestartNodeWorker } from "./worker.ts";
 export { cliSound, cliSoundIn } from "./sound.ts";
 export { cliCamera } from "./camera.ts";
 export { serveWasiPrograms } from "./wasi.ts";

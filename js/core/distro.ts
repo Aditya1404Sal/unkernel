@@ -44,7 +44,7 @@
 // without a header is read lazily, as before. The header is part of the
 // first 64 KiB, so it is part of the identity.
 
-import { F_RO, readDistroHeader, type BlockDevice, type DiskSnapshotState, type HttpBaseStats, type MaybePromise } from "./block.ts";
+import { F_RO, readDistroHeader, type BlockDevice, type DirectReadSpec, type DiskSnapshotState, type HttpBaseStats, type MaybePromise } from "./block.ts";
 import { DEVICE_SPEC_VERSION, buildDisks, closeDisk, isDiskSpec, type DeviceContext, type DeviceRegistry, type DiskSpec, type SkippedDisk } from "./devices.ts";
 import { BootError } from "./load.ts";
 
@@ -186,6 +186,10 @@ export class DistroDisk implements BlockDevice {
 		return this.inner.read(off, views);
 	}
 
+	directRead(): DirectReadSpec | undefined {
+		return this.inner.directRead?.();
+	}
+
 	write(): never {
 		throw new Error("the distro image is read-only");
 	}
@@ -230,6 +234,12 @@ export function readOnlySpec(spec: DiskSpec): DiskSpec {
 	return out;
 }
 
+/** What messages and snapshots call a spec's image: its path or URL, or its first part and the part count. */
+function specName(spec: DiskSpec): string | undefined {
+	const { path, url, parts } = spec as { path?: string; url?: string; parts?: readonly string[] };
+	return path ?? url ?? (parts?.length ? `${parts[0]} (${parts.length} part${parts.length === 1 ? "" : "s"})` : undefined);
+}
+
 /**
  * Open the distro option as a DistroDisk. `owned`: built here (from a
  * path, URL or spec), so the instance closes it at exit.
@@ -238,7 +248,7 @@ export async function openDistro(src: DistroSource, registry: DeviceRegistry | u
 	toSpec?: (src: string | URL) => DiskSpec): Promise<{ disk: DistroDisk; owned: boolean }> {
 	const item = typeof src === "string" || src instanceof URL ? distroSpecOf(src, toSpec) : isDiskSpec(src) ? readOnlySpec(src) : src;
 	const owned = isDiskSpec(item);
-	const name = owned ? ((item as { path?: string; url?: string }).path ?? (item as { url?: string }).url) : undefined;
+	const name = owned ? specName(item as DiskSpec) : undefined;
 	let dev: BlockDevice;
 	try {
 		if (owned) {

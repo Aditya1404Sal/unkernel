@@ -32,7 +32,7 @@
 // (console-ring.ts), read by the owner in worker mode with the shared
 // transport (KernelConfig.consoleRing) and by this host otherwise.
 
-import { BlockHost, type BlockDevice, type DiskSnapshotState } from "./block.ts";
+import { BlockHost, CowDisk, DIRECT_COUNTER_WORDS, FlushTracker, isReadOnlyDisk, type BlockDevice, type DiskSnapshotState } from "./block.ts";
 import { ConsoleRing, ConsoleRingReader, newConsoleRing, type ConsoleFull } from "./console-ring.ts";
 import { ConsoleOrder, MAX_CPUS, type CpuBlocker, type CpuEndpoint, type CpuInit, type CpuLimit, type CpuLimitReason, type CpuMessage } from "./cpu.ts";
 import { DisplayHost, type DisplayMode, type DisplayOption } from "./display.ts";
@@ -45,7 +45,7 @@ import { ShmDevice } from "./shm.ts";
 import { IRQ_SERIAL, SerialDevice, type SerialDown } from "./serial.ts";
 import { BluetoothDevice, IRQ_BT, type BtDown } from "./bluetooth.ts";
 import { IRQ_USB, UsbDevice } from "./usb.ts";
-import { HOLD_CLOCK_LAG_MS, SNAPSHOT_COMMIT_TIMEOUT_MS, SnapshotCommitError, awakeTimeout, copySnapshotMemory, restoreSnapshotMemory, snapshotCpuMismatch, snapshotDeviceMismatch, snapshotDiskMismatch, type DeviceSnapshots, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
+import { HOLD_CLOCK_LAG_MS, SNAPSHOT_BUSY_RETRIES, SNAPSHOT_BUSY_RETRY_MS, SNAPSHOT_COMMIT_TIMEOUT_MS, SnapshotCommitError, awakeTimeout, copySnapshotMemory, restoreSnapshotMemory, snapshotCpuMismatch, snapshotDeviceMismatch, snapshotDiskMismatch, type DeviceSnapshots, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
 import { SMP_PATCH_SECTION } from "./kpatch.ts";
 import { VirtioHost } from "./virtio.ts";
 import { VirtioGpu, type GpuBackend } from "./virtio-gpu.ts";
@@ -83,9 +83,14 @@ interface SnapshotWaiter {
 	resolve: (s: KernelSnapshot) => void;
 	reject: (e: Error) => void;
 	stop: boolean;
+	forkDisks: boolean;
 	commit?: SnapshotOptions["commit"];
 	commitTimeoutMs: number;
 	hold?: SnapshotOptions["hold"];
+	/** The IRQ bits that ask for it (IRQ_SNAPSHOT, and IRQ_DROP_CACHES with dropCaches), raised again for a retry. */
+	bits: number;
+	/** Snapshot points refused so far for host queues (SNAPSHOT_BUSY_RETRIES). */
+	retries: number;
 }
 
 /**
@@ -248,8 +253,8 @@ export interface KernelConfig {
 	 * Resume this snapshot (snapshot()) instead of booting: same kernel
 	 * build, memory size and type, and as many CPUs (`cpus`, which an SMP
 	 * snapshot needs the platform to start). initrd and cmdline are ignored.
-	 * `disks` must be the snapshot's, unchanged (snapshotDiskMismatch);
-	 * boot() rejects otherwise.
+	 * `disks` must match the snapshot (snapshotDiskMismatch). A forkable
+	 * snapshot needs the same base images for its CowDisk overlays.
 	 */
 	restore?: KernelSnapshot;
 	/**
@@ -348,6 +353,24 @@ export function bundledBoot(module: WebAssembly.Module): { initrd?: Uint8Array; 
 	};
 }
 
+/**
+ * The most CPUs the kernel runs on by itself with this command line
+ * (nosmp, maxcpus=, nr_cpus=; the last nosmp or maxcpus= counts, and what
+ * follows "--" is init's). Only for what to start ahead: a CPU it leaves
+ * out still starts when the kernel asks for it.
+ */
+function cmdlineMaxCpus(cmdline: string): number {
+	let max = Infinity, possible = Infinity;
+	for (const arg of cmdline.split(/\s+/)) {
+		if (arg === "--") break;
+		if (arg === "nosmp") max = 1;
+		const m = /^(maxcpus|nr_cpus)=(\d+)$/.exec(arg);
+		if (m?.[1] === "maxcpus") max = Math.max(1, Number(m[2]));
+		else if (m && Number(m[2]) > 0) possible = Number(m[2]);
+	}
+	return Math.min(max, possible);
+}
+
 type Resolver = (task: bigint) => void;
 
 /**
@@ -442,12 +465,17 @@ export class Kernel {
 	snapshotHeld = false;
 	/** While snapshotHeld: settles once the sealed disks are durable (true) or failed (false); sync() answers with it. */
 	heldDurable: Promise<boolean> | null = null;
+	/** The kernel reports the syncs IRQ_SYNC runs (wasm_sync_begin, wasm_sync_end); an older one does not. */
+	syncReports: boolean;
+	/** Those syncs, counted as they begin and end (requestSync()). */
+	syncs = new FlushTracker();
+	syncRunning = 0;
 	/**
 	 * The guest's monotonic clock for the other CPUs' threads: [0] is
-	 * CpuInit.epochMs (performance.timeOrigin - WasiHost.monoOffset), on a
-	 * SharedArrayBuffer, so advanceClock() reaches them. Made with the first CPU thread.
+	 * WasiHost.monoOffset (CpuInit.clock), on a SharedArrayBuffer, so
+	 * advanceClock() reaches them. Made with the first CPU thread.
 	 */
-	clockEpoch: Float64Array | null = null;
+	clockOffset: Float64Array | null = null;
 	/** The host's wall clock as holdForCommit() reads it (ms; a test may stand in a clock of its own). */
 	wallClock: () => number = () => Date.now();
 	/** Called with each snapshot at its consistent point, before commit or resolve: adds the host's own state (KernelInstance: `ttys`). */
@@ -468,7 +496,7 @@ export class Kernel {
 	 * The other CPUs' threads before the kernel starts them (startCpu()):
 	 * instantiated, each waiting on its CpuInit.go.
 	 */
-	standby = new Map<number, { ep: CpuEndpoint; jitMirror: Float64Array; go: Int32Array }>();
+	standby = new Map<number, { ep: CpuEndpoint; jitMirror: Float64Array; blockCounters: Float64Array; go: Int32Array }>();
 	/** Standby threads dropped after they failed: their later messages are ignored. */
 	abandoned = new WeakSet<CpuEndpoint>();
 	/** With more than one CPU: the console ring every CPU writes (console-ring.ts). */
@@ -557,6 +585,7 @@ export class Kernel {
 		this.sound = new SoundHost({ enabled: opts.sound, capture: opts.soundIn, memory: () => this.memory, log: this.log });
 		this.camera = new CameraHost({ enabled: opts.camera, store: opts.cameraStore, memory: () => this.memory, log: this.log });
 		this.vsock = new VsockDevice({ enabled: opts.vsock, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_VSOCK), onPacket: opts.onVsockPacket, onInit: opts.onVsockInit });
+		this.syncReports = WebAssembly.Module.imports(opts.module).some((i) => i.module === "unkernel" && i.name === "wasm_sync_end");
 		this.shm = new ShmDevice({
 			enabled: opts.shm, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_SHM),
 			driver: WebAssembly.Module.imports(opts.module).some((i) => i.module === "unkernel" && i.name === "wasm_driver_shm_init"),
@@ -645,13 +674,13 @@ export class Kernel {
 		return [this.jit.kwemuStats(), ...this.jitMirrors.map((m) => this.jit.kwemuStats(jitBufFromMirror(m)))];
 	}
 
-	/** clockEpoch, made on first use (a CPU thread). */
+	/** clockOffset, made on first use (a CPU thread). */
 	sharedClock(): Float64Array {
-		if (!this.clockEpoch) {
-			this.clockEpoch = new Float64Array(new SharedArrayBuffer(8));
-			this.clockEpoch[0] = performance.timeOrigin - this.wasi.monoOffset;
+		if (!this.clockOffset) {
+			this.clockOffset = new Float64Array(new SharedArrayBuffer(8));
+			this.clockOffset[0] = this.wasi.monoOffset;
 		}
-		return this.clockEpoch;
+		return this.clockOffset;
 	}
 
 	/**
@@ -663,27 +692,35 @@ export class Kernel {
 	advanceClock(ms: number): void {
 		if (!(ms > 0)) return;
 		this.wasi.monoOffset += ms;
-		if (this.clockEpoch) this.clockEpoch[0] = performance.timeOrigin - this.wasi.monoOffset;
+		if (this.clockOffset) this.clockOffset[0] = this.wasi.monoOffset;
 	}
 
 	/**
-	 * wasm_cpu_start(cpu, idle): start a secondary CPU's thread, or let its
-	 * waiting one run. A thread takes tens of milliseconds to start (a
-	 * worker's isolate and its script), and the kernel brings its CPUs up
-	 * one after another, each waiting for the last: the first one asked
-	 * for starts the threads of the CPUs after it too, which instantiate
-	 * the module and wait on their CpuInit.go for their turn. One that
-	 * cannot start then is started at its turn.
+	 * Pre-start every secondary CPU's thread (1..cpus-1) in standby right
+	 * before the kernel enters _start/kw_resume so thread startup and module
+	 * instantiation overlap CPU 0's early boot (or snapshot resume). Each
+	 * waits on its CpuInit.go until startCpu() hands it its idle task. Not
+	 * those `cmdline` keeps offline (undefined at a restore: the kernel
+	 * does not read one).
+	 */
+	prestartCpus(cmdline: string | undefined): void {
+		if (!this.opts.spawnCpu || this.cpus <= 1 || this.result) return;
+		const cpus = Math.min(this.cpus, cmdline === undefined ? Infinity : cmdlineMaxCpus(cmdline));
+		for (let c = 1; c < cpus; c++) {
+			if (this.standby.has(c)) continue;
+			const go = new Int32Array(new SharedArrayBuffer(16));
+			const started = this.spawnCpuThread(c, 0n, go, false);
+			if (started) this.standby.set(c, { ...started, go });
+		}
+	}
+
+	/**
+	 * wasm_cpu_start(cpu, idle): wake the waiting standby thread of `cpu`
+	 * (started in boot() by prestartCpus()), or start one afresh if it failed
+	 * or could not start then.
 	 */
 	startCpu(cpu: number, idle: bigint): number {
 		if (!this.opts.spawnCpu || cpu < 1 || cpu >= this.cpus || this.result) return -ENOSYS;
-		if (!this.secondaries.length && !this.standby.size) {
-			for (let c = cpu + 1; c < this.cpus; c++) {
-				const go = new Int32Array(new SharedArrayBuffer(16));
-				const started = this.spawnCpuThread(c, 0n, go, false);
-				if (started) this.standby.set(c, { ...started, go });
-			}
-		}
 		let waiting = this.standby.get(cpu);
 		if (waiting) {
 			this.standby.delete(cpu);
@@ -701,25 +738,28 @@ export class Kernel {
 		if (!started) return -ENOSYS;
 		this.secondaries.push(started.ep);
 		this.jitMirrors.push(started.jitMirror);
+		this.block.directCounters.push(started.blockCounters);
 		return 0;
 	}
 
 	/** Start CPU `cpu`'s thread (Platform.spawnCpu); undefined, logged, if the platform cannot. */
-	spawnCpuThread(cpu: number, idle: bigint, go: Int32Array | undefined, log: boolean): { ep: CpuEndpoint; jitMirror: Float64Array } | undefined {
+	spawnCpuThread(cpu: number, idle: bigint, go: Int32Array | undefined, log: boolean): { ep: CpuEndpoint; jitMirror: Float64Array; blockCounters: Float64Array } | undefined {
 		const spawn = this.opts.spawnCpu!;
 		const flag = this.exports?.__wasm_init_memory_flag;
 		const jitMirror = new Float64Array(new SharedArrayBuffer(JIT_MIRROR_WORDS * 8));
+		const blockCounters = new Float64Array(new SharedArrayBuffer(DIRECT_COUNTER_WORDS * 8));
 		let ep: CpuEndpoint;
 		try {
 			ep = spawn({
 				cpu, idle, go, module: this.opts.module, memory: this.memory, cpus: this.cpus,
 				initFlag: flag instanceof WebAssembly.Global ? Number(flag.value) : 0,
 				irqWord0: this.irqAddr ?? 0,
-				epochMs: performance.timeOrigin - this.wasi.monoOffset, clock: this.sharedClock(),
+				timeOrigin: performance.timeOrigin, clock: this.sharedClock(),
 				// A restored kernel starts its CPUs only to resume them (__kw_resume).
 				resume: this.restored,
 				jit: this.jit.stats.enabled, memory64: this.memory64, jitMirror,
 				console: this.conRing!.buffer, consoleFull: this.conReader ? "post" : "wait",
+				blocks: this.block.directDisks(), blockCounters,
 			});
 		} catch (e) {
 			if (log) this.log(`[host] cannot start CPU ${cpu}: ${(e as Error)?.message ?? e}`);
@@ -743,7 +783,7 @@ export class Kernel {
 				if (!dropped(msg)) this.fatal(msg);
 			},
 		});
-		return { ep, jitMirror };
+		return { ep, jitMirror, blockCounters };
 	}
 
 	/**
@@ -932,12 +972,16 @@ export class Kernel {
 	}
 
 	/**
-	 * Ask the kernel to sync (IRQ_SYNC) and wait until every persistent disk
-	 * (BlockDevice.persistent, with flushSeq and whenFlushed) has completed a
-	 * flush issued after this call, i.e. one whose save started after it.
-	 * Resolves true then, or false after `timeout` ms; on a timeout the bit
-	 * is cleared here, since a kernel without IRQ_SYNC support never clears
-	 * it. Resolves true at once when no disk is persistent.
+	 * Ask the kernel to sync (IRQ_SYNC) and wait until it has ended a sync that
+	 * began after this call, which writes back every file system and flushes
+	 * the disk of each writable one, and the newest flush of every persistent
+	 * disk (BlockDevice.persistent, with flushSeq and whenFlushed) has
+	 * succeeded. A kernel that does not report its syncs (syncReports) gets a
+	 * flush of every persistent disk issued after this call instead, which an
+	 * unrelated flush of the guest can answer before the sync has written
+	 * back. Resolves true then, or false after `timeout` ms; on a timeout the
+	 * bit is cleared here, since a kernel without IRQ_SYNC support never
+	 * clears it. Resolves true at once when no disk is persistent.
 	 */
 	requestSync({ timeout = 3000 }: { timeout?: number } = {}): Promise<boolean> {
 		const disks = this.block.disks.filter((d) => d.persistent && typeof d.whenFlushed === "function");
@@ -948,19 +992,33 @@ export class Kernel {
 		}
 		// Held at a snapshot point: the disks were sealed there and nothing has run since.
 		if (this.snapshotHeld && this.heldDurable) return this.heldDurable;
+		const after = this.syncs.flushSeq;
 		const marks = disks.map((d) => d.flushSeq ?? 0);
 		this.setIrqBits(1 << IRQ_SYNC);
 		this.wake();
+		const written = this.syncReports
+			? this.syncs.whenFlushed(after).then(() => Promise.all(disks.map((d) => d.whenFlushed!((d.flushSeq ?? 0) - 1))))
+			: Promise.all(disks.map((d, i) => d.whenFlushed!(marks[i]!)));
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => {
 				if (!this.result) this.clearIrqBits(1 << IRQ_SYNC);
 				resolve(false);
 			}, timeout);
-			void Promise.all(disks.map((d, i) => d.whenFlushed!(marks[i]!))).then(() => {
+			void written.then(() => {
 				clearTimeout(timer);
 				resolve(true);
 			});
 		});
+	}
+
+	/** wasm_sync_begin: IRQ_SYNC's work item starts a sync. */
+	syncBegan(): void {
+		this.syncRunning = this.syncs.begin();
+	}
+
+	/** wasm_sync_end: that sync has written back every file system and flushed their disks. */
+	syncEnded(): void {
+		this.syncs.done(this.syncRunning);
 	}
 
 	/**
@@ -968,21 +1026,23 @@ export class Kernel {
 	 * park.c) and, at the point where all its state is in memory, the host
 	 * copies the memory and seals the disks (BlockDevice.snapshotSeal: their
 	 * content becomes durable and the snapshot records their identity and
-	 * write generation; disks are not copied). Resolves once the disks are
-	 * durable. Without `stop` the guest keeps running, and its next write
-	 * to a disk makes the snapshot unrestorable with that disk (a restore
-	 * refuses it); with `stop: true` the kernel never runs again after the
-	 * copy (exit kind "stopped"), so the disks stay as saved. Rejects if a
-	 * task does not park within 2 s (the error names it), if I/O is in
-	 * flight, if a disk cannot be part of a snapshot (one without
-	 * snapshotSeal, or an overlay kept only in memory that was written), or
-	 * if shm requests are waiting for the kernel. The other devices keep
-	 * their host side's state (DeviceSnapshots; the network's: its MAC and
-	 * its backend's names, NetBackend.saveState()); vsock connections and
-	 * the network's TCP connections do not survive a restore (the guest's get
-	 * reset), except the 9p sessions of host file systems, which the vsock
-	 * device saves (VsockDevice.onSave; a request in flight on one makes
-	 * the snapshot point busy, VsockDevice.blocker()). An SMP kernel's
+	 * write generation). `forkDisks` captures the writable CowDisk overlays
+	 * at that point so they can be restored independently: their blocks are
+	 * shared, not copied (a later write copies its block), so the pause does
+	 * not grow with the overlay. Resolves once the disks are durable or their
+	 * overlays are captured. `stop: true`
+	 * stops the kernel after the copy (exit kind "stopped"). Rejects if a
+	 * task does not park within 2 s (the error names it), if I/O is still in
+	 * flight or shm requests still wait for the kernel at the snapshot point
+	 * after SNAPSHOT_BUSY_RETRIES more tries (the guest runs on in between),
+	 * or if a disk cannot be part of a snapshot (one without snapshotSeal,
+	 * or a written in-memory overlay without `forkDisks`). The other devices
+	 * keep their host side's state (DeviceSnapshots; the network's: its MAC
+	 * and its backend's names, NetBackend.saveState()); vsock connections
+	 * and the network's TCP connections do not survive a restore (the
+	 * guest's get reset), except the 9p sessions of host file systems, which
+	 * the vsock device saves (VsockDevice.onSave; a request in flight on one
+	 * makes the snapshot point busy, VsockDevice.blocker()). An SMP kernel's
 	 * snapshot records its CPU count (KernelSnapshot.cpus); a restore needs
 	 * as many, each task resuming on the CPU it ran on. With `commit`
 	 * (SnapshotOptions) the kernel waits at the consistent point until the
@@ -990,7 +1050,7 @@ export class Kernel {
 	 * waits on for the caller's decision); a failed commit lets it go on
 	 * (SnapshotCommitError).
 	 */
-	snapshot({ stop = false, commit, commitTimeoutMs = SNAPSHOT_COMMIT_TIMEOUT_MS, hold, dropCaches = stop || !!commit }: SnapshotOptions = {}): Promise<KernelSnapshot> {
+	snapshot({ stop = false, commit, commitTimeoutMs = SNAPSHOT_COMMIT_TIMEOUT_MS, hold, dropCaches = stop || !!commit, forkDisks = false }: SnapshotOptions = {}): Promise<KernelSnapshot> {
 		if (this.irqAddr === undefined || this.result) return Promise.reject(new Error("snapshot: the kernel is not running"));
 		if (this.snapshotWaiter || this.snapshotHeld) return Promise.reject(new Error("snapshot: one is in progress"));
 		if (commit !== undefined && typeof commit !== "function") return Promise.reject(new TypeError("snapshot: commit must be a function"));
@@ -1003,15 +1063,22 @@ export class Kernel {
 		if (held) return Promise.reject(new Error(`snapshot: ${held} in flight (a program holds them)`));
 		for (const [i, d] of this.block.disks.entries()) {
 			const why = typeof d.snapshotSeal !== "function" ? "it does not support snapshots" : (() => {
-				try { d.snapshotState!(); return ""; } catch (e) { return (e as Error).message; }
+				try {
+					if (forkDisks && !isReadOnlyDisk(d)) {
+						if (!(d instanceof CowDisk)) return "forkable snapshots require an in-memory CowDisk for each writable disk";
+						d.forkSnapshotState();
+					} else d.snapshotState!();
+					return "";
+				} catch (e) { return (e as Error).message; }
 			})();
 			if (why) return Promise.reject(new Error(`snapshot: disk wd${String.fromCharCode(97 + i)}: ${why}`));
 		}
-		const p = new Promise<KernelSnapshot>((resolve, reject) => (this.snapshotWaiter = {
-			resolve, reject, stop: stop || !!commit, commit, commitTimeoutMs: Math.max(0, Number(commitTimeoutMs) || 0), hold,
-		}));
 		// Both bits at once: the kernel takes them together (one it does not know is ignored).
-		this.setIrqBits(1 << IRQ_SNAPSHOT | (dropCaches ? 1 << IRQ_DROP_CACHES : 0));
+		const bits = 1 << IRQ_SNAPSHOT | (dropCaches ? 1 << IRQ_DROP_CACHES : 0);
+		const p = new Promise<KernelSnapshot>((resolve, reject) => (this.snapshotWaiter = {
+			resolve, reject, stop: stop || !!commit, commit, commitTimeoutMs: Math.max(0, Number(commitTimeoutMs) || 0), hold, forkDisks, bits, retries: 0,
+		}));
+		this.setIrqBits(bits);
 		this.wake();
 		return p;
 	}
@@ -1106,6 +1173,19 @@ export class Kernel {
 			this.netRx.length ? "network frames" : "", this.vsock.blocker(),
 			this.shm.busy ? "shm requests" : "", this.virtio.blocker()].filter(Boolean);
 		if (busy.length) {
+			// The kernel resumes every task and takes what waits for it: ask again, still in progress (a
+			// stop or exit meanwhile rejects it). Not for state a guest program holds, which lasts while it runs.
+			if (w.retries < SNAPSHOT_BUSY_RETRIES && !this.virtio.held()) {
+				w.retries++;
+				this.snapshotWaiter = w;
+				// Counted from the kernel's next suspension (a reaction runs only then), so its tasks run first.
+				void Promise.resolve().then(() => setTimeout(() => {
+					if (this.snapshotWaiter !== w || this.result) return;
+					this.setIrqBits(w.bits);
+					this.wake();
+				}, SNAPSHOT_BUSY_RETRY_MS));
+				return -EBUSY;
+			}
 			w.reject(new Error(`snapshot: ${busy.join(", ")} in flight`));
 			return -EBUSY;
 		}
@@ -1117,11 +1197,13 @@ export class Kernel {
 			w.reject(new Error(`snapshot: the memory could not be copied (${(e as Error)?.message ?? e})`));
 			return -EBUSY;
 		}
-		// The disks' content at this point (no request in flight) becomes
-		// durable; their next writes start a new generation.
+		// Seal disk contents or capture their overlays at this point, with
+		// no requests in flight.
 		const sealed: Array<{ state: DiskSnapshotState; done: Promise<void> }> = [];
 		try {
-			for (const d of this.block.disks) sealed.push(d.snapshotSeal!());
+			for (const d of this.block.disks) {
+				sealed.push(w.forkDisks && d instanceof CowDisk && !isReadOnlyDisk(d) ? d.forkSnapshotSeal() : d.snapshotSeal!());
+			}
 		} catch (e) {
 			w.reject(new Error(`snapshot: disk wd${String.fromCharCode(97 + sealed.length)}: ${(e as Error).message}`));
 			return -EBUSY;
@@ -1265,6 +1347,9 @@ export class Kernel {
 			wasm_stack_drop(task: bigint): void {
 				dropStack(k.resumers, task);
 			},
+			// IRQ_SYNC's work item, on CPU 0, around its ksys_sync() (kernel sync.c).
+			wasm_sync_begin: (): void => k.syncBegan(),
+			wasm_sync_end: (): void => k.syncEnded(),
 			// (JSPI) Suspends only for snapshot({ commit }), which holds the kernel at its consistent point.
 			wasm_snapshot_point: new WebAssembly.Suspending((result: number, blocker: bigint, freeMap: bigint, freeBits: bigint) => k.snapshotPoint(result, blocker, freeMap, freeBits)),
 
@@ -1379,8 +1464,9 @@ export class Kernel {
 	 * Instantiate and boot. Resolves with the ExitResult when the kernel
 	 * halts; rejects if it cannot start (memory, instantiation, initrd size).
 	 */
-	async boot(): Promise<ExitResult> {
+	async boot(signal?: AbortSignal): Promise<ExitResult> {
 		const { module, restore } = this.opts;
+		let loads: Array<{ disk: CowDisk; blocks: Map<number, Uint8Array> } | null> = [];
 		if (restore) {
 			// A disk that changed since the snapshot would not match the restored caches.
 			const why = snapshotCpuMismatch(restore, this.cpus)
@@ -1388,6 +1474,21 @@ export class Kernel {
 				?? snapshotDeviceMismatch(restore.devices ?? {}, this.devicesPresent(), this.opts.net?.mac)
 				?? (this.camera.enabled ? this.camera.restoreMismatch(restore.devices?.camera) : null);
 			if (why) throw new Error(`snapshot: ${why}`);
+			// Check every overlay now; they are loaded only once the restore cannot fail (after loadSnapshot), so that a refused restore leaves the caller's disks as they were.
+			// A loop, not a closure: one would keep `restore`, and with it the snapshot's memory, as long as the kernel runs.
+			const seen = new Set<CowDisk>();
+			for (const [i, d] of this.block.disks.entries()) {
+				const overlay = restore.disks[i]?.overlay;
+				if (overlay === undefined || !(d instanceof CowDisk)) {
+					loads.push(null);
+					continue;
+				}
+				try {
+					if (seen.has(d)) throw new Error("the same CowDisk is given for another disk");
+					seen.add(d);
+					loads.push({ disk: d, blocks: d.checkSnapshotOverlay(overlay) });
+				} catch (e) { throw new Error(`snapshot: disk wd${String.fromCharCode(97 + i)}: ${(e as Error).message}`, { cause: e }); }
+			}
 		}
 		const memoryMiB = restore ? restore.memory.byteLength / 1048576 : this.opts.memoryMiB ?? 2048;
 		const bundled = bundledBoot(module);
@@ -1458,15 +1559,21 @@ export class Kernel {
 		this.jit.attach(ex);
 
 		// The kernel copies the initrd into memory it allocates (top-down);
-		// refuse to boot early if that cannot leave the kernel 32 MiB.
+		// refuse to boot early if that cannot leave the kernel 32 MiB beside
+		// CPU 0's kwemu state (the last kw.cache= the kernel takes; without one
+		// 9 MiB: the kernel's default is more only where far more is free).
 		if (initrd?.length) {
+			const kernelArgs = cmdline.split(/\s+/);
+			if (kernelArgs.includes("--")) kernelArgs.length = kernelArgs.indexOf("--");
+			const caches = kernelArgs.filter((a) => /^kw\.cache=\d+$/.test(a)).map((a) => Number(a.slice(9))).filter((mib) => mib >= 9 && mib <= 24);
+			const spare = (32 + (caches.at(-1) ?? 9)) * 1024 * 1024;
 			const memSize = this.memory.buffer.byteLength;
 			const start = Math.floor((memSize - initrd.length) / 4096) * 4096;
 			// _end (Linux's linker script); a kernel linked without one exports wasm-ld's __heap_base.
 			const kernelEnd = ex._end instanceof WebAssembly.Global ? addr("_end") : addr("__heap_base");
-			if (start < kernelEnd + 32 * 1024 * 1024)
+			if (start < kernelEnd + spare)
 				throw new Error(`not enough memory for the ${(initrd.length / 1048576).toFixed(1)} MiB initrd ` +
-					`(have ${memSize / 1048576} MiB, need at least ${Math.ceil((kernelEnd + 32 * 1048576 + initrd.length) / 1048576) + 1} MiB)`);
+					`(have ${memSize / 1048576} MiB, need at least ${Math.ceil((kernelEnd + spare + initrd.length) / 1048576) + 1} MiB)`);
 		}
 
 		this.retFromFork = WebAssembly.promising(ex.ret_from_fork as (...args: unknown[]) => unknown) as Kernel["retFromFork"];
@@ -1475,6 +1582,11 @@ export class Kernel {
 			// The memory holds it now: the Kernel does not keep the snapshot (nor the caller's config changed).
 			this.restored = true;
 			this.opts = { ...this.opts, restore: undefined };
+			// createKernel() rejects an aborted boot: then the disks stay as they were too.
+			if (signal?.aborted) throw new Error("aborted");
+			// Into the given disks: the caller's CowDisk objects and their options stay in use.
+			for (const l of loads) l?.disk.loadSnapshotOverlay(l.blocks);
+			loads = [];
 		}
 		// After a snapshot's memory: a saved kernel may have been sampling.
 		if (this.opts.profile) {
@@ -1485,6 +1597,9 @@ export class Kernel {
 		const start = WebAssembly.promising(ex[entry] as () => unknown);
 		this.bootTime = performance.now();
 		this.onStage("start");
+		// Start secondary CPU threads now so their worker startup and module
+		// instantiation overlap CPU 0's early Linux boot (or snapshot resume).
+		this.prestartCpus(restore ? undefined : cmdline);
 		start().then(() => this.fatal(`${entry} returned`), (e) => this.onTrap(e));
 		if (restore?.input.length) this.sendInput(restore.input.slice());
 		return this.exited;

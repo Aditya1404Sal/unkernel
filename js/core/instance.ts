@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
-// createKernel(): load, compile and boot a kernel, and attach to its console.
-//
-// The entries (node.ts, web.ts) bind it to their platform: where the bundled
-// kernel is, how to read local files and how to start a worker. With
-// `worker: true` the kernel runs in a worker (worker-host.ts) instead.
+// Boot the kernel on this thread and attach to its console, both for an
+// inline VM and inside a kernel worker. The SDK entry is create-kernel.ts.
 
 import { MAX_DEVS, type BlockDevice, type BlockStats } from "./block.ts";
 import type { CpuBlocker, CpuEndpoint, CpuInit, CpuLimit } from "./cpu.ts";
@@ -13,7 +10,7 @@ import type { Evdev, InputHost, InputState, InputStats } from "./input.ts";
 import type { JitStats, KwemuStats } from "./jit.ts";
 import type { ProfileOptions, ProfileReport, SamplerHandle, SamplerInit } from "./profile.ts";
 import type { SoundHost, SoundInOption, SoundInStats, SoundOption, SoundState, SoundStats } from "./sound.ts";
-import { CameraFrameStore, prepareCamera, type CameraFormat, type CameraOption, type CameraStats } from "./camera.ts";
+import { prepareCamera, type CameraFrameStore, type CameraFormat, type CameraOption, type CameraStats } from "./camera.ts";
 import { VsockHost, type Vsock, type VsockStats } from "./vsock.ts";
 import { inlineShm, type Shm, type ShmClient, type ShmStats } from "./shm.ts";
 import { SerialHost, serialPorts, type Serial, type SerialOption, type SerialStats } from "./serial.ts";
@@ -24,19 +21,17 @@ import { attachOn, connectOn, execOn, spawnOn, ttySessions, watchDefaultUser, ty
 import { fetchOver } from "./http.ts";
 import { CommandTable, parseCommands, type CommandsOption, type HostCommand } from "./commands.ts";
 import { MountTable, parseMounts, snapshotMountMismatch, type FsSource, type Mount, type MountOptions, type MountsOption } from "./mounts.ts";
-import { prepareGl, startGl, type GlHost, type GlModuleSource, type GlOption } from "./gl.ts";
-import { prepareVk, startVk, type VkHost, type VkOption, type VkPlatform } from "./vk.ts";
-import { prepareVa, startVa, type VaHost, type VaOption } from "./va.ts";
-import { inlineGpuLink, VirglGpuBackend } from "./gl-gpu.ts";
+import type { GlHost, GlModuleSource, GlOption } from "./gl.ts";
+import type { VkHost, VkOption, VkPlatform } from "./vk.ts";
+import type { VaHost, VaOption } from "./va.ts";
 import { Kernel, bundledBoot, moduleIsMemory64, type ExitResult, type KernelStats, type MemoryStage, type NetDevice } from "./kernel.ts";
-import { BootError, loadBytes, loadKernelModule, type BytesSource, type DownloadProgress, type KernelSource } from "./load.ts";
+import { BootError, kernelFetchOf, loadBytes, loadKernelModule, type BytesSource, type DownloadProgress, type FetchInit, type KernelSource } from "./load.ts";
 import { NetStack, type NetBackend, type NetStats, type NetTunnel } from "./net.ts";
 import type { TailscaleClient, TailscaleEvent } from "./tailscale/client.ts";
 import { buildNet, isNetSpec, startTailscale, type DeviceRegistry, type DiskSpec, type NetSpec, type SkippedDisk } from "./devices.ts";
 import { openDisks, type DistroInfo, type DistroSource } from "./distro.ts";
 import { ConsoleOutput } from "./output.ts";
 import { snapshotCpuMismatch, type KernelSnapshot, type SnapshotOptions } from "./snapshot.ts";
-import { checkWorkerOptions, createKernelInWorker, type WorkerKernel } from "./worker-host.ts";
 import type { WorkerEndpoint } from "./worker-protocol.ts";
 import type { KernelTransport } from "./worker-shared.ts";
 
@@ -59,11 +54,12 @@ export type BootProgress =
 export interface CreateKernelOptions {
 	/**
 	 * Resume a snapshot (KernelInstance.snapshot()) instead of booting: the
-	 * same kernel build; initrd, cmdline and memoryMiB are ignored. In
+	 * same kernel build; initrd, cmdline, memoryMiB and codeCacheMiB are
+	 * ignored. In
 	 * worker mode the memory is copied to the worker (see
 	 * WorkerOption.transferRestore). `disks` must be the snapshot's disks,
-	 * unchanged since it was taken (same identity and write generation); otherwise createKernel
-	 * rejects, naming the disk, and the caller can boot normally instead.
+	 * unchanged since it was taken, or CowDisks over the same base images if
+	 * their overlays were captured with forkDisks. createKernel rejects a disk mismatch.
 	 * The devices must be the snapshot's too: display, sound, soundIn, camera, vsock, shm
 	 * and network each given, or not, as when it was taken (a network with
 	 * the same MAC), or createKernel rejects. vsock sessions (spawn(),
@@ -87,6 +83,17 @@ export interface CreateKernelOptions {
 	 */
 	kernel?: KernelSource;
 	/**
+	 * Options for the kernel's fetch(), when it is fetched from a URL: only
+	 * `cache`, its HTTP cache mode, so far. Default `cache`: "default" for
+	 * the bundled kernel, whose URL changes with the package's version (or a
+	 * bundler's hash), so the browser's caching rules are enough and a host
+	 * that answers a revalidation with the whole file (no 304) does not send
+	 * it on every load; "no-cache" for a URL in `kernel`, revalidated on
+	 * every load, so a kernel rebuilt in place under the same URL is fetched
+	 * again. A URL that changes with the content can take "default" too.
+	 */
+	kernelFetch?: FetchInit;
+	/**
 	 * The initramfs (a cpio, optionally gzipped). Default (undefined): the
 	 * one bundled into the kernel, if any; null boots without one.
 	 */
@@ -101,6 +108,27 @@ export interface CreateKernelOptions {
 	memoryMiB?: number;
 	/** Smaller sizes to try in order if memoryMiB cannot be allocated. Default none on Node; DEFAULT_MEMORY_FALLBACK_MIB on the web. */
 	memoryFallbackMiB?: number[];
+	/**
+	 * Swap on zram, a compressed RAM disk (/dev/zram0, lz4), which the base
+	 * initramfs sets up at boot: true = a swap of half the memory, a number
+	 * = that many MiB. It takes memory only for the pages swapped out, at
+	 * about half their size, so the guest fits more than memoryMiB at some
+	 * cost in speed. Adds `kw.zram=` (50% or the MiB) to the command line;
+	 * ignored with `restore`. Not with `zswap`. Default false.
+	 */
+	zram?: boolean | number;
+	/**
+	 * Swap on a file on the data disk (`/data/swapfile`, the ext4 disk
+	 * labelled kwdata among `disks`) behind zswap, which keeps swapped pages
+	 * compressed in memory (lz4, up to a fifth of it) and writes only those
+	 * it evicts to the file: true = a file the size of the memory, a number =
+	 * that many MiB. The base initramfs makes the file (again when the size
+	 * changes) and swaps on it; without a data disk the guest says so and
+	 * has no swap. Adds `zswap.enabled=1 kw.swapfile=` (100% or the MiB) to
+	 * the command line; ignored with `restore`. Not with `zram` (zswap would
+	 * compress what zram compresses again). Default false.
+	 */
+	zswap?: boolean | number;
 	/** Memory type; default: detected from the module. */
 	memory64?: boolean;
 	/**
@@ -122,7 +150,8 @@ export interface CreateKernelOptions {
 	 * path or file: URL (Node), an http(s) URL served with Range support,
 	 * read lazily and never cached across sessions (browsers: relative to
 	 * the page), a disk spec (made read-only: { kind: "file", path } on
-	 * Node, { kind: "http", url }), or a BlockDevice (inline only; wrapped
+	 * Node, { kind: "http", url }, or { kind: "http", parts, partSize } for
+	 * an image split into files), or a BlockDevice (inline only; wrapped
 	 * read-only). The guest never writes it. In a snapshot it is the first
 	 * disk, identified by its content (DistroDisk). Needs an initramfs: the
 	 * bundled one by default, or `initrd`, unless `cmdline` is given. On
@@ -134,7 +163,8 @@ export interface CreateKernelOptions {
 	/**
 	 * Network: a NetBackend (wrapped in a NetStack), a NetStack, any
 	 * NetDevice, or a spec ({ kind: "net", backend: { kind: "direct" } } on
-	 * Node, or { kind: "wisp", servers }). Default: none (the guest has no
+	 * Node, or { kind: "wisp", servers }, or { kind: "offline" }: a device that
+	 * reaches nothing, e.g. to restore a snapshot taken with a network). Default: none (the guest has no
 	 * eth0). The instance closes it (and its backend) when the kernel exits.
 	 * Worker mode takes a spec only. A spec's `tailscale` joins a tailnet
 	 * (Tailscale's code loads only then; its events go to onTailscale).
@@ -166,6 +196,18 @@ export interface CreateKernelOptions {
 	 * bundled initramfs keeps Linux's default (on).
 	 */
 	aslr?: boolean;
+	/**
+	 * The most kwemu's caches of decoded and compiled guest code may
+	 * grow to, in MiB per guest CPU: a whole number from 9 to 24, which
+	 * appends `kw.cache=` to the command line. Default: the kernel's, 24
+	 * unless the guest's memory is small for its CPUs. They start at 9,
+	 * and a CPU whose program keeps compiling code they have just dropped
+	 * (a compiler) takes the rest; 9 keeps them as they start. The memory
+	 * is part of the guest's (`memoryMiB`), which uses it for files and
+	 * programs until a CPU grows; a CPU that grew also keeps more compiled
+	 * code in the host (docs/1.sdk/16.options.md, Code cache).
+	 */
+	codeCacheMiB?: number;
 	/**
 	 * CPUs to give an SMP kernel (a kernel built with CONFIG_SMP; kernel.md,
 	 * SMP): each runs in its own thread on a shared memory, so it needs a
@@ -294,7 +336,7 @@ export interface CreateKernelOptions {
 	 * Host file systems to mount in the guest (mounts.ts): guest paths to a
 	 * file system (an Fs such as MemoryFs or nodeFs(), or a plain object
 	 * tree of files: strings, bytes, functions, subdirectory objects), or to
-	 * { fs, readOnly, timeout, requestTimeout }. Each is served over 9p on
+	 * { fs, readOnly, timeout, requestTimeout, inodes }. Each is served over 9p on
 	 * vsock and mounted by the guest's kw9p, through kwtty, once it answers.
 	 * spawn() and exec() wait for them; if one failed, the calls that waited
 	 * reject with its MountError (it is logged too). Needs vsock (the default).
@@ -331,7 +373,7 @@ export interface CreateKernelOptions {
 	/**
 	 * Guest Vulkan (vk.ts, vk/PROTOCOL.md): the guest's ICD
 	 * (/usr/lib/kw/libvulkan_kw.so, found by the Vulkan loader through
-	 * /usr/share/vulkan/icd.d/kw_icd.json) sends Vulkan over vsock port 1021
+	 * /usr/share/vulkan/icd.d/kw_icd.json) sends Vulkan over vsock port 1018
 	 * to a renderer on this thread's WebGPU device; SPIR-V is translated to
 	 * WGSL by kwvk-naga.wasm (next to the web entry). The device, the
 	 * renderer and the translator load only on the guest's first Vulkan
@@ -709,6 +751,31 @@ export function attachBluetoothController(host: Bluetooth, controller: NonNullab
 	host.attach(controller).catch((e) => log(`[bluetooth] ${(e as Error)?.message ?? e}`));
 }
 
+/** The command line's swap arguments for CreateKernelOptions.zram and zswap, or "" for none. */
+function swapArgs(opts: Pick<CreateKernelOptions, "zram" | "zswap">): string {
+	const size = (v: boolean | number | undefined, all: string) => (v === true ? all : typeof v === "number" && v >= 1 ? String(Math.floor(v)) : "");
+	const zram = size(opts.zram, "50%"), zswap = size(opts.zswap, "100%");
+	if (zram && zswap) throw new BootError("boot", "zram and zswap: choose one (zswap would compress what zram compresses again)");
+	return zram ? ` kw.zram=${zram}` : zswap ? ` zswap.enabled=1 kw.swapfile=${zswap}` : "";
+}
+
+/** The sizes `kw.cache=` takes (the kernel's KW_CPU_SIZE and KW_CPU_SIZE_MAX, in MiB). */
+const CODE_CACHE_MIB = { min: 9, max: 24 };
+
+/** The command line's argument for CreateKernelOptions.codeCacheMiB, or "" for the kernel's default. */
+function codeCacheArg(mib: number | undefined): string {
+	if (mib === undefined) return "";
+	if (!Number.isInteger(mib) || mib < CODE_CACHE_MIB.min || mib > CODE_CACHE_MIB.max)
+		throw new BootError("boot", `codeCacheMiB: ${mib} is not a whole number from ${CODE_CACHE_MIB.min} to ${CODE_CACHE_MIB.max}`);
+	return ` kw.cache=${mib}`;
+}
+
+/** `cmdline` with `arg` (led by a space) as its last kernel argument: what follows a ` -- ` is init's, and the kernel does not parse it. */
+function kernelArg(cmdline: string, arg: string): string {
+	const init = arg ? /(?:^|\s)--(?:\s|$)/.exec(cmdline) : null;
+	return init ? `${cmdline.slice(0, init.index)}${arg} ${cmdline.slice(init.index).trimStart()}` : cmdline + arg;
+}
+
 /** Close a disk built from a spec: its close() (OpfsDisk, DistroDisk, FileDisk) or its store's (a CowDisk). */
 async function closeDisk(d: BlockDevice): Promise<void> {
 	try {
@@ -1027,10 +1094,11 @@ export class KernelInstance implements KernelHandle {
 
 	/**
 	 * Ask the guest to write back all file systems and flush its disks (the
-	 * sync IRQ), e.g. before a page goes away. Resolves true once every
-	 * persistent disk (FileDisk, a CowDisk saved in IndexedDB) has completed
-	 * a flush issued after the call, false after `timeout` ms (default 3000).
-	 * True at once without persistent disks.
+	 * sync IRQ), e.g. before a page goes away. Resolves true once the guest
+	 * has ended a sync that began after the call and the newest flush of
+	 * every persistent disk (FileDisk, a CowDisk saved in IndexedDB) has
+	 * succeeded (Kernel.requestSync()), false after `timeout` ms (default
+	 * 3000). True at once without persistent disks.
 	 */
 	sync(opts: { timeout?: number } = {}): Promise<boolean> {
 		return this.kernel.requestSync(opts);
@@ -1038,9 +1106,9 @@ export class KernelInstance implements KernelHandle {
 
 	/**
 	 * Save the machine (Kernel.snapshot()); resume it with createKernel({
-	 * restore }). Disks are not copied: the snapshot stays restorable only
-	 * while they are unchanged. Without `stop` the guest keeps running, and
-	 * its next disk write ends that; `stop: true` stops the kernel right
+	 * restore }). By default the snapshot stays restorable while the disks
+	 * are unchanged. With `forkDisks`, each restore loads the overlays into
+	 * the CowDisks it is given, over the same base. `stop: true` stops the kernel right
 	 * after the copy (no clean shutdown), the usual way to suspend a machine
 	 * with disks. The devices' host state is saved (display, input, sound,
 	 * shm exports, the network's MAC and its backend's names, such as Wisp's
@@ -1049,11 +1117,12 @@ export class KernelInstance implements KernelHandle {
 	 * sessions survive in the guest and are listed in `ttys` for attach(). Host file systems are:
 	 * each mount's 9p session and the guest's open files on it (not the
 	 * files themselves; restore with the same `mounts`). Rejects while a
-	 * mount or unmount runs, or when a 9p request is in flight at the
-	 * snapshot point. `commit` stores the snapshot while the kernel waits
-	 * at that point, and the kernel stops only once it succeeded (with
-	 * `hold`, or waits on there until told to stop or go on); if it fails
-	 * the guest goes on (SnapshotOptions, SnapshotCommitError).
+	 * mount or unmount runs, or when a 9p request is still in flight at the
+	 * snapshot point after a few tries (Kernel.snapshot()). `commit` stores
+	 * the snapshot while the kernel waits at that point, and the kernel
+	 * stops only once it succeeded (with `hold`, or waits on there until
+	 * told to stop or go on); if it fails the guest goes on
+	 * (SnapshotOptions, SnapshotCommitError).
 	 */
 	snapshot(opts: SnapshotOptions = {}): Promise<KernelSnapshot> {
 		const why = this.#mounts.snapshotBlocker();
@@ -1080,7 +1149,7 @@ export class KernelInstance implements KernelHandle {
 			cpus: k.cpus,
 			cpuLimit: k.cpuLimit && { ...k.cpuLimit },
 			compileMs: this.#compileMs,
-			block: { ...k.block.stats },
+			block: k.block.allStats(),
 			jit: k.jitStatsAll(),
 			jitCpus: k.cpus > 1 ? k.jitStatsPerCpu() : undefined,
 			kwemu: k.jit.kwemuStats(),
@@ -1187,16 +1256,21 @@ export class KernelInstance implements KernelHandle {
 	}
 }
 
-/**
- * createKernel() for a platform (the entries export it bound): a
- * KernelInstance, or with `worker: true` a WorkerKernel.
- */
-export function createKernelOn(platform: Platform, opts: CreateKernelOptions & { worker: true }): Promise<WorkerKernel>;
-export function createKernelOn(platform: Platform, opts?: CreateKernelOptions & { worker?: false }): Promise<KernelInstance>;
-export function createKernelOn(platform: Platform, opts?: CreateKernelOptions & WorkerOption): Promise<KernelHandle>;
-export async function createKernelOn(platform: Platform, opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {
+interface BootContext {
+	vopt: boolean | VsockOption;
+	raw: VsockOption["raw"];
+	mounts: ReturnType<typeof parseMounts>;
+	commands: ReturnType<typeof parseCommands>;
+	progress: (stage: BootProgress) => void;
+	log: (msg: string) => void;
+}
+
+/** Normalize boot options and check the snapshot before preparing any devices. */
+export function prepareKernelBoot<T extends CreateKernelOptions>(opts: T): BootContext & { options: T } {
 	if (typeof WebAssembly !== "object" || typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")
 		throw new BootError("support", "This engine has no JSPI (WebAssembly.Suspending / WebAssembly.promising), which the kernel needs");
+	swapArgs(opts); // zram and zswap together reject before anything is built
+	codeCacheArg(opts.codeCacheMiB); // and so does a size the kernel does not take
 	const restoring = opts.restore;
 	// transferRestore hands a snapshot's memory to one restore: detached, or left empty when shared.
 	if (restoring && !restoring.memory.byteLength && !restoring.memory.buffer.byteLength)
@@ -1207,7 +1281,7 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 		const why = snapshotCpuMismatch(restoring, Math.max(1, Math.floor(opts.cpus ?? 1)));
 		if (why) throw new BootError("boot", `snapshot: ${why}`);
 	}
-	const { signal, onProgress } = opts;
+	const { onProgress } = opts;
 	const progress = (p: BootProgress) => { try { onProgress?.(p); } catch {} };
 	const vopt = opts.vsock ?? true;
 	const raw = typeof vopt === "object" ? vopt.raw : undefined;
@@ -1219,39 +1293,38 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 		throw new BootError("boot", `snapshot: it has host file systems (${savedMounts.mounts.map((m) => m.path).join(", ")}), which do not resume with vsock.raw`);
 	const mountsWhy = opts.restore && !raw && snapshotMountMismatch(savedMounts, mounts);
 	if (mountsWhy) throw new BootError("boot", `snapshot: ${mountsWhy}`);
-	// gl (and gpu): before the boot, as the device offers virgl when the driver probes; the renderer
-	// itself loads on the guest's first GL use unless gl.eager (gl.ts).
-	const glPrep = prepareGl(opts.gl, !!opts.gpu, !!vopt && !raw, platform.glModule?.(), opts.log ?? ((m: string) => console.error(m)), !!opts.restore);
-	// vk: nothing loads before the guest's first Vulkan instance (vk.ts).
-	const vkPrep = prepareVk(opts.vk, !!vopt && !raw, platform.vk?.(), opts.log ?? ((m: string) => console.error(m)));
-	// va: nothing is asked of WebCodecs before the guest's first VA-API connection (va.ts).
-	const vaPrep = prepareVa(opts.va, !!vopt && !raw, opts.log ?? ((m: string) => console.error(m)));
-	// a camera source that probes an encoder (js/web/camera.ts) says what it makes before the kernel asks (camera.ts)
-	await prepareCamera(opts.camera, opts.log ?? ((m: string) => console.error(m)));
-	// the camera's frames, kept for the VA encoder on the thread of the VA host and the camera's source (camera.ts CameraFrameStore)
-	const cameraStore = vaPrep && vaPrep.opts.camera !== false && typeof opts.camera === "object" && opts.camera.read ? new CameraFrameStore() : undefined;
-	if (opts.worker) {
-		checkWorkerOptions(platform, opts);
-		const vm = await createKernelInWorker(platform, opts, progress, glPrep?.gpu, mounts, cameraStore);
-		if (opts.distro !== undefined && vm.vsock) watchDefaultUser(vm.vsock, opts.log ?? ((m: string) => console.error(m)));
-		if (vm.serial) attachSerialBackends(vm.serial, typeof opts.serial === "object" ? opts.serial.attach : undefined, opts.log ?? ((m: string) => console.error(m)));
-		if (vm.bluetooth && typeof opts.bluetooth === "object" && opts.bluetooth.attach) attachBluetoothController(vm.bluetooth, opts.bluetooth.attach, opts.log ?? ((m: string) => console.error(m)));
-		if (vm.usb) attachUsbBackends(vm.usb, typeof opts.usb === "object" ? opts.usb.attach : undefined, opts.log ?? ((m: string) => console.error(m)));
-		vm.startMounts(mounts);
-		vm.startCommands(commands);
-		vm.attachGl(startGl(glPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m))));
-		vm.attachVk(startVk(vkPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m))));
-		vm.attachVa(startVa(vaPrep, vm.vsock, opts.log ?? ((m: string) => console.error(m)), glPrep?.gpu, cameraStore));
-		opts = { ...opts, restore: undefined }; // see the end
-		return vm;
-	}
+	return { options: opts, vopt, raw, mounts, commands, progress, log: opts.log ?? ((m) => console.error(m)) };
+}
+
+/** Inside the kernel worker, renderers and the vsock services are on its owner. */
+export async function bootWorkerKernel(
+	platform: Omit<Platform, "spawnWorker" | "glModule" | "vk">,
+	options: Omit<CreateKernelOptions, "gl" | "vk" | "va" | "mounts" | "commands">,
+): Promise<KernelInstance> {
+	const { options: opts, ...context } = prepareKernelBoot(options);
+	await prepareCamera(opts.camera, context.log);
+	return bootLocalKernel(platform, opts, context);
+}
+
+interface InlineGraphics {
+	cameraStore?: CameraFrameStore;
+	createGpuBackend?: () => GpuBackend;
+	attach(instance: KernelInstance): void;
+}
+
+/** Boot on this thread. Only the inline SDK entry supplies renderer hosts. */
+export async function bootLocalKernel(
+	platform: Platform, opts: CreateKernelOptions,
+	{ vopt, raw, mounts, commands, progress, log }: BootContext, graphics?: InlineGraphics,
+): Promise<KernelInstance> {
+	const { signal } = opts;
 	const loadOpts = { signal, readFile: platform.readFile, onProgress: progress };
 
 	const t0 = performance.now();
 	const kernelSource = opts.kernel ?? platform.defaultKernel();
 	if (!(kernelSource instanceof WebAssembly.Module)) progress({ stage: "compile" });
 	const [module, initrdBytes] = await Promise.all([
-		loadKernelModule(kernelSource, { ...loadOpts, what: "kernel", smp: (opts.cpus ?? 1) > 1 }),
+		loadKernelModule(kernelSource, { ...loadOpts, what: "kernel", smp: (opts.cpus ?? 1) > 1, fetch: kernelFetchOf(opts) }),
 		opts.initrd == null ? opts.initrd : loadBytes(opts.initrd, { ...loadOpts, what: "initrd" }),
 	]);
 	const compileMs = kernelSource instanceof WebAssembly.Module ? 0 : performance.now() - t0;
@@ -1260,7 +1333,6 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 
 	const bundled = bundledBoot(module);
 	const initrd = initrdBytes === undefined ? bundled.initrd ?? null : initrdBytes;
-	const log = opts.log ?? ((m: string) => console.error(m));
 	const devCtx = { module, log, onDiskError: (i: number, e: unknown) => { try { opts.onDiskError?.(i, e); } catch {} } };
 	if (opts.distro !== undefined && !initrd && opts.cmdline === undefined && !opts.restore)
 		throw new BootError("boot", "distro: the kernel has no initramfs to mount it (use the bundled kernel, unkernel.wasm, or pass initrd or cmdline)");
@@ -1274,9 +1346,10 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 		await Promise.all(owned.map(closeDisk));
 		throw new BootError("boot", `disks: ${disks.length} disks${distro ? " (the distro image included)" : ""}, and the kernel takes at most ${MAX_DEVS}`);
 	}
-	const cmdline = (opts.cmdline ?? (initrdBytes === undefined && bundled.initrd && bundled.cmdline ? bundled.cmdline
-		: disks.length && !initrd ? "console=hvc0 root=/dev/wda rw" : "console=hvc0 rdinit=/init"))
+	const initArgs = (opts.cmdline ?? (initrdBytes === undefined && bundled.initrd && bundled.cmdline ? bundled.cmdline
+		: disks.length && !initrd ? "console=hvc0 root=/dev/wda rw" : "console=hvc0 rdinit=/init")) + swapArgs(opts)
 		+ (opts.aslr ? " kw.aslr=1" : "");
+	const cmdline = kernelArg(initArgs, codeCacheArg(opts.codeCacheMiB));
 
 	let tailscale: TailscaleClient | undefined;
 	let net: NetDevice | undefined;
@@ -1340,9 +1413,9 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 			sound: opts.sound,
 			soundIn: opts.soundIn,
 			camera: opts.camera,
-			cameraStore,
+			cameraStore: graphics?.cameraStore,
 			gpu: !!opts.gpu,
-			gpuBackend: opts.gpuBackend ?? (glPrep?.gpu && new VirglGpuBackend(inlineGpuLink(glPrep.gpu), log)),
+			gpuBackend: opts.gpuBackend ?? graphics?.createGpuBackend?.(),
 			vsock: !!vopt,
 			onVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),
 			onVsockInit: raw ? raw.onInit : vsock && ((cid, rxMax) => vsock.deviceReady(cid, rxMax)),
@@ -1400,7 +1473,7 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 		}
 	}
 
-	const booting = kernel.boot();
+	const booting = kernel.boot(signal);
 	// `signal` aborts the boot until createKernel() resolves, and has no effect after.
 	let onAbort: (() => void) | undefined;
 	const aborted = signal && new Promise<void>((resolve) => {
@@ -1430,9 +1503,7 @@ export async function createKernelOn(platform: Platform, opts: CreateKernelOptio
 	const tsSpec = isNetSpec(opts.net) ? opts.net.tailscale : undefined;
 	if (tailscale && vsock && tsSpec?.guestAddress !== false)
 		tailscale.attachGuest((script, sig) => instance.exec("sh", ["-c", script], { signal: sig, user: "root" }) as Promise<{ exitCode: number | null; stdout: string; stderr: string }>);
-	instance.attachGl(startGl(glPrep, vsock, log));
-	instance.attachVk(startVk(vkPrep, vsock, log));
-	instance.attachVa(startVa(vaPrep, vsock, log, glPrep?.gpu, cameraStore));
+	graphics?.attach(instance);
 	// The closures made here (progress, write, ...) live as long as the kernel and keep this scope, `opts`
 	// with it: the snapshot goes, so that a caller who drops it once this resolved does not hold it here.
 	opts = { ...opts, restore: undefined };

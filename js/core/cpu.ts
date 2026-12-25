@@ -12,12 +12,16 @@
 // CPU shares, console-ring.ts), panic text (posted to CPU 0's host), and
 // kwemu's JIT tier: this CPU's kwemu compiles what it
 // finds hot into this instance's own function table (jit.ts), whose
-// counters it mirrors for CPU 0's stats(). Its idle blocks the thread in
+// counters it mirrors for CPU 0's stats(). The one device call it serves is
+// kwblk's submit, for reads of disks that its platform can read on this
+// thread (block.ts, F_ANY_CPU; CpuHooks); it hands the rest back to the
+// kernel, which sends them to CPU 0. Its idle blocks the thread in
 // the kernel itself (memory.atomic.wait32 on its word of pending
 // interrupts), so nothing here waits. Any other import is a kernel bug on
 // this CPU: it ends the session.
 // Universal: no node: imports, no DOM.
 
+import { DirectBlocks, type DirectDisk, type DirectReader, type DirectReadSpec } from "./block.ts";
 import { ConsoleRing, type ConsoleBatch, type ConsoleFull } from "./console-ring.ts";
 import { JitHost } from "./jit.ts";
 import { ERRNO, STACK_DROPPED, dropStack, never, stackDropped, yieldToEventLoop } from "./wasi.ts";
@@ -62,7 +66,7 @@ export interface CpuInit {
 	/** The idle task (kw_secondary_entry's argument), unless `go` brings it. */
 	idle: bigint;
 	/**
-	 * A thread started before the kernel asks for it (Kernel.startCpu()):
+	 * A thread started before the kernel asks for it (Kernel.prestartCpus()):
 	 * it instantiates the module, then waits until [0] is 1 (wasm_cpu_start)
 	 * and takes the idle task from the BigInt64 at [1] (bytes 8..15). One
 	 * that fails before then sets [0] to 2 (compareExchange, as the host).
@@ -90,16 +94,20 @@ export interface CpuInit {
 	 */
 	irqWord0: number;
 	/**
-	 * The guest's monotonic clock reads `performance.timeOrigin +
-	 * performance.now() - epochMs` (ms) on every thread: CPU 0's clock.
+	 * CPU 0's thread's performance.timeOrigin. The guest's monotonic clock
+	 * reads `performance.now() + (performance.timeOrigin - timeOrigin) +
+	 * clock[0]` (ms) on every thread. In Node every thread has the same
+	 * timeOrigin, so that is CPU 0's very sum and readings never go back
+	 * across CPUs; adding the origin itself (about 1.8e12 ms) would round
+	 * the clock to 244 ns.
 	 */
-	epochMs: number;
+	timeOrigin: number;
 	/**
-	 * epochMs on a SharedArrayBuffer ([0]), read instead of it where given:
+	 * WasiHost.monoOffset on a SharedArrayBuffer ([0]):
 	 * Kernel.advanceClock() moves it while the kernel waits at a snapshot
 	 * point (every CPU held, none reading it).
 	 */
-	clock?: Float64Array;
+	clock: Float64Array;
 	/** Offer kwemu's JIT tier on this CPU (KernelConfig.jit). */
 	jit: boolean;
 	/** The memory is a memory64 one (the JIT's modules import it as such). */
@@ -110,6 +118,16 @@ export interface CpuInit {
 	console: SharedArrayBuffer;
 	/** What a full ring makes this CPU do: wait for the reader, or post the records to CPU 0's host. */
 	consoleFull: ConsoleFull;
+	/** Disks whose reads this CPU's host may serve itself (BlockHost.directDisks; block.ts, F_ANY_CPU). */
+	blocks?: DirectDisk[];
+	/** Where this CPU counts those reads (DIRECT_COUNTER_WORDS on a SharedArrayBuffer), for CPU 0's stats. */
+	blockCounters?: Float64Array;
+}
+
+/** What the platform's CPU entry adds (Node: cpu-entry.ts). */
+export interface CpuHooks {
+	/** Open a disk of CpuInit.blocks for synchronous reads on this thread, or undefined if this platform cannot. */
+	openDirectRead?(spec: DirectReadSpec): DirectReader | undefined;
 }
 
 /** Messages from a CPU to CPU 0's host. */
@@ -199,8 +217,9 @@ const CLOCK_THREAD_CPUTIME = 3;
 const IPI_STOP = 1 << 26;
 
 /** Run CPU `init.cpu` on this thread until the session ends (the owner terminates the thread). */
-export async function runCpu(init: CpuInit, port: CpuPort): Promise<void> {
+export async function runCpu(init: CpuInit, port: CpuPort, hooks: CpuHooks = {}): Promise<void> {
 	const { cpu, memory, module, clock } = init;
+	const originDelta = performance.timeOrigin - init.timeOrigin;
 	const i32 = new Int32Array(memory.buffer);
 	// The session ends here: stop CPU 0 (the stop IPI, which the kernel
 	// takes even while spinning with interrupts off), which may wait for
@@ -254,7 +273,7 @@ export async function runCpu(init: CpuInit, port: CpuPort): Promise<void> {
 				return ERRNO.SUCCESS;
 			}
 			if (id > CLOCK_THREAD_CPUTIME) return ERRNO.INVAL;
-			const ns = Math.round((performance.timeOrigin + performance.now() - (clock ? clock[0]! : init.epochMs)) * 1e6);
+			const ns = Math.round((performance.now() + originDelta + clock[0]!) * 1e6);
 			const v = dv();
 			v.setUint32(time, ns >>> 0, true);
 			v.setUint32(time + 4, Math.floor(ns / 4294967296), true);
@@ -305,6 +324,7 @@ export async function runCpu(init: CpuInit, port: CpuPort): Promise<void> {
 			return never();
 		}),
 	};
+	const blocks = new DirectBlocks(init.blocks, hooks.openDirectRead, init.blockCounters);
 	// This instance's own table (attached below, before the kernel runs
 	// here) and its own modules: kwemu's state for this CPU is used only
 	// by this instance.
@@ -317,6 +337,9 @@ export async function runCpu(init: CpuInit, port: CpuPort): Promise<void> {
 		wasm_cpu_count: (): number => init.cpus,
 		wasm_cpu_start: (): number => -38, // ENOSYS: only CPU 0 starts CPUs
 		...jit.imports(),
+		// kwblk on this CPU: reads of F_ANY_CPU disks, served here; anything
+		// else goes back to the kernel, which hands it to CPU 0.
+		wasm_driver_block_submit: (req: bigint): number => blocks.submit(dv(), u8(), req, (msg) => port.post({ t: "log", msg: `CPU ${cpu}: ${msg}` })),
 		// A task started on a fresh stack on another CPU: its old one here never runs again.
 		wasm_stack_drop(task: bigint): void {
 			dropStack(resumers, task);
