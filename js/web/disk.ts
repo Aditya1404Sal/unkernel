@@ -20,6 +20,8 @@ const BLOCK = 4096;
 // ("identity": what the blocks belong to; "initialized": a seeded data disk;
 // "uid": a random id, new whenever the store is created, seeded or cleared
 // (a seed given a snapshot's uid takes that one, importDataDisk());
+// "nextUid": after such a seed, the new id the first write generation takes,
+// saved with it, so only that snapshot matches the imported disk;
 // "gen": the disk's write generation, saved in the same transaction as the
 // blocks, which machine snapshots check, see core/block.ts).
 //
@@ -137,21 +139,22 @@ export class IdbStore implements OverlayStore {
 	async open(identity: string, { onMismatch = "refuse", write = true }: { onMismatch?: "clear" | "refuse"; write?: boolean } = {}): Promise<StoreIndex> {
 		const res = await this.#run<StoreIndex>(["blocks", "meta"], write ? "readwrite" : "readonly", async (tx) => {
 			const blocks = tx.objectStore("blocks"), meta = tx.objectStore("meta");
-			let [id, init, gen, uid0] = await Promise.all([reqP(meta.get("identity")), reqP(meta.get("initialized")),
-				reqP(meta.get("gen")), reqP(meta.get("uid"))]);
+			let [id, init, gen, uid0, next] = await Promise.all([reqP(meta.get("identity")), reqP(meta.get("initialized")),
+				reqP(meta.get("gen")), reqP(meta.get("uid")), reqP(meta.get("nextUid"))]);
 			// A reset that was cut off before its blocks were deleted (clear()):
 			// the disk is empty, and a writer finishes the job here.
 			if (await reqP(meta.get("reset"))) {
 				if (!write) return { keys: new Set(), initialized: false, gen: 0 };
 				blocks.clear();
 				meta.clear();
-				id = init = gen = uid0 = undefined;
+				id = init = gen = uid0 = next = undefined;
 			}
 			if (id !== undefined && id !== identity) {
 				if (onMismatch !== "clear" || !write) return { keys: new Set(), initialized: !!init, mismatch: String(id) };
 				blocks.clear();
 				meta.delete("initialized");
 				meta.delete("gen");
+				meta.delete("nextUid");
 				const uid = newUid();
 				meta.put(uid, "uid");
 				meta.put(identity, "identity");
@@ -161,7 +164,8 @@ export class IdbStore implements OverlayStore {
 			let uid = typeof uid0 === "string" ? uid0 : undefined;
 			if (uid === undefined && write) meta.put(uid = newUid(), "uid");
 			const keys = await reqP(blocks.getAllKeys());
-			return { keys: new Set(keys as number[]), initialized: !!init, gen: typeof gen === "number" ? gen : 0, uid };
+			return { keys: new Set(keys as number[]), initialized: !!init, gen: typeof gen === "number" ? gen : 0, uid,
+				...(typeof next === "string" ? { nextUid: next } : {}) };
 		});
 		if (res.cleared !== undefined) {
 			this.log(`[host] ${this.name}: THE SAVED CHANGES WERE DROPPED: they belong to another image ` +
@@ -194,13 +198,18 @@ export class IdbStore implements OverlayStore {
 		});
 	}
 
-	/** One transaction: put [block, data] pairs, delete block numbers, and record the write generation if given. */
-	async save(puts: Array<[number, Uint8Array]>, dels: number[] = [], meta?: { gen: number }): Promise<void> {
+	/** One transaction: put [block, data] pairs, delete block numbers, and record the write generation if given (with the uid it takes, StoreIndex.nextUid). */
+	async save(puts: Array<[number, Uint8Array]>, dels: number[] = [], meta?: { gen: number; uid?: string }): Promise<void> {
 		await this.#run(meta ? ["blocks", "meta"] : "blocks", "readwrite", (tx) => {
 			const s = tx.objectStore("blocks");
 			for (const [b, v] of puts) s.put(v, b); // structured clone happens here
 			for (const b of dels) s.delete(b);
-			if (meta) tx.objectStore("meta").put(meta.gen, "gen");
+			if (!meta) return;
+			const m = tx.objectStore("meta");
+			m.put(meta.gen, "gen");
+			if (meta.uid === undefined) return;
+			m.put(meta.uid, "uid");
+			m.delete("nextUid");
 		});
 	}
 
@@ -208,9 +217,12 @@ export class IdbStore implements OverlayStore {
 	 * One transaction: replace everything with these blocks and mark the
 	 * store initialized, with a new uid and generation 0, or with `uid` and
 	 * `gen` given: the disk of a machine snapshot that recorded them
-	 * (importDataDisk()). Returns the uid.
+	 * (importDataDisk()), until its first write generation, which takes a
+	 * new uid ("nextUid"). Returns the uid.
 	 */
-	async seed(entries: Iterable<[number, Uint8Array]>, identity: string, { uid = newUid(), gen }: { uid?: string; gen?: number } = {}): Promise<string> {
+	async seed(entries: Iterable<[number, Uint8Array]>, identity: string, { uid, gen }: { uid?: string; gen?: number } = {}): Promise<string> {
+		const adopted = uid !== undefined;
+		uid ??= newUid();
 		await this.#run(["blocks", "meta"], "readwrite", (tx) => {
 			const s = tx.objectStore("blocks"), meta = tx.objectStore("meta");
 			s.clear();
@@ -218,6 +230,8 @@ export class IdbStore implements OverlayStore {
 			meta.put(identity, "identity");
 			meta.put(true, "initialized");
 			meta.put(uid, "uid");
+			if (adopted) meta.put(newUid(), "nextUid");
+			else meta.delete("nextUid");
 			if (gen) meta.put(gen, "gen");
 			else meta.delete("gen");
 			meta.delete("reset");
@@ -262,12 +276,13 @@ export class IdbStore implements OverlayStore {
 	}
 
 	/** The meta record, read-only (nothing created but the empty database). */
-	async meta(): Promise<{ identity?: string; initialized: boolean; uid?: string; gen: number; reset: boolean; fenced?: string }> {
+	async meta(): Promise<{ identity?: string; initialized: boolean; uid?: string; nextUid?: string; gen: number; reset: boolean; fenced?: string }> {
 		return this.#run("meta", "readonly", async (tx) => {
 			const meta = tx.objectStore("meta");
-			const [id, init, uid, gen, reset, fenced] = await Promise.all(["identity", "initialized", "uid", "gen", "reset", "fenced"].map((k) => reqP(meta.get(k))));
+			const [id, init, uid, next, gen, reset, fenced] = await Promise.all(["identity", "initialized", "uid", "nextUid", "gen", "reset", "fenced"].map((k) => reqP(meta.get(k))));
 			return {
 				identity: id === undefined ? undefined : String(id), initialized: !!init, uid: typeof uid === "string" ? uid : undefined,
+				nextUid: typeof next === "string" ? next : undefined,
 				gen: typeof gen === "number" ? gen : 0, reset: !!reset, fenced: typeof fenced === "string" ? fenced : undefined,
 			};
 		});
@@ -653,7 +668,9 @@ async function warnOtherVersions(name: string, version: string, log: (msg: strin
  * Nothing checks it: with another image (another disk, or this one from
  * before or after the snapshot) the snapshot restores, and the restored
  * kernel's caches, which do not match the blocks, corrupt its file systems
- * at the first writes.
+ * at the first writes. The disk keeps that uid only until it is written:
+ * the first write takes a new one (each import its own), so a later
+ * snapshot of this disk never matches the disk of another import.
  */
 export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = DATA_DISK_NAME, version = DATA_DISK_VERSION, size, log, backend = "idb", waitMs, dir, uid, gen }: DataDiskNameOptions & { size?: number; waitMs?: number; uid?: string; gen?: number } = {}): Promise<{ size: number; blocks: number; uid: string }> {
 	const img = decodeKwsparse(await gunzipIfNeeded(bytes));
@@ -666,7 +683,7 @@ export async function importDataDisk(bytes: Uint8Array | ArrayBuffer, { name = D
 	if (backend === "opfs") {
 		const disk = await openOpfsDisk(name, version, { dir, log, waitMs });
 		try {
-			await disk.format({ identity, size: img.size, image: img, origin: "imported", uid, gen });
+			await disk.format({ identity, size: img.size, image: img, origin: "imported", uid, gen, ...(uid !== undefined ? { nextUid: newUid() } : {}) });
 			return { size: img.size, blocks: img.indices.length, uid: disk.uid! };
 		} finally {
 			disk.close();
@@ -901,7 +918,7 @@ export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DI
 			if (need > free) throw new DataDiskSpaceError(need, free);
 		}
 		const keep = m.uid !== undefined;
-		await disk.beginFormat({ identity, size, uid: m.uid, gen: keep ? m.gen : 0, origin: "migrated", from: `IndexedDB ${store.name}` });
+		await disk.beginFormat({ identity, size, uid: m.uid, gen: keep ? m.gen : 0, nextUid: keep ? m.nextUid : undefined, origin: "migrated", from: `IndexedDB ${store.name}` });
 		let done = 0;
 		onProgress?.({ done, total });
 		for (let from = 0; ;) {

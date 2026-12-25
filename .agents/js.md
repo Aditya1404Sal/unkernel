@@ -249,7 +249,9 @@ parts that are easy to get wrong.
   wrote it since the snapshot: not the guest running on, not a later boot,
   not another program. CowDisk with a store saves the generation in the
   same transaction as the blocks (`OverlayStore.save()`'s `meta`;
-  `StoreIndex.gen` and `uid`); its seal takes the dirty blocks
+  `StoreIndex.gen` and `uid`; a store's `nextUid`, after an import with a
+  snapshot's uid, becomes the disk's uid with its first new generation
+  and is saved with it); its seal takes the dirty blocks
   synchronously (no flush can be queued: nothing is in flight) and saves
   them as the next save in the chain, so later guest writes go to later
   saves. OpfsDisk keeps it in its header, written and flushed before the
