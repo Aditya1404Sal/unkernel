@@ -13,6 +13,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { gzipSync } from "node:zlib";
 import { BaseDisk, CowDisk, DirectBlocks, HttpBase, SUBMIT_DEFER, SparseBase, ZeroBase, type BlockDevice, type DiskBase, type DiskSnapshotState, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
 import { decodeSnapshot, encodeSnapshot, restoreSnapshotMemory, snapshotDiskMismatch } from "../js/core/snapshot.ts";
@@ -1057,6 +1058,146 @@ test("snapshots: FileDisk keeps its write generation in a sidecar file once a sn
 		const ro2 = new FileDisk(file, { readOnly: true });
 		assert.equal(snapshotDiskMismatch([r1], [ro2]), null);
 		ro2.close();
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: of two FileDisks of one image at one generation, only the first to write it goes on", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		const snap = d.snapshotSeal().state;
+		d.close();
+		// Two machines restored from the snapshot: both find the disk as it was.
+		const a = new FileDisk(file), b = new FileDisk(file);
+		assert.equal(snapshotDiskMismatch([snap], [a]), null);
+		assert.equal(snapshotDiskMismatch([snap], [b]), null);
+		a.write(0, [fill(1)]);
+		const taken = /another machine has written this image or taken a snapshot of it/;
+		for (let i = 0; i < 2; i++) assert.throws(() => b.write(0, [fill(2)]), taken);
+		assert.throws(() => b.snapshotSeal(), taken);
+		assert.equal(fs.readFileSync(file)[0], 1, "the first one's data");
+		// The first goes on, through a snapshot of its own too.
+		a.write(B, [fill(1)]);
+		const s2 = a.snapshotSeal().state;
+		a.write(2 * B, [fill(1)]);
+		assert.equal(a.gen, s2.gen + 1);
+		assert.deepEqual(JSON.parse(fs.readFileSync(a.sidecar, "utf8")), { uid: a.uid, gen: a.gen });
+		a.close();
+		b.close();
+		assert.deepEqual(fs.readdirSync(dir).sort(), ["disk.img", "disk.img.kwsnap"], "no lock left");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: a FileDisk takes over the sidecar lock of a process that died with it", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		d.snapshotSeal();
+		fs.writeFileSync(`${d.sidecar}.lock`, "");
+		// A clock that goes 100 ms on each time it is read, so the wait is short.
+		let clock = 0;
+		const now = t.mock.method(performance, "now", () => (clock += 100));
+		d.write(0, [fill(1)]);
+		now.mock.restore();
+		assert.ok(clock > 5000, "not before the lock has been there for a while");
+		assert.equal(d.gen, 1);
+		assert.equal(fs.existsSync(`${d.sidecar}.lock`), false);
+		d.close();
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: a FileDisk whose sidecar was written but not synced can write again", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		const snap = d.snapshotSeal().state;
+		const other = new FileDisk(file);
+		const sync = t.mock.method(fs, "fdatasyncSync", () => { throw new Error("sync failed"); });
+		for (let i = 0; i < 2; i++) assert.throws(() => d.write(0, [fill(1)]), /sync failed/);
+		assert.equal(fs.readFileSync(file)[0], 0, "no data before its generation is durable");
+		sync.mock.restore();
+		d.write(0, [fill(1)]);
+		assert.equal(fs.readFileSync(file)[0], 1);
+		assert.ok(d.gen > snap.gen);
+		assert.deepEqual(JSON.parse(fs.readFileSync(d.sidecar, "utf8")), { uid: d.uid, gen: d.gen });
+		assert.throws(() => other.write(0, [fill(2)]), /another machine has written this image/);
+		d.close();
+		other.close();
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: of two FileDisks that wait for one stale sidecar lock, only one writes", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		d.snapshotSeal();
+		d.close();
+		const lock = `${d.sidecar}.lock`;
+		fs.writeFileSync(lock, "");
+		// Worker 0 stops right before it removes the stale lock, until worker 1
+		// has passed the generation check; worker 1 stops there until worker 0
+		// is done. Each goes on after a while if the other cannot get there.
+		// Once both have found the stale lock, their clocks jump past the wait
+		// for it; any later lock is waited for in real time.
+		const flags = new Int32Array(new SharedArrayBuffer(12)); // worker 1 checked, worker 0 done, workers at the stale lock
+		const code = `
+			const { parentPort, workerData: { url, file, sidecar, lock, flags, id } } = require("node:worker_threads");
+			const fs = require("node:fs");
+			const set = (i) => { Atomics.store(flags, i, 1); Atomics.notify(flags, i); };
+			const { rmSync, openSync } = fs;
+			let stopped = false;
+			if (id === 0) fs.rmSync = (p, o) => {
+				if (p === lock && !stopped) { stopped = true; Atomics.wait(flags, 0, 0, 2000); }
+				return rmSync(p, o);
+			};
+			else fs.openSync = (p, ...a) => {
+				if (p === sidecar && a[0] === "w") { set(0); Atomics.wait(flags, 1, 0, 2000); }
+				return openSync(p, ...a);
+			};
+			import(url).then(({ FileDisk }) => {
+				const disk = new FileDisk(file);
+				const now = performance.now.bind(performance);
+				let reads = 0; // the first is before the lock is tried, the second after it was found
+				performance.now = () => {
+					if (++reads === 2) {
+						if (Atomics.add(flags, 2, 1) === 0) Atomics.wait(flags, 2, 1);
+						else Atomics.notify(flags, 2);
+					}
+					return now() + (reads > 2 ? 5001 : 0);
+				};
+				let error = null;
+				try { disk.write(0, [new Uint8Array(512).fill(id + 1)]); } catch (e) { error = e.message; }
+				if (id === 0) set(1);
+				disk.close();
+				parentPort.postMessage(error);
+			});`;
+		const url = new URL("../js/node/disk.ts", import.meta.url).href;
+		const errors = await Promise.all([0, 1].map((id) => new Promise<string | null>((resolve, reject) => {
+			const w = new Worker(code, { eval: true, workerData: { url, file, sidecar: d.sidecar, lock, flags, id } });
+			w.once("message", resolve);
+			w.once("error", reject);
+		})));
+		const refused = errors.filter((e) => e !== null);
+		assert.equal(refused.length, 1, "exactly one is refused");
+		assert.match(refused[0]!, /another machine has written this image/);
+		assert.equal(fs.readFileSync(file)[0], errors.indexOf(null) + 1, "the other one's data");
+		assert.deepEqual(fs.readdirSync(dir).sort(), ["disk.img", "disk.img.kwsnap"], "no lock left");
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
