@@ -13,17 +13,44 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { gzipSync } from "node:zlib";
-import { CowDisk, HttpBase, SparseBase, ZeroBase, type BlockDevice, type DiskBase, type DiskSnapshotState, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
-import { restoreSnapshotMemory, snapshotDiskMismatch } from "../js/core/snapshot.ts";
+import { BaseDisk, CowDisk, DirectBlocks, HttpBase, HttpPartsBase, SUBMIT_DEFER, SparseBase, ZeroBase, type BlockDevice, type DiskBase, type DiskSnapshotState, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
+import { webDevices } from "../js/web/devices.ts";
+import { decodeSnapshot, encodeSnapshot, restoreSnapshotMemory, snapshotDiskMismatch } from "../js/core/snapshot.ts";
 import { decodeKwsparse, encodeKwsparse, isZeroBlock, readKwsparse } from "../js/core/kwsparse.ts";
+import { createKernel } from "../js/node.ts";
 import { IRQ_SYNC, Kernel } from "../js/core/kernel.ts";
 import { isZeroBytes } from "../js/core/zero-scan.ts";
 import { FileBase, FileDisk, createImageFromKwsparse } from "../js/node/disk.ts";
 import { buildDisks, coreDevices, type DeviceRegistry, type DiskSpec } from "../js/core/devices.ts";
 import { openDisks } from "../js/core/distro.ts";
+import { until } from "./net-helpers.ts";
 
 const B = 4096;
+
+test("http disk parts: a spec reads across part boundaries and stays read-only", async (t) => {
+	const partSize = 2048;
+	const img = Uint8Array.from({ length: 5120 }, (_, i) => (i * 7 + (i >> 8)) & 255);
+	const urls = ["https://example.invalid/disk.0", "https://example.invalid/disk.1", "https://example.invalid/disk.2"];
+	t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+		const i = urls.indexOf(url);
+		assert.ok(i >= 0, `unexpected part ${url}`);
+		const part = img.subarray(i * partSize, (i + 1) * partSize);
+		const m = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get("range") ?? "")!;
+		const start = Number(m[1]), end = Math.min(Number(m[2]), part.length - 1);
+		return new Response(part.slice(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${part.length}`, etag: `"part-${i}"` } });
+	});
+	const spec: DiskSpec = { kind: "http", parts: urls, partSize, chunkSize: 512 };
+	const { disks } = await buildDisks([structuredClone(spec)], coreDevices, diskCtx());
+	const disk = disks[0]!;
+	assert.equal(disk.size, img.length);
+	assert.equal(disk.readOnly, true);
+	const views = [new Uint8Array(64), new Uint8Array(3000)];
+	await disk.read(2000, views);
+	assert.deepEqual(Buffer.concat(views), Buffer.from(img.subarray(2000, 5064)));
+	assert.throws(() => disk.write(0, [new Uint8Array(512)]), /read-only/);
+});
 
 function deferred<T = void>() {
 	let resolve!: (v: T) => void, reject!: (e: unknown) => void;
@@ -93,6 +120,13 @@ class FakeStore implements OverlayStore {
 
 const fill = (v: number, n = B) => new Uint8Array(n).fill(v);
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** A restore's disk: a new CowDisk over `src`'s base, with the snapshot's overlay loaded in place. */
+function forkOf(src: CowDisk, overlay: ReadonlyMap<number, Uint8Array>): CowDisk {
+	const d = new CowDisk(src.base);
+	d.loadSnapshotOverlay(d.checkSnapshotOverlay(overlay));
+	return d;
+}
 
 async function rd(d: CowDisk, off: number, len: number): Promise<Uint8Array> {
 	const v = new Uint8Array(len);
@@ -408,9 +442,19 @@ test("kwsparse round trip (zero blocks dropped, gzip, validation)", async () => 
 	assert.deepEqual(base.read(6 * B, B), new Uint8Array(B));
 });
 
-function fakeKernel(disks: ConstructorParameters<typeof Kernel>[0]["disks"]) {
-	// An empty module: the constructor reads its imports (which drivers the kernel has).
-	const module = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+/** A module that only imports `unkernel` functions of type () -> (): the constructor reads its imports (which drivers the kernel has). */
+function kernelModule(...names: string[]): WebAssembly.Module {
+	const str = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+	const section = (id: number, body: number[]) => [id, body.length, ...body];
+	const imports = names.flatMap((n) => [...str("unkernel"), ...str(n), 0, 0]);
+	return new WebAssembly.Module(new Uint8Array([
+		0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+		...section(1, [1, 0x60, 0, 0]),
+		...section(2, [names.length, ...imports]),
+	]));
+}
+
+function fakeKernel(disks: ConstructorParameters<typeof Kernel>[0]["disks"], module = kernelModule()) {
 	const k = new Kernel({ module, disks, write: () => {}, log: () => {} });
 	k.memory = new WebAssembly.Memory({ initial: 1 });
 	k.irqAddr = 64;
@@ -418,7 +462,67 @@ function fakeKernel(disks: ConstructorParameters<typeof Kernel>[0]["disks"]) {
 }
 const irqBits = (k: Kernel) => k.dv().getUint32(k.irqAddr!, true);
 
-test("requestSync: true after a later flush of every persistent disk", async () => {
+const syncKernel = (disks: ConstructorParameters<typeof Kernel>[0]["disks"]) => fakeKernel(disks, kernelModule("wasm_sync_begin", "wasm_sync_end"));
+
+test("requestSync: a flush before the kernel's sync ends does not count", async () => {
+	const { d } = await openDisk();
+	const k = syncKernel([d]);
+	await wr(d, 0, fill(1));
+	let result: boolean | undefined;
+	const p = k.requestSync({ timeout: 2000 }).then((r) => (result = r));
+	assert.equal(irqBits(k) & (1 << IRQ_SYNC), 1 << IRQ_SYNC);
+	k.dv().setUint32(k.irqAddr!, irqBits(k) & ~(1 << IRQ_SYNC), true);
+	await d.flush(); // the guest flushes for something else before its sync writes back
+	await tick();
+	assert.equal(result, undefined, "a flush is not the end of the sync");
+	k.syncBegan();
+	await wr(d, B, fill(2));
+	await d.flush(); // the sync's writeback and flush
+	k.syncEnded();
+	assert.equal(await p, true);
+});
+
+test("requestSync: a sync that began before the request does not count", async () => {
+	const { d } = await openDisk();
+	const k = syncKernel([d]);
+	k.syncBegan();
+	let result: boolean | undefined;
+	const p = k.requestSync({ timeout: 2000 }).then((r) => (result = r));
+	k.syncEnded();
+	await tick();
+	assert.equal(result, undefined, "that sync may have passed the data before the request");
+	k.syncBegan();
+	k.syncEnded();
+	assert.equal(await p, true);
+});
+
+test("requestSync starts no save of its own: a snapshot may seal the disks at any time", async () => {
+	const { d, store } = await openDisk();
+	const k = syncKernel([d]);
+	const p = k.requestSync({ timeout: 2000 });
+	k.syncBegan();
+	await d.flush(); // the sync's flush
+	await wr(d, B, fill(2)); // written after it, for the guest's next flush
+	const saves = store.log.filter(([op]) => op === "save").length;
+	k.syncEnded();
+	assert.equal(await p, true);
+	assert.equal(store.log.filter(([op]) => op === "save").length, saves);
+	assert.equal(d.saving, null);
+});
+
+test("requestSync: false when the last flush before the sync ended failed", async () => {
+	const { d, store } = await openDisk();
+	const k = syncKernel([d]);
+	await wr(d, 0, fill(1));
+	store.failNext = 1;
+	const p = k.requestSync({ timeout: 100 });
+	k.syncBegan();
+	await assert.rejects(d.flush() as Promise<unknown>, /simulated/); // the sync's flush
+	k.syncEnded();
+	assert.equal(await p, false);
+});
+
+test("requestSync with a kernel that does not report its sync: true after a later flush of every persistent disk", async () => {
 	const { d } = await openDisk();
 	const mem = new CowDisk(new ZeroBase(8 * B)); // not persistent: ignored
 	const k = fakeKernel([d, mem]);
@@ -499,6 +603,177 @@ test("sparse image import and file-backed reads finish short transfers", async (
 	assert.equal(fs.existsSync(stalled), false);
 });
 
+test("FileDisk gathers writes and scatters reads with one vectored call, including short transfers", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-vector-"));
+	const file = path.join(dir, "img");
+	fs.writeFileSync(file, new Uint8Array(2 * B));
+	const disk = new FileDisk(file);
+	t.after(() => { disk.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+	const readv = fs.readvSync, writev = fs.writevSync;
+	const read = t.mock.method(fs, "readvSync", (fd: number, buf: Uint8Array[], pos: number) =>
+		readv(fd, [buf[0]!, buf[1]!.subarray(0, 511)], pos));
+	const write = t.mock.method(fs, "writevSync", (fd: number, buf: Uint8Array[], pos: number) =>
+		writev(fd, [buf[0]!, buf[1]!.subarray(0, 509)], pos));
+	disk.write(0, [fill(1), fill(2)]);
+	const a = fill(9), b = fill(9), c = fill(9);
+	disk.read(0, [a, b, c]);
+	assert.equal(write.mock.callCount(), 1);
+	assert.equal(read.mock.callCount(), 1);
+	assert.deepEqual(a, fill(1));
+	assert.deepEqual(b, fill(2));
+	assert.deepEqual(c, fill(0));
+});
+
+test("FileDisk.directRead: only a read-only image read through FileDisk's own read() names its descriptor; DirectBlocks counts failed reads too", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-test-"));
+	const open: Array<InstanceType<typeof FileDisk>> = [];
+	try {
+		const file = path.join(dir, "img");
+		fs.writeFileSync(file, new Uint8Array(4 * B));
+		const disk = <T extends InstanceType<typeof FileDisk>>(d: T) => (open.push(d), d);
+		const ro = disk(new FileDisk(file, { readOnly: true }));
+		assert.deepEqual(ro.directRead(), { kind: "fd", fd: ro.fd });
+		assert.equal(disk(new FileDisk(file)).directRead(), undefined, "writable: through CPU 0");
+		// Other CPUs would read the file directly, past the subclass's read().
+		class Shifted extends FileDisk {
+			override read(off: number, views: Uint8Array[]): void {
+				super.read(off + B, views);
+			}
+		}
+		assert.equal(disk(new Shifted(file, { readOnly: true })).directRead(), undefined, "read() overridden");
+
+		// A request in "kernel memory" (kwblk_req, block.ts): dev, op, sector, bytes, one segment.
+		const u8 = new Uint8Array(4096), dv = new DataView(u8.buffer);
+		const req = (dev: number, op: number, sector: number, bytes: number) => {
+			dv.setUint32(0, dev, true);
+			dv.setUint32(4, op, true);
+			dv.setBigUint64(8, BigInt(sector), true);
+			dv.setBigUint64(16, BigInt(bytes), true);
+			dv.setUint32(24, 1, true);
+			dv.setBigUint64(32, 1024n, true);
+			dv.setBigUint64(40, BigInt(bytes), true);
+			return 0n;
+		};
+		const counters = new Float64Array(2), logs: string[] = [];
+		const blocks = new DirectBlocks([{ dev: 0, size: 4 * B, spec: { kind: "fd", fd: -1 } }], () => () => { throw new Error("EIO"); }, counters);
+		const submit = (r: bigint) => blocks.submit(dv, u8, r, (m) => logs.push(m));
+		assert.equal(submit(req(1, 0, 0, B)), SUBMIT_DEFER, "a disk this CPU cannot read");
+		assert.equal(submit(req(0, 1, 0, B)), SUBMIT_DEFER, "a write");
+		assert.equal(submit(req(0, 0, 4 * B / 512, B)), -5, "past the end: -EIO");
+		assert.deepEqual([...counters], [0, 0]);
+		assert.equal(submit(req(0, 0, 0, B)), -5, "the read fails: -EIO");
+		assert.deepEqual([...counters], [1, B], "counted as CPU 0's host counts its own");
+		assert.equal(logs.length, 1);
+	} finally {
+		for (const d of open) d.close();
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("CowDisk and BaseDisk: untouched ranges read directly through DiskBase.readInto; overlay writes fall back cleanly", async (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-direct-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "base.img");
+	const img = new Uint8Array(4 * B);
+	for (let b = 0; b < 4; b++) img.set(fill(b + 1), b * B);
+	fs.writeFileSync(file, img);
+
+	const fileBase = new FileBase(file);
+	t.after(() => fileBase.close());
+	let readCalls = 0, readIntoCalls = 0;
+	const spyBase: DiskBase = {
+		size: fileBase.size,
+		read(off, len) {
+			readCalls++;
+			return fileBase.read(off, len);
+		},
+		readInto(off, views) {
+			readIntoCalls++;
+			return fileBase.readInto(off, views);
+		},
+	};
+	const cow = new CowDisk(spyBase);
+
+	// Untouched multi-view read uses readInto directly without calling read().
+	const v0 = new Uint8Array(B), v1 = new Uint8Array(B);
+	await cow.read(0, [v0, v1]);
+	assert.equal(readIntoCalls, 1);
+	assert.equal(readCalls, 0);
+	assert.deepEqual(v0, fill(1));
+	assert.deepEqual(v1, fill(2));
+
+	// Write block 1 to overlay; untouched blocks 2..3 still take readInto.
+	await wr(cow, B, fill(0x99));
+	const v2 = new Uint8Array(B), v3 = new Uint8Array(B);
+	await cow.read(2 * B, [v2, v3]);
+	assert.equal(readIntoCalls, 2);
+	assert.equal(readCalls, 0);
+	assert.deepEqual(v2, fill(3));
+	assert.deepEqual(v3, fill(4));
+
+	// Spanning written block 1 falls back and merges base + overlay.
+	const mixed = await rd(cow, 0, 3 * B);
+	assert.equal(readIntoCalls, 2);
+	assert.equal(readCalls, 1);
+	assert.deepEqual(mixed.subarray(0, B), fill(1));
+	assert.deepEqual(mixed.subarray(B, 2 * B), fill(0x99));
+	assert.deepEqual(mixed.subarray(2 * B, 3 * B), fill(3));
+
+	// BaseDisk also forwards directly to readInto.
+	const bd = new BaseDisk(spyBase);
+	const bv0 = new Uint8Array(B), bv1 = new Uint8Array(B);
+	await bd.read(B, [bv0, bv1]);
+	assert.equal(readIntoCalls, 3);
+	assert.equal(readCalls, 1);
+	assert.deepEqual(bv0, fill(2));
+	assert.deepEqual(bv1, fill(3));
+
+	// ZeroBase.readInto zeroes views directly.
+	const zcow = new CowDisk(new ZeroBase(2 * B));
+	const zv = new Uint8Array(B).fill(0x5a);
+	await zcow.read(0, [zv]);
+	assert.deepEqual(zv, new Uint8Array(B));
+});
+
+test("CowDisk and BaseDisk: a base subclass that overrides only read() is not bypassed by the inherited readInto", async (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-override-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "base.img");
+	fs.writeFileSync(file, fill(1));
+
+	class XorBase extends FileBase {
+		override read(off: number, len: number): Uint8Array {
+			return super.read(off, len).map((x) => x ^ 0xff);
+		}
+	}
+	class OnesBase extends ZeroBase {
+		override read(_off: number, len: number): Uint8Array {
+			return new Uint8Array(len).fill(1);
+		}
+	}
+	// Overriding both keeps the direct path.
+	class BothBase extends OnesBase {
+		override readInto(_off: number, views: Uint8Array[]): void {
+			for (const v of views) v.fill(2);
+		}
+	}
+	const xor = new XorBase(file);
+	t.after(() => xor.close());
+	const cases: Array<[DiskBase, Uint8Array]> = [
+		[xor, fill(1).map((x) => x ^ 0xff)],
+		[new OnesBase(B), new Uint8Array(B).fill(1)],
+		[new BothBase(B), new Uint8Array(B).fill(2)],
+	];
+	for (const [base, want] of cases) {
+		for (const disk of [new CowDisk(base), new BaseDisk(base)]) {
+			const a = new Uint8Array(512), b = new Uint8Array(B - 512);
+			await disk.read(0, [a, b]);
+			assert.deepEqual(a, want.subarray(0, 512));
+			assert.deepEqual(b, want.subarray(512));
+		}
+	}
+});
+
 // ---------------------------------------------------------------------------
 // Machine snapshots: the disk side.
 
@@ -573,6 +848,164 @@ test("snapshots: a CowDisk without a store can be in one only while unwritten, o
 	assert.throws(() => d.snapshotState(), /keeps its writes in memory only/);
 	assert.throws(() => d.snapshotSeal(), /keeps its writes in memory only/);
 	assert.throws(() => new CowDisk(new ZeroBase(8 * B)).snapshotState(), /no identity/);
+});
+
+test("snapshots: a fork preserves discarded blocks and partial writes while each overlay can change", async () => {
+	const base = Object.assign(new SparseBase(2 * B + 512, new Map([[0, fill(1)], [2, fill(2)]])), { identity: "base v1" });
+	const original = new CowDisk(base);
+	await original.discard(0, B);
+	await wr(original, 2 * B + 511, Uint8Array.of(3));
+	const { state } = original.forkSnapshotSeal();
+	const encoded = encodeSnapshot({ version: 1, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} });
+	assert.throws(() => decodeSnapshot(encoded.subarray(0, -1)), /invalid disk overlay length/);
+	const saved = decodeSnapshot(encoded).disks[0]!;
+	await wr(original, 0, fill(4));
+	assert.equal(snapshotDiskMismatch([saved], [original]), null);
+	assert.match(snapshotDiskMismatch([saved], [new CowDisk(Object.assign(new ZeroBase(base.size), { identity: "base v2" }))])!, /is not the disk/);
+	const first = forkOf(original, saved.overlay!);
+	const second = forkOf(original, saved.overlay!);
+	await wr(first, 2 * B + 510, Uint8Array.of(5));
+	assert.deepEqual(await rd(first, 2 * B + 510, 2), Uint8Array.of(5, 3));
+	assert.deepEqual(await rd(second, 2 * B + 510, 2), Uint8Array.of(2, 3));
+	assert.deepEqual(await rd(second, 0, B), fill(0));
+	assert.deepEqual(await rd(original, 0, B), fill(4));
+	const third = forkOf(original, saved.overlay!);
+	assert.deepEqual(await rd(third, 2 * B + 510, 2), Uint8Array.of(2, 3));
+});
+
+test("snapshots: a fork shares the frozen blocks; a write copies only its block, in the source and in each fork", async () => {
+	const base = Object.assign(new SparseBase(4 * B, new Map([[1, fill(1)]])), { identity: "base v1" });
+	const source = new CowDisk(base);
+	await wr(source, 0, fill(7));
+	await wr(source, B + 10, Uint8Array.of(9));
+	const { state } = source.forkSnapshotSeal();
+	const overlay = state.overlay!;
+	assert.deepEqual([...overlay.keys()], [0, 1]);
+	// No data was copied: the snapshot holds the source's own buffers.
+	assert.equal(overlay.get(0), source.mem.get(0));
+	// The source writes on; the snapshot keeps the content at the seal.
+	await wr(source, 10, Uint8Array.of(42));
+	assert.notEqual(source.mem.get(0), overlay.get(0));
+	assert.equal(overlay.get(0)![10], 7);
+	const first = forkOf(source, overlay), second = forkOf(source, overlay);
+	assert.equal(first.mem.get(1), overlay.get(1));
+	assert.equal(second.mem.get(1), overlay.get(1));
+	await wr(first, B + 10, Uint8Array.of(5));
+	assert.notEqual(first.mem.get(1), overlay.get(1));
+	assert.equal(second.mem.get(1), overlay.get(1));
+	assert.deepEqual(await rd(first, B + 9, 3), Uint8Array.of(1, 5, 1));
+	assert.deepEqual(await rd(second, B + 9, 3), Uint8Array.of(1, 9, 1));
+	assert.deepEqual(await rd(second, 10, 1), Uint8Array.of(7));
+	assert.deepEqual(await rd(source, 10, 1), Uint8Array.of(42));
+	// A posted snapshot (structured clone) has its own buffers and forks the same way.
+	const cloned = forkOf(source, structuredClone(overlay));
+	assert.notEqual(cloned.mem.get(1), overlay.get(1));
+	await wr(cloned, B + 10, Uint8Array.of(6));
+	assert.deepEqual(await rd(cloned, B + 9, 3), Uint8Array.of(1, 6, 1));
+	assert.deepEqual(await rd(second, B + 9, 3), Uint8Array.of(1, 9, 1));
+	assert.throws(() => source.checkSnapshotOverlay(new Map([[4, fill(1)]])), /invalid block/);
+	assert.throws(() => source.checkSnapshotOverlay(new Map([[0, new Uint8Array(5)]])), /invalid block/);
+});
+
+test("snapshots: a restore loads the overlay into the given disk in place, dropping its own writes, and leaves the snapshot reusable", async () => {
+	const logs: string[] = [];
+	const disk = new CowDisk(Object.assign(new ZeroBase(4 * B), { identity: "zero v1" }), { log: (m) => logs.push(m) });
+	await wr(disk, 0, fill(5));
+	const { state } = disk.forkSnapshotSeal();
+	const overlay = state.overlay!;
+	await wr(disk, 0, fill(6));
+	await wr(disk, 2 * B, fill(8));
+	const mem = disk.mem, log = disk.log;
+	disk.loadSnapshotOverlay(disk.checkSnapshotOverlay(overlay));
+	assert.equal(disk.mem, mem, "the same block map, so handles to the disk stay current");
+	assert.equal(disk.log, log, "its options are kept");
+	assert.equal(disk.mem.get(0), overlay.get(0), "the blocks are shared, not copied");
+	assert.deepEqual(await rd(disk, 0, B), fill(5));
+	assert.deepEqual(await rd(disk, 2 * B, B), fill(0), "a write made after the snapshot is dropped");
+	await wr(disk, 3, Uint8Array.of(9));
+	assert.deepEqual(overlay.get(0), fill(5), "a write after the restore copies its block");
+	disk.loadSnapshotOverlay(disk.checkSnapshotOverlay(overlay));
+	assert.deepEqual(await rd(disk, 0, B), fill(5), "the snapshot restores again");
+	// A bad overlay is refused before the disk changes.
+	await wr(disk, 0, fill(7));
+	assert.throws(() => disk.checkSnapshotOverlay(new Map([[0, fill(1)], [9, fill(1)]])), /invalid block/);
+	assert.deepEqual(await rd(disk, 0, B), fill(7));
+	// An empty overlay leaves the disk as unwritten as a new one, so a plain snapshot works again.
+	const empty = new CowDisk(disk.base).forkSnapshotSeal().state.overlay!;
+	disk.loadSnapshotOverlay(disk.checkSnapshotOverlay(empty));
+	assert.equal(disk.gen, 0);
+	assert.doesNotThrow(() => disk.snapshotSeal());
+});
+
+/** A wasm module with just the exports a restore checks, to reach the disk part of Kernel.boot() without a kernel build. */
+function stubKernelModule(): WebAssembly.Module {
+	const str = (t: string) => [t.length, ...Buffer.from(t)];
+	const section = (id: number, bytes: number[]) => [id, bytes.length, ...bytes];
+	return new WebAssembly.Module(Uint8Array.from([
+		0, 97, 115, 109, 1, 0, 0, 0,
+		...section(1, [1, 0x60, 0, 0]),
+		...section(2, [1, ...str("env"), ...str("memory"), 2, 0, 1]),
+		...section(3, [1, 0]),
+		...section(6, [1, 0x7f, 0, 0x41, 0, 0x0b]),
+		...section(7, [3, ...str("wasm_host_irqs"), 3, 0, ...str("ret_from_fork"), 0, 0, ...str("kw_resume"), 0, 0]),
+		...section(10, [1, 2, 0, 0x0b]),
+	]));
+}
+
+test("snapshots: a refused restore leaves the caller's CowDisks as they were, and one disk object cannot take two overlays", async () => {
+	const base = Object.assign(new ZeroBase(2 * B), { identity: "zero v1" });
+	const sealed = async (byte: number) => { const d = new CowDisk(base); await wr(d, 0, fill(byte)); return d.forkSnapshotSeal().state; };
+	const [a, b] = [await sealed(5), await sealed(7)];
+	const restore = (disks: CowDisk[], states: DiskSnapshotState[], fingerprint: string, more: object = {}) => createKernel({
+		kernel: stubKernelModule(), disks, vsock: false, log: () => {}, ...more,
+		restore: { version: 1, cpus: 1, devices: {}, memory: new Uint8Array(65536), memory64: false, fingerprint, disks: states, input: new Uint8Array(0), monotonicMs: 0, consoleSize: null } as never,
+	});
+	const own = new CowDisk(base);
+	await wr(own, B, fill(9));
+	await assert.rejects(restore([own], [a], "another kernel"), /saved by another kernel build/);
+	assert.deepEqual(await rd(own, B, B), fill(9), "the disk keeps its writes");
+	assert.equal(own.mem.get(0), undefined);
+	// Aborted while instantiating, before the guest starts.
+	const ac = new AbortController();
+	await assert.rejects(restore([own], [a], "", { signal: ac.signal, onProgress: (p: { stage: string }) => { if (p.stage === "instantiate") ac.abort(); } }), /aborted/);
+	assert.deepEqual(await rd(own, B, B), fill(9), "an aborted restore leaves the disk as it was");
+	const twice = new CowDisk(base);
+	await assert.rejects(restore([twice, twice], [a, b], ""), /wdb: the same CowDisk is given for another disk/);
+	assert.equal(twice.mem.size, 0);
+});
+
+test("snapshots: decodeSnapshot refuses an overlay whose records do not match its length", () => {
+	const disk = new CowDisk(Object.assign(new ZeroBase(4 * B), { identity: "zero v1" }));
+	disk.mem.set(0, fill(3));
+	const { state } = disk.forkSnapshotSeal();
+	const snap = { version: 1 as const, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} };
+	const bytes = encodeSnapshot(snap);
+	const at = bytes.length - (4 + 8 + B);
+	assert.equal(new DataView(bytes.buffer).getUint32(at, true), 1);
+	const bad = bytes.slice();
+	new DataView(bad.buffer).setUint32(at, 2, true);
+	assert.throws(() => decodeSnapshot(bad), /truncated snapshot disk overlay/);
+	assert.deepEqual(decodeSnapshot(bytes).disks[0]!.overlay!.get(0), fill(3));
+});
+
+test("snapshots: a fork overlay read from a Node Buffer decodes, and a fork write never reaches the shared Buffer", async () => {
+	const disk = new CowDisk(Object.assign(new ZeroBase(4 * B), { identity: "zero v1" }));
+	disk.mem.set(1, fill(7));
+	const { state } = disk.forkSnapshotSeal();
+	const bytes = encodeSnapshot({ version: 1, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} });
+	// readFile() gives a Buffer, often a view into a larger pool.
+	const file = Buffer.concat([Buffer.alloc(24), Buffer.from(bytes)]).subarray(24);
+	assert.deepEqual(decodeSnapshot(file).disks[0]!.overlay!.get(1), fill(7));
+	const shared = Buffer.from(fill(7));
+	const overlay = new Map([[1, shared as Uint8Array]]);
+	const first = forkOf(disk, overlay), second = forkOf(disk, overlay);
+	await wr(first, B + 3, Uint8Array.of(42));
+	assert.equal(shared[3], 7);
+	assert.deepEqual(await rd(second, B + 3, 1), Uint8Array.of(7));
+	assert.deepEqual(await rd(first, B + 3, 1), Uint8Array.of(42));
 });
 
 test("snapshots: snapshotDiskMismatch names the disk that is missing, extra, another one, or written since", () => {
@@ -654,6 +1087,146 @@ test("snapshots: FileDisk keeps its write generation in a sidecar file once a sn
 	}
 });
 
+test("snapshots: of two FileDisks of one image at one generation, only the first to write it goes on", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		const snap = d.snapshotSeal().state;
+		d.close();
+		// Two machines restored from the snapshot: both find the disk as it was.
+		const a = new FileDisk(file), b = new FileDisk(file);
+		assert.equal(snapshotDiskMismatch([snap], [a]), null);
+		assert.equal(snapshotDiskMismatch([snap], [b]), null);
+		a.write(0, [fill(1)]);
+		const taken = /another machine has written this image or taken a snapshot of it/;
+		for (let i = 0; i < 2; i++) assert.throws(() => b.write(0, [fill(2)]), taken);
+		assert.throws(() => b.snapshotSeal(), taken);
+		assert.equal(fs.readFileSync(file)[0], 1, "the first one's data");
+		// The first goes on, through a snapshot of its own too.
+		a.write(B, [fill(1)]);
+		const s2 = a.snapshotSeal().state;
+		a.write(2 * B, [fill(1)]);
+		assert.equal(a.gen, s2.gen + 1);
+		assert.deepEqual(JSON.parse(fs.readFileSync(a.sidecar, "utf8")), { uid: a.uid, gen: a.gen });
+		a.close();
+		b.close();
+		assert.deepEqual(fs.readdirSync(dir).sort(), ["disk.img", "disk.img.kwsnap"], "no lock left");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: a FileDisk takes over the sidecar lock of a process that died with it", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		d.snapshotSeal();
+		fs.writeFileSync(`${d.sidecar}.lock`, "");
+		// A clock that goes 100 ms on each time it is read, so the wait is short.
+		let clock = 0;
+		const now = t.mock.method(performance, "now", () => (clock += 100));
+		d.write(0, [fill(1)]);
+		now.mock.restore();
+		assert.ok(clock > 5000, "not before the lock has been there for a while");
+		assert.equal(d.gen, 1);
+		assert.equal(fs.existsSync(`${d.sidecar}.lock`), false);
+		d.close();
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: a FileDisk whose sidecar was written but not synced can write again", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		const snap = d.snapshotSeal().state;
+		const other = new FileDisk(file);
+		const sync = t.mock.method(fs, "fdatasyncSync", () => { throw new Error("sync failed"); });
+		for (let i = 0; i < 2; i++) assert.throws(() => d.write(0, [fill(1)]), /sync failed/);
+		assert.equal(fs.readFileSync(file)[0], 0, "no data before its generation is durable");
+		sync.mock.restore();
+		d.write(0, [fill(1)]);
+		assert.equal(fs.readFileSync(file)[0], 1);
+		assert.ok(d.gen > snap.gen);
+		assert.deepEqual(JSON.parse(fs.readFileSync(d.sidecar, "utf8")), { uid: d.uid, gen: d.gen });
+		assert.throws(() => other.write(0, [fill(2)]), /another machine has written this image/);
+		d.close();
+		other.close();
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("snapshots: of two FileDisks that wait for one stale sidecar lock, only one writes", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kwblk-snap-"));
+	try {
+		const file = path.join(dir, "disk.img");
+		fs.writeFileSync(file, new Uint8Array(16 * B));
+		const d = new FileDisk(file);
+		d.snapshotSeal();
+		d.close();
+		const lock = `${d.sidecar}.lock`;
+		fs.writeFileSync(lock, "");
+		// Worker 0 stops right before it removes the stale lock, until worker 1
+		// has passed the generation check; worker 1 stops there until worker 0
+		// is done. Each goes on after a while if the other cannot get there.
+		// Once both have found the stale lock, their clocks jump past the wait
+		// for it; any later lock is waited for in real time.
+		const flags = new Int32Array(new SharedArrayBuffer(12)); // worker 1 checked, worker 0 done, workers at the stale lock
+		const code = `
+			const { parentPort, workerData: { url, file, sidecar, lock, flags, id } } = require("node:worker_threads");
+			const fs = require("node:fs");
+			const set = (i) => { Atomics.store(flags, i, 1); Atomics.notify(flags, i); };
+			const { rmSync, openSync } = fs;
+			let stopped = false;
+			if (id === 0) fs.rmSync = (p, o) => {
+				if (p === lock && !stopped) { stopped = true; Atomics.wait(flags, 0, 0, 2000); }
+				return rmSync(p, o);
+			};
+			else fs.openSync = (p, ...a) => {
+				if (p === sidecar && a[0] === "w") { set(0); Atomics.wait(flags, 1, 0, 2000); }
+				return openSync(p, ...a);
+			};
+			import(url).then(({ FileDisk }) => {
+				const disk = new FileDisk(file);
+				const now = performance.now.bind(performance);
+				let reads = 0; // the first is before the lock is tried, the second after it was found
+				performance.now = () => {
+					if (++reads === 2) {
+						if (Atomics.add(flags, 2, 1) === 0) Atomics.wait(flags, 2, 1);
+						else Atomics.notify(flags, 2);
+					}
+					return now() + (reads > 2 ? 5001 : 0);
+				};
+				let error = null;
+				try { disk.write(0, [new Uint8Array(512).fill(id + 1)]); } catch (e) { error = e.message; }
+				if (id === 0) set(1);
+				disk.close();
+				parentPort.postMessage(error);
+			});`;
+		const url = new URL("../js/node/disk.ts", import.meta.url).href;
+		const errors = await Promise.all([0, 1].map((id) => new Promise<string | null>((resolve, reject) => {
+			const w = new Worker(code, { eval: true, workerData: { url, file, sidecar: d.sidecar, lock, flags, id } });
+			w.once("message", resolve);
+			w.once("error", reject);
+		})));
+		const refused = errors.filter((e) => e !== null);
+		assert.equal(refused.length, 1, "exactly one is refused");
+		assert.match(refused[0]!, /another machine has written this image/);
+		assert.equal(fs.readFileSync(file)[0], errors.indexOf(null) + 1, "the other one's data");
+		assert.deepEqual(fs.readdirSync(dir).sort(), ["disk.img", "disk.img.kwsnap"], "no lock left");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("HttpBase keeps a range only if its Content-Range is the interval it asked for", async (t) => {
 	// A 10-byte image (byte i is i + 1) in chunks of 4. `lie` makes the server
 	// answer with another interval of the same length and the right total size.
@@ -716,7 +1289,7 @@ test("HttpBase keeps a range only if its Content-Range is the interval it asked 
 // that answers single Range requests from a pattern image and records them.
 const KiB = 1024, CS = 256 * KiB;
 
-async function rangeServer(size: number, { fail, hold, etag = () => '"img"', total = () => size }: { fail?: (start: number, end: number) => boolean; hold?: (start: number, end: number) => Promise<void> | undefined; etag?: () => string; total?: () => number } = {}) {
+async function rangeServer(size: number, { fail, hold, holdEnd, cut, etag = () => '"img"', total = () => size }: { fail?: (start: number, end: number) => boolean; hold?: (start: number, end: number) => Promise<void> | undefined; holdEnd?: (start: number, end: number) => Promise<void> | undefined; cut?: (start: number, end: number) => boolean; etag?: () => string; total?: () => number } = {}) {
 	const img = new Uint8Array(size);
 	for (let i = 0; i < size; i++) img[i] = (i * 7 + (i >> 12)) & 255;
 	const ranges: Array<[number, number]> = [];
@@ -726,9 +1299,21 @@ async function rangeServer(size: number, { fail, hold, etag = () => '"img"', tot
 		const start = Number(m[1]), end = Math.min(size - 1, Number(m[2]));
 		ranges.push([start, end + 1]);
 		if (fail?.(start, end + 1)) { res.writeHead(500); res.end(); return; }
+		const tail = holdEnd?.(start, end + 1);
+		if (tail) {
+			// Every byte, then the chunked body's end only later.
+			res.writeHead(206, { "content-range": `bytes ${start}-${end}/${total()}`, etag: etag() });
+			res.write(img.subarray(start, end + 1));
+			await tail;
+			res.end();
+			return;
+		}
 		res.writeHead(206, { "content-range": `bytes ${start}-${end}/${total()}`, "content-length": end - start + 1, etag: etag() });
 		const wait = hold?.(start, end + 1);
-		if (wait) {
+		if (cut?.(start, end + 1)) {
+			// The first chunk, then the connection drops: a body cut mid-stream.
+			res.write(img.subarray(start, start + CS), () => res.destroy());
+		} else if (wait) {
 			res.write(img.subarray(start, start + CS));
 			await wait;
 			res.end(img.subarray(start + CS, end + 1));
@@ -812,6 +1397,7 @@ test("HttpBase read-ahead: chunks arrive streamed, so a read waits only for its 
 		const b = await HttpBase.open(s.url, { prefetch: false });
 		await b.read(4 * CS, 4096);   // chunk 4: lazy (chunk 3 is not here)
 		await b.read(5 * CS, 4096);   // chunk 5: lazy, after chunk 4: read-ahead of chunks 6-9, held after chunk 6
+		await until(() => s.ranges.at(-1)?.[0] === 6 * CS);   // read() does not wait for the read-ahead request
 		assert.deepEqual(s.ranges.at(-1), [6 * CS, 10 * CS]);
 		const r6 = await Promise.race([Promise.resolve(b.read(6 * CS, 4096)), new Promise((r) => setTimeout(() => r("timeout"), 2000))]);
 		assert.deepEqual(r6, s.img.subarray(6 * CS, 6 * CS + 4096));
@@ -819,6 +1405,27 @@ test("HttpBase read-ahead: chunks arrive streamed, so a read waits only for its 
 		assert.ok(r7 instanceof Promise);
 		gate.resolve();
 		assert.deepEqual(await r7, s.img.subarray(7 * CS, 7 * CS + 4096));
+		await settled(b);
+	} finally {
+		gate.resolve();
+		await s.close();
+	}
+});
+
+test("HttpBase: without cacheTurns a chunk's readers resume when its bytes are in, not at the end of the response", async () => {
+	const MiB = 1024 * KiB;
+	const gate = deferred();
+	const s = await rangeServer(8 * MiB, { holdEnd: (a, e) => (e - a > CS ? gate.promise : undefined) });
+	const late = (p: unknown) => Promise.race([Promise.resolve(p), new Promise((r) => setTimeout(() => r("timeout"), 2000))]);
+	try {
+		// The prefetch [256 KiB, 1 MiB): a read of its last chunk.
+		const b = await HttpBase.open(s.url, { prefetch: MiB });
+		assert.deepEqual(await late(b.read(MiB - 4096, 4096)), s.img.subarray(MiB - 4096, MiB));
+		// Chunk 4, right after the prefetch, and its read-ahead window, chunks 5-8: a read of its last chunk.
+		await b.read(4 * CS, 4096);
+		while (!s.ranges.some(([a, e]) => a === 5 * CS && e === 9 * CS)) await new Promise((r) => setTimeout(r, 5));
+		assert.deepEqual(await late(b.read(8 * CS, 4096)), s.img.subarray(8 * CS, 8 * CS + 4096));
+		gate.resolve();
 		await settled(b);
 	} finally {
 		gate.resolve();
@@ -946,6 +1553,273 @@ test("HttpBase background: a read in it before the prefetch settled starts it af
 	}
 });
 
+// The browser's HTTP cache (HttpBase #get, cacheTurns): Chrome lets one request
+// at a time use a URL's cache entry. Node has no HTTP cache: this pins the URLs
+// and the cache modes.
+test("HttpBase cacheTurns: each maxRequest block has a URL of its own; one request at a time uses each, another skips the cache, a stream waits; the ETag check stays", async (t) => {
+	const MiB = 1024 * KiB;
+	let gate = deferred(), etag = '"img"';
+	const holds = new Set([MiB, 6 * MiB]);
+	const s = await rangeServer(8 * MiB, { hold: (a) => (holds.has(a) ? gate.promise : undefined), etag: () => etag });
+	const real = globalThis.fetch;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		asked.push(`${url.slice(s.url.length) || "-"} ${new Headers(init?.headers).get("range")} ${init?.cache}`);
+		return real(url, init);
+	});
+	const range = (a: number, e: number) => `bytes=${a}-${e - 1}`;
+	try {
+		// Blocks of 2 MiB: the prefetch [0, 1 MiB) is the image's URL, then ?kwb=0 to ?kwb=3.
+		const b = await HttpBase.open(s.url, { prefetch: MiB, background: 4 * MiB, maxRequest: 2 * MiB, readAhead: false, strict: true, cacheTurns: true });
+		while (b.stats.prefetchState === "running") await new Promise((r) => setTimeout(r, 20));
+		// A range held in block 3 keeps its entry: block 2 uses its own, block 3 skips the
+		// cache; a held read in block 0 starts the background tier, whose piece there waits.
+		const held = b.read(6 * MiB, 2 * CS);
+		assert.deepEqual(await b.read(4 * MiB, 4096), s.img.subarray(4 * MiB, 4 * MiB + 4096));
+		assert.deepEqual(await b.read(7 * MiB, 4096), s.img.subarray(7 * MiB, 7 * MiB + 4096));
+		const trigger = b.read(MiB, 2 * CS);
+		await new Promise((r) => setTimeout(r, 200));
+		assert.equal(b.stats.backgroundState, "running");
+		assert.deepEqual(asked, [`- ${range(0, CS)} no-cache`, `- ${range(CS, MiB)} force-cache`, `?kwb=3 ${range(6 * MiB, 6 * MiB + 2 * CS)} force-cache`,
+			`?kwb=2 ${range(4 * MiB, 4 * MiB + CS)} force-cache`, `?kwb=3 ${range(7 * MiB, 7 * MiB + CS)} no-store`, `?kwb=0 ${range(MiB, MiB + 2 * CS)} force-cache`]);
+		gate.resolve();
+		assert.deepEqual(await held, s.img.subarray(6 * MiB, 6 * MiB + 2 * CS));
+		assert.deepEqual(await trigger, s.img.subarray(MiB, MiB + 2 * CS));
+		while (b.stats.backgroundState === "running") await new Promise((r) => setTimeout(r, 20));
+		assert.equal(b.stats.backgroundState, "done");
+		// The pieces end at block ends.
+		assert.deepEqual(asked.slice(6), [`?kwb=0 ${range(MiB + 2 * CS, 2 * MiB)} force-cache`, `?kwb=1 ${range(2 * MiB, 4 * MiB)} force-cache`]);
+		// A range that skips the cache is still held to the ETag open() saw.
+		holds.add(7 * MiB + CS);
+		gate = deferred();
+		const held2 = b.read(7 * MiB + CS, 2 * CS);
+		while (!s.ranges.some(([a]) => a === 7 * MiB + CS)) await new Promise((r) => setTimeout(r, 5));
+		etag = '"another build"';
+		await assert.rejects(async () => b.read(7 * MiB + 3 * CS, 4096), /changed since it was opened/);
+		assert.equal(asked.at(-1), `?kwb=3 ${range(7 * MiB + 3 * CS, 8 * MiB)} no-store`);
+		gate.resolve();
+		assert.deepEqual(await held2, s.img.subarray(7 * MiB + CS, 7 * MiB + 3 * CS));
+		// A URL with a query of its own (a signed one) is fetched as it is: one entry, one request at a time.
+		etag = '"img"';
+		gate = deferred();
+		const q = await HttpBase.open(`${s.url}?sig=1`, { prefetch: false, maxRequest: 2 * MiB, readAhead: false, cacheTurns: true });
+		asked.length = 0;
+		const held3 = q.read(6 * MiB, 2 * CS);
+		await q.read(2 * MiB, 4096);
+		assert.deepEqual(asked, [`?sig=1 ${range(6 * MiB, 6 * MiB + 2 * CS)} force-cache`, `?sig=1 ${range(2 * MiB, 2 * MiB + CS)} no-store`]);
+		gate.resolve();
+		await held3;
+		// A fragment stays after the query.
+		const f = await HttpBase.open(`${s.url}#disk`, { prefetch: false, maxRequest: 2 * MiB, readAhead: false, cacheTurns: true });
+		asked.length = 0;
+		await f.read(2 * MiB, 4096);
+		assert.deepEqual(asked, [`?kwb=1#disk ${range(2 * MiB, 2 * MiB + CS)} force-cache`]);
+		// Without cacheTurns (the default, Node): the image's URL, every request through the cache, as many at once as asked.
+		gate = deferred();
+		const off = await HttpBase.open(s.url, { prefetch: false, maxRequest: 2 * MiB, readAhead: false });
+		asked.length = 0;
+		const held4 = off.read(6 * MiB, 2 * CS);
+		await off.read(7 * MiB, 4096);
+		assert.deepEqual(asked, [`- ${range(6 * MiB, 6 * MiB + 2 * CS)} force-cache`, `- ${range(7 * MiB, 7 * MiB + CS)} force-cache`]);
+		gate.resolve();
+		await held4;
+	} finally {
+		gate.resolve();
+		await s.close();
+	}
+});
+
+// A URL that is not http(s) (blob:, data:) has one entry: no block URLs.
+test("HttpBase cacheTurns: a blob: URL is fetched as it is", async (t) => {
+	const MiB = 1024 * KiB;
+	const s = await rangeServer(8 * MiB);
+	const real = globalThis.fetch;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		asked.push(url);
+		return real(s.url, init);
+	});
+	try {
+		const url = "blob:http://127.0.0.1/0b5c6c3e-4f9a-4c43-9d7e-1f0c1c3a8f00";
+		const b = await HttpBase.open(url, { prefetch: false, cacheTurns: true });
+		await readSeq(b, s.img, 0, 6 * MiB, 512 * KiB);
+		await settled(b);
+		assert.ok(asked.length > 2 && asked.every((u) => u === url), asked.join("\n"));
+	} finally {
+		await s.close();
+	}
+});
+
+// cacheTurns' blocks: a read-ahead window cut at the end of its block is a
+// short one, so the next window is asked for halfway into what it got.
+test("HttpBase cacheTurns: read-ahead windows stop at block ends, and the next one comes halfway into the cut one", async (t) => {
+	const MiB = 1024 * KiB;
+	const s = await rangeServer(16 * MiB);
+	const real = globalThis.fetch;
+	let at = 0;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		const m = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range") ?? "");
+		if (m) asked.push(`${url.slice(s.url.length) || "-"} [${Number(m[1]) / CS}, ${(Number(m[2]) + 1) / CS}) at ${at}`);
+		return real(url, init);
+	});
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, cacheTurns: true });
+		for (let off = 0; off < 12 * MiB; off += 64 * KiB) {
+			at = Math.floor(off / CS);
+			assert.deepEqual(await b.read(off, 64 * KiB), s.img.subarray(off, off + 64 * KiB));
+		}
+		await settled(b);
+		// Chunk 1 with the first window; [14, 16) is cut at the block's end, so [16, 32) waits for chunk 15.
+		assert.deepEqual(asked, ["- [0, 1) at 0", "?kwb=0 [1, 6) at 1", "?kwb=0 [6, 14) at 4", "?kwb=0 [14, 16) at 10",
+			"?kwb=1 [16, 32) at 15", "?kwb=2 [32, 48) at 24", "?kwb=3 [48, 64) at 40"]);
+	} finally {
+		await s.close();
+	}
+});
+
+test("HttpBase cacheTurns: a read across two blocks gets the right bytes from both URLs", async (t) => {
+	const MiB = 1024 * KiB;
+	const s = await rangeServer(8 * MiB);
+	const real = globalThis.fetch;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		asked.push(`${url.slice(s.url.length) || "-"} ${new Headers(init?.headers).get("range")}`);
+		return real(url, init);
+	});
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, readAhead: false, cacheTurns: true });
+		assert.deepEqual(await b.read(4 * MiB - CS - 100, 2 * CS), s.img.subarray(4 * MiB - CS - 100, 4 * MiB + CS - 100));
+		assert.deepEqual(asked.slice(1).sort(), [`?kwb=0 bytes=${4 * MiB - 2 * CS}-${4 * MiB - 1}`, `?kwb=1 bytes=${4 * MiB}-${4 * MiB + CS - 1}`]);
+	} finally {
+		await s.close();
+	}
+});
+
+// A failed range ends its turn: the block's background piece still runs.
+test("HttpBase cacheTurns: after a failed range in a block (an error, a cut body, a stale cached copy), the background piece there runs", async (t) => {
+	const MiB = 1024 * KiB;
+	let kind = "";
+	const bad = (a: number) => a === 2 * MiB;
+	const s = await rangeServer(8 * MiB, { fail: (a) => kind === "500" && bad(a), cut: (a) => kind === "cut" && bad(a) });
+	const real = globalThis.fetch;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		const m = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range") ?? "");
+		asked.push(`${m?.[1]} ${init?.cache}`);
+		if (kind === "stale" && m && bad(Number(m[1])) && init?.cache === "force-cache") {
+			const a = Number(m[1]), e = Number(m[2]) + 1;
+			return Promise.resolve(new Response(s.img.slice(a, e), { status: 206, headers: { "content-range": `bytes ${a}-${e - 1}/${8 * MiB}`, etag: '"an older build"' } }));
+		}
+		return real(url, init);
+	});
+	try {
+		for (kind of ["500", "cut", "stale"]) {
+			const b = await HttpBase.open(s.url, { prefetch: MiB, background: 4 * MiB, readAhead: false, strict: true, cacheTurns: true });
+			while (b.stats.prefetchState === "running") await new Promise((r) => setTimeout(r, 20));
+			asked.length = 0;
+			// The read in block 0 starts the tier; its piece there waits for the read's turn.
+			const r = Promise.resolve(b.read(2 * MiB, 2 * CS));
+			if (kind === "stale") assert.deepEqual(await r, s.img.subarray(2 * MiB, 2 * MiB + 2 * CS));
+			else await assert.rejects(r, kind === "500" ? /HTTP 500/ : /short range read|terminated|fetch failed/);
+			const t0 = Date.now();
+			while (b.stats.backgroundState !== "done") {
+				assert.ok(b.stats.backgroundState === "running" && Date.now() - t0 < 5000, `${kind}: background ${b.stats.backgroundState}`);
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			assert.deepEqual(b.read(2 * MiB, 2 * CS), s.img.subarray(2 * MiB, 2 * MiB + 2 * CS));
+			if (kind === "stale") assert.deepEqual(asked.slice(0, 2), [`${2 * MiB} force-cache`, `${2 * MiB} reload`]);
+		}
+	} finally {
+		await s.close();
+	}
+});
+
+// cacheTurns: a stream (prefetch, background piece) takes its turn before it
+// marks its chunks pending, so a read meanwhile never waits for another
+// request's body, however long that takes.
+test("HttpBase cacheTurns: a background piece waiting for its turn leaves reads in it to their own requests, then asks only for what is missing", async (t) => {
+	const MiB = 1024 * KiB;
+	const gate = deferred();
+	const s = await rangeServer(8 * MiB, { hold: (a) => (a === MiB ? gate.promise : undefined) });
+	const real = globalThis.fetch;
+	const asked: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+		asked.push(`${new Headers(init?.headers).get("range")} ${init?.cache}`);
+		return real(url, init);
+	});
+	const range = (a: number, e: number) => `bytes=${a}-${e - 1}`;
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: MiB, background: 4 * MiB, readAhead: false, cacheTurns: true });
+		while (b.stats.prefetchState === "running") await new Promise((r) => setTimeout(r, 20));
+		// A lazy range whose body stalls after its first chunk holds the turn; the read starts the tier.
+		const held = b.read(MiB, 2 * CS);
+		await new Promise((r) => setTimeout(r, 100));
+		assert.equal(b.stats.backgroundState, "running");
+		const r = await Promise.race([Promise.resolve(b.read(3 * MiB, 4096)), new Promise((r) => setTimeout(() => r("timeout"), 2000))]);
+		assert.deepEqual(r, s.img.subarray(3 * MiB, 3 * MiB + 4096));
+		assert.deepEqual(asked.slice(2), [`${range(MiB, MiB + 2 * CS)} force-cache`, `${range(3 * MiB, 3 * MiB + CS)} no-store`]);
+		gate.resolve();
+		assert.deepEqual(await held, s.img.subarray(MiB, MiB + 2 * CS));
+		while (b.stats.backgroundState === "running") await new Promise((r) => setTimeout(r, 20));
+		assert.equal(b.stats.backgroundState, "done");
+		// From the first chunk still missing to the last; chunk 12 in between is left as it is.
+		assert.deepEqual(asked.slice(4), [`${range(MiB + 2 * CS, 4 * MiB)} force-cache`]);
+	} finally {
+		gate.resolve();
+		await s.close();
+	}
+});
+
+// cacheTurns: the first read-ahead window right after a lazy run comes in the
+// run's request, so it does not go around the cache while the run has the turn.
+test("HttpBase cacheTurns: a read-ahead window right after a read comes in its request; the read waits only for its own chunks", async () => {
+	const gate = deferred();
+	const s = await rangeServer(8 * 1024 * KiB, { hold: (a) => (a === 5 * CS ? gate.promise : undefined) });
+	try {
+		const b = await HttpBase.open(s.url, { prefetch: false, cacheTurns: true });
+		await b.read(4 * CS, 4096);   // chunk 4: lazy (chunk 3 is not here)
+		// Chunk 5, after chunk 4: the window of chunks 6-9 comes in the same request, held after chunk 5.
+		const r5 = await Promise.race([Promise.resolve(b.read(5 * CS, 4096)), new Promise((r) => setTimeout(() => r("timeout"), 2000))]);
+		assert.deepEqual(r5, s.img.subarray(5 * CS, 5 * CS + 4096));
+		assert.deepEqual(s.ranges, [[0, CS], [4 * CS, 5 * CS], [5 * CS, 10 * CS]]);
+		assert.equal(b.stats.lazyRequests, 2);
+		assert.equal(b.stats.aheadRequests, 1);
+		const r7 = b.read(7 * CS, 4096);
+		assert.ok(r7 instanceof Promise);
+		gate.resolve();
+		assert.deepEqual(await r7, s.img.subarray(7 * CS, 7 * CS + 4096));
+		await settled(b);
+		assert.equal(b.stats.aheadBytes, 4 * CS);
+	} finally {
+		gate.resolve();
+		await s.close();
+	}
+});
+
+test("HttpBase cacheTurns: a folded request that fails fails the read's own chunks and leaves the window's to lazy reads", async () => {
+	const s = await rangeServer(8 * 1024 * KiB, { cut: (a) => a === 5 * CS || a === 20 * CS });
+	try {
+		const logs: string[] = [];
+		const b = await HttpBase.open(s.url, { prefetch: false, cacheTurns: true, log: (m) => logs.push(m) });
+		await b.read(4 * CS, 4096);
+		// Chunks 6-9 ride with chunk 5; the body stops after chunk 5: the read has its bytes.
+		assert.deepEqual(await b.read(5 * CS, 4096), s.img.subarray(5 * CS, 5 * CS + 4096));
+		assert.deepEqual(s.ranges.at(-1), [5 * CS, 10 * CS]);
+		await settled(b);
+		assert.ok(logs.some((m) => /range 1310720-2621439 failed .* reading its read-ahead part lazily/.test(m)), logs.join("\n"));
+		assert.ok(!b.chunks.has(6));
+		assert.deepEqual(await b.read(6 * CS + 100, 4096), s.img.subarray(6 * CS + 100, 6 * CS + 4196));
+		assert.deepEqual(s.ranges.at(-1)?.[0], 6 * CS);
+		// A read of two chunks, 20 and 21, with its window: cut after chunk 20, so the read fails.
+		await b.read(19 * CS, 4096);
+		await assert.rejects(async () => b.read(20 * CS, 2 * CS), /short range read|terminated|fetch failed/);
+		assert.deepEqual(s.ranges.at(-1), [20 * CS, 26 * CS]);
+	} finally {
+		await s.close();
+	}
+});
+
 // Opening a VM's disks (buildDisks, openDisks): every open starts at once,
 // the disks come back in the given order.
 const diskCtx = () => ({ module: new WebAssembly.Module(Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0)), log: () => {}, onDiskError: () => {} });
@@ -960,6 +1834,98 @@ function diskImage(size: number, fill: number, distro = false) {
 	}
 	return img;
 }
+
+test("HttpPartsBase: local ranges, strict validators, stable identities and part sizes", async (t) => {
+	const urls = ["https://example.invalid/0", "https://example.invalid/1", "https://example.invalid/2"];
+	const images = [Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8), Uint8Array.of(9, 10, 11, 12, 13, 14, 15, 16), Uint8Array.of(17, 18, 19)];
+	const etags = ['"a"', '"b"', '"c"'];
+	const asked: Array<[number, string]> = [];
+	t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+		const i = urls.indexOf(url), image = images[i]!;
+		assert.ok(image);
+		const range = new Headers(init?.headers).get("range")!;
+		asked.push([i, range]);
+		const m = /bytes=(\d+)-(\d+)/.exec(range)!;
+		const start = Number(m[1]), end = Math.min(Number(m[2]), image.length - 1);
+		return new Response(image.slice(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${image.length}`, etag: etags[i]! } });
+	});
+	const open = (extra = {}) => HttpPartsBase.open(urls, 8, { chunkSize: 4, readAhead: false, ...extra });
+	const base = await open();
+	assert.equal(base.size, 19);
+	assert.equal(asked.length, urls.length, "opening probes one chunk per part");
+	assert.equal(base.identity, (await open()).identity);
+	assert.notEqual(base.identity, (await HttpPartsBase.open([urls[1]!, urls[0]!, urls[2]!], 8, { chunkSize: 4 })).identity);
+	assert.deepEqual(await base.read(6, 12), Uint8Array.from({ length: 12 }, (_, i) => i + 7));
+	assert.ok(asked.some(([i, range]) => i === 0 && range === "bytes=4-7"));
+	assert.deepEqual(await base.read(19, 0), new Uint8Array());
+	for (const [off, len] of [[-1, 1], [18, 2], [0, -1], [0.5, 1]])
+		await assert.rejects(() => base.read(off!, len!), /outside the image/);
+	const fresh = await open();
+	etags[1] = '"changed"';
+	await assert.rejects(() => fresh.read(12, 4));
+	assert.notEqual(base.identity, (await open()).identity);
+	const ignoring = await open({ ignoreValidator: true });
+	etags[1] = '"changed-again"';
+	assert.deepEqual(await ignoring.read(12, 4), images[1]!.subarray(4));
+	const resized = await open({ ignoreValidator: true });
+	for (const partSize of [0, -1, 0.5, Number.MAX_SAFE_INTEGER])
+		await assert.rejects(() => HttpPartsBase.open(urls, partSize), /partSize/);
+	await assert.rejects(() => HttpPartsBase.open([], 8), /non-empty/);
+	images[1] = images[1]!.subarray(0, 7);
+	await assert.rejects(() => resized.read(12, 3), /size|range/i, "size checks still apply with ignoreValidator");
+	await assert.rejects(open, /part 1 has 7 bytes/);
+});
+
+test("http disk parts: core and web registries open a multipart distro image", async (t) => {
+	const partSize = 32 * KiB, img = diskImage(80 * KiB, 0x5a, true);
+	const parts = ["https://example.invalid/distro.0", "https://example.invalid/distro.1", "https://example.invalid/distro.2"];
+	t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+		const i = parts.indexOf(url);
+		assert.ok(i >= 0);
+		const image = img.subarray(i * partSize, (i + 1) * partSize);
+		const m = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range")!)!;
+		const start = Number(m[1]), end = Math.min(Number(m[2]), image.length - 1);
+		return new Response(image.slice(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${image.length}`, etag: `"${i}"` } });
+	});
+	for (const registry of [coreDevices, webDevices]) {
+		const spec: DiskSpec = { kind: "http", parts, partSize, chunkSize: partSize, prefetch: false };
+		const { distro } = await openDisks(structuredClone(spec), [], registry, diskCtx());
+		assert.equal(distro!.disk.info.fs, "ext4");
+		assert.equal(distro!.disk.info.label, "kwroot");
+		assert.equal(distro!.disk.size, img.length);
+		assert.equal(distro!.disk.info.name, "https://example.invalid/distro.0 (3 parts)");
+		assert.equal(distro!.disk.snapshotState().name, "https://example.invalid/distro.0 (3 parts)");
+		const tail = new Uint8Array(1024);
+		await distro!.disk.read(img.length - tail.length, [tail]);
+		assert.deepEqual(tail, img.subarray(img.length - tail.length));
+		distro!.disk.close();
+	}
+	img.fill(0);
+	await assert.rejects(openDisks({ kind: "http", parts, partSize, chunkSize: partSize }, [], coreDevices, diskCtx()),
+		{ message: "distro: https://example.invalid/distro.0 (3 parts) is neither an erofs nor an ext4 image" });
+});
+
+test("http disk parts: options that need an overlay are refused, and `parts: undefined` is a plain url", async (t) => {
+	const image = new Uint8Array(4096).fill(0x5a), url = "https://example.invalid/disk";
+	let asked = 0;
+	t.mock.method(globalThis, "fetch", async (_: string, init?: RequestInit) => {
+		asked++;
+		const m = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get("range")!)!;
+		const start = Number(m[1]), end = Math.min(Number(m[2]), image.length - 1);
+		return new Response(image.slice(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${image.length}`, etag: '"x"' } });
+	});
+	for (const registry of [coreDevices, webDevices]) {
+		const build = (spec: object) => buildDisks([{ kind: "http", ...spec } as DiskSpec], registry, diskCtx());
+		asked = 0;
+		await assert.rejects(build({ parts: [url], partSize: 4096, readOnly: false }), /disk 0 \(http\): .*always read-only.*`readOnly: false`/);
+		await assert.rejects(build({ parts: [url], partSize: 4096, persist: "x" }), /always read-only.*`persist`/);
+		assert.equal(asked, 0, "refused before any request");
+		assert.equal((await build({ parts: [url], partSize: 4096, readOnly: true })).disks[0]!.readOnly, true);
+		const plain = (await build({ url, parts: undefined })).disks[0]!;
+		assert.ok(plain instanceof CowDisk);
+		assert.equal(plain.size, image.length);
+	}
+});
 
 test("openDisks: a distro and two http disks behind a slow server open in about one round trip, in their given order", async () => {
 	const DELAY = 400, size = 1024 * KiB;

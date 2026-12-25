@@ -74,7 +74,10 @@ template if missing).
 - At poweroff the distro's init runs `/usr/lib/kw/shutdown`: with `/data`
   mounted it stops every process, then `/usr/lib/kw/data-stop` remounts
   `/` and `/data` read-only on a data upper (else unmounts `/data`), so
-  ext4 is clean (`e2fsck -fn`).
+  ext4 is clean (`e2fsck -fn`). A swap file there (`kw.swapfile=`,
+  kernel/guest.md) is swapped off first; when it holds more than memory
+  has room for, it stays on, and `/data` stays busy: synced, its journal
+  replayed at the next mount.
 - Tested by `test/distro.test.ts` on both distros: changes (in the user's
   home) persist; a
   deleted `/bin/sh` falls back with the SAFE MODE line, its repair from
@@ -158,8 +161,10 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   identity, the new space reads as zeros, and a disk never shrinks. The
   base's `/init` grows the file system to the device after mounting
   `/data` (`kwbox growfs`, `EXT4_IOC_RESIZE_FS`; 4 to 16 GiB in 40 ms,
-  2026-11-22), so a CLI `--data` file made larger with `truncate` grows
-  too. An import takes an image of any size.
+  2026-11-22), so a CLI `--data` file made larger grows too: a new one
+  with `--data-size` (GiB, as `?datasize=`; it leaves an existing file
+  as it is), an existing one with `truncate`. An import takes an image of
+  any size.
 - IndexedDB: on first use the template's blocks are copied into the store
   in one transaction, which also marks the store initialized. The disk has
   a volatile write cache. Each guest flush saves every block

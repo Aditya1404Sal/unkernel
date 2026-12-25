@@ -81,7 +81,8 @@ parts that are easy to get wrong.
 
 ## Behaviour to keep
 
-- `createKernel()` (`js/core/instance.ts`) wraps the `Kernel` class
+- `createKernel()` (`js/core/create-kernel.ts`, booting through
+  `js/core/instance.ts`) wraps the `Kernel` class
   (`js/core/kernel.ts`: imports, JSPI, IRQs). With no `kernel` option it
   loads the bundle, with no `distro` it boots the base shell
   (busybox, the kw tools, kwtty; kernel/guest.md), and with no `net`
@@ -101,10 +102,17 @@ parts that are easy to get wrong.
 - `stop()` parks the kernel at its next suspension point (kernel.md,
   Tasks). The guest gets no shutdown, so prefer typing `poweroff`.
 - `sync()` (`Kernel.requestSync()`) raises IRQ 4 and resolves true once
-  every persistent disk has completed a flush issued after the call, or
-  false after the timeout (3 s by default). It then clears the bit itself,
-  because a kernel without IRQ 4 never does. Host file systems need no
-  sync: each guest write(2) reaches the handler before it returns.
+  the kernel has ended a sync that began after the call (it reports each
+  sync's start and end: `wasm_sync_begin`, `wasm_sync_end`) and the newest
+  flush of every persistent disk has succeeded. The sync flushes the disk
+  of every writable file system itself; the host starts no I/O. A device
+  flush alone does not say the sync has written back: the guest also
+  flushes for other reasons, before the sync's writeback. A kernel without
+  those imports gets the older wait, for a flush of every persistent disk
+  issued after the call. False after the timeout (3 s by default); it then
+  clears the bit itself, because a kernel without IRQ 4 never does. Host
+  file systems need no sync: each guest write(2) reaches the handler
+  before it returns.
 - Snapshots (`js/core/snapshot.ts`; kernel/parking.md), inline and in
   worker mode (Worker mode below). `KernelInstance.snapshot({ stop })`
   (`Kernel.snapshot()`) raises IRQ 8 and, when the kernel calls `wasm_snapshot_point` at its consistent
@@ -148,7 +156,8 @@ parts that are easy to get wrong.
   `hold(snapshot, signal)` (with `commit`) replaces the stop after a
   successful commit: the kernel stays at its consistent point, with no
   timeout, until the value it returns settles: "continue" goes on as after
-  a snapshot without `stop` (the stored snapshot is stale from then on),
+  a snapshot without `stop` (the stored snapshot is stale from then on,
+  unless `forkDisks` kept its disks' overlays),
   "stop", anything else or a rejection stops there; snapshot() resolves
   with the snapshot once the hold ends, also when the kernel ends meanwhile
   (`signal` aborts; the snapshot is good). While it waits the guest runs
@@ -163,7 +172,7 @@ parts that are easy to get wrong.
   if the host's wall clock moved more than its monotonic clock over the
   wait (`HOLD_CLOCK_LAG_MS`: a device that slept), `Kernel.advanceClock()`
   moves the guest's monotonic clock on by the difference, on every CPU
-  (`CpuInit.clock`, a shared copy of `epochMs`), so its wall clock stays
+  (`CpuInit.clock`, a shared copy of `monoOffset`), so its wall clock stays
   right. Making the hold invisible to the monotonic clock, as a restore
   does, would leave the wall clock behind by the wait: the kernel reads the
   host's wall clock only at boot and in a restore's kwparkd work. No kernel
@@ -181,7 +190,11 @@ parts that are easy to get wrong.
   before its consistent point rejects. It rejects when a disk cannot be in a
   snapshot, when a task does not park (the error names it), when block,
   net, vsock or shm queues are not empty at that point, or a 9p request
-  is in flight (`VsockDevice.blocker()`), and while a mount or unmount
+  is in flight (`VsockDevice.blocker()`), there and at each of
+  `SNAPSHOT_BUSY_RETRIES` (10) more points, each asked for
+  `SNAPSHOT_BUSY_RETRY_MS` (10 ms) after the kernel next suspends (it
+  resumes every task in between and takes what waits for it; virtio-gpu
+  state that a program holds gets no retry), and while a mount or unmount
   runs (`MountTable.snapshotBlocker()`); mounted host file systems do not
   refuse it, inline or in worker mode (Host file systems below).
   `createKernel({ restore })` checks the CPU count
@@ -199,7 +212,7 @@ parts that are easy to get wrong.
   (`wasm_cpu_start`), and each CPU thread of a restored kernel enters
   `kw_secondary_resume` (`CpuInit.resume`; CPU threads, below).
   `WasiHost.monoOffset` keeps the guest's monotonic clock going from the
-  saved value, on every CPU (`CpuInit.epochMs` is taken from it).
+  saved value, on every CPU (`CpuInit.clock` holds it).
   `encodeSnapshot()`
   leaves out zero 64 KiB chunks (4 KiB pages would save another 6%,
   2026-11-15, so the format stays). Its JSON header has `cpus`; a file
@@ -249,7 +262,16 @@ parts that are easy to get wrong.
   worker mode (continued: the same tasks and sessions, input queued
   meanwhile, clocks as above, the disk written after; held then stopped,
   and held while the kernel ended, each restored in a new kernel).
-- Disks in snapshots (core/block.ts, data-disk.md): disks are not copied.
+- Disks in snapshots (core/block.ts, data-disk.md): `forkDisks` freezes
+  the changed blocks of writable in-memory CowDisks at the snapshot point:
+  the snapshot gets a copy of the block map, not of the blocks, and every
+  buffer in it is shared (`SHARED`), so the next write to its block, in
+  the disk or a fork, copies that block (`#put`). Posting the snapshot and
+  `encodeSnapshot()` copy the blocks. Restore checks the base and every
+  overlay first (`checkSnapshotOverlay()`), then loads each into the
+  CowDisk the caller gave (`loadSnapshotOverlay()`, in place: the caller's
+  object and options stay in use, its earlier writes are dropped), sharing
+  the blocks the same way. By default, disk contents stay in their original backends.
   `BlockDevice.snapshotState()` gives a disk's identity, write generation
   and (files) a stamp; `snapshotSeal()`, called at the consistent point,
   makes the content durable and starts a new generation at the next
@@ -268,13 +290,21 @@ parts that are easy to get wrong.
   them with its uid and generation (`migrateDataDisk()`) resumes the same
   snapshot. FileDisk keeps it in `<image>.kwsnap` (`{"uid", "gen"}`, created
   by the first snapshot that includes the image, then rewritten and
-  synced before the first write of each generation); the image's size and
-  mtime are the stamp. A CowDisk without a store can be in a snapshot only
-  while unwritten and over a base with an identity (FileBase: path, size,
-  mtime; HttpBase: URL, size, ETag). A disk without these methods (a
+  synced before the first write of each generation, under
+  `<image>.kwsnap.lock`); the image's size and mtime are the stamp. Two
+  machines restored from one snapshot at once both pass the check: the first
+  to write stores the next generation, and the other's writes (EIO in its
+  guest) and snapshots then fail, because the sidecar has a generation it
+  does not know. A CowDisk without a store can be in a snapshot only over a
+  base with an identity (FileBase: path, size, mtime; HttpBase: URL, size,
+  ETag) and while unwritten unless `forkDisks` is set. A disk without these
+  methods (a
   custom BlockDevice) makes `snapshot()` reject. The distro image
   (Disks, below) is the snapshot's first disk; its identity is its
-  content (`DistroDisk`), with the underlying disk's stamp.
+  content (`DistroDisk`), with the underlying disk's stamp, or the
+  image's SHA-256 when the caller gives one (a `file` or `http` spec's
+  `sha256`, `openDistroDisk()`'s), so the snapshot restores with the same
+  image from another place.
 - Devices in snapshots (`Kernel.saveDevices()`/`restoreDevices()`): each
   host class has `saveState()` and `restoreState()` for what the kernel
   told it once and does not tell a restored host again. A key in
@@ -337,12 +367,14 @@ parts that are easy to get wrong.
   so the sessions are quiet
   there; one that is not (`MountTable.snapshotBusy()`, through
   `VsockDevice.hostBusy`) makes the snapshot point busy. Per mount: its
-  path, read-only flag, export name, the vsock connection's ports and
+  path, read-only flag, `inodes: "path"` if set, export name, the vsock
+  connection's ports and
   credit counters (`Connection.saveState()`), msize and the fids (path,
   type, for an open file how it was opened and its qid.path, a directory
   listing being read). The files are not copied: `createKernel({
   restore, mounts })` must give a file system for each saved path,
-  read-only as saved (`snapshotMountMismatch()`, checked before boot;
+  read-only and with `inodes` as saved (`snapshotMountMismatch()`,
+  checked before boot;
   `vsock.raw` refuses such a snapshot). Before the kernel
   runs, `MountTable.restore()` serves each under the saved name on the
   connection `VsockHost.adopt()` takes over, opens the open files again
@@ -374,7 +406,8 @@ parts that are easy to get wrong.
   given fails the restore, naming the path; there is no empty read-only
   stand-in.
 - Any host that instantiates the kernel itself must provide the three
-  `unkernel.kw_host_jit_*` imports (caps returning 0 is enough), and the
+  `unkernel.kw_host_jit_*` imports (caps returning 0 is enough),
+  `wasm_sync_begin` and `wasm_sync_end` (called only after IRQ 4), and the
   display, input, sound, camera, vsock, shm, virtio and serial imports (kernel/devices.md;
   `_init` returning -1 is enough, `wasm_driver_virtio_init` 0, as `test/wasi-node.ts` does, which also answers
   `wasm_driver_vsock_keep` with 0). `Kernel.imports()`
@@ -562,10 +595,11 @@ parts that are easy to get wrong.
 - Works on Node and in browsers, with disks, network, display, evdev,
   sound, the camera, vsock, shm, serial ports and USB. Owner side `js/core/worker-host.ts`
   (`WorkerKernel`), worker side `js/core/worker-serve.ts` (`serveKernel()`,
-  which calls `createKernelOn()`, so defaults, progress and errors match
-  inline mode), messages `js/core/worker-protocol.ts`; all universal, no
-  DOM. Bindings (`Platform.spawnWorker`): Node `js/node/worker.ts` and
-  `worker-entry.ts`; browsers `js/web/worker.ts` (a module Web Worker) and
+  which calls `bootWorkerKernel()` in `instance.ts` and shares the local
+  boot with inline mode). The owner entry in `create-kernel.ts` starts the
+  worker and renderer hosts. Messages are in `js/core/worker-protocol.ts`.
+  These modules stay platform-neutral. Bindings (`Platform.spawnWorker`):
+  Node `js/node/worker.ts` and `worker-entry.ts`; browsers `js/web/worker.ts` (a module Web Worker) and
   `web-worker-entry.ts`, with `js/web/platform.ts` (shared by `js/web.ts`
   and `web/src/sdk.ts`). `autoMemoryMiB()` reads `navigator`, so it runs
   on the owner's thread and goes in the boot message.
@@ -601,11 +635,14 @@ parts that are easy to get wrong.
   (CPU threads, below).
 - `ConsoleOutput` (`output.ts`, the `output` stream and `onOutput()` of
   both modes) keeps up to 1 MiB for a stream nobody has read yet. It
-  drops old chunks by index: `Array.shift()` on that array (some 300k
-  chunks of a line or less) copied it every time, so once 1 MiB was out
-  every chunk cost about 100 µs. A UP kernel inline in the CLI (which
-  only uses `onOutput`) took 95 s for `seq 1 300000` instead of 6.3 s
-  (2026-11-17).
+  copies chunks under 1 KiB into 4 KiB blocks: the console writes mostly
+  a byte or two at a time, and a chunk kept on its own costs some 230
+  bytes of heap (1 MiB of one-byte chunks held 246 MiB, and the stream's
+  first read of 100,000 of them took 13 s, 2026-12-10). It drops old
+  chunks by index: `Array.shift()` on an array of some 300k chunks copied
+  it every time, so once 1 MiB was out every chunk cost about 100 µs. A
+  UP kernel inline in the CLI (which only uses `onOutput`) took 95 s for
+  `seq 1 300000` instead of 6.3 s (2026-11-17).
 - Measuring console speed: keep a consumer's per-chunk cost constant.
   Appending each chunk to one string and slicing its end flattens the
   whole string every chunk, which made `seq 1 200000` on CPU 1 (one
@@ -707,7 +744,7 @@ parts that are easy to get wrong.
   one; a second restore of such a snapshot is refused (`snapshot: its
   memory is empty`). The worker drops its reference once the kernel's
   memory holds the snapshot, so a restored tab keeps one copy, not two
-  (once the worker's engine collects). Neither `createKernelOn()` (its
+  (once the worker's engine collects). Neither `bootLocalKernel()` (its
   closures keep its scope) nor `Kernel` (KernelConfig.restore) keeps the
   snapshot after the boot, in either mode: a caller that drops its own
   leaves it to the collector (`test/api.test.ts`).
@@ -755,9 +792,13 @@ parts that are easy to get wrong.
   single-producer rings, in order. `SharedServer` is `Kernel.poller`: `wasi.ts` calls
   `poll()` in every monotonic `clock_time_get`, which the kernel reads at
   each slice end just before `wasm_poll_irqs` (kernel.md, IRQs and time),
-  so input lands in the same slice. Idle: `poll_oneoff` calls `idle()`
-  (sets IDLE, then checks the doorbell; the owner bumps the doorbell, then
-  checks IDLE, both seq-cst) and the owner posts one `kick` per idle wait.
+  so input lands in the same slice. On an SMP kernel with more than one
+  CPU the owner also sets the kick bit in CPU 0's pending word after a
+  write while the kernel runs (the worker posts the memory and the word's
+  address, "irq-share"), which ends CPU 0's user code at its next block
+  end. Idle: `poll_oneoff` calls `idle()` (sets IDLE, then checks the
+  doorbell; the owner bumps the doorbell, then checks IDLE, both seq-cst)
+  and the owner posts one `kick` per idle wait.
   Frames: a SharedArrayBuffer per display size, three slots as a
   triple buffer (the worker never touches the front slot). A failed
   allocation falls back to credits. shm reads go through a third ring
@@ -808,13 +849,14 @@ parts that are easy to get wrong.
     `TextDecoder.decode` and `crypto.getRandomValues`. A seqlock over one
     frame buffer forces retries, since the owner converts while the worker
     copies the next frame. The SMP kernel's memory is shared anyway; the
-    owner holds it only for shm reads in place (shm, below). Running the
-    SMP kernel on one CPU to get that on the page's default was not taken:
-    it would change what every one-CPU page runs, for a read the ring now
-    serves in about 1 ms.
+    owner holds it only for shm reads in place (shm, below), and to kick
+    CPU 0 with the shared transport and more than one CPU. Running the SMP
+    kernel on one CPU to get shm reads in place on the page's default was
+    not taken: it would change what every one-CPU page runs, for a read
+    the ring now serves in about 1 ms.
 - vsock in a worker: the protocol (VsockHost) runs on the owner, so
   `WorkerKernel.vsock` is the same object as inline; the worker's kernel
-  only passes packets (`createKernelOn` with `vsock: { raw }`), in order.
+  only passes packets (`bootWorkerKernel` with `vsock: { raw }`), in order.
   Credit bounds what is in flight. The owner's packets reach the kernel
   through the shared transport's ring (at its next clock read; as
   messages they waited for its yield, up to 20 ms under load: 2026-11-22,
@@ -859,17 +901,19 @@ parts that are easy to get wrong.
   `Platform.spawnCpu`: Node `js/node/cpu.ts`, a `worker_threads` Worker
   on `cpu-entry.ts`, unref'd) with a `CpuInit`: the compiled module, the
   shared memory, the idle task, the CPU count, the address of
-  `__wasm_init_memory_flag` (the module's export) and `epochMs`, so that
-  the CPU's monotonic clock, `performance.timeOrigin +
-  performance.now() - epochMs`, is CPU 0's (one clock across Node's
-  threads: a worker's value never ran ahead of the main thread's,
-  2026-11-16). In worker mode the kernel worker starts the CPU threads
-  itself (`ServeKernelOptions.spawnCpu`). The first `wasm_cpu_start`
-  also starts the threads of the CPUs after it, which instantiate the
-  module and wait on their `CpuInit.go` (a SharedArrayBuffer: the flag,
-  then the idle task) for their turn: the kernel brings its CPUs up one
-  after another, and a thread takes tens of milliseconds to start (about
-  75 ms for a Node worker from source, 2026-12-04). One that fails while
+  `__wasm_init_memory_flag` (the module's export), and CPU 0's
+  `performance.timeOrigin` and monotonic offset, so that the CPU's
+  monotonic clock is CPU 0's: in Node the same sum of `performance.now()`
+  and the offset on every thread, so readings never go back across CPUs
+  (`CpuInit.timeOrigin`). In worker mode the kernel worker starts the CPU threads
+  itself (`ServeKernelOptions.spawnCpu`). `Kernel.boot()` starts the
+  secondary CPU threads (`1..cpus-1`) in standby right before `_start`
+  (or `kw_resume`), except those the command line keeps offline (`nosmp`,
+  `maxcpus=`, `nr_cpus=`). They instantiate the module and wait on their
+  `CpuInit.go` (a SharedArrayBuffer: the flag, then the idle task) for
+  their turn, overlapping their startup with CPU 0's early boot (a
+  thread takes tens of milliseconds to start: about 75 ms for a Node
+  worker from source, 2026-12-04). One that fails while
   it waits (no JSPI in a worker) sets the flag to 2 instead of stopping
   CPU 0; the host drops it and starts that CPU afresh at its turn (the
   kernel may never ask: `maxcpus=`). Exit terminates them, waiting ones
@@ -893,7 +937,9 @@ parts that are easy to get wrong.
   memory never grows): a new `DataView` per `clock_time_get` made
   `clock_gettime` on CPU 1 cost 500 ns against CPU 0's 365
   (2026-11-16; 358 with the shared view). Its
-  `proc_exit` posts the exit; any device import is a kernel bug on that
+  `proc_exit` posts the exit; kwblk's submit serves reads of the disks in
+  `CpuInit.blocks` (Disks: other CPUs' reads) and answers the rest with
+  `SUBMIT_DEFER`; any other device import is a kernel bug on that
   CPU and ends the session ("fatal", naming it). After an exit, a trap or
   a fatal error it also sets the stop IPI (bit 26) in CPU 0's word
   (`CpuInit.irqWord0`) and notifies it: CPU 0's host takes the message
@@ -977,11 +1023,14 @@ parts that are easy to get wrong.
   (CPU 0's `Kernel` and `runCpu()` both answer it): the host forgets
   that resumer, whose stack never runs again (kernel/smp.md).
 - Devices stay with CPU 0's `Kernel`: the kernel calls every device
-  import there (kernel/smp.md, Devices), and the host reads and writes
+  import there (kernel/smp.md, Devices), except kwblk's reads of an
+  `F_ANY_CPU` disk, which another CPU's `runCpu()` serves itself
+  (`DirectBlocks`), and the host reads and writes
   their memory (block data, pixels, shm pages, PCM) while other CPUs run.
   Every IRQ bit goes through `Kernel.setIrqBits` (`BlockHost.raise()`
-  too): a plain read-modify-write of `wasm_host_irqs` would drop an IPI
-  another CPU sets meanwhile. Copies already guard the APIs that refuse a
+  too), and the owner's kick bit through `Atomics.or` (worker-shared.ts):
+  a plain read-modify-write of `wasm_host_irqs` would drop an IPI another
+  CPU sets meanwhile. Copies already guard the APIs that refuse a
   shared view in browsers (`TextDecoder`, `getRandomValues`, the JIT's
   `WebAssembly.Module`); the device paths hand on copies too (block
   writes gather into a new buffer, PCM chunks and worker frames are
@@ -1064,8 +1113,9 @@ parts that are easy to get wrong.
 - The owner (`wasi-exec.ts`) is wherever `vm.vsock`'s VsockHost runs: the
   kernel's thread inline, the owner's thread in worker mode and with
   several CPUs. It parses START, gets the module (below), checks its
-  imports (WASI preview 1 and 0; for wasi-threads `wasi.thread-spawn` and
-  `env.memory`, nothing else) and gives each running program (each of its
+  imports (WASI preview 1 and 0; the Linux module and the embedder's,
+  below; for wasi-threads `wasi.thread-spawn` and `env.memory`; any other
+  exits 126) and gives each running program (each of its
   threads, below) a worker of its own, started by the owner, not by the
   kernel worker, since the connection is the owner's (one thread boundary
   per request, not two).
@@ -1192,7 +1242,8 @@ parts that are easy to get wrong.
   WAITALL, RECV_DATA_TRUNCATED), sock_send, sock_shutdown, fd_read,
   fd_write, fd_close, poll_oneoff, fd_fdstat_set_flags, and fd_fdstat_get
   (socket_stream or socket_dgram, from SO_TYPE, with socket rights).
-  Preview 1 has no socket, bind, listen or connect; `KWWASI_TCPLISTEN=
+  Preview 1 has no socket, bind, listen or connect (the Linux module has);
+  `KWWASI_TCPLISTEN=
   ADDR:PORT[,...]` makes kwwasi open listening TCP sockets at descriptors 4,
   5, ... (as wasmtime's `--tcplisten`; exit 126 when one of those is already
   open). A write to a socket whose peer went
@@ -1217,6 +1268,56 @@ parts that are easy to get wrong.
   uses std.Thread, with the no_panic handler (the default one does not
   build for threaded wasm32-wasi) and a page-aligned allocator buffer
   (std.Thread aligns relative to its allocation's start).
+- The Linux module (import module `unkernel_linux_v1`; kwwasi.c's top has
+  the design and its reasons, `test/wasi/unkernel-linux.h` the C
+  declarations, `Program`'s `#linuxCalls()` this side): `syscall` (arm64
+  numbers and structs; each argument a number, or an in, out or inout
+  buffer), `spawn` (kwwasi's posix_spawn: argv, environment, cwd, file
+  actions, session, process group, uid, gid, groups, signal mask),
+  `sigaction` and `sigtake` (a caught signal is a bit taken at a poll
+  point), and `start_info` (pid, ppid, uid, euid, gid, egid, cwd, as they
+  were at START). Errors are negative Linux errnos. The name is not `unkernel`, the module of the
+  kernel's own host imports, and has a version, as preview 1's.
+  - kwwasi does the calls of its `rules[]` table only, else ENOSYS: a call
+    is done with real pointers into kwwasi's buffers, so each needs a rule
+    that says what its arguments are and how large. Add a call with a rule
+    there and a check in `test/wasi/linux.c` or `linux-io.c`; one that may
+    block also needs a case in `do_syscall()` that waits in `wait_fds()`. At
+    most 1 MiB of buffers a call, and no pointers inside a struct: sendmsg
+    and recvmsg take the msghdr's name, data and control as buffers of their
+    own (one data buffer, no iovec; no sendmmsg or recvmmsg). Control
+    messages are copied by type (`cmsg_ok()`), and a descriptor of kwwasi's
+    in SCM_RIGHTS is EBADF.
+  - A wait for a file lock tries again every 20 ms at most (no poll()
+    reports a free lock), and F_SETLKW reports no deadlock.
+  - A spawned process's groups, gid and uid are set in posix_spawn's child
+    right before the exec, through musl's private `__fn` of the attribute
+    (`exec_as()`): check it when the libc kwwasi is built with changes.
+  - Descriptors are WASI's, number for number; kwwasi's own are EBADF.
+    `KWWASI_CWD` does not apply: descriptor 3 is "/" and paths on it are from
+    "/"; the program makes relative ones absolute (`chdir()` in wasi-libc to
+    start_info's cwd first), or uses AT_FDCWD (-100), the process's cwd.
+  - Signals: kwwasi sends EV_SIGNAL when a caught one comes, also between
+    requests, so the owner reads such a program's connection ahead
+    (`Link.watch()`) and sets CH_SIGNAL in the channel, where `sigtake` sees
+    it without a request; on the message path, and in threads, `sigtake`
+    is a request each time. While one is not taken, calls that would wait
+    are EINTR, `fd_read` and `poll_oneoff` too; a `poll_oneoff` with clocks
+    alone is therefore a request in such a program, not a wait in the worker.
+    Only the program's own thread is interrupted.
+  - Both paths work, the message path in a page without cross-origin
+    isolation too.
+- `serveWasiPrograms(vsock, { imports: { NAME: URL } })`: import modules of
+  the embedder's own. The URL is of an ES module whose default export
+  (`WasiImportFactory`) gets the program's name, tid and memory and returns
+  the functions; the program's worker imports it, because an import is
+  called synchronously there, on the program's memory, which the owner does
+  not have. It runs with the host's rights for any guest program that
+  imports it. The host's own modules cannot be replaced (a TypeError); a
+  function that is missing, or a module that does not load, is exit 126.
+- Workers (`js/node/exec-argv.ts`): a Node worker inherits the process's
+  options, and none starts from a URL under `--input-type`; a process run
+  with it gives its workers none.
 - Ending: "exit" (proc_exit, return, trap 134, failed instantiation 126,
   from any thread) becomes kwwasi's EXIT; that worker is idle and is kept
   for the next program (`idleWorkers`, default 2; a worker is reused only
@@ -1245,7 +1346,9 @@ parts that are easy to get wrong.
   header kept in front of the payload), buffers kept between requests and
   no copies of the program's data (kwwasi.c's top).
 - `test/wasi-binfmt.ts` (`--messages` forces the fallback; state and
-  numbers in status.md).
+  numbers in status.md). `test/wasi-bench.ts` times the Linux module's calls
+  beside the nearest WASI ones, and with `--against DIR` this checkout by
+  turns with another.
 
 ## vsock (`js/core/vsock.ts`)
 
@@ -1557,7 +1660,7 @@ parts that are easy to get wrong.
   `getattr`, `readdir`, `open(path, flags)` returning an `FsFile` (`read`,
   optional `write`, `getattr`, `setattr`, `fsync`, `close`), used for that
   fid's I/O until it is clunked, so it must keep working after the path is
-  renamed or removed (MemoryFs holds the node, nodeFs the FileHandle).
+  renamed or removed (MemoryFs holds the node, nodeFs the fd).
   Optional `create` (returns the file open), `mkdir`, `symlink`,
   `readlink`, `remove`, `rename`, `link` (a hard link: a second name for a
   regular file), `setattr` (by path: chmod, utimes, truncate by name),
@@ -1586,7 +1689,9 @@ parts that are easy to get wrong.
   one that waits gets the error after up to about three deadlines, because
   netfs retries a failed read-ahead with two synchronous reads (2026-11-15,
   `requestTimeout: 1000`: about 3 s). Poweroff completes with such a
-  reader left.
+  reader left. The deadline does not cover nodeFs's synchronous calls: on a
+  slow or hung host mount (NFS, sshfs, FUSE) they block the Node thread that
+  serves the mount, its timers included, until the host answers.
 - Names: names and link targets from the guest are decoded as strict
   UTF-8, and one that is not is answered EILSEQ (lookup, create, rename,
   unlink, symlink), never decoded lossily, so two byte names cannot alias
@@ -1596,6 +1701,15 @@ parts that are easy to get wrong.
   else a 63-bit hash of the path with the top bit set, which a rename
   changes. The export root always gets the hash: Linux keeps a mount's root
   inode, so a guest restored onto another host directory keeps its root.
+  A mount with `inodes: "path"` (`MountOptions.inodes`, `Export.byPath`)
+  gives every file the hash, so a restore onto a copy of the tree keeps
+  the guest's directories and open files (the reopen check then compares
+  hashes of the same path: only the type and write access count); the
+  directories' ids (`Fid.ids`, `dirId()`) stay the backend's. A rename
+  then changes a file's qid.path while the guest holds it: the guest's
+  revalidation (`v9fs_refresh_inode_dotl()` with metatimeout) leaves the
+  inode invalid, so a current directory renamed or below a renamed one
+  answers ESTALE for `.` after 1 s (2026-12-08).
   Readdir entries carry the same numbers (nodeFs lstats each entry, so
   `ls -i` matches `stat`). qid.version is the backend's
   `FsAttr.version`, else from mtime and size; a revalidation that sees it (or
@@ -1613,10 +1727,12 @@ parts that are easy to get wrong.
   evaluates it for the size. Computed files are read-only (EACCES) and
   have version 0, so the guest reads them uncached: its cached size can be
   up to 1 s old (metatimeout).
-- nodeFs(dir) (Node only): `node:fs/promises`; lstat, never follows
-  symlinks (they are listed and read as links; the guest resolves them in
-  its own tree), opens with O_NOFOLLOW and O_NONBLOCK and only regular
-  files, one FileHandle per open fid, owners shown as uid and gid 1000
+- nodeFs(dir) (Node only): synchronous `node:fs` on the hot path
+  (lstat, readdir, open/create, positional fd read/write/fstat/close) with
+  async `fsync` and `node:fs/promises` behind SwapLock (link, rename, remove,
+  symlink); never follows symlinks (they are listed and read as links; the
+  guest resolves them in its own tree), opens with O_NOFOLLOW and O_NONBLOCK
+  and only regular files, one fd per open fid, owners shown as uid and gid 1000
   (`FS_DEFAULT_OWNER`, the server's answer for a backend that reports
   none, MemoryFs's too until chowned: the distro images' user may then
   write; root may anyway) and chown
@@ -1902,7 +2018,7 @@ parts that are easy to get wrong.
   -EPROTO (logged, 20 per device), a device gone -ESHUTDOWN for
   everything in flight, a missing isochronous method -ENOSYS.
 - Worker mode: UsbDevice and UsbHost are in the kernel's worker
-  (`createKernelOn` with `usb.bridge`, `UsbWorkerSide`); the owner's API is
+  (`bootWorkerKernel` with `usb.bridge`, `UsbWorkerSide`); the owner's API is
   `UsbRemote` (`WorkerKernel.usb`), "usb" messages both ways. attach() asks
   the backend's `workerKey()` (WebUsbBackend: its ids, when no other
   granted device has the same); with one, the worker opens the device
@@ -2155,11 +2271,11 @@ parts that are easy to get wrong.
 ## Disks (`js/core/block.ts`)
 
 - `BlockHost` serves kwblk. Backends: `FileDisk` (`js/node/disk.ts`,
-  `readSync`/`writeSync` straight into kernel memory, flush =
-  `fdatasync`, no discard), `OpfsDisk` (`js/core/opfs-disk.ts` over a
-  small directory interface, `OpfsDiskDir`; OPFS in `js/web/opfs.ts`, a
-  dedicated worker only: synchronous handles), a disk in 8 MiB extent files
-  with a two-slot header, no write cache, flush = `flush()` of each extent
+  synchronous reads/writes straight into kernel memory, vectored for
+  fragmented requests, flush = `fdatasync`, no discard), `OpfsDisk`
+  (`js/core/opfs-disk.ts` over `OpfsDiskDir`; OPFS in `js/web/opfs.ts`, a
+  dedicated worker only: synchronous access handles), a disk in 8 MiB extent
+  files with a two-slot header, no write cache, flush = `flush()` of each extent
   written since the last, discard deletes a whole extent; data-disk.md,
   Persistence in the browser, has its layout and rules;
   `test/opfs-disk.test.ts` tests it over an in-memory directory, `HttpBase` (read-only HTTP Range base in
@@ -2172,11 +2288,29 @@ parts that are easy to get wrong.
   so a changed image fails reads instead of mixing two images.
   `ignoreValidator` (also in the `http` spec and `openDistroDisk()`; #239)
   drops the validator from every check, strict or not, and from the
-  identity, and leaves the HTTP cache in its default mode: for hosts
+  identity, and leaves the HTTP cache in its default mode (`no-store` for
+  a request without the turn, `cacheTurns` below): for hosts
   whose edge nodes disagree on a file's ETag (GitHub Pages: its unpack
   time, a second apart between nodes). Only the size then tells a
   changed image, so it is safe with a URL that names one build (a
   content hash in the file name).
+- Other CPUs' reads (SMP): a disk whose `directRead()` gives a spec
+  (a read-only `FileDisk`: `{ kind: "fd", fd }`, worker threads share the
+  process's descriptors; `DistroDisk` passes its inner disk's on) gets
+  `F_ANY_CPU` in `wasm_driver_block_info`. `spawnCpuThread()` hands those
+  disks to each CPU (`CpuInit.blocks`), whose host opens them through
+  `CpuHooks.openDirectRead` (Node: `cpu-entry.ts` and
+  `js/node/fd-read.ts`; browsers give none) and serves their reads with
+  `DirectBlocks` on its own thread; anything else, and a disk it cannot
+  open, is `SUBMIT_DEFER`, which kwblk sends to CPU 0 (kernel/smp.md,
+  Devices). Each CPU counts its reads in `CpuInit.blockCounters`;
+  `stats().block` adds them (`direct`, also in `reads` and `bytesRead`;
+  `BlockHost.stats` alone has only CPU 0's). Those reads bypass `read()`,
+  so a `FileDisk` subclass that overrides `read()` gets no spec unless
+  it overrides `directRead()` too.
+  `test/api.test.ts` ("SMP: a read-only file disk is read by the reading
+  CPU's host") checks the data from both CPUs, `direct`, and a writable
+  disk beside it, inline and in worker mode.
 - `HttpBase` `prefetch` (default: the image's distro header, distro.ts;
   a number overrides it, `false` turns it off; the `http` spec's and
   `openDistroDisk()`'s `prefetch`): `open()` starts one streaming request
@@ -2193,9 +2327,12 @@ parts that are easy to get wrong.
   request, 1 MiB first and doubling while the reader keeps up (the next
   window is asked for once the reader is halfway into the last one), up
   to `readAhead`. One stream is tracked; a window stops before a chunk
-  that is here or on its way. Every range request (lazy, read-ahead) is
-  streamed, so a read waits only for its own chunks; a failed read-ahead
-  leaves its chunks to lazy ranges, which fail the read if they fail.
+  that is here or on its way, and with `cacheTurns` at the end of its
+  aligned 4 MiB block (below); the next window is asked for halfway into
+  what the last one got, not what it was asked for. Every range request
+  (lazy, read-ahead) is streamed, so a read waits only for its own
+  chunks; a failed read-ahead leaves its chunks to lazy ranges, which
+  fail the read if they fail.
   Why: the guest's reads stop at 512 KiB (kwblk `max_hw_sectors`), so a
   sequentially read file (apt's 16 MiB `srcpkgcache.bin`) was one round
   trip per 256–512 KiB. Measured 2026-11-21, Node, Debian image without
@@ -2218,6 +2355,26 @@ parts that are easy to get wrong.
   that made Debian's warm set with apt's `srcpkgcache.bin` (4 to 27 MiB)
   23 MiB of a first visit's 31.5 MiB, for files most visitors never
   read; `srcpkgcache.bin` is now out of the warm set (Debian's build.sh).
+- `HttpBase` `cacheTurns` (default false; on in js/web's `http` disks,
+  `openHttpDisk()` and `openDistroDisk()`, `cacheTurns: false` there turns
+  it off): each aligned block of `maxRequest` (4 MiB) has a URL of its
+  own, `<image>?kwb=<n>` (an http(s) or relative URL without a query of
+  its own; a fragment stays last; else the image's URL, one entry), and a
+  lazy run, a read-ahead window and a background piece each stay in one
+  block; the opening request and the prefetch keep the image's URL. One
+  request at a time uses a URL's HTTP cache entry
+  (`#tryTurn`); a lazy or read-ahead range asked meanwhile skips the cache
+  (`no-store`, still checked), the prefetch and a background piece wait
+  for the turn before they mark their chunks pending (a read meanwhile
+  fetches its own chunks, and the piece then asks only from the first
+  chunk still missing to the last), and the first read-ahead window right
+  after a lazy run, in its block, comes in that run's request (read-ahead
+  chunks still settle without data on failure). Why: Chrome 158 lets one
+  request at a time use a URL's cache entry (the others wait for its
+  response headers), and dropped the entry when a range joined it while
+  another was written; with one entry per block, ranges in different
+  blocks go through the cache at once, and a return visit finds them;
+  2026-12-08. Off on Node, which has no HTTP cache.
 - The distro image (`js/core/distro.ts`; `createKernel({ distro })`, the
   CLI's `--distro`): an erofs or ext4 file system labelled kwroot that the
   base initramfs of the bundle (`unkernel.wasm`) mounts under the root
@@ -2298,12 +2455,10 @@ parts that are easy to get wrong.
   kernel.
 - http: only. The connection always goes to the guest's 127.0.0.1 at the
   URL's port (default 80); the hostname goes only into `Host` (`url.host`,
-  so `localhost:8000`; Vite checks it). A caller's `Host` header wins where
-  the platform lets one through.
+  so `localhost:8000`; Vite checks it). A caller's `Host` header wins.
 - One connection per request, `Connection: close`, no redirects followed,
-  `Accept-Encoding: identity` unless the caller set one (browsers drop a
-  caller's, so it is always identity there). Hop-by-hop request headers
-  are dropped and set by the client.
+  `Accept-Encoding: identity` unless the caller set one (the body is not
+  decoded). Hop-by-hop request headers are dropped and set by the client.
 - Request bodies: an `init.body` of known length (string, buffer, view,
   Blob, URLSearchParams, FormData) and a Request's own body are read in
   full and sent with Content-Length; any other `init.body` (a
@@ -2324,9 +2479,11 @@ parts that are easy to get wrong.
   errors the body stream.
 - The body stream has highWaterMark 0 and reads the connection only on a
   pull, so vsock credit follows the consumer. Keep it that way.
-- Browsers drop `Set-Cookie` from a constructed Response (the "response"
-  header guard), and `res.url` is empty; Node keeps `Set-Cookie`
-  (`headers.getSetCookie()`).
+- Browsers drop `Cookie`, `Host` and others from a constructed Request and
+  `Set-Cookie` from a Response (their header guards), so `init.headers` are
+  sent as given and the Response's `headers` is replaced by a plain
+  `Headers`. A Request passed as `input` has already lost them, and a
+  `clone()` of the Response loses `Set-Cookie`. `res.url` is empty.
 
 ## Network (`js/core/net.ts`, `net-wisp.ts`, `js/node/net.ts`)
 

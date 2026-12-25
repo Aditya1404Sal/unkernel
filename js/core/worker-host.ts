@@ -13,7 +13,7 @@
 // The platform starts the worker (Platform.spawnWorker: node/worker.ts,
 // web/worker.ts).
 
-import { isDiskSpec, isNetSpec, startTailscale, type DiskSpec, type DiskState, type NetSpec, type SkippedDisk } from "./devices.ts";
+import { isDiskSpec, isHttpParts, isNetSpec, startTailscale, type DiskSpec, type DiskState, type NetSpec, type SkippedDisk } from "./devices.ts";
 import type { TailscaleClient } from "./tailscale/client.ts";
 import { distroSpecOf, readOnlySpec, type DistroInfo } from "./distro.ts";
 import type { DisplayFrame, DisplayMode, DisplayOption, DisplaySize } from "./display.ts";
@@ -40,7 +40,7 @@ import type { CreateKernelOptions, InstanceStats, KernelHandle, Platform, BootPr
 import type { ExitResult } from "./kernel.ts";
 import type { ProfileReport } from "./profile.ts";
 import { moduleIsMemory64 } from "./kernel.ts";
-import { BootError, loadBytes, loadKernelModule, type BootFailStage, type KernelSource } from "./load.ts";
+import { BootError, kernelFetchOf, loadBytes, loadKernelModule, type BootFailStage, type KernelSource } from "./load.ts";
 import { ConsoleRing, ConsoleRingReader, newConsoleRing } from "./console-ring.ts";
 import { createSoundRing } from "./sound-ring.ts";
 import { createSoundInRing } from "./sound-in-ring.ts";
@@ -82,10 +82,14 @@ function toWorkerDisks(specs: DiskSpec[], platform: Platform): [DiskSpec[], Arra
 			transfer.push(copy.buffer);
 			return { ...s, template: copy };
 		}
-		if (s.kind === "http" && !hasScheme(s.url)) {
-			const url = platform.absoluteUrl?.(s.url);
-			if (!url) throw new BootError("download", `cannot resolve the relative disk URL ${s.url} for the worker`);
-			return { ...s, url };
+		if (s.kind === "http") {
+			const resolve = (src: string) => {
+				if (hasScheme(src)) return src;
+				const url = platform.absoluteUrl?.(src);
+				if (!url) throw new BootError("download", `cannot resolve the relative disk URL ${src} for the worker`);
+				return url;
+			};
+			return isHttpParts(s) ? { ...s, parts: s.parts.map(resolve) } : { ...s, url: resolve(s.url) };
 		}
 		return { ...s };
 	});
@@ -600,6 +604,9 @@ export class WorkerKernel implements KernelHandle {
 		case "shm-read":
 			this.#shared?.shmAnswer(m.seq, m.ok ? m.data : null, m.ok ? null : new ShmError(m.code, m.message));
 			break;
+		case "irq-share":
+			this.#shared?.kickThrough(m.memory, m.irqWord);
+			break;
 		case "shm-share":
 			if (this.#shm && !this.#result) {
 				const ip = this.#shmInPlace = new ShmInPlace(m.memory, m.table);
@@ -1081,8 +1088,8 @@ export class WorkerKernel implements KernelHandle {
 
 	/**
 	 * See KernelInstance.sync(): a round trip to the worker, which raises
-	 * the sync IRQ and waits for every persistent disk to complete a flush
-	 * issued after it (true), or `timeout` ms (false). A request still
+	 * the sync IRQ and waits for the guest's sync and its disk flushes
+	 * (true), or `timeout` ms (false). A request still
 	 * open when the kernel exits or the worker dies resolves false if a
 	 * persistent disk was attached (nothing confirmed it), else true. After
 	 * the exit it resolves true at once: the worker reported the exit only
@@ -1132,7 +1139,8 @@ export class WorkerKernel implements KernelHandle {
 		return new Promise((resolve, reject) => {
 			this.#snapshots.set(id, { resolve, reject, commit, hold, own });
 			const drop = opts.dropCaches === undefined ? {} : { dropCaches: opts.dropCaches };
-			this.#endpoint.post(commit ? { t: "snapshot", id, commit: true, commitTimeoutMs: opts.commitTimeoutMs, ...(hold ? { hold: true } : {}), ...drop } : { t: "snapshot", id, stop: opts.stop, ...drop });
+			const fork = opts.forkDisks ? { forkDisks: true } : {};
+			this.#endpoint.post(commit ? { t: "snapshot", id, commit: true, commitTimeoutMs: opts.commitTimeoutMs, ...(hold ? { hold: true } : {}), ...drop, ...fork } : { t: "snapshot", id, stop: opts.stop, ...drop, ...fork });
 		});
 	}
 
@@ -1324,7 +1332,7 @@ export async function createKernelInWorker(platform: Platform, opts: CreateKerne
 			if (!compileHere) return toWorkerSource(src, platform, "kernel", progress, inputSignal);
 			const t0 = performance.now();
 			progress({ stage: "compile" });
-			const kernel = await loadKernelModule(src, { what: "kernel", readFile: platform.readFile, onProgress: progress, signal: inputSignal, smp: (opts.cpus ?? 1) > 1 });
+			const kernel = await loadKernelModule(src, { what: "kernel", readFile: platform.readFile, onProgress: progress, signal: inputSignal, smp: (opts.cpus ?? 1) > 1, fetch: kernelFetchOf(opts) });
 			const ms = performance.now() - t0;
 			if (!inputSignal?.aborted) progress({ stage: "compiled", ms, memory64: moduleIsMemory64(kernel) });
 			return [kernel, [], ms];
@@ -1351,12 +1359,16 @@ export async function createKernelInWorker(platform: Platform, opts: CreateKerne
 		}
 		spec = {
 			kernel, initrd, disks, distro, net, netTunnel: tailscale?.tunnelConfig(),
+			...(typeof kernel === "string" ? { kernelFetch: kernelFetchOf(opts) } : {}),
 			cmdline: opts.cmdline,
 			memoryMiB: opts.memoryMiB ?? platform.defaultMemoryMiB?.() ?? 2048,
 			memoryFallbackMiB: opts.memoryFallbackMiB ?? platform.defaultMemoryFallbackMiB,
 			memory64: opts.memory64,
+			zram: opts.zram,
+			zswap: opts.zswap,
 			jit: opts.jit,
 			aslr: opts.aslr,
+			codeCacheMiB: opts.codeCacheMiB,
 			cpus: opts.cpus,
 			consoleSize: opts.consoleSize,
 			statsIntervalMs: STATS_INTERVAL_MS,
