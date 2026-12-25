@@ -5,7 +5,8 @@
 // in-memory directory that stands in for OPFS: extents, the two-slot
 // header, lazy handles and request order, discard, flush and crashes,
 // write generations and snapshots, seeding cut off by a crash, growing,
-// the lock, export, detach and failed writes.
+// the lock, export, detach and failed writes, and a move from IndexedDB
+// (migrateDataDisk(), over idb-fake.ts).
 //
 //   node --test test/opfs-disk.test.ts
 import test from "node:test";
@@ -13,8 +14,9 @@ import assert from "node:assert/strict";
 import { CowDisk, ZeroBase, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
 import { decodeKwsparse, encodeKwsparse } from "../js/core/kwsparse.ts";
 import { DiskInUseError, OPFS_EXTENT, OpfsDisk, decodeHeader, encodeHeaderSlot, type OpfsDiskDir, type OpfsHeader, type OpfsSyncFile } from "../js/core/opfs-disk.ts";
-import { DATA_DISK_FENCE, fencedIdentity, importDataDisk, isFencedIdentity, openDataDisk } from "../js/web/disk.ts";
+import { DATA_DISK_FENCE, fencedIdentity, importDataDisk, isFencedIdentity, migrateDataDisk, openDataDisk } from "../js/web/disk.ts";
 import { opfsDir } from "../js/web/opfs.ts";
+import { FakeIdbFactory, inProfile } from "./idb-fake.ts";
 
 const B = 4096;
 const E = OPFS_EXTENT;
@@ -630,6 +632,23 @@ test("import with a snapshot's uid and gen, twice: the first write takes a new u
 	assert.deepEqual(d.snapshotState(), second, "the new uid is durable with its generation");
 	assert.equal(d.header?.nextUid, undefined);
 	d.close();
+});
+
+test("migrate to OPFS: a disk imported with a snapshot's uid keeps the uid its first write generation takes", async () => {
+	const idb = new FakeIdbFactory();
+	await inProfile(idb, async () => {
+		const t = template();
+		await importDataDisk(encodeKwsparse({ size: t.size, blocks: [[3, fill(3)]] }), { uid: "0123abcd", gen: 5, ...quiet });
+		const next = idb.records("kwdisk:kwdata-v1", "meta")!.get("nextUid");
+		const dir = new FakeDir();
+		const m = await migrateDataDisk({ dir, checkSpace: false, ...quiet });
+		assert.deepEqual([m.uid, m.gen, m.kept], ["0123abcd", 5, true]);
+		const d = await openDataDisk({ backend: "opfs", dir, template: t.bytes, ...quiet });
+		assert.equal(d.header?.nextUid, next);
+		await d.write(0, [fill(1)]);
+		assert.deepEqual([d.uid, d.gen], [next, 6]);
+		d.close();
+	});
 });
 
 test("detach: the requests in flight finish, then every request fails and the files are let go", async () => {

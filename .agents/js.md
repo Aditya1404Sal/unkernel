@@ -2224,7 +2224,8 @@ parts that are easy to get wrong.
   256 KiB chunks, kept in memory; `open()` fetches the first chunk, then
   the `prefetch` below), `CowDisk` (a 4 KiB copy-on-write overlay
   over a base, in memory or in IndexedDB through `IdbStore` in
-  `js/web/disk.ts`), `ZeroBase`, `SparseBase` and `BaseDisk` (a base read
+  `js/web/disk.ts`; `test/idb-disk.test.ts` tests that store over an
+  in-memory IndexedDB, `test/idb-fake.ts`), `ZeroBase`, `SparseBase` and `BaseDisk` (a base read
   directly, read-only). `HttpBase` with `strict` refuses a range whose
   total size or ETag (or Last-Modified) differs from what `open()` saw,
   so a changed image fails reads instead of mixing two images.
