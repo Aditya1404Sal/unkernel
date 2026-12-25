@@ -3865,35 +3865,42 @@ fn spanRuns(ms: *[2]Machine, va: u64, n: usize) !u64 {
 }
 
 test "a64 jit: a block whose shared TLB check keeps crossing a page end is compiled again with a check for each access" {
+    // Instructions the interpreter runs after a hand-back.
+    const rest = [_]u32{0xd503_201f} ** 40; // nop
     const progs = [_][]const u32{
         // A cluster of a block.
-        &.{
+        &[_]u32{
             0xf900_00a1, // str x1, [x5]
             0xf900_08a2, // str x2, [x5, #16]
             0xf940_00a3, // ldr x3, [x5]
             0xf940_08a4, // ldr x4, [x5, #16]
-            svc,
-        },
+        } ++ rest ++ [_]u32{svc},
         // A self-loop's preheader.
-        &.{
+        &[_]u32{
             0xf940_00a3, // ldr x3, [x5]
             0xf940_08a4, // ldr x4, [x5, #16]
+        } ++ rest ++ [_]u32{
             0x8b03_00c6, // add x6, x6, x3
             0xf100_0400, // subs x0, x0, #1
-            0x54ff_ff81, // b.ne the first ldr
+            0x54ff_ff81 - (rest.len << 5), // b.ne the first ldr
             svc,
         },
         // A loop of two blocks (a region's hoisted check).
-        &.{
+        &[_]u32{
             0xf940_00a3, // ldr x3, [x5]
             0xf940_08a4, // ldr x4, [x5, #16]
+        } ++ rest ++ [_]u32{
             0x1400_0001, // b the next word
             0x8b03_00c6, // add x6, x6, x3
             0xf100_0400, // subs x0, x0, #1
-            0x54ff_ff61, // b.ne the first ldr
+            0x54ff_ff61 - (rest.len << 5), // b.ne the first ldr
             svc,
         },
     };
+    // Hand-backs that reach the limit (at most 64 instructions follow one),
+    // and more than it takes.
+    const least = jc.span_insns_limit / 64;
+    const enough = jc.span_insns_limit / rest.len;
     for (progs) |words| {
         var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
         defer for (&ms) |*m| m.deinit();
@@ -3912,35 +3919,44 @@ test "a64 jit: a block whose shared TLB check keeps crossing a page end is compi
                 _ = try spanRuns(&ms, 0x40100, 8);
                 const was = jitStats(&ms[0]).compiles;
                 for (set) |*cap| cap.* = other;
-                try t.expect(try spanRuns(&ms, 0x40ff0, 3 * jc.span_miss_limit) >= 3 * jc.span_miss_limit);
+                try t.expect(try spanRuns(&ms, 0x40ff0, 2 * enough) >= 2 * enough);
                 try t.expectEqual(was, jitStats(&ms[0]).compiles);
                 for (set) |cap| try t.expectEqual(other.key, cap.key);
             }
             // One entry with an old mark is enough, next to live caps.
             set[2] = .{ .key = ~@as(u64, 0x7000_0000), .until = 0, .level = 2, .backoff = 0, .narrow = 1 };
-            ms[0].cpu.icount += 1 << 32;
-            ms[1].cpu.icount += 1 << 32;
+            // (And past the window of the last hand-backs, whose stamp wraps
+            // at 2^32.)
+            for (&ms) |*m| m.cpu.icount += (1 << 32) + (1 << jc.fp_window_shift);
         }
         // Within a page nothing is handed back once the TLB is filled.
         _ = try spanRuns(&ms, 0x40100, 4);
         const in_page = try spanRuns(&ms, 0x40100, 300);
         if (jc.enabled) try t.expectEqual(@as(u64, 0), in_page);
-        // One access on each side of the page end.
-        const crossing = try spanRuns(&ms, 0x40ff0, 2 * jc.span_miss_limit);
+        // One access on each side of the page end, now and then: too few in
+        // any window, and nothing is compiled again.
+        const rare = if (jc.enabled) jitStats(&ms[0]).compiles else 0;
+        for (0..4) |_| {
+            _ = try spanRuns(&ms, 0x40ff0, least / 8);
+            for (&ms) |*m| m.cpu.icount += 1 << jc.fp_window_shift;
+        }
+        if (jc.enabled) try t.expectEqual(rare, jitStats(&ms[0]).compiles);
+        // On every pass.
+        const crossing = try spanRuns(&ms, 0x40ff0, 2 * enough);
         const compiles = if (jc.enabled) jitStats(&ms[0]).compiles else 0;
         const after = try spanRuns(&ms, 0x40ff0, 600);
         if (jc.enabled) {
             errdefer std.debug.print("{d} words: {d} hand-backs, then {d}\n", .{ words.len, crossing, after });
-            try t.expect(crossing >= jc.span_miss_limit and crossing < 2 * jc.span_miss_limit);
+            try t.expect(crossing >= least and crossing < 2 * enough);
             try t.expect(jc.narrowChecks(ms[0].cpu, 0x10000));
             try t.expectEqual(@as(u64, 0), after);
             try t.expectEqual(compiles, jitStats(&ms[0]).compiles);
         }
         // An access that crosses the end itself is still handed back, and
         // compiles nothing again.
-        const own = try spanRuns(&ms, 0x40ffc, 2 * jc.span_miss_limit);
+        const own = try spanRuns(&ms, 0x40ffc, 2 * enough);
         if (jc.enabled) {
-            try t.expect(own >= 2 * jc.span_miss_limit);
+            try t.expect(own >= 2 * enough);
             try t.expectEqual(compiles, jitStats(&ms[0]).compiles);
         }
     }

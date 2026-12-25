@@ -339,16 +339,19 @@ region, on the first pass through a region loop (`beginRegion`, a bit
 in `l_g` per slot). A cluster or hoisted span that crosses a page end
 misses on every pass, also when each access alone would not, and the
 interpreter runs the rest of the block. `tlbCheckSpan` flags such a miss
-(`State.span_flag`); at 256 of them in one module within 2^24
-instructions (`jc.spanHandBack`, `span_miss_limit`) the block that made
-the last one is marked (`FpCap.narrow`, in the `fp_cap` table) and the
-module compiled again at the start of the next `run` with the same
-members (`fpRelevel`): a check in that block then covers one access's
-bytes only (`Ext.narrow`; accesses inside another's bytes still share
-it), and nothing in it is hoisted. A mark takes no entry of its set (4
-ways) that has another block's live cap or a mark younger than 2^32
-instructions (`fp_mark_hold`), and gives way to another block's cap only
-when no other entry of the set can.
+(`State.span_flag`); once the interpreter ran 2^14 instructions after
+them in one module within 2^24 (`jc.spanHandBack`, `span_insns_limit`)
+the block that made the last one is marked (`FpCap.narrow`, in the
+`fp_cap` table) and the module compiled again at the start of the next
+`run` with the same members (`fpRelevel`): a check in that block then
+covers one access's bytes only (`Ext.narrow`; accesses inside another's
+bytes still share it), and nothing in it is hoisted. That costs every
+pass, so a block that crosses only now and then is left alone. (Against
+no marks at all, on 1 CPU: Geekbench's Structure from Motion 7% and
+Asset Compression 4% faster, Text Processing 2% slower, 2026-12-25.) A
+mark takes no entry of its set (4 ways) that has another block's live
+cap or a mark younger than 2^32 instructions (`fp_mark_hold`), and gives
+way to another block's cap only when no other entry of the set can.
 
 **Page windows** (`ivPlan`, `loopHead`, `fillExit`; with SIMD, not in
 v2). In a self-loop, accesses before the first side exit whose address

@@ -204,7 +204,7 @@ pub const fp_time_shift = 24;
 /// Another block may take the entry of a marked one this long (2^32
 /// instructions, in that unit) after it was marked or its cap ran out: more
 /// marked blocks in a set than ways then cost a compile each that often, not
-/// one per `span_miss_limit` or `fp_miss_limit` hand-backs.
+/// one per `span_insns_limit` instructions or `fp_miss_limit` hand-backs.
 pub const fp_mark_hold = 1 << (32 - fp_time_shift);
 /// PoolEntry.fp_up: the module is never raised (nothing in it relies on a
 /// level, or compiling it again did not give a higher one).
@@ -230,10 +230,12 @@ pub const FpCap = extern struct {
     }
 };
 /// A span check across a page end misses on every pass, though each access
-/// would hit. This many such hand-backs of a module within
-/// 2^fp_window_shift instructions, and the block that made the last one is
-/// compiled again without span checks (`spanHandBack`).
-pub const span_miss_limit = 256;
+/// would hit, and the interpreter runs the rest of the block. Once it ran this
+/// many instructions after such hand-backs of a module within
+/// 2^fp_window_shift (1/1024 of all), the block that made the last one is
+/// compiled again without span checks (`spanHandBack`). Checking each access
+/// costs every pass, so a block that crosses only now and then keeps them.
+pub const span_insns_limit = 1 << 14;
 /// Page windows (A64 mem.zig `ivPlan`): a self-loop takes them only with
 /// at least this many passes per entry, as the interpreter counted them
 /// while its block counted towards the threshold (`ivCount`); a shorter
@@ -479,9 +481,10 @@ pub const PoolEntry = if (enabled) extern struct {
     /// The low 16 bits of each member's `op` when it was compiled (its
     /// code is that decode; see `noteHot`).
     member_op: [max_members]u16,
-    /// Hand-backs by span checks across a page end since `span_since` (the
-    /// instruction count >> 16, `spanHandBack`).
-    span_miss: u16,
+    /// Instructions the interpreter ran after hand-backs by span checks across
+    /// a page end since `span_since` (the instruction count >> 16,
+    /// `spanHandBack`).
+    span_insns: u16,
     span_since: u16,
 } else extern struct {};
 
@@ -1142,25 +1145,26 @@ pub fn ivHandBack(cpu: *Cpu, s: u32, b: *const Block, code: u32, fp: bool) void 
     freeSlot(cpu, s, .other);
 }
 
-/// After a hand-back from pool entry s in block b, `insns` instructions
-/// retired so far: a span check across a page end (`span_flag`) counts
-/// against the module; at `span_miss_limit` b keeps no span checks and the
-/// module is compiled again at the start of the next `run` (`fpRelevel`).
-pub fn spanHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) void {
+/// After a hand-back before op `code` from pool entry s in block b, `insns`
+/// instructions retired so far: after a span check across a page end
+/// (`span_flag`) the instructions left to the interpreter count against the
+/// module; at `span_insns_limit` b keeps no span checks and the module is
+/// compiled again at the start of the next `run` (`fpRelevel`).
+pub fn spanHandBack(cpu: *Cpu, s: u32, b: *const Block, code: u32, insns: u64) void {
     const st = &cpu.priv.jit;
     if (st.span_flag == 0) return;
     st.span_flag = 0;
     const p = &pool(cpu)[s];
     if (p.owner == 0) return; // `ivHandBack` freed it
     const t: u16 = @truncate(insns >> 16);
-    if (p.span_miss == 0 or t -% p.span_since >= 1 << (fp_window_shift - 16)) {
-        p.span_miss = 0;
+    if (p.span_insns == 0 or t -% p.span_since >= 1 << (fp_window_shift - 16)) {
+        p.span_insns = 0;
         p.span_since = t;
     }
-    p.span_miss +|= 1;
-    if (p.span_miss < span_miss_limit or st.fp_again != 0) return;
+    p.span_insns +|= @intCast(b.ninsn -| code);
+    if (p.span_insns < span_insns_limit or st.fp_again != 0) return;
     const e = fpMark(cpu, b.pc, insns) orelse {
-        p.span_miss = 0;
+        p.span_insns = 0;
         return;
     };
     e.narrow = 1;
@@ -2738,7 +2742,7 @@ pub fn Jit(comptime I: type) type {
             pool(cpu)[i].owner = rg.idx[0] + 1;
             pool(cpu)[i].fp_level = st.fp_emit_level;
             pool(cpu)[i].fp_miss = 0;
-            pool(cpu)[i].span_miss = 0;
+            pool(cpu)[i].span_insns = 0;
             pool(cpu)[i].fp_up = if (st.fp_emit_can) 0 else fp_no_raise;
             pool(cpu)[i].fp_hold = st.fp_emit_hold;
             pool(cpu)[i].iv_miss = 0;
@@ -2903,7 +2907,7 @@ pub fn Jit(comptime I: type) type {
             const old = p.fp_level;
             // (Its blocks were capped, or one was marked `calls`.)
             const lower = p.fp_miss >= fp_miss_limit;
-            const narrow = p.span_miss >= span_miss_limit;
+            const narrow = p.span_insns >= span_insns_limit;
             // (A module that could not be raised is still lowered.)
             if (!lower and !narrow and p.fp_up == fp_no_raise) return;
             var level = I.fpStateLevel(cpu);
