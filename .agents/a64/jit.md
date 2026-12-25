@@ -86,9 +86,10 @@ pc, result code, data address, TLB entry), 8..11 region state, 12 NZCV,
 X0..X30 and SP (slot
 s: 37 + s), 69 TPIDR_EL0, 70 `l_vtmp`, 71..78 `l_u` (vec.zig scratch).
 Without SIMD the V halves follow as i64 (79..142, slot 36 + j: 79 + j);
-with SIMD a v128 group (79..110 V0..V31, 111..118 `l_q`, 119..121 `l_fpk`) and an i32 group
-(122..137 `l_w`), then a second i64 group (138..146 `l_iv`: a self-loop's
-page windows, Memory). A module declares locals only up to the highest index
+with SIMD a v128 group (79..110 V0..V31, 111..118 `l_q`, 119..121 `l_fpk`, 122..143 `l_seg`: FP
+check segments) and an i32 group
+(144..159 `l_w`), then a second i64 group (160..168 `l_iv`: a self-loop's
+page windows, Memory; 169..174 `l_segx`: FP check segments). A module declares locals only up to the highest index
 its code uses (each group's count is a padded LEB patched after the body;
 a group needed after another makes that one full), which is why the rare
 ones are last.
@@ -141,7 +142,9 @@ What `emit` may do, with the core's `Emit` (jitcore.zig):
   address for a memory32 kernel), `e.open(kind, type)`/`e.close()`,
   opcodes in `jc.W`.
 - Hand back: `e.handBack(at.k, at.pc)` leaves before the op (the
-  interpreter runs it), so emit it before the op has written anything.
+  interpreter runs it), so emit it before the op has written anything. In
+  an FP check segment (below) it puts the registers back and names the
+  segment's first op; `State.miss_op` keeps `at.k`.
 - Memory: address in `cm.l_va`, then `e.tlbCheck(at.k, at.pc,
   jc.tlb_r_off or jc.tlb_w_off, size)` leaves the host address on the
   stack or hands the op back on a miss (unmapped, straddling the page end,
@@ -524,7 +527,38 @@ level 1 than at level 0. Its constants are locals (`cm.l_fpk`, `fpConsts`), sinc
 a `v128.const` takes 18 bytes and larger code leaves loops of several
 blocks split over modules. A run of grouped .4s ops
 (`emitFpRun`) in such a member skips its FPCR and FPSR.IXC test. FPSR is
-exact at every point: nothing is deferred.
+exact at every exit: a check segment (next) leaves its flags to its end, and
+no exit from inside one keeps what it did.
+
+**FP check segments** (vec.zig `Seg`, `segBefore`, `segAfter`). In a checked
+member, three or more .4s FADD, FSUB, FMUL, FMLA or FMLS (Q = 1, by element
+too), with nothing between them but loads into V registers and ALU ops
+without NZCV, test their results once, after the last one. Until then only V
+and X registers change. Those that the segment reads and then overwrites
+(any X it writes) are copied to locals first (up to 20 V and 6 X, else it
+ends earlier); a failed test, a fault or a TLB miss puts them back and hands
+the segment's first op back, so the interpreter runs all of it, with exact
+FPSR, NaNs and fault state. The budget, polls, side exits, stores, flags and
+interpreter calls are never inside one. The test rejects some results that
+each op's own passes (tiny factors) and passes others (an exact zero of a
+sum), both exactly:
+
+- Level 1: each factor lane is zero or at least 2^-51 in magnitude, so that
+  products and their sums are multiples of 2^-149 and a tiny result is exact
+  (no UFC); and each result is finite. An infinity or a NaN goes on into the
+  result of an op that takes it as a whole operand, so only results that no
+  later op of the segment takes so are tested.
+- Level 2: no such result is a NaN.
+
+A failure counts as an op's result does (Calls, below), and a block marked
+for it has no segments, only the per-op checks. A load into V registers that
+misses the TLB runs on and shares no check (Memory), so only a fault or the
+miss of a constant address leaves from inside: it counts for its own access
+(`jc.missedOp`, `ivHandBack`), while `run` resumes at the segment's first
+op, and a shared check across a page end (`spanHandBack`) is never inside
+one. Without segments the checks took 55% of the time of Geekbench's
+Background Blur and 31% of Structure from Motion's, about 14 x86
+instructions per op (2026-12-24).
 
 A module's level follows what the guest does:
 
@@ -535,7 +569,7 @@ A module's level follows what the guest does:
 - **Calls.** An op's result: the block is marked (`FpCap.calls`) and the
   module keeps its level (or takes a higher one that the FP state allows by
   then). The marked block's ops call the interpreter for a result that fails
-  its check (`Ext.fp_calls`, `checkFailed`) and run on. A lower level would
+  its check (`Ext.fp_calls`, `checkFailed`) and run on, each op with its own. A lower level would
   not help: level 1 rejects every result that level 2 does (a NaN), and
   level 0 calls the interpreter for them too. A block is marked once, so
   this costs one compile per block (Ray Tracer's ray and box tests make a

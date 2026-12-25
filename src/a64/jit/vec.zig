@@ -2272,6 +2272,7 @@ pub fn emit(e: *Emit, v: V, at: At) void {
             cm.setV(e, v.d);
         },
         .fp_bin, .fp_addp, .fp_mla => {
+            if (e.x.vec.seg.on and segCheckable(v)) return segOp(e, v, at);
             if (at.k >= e.x.vec.fp_end and !emitFpRun(e, v, at)) emitFpSingle(e, v, at);
         },
         .fp_minmax => emitFpMinmax(e, v, at),
@@ -4513,6 +4514,7 @@ fn ldstSingle(e: *Emit, v: V, at: At) void {
 /// are translated, neither can fault), so the fused pair is exact.
 pub const Ext = struct {
     fp_end: usize = 0,
+    seg: Seg = .{},
     pend: u8 = no_pend,
     dec: bool = false,
 };
@@ -4520,6 +4522,247 @@ const no_pend: u8 = 0xff;
 
 pub fn beginMember(e: *Emit) void {
     e.x.vec = .{};
+}
+
+// ---- FP check segments --------------------------------------------------------
+//
+// In a member behind an FP entry check, a run of ops that write registers
+// only (loads into V registers, .4s FADD/FSUB/FMUL/FMLA/FMLS, ALU ops that
+// leave NZCV alone) tests its FP results once, at its end. A failure, or a
+// load that misses, puts back the registers that the run overwrote after
+// reading them and hands the run's first op back: nothing else changed, so
+// the interpreter runs all of it again.
+//
+// What is tested (level 1: FPSR.IXC is set):
+// - Factors: every lane of a factor is zero or at least 2^-51 in magnitude.
+//   Products are then multiples of 2^-148, and so are their sums with any
+//   binary32 number multiples of 2^-149: a tiny result is exact, no UFC.
+// - Results: an infinity or a NaN goes on into the result of every add,
+//   subtract, multiply and multiply-add that takes it as a whole operand, so
+//   only the results that no later op of the run takes so are tested.
+// At level 2 only NaNs matter, and factors are not tested.
+
+pub const Seg = struct {
+    on: bool = false,
+    start: usize = 0,
+    end: usize = 0,
+    pc: u64 = 0,
+    /// Registers to put back, in the order of their locals.
+    vsave: u32 = 0,
+    xsave: u32 = 0,
+    /// Factors tested since they were written, whole or by lane.
+    tested: [32]u8 = @splat(0),
+};
+
+fn segCheckable(v: V) bool {
+    return fpCheckable(v) and v.size == 2 and (v.k == .fp_mla or v.x <= 2);
+}
+
+/// What a segment may hold: ops that write V and X registers only, so that
+/// running them again from the registers put back gives the same. A load may:
+/// memory is read again, and no other access depends on the first read.
+const SegOp = struct { ok: bool, fp: ?V = null, use: Use = .{} };
+fn segClass(o: anytype) SegOp {
+    switch (jit.family(o.h)) {
+        .alu => {
+            const u = jit.usage(o);
+            return .{ .ok = !u.flags_read and !u.flags_write and !u.tpidr_read and !u.tpidr_write, .use = u };
+        },
+        .mem => switch (o.h) {
+            .ldr_q_i, .ldr_q_w, .ldr_q_r, .ldp_q, .ldp_q_w => return .{ .ok = true, .use = jit.usage(o) },
+            else => return .{ .ok = false },
+        },
+        .none => {
+            if (@import("generic.zig").decode(o.aux()) != null) return .{ .ok = false };
+            const v = decode(@truncate(o.aux())) orelse return .{ .ok = false };
+            if (segCheckable(v)) return .{ .ok = true, .fp = v, .use = usage(v) };
+            return .{ .ok = (v.k == .ld1 or v.k == .ldrep) and v.q, .use = usage(v) };
+        },
+        else => return .{ .ok = false },
+    }
+}
+
+/// Fewest checked ops of a segment: its own test costs about as much as two.
+const seg_min = 3;
+
+/// Before op `at` (locals current, no AESE pending): start a segment here if
+/// enough checked ops follow in one run.
+pub fn segBefore(e: *Emit, at: At) void {
+    const s = &e.x.vec.seg;
+    if (s.on or !e.x.fp_checked or e.x.fp_calls or at.k < s.end or at.k < e.x.vec.fp_end) return;
+    const m = e.x.member;
+    if (!segClass(m[at.k]).ok) return;
+    var fps: usize = 0;
+    var end = at.k;
+    var read: u32 = 0;
+    var written: u32 = 0;
+    var vsave: u32 = 0;
+    var xsave: u32 = 0;
+    var vs: u32 = 0;
+    var xs_: u32 = 0;
+    for (m[at.k..], at.k..) |o, k| {
+        const c1 = segClass(o);
+        if (!c1.ok) break;
+        read |= c1.use.vread & ~written;
+        vs |= c1.use.vwrite & read;
+        written |= c1.use.vwrite;
+        xs_ |= c1.use.write;
+        if (@popCount(vs) > cm.n_seg - 2 or @popCount(xs_) > cm.n_segx) break;
+        if (c1.fp != null) {
+            fps += 1;
+            end = k + 1;
+            vsave = vs;
+            xsave = xs_;
+        }
+    }
+    s.end = end;
+    if (fps < seg_min) return;
+    s.start = at.k;
+    s.pc = at.pc;
+    s.vsave = vsave;
+    s.xsave = xsave;
+    s.tested = @splat(0);
+    s.on = true;
+    segCopy(e, false);
+    if (e.x.fp_level == 1) {
+        k32x4(e, 0xffff_ffff);
+        e.set(cm.l_seg);
+    }
+    k128(e, 0, 0);
+    e.set(cm.l_seg + 1);
+}
+
+/// Keep the registers a failure puts back, or (`back`) put them back.
+fn segCopy(e: *Emit, back: bool) void {
+    const s = &e.x.vec.seg;
+    var l = cm.l_seg + 2;
+    var b = s.vsave;
+    while (b != 0) : (b &= b - 1) {
+        const r = cm.vloc(@intCast(@ctz(b)));
+        e.get(if (back) l else r);
+        e.set(if (back) r else l);
+        l += 1;
+    }
+    l = cm.l_segx;
+    b = s.xsave;
+    while (b != 0) : (b &= b - 1) {
+        const r = cm.local(@intCast(@ctz(b)));
+        e.get(if (back) l else r);
+        e.set(if (back) r else l);
+        l += 1;
+    }
+}
+
+/// In a segment, a hand-back puts the registers back and names its first op.
+pub fn segHandBack(e: *Emit) ?struct { k: usize, pc: u64 } {
+    const s = &e.x.vec.seg;
+    if (!s.on) return null;
+    segCopy(e, true);
+    return .{ .k = s.start, .pc = s.pc };
+}
+
+/// After op `at`: the segment's test, if it ends here.
+pub fn segAfter(e: *Emit, at: At) void {
+    const s = &e.x.vec.seg;
+    if (!s.on) return;
+    const o = segClass(e.x.member[at.k]);
+    var w = o.use.vwrite;
+    while (w != 0) : (w &= w - 1) s.tested[@ctz(w)] = 0;
+    if (at.k + 1 < s.end) return;
+    // (a >= b, unsigned, as min(a, b) == b)
+    e.get(cm.l_seg + 1);
+    k32x4(e, if (e.x.fp_level == 1) 0xff00_0000 else 0xff00_0001);
+    e.vop(op_max_u[2]);
+    e.get(cm.l_seg + 1);
+    e.vop(cm.S.i32x4_eq);
+    if (e.x.fp_level == 1) {
+        e.get(cm.l_seg);
+        k32x4(e, 2 * ((127 - 51) << 23) - 2);
+        e.vop(op_min_u[2]);
+        e.get(cm.l_seg);
+        e.vop(cm.S.i32x4_eq);
+        e.vop(v128_or);
+    }
+    e.vop(cm.S.v128_any_true);
+    e.open(W.@"if", W.void_t);
+    jit.fpFail(e, jc.fp_fail_value);
+    segCopy(e, true);
+    s.on = false;
+    e.handBack(s.start, s.pc);
+    e.close();
+}
+
+/// Test the lanes of factor Vr that the segment's ops from `k` on take
+/// before Vr is written again.
+fn segFactor(e: *Emit, r: u8, k: usize, now: u8) void {
+    const s = &e.x.vec.seg;
+    if (s.tested[r] & now == now) return;
+    var lanes: u8 = now;
+    for (e.x.member[k..s.end]) |o| {
+        const c1 = segClass(o);
+        if (c1.fp) |v| if (v.k == .fp_mla or v.x == 2) {
+            if (v.n == r) lanes = 15;
+            if (v.m == r) lanes |= if (v.bc) laneOf(v) else 15;
+        };
+        if (c1.use.vwrite & (@as(u32, 1) << @intCast(r)) != 0) break;
+    }
+    lanes &= ~s.tested[r];
+    s.tested[r] |= lanes;
+    e.get(cm.l_seg);
+    cm.getV(e, r);
+    if (lanes != 15) {
+        cm.getV(e, r);
+        var ix: [16]u8 = undefined;
+        for (0..4) |i| {
+            const l: u8 = if (lanes >> @intCast(i) & 1 != 0) @intCast(i) else @ctz(lanes);
+            for (0..4) |j| ix[4 * i + j] = @intCast(4 * l + j);
+        }
+        shuffle(e, ix);
+        e.tee(lq);
+        e.get(lq);
+    } else cm.getV(e, r);
+    e.vop(cm.S.i32x4_add);
+    k32x4(e, 0xffff_ffff);
+    e.vop(cm.S.i32x4_add);
+    e.vop(op_min_u[2]);
+    e.set(cm.l_seg);
+}
+
+fn laneOf(v: V) u8 {
+    return @as(u8, 1) << @intCast(v.bidx[0] / 4);
+}
+
+/// Checked op v of a segment: no test of its own, but its factors and, if no
+/// later op of the segment takes it as a whole operand, its result go into
+/// the segment's.
+fn segOp(e: *Emit, v: V, at: At) void {
+    const s = &e.x.vec.seg;
+    const d = v.d & 31;
+    if (e.x.fp_level == 1 and (v.k == .fp_mla or v.x == 2)) {
+        segFactor(e, v.n & 31, at.k, 15);
+        segFactor(e, v.m & 31, at.k, if (v.bc) laneOf(v) else 15);
+    }
+    get(e, v.n);
+    getM(e, v);
+    if (v.k == .fp_mla) {
+        get(e, v.d);
+        e.vop(if (v.x == 1) cm.S.f32x4_relaxed_nmadd else cm.S.f32x4_relaxed_madd);
+    } else vop(e, v.code);
+    cm.setV(e, d);
+    const dbit = @as(u32, 1) << @intCast(d);
+    for (e.x.member[at.k + 1 .. s.end]) |o| {
+        const c1 = segClass(o);
+        if (c1.fp) |x| {
+            if (x.n == d or (!x.bc and x.m == d) or (x.k == .fp_mla and x.d == d)) return;
+        }
+        if (c1.use.vwrite & dbit != 0) break;
+    }
+    e.get(cm.l_seg + 1);
+    cm.getV(e, d);
+    cm.getV(e, d);
+    e.vop(cm.S.i32x4_add);
+    e.vop(op_max_u[2]);
+    e.set(cm.l_seg + 1);
 }
 
 /// Whether op v consumes the pending AESE/AESD (emit.zig: else `flush`).

@@ -438,6 +438,9 @@ pub const State = if (enabled) extern struct {
     /// accesses that crosses a page end (`Emit.tlbCheckSpan`), read by
     /// `spanHandBack`.
     span_flag: u32,
+    /// Set by a hand-back that names an earlier op than the one whose check
+    /// failed (`Emit.handBack`): that op + 1. `missedOp` clears it.
+    miss_op: u32,
     buf: [buf_size]u8,
 } else extern struct {};
 
@@ -1047,7 +1050,7 @@ fn fpMark(cpu: *Cpu, pc: u64, insns: u64) ?*FpCap {
 }
 
 /// State.fp_flag: the check of the FP state where a member starts, or that
-/// of one op's result.
+/// of one op's result or of a run's (A64 vec.zig, FP check segments).
 pub const fp_fail_entry = 1;
 pub const fp_fail_value = 2;
 
@@ -1091,7 +1094,20 @@ pub fn fpHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) bool {
     return true;
 }
 
-/// After a hand-back before op `code` from pool entry s, b's own module. A
+/// After a hand-back before op `code`: the op whose check failed, which is a
+/// later one when the ISA had it name the start of a run of ops that is run
+/// again as a whole (A64 vec.zig, FP check segments). What counts per access
+/// (`ivHandBack`) takes this op; what resumes, or counts the instructions
+/// left to the interpreter, takes `code`.
+pub inline fn missedOp(cpu: *Cpu, code: u32) u32 {
+    const st = &cpu.priv.jit;
+    const m = st.miss_op;
+    if (m == 0) return code;
+    st.miss_op = 0;
+    return m - 1;
+}
+
+/// After a hand-back at op `code` (`missedOp`) from pool entry s, b's own module. A
 /// hand-back that per-access checks would not have (`iv_flag`: two groups
 /// whose fills evict each other's TLB entry, or a vector load's group
 /// across the end of a readable page) counts against the module; at `iv_miss_limit` the self-loop keeps no
@@ -1881,8 +1897,21 @@ pub fn Jit(comptime I: type) type {
                 e.k64(code);
                 e.set(I.l_code);
             }
-            /// Leave the function: hand op k (at pc) back to the interpreter.
+            /// Leave the function: hand op k (at pc) back to the interpreter,
+            /// or the earlier op that the ISA goes back to (`handBackStart`:
+            /// it has put the registers back, and `missedOp` tells k).
             pub fn handBack(e: *Emit, k: usize, pc: u64) void {
+                if (@hasDecl(I, "handBackStart")) if (I.handBackStart(e)) |s| {
+                    if (s.k != k) {
+                        e.get(l_cpu);
+                        e.addr();
+                        e.k32(@intCast(k + 1));
+                        e.mem(W.i32_store, 2, jit_off + @offsetOf(State, "miss_op"));
+                    }
+                    e.exit(s.pc, s.k);
+                    e.brExit();
+                    return;
+                };
                 e.exit(pc, k);
                 e.brExit();
             }
