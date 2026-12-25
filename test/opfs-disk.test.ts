@@ -605,6 +605,33 @@ test("import with a snapshot's uid and gen: the disk is that snapshot's (its ide
 	d.close();
 });
 
+test("import with a snapshot's uid and gen, twice: the first write takes a new uid, so one life's later snapshot never passes for the other's disk", async () => {
+	const dir = new FakeDir();
+	const t = template();
+	const img = encodeKwsparse({ size: t.size, blocks: [[3, fill(3)]] });
+	const tpl = { name: "kwdisk:kwdata-v1", identity: `store kwdisk:kwdata-v1 kwdata-v1 size=${t.size} bs=${B} uid=0123abcd`, gen: 5 };
+	// A page imports the template disk of a snapshot (uid 0123abcd, generation 5), the user works, the page suspends.
+	const life = async (v: number) => {
+		await importDataDisk(img, { backend: "opfs", dir, uid: "0123abcd", gen: 5, ...quiet });
+		const d = await openDataDisk({ backend: "opfs", dir, template: t.bytes, ...quiet });
+		assert.deepEqual(d.snapshotState(), tpl, "until its first write, the disk is the template snapshot's");
+		await d.write(0, [fill(v)]);
+		const { state, done } = d.snapshotSeal();
+		await done;
+		d.close();
+		return state;
+	};
+	const first = await life(1), second = await life(2);
+	assert.equal(first.gen, 6);
+	assert.equal(second.gen, 6);
+	assert.notEqual(second.identity, first.identity, "the first life's suspend snapshot does not match the second life's blocks");
+	assert.doesNotMatch(first.identity, /uid=0123abcd/);
+	const d = await openDataDisk({ backend: "opfs", dir, template: t.bytes, ...quiet });
+	assert.deepEqual(d.snapshotState(), second, "the new uid is durable with its generation");
+	assert.equal(d.header?.nextUid, undefined);
+	d.close();
+});
+
 test("detach: the requests in flight finish, then every request fails and the files are let go", async () => {
 	const { dir, d } = await fresh();
 	dir.holdOpens = true;

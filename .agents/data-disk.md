@@ -272,10 +272,16 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   the `uid` and `gen` a snapshot recorded takes those: `importDataDisk()`,
   for a snapshot that travels with its data disk; nothing checks that the
   image is that disk at that snapshot, and with another one the restore
-  goes ahead and corrupts the disk's file systems) and `gen`, the disk's
-  write generation: IndexedDB writes it in the same transaction as the blocks
-  of the first save of each generation, OPFS writes it to the header and
-  flushes it before the first write of each generation (as the CLI's
+  goes ahead and corrupts the disk's file systems. Such an import keeps
+  the snapshot's uid only until the disk is written: its first write
+  generation takes a new uid chosen at the import (`nextUid`, saved with
+  that generation), so the adopted identity matches that snapshot alone.
+  Without it, a page that imports the same image again and writes would
+  reach the same uid and generation as an earlier life of the disk, and
+  that life's snapshots would pass the check on other blocks) and `gen`,
+  the disk's write generation: IndexedDB writes it in the same transaction
+  as the blocks of the first save of each generation, OPFS writes it to
+  the header and flushes it before the first write of each generation (as the CLI's
   `FILE.kwsnap`). Both give the same snapshot identity
   (`store kwdisk:kwdata-v1 <identity> uid=<uid>`). A snapshot records them; a restore refuses the disk if
   either differs, because the restored kernel's ext4 caches (bitmaps,
