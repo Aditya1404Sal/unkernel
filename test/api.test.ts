@@ -4326,6 +4326,26 @@ console.log(r.stdout + r.stderr);
 			assert.ok(e instanceof Error && e.name === "GpuRestoreError" && /no 3D renderer in a GPU snapshot session/.test(e.message), String(e));
 		});
 
+		test("inline: createKernel's own virtio-gpu device side is a GPU snapshot session's with gl: { snapshots: true }", async (t) => {
+			// A stand-in for WebGL2 and the renderer module, as test/gl-gpu.test.ts has: no GL program runs here.
+			const g = globalThis as { OffscreenCanvas?: unknown };
+			const had = g.OffscreenCanvas;
+			t.after(() => { g.OffscreenCanvas = had; });
+			g.OffscreenCanvas = class { getContext() {
+				return { VERSION: 0x1f02, RENDERER: 0x1f01, getParameter: () => "stub", isContextLost: () => false, canvas: new EventTarget(),
+					getExtension: (name: string) => (name === "WEBGL_lose_context" ? { loseContext: () => {} } : null) };
+			} };
+			const core = "{ setProfile: () => 0, capset: (id) => (id === 1 ? { version: 1, data: new Uint8Array(308) } : { version: 2, data: new Uint8Array(1408) })," +
+				" format: () => 0, command: () => 0, fence: () => 0, fencesDone: () => 0, buffer: (n) => new Uint8Array(n) }";
+			const module = new URL(`data:text/javascript,${encodeURIComponent(`export default async () => ({ virgl: { init() {}, gpu: ${core} } });`)}`);
+			for (const snapshots of [true, false]) {
+				const vm = await boot(t, { gpu: true, gl: { snapshots, module }, vsock: false, memoryMiB: 512, log: () => {} });
+				await screen(vm).waitFor(PROMPT);
+				assert.equal((vm as unknown as { kernel: { gpu: { snapshots: boolean } } }).kernel.gpu.snapshots, snapshots, `gl.snapshots ${snapshots}`);
+				await vm.stop({ reason: "test" });
+			}
+		});
+
 		test("restore runs before the guest", async (t) => {
 			const got: Array<{ state: VirglDeviceState; blob: number[] }> = [];
 			let restoredAt = 0, firstOut = 0;
