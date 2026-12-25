@@ -389,6 +389,17 @@ console.log(stdout.trim());
 		assert.equal(stdout.trim(), String(cpus));
 	});
 
+	test("CLI: a kernel worker that fails while the SMP kernel is still made from the bundle is a failed boot",
+		{ skip: !hasSmpPatch && "the kernel under test carries no SMP kernel" }, async () => {
+		const cli = fileURLToPath(new URL(process.env.UNKERNEL_DIST ? "../dist/cli.mjs" : "../js/cli.ts", import.meta.url));
+		const fail = `import { isMainThread } from "node:worker_threads"; if (!isMainThread) throw new Error("no worker today");`;
+		const r = await promisify(execFile)(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(fail)}`, cli,
+			"--distro", "none", "--cpus", "2", "--timeout", "60", ...(testKernel ? ["--kernel", testKernel] : [])], { timeout: 90_000 })
+			.then(() => ({ code: 0, stderr: "" }), (e: { code?: number; stderr?: string }) => ({ code: e.code, stderr: e.stderr ?? "" }));
+		assert.equal(r.code, 1, r.stderr);
+		assert.match(r.stderr, /\[host\] boot failed: [^\n]*no worker today/, r.stderr);
+	});
+
 	// The CLI's {suspend=FILE} stops the machine only once FILE is written, and replaces FILE
 	// as a whole: a file it cannot write leaves the guest running and the input going on.
 	test("CLI {suspend=FILE}: stops after the file is written, and runs on when it cannot be", async (t) => {
@@ -4053,6 +4064,30 @@ console.log(stdout.trim());
 		assert.deepEqual(vm.stats().cpuLimit, { requested: 2, reason: hasSmpPatch ? "module-not-smp" : "kernel-not-smp" });
 		assert.equal((await vm.exec("nproc")).stdout.trim(), "1");
 		assert.ok(logs.some((l) => /this kernel is not SMP: 2 CPUs asked, it runs on one/.test(l)), logs.join("\n"));
+	});
+
+	test("SMP: boot() starts the other CPUs' threads before the kernel asks for them, but not those the command line keeps offline",
+		{ skip: (!hasSmpPatch && "the kernel under test carries no SMP kernel") || (!!process.env.UNKERNEL_DIST && "a platform from the sources") }, async (t) => {
+		const [{ createKernelOn }, { nodePlatform }] = await Promise.all([import("../js/core/create-kernel.ts"), import("../js/node/platform.ts")]);
+		const smp = smpTestKernel ?? await sdk.loadKernelModule(readFileSync(kernelFile), { smp: true });
+		const platform = nodePlatform(new URL(`file://${kernelFile}`));
+		const ahead = (n: number) => Array.from({ length: n }, (_, i) => ({ cpu: i + 1, waits: true }));
+		await Promise.all([
+			{ args: "", nproc: 3 }, { args: " nosmp", nproc: 1 }, { args: " maxcpus=1", nproc: 1 },
+			{ args: " maxcpus=2", nproc: 2 }, { args: " nr_cpus=2", nproc: 2 }, { args: " -- nosmp", nproc: 3 },
+		].map(async ({ args, nproc }) => {
+			const started: Array<{ cpu: number; waits: boolean }> = [];
+			const vm = await createKernelOn({ ...platform, spawnCpu: (init) => {
+				started.push({ cpu: init.cpu, waits: !!init.go });
+				return platform.spawnCpu!(init);
+			} }, { kernel: smp, cpus: 3, memoryMiB: 512, vsock: false, cmdline: bundledBoot(kernelModule).cmdline + args, log: () => {} });
+			t.after(() => vm.stop({ reason: "test cleanup" }));
+			assert.deepEqual(started, ahead(nproc - 1), `started by boot():${args}`);
+			const a = screen(vm as Instance);
+			await a.waitFor(PROMPT);
+			assert.equal((await shell(vm as Instance, a)(nprocAt(nproc), 30000)).trim(), String(nproc), args);
+			assert.deepEqual(started, ahead(nproc - 1), `started later:${args}`);
+		}));
 	});
 
 	for (const { worker, name } of MODES) test(`stats().cpus is what the guest runs on (${name}): 2 as asked; more than MAX_CPUS gives MAX_CPUS (nproc), with stats().cpuLimit${worker ? "" : ", and a snapshot records and restores that many"}`,
