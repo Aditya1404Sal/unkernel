@@ -216,17 +216,22 @@ parts that are easy to get wrong.
   `encodeSnapshot()`
   leaves out zero 64 KiB chunks (4 KiB pages would save another 6%,
   2026-11-15, so the format stays). Its JSON header has `cpus`; a file
-  without it (from before SMP snapshots) decodes as one CPU. A file with
-  the GL renderer's bytes (`gpuBytes`, below) is version 2, one without
-  them version 1, so that a decoder from before them refuses such a file
-  by its version instead of reading the blob as memory chunks.
+  without it (from before SMP snapshots) decodes as one CPU. The version
+  names the optional parts: 1 has none, 2 has `forkDisks` overlays (below;
+  after the chunks, in disk order, each disk record's `overlayBytes` their
+  length), 3 has the GL renderer's bytes (`gpuBytes`) and, when a disk has
+  one, the overlays as in version 2. A decoder from before a part refuses
+  such a file by its version (`unsupported snapshot version 3`) instead of
+  reading that part as memory chunks (`test/snapshot-gpu.test.ts`).
   `KernelSnapshot.gpu` carries the GL renderer's `KWGPU1` blob, opaque to
-  the format: the file keeps its bytes between the input and the chunks,
-  and the header has `gpuBytes` (right after `inputBytes`) only when there
-  are any, so a snapshot without them encodes as before and an older file
-  decodes with no `gpu`. A `gpuBytes` that is not a whole number from 0 to
-  2 GiB - 1 is refused (`snapshot: bad gpuBytes ...`), and so are gpu
-  bytes that run past the end (`snapshot: the file ended early ...`).
+  the format: a version 3 file keeps its bytes between the input and the
+  chunks, and only its header has `gpuBytes` (right after `inputBytes`),
+  so a snapshot without them encodes as before and an older file decodes
+  with no `gpu`. `gpuBytes` in a version 1 or 2 file, a version 3 file
+  without it, and one that is not a whole number from 1 to 2 GiB - 1 are
+  refused (`snapshot: gpuBytes in a version N file`, `snapshot: bad
+  gpuBytes ...`), and so are gpu bytes that run past the end (`snapshot:
+  the file ended early ...`).
   `GpuRestoreError` (`reason`) is what a refused renderer restore throws.
   `snapshot()` is on `KernelHandle`.
   With `gl: { snapshots: true }` and `gpu` (a GPU snapshot session; gl.md,
