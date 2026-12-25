@@ -604,7 +604,7 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly version?: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
-	{ date: "2026-12-24", version: "v12", lines: [
+	{ date: "2026-12-25", version: "v12", lines: [
 		"AI, beside Debug: turn on Let an AI use this phone, give the AI the link, and it drives the phone once you accept it. Stop or a touch of yours takes the phone back at once.",
 		"The AI can open phones of its own, with a relay on your computer: lite Android 17 phones by default.",
 		"Smaller phones: 720p and 480p, on Android 15, 16 and 17, lighter to run: about 4 % and 7 % less memory than 1080p.",
