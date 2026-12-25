@@ -120,7 +120,12 @@ export interface GlOptions {
 	 * come, a fence that did not retire, a lost WebGL2 context ...). A
 	 * snapshot with GPU state restores only with `gl: { snapshots: true }`
 	 * and `gpu`, before the guest runs; a renderer that refuses it rejects
-	 * createKernel with a GpuRestoreError.
+	 * createKernel with a GpuRestoreError. What depth, stencil and
+	 * multisample textures and renderbuffers hold is not saved: they
+	 * restore as zeros (depth 0.0, stencil 0), with no error, so a depth
+	 * texture drawn once and reused (a shadow map) shows wrong pixels until
+	 * it is drawn again. `gl.stats.gpu.snapshot` counts those resources in
+	 * `cleared` (.agents/gl.md, Known limits).
 	 */
 	snapshots?: boolean;
 }
