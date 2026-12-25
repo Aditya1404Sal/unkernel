@@ -532,3 +532,25 @@ test("a machine snapshot: a policy-wrapped Wisp backend keeps its fake addresses
 		plain.close();
 	});
 });
+
+test("a machine snapshot taken without the policy wrapper: restored with it, the policy still gets the names of Wisp's restored addresses", async () => {
+	await withWisp(async (wisp, seen, url) => {
+		const [fake] = await wisp.lookup("evil.test");
+		// as the snapshot's JSON header keeps it
+		const state = JSON.parse(JSON.stringify(wisp.saveState!()));
+		wisp.close();
+		const { asked, policy } = recorder(({ dnsName }) => dnsName !== "evil.test");
+		const restored = policyBackend(wispBackend(url), policy);
+		try {
+			restored.restoreState!(state);
+			// the guest's cached answer, on a port that is not sniffed
+			const g = guest(restored, fake!, 7);
+			await until(() => g.closeErr !== undefined);
+			assert.deepEqual(asked, [{ transport: "tcp", host: fake, port: 7, dnsName: "evil.test" }]);
+			assert.deepEqual(g.log, ["close"], "refused by name");
+			assert.deepEqual(seen.hosts, [], "nothing reached the Wisp server");
+		} finally {
+			restored.close();
+		}
+	});
+});

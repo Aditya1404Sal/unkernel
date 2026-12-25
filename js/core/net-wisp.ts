@@ -30,7 +30,7 @@
 //   * A UDP flow is a stream to one host and port. A server without UDP
 //     closes it (reason 0x41 or 0x48), and the guest's datagrams are lost.
 
-import { UDP_QUEUE, type NetBackend, type NetConnection, type NetConnectionEvents, type NetDatagramSocket } from "./net.ts";
+import { UDP_QUEUE, ip4str, type NetBackend, type NetBackendState, type NetConnection, type NetConnectionEvents, type NetDatagramSocket } from "./net.ts";
 
 export interface WispBackendOptions {
 	log?: (msg: string) => void;
@@ -96,6 +96,18 @@ interface Stream {
 	open: boolean;
 	closed(err: Error | null): void;
 	pump(): void;
+}
+
+/**
+ * The names of the fake addresses in a Wisp backend's saved state
+ * (saveState(); oldest first) as [address, name]; none for another state.
+ */
+export function wispStateNames(s: NetBackendState | undefined): [string, string][] {
+	if (s?.wisp !== 1 || !Array.isArray(s.names)) return [];
+	const out: [string, string][] = [];
+	for (const e of s.names as unknown[])
+		if (Array.isArray(e) && typeof e[0] === "string" && Number.isInteger(e[1])) out.push([ip4str(e[1] as number), e[0]]);
+	return out;
 }
 
 /**

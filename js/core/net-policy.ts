@@ -16,6 +16,7 @@
 // too, without a name.
 
 import { UDP_QUEUE, type NetBackend, type NetBackendState, type NetConnection, type NetConnectionEvents, type NetDatagramEvents, type NetDatagramSocket } from "./net.ts";
+import { wispStateNames } from "./net-wisp.ts";
 
 /** What the first bytes of a sniffed port are parsed as. */
 export type SniffProtocol = "tls" | "http";
@@ -264,6 +265,13 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 	const innerUdp = inner.udp?.bind(inner);
 	const innerPing = inner.ping?.bind(inner);
 
+	/** `name` (lower case) is the name last looked up for `ip`; the oldest one goes past MAX_NAMES. */
+	const remember = (ip: string, name: string) => {
+		names.delete(ip);
+		names.set(ip, name);
+		if (names.size > MAX_NAMES) names.delete(names.keys().next().value!);
+	};
+
 	const describe = (i: NetPolicyInfo) => `${i.transport} ${i.host}:${i.port}${i.name ? ` (${i.name})` : ""}`;
 
 	/** The policy's verdict; a throw or a rejection refuses. Always asynchronous. */
@@ -465,14 +473,7 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 		lookup(name) {
 			return inner.lookup(name).then((ips) => {
 				const n = normHost(name);
-				if (n) {
-					for (const ip of ips) {
-						if (ip === n) continue;
-						names.delete(ip);
-						names.set(ip, n);
-						if (names.size > MAX_NAMES) names.delete(names.keys().next().value!);
-					}
-				}
+				if (n) for (const ip of ips) if (ip !== n) remember(ip, n);
 				return ips;
 			});
 		},
@@ -489,13 +490,20 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 		},
 		restoreState(s: NetBackendState) {
 			const { policyNames, ...rest } = s;
+			inner.restoreState?.(rest);
 			names.clear();
+			// The inner Wisp backend connects its restored fake addresses by name, also without a table of
+			// ours (a snapshot taken without this wrapper): those names first, then the table on top.
+			for (const [ip, name] of wispStateNames(inner.saveState?.())) {
+				const n = normHost(name);
+				if (n) remember(ip, n);
+			}
 			if (Array.isArray(policyNames))
 				for (const e of policyNames as unknown[]) {
-					if (names.size >= MAX_NAMES) break;
-					if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "string") names.set(e[0], e[1]);
+					if (!Array.isArray(e) || typeof e[0] !== "string" || typeof e[1] !== "string") continue;
+					const n = normHost(e[1]);
+					if (n) remember(e[0], n);
 				}
-			inner.restoreState?.(rest);
 		},
 	};
 }
