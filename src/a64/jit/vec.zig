@@ -2874,6 +2874,17 @@ fn ixcSet(e: *Emit) void {
     e.op(W.i32_and);
 }
 
+/// AND "FPCR.RMode is nearest and FPSR.IXC is set" into the i32 on the stack.
+/// A member behind an FP entry check (emit.zig `fpEntry`) has established
+/// both, and FZ clear, for every op in it.
+fn andEnv(e: *Emit) void {
+    if (e.x.fp_checked) return;
+    fpcrFast(e);
+    e.op(W.i32_and);
+    ixcSet(e);
+    e.op(W.i32_and);
+}
+
 /// Push the v128 lane mask "lane of local l is a denormal" (S or D lanes).
 fn denormMask(e: *Emit, l: u32, dbl: bool) void {
     if (dbl) {
@@ -2905,6 +2916,13 @@ fn denormMask(e: *Emit, l: u32, dbl: bool) void {
 /// Push the i32 "FPCR.FZ is clear, or no active lane of the operands in
 /// `ls` is a denormal" (Q = 0: lanes 0 and 1 of S lanes). One branch on FZ,
 /// so FZ = 0 code runs no operand checks.
+/// AND `fzOkV` into the i32 on the stack; nothing behind an FP entry check.
+fn andFzOkV(e: *Emit, ls: []const u32, dbl: bool, q: bool) void {
+    if (e.x.fp_checked) return;
+    fzOkV(e, ls, dbl, q);
+    e.op(W.i32_and);
+}
+
 fn fzOkV(e: *Emit, ls: []const u32, dbl: bool, q: bool) void {
     fzClear(e);
     e.open(W.@"if", W.i32_t);
@@ -3222,25 +3240,26 @@ fn emitFpBin(e: *Emit, v: V, at: At) void {
         e.vop(v128_or);
     }
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
-    ixcSet(e);
-    if (v.k == .fp_addp) {
-        // Addition of binary floats is on the subnormal grid. A result of
-        // zero is exact; fzOkV still checks for an input flushed by Arm.
-        e.get(r_loc);
-        e.vop(if (dbl) cm.S.f64x2_abs else cm.S.f32x4_abs);
-        if (!v.q) {
-            k128(e, ~@as(u64, 0), 0);
-            e.vop(v128_and);
+    if (!e.x.fp_checked) {
+        fpcrFast(e);
+        e.op(W.i32_and);
+        ixcSet(e);
+        if (v.k == .fp_addp) {
+            // Addition of binary floats is on the subnormal grid. A result of
+            // zero is exact; fzOkV still checks for an input flushed by Arm.
+            e.get(r_loc);
+            e.vop(if (dbl) cm.S.f64x2_abs else cm.S.f32x4_abs);
+            if (!v.q) {
+                k128(e, ~@as(u64, 0), 0);
+                e.vop(v128_and);
+            }
+            e.vop(v128_any_true);
+            e.op(W.i32_eqz);
+            e.op(W.i32_or);
         }
-        e.vop(v128_any_true);
-        e.op(W.i32_eqz);
-        e.op(W.i32_or);
+        e.op(W.i32_and);
     }
-    e.op(W.i32_and);
-    fzOkV(e, &.{ a_loc, b_loc }, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{ a_loc, b_loc }, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(r_loc);
     if (v.x == 4) e.vop(if (dbl) cm.S.f64x2_abs else cm.S.f32x4_abs);
@@ -3262,12 +3281,8 @@ fn emitFpSqrt(e: *Emit, v: V, at: At) void {
     isZeroMask(e, r_loc, dbl);
     e.vop(v128_or);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
-    ixcSet(e);
-    e.op(W.i32_and);
-    fzOkV(e, &.{a_loc}, dbl, true);
-    e.op(W.i32_and);
+    andEnv(e);
+    andFzOkV(e, &.{a_loc}, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(r_loc);
     cm.setVq(e, v.d, v.q);
@@ -3289,8 +3304,7 @@ fn emitFpMinmax(e: *Emit, v: V, at: At) void {
     e.get(r_loc);
     e.vop(if (dbl) cm.S.f64x2_eq else cm.S.f32x4_eq);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fzOkV(e, &.{ lq + 1, lq + 2 }, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{ lq + 1, lq + 2 }, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(r_loc);
     setFpRes(e, v);
@@ -3319,8 +3333,7 @@ fn emitFpCmp(e: *Emit, v: V, at: At) void {
     e.vop(eq);
     e.vop(v128_and);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fzOkV(e, &.{ a_loc, b_loc }, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{ a_loc, b_loc }, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(a_loc);
     e.get(b_loc);
@@ -3341,8 +3354,7 @@ fn emitFpCmp0(e: *Emit, v: V, at: At) void {
     e.get(a_loc);
     e.vop(eq);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fzOkV(e, &.{a_loc}, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{a_loc}, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(a_loc);
     k128(e, 0, 0);
@@ -3474,35 +3486,36 @@ fn emitFpMlaFused(e: *Emit, v: V, at: At) void {
     e.vop(v128_and);
     e.vop(v128_or);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
-    ixcSet(e);
-    e.open(W.@"if", W.i32_t);
-    e.k32(1);
-    e.op(W.@"else");
-    // A zero addend and a power-of-two scale have no rounding error for
-    // the normal results admitted above. The zero-result guard rules out
-    // a nonzero product rounded to zero. FZ inputs are still checked below.
-    e.get(d_loc);
-    e.vop(if (dbl) cm.S.f64x2_abs else cm.S.f32x4_abs);
-    e.get(m_loc);
-    if (dbl) k64x2(e, 0x000f_ffff_ffff_ffff) else k32x4(e, 0x007f_ffff);
-    e.vop(v128_and);
-    // A zero multiplicand also gives an exact zero with any finite
-    // multiplier. The result guard rejects 0 times infinity or NaN.
-    isZeroMask(e, n_loc, dbl);
-    e.vop(cm.S.v128_andnot);
-    e.vop(v128_or);
-    if (!v.q) {
-        k128(e, ~@as(u64, 0), 0);
+    if (!e.x.fp_checked) {
+        fpcrFast(e);
+        e.op(W.i32_and);
+        ixcSet(e);
+        e.open(W.@"if", W.i32_t);
+        e.k32(1);
+        e.op(W.@"else");
+        // A zero addend and a power-of-two scale have no rounding error for
+        // the normal results admitted above. The zero-result guard rules out
+        // a nonzero product rounded to zero. FZ inputs are still checked below.
+        e.get(d_loc);
+        e.vop(if (dbl) cm.S.f64x2_abs else cm.S.f32x4_abs);
+        e.get(m_loc);
+        if (dbl) k64x2(e, 0x000f_ffff_ffff_ffff) else k32x4(e, 0x007f_ffff);
         e.vop(v128_and);
+        // A zero multiplicand also gives an exact zero with any finite
+        // multiplier. The result guard rejects 0 times infinity or NaN.
+        isZeroMask(e, n_loc, dbl);
+        e.vop(cm.S.v128_andnot);
+        e.vop(v128_or);
+        if (!v.q) {
+            k128(e, ~@as(u64, 0), 0);
+            e.vop(v128_and);
+        }
+        e.vop(v128_any_true);
+        e.op(W.i32_eqz);
+        e.close();
+        e.op(W.i32_and);
     }
-    e.vop(v128_any_true);
-    e.op(W.i32_eqz);
-    e.close();
-    e.op(W.i32_and);
-    fzOkV(e, &.{ n_loc, m_loc, d_loc }, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{ n_loc, m_loc, d_loc }, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(r_loc);
     setFpRes(e, v);
@@ -3603,10 +3616,7 @@ fn emitFpMlaD(e: *Emit, v: V, at: At) void {
         e.vop(v128_or);
     }
     e.vop(cm.S.i64x2_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
-    ixcSet(e);
-    e.op(W.i32_and);
+    andEnv(e);
     e.open(W.@"if", W.i32_t);
     {
         // u = +-n (lq + 1); split u (hi lq + 4, lo lq + 5) and m (hi lq + 6, lo lq + 7)
@@ -3717,12 +3727,8 @@ fn emitFpMla(e: *Emit, v: V, at: At) void {
         e.vop(v128_and);
     }
     e.vop(cm.S.i64x2_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
-    ixcSet(e);
-    e.op(W.i32_and);
-    fzOkV(e, &.{ a_loc, m_loc, d_loc }, false, v.q);
-    e.op(W.i32_and);
+    andEnv(e);
+    andFzOkV(e, &.{ a_loc, m_loc, d_loc }, false, v.q);
     e.open(W.@"if", W.void_t);
     e.get(r0_loc);
     if (v.q) {
@@ -3736,6 +3742,12 @@ fn emitFpMla(e: *Emit, v: V, at: At) void {
 }
 
 fn emitFpCvtf(e: *Emit, v: V, at: At) void {
+    if (e.x.fp_checked) {
+        get(e, v.n);
+        vop(e, v.code);
+        cm.setVq(e, v.d, v.q);
+        return;
+    }
     fpcrFast(e);
     ixcSet(e);
     e.open(W.@"if", W.i32_t);
@@ -3779,10 +3791,11 @@ fn emitFpCvtz(e: *Emit, v: V, at: At) void {
     }
     e.vop(v128_and);
     e.vop(cm.S.i32x4_all_true);
-    fzOkV(e, &.{a_loc}, false, true);
-    e.op(W.i32_and);
-    ixcSet(e);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{a_loc}, false, true);
+    if (!e.x.fp_checked) {
+        ixcSet(e);
+        e.op(W.i32_and);
+    }
     e.open(W.@"if", W.void_t);
     e.get(a_loc);
     vop(e, v.code);
@@ -3942,8 +3955,7 @@ fn emitFpRint(e: *Emit, v: V, at: At) void {
     e.get(a_loc);
     e.vop(if (dbl) cm.S.f64x2_eq else cm.S.f32x4_eq);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fzOkV(e, &.{a_loc}, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{a_loc}, dbl, true);
     e.open(W.@"if", W.void_t);
     e.get(r_loc);
     cm.setVq(e, v.d, v.q);
@@ -3986,8 +3998,7 @@ fn emitFpCvti(e: *Emit, v: V, at: At) void {
     e.vop(if (dbl) cm.S.f64x2_lt else cm.S.f32x4_lt);
     e.vop(v128_and);
     e.vop(if (dbl) cm.S.i64x2_all_true else cm.S.i32x4_all_true);
-    fzOkV(e, &.{a_loc}, dbl, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{a_loc}, dbl, true);
     e.open(W.@"if", W.void_t);
     if (dbl) {
         k128(e, 0, 0);
@@ -4043,7 +4054,7 @@ fn emitFpCvtf2(e: *Emit, v: V, at: At) void {
         if (i > 0) e.op(W.i32_or);
     }
     e.set(lw); // some lane is inexact
-    fpcrFast(e);
+    if (e.x.fp_checked) e.k32(1) else fpcrFast(e);
     e.get(lw);
     e.op(W.i32_eqz);
     e.op(W.i32_or);
@@ -4074,8 +4085,7 @@ fn emitFpCvtl(e: *Emit, v: V, at: At) void {
     e.get(lq);
     e.vop(cm.S.f32x4_eq);
     e.vop(cm.S.i32x4_all_true);
-    fzOkV(e, &.{lq}, false, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{lq}, false, true);
     e.open(W.@"if", W.void_t);
     e.get(lq);
     e.vop(cm.S.f64x2_promote_low_f32x4);
@@ -4150,8 +4160,10 @@ fn emitFpCvtn(e: *Emit, v: V, at: At) void {
     k128(e, 0, ~@as(u64, 0)); // lanes 2, 3 are not results
     e.vop(v128_or);
     e.vop(cm.S.i32x4_all_true);
-    fpcrFast(e);
-    e.op(W.i32_and);
+    if (!e.x.fp_checked) {
+        fpcrFast(e);
+        e.op(W.i32_and);
+    }
     e.open(W.@"if", W.void_t);
     if (v.q) {
         get(e, v.d);
@@ -4195,8 +4207,7 @@ fn emitFpAcross(e: *Emit, v: V, at: At) void {
     e.get(lq);
     e.vop(cm.S.f32x4_eq);
     e.vlane(cm.S.i32x4_extract_lane, 0);
-    fzOkV(e, &.{lq + 1}, false, true);
-    e.op(W.i32_and);
+    andFzOkV(e, &.{lq + 1}, false, true);
     e.open(W.@"if", W.void_t);
     e.get(lq);
     e.vlane(cm.S.i32x4_extract_lane, 0);
