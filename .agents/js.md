@@ -1551,7 +1551,7 @@ parts that are easy to get wrong.
   `getattr`, `readdir`, `open(path, flags)` returning an `FsFile` (`read`,
   optional `write`, `getattr`, `setattr`, `fsync`, `close`), used for that
   fid's I/O until it is clunked, so it must keep working after the path is
-  renamed or removed (MemoryFs holds the node, nodeFs the FileHandle).
+  renamed or removed (MemoryFs holds the node, nodeFs the fd).
   Optional `create` (returns the file open), `mkdir`, `symlink`,
   `readlink`, `remove`, `rename`, `link` (a hard link: a second name for a
   regular file), `setattr` (by path: chmod, utimes, truncate by name),
@@ -1580,7 +1580,9 @@ parts that are easy to get wrong.
   one that waits gets the error after up to about three deadlines, because
   netfs retries a failed read-ahead with two synchronous reads (2026-11-15,
   `requestTimeout: 1000`: about 3 s). Poweroff completes with such a
-  reader left.
+  reader left. The deadline does not cover nodeFs's synchronous calls: on a
+  slow or hung host mount (NFS, sshfs, FUSE) they block the Node thread that
+  serves the mount, its timers included, until the host answers.
 - Names: names and link targets from the guest are decoded as strict
   UTF-8, and one that is not is answered EILSEQ (lookup, create, rename,
   unlink, symlink), never decoded lossily, so two byte names cannot alias
@@ -1616,10 +1618,12 @@ parts that are easy to get wrong.
   evaluates it for the size. Computed files are read-only (EACCES) and
   have version 0, so the guest reads them uncached: its cached size can be
   up to 1 s old (metatimeout).
-- nodeFs(dir) (Node only): `node:fs/promises`; lstat, never follows
-  symlinks (they are listed and read as links; the guest resolves them in
-  its own tree), opens with O_NOFOLLOW and O_NONBLOCK and only regular
-  files, one FileHandle per open fid, owners shown as uid and gid 1000
+- nodeFs(dir) (Node only): synchronous `node:fs` on the hot path
+  (lstat, readdir, open/create, positional fd read/write/fstat/close) with
+  async `fsync` and `node:fs/promises` behind SwapLock (link, rename, remove,
+  symlink); never follows symlinks (they are listed and read as links; the
+  guest resolves them in its own tree), opens with O_NOFOLLOW and O_NONBLOCK
+  and only regular files, one fd per open fid, owners shown as uid and gid 1000
   (`FS_DEFAULT_OWNER`, the server's answer for a backend that reports
   none, MemoryFs's too until chowned: the distro images' user may then
   write; root may anyway) and chown
