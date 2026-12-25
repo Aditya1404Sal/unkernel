@@ -2528,12 +2528,14 @@ parts that are easy to get wrong.
   `inner` gets the sniffed name instead of the address. `lookup`, `ping`
   (when `inner` has one) and `close` go to `inner`, and so do a machine
   snapshot's `saveState()` and `restoreState()`, with the `dnsName` table
-  beside the inner state (`policyNames`), so a restored guest's cached
-  answers keep their names. A restore also takes the names of the fake
-  addresses an inner Wisp backend got back (`wispStateNames()`), which
-  Wisp connects to by name: a snapshot taken without the wrapper has no
-  table, and without them a rule by `dnsName` would not match there. The
-  policy is a function, so the worker's `net` spec cannot carry it.
+  beside the inner state (`policyNames`, one table per wrapper, the
+  innermost first, so nested wrappers keep theirs), so a restored guest's
+  cached answers keep their names. A restore also takes the names of the
+  fake addresses an inner Wisp backend got back (`wispStateNames()`),
+  which Wisp connects to by name: a snapshot taken without the wrapper
+  has no table, and without them a rule by `dnsName` would not match
+  there. The policy is a function, so the worker's `net` spec cannot
+  carry it.
 - Not implemented: IPv6, IP fragments, ICMP other than echo, SACK,
   timestamps and inbound connections and datagrams (except from a
   tunnel's peers: `NetSpec.tailscale`; the guest then gets the tailnet

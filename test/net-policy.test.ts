@@ -554,3 +554,25 @@ test("a machine snapshot taken without the policy wrapper: restored with it, the
 		}
 	});
 });
+
+test("a machine snapshot: nested policy wrappers each keep their own looked-up names", async () => {
+	const wrap = (b: NetBackend) => {
+		const inner = recorder(), outer = recorder();
+		return { inner, outer, pb: policyBackend(policyBackend(b, inner.policy), outer.policy) };
+	};
+	const before = fakeInner(), a = wrap(before.backend);
+	const [ip] = await a.pb.lookup("evil.test");
+	guest(a.pb, ip!, 7);
+	await until(() => before.conns.length === 1);
+	assert.deepEqual([a.outer.asked, a.inner.asked].map((x) => x.map((i) => i.dnsName)), [["evil.test"], ["evil.test"]]);
+	// as the snapshot's JSON header keeps it
+	const state = JSON.parse(JSON.stringify(a.pb.saveState!()));
+	a.pb.close();
+	const after = fakeInner(), b = wrap(after.backend);
+	b.pb.restoreState!(state);
+	guest(b.pb, ip!, 7);
+	await until(() => after.conns.length === 1);
+	assert.deepEqual(b.outer.asked, [{ transport: "tcp", host: ip, port: 7, dnsName: "evil.test" }]);
+	assert.deepEqual(b.inner.asked, [{ transport: "tcp", host: ip, port: 7, dnsName: "evil.test" }], "the inner policy keeps its names too");
+	b.pb.close();
+});

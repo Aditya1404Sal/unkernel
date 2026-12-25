@@ -483,14 +483,18 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 			inner.close?.();
 		},
 		// A machine snapshot: the inner backend's state as it is (Wisp's fake addresses), so it restores
-		// with or without this wrapper, and the names looked up through it (`dnsName`) beside it.
+		// with or without this wrapper, and the names looked up through it (`dnsName`) beside it. Nested
+		// wrappers stack their tables in `policyNames`, the innermost first; a restore takes the last.
 		saveState(): NetBackendState | undefined {
 			const s = inner.saveState?.();
-			return names.size ? { ...s, policyNames: [...names] } : s;
+			const below = Array.isArray(s?.policyNames) ? s.policyNames : [];
+			return names.size || below.length ? { ...s, policyNames: [...below, [...names]] } : s;
 		},
 		restoreState(s: NetBackendState) {
 			const { policyNames, ...rest } = s;
-			inner.restoreState?.(rest);
+			const tables = Array.isArray(policyNames) ? policyNames as unknown[] : [];
+			const own = tables.at(-1);
+			inner.restoreState?.(tables.length > 1 ? { ...rest, policyNames: tables.slice(0, -1) } : rest);
 			names.clear();
 			// The inner Wisp backend connects its restored fake addresses by name, also without a table of
 			// ours (a snapshot taken without this wrapper): those names first, then the table on top.
@@ -498,8 +502,8 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 				const n = normHost(name);
 				if (n) remember(ip, n);
 			}
-			if (Array.isArray(policyNames))
-				for (const e of policyNames as unknown[]) {
+			if (Array.isArray(own))
+				for (const e of own as unknown[]) {
 					if (!Array.isArray(e) || typeof e[0] !== "string" || typeof e[1] !== "string") continue;
 					const n = normHost(e[1]);
 					if (n) remember(e[0], n);
