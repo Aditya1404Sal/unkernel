@@ -27,7 +27,8 @@ import { VirtioHost } from "../js/core/virtio.ts";
 import { Kernel } from "../js/core/kernel.ts";
 import { STACK_DROPPED } from "../js/core/wasi.ts";
 import { dropGl, prepareGl } from "../js/core/gl.ts";
-import { createKernelOn, type Platform } from "../js/core/instance.ts";
+import { createKernelOn } from "../js/core/create-kernel.ts";
+import type { Platform } from "../js/core/instance.ts";
 import { FOURCC_XRGB8888, type DisplaySource } from "../js/core/display.ts";
 
 function fakeLink() {
@@ -869,7 +870,7 @@ function pointKernel(backend: GpuBackend) {
 	const point = async () => {
 		seen.error = "";
 		seen.taken = null;
-		k.snapshotWaiter = { resolve: (s) => { seen.taken = s; }, reject: (e) => { seen.error = e.message; }, stop: false, commitTimeoutMs: 1000 };
+		k.snapshotWaiter = { resolve: (s) => { seen.taken = s; }, reject: (e) => { seen.error = e.message; }, stop: false, commitTimeoutMs: 1000, forkDisks: false, bits: 0, retries: 0 };
 		const t0 = performance.now();
 		const code = await k.snapshotPoint(0, 0n);
 		return { code, error: seen.error, ms: performance.now() - t0 };
