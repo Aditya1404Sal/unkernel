@@ -247,12 +247,14 @@ parts that are easy to get wrong.
   records `devices.gpu.virgl`. A snapshot with GPU state restores only with
   that option (`snapshot: it holds GPU state; pass gl: { snapshots: true }
   and gpu`); `boot()` puts the renderer's state back after `loadSnapshot()`
-  and before `kw_resume`, gives the display the saved 3D scanout, raises
-  each virtio device's interrupt once and sets the guest's clock from the
-  snapshot's again; a refused renderer restore rejects `boot()` and
-  `createKernel` with the `GpuRestoreError` itself, and the instance is
-  stopped (boot fresh: the renderer may be half restored) and its eagerly
-  loaded renderer dropped (`dropGl()`: its WebGL2 context lost now).
+  and before `kw_resume` and the `forkDisks` overlays' load (so a refused
+  one leaves the caller's CowDisks as they were), gives the display the
+  saved 3D scanout, raises each virtio device's interrupt once and sets the
+  guest's clock from the snapshot's again; a refused renderer restore
+  rejects `boot()` and `createKernel` with the `GpuRestoreError` itself,
+  and the instance is stopped (boot fresh: the renderer may be half
+  restored) and its eagerly loaded renderer dropped (`dropGl()`: its
+  WebGL2 context lost now).
   The CLI's `{save=FILE}`, `{suspend=FILE}` (`--input` tokens) and
   `--restore FILE` (whose `--cpus` defaults to the snapshot's, so an SMP
   snapshot runs in worker mode) are the test hooks; `test/api.test.ts`

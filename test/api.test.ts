@@ -4372,6 +4372,47 @@ console.log(r.stdout + r.stderr);
 			assert.equal(g.calls.restores, 1);
 		});
 
+		test("forkDisks: a refused or aborted renderer restore leaves the caller's CowDisk as it was; a restore loads the overlay after the renderer's", async (t) => {
+			const dir = mkdtempSync(path.join(tmpdir(), "unkernel-gpu-fork-"));
+			t.after(() => rmSync(dir, { recursive: true, force: true }));
+			const kernel = await compileTestKernel();
+			const file = path.join(dir, "data.img");
+			await createImageFromKwsparse(file, bundledBoot(kernel).datadisk!);
+			const options: BootOptions = { kernel, gpu: true, gl: { snapshots: true }, vsock: false, memoryMiB: 512, log: () => {} };
+			const g = fakeGpu({ save: async () => ({ state: gpuState, blob: Uint8Array.of(9, 9) }) });
+			const vm = await boot(t, { ...options, gpuBackend: g.backend, disks: [{ kind: "file", path: file, snapshot: true }] });
+			const a = screen(vm);
+			await a.waitFor(PROMPT);
+			assert.equal((await shell(vm, a)("echo forked > /data/gpu-fork; sync; cat /data/gpu-fork")).trim(), "forked");
+			const fork = sdk.decodeSnapshot(sdk.encodeSnapshot(await vm.snapshot({ forkDisks: true, stop: true })));
+			assert.deepEqual([...fork.gpu ?? []], [9, 9]);
+			assert.ok(fork.disks[0]?.overlay?.size, "the snapshot has the disk's overlay");
+
+			const own = await sdk.openDisk(file, { snapshot: true });
+			assert.ok(own instanceof sdk.CowDisk);
+			const before = [...own.mem];
+			const refused = fakeGpu({ restore: () => Promise.reject(new sdk.GpuRestoreError("a blob of another renderer build")) });
+			const e = await boot(t, { ...options, gpuBackend: refused.backend, disks: [own], restore: fork }).catch((x: unknown) => x);
+			assert.ok(e instanceof Error && e.name === "GpuRestoreError", String(e));
+			assert.equal(refused.calls.restores, 1);
+			assert.deepEqual([...own.mem], before, "a refused renderer restore leaves the caller's disk alone");
+
+			const ac = new AbortController();
+			const slow = fakeGpu({ restore: () => {
+				setTimeout(() => ac.abort(), 20);
+				return new Promise((r) => setTimeout(r, 200));
+			} });
+			const e2 = await boot(t, { ...options, gpuBackend: slow.backend, disks: [own], restore: fork, signal: ac.signal }).catch((x: unknown) => x);
+			assert.ok(e2 instanceof Error && /aborted/.test(e2.message), String(e2));
+			assert.equal(slow.calls.restores, 1);
+			assert.deepEqual([...own.mem], before, "an abort during the renderer restore leaves the caller's disk alone");
+
+			const good = fakeGpu();
+			const vm2 = await boot(t, { ...options, gpuBackend: good.backend, disks: [own], restore: fork });
+			assert.equal(good.calls.restores, 1);
+			assert.equal((await shell(vm2, screen(vm2))("cat /data/gpu-fork")).trim(), "forked");
+		});
+
 		test("worker mode: the renderer on this thread restores before the guest and saves the next snapshot; a refusal keeps the guest running; a failed restore ends the worker",
 			{ skip: !!process.env.UNKERNEL_DIST && "an in-process worker from the sources" }, async (t) => {
 			const { createKernelInWorker } = await import("../js/core/worker-host.ts");

@@ -1742,6 +1742,10 @@ cleared, the transport's queues) and before `kw_resume` starts:
    (`loadSnapshot()` set it before the restore's wait), so it goes on
    from where it was saved, not from before the renderer's restore (a
    wait that grows with the saved state).
+5. Only then do the `forkDisks` overlays load into the caller's
+   CowDisks (checked before the boot), after `signal` is asked again: a
+   refused or aborted renderer restore leaves those disks as they were
+   (`test/api.test.ts`).
 
 A rejection of step 1 is a `GpuRestoreError`: `boot()` rejects with it
 before the guest ran, `createKernel` stops the instance and rejects with
