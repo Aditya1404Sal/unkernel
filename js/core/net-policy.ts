@@ -497,17 +497,18 @@ export function policyBackend(inner: NetBackend, policy: NetPolicy, opts: Policy
 			inner.restoreState?.(tables.length > 1 ? { ...rest, policyNames: tables.slice(0, -1) } : rest);
 			names.clear();
 			// The inner Wisp backend connects its restored fake addresses by name, also without a table of
-			// ours (a snapshot taken without this wrapper): those names, then the table for the other addresses.
-			const wisp = new Set<string>();
+			// ours (a snapshot taken without this wrapper): those names, then our table on top, with Wisp's
+			// name for an address Wisp has, as that is the host it connects.
+			const wisp = new Map<string, string>();
 			for (const [ip, name] of wispStateNames(inner.saveState?.())) {
-				wisp.add(ip);
+				wisp.set(ip, name);
 				const n = normHost(name);
 				if (n) remember(ip, n);
 			}
 			if (Array.isArray(own))
 				for (const e of own as unknown[]) {
-					if (!Array.isArray(e) || typeof e[0] !== "string" || typeof e[1] !== "string" || wisp.has(e[0])) continue;
-					const n = normHost(e[1]);
+					if (!Array.isArray(e) || typeof e[0] !== "string" || typeof e[1] !== "string") continue;
+					const n = normHost(wisp.get(e[0]) ?? e[1]);
 					if (n) remember(e[0], n);
 				}
 		},
