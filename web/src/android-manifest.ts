@@ -30,8 +30,9 @@ import { PIECE_CHUNKS } from "../../js/core/snapshot-pieces.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import type { WorkerKernel } from "../../js/core/worker-host.ts";
 import { ANDROID_VERSIONS, DEFAULT_ANDROID, VERSIONS, type AndroidVersion, type OtherVersion } from "./android-versions.ts";
-import { RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, runsKind, servedBuild, versionOfImage, type PageBuilds, type PhoneKinds, type ReleaseBuild } from "./releases.ts";
+import { RELEASE_MEMORY_MIB, pageKinds, runsKind, servedBuild, versionOfImage, type PageBuilds, type PhoneKinds, type ReleaseBuild } from "./releases.ts";
 import { parseSavedGpu, type SavedGpu } from "./wasmdroid-report.ts";
+import { LOCAL_RUN } from "./wasmdroid.ts";
 import { coresNote } from "./wasmdroid-text.ts";
 import { LITE, RES, resOfDisplay, type Variant } from "./wasmdroid-visit.ts";
 
@@ -196,13 +197,13 @@ const PIECE_MAX = 256 * 1048576;
 /** A head's raw size: it holds the GPU blob (about 160 MB raw), and a continue allocates it before it unpacks. */
 export const HEAD_RAW_MAX = 512 * 1048576;
 const TOTAL_MAX = 4 * 1024 ** 3;
-/** The guest memory of each kind of phone this page runs (a fresh boot's; a saved phone's must be its kind's): its release's. */
-export const PHONE_KINDS: Readonly<Record<Variant, number>> = { full: RELEASE_MEMORY_MIB, lite: RELEASE_LITE_MEMORY_MIB };
+/** The kinds and memory sizes this page accepts, independent of the visit's choice. */
+export const PHONE_KINDS = pageKinds(LOCAL_RUN);
 /** A save's kind: its variant, else full. */
 export const variantOf = (m: { variant?: Variant }): Variant => m.variant ?? "full";
-/** The memory of a machine in MiB: a restore's is its snapshot's, a fresh boot's its kind's (PHONE_KINDS). */
-export const machineMiB = (restore: { memory: { byteLength: number } } | undefined, variant: Variant): number =>
-	restore ? restore.memory.byteLength / 1048576 : PHONE_KINDS[variant];
+/** A restore always gets its snapshot's memory. Only a fresh Full phone takes the visit's choice. */
+export const machineMiB = (restore: { memory: { byteLength: number } } | undefined, variant: Variant, fullMiB: number = RELEASE_MEMORY_MIB): number =>
+	restore ? restore.memory.byteLength / 1048576 : variant === "lite" ? PHONE_KINDS.lite : fullMiB;
 /** A saved phone's memory at most: one of more than this page's is still a save, which another release runs. */
 export const SAVE_MEMORY_MAX_MIB = 4096;
 /** A saved phone's data disk at most: the disk's size, and its kwsparse image once gunzipped (a continue holds it whole). */
@@ -393,7 +394,7 @@ export function notRestored(e: unknown): NotRestored {
 	const msg = firstLine(e);
 	if (e instanceof GpuRestoreError || (e as Error)?.name === "GpuRestoreError")
 		return new NotRestored("gpu-restore", `the renderer here refused the snapshot's GPU state (${(e as GpuRestoreError).reason ?? msg})`, e);
-	if ((e instanceof BootError && e.stage === "memory") || /allocation failed|could not (be )?allocate|out of memory/i.test(msg))
+	if ((e instanceof BootError && e.stage === "memory") || /allocation failed|cannot allocate|could not (be )?allocate|out of memory/i.test(msg))
 		return new NotRestored("allocation", `this browser could not allocate the machine's memory (${msg})`, e);
 	return new NotRestored("failed", `the restore failed (${msg})`, e);
 }
@@ -970,7 +971,10 @@ export const runsHere = (m: { memoryMiB: number; variant?: Variant }): boolean =
 /** A saved phone whose kind and memory are no pair of `kinds` (this page's: PHONE_KINDS), refused ("manifest"), else null. */
 export function memoryRefusal(m: { memoryMiB: number; variant?: Variant }, kinds: PhoneKinds = PHONE_KINDS): NotRestored | null {
 	if (runsKind(kinds, m)) return null;
-	if (variantOf(m) !== "lite") return new NotRestored("manifest", `the saved phone has ${m.memoryMiB} MiB of memory: this page runs ${kinds.full} MiB`);
+	if (variantOf(m) !== "lite") {
+		const sizes = [kinds.full, ...(kinds.extraFull ?? [])].join(", ");
+		return new NotRestored("manifest", `the saved phone has ${m.memoryMiB} MiB of memory: this page runs ${sizes} MiB`);
+	}
 	const runs = kinds.lite === undefined ? "no lite phones" : `lite phones of ${kinds.lite} MiB`;
 	return new NotRestored("manifest", `the saved lite phone has ${m.memoryMiB} MiB of memory: this page runs ${runs}`);
 }

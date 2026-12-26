@@ -163,9 +163,9 @@ export async function claimAgentPhone(o: {
 	}
 }
 
-/** New phone in a new tab's address: version `v` of page `path`, asking for a new phone (takeNewTab) of the screen size and kind `o` names. */
-export const newTabHref = (path: string, v: AndroidVersion, o: { res?: Res; variant?: Variant } = {}): string =>
-	`${path}?android=${v}&new=1${o.res ? `&screen=${o.res}` : ""}${o.variant === "lite" ? "&lite=1" : ""}`;
+/** New phone in a new tab's address: version `v` of page `path`, asking for a new phone (takeNewTab) of the screen size and kind `o` names, keeping a local memory choice. */
+export const newTabHref = (path: string, v: AndroidVersion, o: { res?: Res; variant?: Variant; memoryMiB?: number | null } = {}): string =>
+	`${path}?android=${v}&new=1${o.res ? `&screen=${o.res}` : ""}${o.variant === "lite" ? "&lite=1" : ""}${o.memoryMiB ? `&memory=${o.memoryMiB}` : ""}`;
 
 /** A new tab's ask: its screen size (null: none the site runs, or none named) and its kind. */
 export type NewTab = { res: Res | null; variant: Variant };

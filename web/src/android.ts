@@ -37,6 +37,8 @@
 // defaultRestore, the count from visitCpus before any fetch; a size or count without a set boots fresh; ?fresh=1:
 // boot fresh; localStorage wasmdroid.res: 480, 720, 1080 or 1440, which the Screen switch sets; localStorage wasmdroid.kind: lite or full, Android 17's Phone row, which ?lite=1 overrides). The cookie is renewed
 // every 11 h 30 min (?renew=SECONDS: another period, for a check).
+// Local runs only: ?memory=2048, ?memory=3072 or ?memory=4096 chooses a new Full phone's memory in MiB.
+// A restore always uses its snapshot's memory. Larger Full phones have no bundled set and boot fresh.
 // Query: none (on a page that restores no set) boots LineageOS fresh on a new data disk (the launcher at 53 to 57 s, its icons 6 to 8 s later,
 // 2026-12-04); ?restore=URL restores the snapshot that manifest names (the Save button's three files, in one folder on
 // this site), or, of a snapshot set (SET_FORMAT_2: per CPU count, the manifests of a snapshot saved in Android's dark
@@ -193,7 +195,7 @@ import {
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
 import { KIND_KEY, kindCpus, storedKind } from "./wasmdroid-kind.ts";
-import { LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
+import { FULL_MEMORY_MIB, LOCAL_RUN, PAGE_BASE, RES_KEY, SITE, TEST_SITE, copyLink, freshHref, isWorkerRoute, limitHintIn, inAppBrowser, phoneDoor, phoneRefused, siteStart } from "./wasmdroid.ts";
 import { RELEASE, fetchReleases, pageBuilds, releaseHref, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release, type SaveChoice } from "./releases.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, VERSIONS, linkChoices, versionOf, type AndroidVersion } from "./android-versions.ts";
 import { OURS, RELAY_KEY, hideRelay, readRelay, relayFact, relayFor, relayLabel, relayReport, type RelayAt, type RelayChoice } from "./wasmdroid-relay.ts";
@@ -204,8 +206,8 @@ import { Refused, captchaIn, downloadItems } from "./wasmdroid-flow.ts";
 import { ResSwitched, ShareCame, settleVisit, startPhone, type StartChoice } from "./wasmdroid-start.ts";
 import { fetchGated, refusalHandler, renewSession, renewalDue, sessionTiming, sessionTokens, startSession } from "./wasmdroid-session.ts";
 import {
-	LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, PHONES_FULL, RECEIVE_OTHER_TAB, RECEIVE_WAITS, RUNS_OTHER_DELETE, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
-	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, resChoices, savedStay, setNote, shareEndText, sizeText,
+	BAD_MEMORY, LINK_COPIED, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, OTHER_TAB_SAVED, PHONES_FULL, RECEIVE_OTHER_TAB, RECEIVE_WAITS, RUNS_OTHER_DELETE, SAVED_CHANGED, SAVED_UNREADABLE, SAVE_HOLDS, SAVE_NOT_HOME, SAVE_WAITS_WAKE, SHARE_HOLDS,
+	SHARE_JOINED, SHARE_RUNS, SHARE_SAVED_CHANGED, clock, continueFailed, coresNote, deleteFailed, fileRefused, fullBootNote, memoryHint, resChoices, savedStay, setNote, shareEndText, sizeText,
 } from "./wasmdroid-text.ts";
 import { OnRelease, blobSave, fileName, fileOfSave, loadFile, type LoadContext } from "./wasmdroid-file.ts";
 import { NEXT_KEY, autoStart, deleteOthers, deleteStored, deletesOf, forgetChoices, lockIfFree, othersKeep, phonesKept, reloadFor, takeNext, type OthersLeft, type StoredLeft } from "./wasmdroid-delete.ts";
@@ -273,6 +275,8 @@ const readStored = (key: string): string | null => {
 const storedKindChoice: Variant = storedKind(readStored(KIND_KEY));
 /** The kind of phone the visit starts: lite on 17 where a new tab's address, lite=1 or the stored choice (KIND_KEY) asks for one (visitKind), at LITE's screen and CPUs. */
 const visitVariant: Variant = visitKind(version, q, newTab?.variant ?? null, storedKindChoice);
+/** Only for new Full phones. A bad choice stops at the landing in main(). */
+const fullMiB = FULL_MEMORY_MIB ?? PHONE_KINDS.full;
 /** The kind of phone the tab runs or starts (enterPhone: the visit's, or a continued save's), and its machine's memory once made (create). */
 let phoneKind: Variant = visitVariant;
 let phoneMiB: number | null = null;
@@ -350,7 +354,7 @@ const bootOffered = kindCpus(visitVariant, cpusOffered(CPU_COUNTS, cpuWish.cores
 const bootCpus: CpuCounts = { ...cpusChosen(cpuWish.param, cpuWish.stored, bootOffered, cpuWish.cores), offered: bootOffered };
 /** The count the version's own set is picked at, before any fetch (visitCpus); on 15 and 16, one without a set boots fresh. */
 const visitCounts: CpuCounts = visitCpus(version, cpuWish);
-uiAndroid({ android: version, versions: pageVersions, freshNote: setNote(version, visitCounts.cpus), sizes: resChoices(version, visitCounts.cpus), kind: visitVariant });
+uiAndroid({ android: version, versions: pageVersions, freshNote: fullMiB === PHONE_KINDS.full ? setNote(version, visitCounts.cpus) : fullBootNote(fullMiB), sizes: resChoices(version, visitCounts.cpus), kind: visitVariant });
 const KEY_BACK = 158, KEY_HOMEPAGE = 172;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1265,12 +1269,19 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 	const kernelUrl = new URL(s.kernel.url, PAGE);
 	// The CPUs and memory this phone uses stay held until its machine ends, so every tab can count the phones.
 	const cpus = restore ? restore.cpus ?? 1 : bootCpus.cpus;
-	const memoryMiB = machineMiB(restore, phoneKind);
+	const memoryMiB = machineMiB(restore, phoneKind, fullMiB);
+	// Check the decoded memory too, so a restore cannot start a size this page does not run.
+	if (restore) {
+		const refused = memoryRefusal({ memoryMiB, variant: phoneKind });
+		if (refused) throw refused;
+	}
 	const machineHeld = await holdMachine(navigator.locks, androidUi.get().debug.phone, cpus, memoryMiB);
 	void phonesCheck();
 	// worker: true makes a WorkerKernel (the overloads give KernelHandle once WorkerOption's transferRestore is passed).
 	const vm = await createKernelOn(webPlatform(kernelUrl, { module: glUrl! }), {
 		worker: true, cpus, kernel: await kernelBytes(s),
+		// Never silently boot a larger Full phone with less memory than requested.
+		...(memoryMiB > PHONE_KINDS.full ? { memoryFallbackMiB: [] } : {}),
 		memoryMiB, vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI, !restore && phoneKind === "lite"), restore: onDisk, transferRestore: true, sound,
 		distro: { kind: "http", url: new URL(s.distro.url, PAGE).href, readOnly: true, prefetch: false, httpCache: false, sha256: s.distro.imageSha256, remap: s.distro.remap ?? undefined, readAhead: s.distro.trace ? false : undefined, ...(distroFront ? { front: distroFront } : {}), ...(distroFront && distroParts.length ? { parts: distroParts } : {}) },
 		disks: [{ kind: "data", template: "bundled", ...disk }],
@@ -1288,7 +1299,12 @@ async function create(s: Served, restore?: KernelSnapshot): Promise<WorkerKernel
 			if (st.mouse) mark("mouse_open");
 			if (st.tablet) mark("touch_open");
 		},
-	}).catch((e) => { machineHeld.release(); throw e; }) as WorkerKernel;
+	}).catch((e) => {
+		machineHeld.release();
+		if (!restore && memoryMiB > PHONE_KINDS.full && notRestored(e).kind === "allocation")
+			throw new Error(memoryHint(memoryMiB), { cause: e });
+		throw e;
+	}) as WorkerKernel;
 	// A later machine of this tab (a retry, a restart) keeps its own address when this one's end comes after its start.
 	const run = started;
 	phoneMiB = memoryMiB;
@@ -1324,7 +1340,7 @@ async function boot(s: Served, instead = ""): Promise<WorkerKernel> {
 	const cut = sizeMismatch("image", distroUrl, length === null ? null : Number(length), s.distro.size);
 	if (cut) throw cut;
 	await resetDataDisk(disk);
-	status("stage", `booting: ${bootCpus.cpus} CPUs, ${machineMiB(undefined, phoneKind)} MiB${phoneKind === "lite" ? ", lite" : ""}, a fresh data disk (the phone's own store)`);
+	status("stage", `booting: ${bootCpus.cpus} CPUs, ${machineMiB(undefined, phoneKind, fullMiB)} MiB${phoneKind === "lite" ? ", lite" : ""}, a fresh data disk (the phone's own store)`);
 	return create(s);
 }
 
@@ -2271,6 +2287,7 @@ async function agentClaim(n: number | null): Promise<{ pick: TabPick; key: Phone
 }
 
 async function main() {
+	if (FULL_MEMORY_MIB === null) return setCircle({ kind: "failed", text: BAD_MEMORY });
 	// The Delete, Restart and CPU or screen change buttons reload the page with this one-shot flag; the load acts on it
 	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { const n = takeNext(sessionStorage); return newTab ? "start" : n; } catch { return newTab ? "start" : null; } })();
@@ -2311,7 +2328,7 @@ async function main() {
 		if (newest && isSaved(newest.saved)) {
 			// The deleted page offers no Continue (Download again reloads), so `mine` and `slower` are the next load's.
 			const m = newest.saved.manifest;
-			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: false, slower: null });
+			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: false, slower: null });
 			facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: false };
 		}
 		if (out.kind === "deleted") {
@@ -2449,7 +2466,7 @@ async function main() {
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
 		cardKey = entry!.key;
-		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
+		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
 		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
 		facts.saved = savedRecord;
 		// Its release may run it: the store keeps its set until the card is answered (a new phone here ends that too).
@@ -2679,7 +2696,7 @@ async function continueTo(s: Served, saved: Saved, releaseLock: () => void): Pro
 		},
 	});
 	if ("why" in r) {
-		notContinued(r.why, r.tries);
+		notContinued(r.why, r.tries, m.memoryMiB);
 		startMark(false);
 		setPhase("landing");
 		setRan(null);
@@ -2706,11 +2723,13 @@ function agentNotContinued(): Promise<boolean> {
 }
 
 /** A Continue that failed (`why`, after `tries`): the status line `snapshot` and the welcome card say why; the saved phone stays. */
-function notContinued(why: NotRestored, tries: number) {
+function notContinued(why: NotRestored, tries: number, memoryMiB?: number) {
 	facts.continue = { outcome: "failed", kind: why.kind, why: why.message, ...(tries > 1 ? { tries } : {}) };
 	status("snapshot", `not continued${tries > 1 ? " after two tries" : ""}: ${why.message}; the saved phone stays in this browser`);
 	log(`[host] android: the saved phone was not continued (${why.kind}): ${why.message}`);
-	uiWelcome({ note: continueFailed(why.message) });
+	const note = why.kind === "allocation" && memoryMiB && memoryMiB > PHONE_KINDS.full
+		? memoryHint(memoryMiB, true) : continueFailed(why.message);
+	uiWelcome({ note });
 }
 
 /**
@@ -3357,7 +3376,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					status("save", `saved in this browser in ${said(m)}`);
 					uiSavedCard({ bytes: m.bytes, made: m.made });
 					// The browser's saved phone is this one now (Restart's note and Delete name it).
-					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: true, slower: null });
+					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: null });
 					uiUnreadable(null);
 					if (kind === "download") download = async () => { await downloadSaved(m.made); };
 					if (sf) share = () => phone.withLock(() => sendSaved(m.made, sf), holds);
@@ -3522,7 +3541,7 @@ function offerSaved(r: Saved, gpu?: Promise<GpuCheck | null>) {
 	uiOldSave(null);
 	uiUnreadable(null);
 	offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
-	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
+	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 	uiWelcome({ note: null });
 }
 /** A loaded or received phone (`r`, the tab's now) offered on the welcome card with its GPU check, and on the landing continued at once (true). */
@@ -3759,9 +3778,9 @@ async function saveAndSwitch() {
 	const save = phoneSave;
 	if (!save) return status("save", `refused: ${SAVE_NOT_HOME} (${secs()} s)`);
 	const locks = navigator.locks, page = android;
-	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores, VERSIONS, storedKindChoice);
+	const set = switchSet(v, { res: storedRes(), cpus: storedCpus(() => localStorage.getItem(CPUS_KEY)) }, cpuWish.cores, VERSIONS, storedKindChoice, fullMiB);
 	// The save's own room check (roomFor adds 10 %); with no saved phone, a third of all the memory at most.
-	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, (phoneMiB ?? PHONE_KINDS[phoneKind]) * 1048576) * 1.1);
+	const saveNeed = Math.ceil(saveGuess(androidUi.get().savedPhone?.bytes, (phoneMiB ?? machineMiB(undefined, phoneKind, fullMiB)) * 1048576) * 1.1);
 	await switchFlow(version, v, {
 		// The reload waits for the save's setup to be written beside it (keepSetup).
 		save: async (onProgress) => {

@@ -29,6 +29,7 @@ import {
 	SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
 	updateLine, welcomeFacts,
 } from "../../wasmdroid-text.ts";
+import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { Alert } from "../Dialog.tsx";
 import { NewNameIcon } from "../icons.tsx";
 import { StarSky } from "./Starfield.tsx";
@@ -131,7 +132,7 @@ export function WelcomeCard() {
 	return (
 		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
 			<h2 id="welcome-title" className="android-note-title">{WELCOME_TITLE}</h2>
-			<p className="cc-facts">{welcomeFacts(name, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android)}</p>
+			<p className="cc-facts">{welcomeFacts(name, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android, LOCAL_RUN ? saved.memoryMiB : undefined)}</p>
 			{saved.slower && <p>{saved.slower}</p>}
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
 			<p>{WELCOME_ASK}</p>

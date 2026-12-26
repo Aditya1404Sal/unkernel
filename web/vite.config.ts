@@ -23,7 +23,7 @@
 // KW_WASMDROID_LOCAL: unset or 0 = the live page, 1 = wasmdroid's local run (__KW_WASMDROID_LOCAL__,
 // scripts/local-build.ts), any other value stops the build. A local run fails unless KW_WISP names only relays
 // on this computer, is not the test site, needs no Turnstile key, and its Will my app work? list leaves out
-// Aurora's anonymous login.
+// Aurora's anonymous login. KW_WASMDROID_MEMORY_MIB sets a local build's default for new Full phones.
 //
 // The guest GL renderer (virgl.mjs and virgl.wasm, only with the page's GL
 // option) and the Vulkan translator (kwvk-naga.wasm, only with the Vulkan
@@ -83,7 +83,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
 import { turnstileKeyFor } from "./scripts/turnstile.ts";
-import { localBuildFor } from "./scripts/local-build.ts";
+import { localBuildFor, localMemoryFor } from "./scripts/local-build.ts";
 import { ANDROID_DISTRO_PATH, ANDROID_KERNEL_PATH, androidFiles, androidSource, describeAndroid, pageSource, servedName, versionFiles, type AndroidPage } from "./scripts/kernel.ts";
 import { RELEASE, RELEASE_CHANGES, RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, servedBuild } from "./src/releases.ts";
 import { failed, kernelPlugin, sendImage, sendRevalidated } from "./scripts/kernel-plugin.ts";
@@ -241,10 +241,11 @@ export default defineConfig({
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 				const android = !!process.env.KW_ANDROID_KERNEL_URL && !!process.env.KW_ANDROID_DISTRO_URL;
 				const wasmdroidLocal = localBuildFor(process.env);
+				const memory = localMemoryFor(process.env, wasmdroidLocal) ?? RELEASE_MEMORY_MIB;
 				const turnstile = turnstileKeyFor(process.env, command === "serve", android, wasmdroidLocal);
 				const wasmdroidTest = process.env.KW_WASMDROID_TEST === "1";
 				const agentHarness = process.env.KW_AGENT_HARNESS === "1";
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_AGENT_HARNESS__: JSON.stringify(agentHarness), __KW_BASE__: JSON.stringify(base) } };
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_TURNSTILE__: JSON.stringify(turnstile), __KW_WASMDROID_TEST__: JSON.stringify(wasmdroidTest), __KW_WASMDROID_LOCAL__: JSON.stringify(wasmdroidLocal), __KW_WASMDROID_MEMORY_MIB__: JSON.stringify(memory), __KW_AGENT_HARNESS__: JSON.stringify(agentHarness), __KW_BASE__: JSON.stringify(base) } };
 			},
 		},
 		{

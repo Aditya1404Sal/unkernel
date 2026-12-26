@@ -66,11 +66,11 @@ import { resOf, type Circle, type Res, type Variant } from "./wasmdroid-visit.ts
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
 
 /**
- * The browser's saved phone, once read (PhoneSlot.read): when it was made (ISO), its size in bytes, its CPUs and screen,
+ * The browser's saved phone, once read (PhoneSlot.read): when it was made (ISO), its size in bytes, its CPUs, memory and screen,
  * its Android version (the visit's); `mine`: this page continues it (its build is this page's); `slower`: the cores line
  * (coresNote) when this computer has fewer cores than its CPUs.
  */
-export type SavedPhone = { made: string; bytes: number; cpus: number; width: number; height: number; android: AndroidVersion; mine: boolean; slower: string | null };
+export type SavedPhone = { made: string; bytes: number; cpus: number; memoryMiB: number; width: number; height: number; android: AndroidVersion; mine: boolean; slower: string | null };
 
 /**
  * A toast: it goes after TOAST_MS; `stay`: an end or a refusal to read, until a press on the phone (uiPhonePress),

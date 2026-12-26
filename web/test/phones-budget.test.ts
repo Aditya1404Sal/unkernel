@@ -25,6 +25,15 @@ test("budget: two full and one lite count 6 GB plus LITE_PHONE_GB; a v11 tab's l
 	assert.deepEqual(phonesBudget([memLock(5, 1536)]), { phones: 0, cpus: 0, gb: 0 });
 });
 
+test("budget: a 3 or 4 GB phone uses about 4 or 5 GB, also beside Lite and v11 phones", () => {
+	const large = [cpuLock(0, 4), memLock(0, 4096)];
+	assert.deepEqual(phonesBudget(large), { phones: 1, cpus: 4, gb: 5 });
+	const both = phonesBudget([...large, memLock(1, 3072), cpuLock(1, 4)]);
+	assert.deepEqual(both, { phones: 2, cpus: 8, gb: 9 });
+	assert.equal(phonesWarning({ ...both, cores: 8, memGb: 6 }), memoryWarning(2, 9, 6));
+	assert.equal(phonesBudget([...large, cpuLock(2, 4), memLock(2, 1536), cpuLock(3, 4)]).gb, 5 + LITE_PHONE_GB + PHONE_GB);
+});
+
 test("budget: LITE_PHONE_GB is lite's measured tab memory, rounded up to 0.5", () => {
 	// A lite 17 at idle: 2.44 GiB in the tab (its renderer and GPU process).
 	assert.equal(LITE_PHONE_GB, 2.5);

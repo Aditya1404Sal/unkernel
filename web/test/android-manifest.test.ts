@@ -1776,6 +1776,17 @@ test("checkSaveManifest takes a 2048 MiB save and refuses 8192: a save of more m
 		saveRefused(ofMemory(mib), new RegExp(`^the saved phone's manifest is refused: its machine has ${mib} MiB of memory, more than 4096 MiB$`));
 });
 
+test("only a fresh Full boot uses the local memory choice", () => {
+	for (const choice of [2048, 3072, 4096]) {
+		assert.equal(machineMiB(undefined, "full", choice), choice);
+		assert.equal(machineMiB(undefined, "lite", choice), 1536);
+		for (const saved of [2048, 3072, 4096]) {
+			assert.equal(machineMiB({ memory: { byteLength: saved * 1048576 } }, "full", choice), saved);
+		}
+	}
+	assert.equal(notRestored(new Error("cannot allocate the kernel's memory (WebAssembly.Memory, 32-bit)")).kind, "allocation");
+});
+
 test("PHONE_KINDS are the release's: full phones of RELEASE_MEMORY_MIB, lite ones of RELEASE_LITE_MEMORY_MIB", () => {
 	assert.deepEqual(PHONE_KINDS, { full: RELEASE_MEMORY_MIB, lite: RELEASE_LITE_MEMORY_MIB });
 	assert.deepEqual(PHONE_KINDS, { full: 2048, lite: 1536 });

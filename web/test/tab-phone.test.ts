@@ -226,6 +226,11 @@ test("newTabHref: carries size and kind, and takeNewTab gives them back once", (
 	assert.deepEqual(takeNewTab(g), { res: "480", variant: "lite" });
 	assert.deepEqual(replaced, ["/v12/?android=17&lite=1"], "new and screen leave the address bar; lite=1 stays, so Restart runs a lite phone again");
 	assert.equal(takeNewTab(g), null, "once");
+	for (const memoryMiB of [2048, 3072, 4096]) {
+		href = `https://wasmdroid.dev${newTabHref("/v12/", "17", { res: "720", variant: "full", memoryMiB })}`;
+		assert.deepEqual(takeNewTab(g), { res: "720", variant: "full" });
+		assert.equal(replaced.at(-1), `/v12/?android=17&memory=${memoryMiB}`);
+	}
 	// The relay's address for an AI's tab names the same two; a screen the site does not run is none.
 	href = "https://wasmdroid.dev/?android=17&new=1&agent=1&screen=480&lite=1&wisp=ws://127.0.0.1:6001/#ai=x";
 	assert.deepEqual(takeNewTab(g), { res: "480", variant: "lite" });

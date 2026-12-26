@@ -42,7 +42,7 @@ import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, phonesShown, reloadWith, saveLabel, uiPhonesOpen, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { newTabHref } from "../../tab-phone.ts";
-import { LOCAL_RUN } from "../../wasmdroid.ts";
+import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
 import { NEW_TAB_NOTE, NEW_TAB_PHONE, PHONE_LABEL, PHONES_LABEL, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THEME_LABEL, phoneRestartNote } from "../../wasmdroid-text.ts";
 import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FlagIcon, HelpIcon, ListIcon, PhonesIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import {
@@ -144,7 +144,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			</div>
 			<SavedPhones />
 			<div className="cc-newtab">
-				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android, { res, variant: kind })} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
+				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android, { res, variant: kind, memoryMiB: MEMORY_OVERRIDE })} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
 				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
 			</div>
 			<hr className="cc-rule cc-rule-1" />
