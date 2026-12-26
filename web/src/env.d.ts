@@ -20,6 +20,8 @@ declare const __KW_TURNSTILE__: string | undefined;
 declare const __KW_WASMDROID_TEST__: boolean | undefined;
 /** KW_WASMDROID_LOCAL=1 at build time: wasmdroid's local run (wasmdroid.ts LOCAL_RUN); undefined where nothing defines it. */
 declare const __KW_WASMDROID_LOCAL__: boolean | undefined;
+/** Default guest memory for a local Android page, in MiB. */
+declare const __KW_WASMDROID_MEMORY_MIB__: number | undefined;
 
 /** KW_AGENT_HARNESS=1 at build time: the android page's agent harness (window.androidAgent) in a build. */
 declare const __KW_AGENT_HARNESS__: boolean;

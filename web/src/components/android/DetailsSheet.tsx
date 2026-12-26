@@ -10,6 +10,7 @@
 // the focus back to More on a stacked page (the button that opened it went with the sheet).
 import { useEffect, useRef, type ReactNode } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { FULL_MEMORY_MIB, LOCAL_RUN } from "../../wasmdroid.ts";
 import { statusLines } from "../../android-view.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 
@@ -63,6 +64,9 @@ function Developers() {
 				<li><C>?restore=URL</C> restores the snapshot a manifest.json on this site names, or one of a snapshot set (below).</li>
 				<li><C>?cpus=4</C> or <C>?cpus=8</C> picks the CPU count; without it the page takes the last choice made in this browser, else 4.
 					A count the page cannot offer gives the next one below, and the status line cpus says why.</li>
+				{LOCAL_RUN && <li><C>?memory=2048</C>, <C>?memory=3072</C> or <C>?memory=4096</C> selects the memory for new Full phones.
+					{FULL_MEMORY_MIB && <> The current choice is {FULL_MEMORY_MIB} MiB.</>} At 3072 or 4096 MiB a new phone boots from scratch.
+					Lite uses 1536 MiB. Saved phones always resume with their original memory.</li>}
 				<li><C>?dark=1</C> or <C>?dark=0</C> picks Android's dark or light look, whatever the page's Theme.</li>
 				<li><C>?wisp=URL</C> picks the Wisp server that gives Android its network (without it, the servers this build was made
 					with, if any); <C>?wisp=0</C>: no network. A link may name only this page's own server or one on this computer, and your private

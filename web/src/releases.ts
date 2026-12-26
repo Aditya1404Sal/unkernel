@@ -29,6 +29,10 @@ export const RELEASE_CHANGES: readonly string[] = [
 export const RELEASE_MEMORY_MIB = 2048;
 /** The guest memory of its lite phones (Android 17's low-memory mode). */
 export const RELEASE_LITE_MEMORY_MIB = 1536;
+/** Only a local build offers these larger Full phones. The release's sets and metadata keep their own sizes. */
+const EXTRA_FULL_MIB = [3072, 4096] as const;
+export const LOCAL_MEMORY_SIZES = [RELEASE_MEMORY_MIB, ...EXTRA_FULL_MIB] as const;
+export const localMemory = (value: string) => LOCAL_MEMORY_SIZES.find((size) => String(size) === value);
 /** A kept release's memory when /releases.json names none: the releases listed before memory joined the build ran 2048 MiB. */
 const UNLISTED_MEMORY_MIB = 2048;
 
@@ -56,7 +60,12 @@ export interface Release {
 }
 
 /** The memory of each kind of phone a page or a release runs (MiB); a kind it does not run is absent. */
-export type PhoneKinds = Readonly<Partial<Record<Variant, number>>>;
+export type PhoneKinds = Readonly<{ full?: number; lite?: number; extraFull?: readonly number[] }>;
+
+/** A local page continues any of its Full phones, regardless of the size chosen for a new one. */
+export const pageKinds = (local: boolean) => ({
+	full: RELEASE_MEMORY_MIB, lite: RELEASE_LITE_MEMORY_MIB, ...(local ? { extraFull: EXTRA_FULL_MIB } : {}),
+});
 
 /** The kinds a kept release runs. */
 const releaseKinds = (r: Release): PhoneKinds => (r.liteMemoryMiB === undefined ? { full: r.memoryMiB } : { full: r.memoryMiB, lite: r.liteMemoryMiB });
@@ -64,6 +73,7 @@ const releaseKinds = (r: Release): PhoneKinds => (r.liteMemoryMiB === undefined 
 /** Whether `kinds` runs the phone `m`: its kind (absent: full) with exactly its memory. */
 export function runsKind(kinds: PhoneKinds, m: { memoryMiB: number; variant?: Variant }): boolean {
 	const v = m.variant ?? "full";
+	if (v === "full" && kinds.extraFull?.includes(m.memoryMiB)) return true;
 	return (v === "full" || v === "lite") && kinds[v] === m.memoryMiB;
 }
 

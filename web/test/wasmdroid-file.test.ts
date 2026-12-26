@@ -15,7 +15,7 @@ import type { AndroidVersion } from "../src/android-versions.ts";
 import { isSaved, savedPhone } from "../src/saved-phone.ts";
 import { LEGACY, addPhone, listPhones, newPhoneId, phoneSlot } from "../src/saved-phones.ts";
 import { FILE_MAGIC, OnRelease, blobSave, fileName, fileOfSave, isSaveFile, loadFile, readFile, type LoadContext } from "../src/wasmdroid-file.ts";
-import { servedBuild, type PageBuilds, type Release } from "../src/releases.ts";
+import { pageKinds, servedBuild, type PageBuilds, type Release } from "../src/releases.ts";
 import { fileOnRelease } from "../src/wasmdroid-text.ts";
 import { fakeLocks } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
@@ -309,6 +309,21 @@ test("a loaded v7 file of 2048 MiB on a 1536 page is refused with fileOnRelease(
 	// On v7's page (2048 MiB) it loads, without the list.
 	const ok = await loadFile(f, loading(root, { kinds: { full: 2048 }, releases: async () => assert.fail("the list was read") }).ctx);
 	assert.equal(ok.saved.manifest.memoryMiB, 2048);
+});
+
+test("a larger Full file loads locally at its original size and is refused before writing on a hosted page", async () => {
+	const { root, tree } = fakeOpfs();
+	for (const memoryMiB of [3072, 4096]) {
+		const pieces = Array.from({ length: memoryMiB / 32 }, (_, i) => ({ file: `p${i}.gz`, size: 8, sha256: "c".repeat(64), first: i * 512, end: (i + 1) * 512, rawSize: 1 }));
+		const { m, part } = fakeSave({ memoryMiB, pieces });
+		const file = await fileOfSave(m, part);
+		const hosted = loading(root, { kinds: pageKinds(false) });
+		await assert.rejects(loadFile(file, hosted.ctx), refusedWith(/this page runs 2048 MiB/));
+		assert.deepEqual(hosted.added, []);
+		const got = await loadFile(file, loading(root, { kinds: pageKinds(true) }).ctx);
+		assert.equal(got.saved.manifest.memoryMiB, memoryMiB);
+	}
+	assert.ok(anyPhones(tree as Map<string, unknown>));
 });
 
 test("file and share: a lite phone's file is loaded as lite", async () => {

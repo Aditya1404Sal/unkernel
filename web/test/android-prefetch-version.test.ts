@@ -167,6 +167,15 @@ test("prefetchVersion: skipped without room for the save and the download both; 
 	assert.equal(asked.length, 4, "nothing fetched again");
 });
 
+test("switchSet: larger Full phones need no set, a switch to Lite still gets its own", () => {
+	const stored = { res: "1080", cpus: null } as const;
+	for (const mib of [3072, 4096]) {
+		assert.equal(switchSet("17", stored, 4, VERSIONS, "full", mib), null);
+		assert.equal(switchSet("16", stored, 4, VERSIONS, "lite", mib), null);
+		assert.equal(switchSet("17", stored, 4, VERSIONS, "lite", mib), "480-4-lite");
+	}
+});
+
 test("switchSet: the stored Screen and CPUs where the version has a set of them, else 1440p with 4 (15 and 16 at 1080p); as many CPUs as this machine runs", () => {
 	assert.equal(switchSet("16", { res: "1080", cpus: "8" }, 16), "1440-4", "16 has no 1080p set: 1440p with 4 CPUs");
 	assert.equal(switchSet("15", { res: "1080", cpus: null }, 16), "1440-4");

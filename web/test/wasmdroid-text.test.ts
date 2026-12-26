@@ -25,7 +25,7 @@ import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phon
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
 	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
-	deleteSavedLine, deleteSavesLine, welcomeFacts,
+	BAD_MEMORY, fullBootNote, memoryHint, deleteSavedLine, deleteSavesLine, welcomeFacts,
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
@@ -257,6 +257,17 @@ test("the welcome card's, the delete confirms' and the other tab's words are the
 	assert.equal(OTHER_TAB_SAVED, "Another tab runs your saved phone. Close it, then try again.");
 	assert.equal(continueFailed("this browser could not allocate the machine's memory (Array buffer allocation failed)"),
 		"Your phone could not continue here: this browser could not allocate the machine's memory (Array buffer allocation failed). It stays saved in this browser.");
+});
+
+test("the local landing and Delete explain memory choices, and allocation failures suggest the smaller size", () => {
+	assert.match(welcomeFacts("river", "today 14:02", 400_000_000, 4, 1080, 1920, "17", 4096), /400 MB · Android 17 · 4 CPUs · 4 GB RAM · 1080x1920/);
+	assert.match(BAD_MEMORY, /memory=2048.*memory=3072.*memory=4096/);
+	assert.match(memoryHint(4096), /4096 MiB.*\?memory=2048.*new phone/);
+	assert.match(memoryHint(4096, true), /4096 MiB.*stays saved.*\?memory=2048.*new phone/);
+	assert.match(fullBootNote(3072), /3 GB.*boot from scratch/);
+	const d = { count: 2, bytes: 414_000_000, made: null, readable: false };
+	assert.match(deleteSavesLine(d, "17", new Date(), true), /all memory sizes.*other tabs/);
+	assert.equal(deleteSavesLine({ ...d, count: 0 }, "17", new Date(), true), "");
 });
 
 test("deleteSavesLine: the circle's Delete question names every saved phone it removes: one as before, several by count and size, none: nothing", () => {

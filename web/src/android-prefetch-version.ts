@@ -8,6 +8,7 @@
 import { fetchManifest, storedCount, visitCpus, type Served } from "./android-manifest.ts";
 import { parseSets, planSet, setIdOf, storageRoom, type SetId } from "./android-sets.ts";
 import { lockOf, switchPick, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
+import { RELEASE_MEMORY_MIB } from "./releases.ts";
 import { storeLock, whileFree } from "./phone-locks.ts";
 import { downloadItems } from "./wasmdroid-flow.ts";
 import { openStore, type StoreItem } from "./wasmdroid-store.ts";
@@ -41,10 +42,11 @@ export interface PrefetchOptions {
 /**
  * The set version `v`'s first visit after a switch restores: the stored Screen and CPU choices', or the version's
  * default set's where it has no set of them (switchPick, which the switch stores), as the visit reads them
- * (visitCpus; the switch drops ?cpus=); null: that boots fresh. A stored Lite (`kind`) on LITE's version restores lite's own set.
+ * (visitCpus; the switch drops ?cpus=); null: that boots fresh, as larger Full phones do. A stored Lite (`kind`) on LITE's version restores lite's own set.
  */
-export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | null }, cores: number | undefined, table: Record<AndroidVersion, VersionFacts> = VERSIONS, kind: Variant = "full"): SetId | null {
+export function switchSet(v: AndroidVersion, stored: { res: Res; cpus: string | null }, cores: number | undefined, table: Record<AndroidVersion, VersionFacts> = VERSIONS, kind: Variant = "full", fullMiB: number = RELEASE_MEMORY_MIB): SetId | null {
 	if (kind === "lite" && v === LITE.android) return defaultRestore(v, LITE.res, LITE.cpus, "lite", table) ? setIdOf(LITE.res, LITE.cpus, "lite") : null;
+	if (fullMiB !== RELEASE_MEMORY_MIB) return null;
 	const pick = switchPick(v, { res: stored.res, cpus: storedCount(stored.cpus) }, table);
 	const res = pick ? pick.res : stored.res;
 	const { cpus } = visitCpus(v, { param: null, stored: pick ? String(pick.cpus) : stored.cpus, cores });

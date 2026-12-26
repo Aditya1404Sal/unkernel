@@ -485,12 +485,12 @@ test("android.ts: a visit's kind comes from its address (lite=1, a new tab's), a
 	assert.ok(once(src, 'setRes(visitVariant === "lite" ? LITE.res : newTab?.res ?? storedRes());'), "a new tab's size, else the stored one");
 	assert.ok(src.includes("kind: visitVariant })"), "the landing knows the visit's kind (New phone in a new tab)");
 	const make = fn("async function create(");
-	assert.ok(make.includes("const memoryMiB = machineMiB(restore, phoneKind);"));
+	assert.ok(make.includes("const memoryMiB = machineMiB(restore, phoneKind, fullMiB);"));
 	assert.ok(make.includes("memoryMiB, vsock: true, cmdline: lineageCmdline(restore ? null : visitorNight(), DPI, !restore && phoneKind === \"lite\"),"), "the lite switch on a fresh lite boot only");
 	assert.ok(make.includes("holdMachine(navigator.locks, androidUi.get().debug.phone, cpus, memoryMiB)"), "its memory's lock with its CPUs'");
 	assert.ok(make.includes("phoneMiB = memoryMiB;"));
 	assert.ok(!/\bMEMORY_MIB\b/.test(src), "no page-wide memory");
-	assert.ok(fn("async function boot(").includes("${machineMiB(undefined, phoneKind)} MiB"));
+	assert.ok(fn("async function boot(").includes("${machineMiB(undefined, phoneKind, fullMiB)} MiB"));
 });
 
 test("android.ts: a continued lite phone is held to Android 17 at 480p on 4 CPUs, as a lite file and a lite share are, before it runs", () => {

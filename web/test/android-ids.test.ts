@@ -455,7 +455,7 @@ test("#new-tab-phone and #phones-warn rendered once", () => {
 
 test("tabs: New phone in a new tab is a link of its own browsing context group whose address asks for a new phone, read once", () => {
 	const pop = readFileSync(`${web}src/components/android/SettingsPopover.tsx`, "utf8");
-	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
+	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	const src = page();
 	assert.ok(!src.includes("new-tab-phone") && !src.includes("openPhoneTab") && !src.includes("window.open("), "no wiring: a link works with or without a machine");
 	// Taken out of the address bar before the page reads it; Next "start" for that load only.

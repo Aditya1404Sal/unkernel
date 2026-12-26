@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryRefusal, saveBuildMismatch, type AndroidPage, type Served } from "../src/android-manifest.ts";
-import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, fetchReleases, loadHref, pageBuilds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
+import { RELEASE, RELEASES_URL, RELEASE_CHANGES, RELEASE_LITE_MEMORY_MIB, RELEASE_MEMORY_MIB, fetchReleases, loadHref, pageBuilds, pageKinds, parseReleases, releaseBuilds, releaseHref, releaseName, saveChoice, servedBuild, versionOfImage, type PageBuilds, type Release } from "../src/releases.ts";
 import { saveManifest } from "./save-manifest.ts";
 
 const sha = (c: string) => c.repeat(64);
@@ -68,6 +68,22 @@ test("saveChoice agrees with the page's gates (saveBuildMismatch, then memoryRef
 		for (const memoryMiB of [MIB, 2048]) {
 			const m = saveManifest({ build, memoryMiB });
 			assert.equal(saveChoice(m, only17(s), [], { full: MIB }).kind === "continue", (saveBuildMismatch(m, s) ?? memoryRefusal(m, { full: MIB })) === null, JSON.stringify({ build, memoryMiB }));
+		}
+	}
+});
+
+test("only local pages continue larger Full phones, still checking kind and build", () => {
+	const builds = only17(served());
+	for (const local of [false, true]) {
+		const kinds = pageKinds(local);
+		for (const memoryMiB of [1536, 2048, 2560, 3072, 4096]) {
+			for (const variant of ["full", "lite"] as const) {
+				const m = saveManifest({ memoryMiB, variant });
+				const fits = variant === "lite" ? memoryMiB === 1536 : memoryMiB === 2048 || (local && [3072, 4096].includes(memoryMiB));
+				assert.equal(memoryRefusal(m, kinds) === null, fits, `${local} ${variant} ${memoryMiB}`);
+				assert.equal(saveChoice(m, builds, [], kinds).kind, fits ? "continue" : "gone");
+				assert.equal(saveChoice({ ...m, build: OLD_BUILD }, builds, [], kinds).kind, "gone");
+			}
 		}
 	}
 });

@@ -3269,7 +3269,7 @@ panel's rows, tiles and settings with their components.
 - **A visit** (`startOf()`): without WebGL2 nothing starts and the page
   says so (`WEBGL2_TEXT` names the browser's graphics acceleration setting); a page that serves no Android says why; `?restore=URL`
   restores; else LineageOS boots fresh: the visit's CPU count (CPUs,
-  below; 4 by default), 2048 MiB, worker mode, a GPU snapshot session
+  below; 4 by default), 2048 MiB by default, worker mode, a GPU snapshot session
   (`?snapshots=0`: none, and no Save), a new data
   disk (the IndexedDB store `kwdisk:android-gpu1`, reset by each fresh
   boot; the Web Lock `kwdisk:android` keeps it to one tab), the image
@@ -3835,6 +3835,13 @@ android build without it, or with Cloudflare's test key unless
 page restores (`web/public/lineage/v12/<version>/<size>/set.json`, `sets.json` and the
 folders beside them) are untracked: they come from the snapshot sets a release
 is saved into, and a checkout without them boots fresh (the set's JSON is a 404).
+
+On a local run, `?memory=2048`, `?memory=3072` or `?memory=4096` chooses the MiB for a new Full
+phone, ahead of `KW_WASMDROID_MEMORY_MIB` (the same choices, default 2048). New phone in a new tab
+keeps the URL choice. A larger Full phone skips the 2048 MiB set and boots fresh. A restore takes
+the snapshot's own size, shown on the welcome card. All three sizes can run side by side. Lite stays at
+1536 MiB. Hosted builds reject the build setting and ignore the URL choice.
+
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
 
 The lite phone and each saved phone's memory. The kind a visit of 17 starts (`visitKind`; 15 and 16
@@ -3853,7 +3860,7 @@ the Screen switch keeps 480p on and the other sizes off ("Lite always runs at 48
 a press on one changes nothing), and the CPUs selector offers 4 alone, shown disabled (`kindCpus`, also
 for a continued lite phone). It has 1536 MiB, and a fresh boot's `lineageCmdline(night, dpi, true)`
 ends with `androidboot.kw_lite=1` (a full phone's line has no such word). The page runs the pairs of
-`PHONE_KINDS` (full 2048, lite 1536; `runsHere`, `memoryRefusal`), a lite file, share or continue only
+`PHONE_KINDS` (full 2048, also 3072 and 4096 locally, lite 1536; `runsHere`, `memoryRefusal`), a lite file, share or continue only
 of Android 17 at 480p on 4 CPUs (`liteRefusal`), and a plain `?restore=` only of the visit's kind's
 memory (else it boots fresh). The manifests of Save my phone and of Advanced's Save snapshot name
 `variant: "lite"` (absent: full) and their own `memoryMiB`, `saveChoice` matches build, kind and memory
@@ -4402,8 +4409,8 @@ pick's lock, so two tabs that start at once never run one phone. New phone in a 
 new tab open another tab, which the first script of `android.html` tells (`sessionStorage` `wasmdroid.open`, the
 address's fragment). A restore's data disk is moved onto the tab's phone store (`onStore`, js.md), not the image. The
 downloads of two tabs name their temporary files by the tab's number (`openStore`'s `tag`, `switchTemp`). Two or more
-running phones that outgrow this computer's cores or memory (their added GB: `PHONE_GB` 3 for a full phone,
-`LITE_PHONE_GB` for a lite one) show a warning.
+running phones that outgrow this computer's cores or memory (their added GB: `PHONE_GB` 3 for a 2 GB Full phone,
+4 or 5 for a 3 or 4 GB Full phone, `LITE_PHONE_GB` for a lite one) show a warning.
 
 A phone's name (`phone-names.ts`): made up as `<word>-<word>-<nn>` (`madeUpName`), or the person's, 1 to 40 letters
 of any script, digits, spaces, dashes and underscores, unique within a version without regard to case. It is asked at

@@ -11,7 +11,7 @@ import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
 import { RES_ORDER, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
-import { LOCAL_RUN } from "./wasmdroid.ts";
+import { FULL_MEMORY_MIB, LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
 /** The landing's lead, for the visit's version. */
@@ -103,6 +103,12 @@ export const lastStoppedText = (mobile: boolean): string =>
 	mobile
 		? "Your last visit stopped while Android was starting: your phone ran out of memory. Close other apps and tabs, then try again, or use a computer."
 		: "Your last visit stopped while Android was starting: this computer ran out of memory. Close other apps and tabs, then try again.";
+/** Full phones on a local build. The memory choice never resizes a saved phone. */
+export const BAD_MEMORY = "Choose ?memory=2048, ?memory=3072 or ?memory=4096, then reload.";
+export const memoryHint = (mib: number, saved = false) => saved
+	? `This phone needs ${mib} MiB and stays saved. Close other tabs and try again, or use ?memory=2048 for a new phone.`
+	: `This browser could not allocate ${mib} MiB. Try ?memory=2048 for a new phone.`;
+export const fullBootNote = (mib: number) => `New ${memoryText(mib)} phones boot from scratch at every screen size.`;
 /** The warning before Start on a device with 2 GB of memory or less (navigator.deviceMemory); null otherwise. */
 export const lowMemoryText = (memory: number | undefined, mobile: boolean): string | null => {
 	if (memory === undefined || !Number.isFinite(memory) || memory <= 0 || memory > 2) return null;
@@ -279,9 +285,9 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 
 /** The welcome card (SaveCards.tsx WelcomeCard): a visit that finds a saved phone this page continues. */
 export const WELCOME_TITLE = "Welcome back. Your phone is saved in this browser.";
-/** The welcome card's facts: the phone's name, when it was saved (savedWhen), its size, its Android version, its CPUs and screen. */
-export const welcomeFacts = (name: string, when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion) =>
-	`${name} · ${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs · ${width}x${height}`;
+/** The welcome card's facts: the phone's name, when it was saved (savedWhen), its size, its Android version, its CPUs, memory (local runs) and screen. */
+export const welcomeFacts = (name: string, when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion, memoryMiB?: number) =>
+	`${name} · ${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs${memoryMiB ? ` · ${memoryText(memoryMiB)} RAM` : ""} · ${width}x${height}`;
 export const WELCOME_ASK = "Continue where you left off?";
 export const CONTINUE_LABEL = "Continue my phone";
 export const START_NEW_LABEL = "Start a new phone";
@@ -299,11 +305,12 @@ export const deleteUnreadableLine = (when: string | null) => `This also deletes 
  * The circle's Delete question's line for the saved phones it removes (`d`: how many, their bytes, and the one's time
  * and whether this page reads it): one as deleteSavedLine or deleteUnreadableLine says it, several by count and size.
  */
-export function deleteSavesLine(d: { count: number; bytes: number; made: string | null; readable: boolean }, v: string, now: Date): string {
+export function deleteSavesLine(d: { count: number; bytes: number; made: string | null; readable: boolean }, v: string, now: Date, local = LOCAL_RUN): string {
 	if (d.count === 0) return "";
 	const when = d.made ? savedWhen(new Date(d.made), now) : null;
-	if (d.count === 1) return d.readable && when ? deleteSavedLine(when, d.bytes) : deleteUnreadableLine(when);
-	return `This also deletes your ${d.count} saved phones of Android ${v}${d.bytes > 0 ? ` (${sizeText(d.bytes)})` : ""}.`;
+	const line = d.count === 1 ? (d.readable && when ? deleteSavedLine(when, d.bytes) : deleteUnreadableLine(when))
+		: `This also deletes your ${d.count} saved phones of Android ${v}${d.bytes > 0 ? ` (${sizeText(d.bytes)})` : ""}.`;
+	return local ? `${line} Delete covers all memory sizes. Phones open in other tabs stay.` : line;
 }
 /**
  * The card of a visit whose browser holds a saved phone this page cannot read (another format, a newer release's, a
@@ -1004,7 +1011,9 @@ export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
 export const memoryText = (mib: number) => `${Number((mib / 1024).toFixed(1))} GB`;
 /** The Phone row (KindSwitch.tsx): its label, its two choices and the note under the chosen one; the Screen row's note while Lite is on. */
 export const KIND_LABEL = "Phone", KIND_FULL = "Full", KIND_LITE = "Lite";
-export const KIND_NOTE_FULL = "2 GB for Android. Lite gives it 1.5 GB.";
+export const KIND_NOTE_FULL = LOCAL_RUN && FULL_MEMORY_MIB
+	? `New Full phones get ${memoryText(FULL_MEMORY_MIB)}. Saved phones keep their own memory size.`
+	: "2 GB for Android. Lite gives it 1.5 GB.";
 export const KIND_NOTE_LITE = "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.";
 export const LITE_SCREEN_NOTE = "Lite always runs at 480p.";
 export const cpusText = (n: number) => (n === 1 ? "1 CPU" : `${n} CPUs`);

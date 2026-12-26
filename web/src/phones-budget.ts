@@ -4,10 +4,11 @@
 // the page's warning when two or more outgrow its cores or its memory.
 
 import { PHONE_KINDS } from "./android-manifest.ts";
+import { LOCAL_MEMORY_SIZES } from "./releases.ts";
 import { heldNames } from "./phone-locks.ts";
 import { cpusWarning, memoryWarning } from "./wasmdroid-text.ts";
 
-/** Memory one running phone uses, in GB (a 17 phone measured 2.6-2.8 GiB resident). */
+/** Memory one 2 GB Full phone uses, in GB (a 17 phone measured 2.6-2.8 GiB resident). */
 export const PHONE_GB = 3;
 /** Memory one running lite phone uses, in GB (a lite 17 measured 2.44 GiB in the tab at idle, rounded up). */
 export const LITE_PHONE_GB = 2.5;
@@ -16,7 +17,7 @@ const MEMORY_CAP_GB = 8;
 
 /**
  * The phones, the CPUs and the GB they use, from the held wasmdroid.cpus:<n>:<cpus> names, each phone n's GB by its
- * wasmdroid.mem:<n>:<mib> (a lite phone's memory: LITE_PHONE_GB; any other, or none as a /v11/ tab holds: PHONE_GB);
+ * wasmdroid.mem:<n>:<mib> (a larger Full phone adds its extra RAM; a missing /v11/ lock counts as PHONE_GB);
  * other names are ignored.
  */
 export function phonesBudget(held: readonly string[]): { phones: number; cpus: number; gb: number } {
@@ -31,7 +32,9 @@ export function phonesBudget(held: readonly string[]): { phones: number; cpus: n
 		if (!m) continue;
 		phones++;
 		cpus += Number(m[2]);
-		gb += mib.get(m[1]!) === PHONE_KINDS.lite ? LITE_PHONE_GB : PHONE_GB;
+		const size = mib.get(m[1]!);
+		const full = LOCAL_MEMORY_SIZES.find((n) => n === size) ?? PHONE_KINDS.full;
+		gb += size === PHONE_KINDS.lite ? LITE_PHONE_GB : PHONE_GB + (full - PHONE_KINDS.full) / 1024;
 	}
 	return { phones, cpus, gb };
 }
