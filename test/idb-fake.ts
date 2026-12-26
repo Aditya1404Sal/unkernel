@@ -6,6 +6,8 @@
 // none is left (a request issued from a request's promise continuation
 // still belongs to its transaction, as in browsers), an abort that undoes
 // the writes, getAllKeys/getAll/delete over key ranges, and databases().
+// Overlapping transactions are neither serialized nor isolated from each
+// other, unlike in browsers; the tests await each step, so none relies on it.
 //
 //   const idb = new FakeIdbFactory();
 //   await inProfile(idb, async () => { ... });   // globalThis.indexedDB and IDBKeyRange meanwhile
