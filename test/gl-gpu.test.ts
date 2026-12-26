@@ -21,7 +21,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GpuRenderer, VIRGL_CAPSETS, VirglGpuBackend, inlineGpuLink, type GpuLink, type GpuRendererCore, type GpuRequest, type VirglDeviceState } from "../js/core/gl-gpu.ts";
-import { GpuRestoreError, type KernelSnapshot } from "../js/core/snapshot.ts";
+import { GpuRestoreError, SNAPSHOT_BUSY_RETRIES, type KernelSnapshot } from "../js/core/snapshot.ts";
 import { GPU_CMD, GPU_RESP, VirtioGpu, type GpuBackend, type GpuBackendContext } from "../js/core/virtio-gpu.ts";
 import { VirtioHost } from "../js/core/virtio.ts";
 import { Kernel } from "../js/core/kernel.ts";
@@ -866,11 +866,14 @@ function pointKernel(backend: GpuBackend) {
 	k.irqAddr = 64;
 	(k as unknown as { wasi: object }).wasi = { monotonicMs: () => 0 }; // a snapshot taken needs the guest's clock
 	const seen = { error: "", taken: null as KernelSnapshot | null };
-	/** wasm_snapshot_point (every task parked) for a snapshot() waiting: its answer (-16: refused, the guest goes on) and the snapshot's error. */
-	const point = async () => {
+	/**
+	 * wasm_snapshot_point (every task parked) for a snapshot() waiting, asked for `retries` times before: its
+	 * answer (-16: refused or asked again, the guest goes on) and the snapshot's error.
+	 */
+	const point = async (retries = 0) => {
 		seen.error = "";
 		seen.taken = null;
-		k.snapshotWaiter = { resolve: (s) => { seen.taken = s; }, reject: (e) => { seen.error = e.message; }, stop: false, commitTimeoutMs: 1000, forkDisks: false, bits: 0, retries: 0 };
+		k.snapshotWaiter = { resolve: (s) => { seen.taken = s; }, reject: (e) => { seen.error = e.message; }, stop: false, commitTimeoutMs: 1000, forkDisks: false, bits: 0, retries };
 		const t0 = performance.now();
 		const code = await k.snapshotPoint(0, 0n);
 		return { code, error: seen.error, ms: performance.now() - t0 };
@@ -952,17 +955,27 @@ test("the snapshot point asks the device again after each wait: a 2D resource th
 	assert.deepEqual(c.seen.taken?.devices.gpu?.virgl, savedGpu.state);
 });
 
-test("the snapshot point asks every device again after its waits: a network frame that came meanwhile refuses it, as a synchronous point does", async () => {
+test("the snapshot point asks every device again after its waits: a network frame that came meanwhile has the point asked for again, as a synchronous point does, until SNAPSHOT_BUSY_RETRIES are used up", async () => {
 	const frame = () => new Uint8Array(60);
-	// during the renderer's save
-	let k: Kernel | undefined;
-	const s = slowBackend({ saveState: async () => (k!.receiveFrame(frame()), savedGpu) });
+	// During the renderer's save: -EBUSY with the snapshot still waiting for the next point (the guest
+	// runs in between and takes the frame), which takes it.
+	let k: Kernel | undefined, frames = 1;
+	const s = slowBackend({ saveState: async () => (frames-- > 0 && k!.receiveFrame(frame()), savedGpu) });
 	const a = pointKernel(s.backend);
 	k = a.k;
 	const r = await a.point();
-	assert.deepEqual([r.code, r.error], [-16, "snapshot: network frames in flight"]);
+	assert.deepEqual([r.code, r.error, a.k.snapshotWaiter?.retries], [-16, "", 1]);
 	assert.equal(s.calls.saves, 1);
-	// during the drain: refused before the renderer's save
+	a.k.netRx.length = 0;
+	assert.equal(await a.k.snapshotPoint(0, 0n), 0);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual([...a.seen.taken?.gpu ?? []], [1]);
+	assert.equal(s.calls.saves, 2);
+	// The retries used up: refused.
+	frames = 1;
+	const r2 = await a.point(SNAPSHOT_BUSY_RETRIES);
+	assert.deepEqual([r2.code, r2.error, a.k.snapshotWaiter], [-16, "snapshot: network frames in flight", null]);
+	// During the drain: asked again before the renderer's save.
 	const d = slowBackend({ saveState: async () => savedGpu });
 	const b = pointKernel(d.backend);
 	b.send(cmd(GPU_CMD.SUBMIT_3D, 1));
@@ -970,13 +983,14 @@ test("the snapshot point asks every device again after its waits: a network fram
 		b.k.receiveFrame(frame());
 		d.answer();
 	}, 20);
-	const r2 = await b.point();
-	assert.deepEqual([r2.code, r2.error], [-16, "snapshot: network frames in flight"]);
-	assert.equal(d.calls.saves, 0);
-	// the guest took the frame: the next snapshot is taken
-	b.k.netRx.length = 0;
 	const r3 = await b.point();
-	assert.deepEqual([r3.code, r3.error], [0, ""]);
+	assert.deepEqual([r3.code, r3.error, b.k.snapshotWaiter?.retries], [-16, "", 1]);
+	assert.equal(d.calls.saves, 0);
+	// the guest took the frame: the next point takes the snapshot
+	b.k.netRx.length = 0;
+	assert.equal(await b.k.snapshotPoint(0, 0n), 0);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual([...b.seen.taken?.gpu ?? []], [1]);
 });
 
 test("the snapshot point gives up: a command not answered within 2000 ms, no renderer state within 5000 ms in all; a stop meanwhile unwinds the kernel's stack", async () => {

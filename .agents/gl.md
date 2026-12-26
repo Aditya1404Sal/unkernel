@@ -1687,9 +1687,12 @@ every other CPU held, so the guest adds nothing):
    meanwhile, so everything step 1 asks is asked again, virtio-gpu
    commands included: a dumb buffer's `RESOURCE_CREATE_2D` queued behind a
    3D command refuses the snapshot (`snapshot: virtio-gpu resources in
-   flight`), as it would have before the session, and so does a frame
-   that came in the wait (`snapshot: network frames in flight`): the
-   memory copy would not have it.
+   flight`), as it would have before the session. A frame that came in
+   the wait has the point asked for again, as step 1 does
+   (`SNAPSHOT_BUSY_RETRIES`, `Kernel.#askAgain()`): the memory copy would
+   not have it, and the guest takes it in between; once the retries are
+   used up, the snapshot is refused (`snapshot: network frames in
+   flight`).
 3. `VirtioGpu.save3d()` = `VirglGpuBackend.saveState()`: the device's
    records and `GpuRenderer.save()`'s blob (its own wait for fences, up to
    2 s, and its retries of a busy module). A rejection refuses the

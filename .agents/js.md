@@ -241,9 +241,12 @@ parts that are easy to get wrong.
   asking everything the synchronous point asks again after each wait (the
   drain can take commands the guest queued behind a stalled one, and the
   host may queue network frames, vsock packets or shm requests
-  meanwhile), and a renderer that cannot save, or anything in flight then,
-  refuses the snapshot with its reason while the guest goes on (a `stop()`
-  meanwhile keeps it parked); the blob is `KernelSnapshot.gpu`, the device's
+  meanwhile). Anything in flight then has the point asked for again with
+  the same `SNAPSHOT_BUSY_RETRIES` as the synchronous point
+  (`Kernel.#askAgain()`; held virtio-gpu state gets none), and a renderer
+  that cannot save, or the retries used up, refuses the snapshot with its
+  reason while the guest goes on (a `stop()` meanwhile keeps it parked);
+  the blob is `KernelSnapshot.gpu`, the device's
   records `devices.gpu.virgl`. A snapshot with GPU state restores only with
   that option (`snapshot: it holds GPU state; pass gl: { snapshots: true }
   and gpu`); `boot()` puts the renderer's state back after `loadSnapshot()`

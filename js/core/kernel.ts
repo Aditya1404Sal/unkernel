@@ -1204,23 +1204,30 @@ export class Kernel {
 		const session = !!this.gpu?.snapshots;
 		const busy = this.#busy(session);
 		if (busy) {
-			// The kernel resumes every task and takes what waits for it: ask again, still in progress (a
-			// stop or exit meanwhile rejects it). Not for state a guest program holds, which lasts while it runs.
-			if (w.retries < SNAPSHOT_BUSY_RETRIES && !this.virtio.held()) {
-				w.retries++;
-				this.snapshotWaiter = w;
-				// Counted from the kernel's next suspension (a reaction runs only then), so its tasks run first.
-				void Promise.resolve().then(() => setTimeout(() => {
-					if (this.snapshotWaiter !== w || this.result) return;
-					this.setIrqBits(w.bits);
-					this.wake();
-				}, SNAPSHOT_BUSY_RETRY_MS));
-				return -EBUSY;
-			}
-			w.reject(new Error(`snapshot: ${busy}`));
+			if (!this.#askAgain(w)) w.reject(new Error(`snapshot: ${busy}`));
 			return -EBUSY;
 		}
 		return session ? this.#gpuPoint(w, freeMap, freeBits) : this.#take(w, null, freeMap, freeBits);
+	}
+
+	/**
+	 * A snapshot point refused for what is in flight: the kernel resumes
+	 * every task and takes what waits for it, so ask again, still in
+	 * progress (a stop or exit meanwhile rejects it), up to
+	 * SNAPSHOT_BUSY_RETRIES times. Not for state a guest program holds,
+	 * which lasts while it runs. False: refuse it.
+	 */
+	#askAgain(w: SnapshotWaiter): boolean {
+		if (w.retries >= SNAPSHOT_BUSY_RETRIES || this.virtio.held()) return false;
+		w.retries++;
+		this.snapshotWaiter = w;
+		// A reaction: after a synchronous point it runs only at the kernel's next suspension, so its tasks run first.
+		void Promise.resolve().then(() => setTimeout(() => {
+			if (this.snapshotWaiter !== w || this.result) return;
+			this.setIrqBits(w.bits);
+			this.wake();
+		}, SNAPSHOT_BUSY_RETRY_MS));
+		return true;
 	}
 
 	/**
@@ -1246,17 +1253,20 @@ export class Kernel {
 	 * snapshot. Answering a command that held the queue takes the ones the
 	 * guest queued behind it, and the host may queue network frames, vsock
 	 * packets or shm requests meanwhile, so everything the synchronous
-	 * point asks is asked again after each wait. A wait that ends
-	 * unanswered, state the device holds after it, anything else in flight
-	 * then, a renderer that refuses, or no state within GPU_POINT_MS in all
-	 * (the renderer's link included) rejects the snapshot with its reason
-	 * and answers -EBUSY: every task resumes, as after any refused snapshot.
+	 * point asks is asked again after each wait. Anything in flight then
+	 * has the point asked for again, as there (#askAgain()). A wait that
+	 * ends unanswered, state the device holds after it, a renderer that
+	 * refuses, no state within GPU_POINT_MS in all (the renderer's link
+	 * included), or the retries used up rejects the snapshot with its
+	 * reason. Each answers -EBUSY: every task resumes, as after any
+	 * refused snapshot.
 	 */
 	async #gpuPoint(w: SnapshotWaiter, freeMap?: bigint, freeBits?: bigint): Promise<number> {
 		this.#gpuSaving = true;
 		const t0 = performance.now();
+		let busy = "";
 		const still = () => {
-			const busy = this.#busy(false);
+			busy = this.#busy(false);
 			if (busy) throw new Error(busy);
 		};
 		let gpu: { state: VirglDeviceState; blob: Uint8Array } | null = null, why = "";
@@ -1276,7 +1286,8 @@ export class Kernel {
 			return stackDropped();
 		}
 		if (why) {
-			w.reject(new Error(`snapshot: ${why}`));
+			// Queues that filled during the waits: asked again, as at the synchronous point.
+			if (!busy || !this.#askAgain(w)) w.reject(new Error(`snapshot: ${why}`));
 			return -EBUSY;
 		}
 		return this.#take(w, gpu, freeMap, freeBits);
