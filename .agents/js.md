@@ -2534,8 +2534,9 @@ parts that are easy to get wrong.
   fake addresses an inner Wisp backend got back (`wispStateNames()`),
   which Wisp connects to by name: a snapshot taken without the wrapper
   has no table, and without them a rule by `dnsName` would not match
-  there. The policy is a function, so the worker's `net` spec cannot
-  carry it.
+  there. For those addresses Wisp's name wins over the wrapper's table,
+  since it is where Wisp connects. The policy is a function, so the
+  worker's `net` spec cannot carry it.
 - Not implemented: IPv6, IP fragments, ICMP other than echo, SACK,
   timestamps and inbound connections and datagrams (except from a
   tunnel's peers: `NetSpec.tailscale`; the guest then gets the tailnet

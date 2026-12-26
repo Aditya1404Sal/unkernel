@@ -555,6 +555,28 @@ test("a machine snapshot taken without the policy wrapper: restored with it, the
 	});
 });
 
+test("a machine snapshot whose policy table names one of Wisp's restored addresses otherwise: the policy gets Wisp's name, where Wisp connects", async () => {
+	await withWisp(async (wisp, seen, url) => {
+		const [fake] = await wisp.lookup("evil.test");
+		// an edited snapshot: the wrapper's table disagrees with Wisp's
+		const state = { ...JSON.parse(JSON.stringify(wisp.saveState!())), policyNames: [[[fake, "allowed.test"], ["192.0.2.9", "other.test"]]] };
+		wisp.close();
+		const { asked, policy } = recorder(({ dnsName }) => dnsName !== "evil.test");
+		const restored = policyBackend(wispBackend(url), policy);
+		try {
+			restored.restoreState!(state);
+			const g = guest(restored, fake!, 7);
+			await until(() => g.closeErr !== undefined);
+			assert.deepEqual(asked, [{ transport: "tcp", host: fake, port: 7, dnsName: "evil.test" }]);
+			assert.deepEqual(g.log, ["close"], "refused by Wisp's name");
+			assert.deepEqual(seen.hosts, [], "nothing reached the Wisp server");
+			assert.deepEqual(restored.saveState!()!.policyNames, [[[fake, "evil.test"], ["192.0.2.9", "other.test"]]], "the table's other addresses stay");
+		} finally {
+			restored.close();
+		}
+	});
+});
+
 test("a machine snapshot: nested policy wrappers each keep their own looked-up names", async () => {
 	const wrap = (b: NetBackend) => {
 		const inner = recorder(), outer = recorder();
