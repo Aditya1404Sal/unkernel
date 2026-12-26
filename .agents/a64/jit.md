@@ -66,6 +66,12 @@ but SVC, UDF and unallocated space) are handed back without a call.
   into slot 32 first (compiled code writes pc there at every exit, and
   ops read that slot as XZR). No further self-loop pass runs in `runOps`
   then (`cap = 0`): the next pass enters compiled code again.
+- SP alignment (a64/tier.md, Blocks): compiled code runs only while SP is
+  a multiple of 16, so it has no test at accesses or entries. `run` does
+  not enter it otherwise; a `mov_sp` that would misalign SP is handed back,
+  and so is the `goto` after any other instruction that did (`Op.a` = 1).
+  Such a `goto` is never op 64, which would read as `jc.code_done`
+  (`decode`).
 - Compiled code polls (`emit.zig` `poll`) at every self-loop back edge and
   checked member entry: `*irqp` (`i32.atomic.load` on shared memory) and,
   where several CPUs exist (`tier.multi_cpu`: atomics builds and the unit
