@@ -6,6 +6,7 @@
 // android.ts, which runs Android and feeds the store (android-ui.ts), is the page's second module script: the browser
 // downloads both at once and runs this one first.
 import "./android.css";
+import "./bench.css";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { watchTheme } from "./android-theme.ts";

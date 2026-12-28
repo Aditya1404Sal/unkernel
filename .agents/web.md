@@ -2854,10 +2854,10 @@ panel's rows, tiles and settings with their components.
   (`#android`'s `drop` class, android-apk.ts) outlines the stage.
   `#android`'s `data-phase` shows the column's landing words
   (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
-  (wordmark in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
-  through /licenses.md; the mascot at 74 px beside it, 55.5 px in a box under
-  340 px; under the wordmark the tiles Source, About and What's new, How it
-  works under them); the headline and the lead
+  (the wordmark, `Wordmark.tsx` drawn by `src/bench.css`: the mascot, then
+  the word in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
+  through /licenses.md, both 28 px; under the wordmark the tiles Source,
+  About and What's new, How it works under them); the headline and the lead
   (`leadText`, and `#how`'s `howSteps`, name the visit's version); a
   hairline; the rows, with uppercase mono labels (Screen: the size
   switch, `#res-480`, `#res-720`, `#res-1080` and `#res-1440`, each with its

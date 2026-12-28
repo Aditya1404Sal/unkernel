@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (C) 2026 Aditya Salunkhe */
+/* The workbench's look (android.html, after android.css): the colour tokens on #android for the light theme and on
+   :root[data-theme="dark"] #android for the dark one, the type, the buttons, the segmented control, the signal LEDs
+   and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a download's fill line, a done
+   transfer; --ai the AI acts; --err crashes and errors; --warn warnings (--warn-text its words). */
+#android {
+	--paper: #ffffff;
+	--panel: #ffffff;
+	--rail: #fafafa;
+	--stage: #f6f8fb;
+	/* A background layer: `background: var(--stage-dots), var(--stage)`. */
+	--stage-dots: radial-gradient(circle,#c4cfe0 .8px,transparent 1.1px) 0 0/9px 9px;
+	--line: #e5e5e5;
+	--line-soft: #f0f0f0;
+	--ink: #171717;
+	--muted: #525252;
+	--dim: #737373;
+	--faint: #a3a3a3;
+	--sub: #fafafa;
+	--sub-2: #f4f4f5;
+	--bezel: #111111;
+	--ok: #22c55e;
+	--ai: #2563eb;
+	--err: #ef4444;
+	--warn: #f59e0b;
+	--warn-text: #b45309;
+}
+:root[data-theme="dark"] #android {
+	--paper: #0a0a0a;
+	--panel: #0f0f0f;
+	--rail: #0c0c0c;
+	--stage: #0d0d0d;
+	--stage-dots: radial-gradient(circle,#262a30 .8px,transparent 1.1px) 0 0/9px 9px;
+	--line: #262626;
+	--line-soft: #1c1c1c;
+	--ink: #ededed;
+	--muted: #a3a3a3;
+	--dim: #737373;
+	--faint: #5a5a5a;
+	--sub: #171717;
+	--sub-2: #171717;
+	--bezel: #2a2a2a;
+	--ai: #3b82f6;
+	--warn-text: #f59e0b;
+}
+
+/* Type: Geist Mono 11 px for sizes, numbers, ids and commands; labels in it upper case. */
+#android .b-mono { font: 400 11px/1.4 var(--font-mono); }
+#android .b-label { font: 500 11px/1.3 var(--font-mono); text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+
+/* Buttons, raised: normal, small, large and primary (white in the dark theme). */
+#android .b-btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 11px;
+	border: 1px solid #e4e4e7; border-radius: 9px; background: linear-gradient(#fff,#f4f4f5); color: #262626;
+	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(23,33,58,.08);
+	font: 500 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
+}
+#android .b-btn.small { height: 24px; padding: 0 8px; gap: 4px; border-radius: 7px; font-size: 11px; }
+#android .b-btn.large { height: 40px; padding: 0 15px; border-radius: 12px; font-size: 13px; }
+#android .b-btn.primary {
+	border-color: #000; background: #18181b; color: #fff;
+	box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35), 0 2px 5px rgba(23,33,58,.22);
+}
+#android .b-btn:disabled { opacity: .5; cursor: default; }
+:root[data-theme="dark"] #android .b-btn {
+	border-color: #2e2e2e; background: linear-gradient(#1c1c1c,#141414); color: #e5e5e5;
+	box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.5);
+}
+:root[data-theme="dark"] #android .b-btn.primary {
+	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
+	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6);
+}
+
+/* Start: the large primary, its Enter key cap at the right end. */
+#android .b-start {
+	display: inline-flex; align-items: center; justify-content: space-between; gap: 9px; min-width: 230px; height: 46px; padding: 0 15px;
+	border: 1px solid #000; border-radius: 12px; background: #18181b; color: #fff;
+	box-shadow: inset 0 2px 1px rgba(255,255,255,.2), inset 0 -3px 1px rgba(0,0,0,.4), 0 0 0 4px rgba(35,35,35,.05), 0 5px 10px rgba(23,33,58,.2);
+	font: 500 14px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
+}
+#android .b-start:disabled { opacity: .5; cursor: default; }
+:root[data-theme="dark"] #android .b-start {
+	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
+	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6), 0 0 0 4px rgba(35,35,35,.05);
+}
+#android .b-kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--sub); color: var(--muted); font: 400 10.5px/1 var(--font-mono); }
+#android .b-start .b-kbd { border-color: rgba(127,127,127,.3); background: rgba(127,127,127,.18); color: inherit; }
+
+/* The segmented control: its parts (role radio) in a sunken track, the chosen one raised. */
+#android .b-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--sub-2); }
+#android .b-seg > [aria-checked] { padding: 3px 7px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 400 11px/1.45 var(--font-sans); cursor: pointer; }
+#android .b-seg > [aria-checked="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+:root[data-theme="dark"] #android .b-seg > [aria-checked="true"] { background: #262626; }
+
+/* A signal LED: 7 px with a 3 px soft ring of its colour; without a meaning it is off. */
+#android .b-led {
+	display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; color: var(--faint); background: currentColor;
+	box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+}
+#android .b-led.ok { color: var(--ok); }
+#android .b-led.ai { color: var(--ai); }
+#android .b-led.err { color: var(--err); }
+#android .b-led.warn { color: var(--warn); }
+
+/* The wordmark (Wordmark.tsx): the mascot, "wasm" in ink and "droid" in the mascot's aqua, in Jersey 10 (android.css's
+   kw-wordmark face). On light only, "droid" has the mascot's outline edge, E (--wm-e) wide: 1 px up to 28 px. */
+#android .wm {
+	--wm-e: 1px;
+	display: inline-flex; align-items: center; gap: 7px;
+	font-family: "kw-wordmark", ui-monospace, monospace;
+	font-size: 28px; font-weight: 400; line-height: .9; letter-spacing: 0; white-space: nowrap; color: var(--ink);
+}
+#android .wm[data-size="20"] { font-size: 20px; }
+#android .wm[data-size="84"] { --wm-e: .045em; gap: 18px; font-size: 84px; }
+#android .wm > img { display: block; flex: none; width: 1em; height: 1em; image-rendering: pixelated; }
+#android .wm-droid {
+	display: inline-block; padding: 0 .06em; color: #14b394;
+	filter: drop-shadow(var(--wm-e) 0 0 #0b3f3b) drop-shadow(calc(-1 * var(--wm-e)) 0 0 #0b3f3b) drop-shadow(0 var(--wm-e) 0 #0b3f3b) drop-shadow(0 calc(-1 * var(--wm-e)) 0 #0b3f3b);
+}
+:root[data-theme="dark"] #android .wm-droid { color: #2ee6c0; filter: none; }

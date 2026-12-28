@@ -20,11 +20,11 @@ export function Mark({ size = 20, className }: { size?: number; className?: stri
 	);
 }
 
-/** A stroke icon in currentColor, `size` px (default 13). */
-const Icon = ({ children, size = 13, className }: { children: ReactNode; size?: number; className?: string }) => (
-	<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>{children}</svg>
+/** A stroke icon in currentColor, `size` px (default 13), its lines `stroke` units wide (default 2). */
+const Icon = ({ children, size = 13, stroke = 2, className }: { children: ReactNode; size?: number; stroke?: number; className?: string }) => (
+	<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>{children}</svg>
 );
-type P = { size?: number; className?: string };
+type P = { size?: number; stroke?: number; className?: string };
 /** A gear: a ring with eight teeth and a hub. */
 export const SysIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="2.5" /><path d="M18.5 12H21M12 18.5V21M5.5 12H3M12 5.5V3M16.6 16.6l1.8 1.8M7.4 16.6l-1.8 1.8M7.4 7.4 5.6 5.6M16.6 7.4l1.8-1.8" /></Icon>;
 export const LogIcon = (p: P) => <Icon {...p}><path d="M4 5h16M4 10h16M4 15h10M4 20h7" /></Icon>;

@@ -207,10 +207,11 @@ test("the mascot is the favicon and sits left of the wordmark, its URL from Vite
 	const icons = html.match(/<link rel="icon"[^>]*>/g) ?? [];
 	assert.equal(icons.length, 1);
 	assert.match(icons[0] as string, /type="image\/svg\+xml"[^>]*wasmdroid-mascot\.svg/);
-	const row = component("BrandRow.tsx");
-	assert.match(row, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
-	const img = row.indexOf('<img src={MASCOT_URL} width={74} height={74} alt=""');
-	assert.ok(img >= 0 && img < row.indexOf('className="android-brand"'));
+	const mark = component("Wordmark.tsx");
+	assert.match(mark, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
+	const img = mark.indexOf('<img src={MASCOT_URL} width={size} height={size} alt=""');
+	assert.ok(img >= 0 && img < mark.indexOf('className="wm-wasm"'));
+	assert.match(component("BrandRow.tsx"), /<Wordmark size=\{28\} \/>/);
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "687b118b7ed76790dd94867a2ea6101f89ffa087a93b5ad714ba0202867eb2fd");
 });
@@ -231,12 +232,14 @@ test("the wordmark is Jersey 10, served by the page", () => {
 	assert.equal(face.length, 1);
 	assert.match(face[0] as string, /url\("\.\/assets\/fonts\/jersey10-latin\.woff2"\)/);
 	assert.match(face[0] as string, /font-display: block/);
-	const brand = css.match(/\.android-brand \{[^}]*\}/)?.[0] ?? "";
-	assert.match(brand, /font-family: "kw-wordmark",/);
-	assert.match(brand, /font-size: 32px/);
-	// The mascot at twice its art (37 px) beside the wordmark; 1.5x in a box under 340 px (More's popover).
-	assert.match(css, /\.android-brand-box > img \{[^}]*width: 74px; height: 74px/);
-	assert.match(css, /@container \(max-width: 339\.98px\) \{[^@]*\.android-brand-box > img \{[^}]*width: 55\.5px; height: 55\.5px/);
+	// Wordmark's class (bench.css) draws it; android.css keeps only the face.
+	assert.ok(!css.includes(".android-brand {") && !css.includes(".android-brand span"));
+	const bench = readFileSync(`${web}src/bench.css`, "utf8");
+	const mark = bench.match(/\n#android \.wm \{[^}]*\}/)?.[0] ?? "";
+	assert.match(mark, /font-family: "kw-wordmark",/);
+	assert.match(mark, /font-size: 28px/);
+	// The mascot beside the word at its size (Wordmark.tsx), in pixels.
+	assert.match(bench, /\n#android \.wm > img \{[^}]*image-rendering: pixelated/);
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 	assert.equal(sha(`${web}src/assets/fonts/jersey10-latin.woff2`), "c7ea08dca3e711a1e30c3d8faec7e2a50c08f32cfbc0f01f38e456cfdd11983b");
 	assert.ok(readFileSync(`${web}src/assets/fonts/OFL.txt`, "utf8").startsWith("Copyright 2023 The Soft Type Project Authors"));
