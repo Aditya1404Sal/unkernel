@@ -17,7 +17,7 @@
 // handler took (defaultPrevented), nor while More's popover or the Files sheet is open.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { PORTAL_SIZE, portalPlace } from "../../android-layout.ts";
-import { androidUi, closePortal, filesApi, useAndroidUi, type PortalUi } from "../../android-ui.ts";
+import { androidUi, closePortal, filesApi, filesShown, useAndroidUi, type PortalUi } from "../../android-ui.ts";
 import { MOVE } from "../../files-flow.ts";
 import { reducedMotion } from "../../hooks.ts";
 import { FILES_CANCEL_HINT, PORTAL_CHOOSE, PORTAL_IDLE, fileSizeText, portalSending } from "../../wasmdroid-text.ts";
@@ -73,7 +73,7 @@ function escElsewhere(e: KeyboardEvent): boolean {
 	for (const el of [e.target, focus]) if (el instanceof Element && el.closest("#files-panel, #term-panel")) return true;
 	if (focus instanceof HTMLElement && (focus.id === "fb" || !!focus.closest("dialog") || focus.isContentEditable || focus.matches("input, textarea, select"))) return true;
 	const s = androidUi.get();
-	return s.layout === "stack" && (s.popover || s.filesOpen);
+	return s.layout === "stack" && (s.bench.panel === "more" || filesShown(s));
 }
 
 /** The portal's click: open, the file picker; in, cancel. */

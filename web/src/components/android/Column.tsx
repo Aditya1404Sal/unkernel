@@ -10,9 +10,9 @@
 // (#android's data-phase) and lays the column out per #android's data-layout; the notices sit over it (Page.tsx Notes).
 // The legal footer (LegalFoot.tsx) closes the column in both phases (on a stacked page while the phone runs, below the
 // first view: android.css).
-// The column's one-overlay rule (wide): an overlay of the column (the Get files panel, the terminal's panel: absolute,
-// inset 0, opaque) covers the Control Center and the footer, which are inert while one shows; at most one shows at a time.
-import { useAndroidUi } from "../../android-ui.ts";
+// The column's overlays (wide): the Get files panel and the terminal's panel (absolute, inset 0, opaque) cover the Control
+// Center and the footer, which are inert while one shows; Files and the terminal are apart (bench), the terminal's on top.
+import { filesShown, termShown, useAndroidUi } from "../../android-ui.ts";
 import { ControlPanel } from "./ControlPanel.tsx";
 import { Landing } from "./Landing.tsx";
 import { LegalFoot } from "./LegalFoot.tsx";
@@ -24,7 +24,7 @@ import { TermPanel } from "./TermPanel.tsx";
 export function Column() {
 	// The Get files panel and the terminal's panel cover the Control Center and the footer: nothing behind them takes a key
 	// or a click.
-	const covered = useAndroidUi((s) => s.layout === "wide" && (s.filesOpen || (s.phase === "phone" && s.term.shown)));
+	const covered = useAndroidUi((s) => s.layout === "wide" && (filesShown(s) || (s.phase === "phone" && termShown(s))));
 	return (
 		<aside id="android-column" aria-label="wasmdroid">
 			<div className="android-col-landing"><ReceiveCard /><WelcomeCard /><UpdateCard /><UnreadableCard /><Landing /></div>

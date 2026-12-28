@@ -15,8 +15,7 @@
    this page loads this file: its ids are the page's own. */
 [hidden] { display: none !important; }
 /* --gutter, --gap (each side of the side track) and the stage's padding are android-layout.ts's GUTTER, GAP, STAGE_PAD_TOP
-   (--stage-pt: the name label's band), STAGE_PAD_Y and stagePadX (its RUN_ and EDGE_ numbers for a stacked running phone,
-   its SIDE_ ones while the side column is open);
+   (--stage-pt: the name label's band), STAGE_PAD_Y and stagePadX (its RUN_ and EDGE_ numbers for a stacked running phone);
    the --files-* times are files-flow.ts's MOVE (the files portal's move); android-layout.test.ts checks them. */
 #android {
 	--gutter: 16px; --gap: 24px; --stage-pt: 54px; --stage-py: 20px; --stage-px: clamp(40px, 5vw, 88px);

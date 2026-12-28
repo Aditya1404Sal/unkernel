@@ -17,7 +17,7 @@ import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_S
 import { END_SH, SH } from "../src/android-term.ts";
 import { PHONE_DEBUG_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, type DebugUi } from "../src/android-ui.ts";
 
-const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 const enc = (t: string) => new TextEncoder().encode(t);
 /** After every microtask and the stream reads they start. */
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -128,15 +128,16 @@ function harness(o: { endMs?: number; timer?: boolean } = {}) {
 }
 
 /** Opens or closes the panel in the store, as the tile and Close do. */
-const panel = (open: boolean) => androidUi.set((s) => ({ debug: { ...s.debug, open } }));
+const panel = (open: boolean) => androidUi.set((s) => ({ bench: { ...s.bench, panel: open ? "debug" : null } }));
 const phone0 = () => phoneDebugOf(androidUi.get(), 0);
 /** Each test starts with no Debug state, and ends its session's machine (so an old session never answers a later panel). */
 function fresh(t: { after(f: () => void): void }, o: { timer?: boolean } = {}) {
-	androidUi.set({ debug: DEBUG_START });
+	const closed = () => androidUi.set((s) => ({ debug: DEBUG_START, bench: { ...s.bench, panel: null } }));
+	closed();
 	const x = harness(o);
 	t.after(() => {
 		x.h.api.machineEnded();
-		androidUi.set({ debug: DEBUG_START });
+		closed();
 	});
 	return x;
 }

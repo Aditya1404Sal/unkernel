@@ -5,7 +5,7 @@
 // the panel's) and What's new (its sheet; while the store's `news` says this
 // browser has not read the newest entry, the mascot peeks out of it with that entry's version, NewsSign.tsx, and its
 // name says so; pressing it marks that entry read). Before Start, How it works (`how`: to #how) under the tiles.
-import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, moreClosed, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
 import { NEWS_SEEN_KEY, markNewsSeen, newsSign } from "../../wasmdroid-news.ts";
 import { NEWS_LABEL, WHATS_NEW } from "../../wasmdroid-text.ts";
@@ -23,10 +23,10 @@ export function BrandRow({ how, aboutId, className = "" }: { how?: boolean; abou
 				<Wordmark size={28} />
 				<span className="android-landing-links">
 					<a className="android-link-tile" href={SITE.source[0].href} target="_blank" rel="noopener"><CodeIcon size={16} />Source</a>
-					<button id={aboutId} type="button" className="android-link-tile" onClick={(e) => { openedBy(e.currentTarget); androidUi.set({ popover: false, sheet: "about" }); }}><InfoIcon size={16} />About</button>
+					<button id={aboutId} type="button" className="android-link-tile" onClick={(e) => { openedBy(e.currentTarget); androidUi.set((s) => ({ ...moreClosed(s), sheet: "about" })); }}><InfoIcon size={16} />About</button>
 					<button type="button" className="android-link-tile android-news" data-news={sign ? "" : undefined} aria-label={sign?.label} onClick={(e) => {
 						openedBy(e.currentTarget);
-						androidUi.set({ popover: false, sheet: "whatsnew", news: false });
+						androidUi.set((s) => ({ ...moreClosed(s), sheet: "whatsnew", news: false }));
 						markNewsSeen(() => localStorage.getItem(NEWS_SEEN_KEY), (k, v) => localStorage.setItem(k, v), WHATS_NEW[0]!.date);
 					}}><SparkIcon size={16} />{NEWS_LABEL}{sign && <NewsSign tag={sign.tag} />}</button>
 				</span>

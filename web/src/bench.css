@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The workbench's look (android.html, after android.css): the colour tokens on #android for the light theme and on
-   :root[data-theme="dark"] #android for the dark one, the type, the buttons, the segmented control, the signal LEDs
-   and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a download's fill line, a done
-   transfer; --ai the AI acts; --err crashes and errors; --warn warnings (--warn-text its words). */
+   :root[data-theme="dark"] #android for the dark one, the sizes of a wide page, the type, the buttons, the segmented
+   control, the signal LEDs and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a
+   download's fill line, a done transfer; --ai the AI acts; --err crashes and errors; --warn warnings (--warn-text its
+   words). */
 #android {
 	--paper: #ffffff;
 	--panel: #ffffff;
@@ -43,6 +44,11 @@
 	--bezel: #2a2a2a;
 	--ai: #3b82f6;
 	--warn-text: #f59e0b;
+}
+
+/* The workbench's sizes on a wide page: android-layout.ts's chooseBench lays the phone out with the same numbers. */
+#android[data-layout="wide"] {
+	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
 
 /* Type: Geist Mono 11 px for sizes, numbers, ids and commands; labels in it upper case. */

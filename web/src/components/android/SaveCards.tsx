@@ -142,7 +142,7 @@ export function WelcomeCard() {
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>
 			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-expanded={open} aria-controls="phones-drawer"
-				onClick={() => uiPhonesOpen(!open, true)}>{CHOOSE_PHONE}</button>}
+				onClick={() => uiPhonesOpen(!open)}>{CHOOSE_PHONE}</button>}
 		</section>
 	);
 }

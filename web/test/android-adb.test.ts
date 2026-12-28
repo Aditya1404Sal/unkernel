@@ -27,7 +27,7 @@ import {
 	ADB_CONNECTED, ADB_INSTALL_COMMAND, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, ADB_WAITING, adbConnectCommand, adbStopNote,
 } from "../src/wasmdroid-text.ts";
 
-const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 test.beforeEach(() => androidUi.set({ debug: DEBUG_START }));
 
 /** Lets the fakes' queued events run: a few turns of the event loop. */

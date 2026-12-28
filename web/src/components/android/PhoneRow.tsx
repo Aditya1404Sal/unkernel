@@ -13,14 +13,14 @@
 // and #row-off and alone sets their .disabled; Terminal, Debug, Theme and Full screen are the page's own. android.css lays these same
 // buttons out: on a wide page in the panel's grid (Install APK, Full screen and Theme as tiles, Terminal, Debug and AI the tile
 // row under them, Back, Home and Apps as rows, Off at its foot, More not shown), on a stacked one as the slim row
-// under the phone. One sheet at a time on a stacked page: opening More's popover closes Files and hides the terminal's
-// sheet, and Files and Terminal close the popover and each other (uiFiles, showTerm). A click on Back, Home or Apps leaves the focus
+// under the phone. One sheet at a time on a stacked page: opening More's sheet closes Files and hides the terminal's
+// sheet, and Files and Terminal close More and each other (uiPanel, uiFiles, showTerm). A click on Back, Home or Apps leaves the focus
 // where it was, so a focused screen keeps Esc (Back) and typing.
 import type { ChangeEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import {
-	agentOf, agentOff, agentShown, agentTile, androidUi, apkLabel, closePortal, debugOff, debugShown, filesApi, filesOff, filesPicked, hideTerm, openMore, openPortal, pageTheme,
-	phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termStartNeeded, uiAgentPanel, uiApkPanel, uiDebugOpen, uiFiles, useAndroidUi,
+	agentOf, agentOff, agentShown, agentTile, androidUi, apkLabel, closePortal, debugOff, debugShown, filesApi, filesOff, filesPicked, filesShown, hideTerm, openPortal, pageTheme,
+	phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiAgentPanel, uiApkPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,
 } from "../../android-ui.ts";
 import {
 	ADD_FILES_LABEL, ADD_FILES_TIP, AI_LABEL, AI_MARKS, DEBUG_LABEL, DEBUG_TIP, FILES_LABEL, FULL_SCREEN_LABEL, GET_FILES_LABEL, GET_FILES_TIP, INSTALL_APK_TIP, OFF_LABEL,
@@ -42,8 +42,8 @@ const full = () => void (document.fullscreenElement ? document.exitFullscreen() 
  * input takes the focus in the tap (a phone raises its keyboard).
  */
 function toggleTerm() {
-	const { term, layout } = androidUi.get();
-	if (term.shown) return hideTerm();
+	const s = androidUi.get(), { term, layout } = s;
+	if (termShown(s)) return hideTerm();
 	if (layout === "wide") document.getElementById("android-column")?.scrollTo(0, 0);
 	flushSync(() => {
 		showTerm();
@@ -54,16 +54,16 @@ function toggleTerm() {
 const toggleDebug = () => uiDebugOpen(!debugShown(androidUi.get()));
 /** AI: opens its panel or closes it; the focus stays on the tile. */
 const toggleAgent = () => uiAgentPanel(!agentShown(androidUi.get()));
-/** More: opens or closes its popover; opening it closes Files and hides the terminal's sheet (openMore). */
-const more = () => (androidUi.get().popover ? androidUi.set({ popover: false }) : openMore());
+/** More: opens or closes its sheet; opening it closes Files and hides the terminal's sheet (one sheet at a time). */
+const more = () => uiPanelToggle("more");
 
 const B = "btn btn-sm android-key";
 /** Opens or closes Files; opening reads the open tab. On a wide page the column scrolls to its top first, as for Terminal. */
 const toggleFiles = () => {
-	const s = androidUi.get();
-	if (!s.filesOpen && s.layout === "wide") document.getElementById("android-column")?.scrollTo(0, 0);
-	uiFiles({ filesOpen: !s.filesOpen });
-	if (!s.filesOpen) filesApi()?.list(s.filesTab);
+	const s = androidUi.get(), open = filesShown(s);
+	if (!open && s.layout === "wide") document.getElementById("android-column")?.scrollTo(0, 0);
+	uiFiles({ filesOpen: !open });
+	if (!open) filesApi()?.list(s.filesTab);
 };
 /** Add files: opens the portal and focuses it, or closes the one this tile opened; a transfer's portal is left alone. */
 const toggleAdd = () => {
@@ -86,15 +86,15 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
 export function PhoneRow() {
 	const apkBusy = useAndroidUi((s) => s.apkBusy);
 	const apk = apkLabel(apkBusy);
-	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
+	const open = useAndroidUi((s) => s.bench.panel === "more" && s.layout === "stack");
 	const apkPanel = useAndroidUi((s) => s.apkPanel);
 	const theme = useAndroidUi((s) => s.theme);
-	const filesOpen = useAndroidUi((s) => s.filesOpen);
+	const filesOpen = useAndroidUi(filesShown);
 	const portal = useAndroidUi((s) => s.portal.kind);
 	const filesTile = useAndroidUi((s) => s.filesTile);
 	const off = useAndroidUi(filesOff);
 	const sending = portal === "in" || portal === "out";
-	const termShown = useAndroidUi((s) => s.term.shown);
+	const termIsShown = useAndroidUi(termShown);
 	const termIsOff = useAndroidUi(termOff);
 	const unseen = useAndroidUi((s) => phoneDebugOf(s).unseen);
 	const debugIsShown = useAndroidUi(debugShown);
@@ -123,7 +123,7 @@ export function PhoneRow() {
 			<button id="row-files" type="button" className={`${B} cc-files`} aria-label={FILES_LABEL} disabled={off} aria-expanded={filesOpen} aria-controls="files-sheet"
 				onClick={toggleFiles}><PortalIcon size={16} /><span className="cc-files-name">{FILES_LABEL}</span></button>
 			<input id="filesinput" type="file" multiple hidden onChange={picked} />
-			<button id="row-term" type="button" className={`${B} cc-tile`} data-help={TERM_TIP} aria-label={TERM_LABEL} aria-expanded={termShown} disabled={termIsOff}
+			<button id="row-term" type="button" className={`${B} cc-tile`} data-help={TERM_TIP} aria-label={TERM_LABEL} aria-expanded={termIsShown} disabled={termIsOff}
 				onClick={toggleTerm}><PromptIcon size={16} /><span className="cc-term-name">{TERM_LABEL}</span></button>
 			<button id="row-debug" type="button" className={`${B} cc-tile`} data-help={DEBUG_TIP} aria-label={debugTileLabel(unseen)} aria-expanded={debugIsShown} aria-controls="debug-panel"
 				disabled={debugIsOff} onClick={toggleDebug}><BugIcon size={16} /><span className="cc-debug-name">{DEBUG_LABEL}</span>{unseen > 0 && <span className="dbg-count" aria-hidden="true">{unseen}</span>}</button>

@@ -3,18 +3,19 @@
 // Unit tests for the android page's UI store (src/android-ui.ts) without a DOM: the CPU question (askCpus: one at a
 // time; answerCpus), the toast (uiToast: how long each kind shows, a newer one replacing it; uiPhonePress), the theme's
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
-// (setLayout: wide or stacked, set only on a change; a wide page closes the popover) and the running panel's state
+// (setLayout: wide or stacked, set only on a change; the load opens Phones on a wide page) and the running panel's state
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends; the tab's own
 // start mark), the tab's phone (uiTab, uiPhoneNumber), what the circle's Delete removes (uiDeletes), the files
 // portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
-// Files fields (uiFiles: opening Files closes More's popover), the relay (uiRelay, uiRelayStored, uiRelayChosen,
+// Files fields (uiFiles: opening Files closes More), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
 // state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
 // phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the AI panel (uiAgentPanel, agentOff, the tile's
 // marks, the switch, the link's field and Copy), the saved-phones drawer's (uiPhonesOpen: it, Debug and the AI panel
-// take turns in the side column; its rows and toast), with Node's
-// mock timers for the clock (and the frame: a timer where there are no frames).
+// take turns in the side column; its rows and toast), the workbench's one record of what is open (bench: uiPanel, uiBottom,
+// a crossing, the load, the notices' closes), with Node's mock timers for the clock (and the frame: a timer where there
+// are no frames).
 //
 //   node --test web/test/android-ui.test.ts
 import test from "node:test";
@@ -31,7 +32,7 @@ import { adbConnectCommand } from "../src/wasmdroid-text.ts";
 import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 import type { TermApi } from "../src/android-term.ts";
-import { TERM_NONE, hideTerm, setTermApi, showTerm, termApi, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
+import { TERM_NONE, hideTerm, setTermApi, showTerm, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 import { openMore } from "../src/android-ui.ts";
 import { readFileSync } from "node:fs";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
@@ -54,6 +55,18 @@ import {
 } from "../src/android-ui.ts";
 import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
+import {
+	filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
+	type BenchUi, type NoticeId,
+} from "../src/android-ui.ts";
+
+/** The workbench as the store makes it: nothing open, the bottom panel closed on Logcat. */
+const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null };
+const resetBench = () => {
+	setTermApi(null);
+	androidUi.set({ bench: BENCH_START, layout: "stack", column: 0, runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });
+};
+const panelOf = () => androidUi.get().bench.panel;
 
 test("askCpus: the question opens in the store; answerCpus answers it and closes it; a second question answers the first no", async () => {
 	const first = askCpus("Android restarts from its home screen with 8 CPUs.", 8);
@@ -129,11 +142,11 @@ test("onTheme: called on a change of the theme the page shows, not on other chan
 	androidUi.set({ theme: "dark" });
 	const seen: string[] = [];
 	onTheme((shown) => seen.push(shown));
-	androidUi.set({ popover: true });
+	androidUi.set({ advanced: true });
 	androidUi.set({ theme: "dark" });
 	assert.deepEqual(seen, [], "no change of the theme");
 	androidUi.set({ theme: "light" });
-	androidUi.set({ popover: false });
+	androidUi.set({ advanced: false });
 	androidUi.set({ theme: "light" });
 	androidUi.set({ theme: "dark" });
 	assert.deepEqual(seen, ["light", "dark"]);
@@ -188,31 +201,25 @@ test("the landing's state: circle, resolution and phase; has1440 is false until 
 	assert.equal(androidUi.get().phase, "phone", "the landing words are shown only in the landing phase");
 });
 
-test("setLayout: the layout rule's choice in the store; a call with the same choice notifies no one", () => {
+test("setLayout: the layout rule's choice in the store; a call with the same choice notifies no one", (t) => {
+	t.after(resetBench);
 	const S = { w: 1080, h: 1920 };
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0], "stacked until the page is measured");
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], ["stack", 0, "overlay"], "stacked until the page is measured");
 	setLayout({ w: 1440, h: 900 }, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], ["wide", 420, "push"]);
 	let calls = 0;
 	const off = androidUi.subscribe(() => calls++);
 	setLayout({ w: 1440, h: 900 }, S);
 	setLayout({ w: 1600, h: 900 }, S);
 	assert.equal(calls, 0, "the same choice from the same or another window");
+	setLayout({ w: 1000, h: 1400 }, S);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side, calls], ["wide", "overlay", 1], "a tall, narrow window: the side panel lays over");
 	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0]);
-	assert.equal(calls, 1);
+	assert.equal(calls, 2);
 	setLayout({ w: 880, h: 800 }, S);
-	assert.equal(calls, 1);
+	assert.equal(calls, 2);
 	off();
-	androidUi.set({ popover: true });
-	setLayout({ w: 1440, h: 900 }, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().popover], ["wide", false], "a wide page has no popover: one left open closes");
-	androidUi.set({ popover: true });
-	setLayout({ w: 1440, h: 900 }, S);
-	assert.equal(androidUi.get().popover, true, "no change of layout, no change of the popover");
-	setLayout({ w: 880, h: 800 }, S);
-	assert.equal(androidUi.get().popover, true, "turning stacked keeps it");
-	androidUi.set({ popover: false });
 });
 
 test("setNet and setRunningSince: unknown (null) until set; each set stores its value and notifies once", () => {
@@ -359,7 +366,7 @@ test("shareRuns: true while a share saves, waits, shows words or sends; false on
 test("the files fields: the portal closed, no HUD, Files shut on Download with no list, no tile label, no Save running, no files API", () => {
 	const s = androidUi.get();
 	assert.deepEqual(
-		[s.portal, s.hud, s.filesOpen, s.filesTab, s.filesList, s.filesTile, s.filesSaving, filesApi()],
+		[s.portal, s.hud, filesShown(s), s.filesTab, s.filesList, s.filesTile, s.filesSaving, filesApi()],
 		[{ kind: "closed" }, null, false, "Download", null, null, null, null],
 	);
 	const api: FilesApi = { take() {}, cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} };
@@ -386,12 +393,12 @@ test("filesPicked: the chosen files go in; the stacked page's Files sheet closes
 		assert.equal(androidUi.get().layout, "wide");
 		uiFiles({ filesOpen: true });
 		filesPicked([new File(["a"], "a.txt")]);
-		assert.equal(androidUi.get().filesOpen, true, "the wide panel stays open");
+		assert.equal(filesShown(androidUi.get()), true, "the wide panel stays open");
 		setLayout({ w: 500, h: 900 }, S);
 		assert.equal(androidUi.get().layout, "stack");
 		uiFiles({ filesOpen: true });
 		filesPicked([new File(["b"], "b.txt")]);
-		assert.equal(androidUi.get().filesOpen, false, "the sheet closes");
+		assert.equal(filesShown(androidUi.get()), false, "the sheet closes");
 		filesPicked([]);
 		assert.deepEqual(took, [[["a.txt"], 0, "pick"], [["b.txt"], 0, "pick"]], "no take for an empty pick");
 	} finally {
@@ -462,20 +469,21 @@ test("setLayout: a page that turns stacked closes an idle portal and keeps a tra
 	uiPortal({ kind: "closed" });
 });
 
-test("uiFiles: opening Files closes More's popover; its other fields leave the popover as it is", () => {
-	androidUi.set({ popover: true, filesOpen: false });
+test("uiFiles: opening Files closes More; its other fields leave More as it is", (t) => {
+	t.after(resetBench);
+	androidUi.set({ layout: "stack" });
+	uiPanel("more");
 	uiFiles({ filesTab: "Music", filesTile: "Sending 4%" });
-	assert.deepEqual([androidUi.get().popover, androidUi.get().filesTab, androidUi.get().filesTile], [true, "Music", "Sending 4%"]);
+	assert.deepEqual([panelOf(), androidUi.get().filesTab, androidUi.get().filesTile], ["more", "Music", "Sending 4%"]);
 	uiFiles({ filesOpen: true });
-	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen], [false, true]);
-	androidUi.set({ popover: true });
+	assert.deepEqual([panelOf(), filesShown(androidUi.get())], ["files", true]);
+	uiPanel("more");
 	uiFiles({ filesOpen: false });
-	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen], [true, false], "closing Files leaves the popover");
+	assert.deepEqual([panelOf(), filesShown(androidUi.get())], ["more", false], "closing Files leaves More");
 	uiFiles({ filesTab: "Download", filesTile: null, filesList: { tab: "Download", state: "reading" }, filesSaving: "/storage/emulated/0/Download/a.pdf" });
 	assert.deepEqual(androidUi.get().filesList, { tab: "Download", state: "reading" });
 	assert.equal(androidUi.get().filesSaving, "/storage/emulated/0/Download/a.pdf");
 	uiFiles({ filesList: null, filesSaving: null });
-	androidUi.set({ popover: false });
 });
 
 const AT: RelayAt = { param: null, builtIn: ["wss://wasmdroid.dev/wisp/"], pageHost: "wasmdroid.dev", open: false, local: false };
@@ -586,52 +594,21 @@ test("uiRelayStored and uiRelayChosen before android.ts set the relay change not
 	assert.equal(page.href, "https://wasmdroid.dev/", "the link still leaves the address");
 });
 
-test("openRelayGuide closes the popover; its Close goes back to About only when About opened it", () => {
-	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.popover, s.relayBack]; };
-	androidUi.set({ popover: true, sheet: null, aboutAt: null });
+test("openRelayGuide opens Internet with the guide in view (More closes); its Close goes back to About only when About opened it", (t) => {
+	t.after(resetBench);
+	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.bench.panel, s.relayBack]; };
+	androidUi.set({ layout: "stack", sheet: null, aboutAt: null });
+	uiPanel("more");
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, false, false]);
+	assert.deepEqual(at(), ["relay", null, "net", false]);
 	closeRelayGuide();
-	assert.deepEqual(at(), [null, null, false, false]);
+	assert.deepEqual(at(), [null, null, "net", false], "Internet stays open");
 	androidUi.set({ sheet: "about" });
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, false, true]);
+	assert.deepEqual(at(), ["relay", null, "net", true]);
 	closeRelayGuide();
-	assert.deepEqual(at(), ["about", "about-relay", false, false], "back to About at its relay line");
+	assert.deepEqual(at(), ["about", "about-relay", "net", false], "back to About at its relay line");
 	androidUi.set({ sheet: null, aboutAt: null });
-});
-
-test("showTerm closes More's popover; hideTerm keeps the session's state", () => {
-	androidUi.set({ popover: true }); showTerm();
-	assert.deepEqual([androidUi.get().popover, androidUi.get().term.shown], [false, true]);
-	uiTerm({ state: "open", shape: "line" }); hideTerm();
-	assert.deepEqual([androidUi.get().term.shown, androidUi.get().term.state], [false, "open"]);
-	androidUi.set({ term: TERM_NONE });
-});
-
-test("setLayout across the line hides the terminal and tells the controller", (t) => {
-	const S = { w: 1080, h: 1920 };
-	const calls: string[] = [];
-	setTermApi({ layoutChanged: (l: string) => void calls.push(l) } as unknown as TermApi);
-	t.after(() => {
-		setTermApi(null);
-		androidUi.set({ term: TERM_NONE, popover: false });
-	});
-	assert.ok(termApi());
-	setLayout({ w: 1440, h: 900 }, S);
-	calls.length = 0;
-	showTerm();
-	let sets = 0;
-	const off = androidUi.subscribe(() => sets++);
-	setLayout({ w: 880, h: 800 }, S);
-	off();
-	assert.deepEqual([androidUi.get().layout, androidUi.get().term.shown, calls, sets], ["stack", false, ["stack"], 1]);
-	setLayout({ w: 880, h: 800 }, S);
-	assert.deepEqual(calls, ["stack"], "the same layout again: no call");
-	showTerm();
-	setLayout({ w: 1440, h: 900 }, S);
-	setLayout({ w: 1600, h: 900 }, S);
-	assert.deepEqual([androidUi.get().term.shown, calls], [false, ["stack", "wide"]], "only a change of layout, not of the column");
 });
 
 test("termOff: no exec path, no phone, an ended session, a running save", () => {
@@ -654,31 +631,43 @@ test("termStartNeeded: none yet, or the other layout's shape still opens or runs
 	assert.deepEqual(androidUi.get().term, TERM_NONE, "the store starts with no terminal");
 });
 
-test("Files and the terminal show one at a time: opening one hides the other, and the terminal's session goes on", () => {
-	androidUi.set({ term: TERM_NONE, filesOpen: false, popover: false });
+test("Files and the terminal: one at a time in the phone layout, side by side on a wide page; the terminal's session goes on", (t) => {
+	t.after(() => {
+		resetBench();
+		uiFiles({ filesTab: "Download" });
+	});
+	androidUi.set({ layout: "stack", term: TERM_NONE, bench: BENCH_START });
 	uiFiles({ filesOpen: true });
 	uiTerm({ state: "open", shape: "line" });
 	showTerm();
-	assert.deepEqual([androidUi.get().filesOpen, androidUi.get().term.shown], [false, true], "Terminal closes Files");
+	assert.deepEqual([filesShown(androidUi.get()), termShown(androidUi.get())], [false, true], "Terminal closes Files");
 	uiFiles({ filesOpen: true });
-	assert.deepEqual([androidUi.get().filesOpen, androidUi.get().term.shown, androidUi.get().term.state], [true, false, "open"], "Files hides the terminal");
+	assert.deepEqual([filesShown(androidUi.get()), termShown(androidUi.get()), androidUi.get().term.state], [true, false, "open"], "Files hides the terminal");
 	uiFiles({ filesTab: "Music" });
-	assert.equal(androidUi.get().filesOpen, true, "Files' other fields leave it open");
-	androidUi.set({ term: TERM_NONE, filesOpen: false, filesTab: "Download" });
+	assert.equal(filesShown(androidUi.get()), true, "Files' other fields leave it open");
+	androidUi.set({ layout: "wide" });
+	showTerm();
+	assert.deepEqual([filesShown(androidUi.get()), termShown(androidUi.get())], [true, true], "wide: Files beside the terminal's tab");
+	uiFiles({ filesOpen: false });
+	assert.equal(termShown(androidUi.get()), true);
 });
 
-test("openMore opens More's popover as More's button does: Files closes and the terminal hides, its session going on", () => {
-	androidUi.set({ term: TERM_NONE, filesOpen: true, popover: false });
-	uiTerm({ shown: true, state: "open", shape: "line" });
+test("openMore opens More as More's button does: Files closes and the terminal hides, its session going on", (t) => {
+	t.after(resetBench);
+	androidUi.set({ layout: "stack", term: TERM_NONE, bench: BENCH_START });
+	uiFiles({ filesOpen: true });
+	uiTerm({ state: "open", shape: "line" });
 	openMore();
-	assert.deepEqual([androidUi.get().popover, androidUi.get().filesOpen, androidUi.get().term.shown, androidUi.get().term.state], [true, false, false, "open"]);
-	androidUi.set({ term: TERM_NONE, popover: false });
-	// More's button and a share's "joined" (sendSaved) open it through openMore; nothing else sets the popover open.
+	assert.deepEqual([panelOf(), filesShown(androidUi.get()), termShown(androidUi.get()), androidUi.get().term.state], ["more", false, false, "open"]);
+	showTerm();
+	openMore();
+	assert.deepEqual([panelOf(), termShown(androidUi.get())], ["more", false], "the terminal's sheet hides");
+	// More's button toggles it, and a share's "joined" (sendSaved) opens it through openMore; nothing else names More.
 	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 	const row = src("../src/components/android/PhoneRow.tsx"), page = src("../src/android.ts");
-	assert.match(row, /const more = \(\) => \(androidUi\.get\(\)\.popover \? androidUi\.set\(\{ popover: false \}\) : openMore\(\)\);/);
+	assert.match(row, /const more = \(\) => uiPanelToggle\("more"\);/);
 	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
-	for (const s of [row, page]) assert.ok(!/popover: true/.test(s), "no other way to open More's popover");
+	for (const s of [row, page]) assert.ok(!/uiPanel\("more"\)/.test(s), "no other way to open More");
 });
 
 /** pickAndroid's seams, recording what is stored and reloaded; `writing`: a write of the saved phone runs; `has`: what the browser had stored. */
@@ -1018,8 +1007,8 @@ test("switchFlow: a switch that is held (a write of the saved phone, a share) cl
 });
 
 // The Debug panel's state: a running phone whose exec path serves (debugOff false), and the store's first `debug`.
-const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
-const RUNNING = { runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, popover: false };
+const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const RUNNING = { runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, bench: BENCH_START };
 const MY_APP = "com.example.myapp";
 const crash = (id: number, at: number, pkg = MY_APP, kind: CrashKind = "crash"): CrashRow =>
 	({ id, at, pkg, label: null, kind, head: "java.lang.RuntimeException: boom", text: `FATAL EXCEPTION: main\nProcess: ${pkg}, PID: ${id}`, pid: id, note: "" });
@@ -1039,7 +1028,7 @@ test("debug: the badge counts new rows and clears when the Crashes tab shows", (
 	uiCrashes(0, [crash(1, 1000), crash(2, 2000)]);
 	assert.equal(unseen(), 2);
 	uiDebugOpen(true);
-	assert.deepEqual([androidUi.get().debug.open, androidUi.get().debug.tab, debugShown(androidUi.get()), unseen()], [true, "crashes", true, 0], "open on Crashes");
+	assert.deepEqual([panelOf(), androidUi.get().debug.tab, debugShown(androidUi.get()), unseen()], ["debug", "crashes", true, 0], "open on Crashes");
 	uiCrashes(0, [crash(3, 3000)]);
 	assert.equal(unseen(), 0, "a row while the Crashes tab shows");
 	uiDebugTab("log");
@@ -1083,7 +1072,8 @@ test("debug: two phones keep their own rows, badge and device values", (t) => {
 	uiDebugOpen(true);
 	uiCrashes(1, [crash(4, 400, "org.fossify.notes")]);
 	assert.deepEqual([unseen(0), unseen(1)], [0, 3]);
-	androidUi.set((x) => ({ debug: { ...x.debug, open: false, phone: 1 } }));
+	uiDebugOpen(false);
+	androidUi.set((x) => ({ debug: { ...x.debug, phone: 1 } }));
 	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 3, "a tab whose number is 1 reads phone 1's state");
 	uiDebugOpen(true);
 	assert.deepEqual([unseen(0), unseen(1)], [0, 0]);
@@ -1102,22 +1092,23 @@ test("debugOff: off before the phone runs, after it ended, before the exec path 
 	// The tile cannot open it then, and an open panel stops showing.
 	androidUi.set({ ...RUNNING, debug: DEBUG_START, term: TERM_NONE });
 	uiDebugOpen(true);
-	assert.equal(androidUi.get().debug.open, false, "not opened while off");
+	assert.equal(panelOf(), null, "not opened while off");
 	androidUi.set({ ...RUNNING });
 	uiDebugOpen(true);
 	assert.equal(debugShown(androidUi.get()), true);
 	androidUi.set({ ended: true });
-	assert.deepEqual([androidUi.get().debug.open, debugShown(androidUi.get())], [true, false], "the session's end hides it");
+	assert.deepEqual([panelOf(), debugShown(androidUi.get())], ["debug", false], "the session's end hides it");
 });
 
-test("debug: opening the panel closes More's popover; closing leaves the tab", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, popover: false }));
-	androidUi.set({ ...RUNNING, debug: DEBUG_START, popover: true });
+test("debug: opening the panel closes More; closing leaves the tab", (t) => {
+	t.after(resetBench);
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, layout: "stack" });
+	uiPanel("more");
 	uiDebugOpen(true);
-	assert.equal(androidUi.get().popover, false);
+	assert.equal(panelOf(), "debug");
 	uiDebugTab("log");
 	uiDebugOpen(false);
-	assert.deepEqual([androidUi.get().debug.open, androidUi.get().debug.tab], [false, "log"]);
+	assert.deepEqual([panelOf(), androidUi.get().debug.tab], [null, "log"]);
 });
 
 test("debug: rows that came while the panel was hidden are seen once it shows again on Crashes", (t) => {
@@ -1138,21 +1129,19 @@ test("debug: rows that came while the panel was hidden are seen once it shows ag
 	assert.equal(unseen(), 0);
 });
 
-test("setLayout: while the Debug panel shows, a window too small for the phone beside it stacks; closed, it is wide again", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
+test("setLayout: the Debug panel open or closed, a wide window stays wide with the same side", (t) => {
+	t.after(resetBench);
 	const S = { w: 1080, h: 1920 }, win = { w: 1024, h: 768 };
 	androidUi.set({ ...RUNNING, debug: DEBUG_START });
 	setLayout(win, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
+	const wide = [androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side];
+	assert.deepEqual(wide, ["wide", 420, "push"]);
 	uiDebugOpen(true);
 	setLayout(win, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0], "the panel under the phone");
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], wide, "the panel beside the phone");
 	uiDebugOpen(false);
 	setLayout(win, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["wide", 420]);
-	// The page measures again whenever the column opens or closes.
-	const page = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
-	assert.match(page, /\}, \[res, side\]\);/);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], wide);
 });
 
 test("crashGroups: your app's rows first, then other apps, newest first in each", () => {
@@ -1300,36 +1289,36 @@ test("uiTabName: renames the tab's phone, nothing without one", (t) => {
 });
 
 test("phones: opening the drawer closes Debug and opening Debug closes the drawer", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, popover: false, phase: "landing", phones: { ...androidUi.get().phones, open: false, toast: null } }));
-	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", popover: true });
-	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get())], [false, false, false]);
+	t.after(() => {
+		resetBench();
+		androidUi.set({ phones: { ...androidUi.get().phones, toast: null } });
+	});
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", layout: "stack" });
+	uiPanel("more");
+	assert.deepEqual([phonesShown(androidUi.get()), sideOpen(androidUi.get())], [false, false]);
 	uiPhonesOpen(true);
-	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get()), androidUi.get().popover], [true, true, true, false], "More's popover closes");
+	assert.deepEqual([panelOf(), phonesShown(androidUi.get()), sideOpen(androidUi.get())], ["phones", true, true], "More closes");
 	uiDebugOpen(true);
-	assert.deepEqual([androidUi.get().phones.open, debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
 	uiPhonesOpen(true);
-	assert.deepEqual([androidUi.get().phones.open, androidUi.get().debug.open, sideOpen(androidUi.get())], [true, false, true], "and gives it back");
+	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, true], "and gives it back");
 	uiPhonesOpen(false);
-	assert.deepEqual([androidUi.get().phones.open, sideOpen(androidUi.get())], [false, false]);
-	// The drawer shows only while a phone is on the page (the label and More are there then); its state waits.
+	assert.deepEqual([panelOf(), sideOpen(androidUi.get())], [null, false]);
 	uiPhonesOpen(true);
-	androidUi.set({ phase: "landing" });
-	assert.deepEqual([androidUi.get().phones.open, phonesShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, false]);
 	androidUi.set({ phase: "phone", ended: true });
 	assert.equal(phonesShown(androidUi.get()), true, "after Off its phones still open in other tabs");
 });
 
-test("phones: the landing's Choose another phone opens the drawer beside the landing; the drawer a load opens again waits for the phone", (t) => {
-	t.after(() => androidUi.set({ phase: "landing", phones: { ...androidUi.get().phones, open: false, landing: false } }));
-	androidUi.set({ phase: "landing", debug: DEBUG_START, phones: { ...androidUi.get().phones, open: false, landing: false } });
-	uiPhonesOpen(true, true);
+test("phones: the drawer shows before Start too (the landing's Choose another phone, the reload of Open here), and while the phone runs", (t) => {
+	t.after(resetBench);
+	androidUi.set({ phase: "landing", debug: DEBUG_START, bench: BENCH_START });
+	uiPhonesOpen(true);
 	assert.deepEqual([phonesShown(androidUi.get()), sideOpen(androidUi.get())], [true, true]);
 	uiPhonesOpen(false);
-	assert.deepEqual([androidUi.get().phones.open, androidUi.get().phones.landing, phonesShown(androidUi.get())], [false, false, false]);
+	assert.deepEqual([panelOf(), phonesShown(androidUi.get())], [null, false]);
 	uiPhonesOpen(true);
-	assert.equal(phonesShown(androidUi.get()), false, "Open here's reload: it shows once the phone is on the page");
 	androidUi.set({ phase: "phone" });
-	assert.equal(phonesShown(androidUi.get()), true);
+	assert.equal(phonesShown(androidUi.get()), true, "it stays open as the phone starts");
 });
 
 test("phones: the rows, the drawer's toast for a while, and its actions' session", (t) => {
@@ -1404,7 +1393,7 @@ test("lanShown: the tab's LAN address while its machine has one and the Network 
 	assert.equal(lanShown(androidUi.get()), null, "the machine ended");
 });
 
-const AGENT_START: AgentPanelUi = { open: false, phone: 0, phones: {}, human: false, relay: "unknown", setUp: false };
+const AGENT_START: AgentPanelUi = { phone: 0, phones: {}, human: false, relay: "unknown", setUp: false };
 
 test("ui: the last 50 steps, newest first", (t) => {
 	t.after(() => androidUi.set({ agent: AGENT_START }));
@@ -1456,37 +1445,28 @@ function fakeLink(asked: string[], o: { copy?: () => Promise<void> } = {}): Agen
 	};
 }
 const resetAgent = () => {
-	androidUi.set({ agent: AGENT_START, debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null, popover: false, ended: false, phase: "landing", phones: { ...androidUi.get().phones, open: false, landing: false } });
+	androidUi.set({ agent: AGENT_START, debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null, bench: BENCH_START, ended: false, phase: "landing" });
 	setAgentLinkApi(null);
 	setAgentApi(null);
 };
 
 test("agent: opening AI closes Debug and the drawer, and each of them closes AI", (t) => {
 	t.after(resetAgent);
-	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", popover: true });
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", layout: "stack" });
+	uiPanel("more");
 	assert.deepEqual([agentShown(androidUi.get()), sideOpen(androidUi.get())], [false, false]);
 	uiAgentPanel(true);
-	assert.deepEqual([androidUi.get().agent.open, agentShown(androidUi.get()), sideOpen(androidUi.get()), androidUi.get().popover], [true, true, true, false], "More's popover closes");
+	assert.deepEqual([panelOf(), agentShown(androidUi.get()), sideOpen(androidUi.get())], ["ai", true, true], "More closes");
 	uiDebugOpen(true);
-	assert.deepEqual([androidUi.get().agent.open, debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	assert.deepEqual([agentShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
 	uiAgentPanel(true);
-	assert.deepEqual([androidUi.get().debug.open, agentShown(androidUi.get())], [false, true], "AI takes it back");
+	assert.deepEqual([debugShown(androidUi.get()), agentShown(androidUi.get())], [false, true], "AI takes it back");
 	uiPhonesOpen(true);
-	assert.deepEqual([androidUi.get().agent.open, phonesShown(androidUi.get())], [false, true], "the drawer takes it");
+	assert.deepEqual([agentShown(androidUi.get()), phonesShown(androidUi.get())], [false, true], "the drawer takes it");
 	uiAgentPanel(true);
-	assert.deepEqual([androidUi.get().phones.open, androidUi.get().debug.open, agentShown(androidUi.get())], [false, false, true], "one at a time");
+	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), agentShown(androidUi.get())], [false, false, true], "one at a time");
 	uiAgentPanel(false);
-	assert.deepEqual([androidUi.get().agent.open, sideOpen(androidUi.get())], [false, false]);
-	// The layout rule sees the AI panel as the side column: a window too small for the phone beside it stacks.
-	const S = { w: 1080, h: 1920 }, win = { w: 1024, h: 768 };
-	setLayout(win, S);
-	assert.equal(androidUi.get().layout, "wide");
-	uiAgentPanel(true);
-	setLayout(win, S);
-	assert.equal(androidUi.get().layout, "stack", "the panel under the phone");
-	uiAgentPanel(false);
-	setLayout(win, S);
-	assert.equal(androidUi.get().layout, "wide");
+	assert.deepEqual([panelOf(), sideOpen(androidUi.get())], [null, false]);
 });
 
 test("agent: no tile while a share is received, none before the phone runs", (t) => {
@@ -1503,12 +1483,12 @@ test("agent: no tile while a share is received, none before the phone runs", (t)
 	// The tile cannot open the panel then, and an open panel stops showing.
 	androidUi.set({ runningSince: null, phase: "landing" });
 	uiAgentPanel(true);
-	assert.equal(androidUi.get().agent.open, false, "not opened before the phone runs");
+	assert.equal(panelOf(), null, "not opened before the phone runs");
 	androidUi.set({ ...RUNNING, phase: "phone" });
 	uiAgentPanel(true);
 	assert.equal(agentShown(androidUi.get()), true);
 	androidUi.set({ receive: { stage: "joining" } });
-	assert.deepEqual([androidUi.get().agent.open, agentShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, false], "a share that arrives hides it");
+	assert.deepEqual([panelOf(), agentShown(androidUi.get()), sideOpen(androidUi.get())], ["ai", false, false], "a share that arrives hides it");
 	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
 	assert.match(row, /\{!agentIsOff && <button id="row-ai"/, "no tile while agentOff");
 });
@@ -1648,4 +1628,216 @@ test("tile: the marks of each state", () => {
 	assert.deepEqual([agentTileLabel(null), agentTileLabel("needs you")], ["AI", "AI, AI needs you"]);
 	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
 	assert.match(row, /stack \? \(tile\.mark === AI_MARKS\.needs \? "!" : ""\) : tile\.mark/);
+});
+
+test("bench: opening a panel closes the open one; a press on the open one closes it", (t) => {
+	t.after(resetBench);
+	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
+	for (const p of ["phones", "files", "debug", "ai", "net", "settings"] as const) {
+		uiPanel(p);
+		assert.equal(panelOf(), p, "one at a time");
+	}
+	uiPanelToggle("settings");
+	assert.equal(panelOf(), null, "a press on the open one closes it");
+	uiPanelToggle("net");
+	uiPanelToggle("files");
+	assert.equal(panelOf(), "files", "a press on another one opens that");
+	uiPanelToggle("files");
+	assert.equal(panelOf(), null);
+	uiPanel("debug");
+	uiPanel(null);
+	assert.equal(panelOf(), null);
+	// More is the phone layout's: on a wide page it opens Settings, and a press on More closes that.
+	uiPanel("more");
+	assert.equal(panelOf(), "settings");
+	uiPanelToggle("more");
+	assert.equal(panelOf(), null);
+	// Wide, the side panel and the bottom panel stay open side by side; a press on the shown tab closes the bottom one.
+	uiPanel("debug");
+	uiBottomToggle("crashes");
+	assert.deepEqual([panelOf(), androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen], ["debug", "crashes", true]);
+	uiBottomToggle("logcat");
+	assert.deepEqual([androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen], ["logcat", true], "another tab: the panel stays open on it");
+	uiBottomToggle("logcat");
+	assert.deepEqual([androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen, panelOf()], ["logcat", false, "debug"]);
+	uiBottom("transfers", false);
+	assert.deepEqual([androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen], ["transfers", false], "a tab picked, the panel closed");
+	// The command list and the shortcuts list lie over the page: the panels stay.
+	uiPalette("commands");
+	uiPalette("keys");
+	assert.deepEqual([androidUi.get().bench.palette, panelOf()], ["keys", "debug"]);
+	uiPalette(null);
+	// The phone layout: each panel is a sheet, and so is a bottom tab; one sheet at a time.
+	androidUi.set({ layout: "stack" });
+	uiPanel("more");
+	assert.equal(panelOf(), "more");
+	uiBottom("logcat");
+	assert.deepEqual([panelOf(), androidUi.get().bench.bottomOpen], [null, true], "the tab's sheet closes More");
+	uiPanel("files");
+	assert.deepEqual([panelOf(), androidUi.get().bench.bottomOpen], ["files", false], "Files closes the tab's sheet");
+	// Debug and AI do not open while they are off (no phone runs).
+	androidUi.set({ runningSince: null });
+	uiPanel("debug");
+	uiPanelToggle("ai");
+	assert.equal(panelOf(), "files", "refused: the open panel stays");
+});
+
+test("bench: Debug, AI, Phones and Files openers keep their names and set bench.panel", (t) => {
+	t.after(resetBench);
+	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START, debug: DEBUG_START });
+	uiDebugOpen(true);
+	assert.deepEqual([panelOf(), debugShown(androidUi.get()), androidUi.get().debug.tab], ["debug", true, "crashes"]);
+	uiAgentPanel(true);
+	assert.deepEqual([panelOf(), agentShown(androidUi.get()), debugShown(androidUi.get())], ["ai", true, false]);
+	uiPhonesOpen(true);
+	assert.deepEqual([panelOf(), phonesShown(androidUi.get()), agentShown(androidUi.get())], ["phones", true, false]);
+	uiFiles({ filesOpen: true });
+	assert.deepEqual([panelOf(), filesShown(androidUi.get()), phonesShown(androidUi.get())], ["files", true, false]);
+	uiDebugOpen(false);
+	uiAgentPanel(false);
+	uiPhonesOpen(false);
+	assert.equal(panelOf(), "files", "closing a panel that is not open leaves the open one");
+	uiFiles({ filesTab: "Music" });
+	assert.equal(panelOf(), "files", "Files' other fields leave it open");
+	uiFiles({ filesOpen: false, filesTab: "Download" });
+	assert.equal(panelOf(), null);
+	// bench.panel is the one record of what is open: the old flags are gone.
+	const s = androidUi.get();
+	for (const [part, key] of [[s, "popover"], [s, "filesOpen"], [s.debug, "open"], [s.agent, "open"], [s.phones, "open"], [s.phones, "landing"], [s.term, "shown"]] as const) {
+		assert.ok(!(key in part), key);
+	}
+});
+
+test("bench: showTerm opens the terminal tab in wide and the sheet in the phone layout", (t) => {
+	t.after(resetBench);
+	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
+	uiPanel("files");
+	showTerm();
+	assert.deepEqual([androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen, termShown(androidUi.get()), panelOf()], ["terminal", true, true, "files"], "wide: its tab, Files beside it");
+	uiTerm({ state: "open", shape: "pty" });
+	hideTerm();
+	assert.deepEqual([termShown(androidUi.get()), androidUi.get().bench.bottomOpen, androidUi.get().term.state], [false, false, "open"], "hidden, the shell runs on");
+	// The phone layout: the sheet, one at a time with More and Files.
+	androidUi.set({ layout: "stack", bench: BENCH_START });
+	openMore();
+	showTerm();
+	assert.deepEqual([termShown(androidUi.get()), panelOf()], [true, null], "the sheet: More closes");
+	uiFiles({ filesOpen: true });
+	assert.deepEqual([termShown(androidUi.get()), panelOf(), androidUi.get().term.state], [false, "files", "open"], "Files hides the sheet");
+	showTerm();
+	openMore();
+	assert.deepEqual([termShown(androidUi.get()), panelOf()], [false, "more"], "More hides it");
+	// More's button and a share's joined step (sendSaved) open More through openMore; Terminal's toggles the terminal.
+	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+	const row = src("../src/components/android/PhoneRow.tsx"), page = src("../src/android.ts");
+	assert.match(row, /const more = \(\) => uiPanelToggle\("more"\);/);
+	assert.match(row, /if \(termShown\(s\)\) return hideTerm\(\);/);
+	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
+});
+
+test("bench: a crossing keeps the open panel and ends only the other layout's shell", (t) => {
+	t.after(resetBench);
+	const S = { w: 1080, h: 1920 }, calls: string[] = [];
+	// The session ends a shell of the other layout's shape (android-term.test.ts); the store tells it of each crossing.
+	setTermApi({ layoutChanged: (l: string) => void calls.push(l) } as unknown as TermApi);
+	androidUi.set({ ...RUNNING, phase: "phone", bench: BENCH_START });
+	setLayout({ w: 1440, h: 900 }, S);
+	calls.length = 0;
+	uiPanel("debug");
+	showTerm();
+	let sets = 0;
+	const off = androidUi.subscribe(() => sets++);
+	setLayout({ w: 880, h: 800 }, S);
+	off();
+	assert.deepEqual([androidUi.get().layout, panelOf(), termShown(androidUi.get()), calls, sets], ["stack", "debug", false, ["stack"], 1], "the panel stays, the terminal hides");
+	setLayout({ w: 880, h: 800 }, S);
+	assert.deepEqual(calls, ["stack"], "no crossing: no call");
+	// More turns into Settings on a wide page; Settings stays Settings back on a phone.
+	uiPanel("more");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([androidUi.get().layout, panelOf(), calls], ["wide", "settings", ["stack", "wide"]]);
+	setLayout({ w: 1600, h: 900 }, S);
+	setLayout({ w: 880, h: 800 }, S);
+	assert.deepEqual([panelOf(), calls], ["settings", ["stack", "wide", "stack"]]);
+	// The bottom panel on another tab stays as it is.
+	uiBottom("logcat");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([androidUi.get().bench.bottom, androidUi.get().bench.bottomOpen], ["logcat", true]);
+});
+
+test("bench: on load Phones is open in wide and nothing in the phone layout", async (t) => {
+	const S = { w: 1080, h: 1920 };
+	const writes: string[] = [];
+	const store = { getItem: () => null, setItem: (k: string) => void writes.push(k), removeItem: (k: string) => void writes.push(k) };
+	stubGlobal(t, "localStorage", store);
+	stubGlobal(t, "sessionStorage", store);
+	// Each load is a fresh copy of the store's module.
+	const load = async (tag: string): Promise<typeof import("../src/android-ui.ts")> => await import(`../src/android-ui.ts?load=${tag}`);
+	const wide = await load("wide");
+	assert.deepEqual(wide.androidUi.get().bench, BENCH_START, "nothing open before the page is measured");
+	wide.setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([wide.androidUi.get().layout, wide.androidUi.get().bench.panel], ["wide", "phones"]);
+	wide.uiPanel(null);
+	wide.setLayout({ w: 880, h: 800 }, S);
+	wide.setLayout({ w: 1440, h: 900 }, S);
+	assert.equal(wide.androidUi.get().bench.panel, null, "only the load opens it");
+	const stack = await load("stack");
+	stack.setLayout({ w: 390, h: 844 }, S);
+	assert.deepEqual([stack.androidUi.get().layout, stack.androidUi.get().bench], ["stack", BENCH_START], "no sheet");
+	stack.setLayout({ w: 1440, h: 900 }, S);
+	assert.equal(stack.androidUi.get().bench.panel, null, "a later crossing opens nothing");
+	// The page does not remember the last panel.
+	wide.uiPanel("debug");
+	wide.uiPanelToggle("net");
+	assert.deepEqual(writes, []);
+});
+
+test("bench: closed notices come back when their cause comes again", (t) => {
+	t.after(() => {
+		resetBench();
+		androidUi.set({ phonesWarn: null, error: null, fresh: null, relay: null, net: null, lastStopped: null });
+	});
+	const closed = () => androidUi.get().bench.closed;
+	const shows = (id: NoticeId) => noticeCause(androidUi.get(), id) !== null && !closed().includes(id);
+	androidUi.set({ bench: BENCH_START, phonesWarn: null });
+	uiPhonesWarn("These phones outgrow this computer");
+	uiNoticeClose("phones-warn");
+	assert.deepEqual([closed(), shows("phones-warn")], [["phones-warn"], false]);
+	uiPhonesWarn("These phones outgrow this computer");
+	assert.equal(shows("phones-warn"), false, "the same cause, still there: it stays closed");
+	uiPhonesWarn(null);
+	assert.deepEqual(closed(), [], "its cause went");
+	uiPhonesWarn("These phones outgrow this computer");
+	assert.equal(shows("phones-warn"), true, "and came again");
+	// A new cause in the old one's place comes again too: another error.
+	uiError("Android cannot start", "first");
+	uiNoticeClose("android-error");
+	assert.equal(shows("android-error"), false);
+	uiError("Android cannot start", "second");
+	assert.equal(shows("android-error"), true);
+	// One closed while its cause is away waits for it, and shows when it comes.
+	uiNoticeClose("fresh");
+	uiFresh("dark screen", "?fresh=1");
+	assert.equal(shows("fresh"), true);
+	// The relay that does not answer: the internet back, then off again.
+	uiRelay({ kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true }, { kind: "own", url: "wss://relay.example.com/" }, AT);
+	setNet("off");
+	uiNoticeClose("relay-down");
+	assert.equal(shows("relay-down"), false);
+	setNet("on");
+	setNet("off");
+	assert.equal(shows("relay-down"), true);
+	// The last visit's stop is the landing's: a phone running takes its cause away.
+	androidUi.set({ phase: "landing" });
+	uiLastStopped({ mailto: "mailto:x", gmail: "https://mail.google.com/x" });
+	uiNoticeClose("last-stopped");
+	androidUi.set({ phase: "phone" });
+	androidUi.set({ phase: "landing" });
+	assert.equal(shows("last-stopped"), true);
+	// The bell hides the stack and shows it again; closed notices stay closed meanwhile.
+	uiNoticeClose("phones-warn");
+	uiBell();
+	assert.deepEqual([androidUi.get().bench.bell, closed()], [true, ["phones-warn"]]);
+	uiBell();
+	assert.equal(androidUi.get().bench.bell, false);
 });

@@ -6,7 +6,7 @@
 // landing and a phone page that never opens the terminal load none of it. One at a time: a new one disposes the last.
 // - Typing goes to the session (termApi: input, typed, so a latched Ctrl takes it), wterm's raw bytes (mouse reports)
 //   as they are; on Apple devices Ctrl-C drops a selection first, so it interrupts.
-// - It follows the store's term.shown: shown, it paints, fits the panel and tells the session its size, and takes the
+// - It follows the store's termShown: shown, it paints, fits the panel and tells the session its size, and takes the
 //   focus where the pointer is fine (a touch device's keyboard rises only from a tap); hidden (visibility: the panel
 //   keeps its size and its grid), its painting pauses, its output still parsed, and it gives up the focus. Its size
 //   reaches the session only while it shows.
@@ -16,7 +16,7 @@
 import "@wterm/dom/src/terminal.css";
 import { WTerm } from "@wterm/dom";
 import type { TermSink } from "./android-term.ts";
-import { androidUi, termApi, type AndroidUi } from "./android-ui.ts";
+import { androidUi, termApi, termShown, type AndroidUi } from "./android-ui.ts";
 import { trackBottom } from "./bottom.ts";
 import { isApple } from "./core/commands.ts";
 
@@ -32,7 +32,7 @@ function setFont(el: HTMLElement) {
 }
 
 /** The panel shows (TermPanel.tsx): the terminal is on, on a wide page, while the phone runs. */
-const showing = (s: AndroidUi) => s.term.shown && s.layout === "wide" && s.phase === "phone";
+const showing = (s: AndroidUi) => termShown(s) && s.layout === "wide" && s.phase === "phone";
 /** A mouse or a trackpad: the terminal takes the focus itself (elsewhere a tap gives it, and raises the keyboard). */
 const finePointer = () => matchMedia("(pointer: fine)").matches;
 /** Drops the focus if it is inside `el`. */

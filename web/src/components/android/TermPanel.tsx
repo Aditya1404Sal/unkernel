@@ -3,12 +3,12 @@
 // The root terminal on a wide page (#term-panel): an overlay of the column, drawn while the phone runs, with the guard
 // note, the terminal (#term-host, where android-wterm.ts mounts wterm once a shell starts; the starting line over it
 // while it opens), the key bar (TermKeys.tsx) while the shell runs, and once it ended the end's words and New shell.
-// Hidden (term.shown false), it stays laid out (visibility, inert), so the terminal keeps its size and its grid and the
+// Hidden (termShown false), it stays laid out (visibility, inert), so the terminal keeps its size and its grid and the
 // shell runs on. Close hides it and gives the focus back to the Terminal tile; Esc goes to the shell (a click on the
 // head or the note focuses the panel, tabIndex -1, so the files portal leaves that Esc alone too). On a wide touch
 // device it sits on the on-screen keyboard (useKeyboardInset sets --kb-inset, which android.css reads).
 import { flushSync } from "react-dom";
-import { hideTerm, termApi, termOff, useAndroidUi } from "../../android-ui.ts";
+import { hideTerm, termApi, termOff, termShown, useAndroidUi } from "../../android-ui.ts";
 import { CLOSE_LABEL, TERM_LABEL, TERM_NEW_LABEL, TERM_NOTE, TERM_STARTING } from "../../wasmdroid-text.ts";
 import { TermKeys } from "./TermKeys.tsx";
 import { useKeyboardInset } from "./TermSheet.tsx";
@@ -23,7 +23,7 @@ export function TermPanel() {
 	const here = useAndroidUi((s) => s.layout === "wide" && s.phase === "phone");
 	const term = useAndroidUi((s) => s.term);
 	const off = useAndroidUi(termOff);
-	const shown = here && term.shown;
+	const shown = useAndroidUi(termShown) && here;
 	useKeyboardInset(shown);
 	if (!here) return null;
 	return (

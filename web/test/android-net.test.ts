@@ -15,7 +15,7 @@ import { NET_NOTES, NET_PRESETS, OFFLINE_SH, ONLINE_SH, netControl } from "../sr
 import { PHONE_DEBUG_NONE, androidUi, phoneDebugOf, type DebugUi, type NetPreset } from "../src/android-ui.ts";
 import { DEVICE_KEPT } from "../src/wasmdroid-text.ts";
 
-const DEBUG_START: DebugUi = { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 
 /** A machine that records `netShape` calls and the sh -c commands, answering with `exitCode`. */
 function fakeVm() {

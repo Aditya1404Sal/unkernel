@@ -787,7 +787,7 @@ test("landing: the Continue card's Choose another phone opens the drawer beside 
 	const cards = component("SaveCards.tsx");
 	const welcome = cards.slice(cards.indexOf("export function WelcomeCard("), cards.indexOf("export function UpdateCard("));
 	assert.match(welcome, /const choosing = useAndroidUi\(\(s\) => choosesAnother\(s\.phones\.groups, s\.savedPhone\?\.android \?\? null\)\);/);
-	assert.match(welcome, /\{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose"[^>]*aria-expanded=\{open\} aria-controls="phones-drawer"[^>]*onClick=\{\(\) => uiPhonesOpen\(!open, true\)\}>\{CHOOSE_PHONE\}<\/button>\}/);
+	assert.match(welcome, /\{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose"[^>]*aria-expanded=\{open\} aria-controls="phones-drawer"[^>]*onClick=\{\(\) => uiPhonesOpen\(!open\)\}>\{CHOOSE_PHONE\}<\/button>\}/);
 	assert.equal(literalIds.filter((x) => x === "choose-phone").length, 1);
 	assert.match(readFileSync(`${web}src/wasmdroid-text.ts`, "utf8"), /export const CHOOSE_PHONE = "Choose another phone", START_THIS_ONE = "Start this one";/);
 	assert.match(component("PhonesDrawer.tsx"), /\(document\.getElementById\("phone-name"\) \?\? document\.getElementById\("choose-phone"\)\)\?\.focus\(\{ preventScroll: true \}\);/, "Close gives the focus back to the link on the landing");

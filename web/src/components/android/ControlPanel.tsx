@@ -136,7 +136,7 @@ function StateLine() {
 	const ended = useAndroidUi((s) => s.ended);
 	const net = useAndroidUi((s) => s.net);
 	const runningSince = useAndroidUi((s) => s.runningSince);
-	const shown = useAndroidUi((s) => s.phase === "phone" && (s.layout === "wide" || s.popover));
+	const shown = useAndroidUi((s) => s.phase === "phone" && (s.layout === "wide" || s.bench.panel === "more"));
 	useEachSecond(shown && runningSince !== null && !ended);
 	const facts = stateLine({ cpus, ran, ended, net, runningSince }, performance.now());
 	return <p className="cc-state">{facts.length > 0 && <span className="cc-facts">{facts.join(" · ")}</span>}</p>;

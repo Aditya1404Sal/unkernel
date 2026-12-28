@@ -39,7 +39,7 @@
 // from it).
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
-import { androidUi, pageTheme, phonesShown, reloadWith, saveLabel, uiPhonesOpen, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, moreClosed, pageTheme, phonesShown, reloadWith, saveLabel, uiPhonesOpen, useAndroidUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
@@ -63,14 +63,14 @@ const saveWaits = (line: string | undefined) => /^waits: (.*?) \(the status line
 
 export function SettingsPopover({ children }: { children: ReactNode }) {
 	const stack = useAndroidUi((s) => s.layout === "stack");
-	// Only a stacked page has the popover (setLayout closes it when the page turns wide).
-	const open = useAndroidUi((s) => s.popover && s.layout === "stack");
+	// Only a stacked page has the popover: More's sheet (a page that turns wide has Settings in its place).
+	const open = useAndroidUi((s) => s.bench.panel === "more" && s.layout === "stack");
 	const advanced = useAndroidUi((s) => s.advanced);
 	const box = useRef<HTMLDivElement>(null);
 	const [look, setLook] = useState<ThemePref>(() => pageTheme.pref());
 	const [reporting, setReporting] = useState(false);
 	const close = (focus: boolean) => {
-		androidUi.set({ popover: false });
+		androidUi.set(moreClosed);
 		if (focus) document.getElementById("settings")?.focus();
 	};
 	const inside = (t: EventTarget | null) =>
@@ -103,7 +103,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 		pageTheme.set(e.currentTarget.value as ThemePref);
 		setLook(pageTheme.pref());
 	};
-	const sheet = (s: "about" | "details") => androidUi.set({ popover: false, sheet: s });
+	const sheet = (s: "about" | "details") => androidUi.set((x) => ({ ...moreClosed(x), sheet: s }));
 	const phase = useAndroidUi((s) => s.phase);
 	const has1440 = useAndroidUi((s) => s.has1440);
 	const screen = phase === "phone" && has1440;
@@ -182,7 +182,7 @@ export function SettingsPopover({ children }: { children: ReactNode }) {
 			<hr className="cc-rule cc-rule-3" />
 			<nav className="cc-links" aria-label="Details and options">
 				<button type="button" className="cc-link-tile" aria-expanded={apkPanel} aria-controls="apk-panel"
-					onClick={() => androidUi.set((s) => ({ popover: false, apkPanel: !s.apkPanel }))}><HelpIcon size={16} /><span>Will my app work?</span></button>
+					onClick={() => androidUi.set((s) => ({ ...moreClosed(s), apkPanel: !s.apkPanel }))}><HelpIcon size={16} /><span>Will my app work?</span></button>
 				<button id="android-details" type="button" className="cc-link-tile" onClick={() => sheet("details")}><ListIcon size={16} /><span>Details</span></button>
 				<button id="android-report-open" type="button" className="cc-link-tile" aria-expanded={reporting} aria-controls="android-report" onClick={() => setReporting(!reporting)}>
 					<FlagIcon size={16} /><span>{REPORT_PROBLEM_LABEL}</span></button>

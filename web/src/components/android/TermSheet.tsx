@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { keyboardInset } from "../../android-term.ts";
-import { hideTerm, termApi, termOff, useAndroidUi } from "../../android-ui.ts";
+import { hideTerm, termApi, termOff, termShown, useAndroidUi } from "../../android-ui.ts";
 import { CLOSE_LABEL, TERM_INPUT_HINT, TERM_INPUT_LABEL, TERM_LABEL, TERM_NEW_LABEL, TERM_NOTE, TERM_STARTING, TERM_STOP_LABEL, termPrompt } from "../../wasmdroid-text.ts";
 
 /** The prompt shows at most this many characters; a longer one loses its start (the working directory's end matters). */
@@ -51,7 +51,7 @@ export function TermSheet() {
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const term = useAndroidUi((s) => s.term);
 	const off = useAndroidUi(termOff);
-	const open = stack && term.shown;
+	const open = useAndroidUi(termShown) && stack;
 	useKeyboardInset(open);
 	const out = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);

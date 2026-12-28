@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The rule that picks the android page's layout: the phone beside a column ("wide") or above it ("stack").
-// All sizes are CSS px; pure functions, no DOM. android.css draws with these numbers (android-layout.test.ts reads it).
-// And where the files portal sits on the stage (portalPlace), and the AI badge's strip (badgeBand, stageTop).
+// The rule that picks the android page's layout (chooseBench): the workbench ("wide": the rail, the side panel, the
+// stage with the phone, the bottom panel, the top and status bars) or the phone layout ("stack"), and the phone's size.
+// All sizes are CSS px; pure functions, no DOM. android.css and bench.css draw with these numbers (android-layout.test.ts
+// reads them). And where the files portal sits on the stage (portalPlace), and the AI badge's strip (badgeBand, stageTop).
 export type Size = { w: number; h: number };
 
+/** Wide from WIDE_MIN_W x WIDE_MIN_H; narrower or shorter, the phone layout. */
+export const WIDE_MIN_W = 900, WIDE_MIN_H = 560;
 /**
- * Wide, and a stacked page before Start: the column, the gap on each side of the side track (0 px while closed, so 48 px
- * between the stage and the column), the gutters, the stage's top and bottom padding; and the window's height a stacked
- * page before Start leaves under its stage, so the brand row and the headline's two lines show with it (sized for the
- * tallest brand row: its narrow form, How it works touch-sized).
+ * The workbench (bench.css): the rail, the side panel, the top bar, the status bar, the bottom panel's tab row; under the
+ * phone its keys and the legal line; the stage's padding. Open, the bottom panel takes a third of the height between the
+ * top bar and the status bar.
  */
-export const COLUMN_MAX = 420, COLUMN_MIN = 340, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 260;
+export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32, NAV_H = 44, LEGAL_H = 28, STAGE_PAD = 24;
+
+/**
+ * Wide, and a stacked page before Start: the column (Page.tsx's --col), the gap on each side of the side track (0 px
+ * while closed, so 48 px between the stage and the column), the gutters, the stage's top and bottom padding; and the
+ * window's height a stacked page before Start leaves under its stage, so the brand row and the headline's two lines show
+ * with it (sized for the tallest brand row: its narrow form, How it works touch-sized).
+ */
+export const COLUMN_W = 420, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 260;
 /**
  * A stacked page before Start keeps a stage of at least STAGE_FLOOR on a short window (Start stays pressable; the words
- * fall below the first view), but leaves FLOOR_ROOM under it, so that phone never outgrows the running one (chooseLayout).
+ * fall below the first view), but leaves FLOOR_ROOM under it, so that phone never outgrows the running one (stackedPhoneHeight).
  */
 export const STAGE_FLOOR = 220, FLOOR_ROOM = 38;
 /** The stage's height before Start on a stacked page, from the window's height inside the gutters (android.css's row). */
@@ -43,10 +53,6 @@ export function stageTop(layout: "wide" | "stack", phase: "landing" | "phone", b
  * window's top, its sides, its width at most; and the room the scroll to the slim row leaves above that row for it.
  */
 export const FLOAT_TOP = 6, FLOAT_SIDE = 8, FLOAT_MAX = 440, FLOAT_ROOM = 54;
-/** Wide, while the side column (the Debug panel, the saved-phones drawer or the AI panel) is open: its track, the gaps beside it and the stage's side padding. */
-export const SIDE_W = 440, SIDE_GAP = 20, SIDE_STAGE_PX = 24;
-/** With the side column open, a wide page stays wide while its phone keeps this share of its closed height. */
-export const SIDE_KEEP = 2 / 3;
 /**
  * A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's), the
  * column's only part in the first view (the legal footer hangs under it, out of the flow: android.css).
@@ -85,29 +91,25 @@ export function stackedPhoneHeight(win: Size, screen: Size): number {
 	return Math.max(before, running);
 }
 
-/** The wide stage's width: the window less the gutters, the column, and the side track with its two gaps. */
-export function wideStageWidth(winW: number, column: number, side: boolean): number {
-	return winW - 2 * GUTTER - column - (side ? SIDE_W + 2 * SIDE_GAP : 2 * GAP);
-}
+/** The workbench's choice for a window: its layout, how the side panel meets the stage, and the phone it draws. */
+export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone: Size };
 
-/** The wide page's phone; `side`: while the side column is open. */
-export function widePhoneHeight(win: Size, screen: Size, column: number, side = false): number {
-	const padX = side ? SIDE_STAGE_PX : stagePadX(win.w);
-	return phoneHeight({ w: wideStageWidth(win.w, column, side) - 2 * padX, h: win.h - 2 * GUTTER - STAGE_PAD_TOP - STAGE_PAD_Y }, screen);
-}
-
-// Wide with the widest column that keeps the phone as large as the stacked layout draws it; else stack. `side`: the
-// side column is open, and a phone it would shrink below SIDE_KEEP of its height stacks the page (the panel under it).
-export function chooseLayout(win: Size, screen: Size, side = false): { layout: "wide" | "stack"; column: number } {
-	if (win.w < STACK_BELOW) return { layout: "stack", column: 0 };
-	const stacked = stackedPhoneHeight(win, screen);
-	for (let column = COLUMN_MAX; column >= COLUMN_MIN; column--) {
-		const closed = widePhoneHeight(win, screen, column);
-		if (closed < stacked) continue;
-		if (side && widePhoneHeight(win, screen, column, true) < SIDE_KEEP * closed) break;
-		return { layout: "wide", column };
-	}
-	return { layout: "stack", column: 0 };
+/**
+ * The layout for window `win` and the screen's native size `screen` (nativeSize: it caps the phone), with the side panel
+ * (`panel`) and the bottom panel (`bottomOpen`) open or not. Wide, the side panel pushes the stage while the stage beside
+ * it is still wider than the phone at the stage's height (the bottom panel closed) plus its two paddings, else it lays
+ * over the stage's left edge: the panel never takes from the phone, and a tab that opens never moves the stage aside.
+ * The phone layout draws the stacked page's phone, its sheets over it.
+ */
+export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean }): Bench {
+	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
+	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) return { layout: "stack", side: "overlay", phone: of(stackedPhoneHeight(win, screen)) };
+	const between = win.h - TOP_H - STATUS_H;
+	const room = (open: boolean) => (open ? (between * 2) / 3 : between - TABS_H) - 2 * STAGE_PAD - NAV_H - LEGAL_H;
+	const tall = of(Math.max(0, Math.min(screen.h, room(false))));
+	const side = win.w - RAIL_W - PANEL_W > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
+	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? PANEL_W : 0);
+	return { layout: "wide", side, phone: of(phoneHeight({ w: stageW - 2 * STAGE_PAD, h: room(o.bottomOpen) }, screen)) };
 }
 
 /** The files portal's full width (its height is 150 at this width), and the room right of the phone it needs. */

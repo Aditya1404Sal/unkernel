@@ -2806,8 +2806,9 @@ panel's rows, tiles and settings with their components.
   green radial from #eef7f1 to #d9eadf with a 1 px edge #cfe3d6 (owner,
   2026-12-09); 12 px corners) and the column (`#android-column`,
   `Column.tsx`). `#android`'s `data-layout` is `setLayout()`'s
-  (`src/android-ui.ts`: `chooseLayout()` of `src/android-layout.ts`
-  for the window, `#android`'s border box, and the screen's native
+  (`src/android-ui.ts`: `chooseBench()` of `src/android-layout.ts`,
+  wide from a window of 900 x 560 px, for the window, `#android`'s
+  border box, and the screen's native
   size in CSS px, `nativeSize()`: its device pixels, raised to the
   1080 floor (`NATIVE_FLOOR`: a 480p or 720p phone is drawn as large as
   a 1080p one), over the device pixel ratio, the most the phone is drawn
@@ -2816,7 +2817,7 @@ panel's rows, tiles and settings with their components.
   changes; `web/test/android-layout.test.ts`,
   `web/test/android-ui.test.ts`):
   `wide`, the stage on the left and the column on the right, `--col`
-  wide (420 px, down to 340 px), with 16 px gutters and a 48 px gap,
+  420 px wide, with 16 px gutters and a 48 px gap,
   the page fixed and the column scrolling; or `stack`, the stage on
   top and the column under it, the page scrolling: before Start the
   stage is 260 px shorter than the window inside the gutters
@@ -3011,8 +3012,9 @@ panel's rows, tiles and settings with their components.
   boxes, `web/test/android-focus.test.ts`; Chrome's `reading-flow`
   orders each `display: contents` box apart and is not used): no element exists
   twice, and a window that crosses between the layouts keeps every
-  control and its state (`#cpus` is never remounted; a popover left open
-  closes as the page turns wide, `setLayout()`). More and Advanced are
+  control and its state (`#cpus` is never remounted; More's popover left
+  open becomes Settings as the page turns wide, `setLayout()`: a crossing
+  keeps the open panel, `bench.panel`). More and Advanced are
   toggles with `aria-expanded` (a second click closes). The popover
   follows the row in the page's order and takes the focus when it
   opens, so Tab goes from More into it; Esc (which gives the focus back
@@ -3050,14 +3052,16 @@ panel's rows, tiles and settings with their components.
   column's one-overlay rule (wide): the terminal's panel and the Get
   files panel (`#files-panel`) are overlays of the column (absolute,
   inset 0, opaque), the Control Center and the legal footer under them
-  inert (`Column.tsx` `covered`); at most one shows: Terminal closes Files (`showTerm`) and
-  Get files hides the terminal (`uiFiles`). Each scrolls the column to
+  inert (`Column.tsx` `covered`); Files is a side panel and the terminal
+  the bottom panel's tab (`bench`), so both can show, the terminal's
+  panel over Get files. Each scrolls the column to
   its top when it opens (`PhoneRow.tsx`), the column does not scroll while
   one shows, and the terminal's hidden panel stays laid out (`visibility: hidden`), so
-  wterm keeps its grid. The one-sheet rule (stacked): More's popover,
-  the Files sheet (`#files-sheet`) and the terminal's sheet show one at
-  a time, opening one closes the others (`openMore`, used by More and
-  by a share's joined step; `uiFiles`; `showTerm`); the terminal's sheet
+  wterm keeps its grid. The one-sheet rule (stacked): the side panels
+  (More's popover, the Files sheet `#files-sheet`, the drawer, Debug and
+  AI) and the terminal's sheet show one at a time, opening one closes
+  the others (`uiPanel` and `uiBottom`: `openMore`, used by More and by
+  a share's joined step; `uiFiles`; `showTerm`); the terminal's sheet
   only hides, its shell runs on.
   The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
   `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`

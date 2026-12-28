@@ -26,10 +26,12 @@
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
 // has claimed it (tab-phone.ts); the number comes first (uiPhoneNumber), and names the tab's start mark.
-// The saved-phones drawer (phones: open, its rows, its toast) shares the side column with the Debug panel and the AI
-// panel, one at a time (uiPhonesOpen, uiDebugOpen, uiAgentPanel); android.ts sets its rows (uiPhones) and its actions
-// (setPhonesApi), which PhonesDrawer.tsx calls through phonesApi. The AI panel reaches the AI's session and the link
-// through agentApi and agentLinkApi, as termApi.
+// What the workbench has open is one record, bench (uiPanel, uiBottom): the side panel, one at a time (Phones, Files,
+// Debug, AI, Internet, Settings; More in the phone layout), and the bottom panel's tab; the openers of v12's parts
+// (uiPhonesOpen, uiDebugOpen, uiAgentPanel, uiFiles, showTerm, openMore) and their views (phonesShown, debugShown,
+// agentShown, filesShown, termShown) read and write it. The saved-phones drawer's rows (uiPhones) and its actions
+// (setPhonesApi) are android.ts's, which PhonesDrawer.tsx calls through phonesApi. The AI panel reaches the AI's session
+// and the link through agentApi and agentLinkApi, as termApi.
 import { useSyncExternalStore } from "react";
 import type { AgentLink, LinkRow, LinkUi } from "./agent-link.ts";
 import type { AgentNet } from "./agent-net.ts";
@@ -41,7 +43,7 @@ import type { PhoneKey } from "./saved-phones.ts";
 import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
 import type { SharedFile } from "./android-files.ts";
-import { chooseLayout, type Size } from "./android-layout.ts";
+import { COLUMN_W, chooseBench, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
@@ -56,7 +58,7 @@ import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { markSetUp, setUpSeen } from "./agent-setup.ts";
 import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
-import { relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
+import { relayDown, relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
 	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices, savedRow, savingRow, switchingTitle,
@@ -85,12 +87,10 @@ export type ReportLinks = { mailto: string; gmail: string };
 export type TermShape = "pty" | "line";
 /** A line of the line console: a command as typed (after its prompt), the shell's output, or the page's own note. */
 export type ConsoleLine = { readonly id: number; readonly kind: "cmd" | "out" | "note"; readonly text: string };
-/** The root terminal as the page shows it: its session's state (termSession keeps it) and whether it shows. */
+/** The root terminal as the page shows it: its session's state (termSession keeps it); whether it shows is bench's (termShown). */
 export interface TermUi {
 	/** A machine runs that a shell can start in (termSession's ready). */
 	ready: boolean;
-	/** The panel or the sheet shows (showTerm, hideTerm). */
-	shown: boolean;
 	/** The shape of the session, once one started. */
 	shape: TermShape | null;
 	state: "none" | "opening" | "open" | "ended";
@@ -105,7 +105,7 @@ export interface TermUi {
 	ctrl: boolean;
 }
 /** No terminal yet. */
-export const TERM_NONE: TermUi = { ready: false, shown: false, shape: null, state: "none", note: null, running: false, cwd: "/", lines: [], ctrl: false };
+export const TERM_NONE: TermUi = { ready: false, shape: null, state: "none", note: null, running: false, cwd: "/", lines: [], ctrl: false };
 
 /** The sender's share card: the save for it, the share's own states, its end (`copy`: the save's `made`, for Download a copy). */
 export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: number; ms: number } | { stage: "ended"; text: string; copy?: string };
@@ -182,8 +182,8 @@ export interface PhoneDebug {
 	adb: AdbUi;
 	device: DeviceUi;
 }
-/** The Debug panel: open, on which tab, for the tab's phone number, and each phone's state. */
-export interface DebugUi { open: boolean; tab: DebugTab; phone: number; phones: Readonly<Record<number, PhoneDebug>> }
+/** The Debug panel: on which tab, for the tab's phone number, and each phone's state (bench.panel says whether it is open). */
+export interface DebugUi { tab: DebugTab; phone: number; phones: Readonly<Record<number, PhoneDebug>> }
 /** A phone with no Debug state yet. */
 export const PHONE_DEBUG_NONE: PhoneDebug = {
 	crashes: [], unseen: 0, app: null, apps: [], log: { app: null, lines: [], paused: false, filter: "" },
@@ -209,14 +209,36 @@ export interface AgentUi {
 	link: LinkUi | null; net: AgentNet["via"]; linked: boolean;
 }
 /**
- * The AI panel: open, for the tab's phone number, and each phone's state; whether this page passed the human check
- * (the mode goes on only after it), the last look for the relay on this computer (its /agent/: checkAgentRelay), and whether an AI has connected before (the stored set-up mark).
+ * The AI panel: for the tab's phone number, each phone's state; whether this page passed the human check (the mode goes
+ * on only after it), the last look for the relay on this computer (its /agent/: checkAgentRelay), and whether an AI has
+ * connected before (the stored set-up mark). bench.panel says whether it is open.
  */
-export interface AgentPanelUi { open: boolean; phone: number; phones: Readonly<Record<number, AgentUi>>; human: boolean; relay: AdbUi["relay"]; setUp: boolean }
+export interface AgentPanelUi { phone: number; phones: Readonly<Record<number, AgentUi>>; human: boolean; relay: AdbUi["relay"]; setUp: boolean }
 /** A phone with no AI state yet. */
 export const AGENT_NONE: AgentUi = { by: "person", state: "off", step: null, ask: null, steps: [], note: null, link: null, net: "none", linked: false };
 /** The steps a phone keeps; a step's and an ask's reason's most characters (code points). */
 export const AGENT_STEPS_MAX = 50, STEP_CHARS = 80, REASON_CHARS = 120;
+
+/** The workbench's side panels, one at a time: "more" is the phone layout's More (a wide page has Settings instead). */
+export type BenchPanel = "phones" | "files" | "debug" | "ai" | "net" | "settings" | "more";
+/** The bottom panel's tabs (the phone layout opens each as a sheet). */
+export type BottomTab = "logcat" | "crashes" | "terminal" | "steps" | "transfers";
+/** The notices: each is a v12 note, by its element's id. */
+export type NoticeId = "relay-down" | "android-error" | "fresh" | "saved" | "last-stopped" | "phones-warn" | "low-memory";
+/**
+ * What the workbench has open, its one record: the side panel (null: none), the bottom panel's tab and whether it is
+ * open, how the side panel meets the stage (chooseBench), whether the bell holds the notices (their stack hidden), the
+ * notices closed until their cause comes again, and the command list or the shortcuts list over the page.
+ */
+export interface BenchUi {
+	panel: BenchPanel | null;
+	bottom: BottomTab;
+	bottomOpen: boolean;
+	side: "push" | "overlay";
+	bell: boolean;
+	closed: readonly NoticeId[];
+	palette: "commands" | "keys" | null;
+}
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -231,8 +253,7 @@ export interface AndroidUi {
 	relayBack: boolean;
 	/** What's new has an entry this browser has not read: the brand row's sign (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
-	/** The settings popover is open, and its Advanced part. */
-	popover: boolean;
+	/** Advanced (This phone's fold) is open. */
 	advanced: boolean;
 	/** Install APK's label and progress while an install runs (the share of its bytes sent; null while none are), else null. */
 	apkBusy: { label: string; progress: number | null } | null;
@@ -265,9 +286,11 @@ export interface AndroidUi {
 	ran: Res | null;
 	/** The landing (the column's words, the circle in the screen) or the running phone (the column's panel, the row). */
 	phase: "landing" | "phone";
-	/** The phone beside the column ("wide", the column `column` px wide) or above it ("stack"); setLayout. */
+	/** The workbench ("wide": the column `column` px wide) or the phone layout ("stack"); setLayout. */
 	layout: "wide" | "stack";
 	column: number;
+	/** What the workbench has open (BenchUi). */
+	bench: BenchUi;
 	/**
 	 * The links of the report to the site's contact (reportLinks): a visit that cannot run shows them; the panel's Report
 	 * a problem makes them at its click.
@@ -350,8 +373,7 @@ export interface AndroidUi {
 	/** The files portal (PortalUi) and the message after a transfer (HudUi), else null. */
 	portal: PortalUi;
 	hud: HudUi | null;
-	/** The Files panel or sheet is open, on this tab, with this list (null: not read yet). */
-	filesOpen: boolean;
+	/** Files' tab and its list (null: not read yet); filesShown says whether the panel is open. */
 	filesTab: FilesTab;
 	filesList: FilesListUi | null;
 	/** Add files' label while files go in ("Sending 42%"), else null. */
@@ -382,11 +404,8 @@ export interface AndroidUi {
 	tab: TabPhone | null;
 	/** The Save card (null: closed). */
 	saveName: SaveNameUi | null;
-	/**
-	 * The saved-phones drawer: open (it shows while a phone is on the page, or on the landing when its Choose another
-	 * phone opened it, `landing`: phonesShown), its rows by version, its toast.
-	 */
-	phones: { open: boolean; landing: boolean; groups: readonly DrawerGroup[]; toast: string | null };
+	/** The saved-phones drawer's rows by version and its toast; phonesShown says whether it is open. */
+	phones: { groups: readonly DrawerGroup[]; toast: string | null };
 	/** Open here's question while this tab runs a phone (OpenQuestion, PhonesDrawer.tsx): the phone to open, its words. */
 	openAsk: { key: PhoneKey; title: string; note: string } | null;
 }
@@ -406,17 +425,17 @@ export type SwitchProgress = {
 };
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), popover: false, advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
-	copyText: null, layout: "stack", column: 0, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
-	portal: { kind: "closed" }, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
+	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { open: false, tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { open: false, phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
-	phones: { open: false, landing: false, groups: [], toast: null }, openAsk: null,
+	debug: { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
+	phones: { groups: [], toast: null }, openAsk: null,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -466,17 +485,26 @@ export const setRes = (res: Res) => androidUi.set({ res });
 export const setRan = (ran: Res | null) => androidUi.set({ ran });
 export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
-/** chooseLayout's pick (the side column as it is), set on a change: wide closes a popover, stacked an idle portal, and a
- * crossing hides the terminal, then tells its session (layoutChanged). */
+/** The page was measured once: its first layout is the load's. */
+let measured = false;
+/**
+ * chooseBench's pick, set on a change. The load opens Phones on a wide page (nothing in the phone layout). A crossing
+ * keeps the open panel (More turns into Settings on a wide page), closes an idle portal as the page stacks, and hides
+ * the terminal, then tells its session (layoutChanged), which ends a shell of the other layout's shape.
+ */
 export function setLayout(win: Size, screen: Size) {
-	const now = androidUi.get();
-	const { layout, column } = chooseLayout(win, screen, sideOpen(now));
-	if (now.layout === layout && now.column === column) return;
+	const now = androidUi.get(), b = now.bench;
+	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen });
+	const load = !measured;
+	measured = true;
 	const crossed = now.layout !== layout;
-	const idle = layout === "stack" && now.layout === "wide" && now.portal.kind === "open";
+	if (!crossed && b.side === side && !(load && layout === "wide")) return;
+	let panel = crossed && layout === "wide" && b.panel === "more" ? "settings" : b.panel;
+	if (load && layout === "wide") panel ??= "phones";
+	const idle = crossed && layout === "stack" && now.portal.kind === "open";
 	androidUi.set({
-		layout, column, ...(layout === "wide" ? { popover: false } : {}), ...(idle ? { portal: CLOSED } : {}),
-		...(crossed && now.term.shown ? { term: { ...now.term, shown: false } } : {}),
+		layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side, ...(crossed && termShown(now) ? { bottomOpen: false } : {}) },
+		...(idle ? { portal: CLOSED } : {}),
 	});
 	if (crossed) termApi()?.layoutChanged(layout);
 }
@@ -503,8 +531,8 @@ function beforeRelay(): RelayUse {
 	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
 	return localUse;
 }
-/** Opens the relay guide (RelaySheet.tsx), closing the popover; opened from About, its Close goes back to About. */
-export const openRelayGuide = () => androidUi.set({ popover: false, sheet: "relay", relayBack: androidUi.get().sheet === "about" });
+/** Opens Internet with the relay guide (RelaySheet.tsx) in view; opened from About, the guide's Close goes back to About. */
+export const openRelayGuide = () => androidUi.set((s) => ({ ...panelPatch(s, "net"), sheet: "relay", relayBack: s.sheet === "about" }));
 /** Closes the relay guide: back to About at its relay line when About opened it. */
 export const closeRelayGuide = () =>
 	androidUi.set(androidUi.get().relayBack ? { sheet: "about", aboutAt: "about-relay", relayBack: false } : { sheet: null, relayBack: false });
@@ -767,9 +795,10 @@ export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "lo
 const CLOSED: PortalUi = { kind: "closed" };
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
 export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
-/** The Files fields; opening Files closes More's popover and hides the terminal (its shell runs on): one at a time. */
-export const uiFiles = (f: Partial<Pick<AndroidUi, "filesOpen" | "filesTab" | "filesList" | "filesTile" | "filesSaving">>) =>
-	androidUi.set((s) => (f.filesOpen ? { ...f, popover: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) } : f));
+/** The Files fields; `filesOpen` opens the Files panel (uiPanel: one at a time) or closes it. */
+export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" | "filesList" | "filesTile" | "filesSaving"> & { filesOpen: boolean }>) {
+	androidUi.set((s) => ({ ...f, ...(filesOpen === undefined ? {} : filesOpen ? panelPatch(s, "files") : panelClosed(s, "files")) }));
+}
 /**
  * Opens the idle portal: by the tile, or by a file drag (`over`: the drag is on the portal). One a drag opened becomes
  * the tile's when the tile opens it too. A transfer's portal is left as it is.
@@ -811,12 +840,14 @@ export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout 
  * starts none: the panel or the sheet shows why it ended, and New shell starts the next.
  */
 export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || (t.state !== "ended" && t.shape !== termShapeFor(layout));
-/** Shows the terminal; More's popover and Files close (one at a time). */
-export const showTerm = () => androidUi.set((s) => ({ term: { ...s.term, shown: true }, popover: false, filesOpen: false }));
+/** The terminal shows: the bottom panel open on its tab (wide), or its sheet (the phone layout). */
+export const termShown = (s: AndroidUi) => s.bench.bottomOpen && s.bench.bottom === "terminal";
+/** Shows the terminal: its tab (wide, beside the side panel), or its sheet (the phone layout: one sheet at a time). */
+export const showTerm = () => uiBottom("terminal");
 /** Hides the terminal; its session goes on. */
-export const hideTerm = () => uiTerm({ shown: false });
-/** Opens More's popover (its button, a share's joined step): Files closes and the terminal hides (one at a time). */
-export const openMore = () => androidUi.set((s) => ({ popover: true, filesOpen: false, ...(s.term.shown ? { term: { ...s.term, shown: false } } : {}) }));
+export const hideTerm = () => androidUi.set((s) => (termShown(s) ? { bench: { ...s.bench, bottomOpen: false } } : {}));
+/** Opens More (its button, a share's joined step): in the phone layout its sheet, on a wide page Settings. */
+export const openMore = () => uiPanel("more");
 /** No shell can start now: no exec path, no running phone, the phone's session ended, or a save runs. */
 export const termOff = (s: AndroidUi) => !s.term.ready || s.runningSince === null || s.ended || s.saving;
 let termApiNow: TermApi | null = null;
@@ -835,18 +866,17 @@ export const agentApi = () => agentApiNow;
 /** No Debug panel now: no phone runs, the session ended, the exec path does not serve yet, or a share is received. */
 export const debugOff = (s: AndroidUi) => s.runningSince === null || s.ended || !s.term.ready || arrives(s.receive);
 /** The Debug panel shows: open, and not off. */
-export const debugShown = (s: AndroidUi) => s.debug.open && !debugOff(s);
-/**
- * The saved-phones drawer shows: open, while a phone is on the page (its label and More are there then), or on the
- * landing when the Continue card's Choose another phone opened it.
- */
-export const phonesShown = (s: AndroidUi) => s.phones.open && (s.phase === "phone" || (s.phase === "landing" && s.phones.landing));
+export const debugShown = (s: AndroidUi) => s.bench.panel === "debug" && !debugOff(s);
+/** The saved-phones drawer (Phones) shows: open, before Start and while a phone runs. */
+export const phonesShown = (s: AndroidUi) => s.bench.panel === "phones";
+/** The Files panel (a sheet in the phone layout) shows. */
+export const filesShown = (s: AndroidUi) => s.bench.panel === "files";
 /** A shared phone arrives in this tab: it shows no AI tile, panel or badge. */
 export const shareArrives = (s: AndroidUi) => arrives(s.receive);
 /** No AI tile or panel now: no phone runs, the session ended, or a share is received. */
 export const agentOff = (s: AndroidUi) => s.runningSince === null || s.ended || arrives(s.receive);
 /** The AI panel shows: open, and not off. */
-export const agentShown = (s: AndroidUi) => s.agent.open && !agentOff(s);
+export const agentShown = (s: AndroidUi) => s.bench.panel === "ai" && !agentOff(s);
 /** The side column (#side) is open: it shows the Debug panel, the saved-phones drawer or the AI panel. */
 export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s) || agentShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
@@ -860,34 +890,76 @@ const crashesShow = (s: AndroidUi, phone: number) => debugShown(s) && s.debug.ta
 /** The debug state with phone `phone`'s changed by `patch`. */
 const withPhone = (s: AndroidUi, phone: number, patch: Partial<PhoneDebug>): DebugUi =>
 	({ ...s.debug, phones: { ...s.debug.phones, [phone]: { ...phoneDebugOf(s, phone), ...patch } } });
-/** Opens the panel on Crashes (its badge cleared; More's popover and the drawer close), unless it is off; or closes it. */
-export function uiDebugOpen(open: boolean) {
-	androidUi.set((s): Partial<AndroidUi> => {
-		if (!open) return { debug: { ...s.debug, open: false } };
-		if (debugOff(s)) return {};
-		return {
-			popover: false, phones: { ...s.phones, open: false }, agent: { ...s.agent, open: false },
-			debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), open: true, tab: "crashes" },
-		};
-	});
-}
+/** Opens the Debug panel on Crashes (its badge cleared), unless it is off; or closes it. */
+export const uiDebugOpen = (open: boolean) => (open ? uiPanel("debug") : androidUi.set((s) => panelClosed(s, "debug")));
+/** Opens the saved-phones drawer (Phones), or closes it. */
+export const uiPhonesOpen = (open: boolean) => (open ? uiPanel("phones") : androidUi.set((s) => panelClosed(s, "phones")));
+/** Opens the AI panel, unless it is off; or closes it. */
+export const uiAgentPanel = (open: boolean) => (open ? uiPanel("ai") : androidUi.set((s) => panelClosed(s, "ai")));
+
+/** The panel `p` opens as on a page of `layout`: More is the phone layout's, a wide page has Settings in its place. */
+const panelFor = (p: BenchPanel, layout: AndroidUi["layout"]): BenchPanel => (p === "more" && layout === "wide" ? "settings" : p);
 /**
- * Opens the saved-phones drawer (More's popover, the Debug panel and the AI panel close: it takes the side column), or
- * closes it; `landing`: from the Continue card, so it shows on the landing too.
+ * Opens side panel `p` (null: none) in place of the open one, unless it is off (Debug, AI: debugOff, agentOff); Debug
+ * opens on Crashes, its badge cleared. In the phone layout a panel is a sheet: a bottom tab's sheet closes.
  */
-export function uiPhonesOpen(open: boolean, landing = false) {
-	androidUi.set((s): Partial<AndroidUi> => (open
-		? { popover: false, debug: { ...s.debug, open: false }, agent: { ...s.agent, open: false }, phones: { ...s.phones, open: true, landing } }
-		: { phones: { ...s.phones, open: false, landing: false } }));
+function panelPatch(s: AndroidUi, p: BenchPanel | null): Partial<AndroidUi> {
+	const panel = p && panelFor(p, s.layout);
+	if ((panel === "debug" && debugOff(s)) || (panel === "ai" && agentOff(s))) return {};
+	const bench = { ...s.bench, panel, ...(panel && s.layout === "stack" ? { bottomOpen: false } : {}) };
+	return { bench, ...(panel === "debug" ? { debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), tab: "crashes" as const } } : {}) };
 }
-/** Opens the AI panel (More's popover, the Debug panel and the drawer close), unless it is off; or closes it. */
-export function uiAgentPanel(open: boolean) {
-	androidUi.set((s): Partial<AndroidUi> => {
-		if (!open) return { agent: { ...s.agent, open: false } };
-		if (agentOff(s)) return {};
-		return { popover: false, debug: { ...s.debug, open: false }, phones: { ...s.phones, open: false, landing: false }, agent: { ...s.agent, open: true } };
-	});
+/** Closes side panel `p` if it is the open one. */
+const panelClosed = (s: AndroidUi, p: BenchPanel): Partial<AndroidUi> => (s.bench.panel === panelFor(p, s.layout) ? { bench: { ...s.bench, panel: null } } : {});
+/** Opens side panel `p` in place of the open one (null closes it): one at a time. */
+export const uiPanel = (p: BenchPanel | null) => androidUi.set((s) => panelPatch(s, p));
+/** A press on panel `p`'s control: opens it, or closes it when it is the open one. */
+export const uiPanelToggle = (p: BenchPanel) => androidUi.set((s) => (s.bench.panel === panelFor(p, s.layout) ? panelClosed(s, p) : panelPatch(s, p)));
+/** More closes if it is open (a part of it that opens a sheet or a popover over the page): a patch for androidUi.set. */
+export const moreClosed = (s: AndroidUi): Partial<AndroidUi> => panelClosed(s, "more");
+/**
+ * Shows the bottom panel's tab `t`, the panel open (`open`) or closed. On a wide page it is beside the side panel; in
+ * the phone layout the tab is a sheet, and the side panel's closes.
+ */
+export function uiBottom(t: BottomTab, open = true) {
+	androidUi.set((s) => ({ bench: { ...s.bench, bottom: t, bottomOpen: open, ...(open && s.layout === "stack" ? { panel: null } : {}) } }));
 }
+/** A press on tab `t`: opens the bottom panel on it, or closes the panel when it shows `t`. */
+export function uiBottomToggle(t: BottomTab) {
+	const b = androidUi.get().bench;
+	uiBottom(t, !(b.bottomOpen && b.bottom === t));
+}
+/** Opens the command list or the shortcuts list (null: neither). */
+export const uiPalette = (palette: BenchUi["palette"]) => androidUi.set((s) => ({ bench: { ...s.bench, palette } }));
+/** The status bar's bell: hides the notices' stack behind it, or shows it again. */
+export const uiBell = () => androidUi.set((s) => ({ bench: { ...s.bench, bell: !s.bench.bell } }));
+/** Closes notice `id` until its cause comes again. */
+export const uiNoticeClose = (id: NoticeId) => androidUi.set((s) => (s.bench.closed.includes(id) ? {} : { bench: { ...s.bench, closed: [...s.bench.closed, id] } }));
+/** The landing offers Start and no last-stopped notice is there, or due (Page.tsx's low-memory warning waits for it). */
+const offersStart = (s: AndroidUi) =>
+	s.phase === "landing" && !s.lastStopped && !s.lastStoppedPending && (s.circle.kind === "checking" || s.circle.kind === "downloading" || s.circle.kind === "ready");
+/** Each notice's cause in the store (null: none). The low-memory warning's other part, the browser's memory, stays the same in a visit. */
+const CAUSES: Record<NoticeId, (s: AndroidUi) => unknown> = {
+	"relay-down": (s) => (s.relay && relayDown(s.relay.use, s.net) ? s.relay.use : null),
+	"android-error": (s) => s.error,
+	fresh: (s) => s.fresh,
+	saved: (s) => s.saved,
+	"last-stopped": (s) => (s.phase === "landing" ? s.lastStopped : null),
+	"phones-warn": (s) => s.phonesWarn,
+	"low-memory": (s) => (offersStart(s) || null),
+};
+/** What notice `id` is about now (null: nothing): a new value is the cause coming again. */
+export const noticeCause = (s: AndroidUi, id: NoticeId): unknown => CAUSES[id](s);
+const NOTICE_IDS = Object.keys(CAUSES) as NoticeId[];
+// A closed notice comes back when its cause comes again: its close is forgotten once its cause changes (it went, or a
+// new one took its place).
+let causes = NOTICE_IDS.map((id) => noticeCause(androidUi.get(), id));
+androidUi.subscribe(() => {
+	const s = androidUi.get(), now = NOTICE_IDS.map((id) => noticeCause(s, id));
+	const changed = NOTICE_IDS.filter((_, i) => now[i] !== causes[i]);
+	causes = now;
+	if (s.bench.closed.some((id) => changed.includes(id))) androidUi.set({ bench: { ...s.bench, closed: s.bench.closed.filter((id) => !changed.includes(id)) } });
+});
 /** The drawer's rows (android.ts, at each refresh). */
 export const uiPhones = (groups: readonly DrawerGroup[]) => androidUi.set((s) => ({ phones: { ...s.phones, groups } }));
 /** How long the drawer's toast shows. */

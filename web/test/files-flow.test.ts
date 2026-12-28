@@ -105,7 +105,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 /** A flow on a fresh store, with mock timers from t = 0, its options recorded. */
 function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy?: () => string | undefined; ready?: boolean } = {}) {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	androidUi.set({ portal: CLOSED, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null, popover: false });
+	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null }));
 	const g = fakeGuest();
 	const status: Record<string, string> = {};
 	const lines: Array<[string, string | null]> = [];
@@ -126,7 +126,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	});
 	t.after(() => {
 		off();
-		androidUi.set({ portal: CLOSED, hud: null, filesOpen: false, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null });
+		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null }));
 	});
 	const o: FilesOptions = {
 		status: (k, v) => {

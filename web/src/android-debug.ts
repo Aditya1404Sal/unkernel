@@ -114,7 +114,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	let picked = false;
 	/** Bumped by installed(): a LAST_APP_SH answer that started before it is stale. */
 	let gen = 0;
-	let open = androidUi.get().debug.open;
+	let open = androidUi.get().bench.panel === "debug";
 	/** Live log lines not yet in the store, and those that came while paused. */
 	let pending: LogLine[] = [], paused: LogLine[] = [], queued = false;
 	/** The newest line the live log took of `uid`: a restarted reader drops its replay up to it (kept through Clear). */
@@ -413,7 +413,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	}
 
 	androidUi.subscribe(() => {
-		const now = androidUi.get().debug.open;
+		const now = androidUi.get().bench.panel === "debug";
 		if (now === open) return;
 		open = now;
 		if (open) {

@@ -21,7 +21,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import { freeBytes, saveRoomAfter } from "./android-apk.ts";
 import { Cancelled, FILES_MARGIN, TooBigToRead, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
 import { DATA_RAW_MAX } from "./android-manifest.ts";
-import { androidUi, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
+import { androidUi, filesShown, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
 	FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
 	saveFailed, saveRoomLost, sendingTile, tooBigText, type FilesTab, type HudFor,
@@ -220,7 +220,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	/** Reads the open tab again after files landed, keeping its shown list until the answer. */
 	const reread = () => {
 		const s = androidUi.get();
-		if (s.filesOpen) void read(s.filesTab, true);
+		if (filesShown(s)) void read(s.filesTab, true);
 	};
 
 	async function sendIn(files: readonly File[], r: FilesRun) {

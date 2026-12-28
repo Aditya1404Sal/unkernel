@@ -7,10 +7,10 @@
 //   the portal's Esc leaves it alone) and gives the focus back to #row-getfiles.
 // - FilesSheet (#files-sheet), on a stacked page: More's popover rules (a bottom sheet below 640 px) with the Add files
 //   box (#files-add, which clicks #filesinput), GET_FILES_HEAD and the list; Esc or a press outside closes it.
-// PhoneRow.tsx has the tiles and #filesinput; the store's filesOpen says which shell shows.
+// PhoneRow.tsx has the tiles and #filesinput; the store's filesShown (and the layout) says which shell shows.
 import { useEffect, useRef, type KeyboardEvent as ReactKey } from "react";
 import { relParts, type SharedFile } from "../../android-files.ts";
-import { filesApi, filesOff, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
+import { filesApi, filesOff, filesShown, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
 import {
 	ADD_BOX_NOTE, ADD_FILES_LABEL, CLOSE_LABEL, FILES_EMPTY, FILES_KEEP, FILES_LABEL, FILES_LEAD, FILES_READING, FILES_TABS, GET_FILES_HEAD, GET_FILES_LABEL,
@@ -85,7 +85,7 @@ export function FilesList() {
 
 /** The Get files panel over the wide column. */
 export function FilesPanel() {
-	const open = useAndroidUi((s) => s.filesOpen && s.layout === "wide");
+	const open = useAndroidUi((s) => filesShown(s) && s.layout === "wide");
 	const box = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (open) box.current?.focus({ preventScroll: true });
@@ -109,7 +109,7 @@ export function FilesPanel() {
 
 /** The Files sheet on a stacked page. */
 export function FilesSheet() {
-	const open = useAndroidUi((s) => s.filesOpen && s.layout === "stack");
+	const open = useAndroidUi((s) => filesShown(s) && s.layout === "stack");
 	const box = useRef<HTMLDivElement>(null);
 	const inside = (t: EventTarget | null) => t instanceof Element && (!!box.current?.contains(t) || !!t.closest("#row-files, dialog"));
 	useOutsidePress(inside, (e) => {
