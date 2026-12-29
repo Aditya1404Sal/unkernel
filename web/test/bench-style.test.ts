@@ -104,6 +104,7 @@ const SIGNALS: Record<string, string[]> = {
 	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i"],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i'],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
+	"--warn-text": ["#android #android-settings .b-warn-line"],
 };
 
 /** The sheets in the order the page loads them (android-main.tsx), comments out; a rule's place is [sheet, index]. */

@@ -26,6 +26,7 @@ import {
 } from "../src/android-ui.ts";
 import { lanPhones, runningPhones } from "../src/phone-locks.ts";
 import { SITE } from "../src/wasmdroid.ts";
+import { fakeAt, fakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
 
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
@@ -493,8 +494,7 @@ test("net: the three cards, and Your server's address field with Use", async (t)
 	assert.ok(page.includes('id="relay-restart"'));
 	// The field is an input: Esc there stays the field's (SidePanel's escCloses), Internet stays open.
 	const { escCloses } = await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url)) as { escCloses: (e: unknown) => boolean };
-	type El = { tagName: string; closest(sel: string): El | null };
-	const field: El = { tagName: "INPUT", closest: (sel) => (sel.split(",").map((x) => x.trim()).includes("input") ? field : null) };
+	const field = fakeEl("input#relay-url.field.h-7.px-2[type=text]", fakeAt("section#net-panel.b-panel", "div#relay-server-more.cc-choice-more"));
 	assert.equal(escCloses({ key: "Escape", defaultPrevented: false, target: field }), false);
 });
 

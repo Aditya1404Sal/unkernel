@@ -22,8 +22,11 @@ function closePanel(back: string) {
 	document.getElementById(back)?.focus({ preventScroll: true });
 }
 
-/** Esc closes the open panel, but not from a field (a search field clears, a name edit cancels) or once a part took it; a radio's or checkbox's does. */
-export const escCloses = (e: { key: string; defaultPrevented: boolean; target: EventTarget | null }) => e.key === "Escape" && !e.defaultPrevented && (!isField(e.target) || isToggle(e.target));
+/** A select: closed, Esc means nothing to it (open, its list takes Esc and the page never sees it). */
+const isSelect = (t: EventTarget | null) => typeof (t as Element | null)?.closest === "function" && !!(t as Element).closest("select");
+/** Esc closes the open panel, but not from a text field (a search field clears, a name edit cancels) or once a part took it; a radio's, checkbox's or select's does. */
+export const escCloses = (e: { key: string; defaultPrevented: boolean; target: EventTarget | null }) =>
+	e.key === "Escape" && !e.defaultPrevented && (!isField(e.target) || isToggle(e.target) || isSelect(e.target));
 
 /** A panel: `id` its region, `back` its rail button; `close` the class its Close keeps for a script that finds it; `tools` in its head before Close. */
 function Panel({ id, back, p, name, close = "", tools, children }: { id: string; back: string; p: RailPanel; name: string; close?: string; tools?: ReactNode; children: ReactNode }) {

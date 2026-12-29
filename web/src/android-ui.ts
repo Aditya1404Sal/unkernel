@@ -588,9 +588,13 @@ export const uiPieces = (pieces: AndroidUi["pieces"]) => androidUi.set({ pieces 
 export function reloadWith(next: Next) {
 	if (writesSaved()) return uiToast({ msg: SAVE_HOLDS, stay: true });
 	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
+	flagAndReload(next, () => location.reload());
+}
+/** reloadFor's flag and `reload`; a browser that refuses the page's storage (even its getters throw) gets NO_STORAGE. */
+function flagAndReload(next: Next, reload: () => void) {
 	let ok: boolean;
 	try {
-		ok = reloadFor(next, sessionStorage, localStorage, startMarkOf(androidUi.get().debug.phone), () => location.reload());
+		ok = reloadFor(next, sessionStorage, localStorage, startMarkOf(androidUi.get().debug.phone), reload);
 	} catch {
 		ok = false;
 	}
@@ -598,9 +602,7 @@ export function reloadWith(next: Next) {
 }
 /** The running phone's Kind change: chooseKind's, and the next load starts at once, as a screen change's does. */
 export function restartAsKind(kind: Variant): void {
-	chooseKind(kind, (href) => {
-		if (!reloadFor("start", sessionStorage, localStorage, startMarkOf(androidUi.get().debug.phone), () => location.assign(href))) androidUi.set({ noStorage: true });
-	});
+	chooseKind(kind, (href) => flagAndReload("start", () => location.assign(href)));
 }
 /** Opens What's new and marks its newest entry read (the brand row's link, Settings' row); `also`: what closes with it. */
 export function openNews(also: (s: AndroidUi) => Partial<AndroidUi> = () => ({})) {

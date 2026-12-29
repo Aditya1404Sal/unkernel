@@ -2841,9 +2841,9 @@ panel's rows, tiles and settings with their components.
     `#android-settings`); the open one is `data-on`, the others inert and
     not shown (the store's `bench.panel`, one at a time). Each has a head
     with its name and Close; Close, or Esc inside it, closes it and gives
-    the focus back to its rail button (Esc in a field does not: a search
-    field clears, a name edit cancels; `escCloses`, which a radio or a
-    checkbox passes). Wide, it pushes the stage
+    the focus back to its rail button (Esc in a text field does not: a
+    search field clears, a name edit cancels; `escCloses`, which a radio, a
+    checkbox or a closed select passes). Wide, it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
@@ -3069,7 +3069,8 @@ panel's rows, tiles and settings with their components.
     `#android-ask-cancel` or Esc), CPUs (`CpuSeg.tsx`'s 4 | 8, a view of
     the hidden native select `#cpus`), Screen,
     Kind (17 while a phone runs; Restart's question, then `restartAsKind`),
-    the amber restart line and Theme (Auto, Dark, Light). This browser: each
+    the amber restart line (only while a phone runs) and Theme (Auto, Dark,
+    Light). This browser: each
     served version's download with its size (`storedBytes`, read while the
     panel shows; the running one's as Delete download counts it, with
     `#settings-delete-download`, which opens This phone's Advanced and presses

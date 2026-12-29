@@ -13,6 +13,7 @@ import { settingsMatch } from "../src/settings-search.ts";
 import { androidUi, uiDeletes, uiDownloads, uiPhones, uiTheme, restartAsKind } from "../src/android-ui.ts";
 import { NEXT_KEY } from "../src/wasmdroid-delete.ts";
 import { DELETE_EVERYTHING_LABEL, PHONE_RESTART_NOTE, deleteAsk, deleteSavesLine, settingsNone } from "../src/wasmdroid-text.ts";
+import { fakeAt, fakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
 
 const panel = await loadTsx(new URL("../src/components/android/SettingsPanel.tsx", import.meta.url)) as {
@@ -83,6 +84,12 @@ test("settings: the restart line is amber and the only amber in the panel", (t) 
 	// It goes with CPUs, Screen and Kind.
 	assert.match(draw("dark"), /<p class="b-warn-line" hidden="">/);
 	assert.match(draw("kind"), /<p class="b-warn-line">/);
+	// Before Start nothing restarts: CPUs shows, and no amber does.
+	androidUi.set(LANDS);
+	const landing = draw();
+	assert.ok(shown(landing).includes("cpus"));
+	assert.match(landing, /<p class="b-warn-line" hidden="">/);
+	assert.match(draw("cpu"), /<p class="b-warn-line" hidden="">/, "nor when the search finds CPUs");
 });
 
 test("settings: Delete download shows only on the version this tab runs", (t) => {
@@ -125,17 +132,19 @@ test("settings: the saved phones' total", (t) => {
 	assert.match(draw(), /<span class="b-mono">2 · 1\.1 GB</);
 });
 
-test("Esc: on a radio or a checkbox it closes the panel, in the search field it clears the text and never closes the panel", async () => {
+test("Esc: on a radio, a checkbox or a closed select it closes the panel, in the search field it clears the text and never closes the panel", async () => {
 	const { escCloses } = await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url)) as { escCloses: (e: unknown) => boolean };
-	type El = { closest(sel: string): El | null };
-	const input = (type: string): El => {
-		const el: El = { closest: (sel) => (sel.split(",").map((x) => x.trim()).some((s) => s === "input" || s === `input[type=${type}]`) ? el : null) };
-		return el;
-	};
-	const esc = (target: El) => escCloses({ key: "Escape", defaultPrevented: false, target });
-	assert.equal(esc(input("radio")), true, "Theme's radios");
-	assert.equal(esc(input("checkbox")), true);
-	assert.equal(esc(input("search")), false, "the search field, with text or empty");
+	const settings = fakeAt("div#android", "aside.b-side", "section#android-settings.b-panel");
+	const esc = (spec: string) => escCloses({ key: "Escape", defaultPrevented: false, target: fakeEl(spec, settings) });
+	assert.equal(esc("input#look-dark.sr-only[type=radio]"), true, "Theme's radios");
+	assert.equal(esc("input[type=checkbox]"), true);
+	assert.equal(esc("select.field.dbg-pick"), true, "a closed select (Debug's app picker, Device's selects): its open list takes Esc itself");
+	assert.equal(esc("input.field.b-search[type=search]"), false, "the search field, with text or empty");
+	assert.equal(esc("input.field[type=text]"), false);
+	assert.equal(esc("textarea"), false);
+	assert.equal(esc("button.b-set-row"), true);
+	// A terminal's input is the guest's, not a field of the page's: the panel closes as for a button.
+	assert.equal(escCloses({ key: "Escape", defaultPrevented: false, target: fakeEl("textarea", fakeAt("div.term-pty")) }), true);
 	let cleared = 0, prevented = 0;
 	const press = (key: string, q: string) => panel.searchKey({ key, preventDefault: () => prevented++ }, q, () => cleared++);
 	press("Escape", "dark");
@@ -162,6 +171,11 @@ test("a Kind change: the next load starts at once on the other kind, as a screen
 	restartAsKind("lite");
 	assert.deepEqual([local.m.get("wasmdroid.kind"), session.m.get(NEXT_KEY), went.length], ["lite", "start", 1]);
 	assert.ok(!went[0]!.includes("cpus="), "the kind's own CPUs");
+	// A browser that refuses the page's storage (its getters throw): no reload, and the page says why, as reloadWith does.
+	for (const k of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, k, { get: () => { throw new DOMException("refused", "SecurityError"); }, configurable: true });
+	androidUi.set({ ...RUNS, kind: "full", share: null, noStorage: false });
+	assert.doesNotThrow(() => restartAsKind("lite"));
+	assert.deepEqual([went.length, androidUi.get().noStorage], [1, true]);
 });
 
 test("settings: CPUs is New phone's 4 | 8 view of #cpus, which stays one hidden select", (t) => {

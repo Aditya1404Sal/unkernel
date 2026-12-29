@@ -20,6 +20,7 @@ import {
 	ABOUT_SECTIONS, DCIM_LABEL, FILES_DROP, FILES_EMPTY, FILES_READING, GET_LABEL, GET_ZIP_LABEL, GETTING_LABEL, getFolderLabel, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS,
 	thisAndroid, thisSetup, type FilesTab,
 } from "../src/wasmdroid-text.ts";
+import { fakeAt, fakeEl, type FakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -620,7 +621,12 @@ test("tabs: the start mark is startMarkOf(n)", () => {
 	assert.match(mark, /localStorage\.removeItem\(startMarkOf\(tabN\)\)/);
 	assert.match(src, /staleStart\(localStorage\.getItem\(startMarkOf\(n\)\), Date\.now\(\)\)/);
 	assert.ok(!/reloadFor\([^)]*START_MARK/.test(src));
-	assert.match(readFileSync(`${web}src/android-ui.ts`, "utf8"), /reloadFor\(next, sessionStorage, localStorage, startMarkOf\(androidUi\.get\(\)\.debug\.phone\), \(\) => location\.reload\(\)\)/);
+	// Each reload of the page's (reloadWith, restartAsKind) removes the tab's own mark.
+	const ui = readFileSync(`${web}src/android-ui.ts`, "utf8");
+	assert.equal(ui.match(/reloadFor\(/g)?.length, 1);
+	assert.match(ui, /reloadFor\(next, sessionStorage, localStorage, startMarkOf\(androidUi\.get\(\)\.debug\.phone\), reload\)/);
+	assert.match(ui, /flagAndReload\(next, \(\) => location\.reload\(\)\)/);
+	assert.match(ui, /flagAndReload\("start", \(\) => location\.assign\(href\)\)/);
 	assert.ok(!/\bSTART_MARK\b/.test(readFileSync(`${web}src/wasmdroid-delete.ts`, "utf8")), "deleteStored clears the mark it is given");
 });
 
@@ -1288,14 +1294,14 @@ test("ids: the removed ids (#row-getfiles, #row-addfiles, #row-look) are named n
 		for (const id of ["row-getfiles", "row-addfiles", "row-look"]) assert.ok(!readFileSync(f, "utf8").includes(id), `${f} names #${id}`);
 });
 
-test("focus: Esc in a field of a side panel keeps the panel open; the field's own Esc still runs", async () => {
+test("focus: Esc in a text field of a side panel keeps the panel open; the field's own Esc still runs", async () => {
 	const { escCloses } = (await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url))) as { escCloses: (e: { key: string; defaultPrevented: boolean; target: unknown }) => boolean };
-	// An element as focus.ts reads it: closest() of a plain tag list.
-	type El = { tagName: string; closest(sel: string): El | null };
-	const el = (tag: string): El => ({ tagName: tag.toUpperCase(), closest: (sel) => (sel.split(",").map((x) => x.trim()).includes(tag) ? el(tag) : null) });
-	const esc = (target: El, defaultPrevented = false) => ({ key: "Escape", defaultPrevented, target });
+	const panel = fakeAt("div#android", "aside.b-side", "section#phones-panel.b-panel");
+	const el = (spec: string) => fakeEl(spec, panel);
+	const esc = (target: FakeEl, defaultPrevented = false) => ({ key: "Escape", defaultPrevented, target });
 	assert.equal(escCloses(esc(el("button"))), true, "on a button, Esc closes the panel");
-	for (const tag of ["input", "select", "textarea"]) assert.equal(escCloses(esc(el(tag))), false, `in a field (${tag}) it does not`);
+	for (const spec of ["input.field.ph-input[type=text]", "input[type=search]", "textarea", "div[contenteditable]"]) assert.equal(escCloses(esc(el(spec))), false, `in a text field (${spec}) it does not`);
+	assert.equal(escCloses(esc(el("select.field"))), true, "a closed select has no Esc of its own");
 	assert.equal(escCloses({ ...esc(el("button")), key: "Enter" }), false);
 	assert.equal(escCloses(esc(el("button"), true)), false, "a part that took Esc keeps it");
 	// Device's place search fields are search fields: Esc clears them, as the browser does.
@@ -1427,13 +1433,15 @@ test("names: This phone's name and a drawer row's Rename are one edit (useNameEd
 	assert.match(row, /const edit = useNameEdit\(row\.name, row\.key\.v, names, \(n\) => phonesApi\(\)\?\.rename\(row\.key, n\) \?\? Promise\.resolve\(null\), \(\) => end\(renameBtn\)\);/);
 });
 
-test("this phone: Esc on the name edit's Save or Cancel cancels the edit, not the panel", () => {
+test("this phone: Esc on the name edit's Save or Cancel cancels the edit, not the panel", async () => {
 	// The field's Esc stops at the field; the buttons' Esc reaches the edit's box, which cancels it and marks the key
 	// taken, so the side panel's Esc (which skips a taken one) leaves Phones open.
 	const name = component("PhoneName.tsx");
 	assert.match(name, /<div className="b-name-edit" onKeyDown=\{\(e\) => \{\n\t+if \(e\.key !== "Escape"\) return;\n\t+e\.preventDefault\(\);\n\t+edit\.cancel\(\);\n\t+\}\}>/);
 	ordered(name, ['<div className="b-name-edit"', "<NameInput ", ">{SAVE_LABEL}</button>", ">{CANCEL_LABEL}</button>"]);
-	assert.match(component("SidePanel.tsx"), /export const escCloses = [^\n]*e\.key === "Escape" && !e\.defaultPrevented/);
+	const { escCloses } = (await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url))) as { escCloses: (e: unknown) => boolean };
+	const save = fakeEl("button.b-btn.small.primary", fakeAt("section#phones-panel.b-panel", "div.b-name-edit", "div.b-name-bar"));
+	assert.equal(escCloses({ key: "Escape", defaultPrevented: true, target: save }), false, "the edit took it");
 });
 
 test("phones: the panel's foot is Load from file · about 400 MB once, before Start only, its ids rendered once", () => {

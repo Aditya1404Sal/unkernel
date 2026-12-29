@@ -150,7 +150,8 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 							</div>
 						</div>
 					)}
-					<p className="b-warn-line" hidden={!(show.cpus || show.screen || show.kind)}>{PHONE_RESTART_NOTE}</p>
+					{/* Only while a phone runs: before Start nothing restarts. */}
+					<p className="b-warn-line" hidden={phase !== "phone" || !(show.cpus || show.screen || show.kind)}>{PHONE_RESTART_NOTE}</p>
 					<div role="radiogroup" aria-labelledby="look-label" className="cc-card-row" data-row="theme" hidden={!show.theme}>
 						<span id="look-label">{THEME_LABEL}</span>
 						<span className="b-seg">
