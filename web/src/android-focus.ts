@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A grid panel's Tab order (no part uses it since the workbench frame). Its two groups' boxes are `display: contents`, so the page's
-// own order (and CSS reading-flow, which orders each box apart) runs one group after the other; Tab follows the
-// panel's rows instead. Pure order, no DOM: the component measures the boxes.
+// Keyboard order, with no DOM: a row of tabs' arrow keys (rovingStep, the bottom panel's tabs), and a grid panel's Tab
+// order by its rows (readingOrder, tabStep; the component measures the boxes).
 export type Box = { top: number; bottom: number; left: number };
 
 /**
@@ -34,4 +33,17 @@ export function readingOrder(boxes: readonly Box[]): number[] {
 export function tabStep(at: number, n: number, back: boolean): number | "out" {
 	const to = at + (back ? -1 : 1);
 	return to < 0 || to >= n ? "out" : to;
+}
+
+/**
+ * Where an arrow key moves along a row of `n` tabs from `at` (-1: none has the focus): Left and Right wrap, Home and End
+ * go to the ends; null for any other key or an empty row.
+ */
+export function rovingStep(at: number, n: number, key: string): number | null {
+	if (n <= 0) return null;
+	if (key === "Home") return 0;
+	if (key === "End") return n - 1;
+	if (key === "ArrowRight") return at < 0 ? 0 : (at + 1) % n;
+	if (key === "ArrowLeft") return at < 0 ? n - 1 : (at + n - 1) % n;
+	return null;
 }

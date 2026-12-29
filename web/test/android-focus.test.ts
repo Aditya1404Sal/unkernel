@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus } from "../src/agent-badge.ts";
-import { readingOrder, tabStep, type Box } from "../src/android-focus.ts";
+import { readingOrder, rovingStep, tabStep, type Box } from "../src/android-focus.ts";
 
 const L = 1004, R = 1218, OFF = 1348;
 const box = (top: number, bottom: number, left = L): Box => ({ top, bottom, left });
@@ -141,3 +141,17 @@ test("focus: a card that goes by itself (the AI left, its time passed, the ask's
 	assert.match(badge, /onBlur=\{\(e\) => void \(inCard\.current = !!b\.card && !!bar\.current\?\.contains\(e\.relatedTarget as Node \| null\)\)\}/);
 });
 
+
+test("rovingStep: arrows move along a row of tabs and wrap; Home and End go to the ends; other keys do nothing", () => {
+	assert.deepEqual(["ArrowRight", "ArrowLeft", "Home", "End"].map((k) => rovingStep(0, 4, k)), [1, 3, 0, 3]);
+	assert.deepEqual(["ArrowRight", "ArrowLeft"].map((k) => rovingStep(3, 4, k)), [0, 2]);
+	assert.deepEqual([rovingStep(1, 4, "Enter"), rovingStep(1, 4, "Tab"), rovingStep(0, 0, "ArrowRight")], [null, null, null]);
+	assert.equal(rovingStep(-1, 3, "ArrowRight"), 0, "from no tab, the first");
+	// The bottom panel's tabs: one in the Tab order (the shown one, else the first that is on); the arrows move the focus
+	// along those that are on and show the reached tab while the panel is open.
+	const bottom = readFileSync(new URL("../src/components/android/BottomPanel.tsx", import.meta.url), "utf8");
+	assert.match(bottom, /<div className="b-tabs" role="toolbar" aria-label=\{BOTTOM_TABS_LABEL\} onKeyDown=\{keys\}>/);
+	assert.match(bottom, /tabIndex=\{rover \? 0 : -1\}/);
+	assert.match(bottom, /const to = rovingStep\(at, on\.length, e\.key\);/);
+	assert.match(bottom, /if \(androidUi\.get\(\)\.bench\.bottomOpen\) showTab\(t\);/);
+});

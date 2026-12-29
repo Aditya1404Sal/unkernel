@@ -608,6 +608,9 @@ export const RESUME_LABEL = "Resume";
 export const CLEAR_LABEL = "Clear";
 export const LOG_LIVE = "Live";
 export const LOG_PAUSED = "Paused";
+/** The side panel's and the bottom panel's tab row's names for screen readers (the rail is "Panels"). */
+export const SIDE_LABEL = "Side panel";
+export const BOTTOM_TABS_LABEL = "Bottom panel tabs";
 /** Logcat's state while no reader runs (no app yet, or the reader stopped). */
 export const LOG_OFF = "Off";
 export const LOG_LINES_LABEL = "Log lines";

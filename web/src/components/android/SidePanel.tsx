@@ -8,7 +8,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { panelShown, uiPanel, useAndroidUi } from "../../android-ui.ts";
-import { CLOSE_LABEL, RAIL_NAMES, THIS_PHONE } from "../../wasmdroid-text.ts";
+import { CLOSE_LABEL, RAIL_NAMES, SIDE_LABEL, THIS_PHONE } from "../../wasmdroid-text.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { DebugPanel } from "./DebugPanel.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
@@ -45,7 +45,7 @@ function Panel({ id, back, p, name, close = "", children }: { id: string; back: 
 export function SidePanel() {
 	const running = useAndroidUi((s) => s.phase === "phone");
 	return (
-		<aside id="android-side" className="b-side" aria-label="Panels">
+		<aside id="android-side" className="b-side" aria-label={SIDE_LABEL}>
 			<Panel id="phones-panel" back="rail-phones" p="phones" name={running ? THIS_PHONE : RAIL_NAMES.phones} close="ph-close"><PhonesPanel /></Panel>
 			<Panel id="files-panel" back="row-files" p="files" name={RAIL_NAMES.files}><FilesPanel /></Panel>
 			<Panel id="debug-panel" back="row-debug" p="debug" name={RAIL_NAMES.debug} close="dbg-close"><DebugPanel /></Panel>

@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
-import { ABOUT_SECTIONS } from "../src/wasmdroid-text.ts";
+import { ABOUT_SECTIONS, SIDE_LABEL } from "../src/wasmdroid-text.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const read = (dir: string, ok: (name: string) => boolean): string[] =>
@@ -850,10 +850,10 @@ test("tabs: create() keeps the tab's LAN address in androidUi once its machine i
 type Node = { type: string; start: number; end: number; [k: string]: unknown };
 const parsed = new Map<string, { src: string; parents: Map<Node, Node>; root: Node }>();
 const componentFiles = readdirSync(`${web}src/components/android`).filter((n) => n.endsWith(".tsx"));
-function ast(name: string) {
+function ast(name: string, given?: string) {
 	let p = parsed.get(name);
 	if (p) return p;
-	const src = component(name);
+	const src = given ?? component(name);
 	const root = parseSync(name, src, { lang: "tsx" }).program as unknown as Node;
 	const parents = new Map<Node, Node>();
 	const walk = (n: Node) => {
@@ -872,11 +872,43 @@ function ast(name: string) {
 	return p;
 }
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+/**
+ * Why host component `host` (defined in `file` or another component file; one in ../ is read too) does not render its
+ * children unconditionally: every `children` its body uses must be outside any condition (null: it is).
+ */
+function hostWhy(host: string, file: string): string | null {
+	const outside = readdirSync(`${web}src/components`).filter((n) => n.endsWith(".tsx")).map((n) => `../${n}`);
+	for (const f of [file, ...componentFiles.filter((x) => x !== file), ...outside]) {
+		const { parents } = ast(f);
+		const nodes = [...parents.keys()];
+		const def = nodes.find((n) => (n.type === "FunctionDeclaration" && (n.id as Node | null)?.name === host)
+			|| (n.type === "VariableDeclarator" && (n.id as Node).name === host && FUNCTIONS.has((n.init as Node | null)?.type ?? "")));
+		if (!def) continue;
+		const body = ((def.type === "FunctionDeclaration" ? def : (def.init as Node)).body) as Node;
+		const uses = nodes.filter((n) => n.type === "Identifier" && n.name === "children" && n.start >= body.start && n.end <= body.end
+			&& parents.get(n)?.type !== "Property");
+		if (uses.length === 0) return `<${host}> renders no children`;
+		for (const u of uses) {
+			const at = enclosing(f, u);
+			if ("why" in at) return `<${host}> renders its children ${at.why}`;
+		}
+		return null;
+	}
+	return `<${host}> is defined in no component file`;
+}
 /** The component a node is in (a named function or arrow), or why it is under a condition. */
 function enclosing(name: string, node: Node): { component: string } | { why: string } {
 	const { parents } = ast(name);
 	let at = node;
 	for (let up = parents.get(at); up; at = up, up = parents.get(at)) {
+		// Among a component host's children: the host must render them always.
+		if (up.type === "JSXElement" && at !== up.openingElement) {
+			const tag = (up.openingElement as Node).name as Node;
+			if (tag.type === "JSXIdentifier" && /^[A-Z]/.test(tag.name as string)) {
+				const why = hostWhy(tag.name as string, name);
+				if (why) return { why };
+			}
+		}
 		if (up.type === "ConditionalExpression" && at !== up.test) return { why: "under ?:" };
 		if (up.type === "LogicalExpression" && at === up.right) return { why: `under ${up.operator as string}` };
 		if (up.type === "IfStatement") return { why: "under if" };
@@ -952,6 +984,15 @@ test("ids: every id a script takes is rendered once, outside any condition, from
 	assert.match(idWhy("phone-name") ?? "", /PhoneName returns early/);
 	assert.match(idWhy("continue-saved") ?? "", /WelcomeCard returns early/);
 	assert.match(idWhy("delete") ?? "", /under \?:|DeleteAll returns early/);
+	// A host that renders its children only sometimes: an element among them is found under that condition.
+	const fake = "Host-check.tsx";
+	const { parents } = ast(fake, `function Host({ on, children }) { return <div>{on && children}</div>; }
+function Shell({ children }) { return <section>{children}</section>; }
+export function Uses() { return <Shell><Host on={false}><p id="fake-in-host" /></Host><p id="fake-in-shell" /></Shell>; }`);
+	const attr = (id: string) => [...parents.keys()].find((n) => n.type === "JSXAttribute" && ((n.value as Node | null)?.value === id))!;
+	assert.deepEqual(enclosing(fake, attr("fake-in-host")), { why: "<Host> renders its children under &&" });
+	assert.deepEqual(enclosing(fake, attr("fake-in-shell")), { component: "Uses" }, "a host that always renders them");
+	assert.equal(hostWhy("Panel", "SidePanel.tsx"), null, "the side panel's host renders its body always");
 	// Share is not on a local build: its one condition is the build's.
 	const share = idAttrs("row-share");
 	assert.equal(share.length, 1);
@@ -966,6 +1007,15 @@ test("ids: every id a script takes is rendered once, outside any condition, from
 		assert.equal(mountedWhy(card), null, card);
 		for (const id of ids) assert.equal(idAttrs(id).length, 1, id);
 	}
+});
+
+test("names: the rail is Panels, the side panel its own name; the top bar's links are About, Source, What's new", () => {
+	assert.match(component("Rail.tsx"), /<nav id="android-rail" className="b-rail" aria-label="Panels">/);
+	assert.match(component("SidePanel.tsx"), /<aside id="android-side" className="b-side" aria-label=\{SIDE_LABEL\}>/);
+	assert.equal(SIDE_LABEL, "Side panel");
+	const brand = component("BrandRow.tsx");
+	const at = ["<InfoIcon size={16} />About", "<CodeIcon size={16} />Source", "{NEWS_LABEL}"].map((x) => brand.indexOf(x));
+	assert.ok(at[0]! > 0 && at[0]! < at[1]! && at[1]! < at[2]!, JSON.stringify(at));
 });
 
 test("ids: the load-time ids (#fb #log #row-apk #apkfile #android #loadfile #load-file #cpus) are in parts that never unmount", () => {

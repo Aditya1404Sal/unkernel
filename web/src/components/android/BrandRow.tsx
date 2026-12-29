@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The top bar's brand row (TopBar.tsx): the wordmark (Wordmark.tsx, 28 px), then three links: Source (in a new tab, so a
-// running phone stays), About (#android-about: its sheet) and What's new (its sheet; while the store's `news` says this
+// The top bar's brand row (TopBar.tsx): the wordmark (Wordmark.tsx, 28 px), then three links: About (#android-about: its
+// sheet), Source (in a new tab, so a running phone stays) and What's new (its sheet; while the store's `news` says this
 // browser has not read the newest entry, the mascot peeks out of it with that entry's version, NewsSign.tsx, and its
 // name says so; pressing it marks that entry read).
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
@@ -21,8 +21,8 @@ export function BrandRow() {
 			<div className="android-brand-box">
 				<Wordmark size={28} />
 				<span className="android-landing-links">
-					<a className="android-link-tile" href={SITE.source[0].href} target="_blank" rel="noopener"><CodeIcon size={16} />Source</a>
 					<button id="android-about" type="button" className="android-link-tile" onClick={(e) => { openedBy(e.currentTarget); androidUi.set({ sheet: "about" }); }}><InfoIcon size={16} />About</button>
+					<a className="android-link-tile" href={SITE.source[0].href} target="_blank" rel="noopener"><CodeIcon size={16} />Source</a>
 					<button type="button" className="android-link-tile android-news" data-news={sign ? "" : undefined} aria-label={sign?.label} onClick={(e) => {
 						openedBy(e.currentTarget);
 						androidUi.set({ sheet: "whatsnew", news: false });

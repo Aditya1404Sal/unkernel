@@ -6,12 +6,14 @@
 // TermSheet.tsx, in the phone layout; a shell of the layout's shape starts when none ran yet; off while termOff); AI
 // steps (#tab-steps, AgentPanel.tsx Steps) while an AI can use the phone; Transfers (#tab-transfers). A press on the
 // shown tab closes the panel. The Terminal pane is never hidden: the terminal keeps its size and its grid (TermPanel).
+import type { KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import { rovingStep } from "../../android-focus.ts";
 import {
-	agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottomToggle, useAndroidUi,
-	type BottomTab,
+	agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
+	useAndroidUi, type BottomTab,
 } from "../../android-ui.ts";
-import { BOTTOM_TABS, TERM_LABEL, TERM_TIP, TRANSFERS_NONE } from "../../wasmdroid-text.ts";
+import { BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE } from "../../wasmdroid-text.ts";
 import { Steps } from "./AgentPanel.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { LogPane } from "./LogPane.tsx";
@@ -32,12 +34,23 @@ function toggleTerm() {
 	});
 }
 
-/** A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel. */
-function Tab({ id, t, controls, off, label, help, count }: { id: string; t: BottomTab; controls: string; off: boolean; label?: string; help?: string; count?: number }) {
+/** Shows tab `t`; Terminal as its own press does (a shell starts when none ran). */
+function showTab(t: BottomTab) {
+	if (t !== "terminal") return uiBottom(t);
+	if (!termShown(androidUi.get())) toggleTerm();
+}
+
+const TAB_ORDER: readonly BottomTab[] = ["logcat", "crashes", "terminal", "steps", "transfers"];
+const TAB_IDS: Record<BottomTab, string> = { logcat: "tab-logcat", crashes: "tab-crashes", terminal: "row-term", steps: "tab-steps", transfers: "tab-transfers" };
+
+/** A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel; `rover`: the one Tab reaches. */
+function Tab({ id, t, controls, off, rover, label, help, count }: {
+	id: string; t: BottomTab; controls: string; off: boolean; rover: boolean; label?: string; help?: string; count?: number;
+}) {
 	const on = useAndroidUi((s) => bottomShown(s, t));
 	return (
 		<button id={id} type="button" className="b-tab" aria-label={label} data-help={help} aria-expanded={on} aria-controls={controls} data-on={on || undefined}
-			disabled={off} onClick={t === "terminal" ? toggleTerm : () => uiBottomToggle(t)}>
+			disabled={off} tabIndex={rover ? 0 : -1} data-tab={t} onClick={t === "terminal" ? toggleTerm : () => uiBottomToggle(t)}>
 			{BOTTOM_TABS[t]}{!!count && <span className="b-tab-n" aria-hidden="true">{count}</span>}
 		</button>
 	);
@@ -49,14 +62,29 @@ export function BottomPanel() {
 	const logcat = useAndroidUi((s) => bottomShown(s, "logcat")), crashTab = useAndroidUi((s) => bottomShown(s, "crashes"));
 	const term = useAndroidUi((s) => bottomShown(s, "terminal")), steps = useAndroidUi((s) => bottomShown(s, "steps"));
 	const transfers = useAndroidUi((s) => bottomShown(s, "transfers"));
+	const current = useAndroidUi((s) => s.bench.bottom);
+	// One tab in the Tab order (the shown one, else the first that is on); the arrows, Home and End move along those on,
+	// and show the reached tab while the panel is open.
+	const offOf: Record<BottomTab, boolean> = { logcat: debugIsOff, crashes: debugIsOff, terminal: termIsOff, steps: agentIsOff, transfers: false };
+	const on = TAB_ORDER.filter((t) => !offOf[t]);
+	const rover = offOf[current] ? on[0] : current;
+	const keys = (e: KeyboardEvent) => {
+		const at = on.findIndex((t) => document.getElementById(TAB_IDS[t]) === document.activeElement);
+		const to = rovingStep(at, on.length, e.key);
+		if (to === null) return;
+		e.preventDefault();
+		const t = on[to]!;
+		document.getElementById(TAB_IDS[t])?.focus();
+		if (androidUi.get().bench.bottomOpen) showTab(t);
+	};
 	return (
 		<section id="android-bottom" className="b-bottom" aria-label="Bottom panel">
-			<div className="b-tabs">
-				<Tab id="tab-logcat" t="logcat" controls="pane-logcat" off={debugIsOff} />
-				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} count={crashes} />
-				<Tab id="row-term" t="terminal" controls="pane-terminal" off={termIsOff} label={TERM_LABEL} help={TERM_TIP} />
-				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} />
-				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} />
+			<div className="b-tabs" role="toolbar" aria-label={BOTTOM_TABS_LABEL} onKeyDown={keys}>
+				<Tab id="tab-logcat" t="logcat" controls="pane-logcat" off={debugIsOff} rover={rover === "logcat"} />
+				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} count={crashes} />
+				<Tab id="row-term" t="terminal" controls="pane-terminal" off={termIsOff} rover={rover === "terminal"} label={TERM_LABEL} help={TERM_TIP} />
+				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} rover={rover === "steps"} />
+				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} />
 			</div>
 			<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
 			<div id="pane-crashes" className="b-pane" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>
