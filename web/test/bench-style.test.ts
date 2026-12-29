@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
+import { compareSpecificity, fakeAt, matches, pseudoOf, specificity, type FakeEl } from "./fake-element.ts";
 
 const web = new URL("..", import.meta.url);
 const text = (path: string): string => readFileSync(new URL(path, web), "utf8");
@@ -105,25 +106,58 @@ const SIGNALS: Record<string, string[]> = {
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
 };
 
+/** The sheets in the order the page loads them (android-main.tsx), comments out; a rule's place is [sheet, index]. */
+const SHEETS: Array<[string, string]> = [["android.css", strip(text("src/android.css"))], ["bench.css", bench]];
+type Placed = Rule & { sheet: number; at: number; coarse: boolean };
+/** Every rule of both sheets with its place, and whether it sits in a (pointer: coarse) block. */
+const placed: Placed[] = SHEETS.flatMap(([, css], sheet) => {
+	const coarse = new Set<number>();
+	for (const m of css.matchAll(/@media \(pointer: coarse\) \{/g)) {
+		let depth = 0, i = m.index! + m[0].length - 1;
+		for (; i < css.length; i++) if (css[i] === "{") depth++; else if (css[i] === "}" && --depth === 0) break;
+		for (let k = m.index!; k <= i; k++) coarse.add(k);
+	}
+	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m, at) => ({ ...rules(m[0])[0]!, sheet, at, coarse: coarse.has(m.index! + m[0].length - 1) }));
+});
+/** The rule's alternatives that select `el` (no pseudo-element, or `pseudo`), and the most specific of them; null for none. */
+function reach(r: Rule, el: FakeEl, pseudo: string | null = null): [number, number, number] | null {
+	const alts = r.sel.split(/,(?![^()]*\))/).map((x) => x.trim()).filter((x) => pseudoOf(x) === pseudo && matches(el, x));
+	return alts.length ? alts.map(specificity).sort(compareSpecificity).at(-1)! : null;
+}
+/** a wins over b: more specific, or as specific and later in the page. */
+const wins = (a: { w: number[]; r: Placed }, b: { w: number[]; r: Placed }) =>
+	compareSpecificity(a.w, b.w) > 0 || (compareSpecificity(a.w, b.w) === 0 && (a.r.sheet - b.r.sheet || a.r.at - b.r.at) > 0);
+/**
+ * Under a coarse pointer, `el`'s `prop` is the touch size: the rule that wins `prop` for it (of both sheets' rules that
+ * set it, the coarse blocks' included) is a coarse one whose value is built on var(--hit).
+ */
+function touchSized(el: FakeEl, prop: string): string {
+	const set = placed.flatMap((r) => {
+		// A keyframe's step is no selector.
+		if (!(prop in r.decls) || /^(from|to|\d)/.test(r.sel)) return [];
+		const w = reach(r, el);
+		return w ? [{ w, r }] : [];
+	});
+	const top = set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null);
+	assert.ok(top, `no rule sets ${prop}`);
+	assert.ok(top.r.coarse && top.r.decls[prop]!.includes("var(--hit)"), `${prop}: ${top.r.sel} { ${prop}: ${top.r.decls[prop]} } wins`);
+	return top.r.sel;
+}
+/** Wide (a tablet can be), in the side panel `panel`, under `parts`. */
+const inPanel = (panel: string, ...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "aside#android-side.b-side", `section#${panel}.b-panel`, "div.b-panel-body", ...parts);
+
 test("touch: the AI link's Copy and fold titles keep their target size", () => {
-	const media = /@media \(pointer: coarse\) \{([\s\S]*?)\n\}/.exec(bench)?.[1] ?? "";
-	const coarse = rules(media);
-	/** A selector's ids and classes (with attributes and pseudo-classes), as one number. */
-	const weight = (sel: string) => (sel.match(/#[\w-]+/g)?.length ?? 0) * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0) * 10;
-	const copy = coarse.find((r) => r.sel.includes(".ai-link .b-btn"));
-	assert.equal(copy?.decls.height, "var(--hit)");
-	assert.ok(weight(copy.sel) > weight("#android .b-btn.small"), `${copy.sel} out-ranks the small button`);
-	assert.equal(coarse.find((r) => r.sel === "#android .ai-fold > summary")?.decls["min-height"], "var(--hit)");
+	touchSized(inPanel("ai-panel", "div.ai-pane", "div.ai-link", "button#ai-copy.b-btn.small"), "height");
+	touchSized(inPanel("ai-panel", "div.ai-pane", "details.ai-fold.ai-fold-top", "summary"), "min-height");
 });
 
 test("touch: the Internet panel's buttons, its field, its back link and its folds keep their target size", () => {
-	const media = /@media \(pointer: coarse\) \{([\s\S]*?)\n\}/.exec(bench)?.[1] ?? "";
-	const coarse = rules(media);
-	const weight = (sel: string) => (sel.match(/#[\w-]+/g)?.length ?? 0) * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0) * 10;
-	const tall = coarse.find((r) => r.sel === "#android #net-panel :is(.b-btn, .btn, .relay-os button, .field)");
-	assert.equal(tall?.decls.height, "var(--hit)");
-	assert.ok(weight("#android #net-panel .b-btn") > weight("#android .b-btn.small"), "out-ranks the small button");
-	assert.equal(coarse.find((r) => r.sel === "#android #net-panel :is(.net-back, .relay-more summary)")?.decls["min-height"], "var(--hit)");
+	const net = (...parts: string[]) => inPanel("net-panel", "div.net-pane", ...parts);
+	touchSized(net("div.cc-relay", "div#relay.cc-choices", "div.cc-choice", "div#relay-server-more.cc-choice-more", "button#relay-use.b-btn.small"), "height");
+	touchSized(net("div.cc-relay", "div#relay.cc-choices", "div.cc-choice", "div#relay-server-more.cc-choice-more", "input#relay-url.field.h-7.px-2"), "height");
+	touchSized(net("div.cc-relay", "div#relay-guide.net-guide.relay-guide", "div.relay-os", "button#relay-os-unix"), "height");
+	touchSized(net("button#net-back.net-back"), "min-height");
+	touchSized(net("div.relay-guide.net-more", "div.relay-more", "details", "summary"), "min-height");
 });
 
 test("signals: one colour per meaning", () => {
@@ -267,11 +301,67 @@ test("touch: Settings' search, rows and segmented controls keep their target siz
 });
 
 test("touch: the Transfers tab's Cancel keeps its target size", () => {
-	const media = /@media \(pointer: coarse\) \{\n\t#android \.b-xfer([\s\S]*?)\n\}/.exec(bench)?.[0] ?? "";
-	const coarse = rules(media.slice(media.indexOf("{") + 1));
-	const cancel = coarse.find((r) => r.sel === "#android .b-xfer .b-btn.b-xfer-cancel");
-	assert.equal(cancel?.decls.height, "var(--hit)");
-	// An id and three classes: it out-ranks the small button's 24 px (#android .b-btn.small) by its own weight.
-	const weight = (sel: string) => (sel.match(/#[\w-]+/g)?.length ?? 0) * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0) * 10;
-	assert.ok(weight(cancel!.sel) > weight("#android .b-btn.small"));
+	touchSized(fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom", "div#pane-transfers.b-pane", "ol.b-xfers", "li.b-xfer", "button.b-btn.small.b-xfer-cancel"), "height");
+});
+
+test("touch: every side panel's head, Close, small buttons and fields, and Files', Phones', Debug's and Settings' own controls", () => {
+	const head = (panel: string, ...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "aside#android-side.b-side", `section#${panel}.b-panel`, "div.b-panel-head", ...parts);
+	touchSized(head("files-panel"), "height");
+	touchSized(head("files-panel", "button.b-btn.small.b-panel-close"), "height");
+	// Files: Add files and Refresh (icons, as wide as high), a tree row and its fold, Get and Get as .zip, "choose files".
+	for (const prop of ["height", "width"]) touchSized(head("files-panel", "span.b-tools", "button#files-add.b-tool"), prop);
+	const row = (...parts: string[]) => inPanel("files-panel", "ul.b-tree", "li", "div.b-tree-row", ...parts);
+	touchSized(row(), "min-height");
+	assert.equal(placed.find((r) => r.coarse && r.sel === "#android .b-tree-row > .b-tree-fold")?.decls["align-self"], "stretch", "a folder's fold is its row's height");
+	touchSized(row("button.b-btn.small.b-tree-get"), "height");
+	touchSized(inPanel("files-panel", "div#files-drop.b-files-drop", "span", "button.b-files-choose"), "min-height");
+	// Phones before Start: Recent's Continue and Delete (an icon), the version list, New phone's switches, the drawer's fold.
+	const rec = (...parts: string[]) => inPanel("phones-panel", "section#welcome.b-sec", "div.b-rec", ...parts);
+	touchSized(rec("button#continue-saved.b-btn.small"), "height");
+	for (const prop of ["min-height", "min-width"]) touchSized(rec("button#delete-saved.b-rec-del"), prop);
+	touchSized(inPanel("phones-panel", "section.b-sec", "div.b-vlist", "button#android-17.b-vitem"), "min-height");
+	for (const prop of ["height", "min-width"]) touchSized(inPanel("phones-panel", "section.b-sec", "div.b-opts", "div.b-opt", "div.b-seg", "button[aria-checked=true]"), prop);
+	touchSized(inPanel("phones-panel", "section#phones-drawer.ph.b-drawer", "button.b-fold"), "min-height");
+	// This phone: the pen (an icon), the name edit's field and buttons, Save, Download and Share, Full screen and Restart.
+	const card = (...parts: string[]) => inPanel("phones-panel", "section.b-card.b-this", ...parts);
+	for (const prop of ["min-height", "min-width"]) touchSized(card("div.b-name", "p#phone-name.b-phone-name", "button.b-pen"), prop);
+	touchSized(card("div.b-name", "div.b-name-edit", "input.field.ph-input.b-name-input"), "height");
+	touchSized(card("div.b-name", "div.b-name-edit", "div.b-name-bar", "button.b-btn.small.primary"), "height");
+	touchSized(card("div.b-row3", "button#row-save.b-btn.primary"), "height");
+	touchSized(card("div.b-row3", "button#row-share.b-btn"), "height");
+	touchSized(inPanel("phones-panel", "div.b-links", "button#row-full.b-link"), "min-height");
+	touchSized(inPanel("phones-panel", "div.b-panel-foot", "a#new-tab-phone.b-btn.small"), "height");
+	// Debug: the app picker, Device's segmented parts (as wide as high), the foot's buttons.
+	touchSized(inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "select.field.h-7.px-2.dbg-pick"), "height");
+	const seg = inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "div.dbg-pane[data-pane=device]", "div.cc-card-row", "div.android-seg", "button.android-seg-item");
+	for (const prop of ["height", "min-width"]) touchSized(seg, prop);
+	touchSized(inPanel("debug-panel", "div.b-panel-foot.dbg-foot", "button.b-btn.small.dbg-statusfile"), "height");
+	// Settings' segmented parts: as wide as high.
+	for (const part of ["label", "button[aria-checked=true]"]) for (const prop of ["height", "min-width"]) touchSized(inPanel("android-settings", "div.cc-settings", "div.cc-card", "div.cc-card-row", "div.b-seg", part), prop);
+});
+
+test("touch: the power menu's items, and the key pill's keys whose press area reaches past them; the pill keeps its height", () => {
+	const pill = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "nav.b-nav", ...parts);
+	touchSized(pill("div.b-power", "div#power-menu.b-menu", "button#row-off.b-menu-item"), "height");
+	// A key keeps its 26 px; an ::before of the press area's height (var(--hit)) is centred on it.
+	for (const key of [pill("button#row-back.b-nav-key"), pill("div.b-power", "button#row-power.b-nav-key")]) {
+		const area = placed.filter((r) => r.coarse && reach(r, key, "before"));
+		assert.equal(area.length, 1);
+		assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position, area[0]!.decls.inset], ['""', "absolute", "calc((100% - var(--hit)) / 2) 0"]);
+		assert.ok(placed.some((r) => r.coarse && reach(r, key) && r.decls.position === "relative"), "the area is the key's");
+	}
+	assert.equal(decls("#android .b-nav-key").height, "26px");
+	assert.ok(!placed.some((r) => r.coarse && ["height", "min-height"].some((p) => p in r.decls) && reach(r, pill())), "the pill's height is chooseBench's");
+});
+
+test("touch: the specificity the touch checks use", () => {
+	assert.deepEqual(specificity("#android #net-panel :is(.b-btn, .btn, .relay-os button, .field)"), [2, 1, 1]);
+	assert.deepEqual(specificity("#android .b-side :is(.b-btn.small, .btn-sm, .field)"), [1, 3, 0]);
+	assert.deepEqual(specificity(".a:where(#b, .c) > span::before"), [0, 1, 2]);
+	assert.deepEqual(specificity(":is(.b-rec > .b-rec-del, .b-phone-name > .b-pen)"), [0, 2, 0]);
+	assert.ok(compareSpecificity(specificity("#android .b-tree-row .b-btn.b-tree-get"), specificity("#android .b-btn.small")) > 0);
+	// An alternative that selects nothing here counts for nothing.
+	const get = fakeAt("html", "div#android", "div.b-tree-row", "button.b-btn.small.b-tree-get");
+	assert.equal(reach({ sel: "#android .b-rec .b-btn, #android .b-tree-row .b-btn", decls: {} }, get)!.join(), "1,2,0");
+	assert.equal(reach({ sel: "#android .b-rec .b-btn", decls: {} }, get), null);
 });

@@ -2951,7 +2951,11 @@ panel's rows, tiles and settings with their components.
   `src/android.ts` takes by id is rendered once from the first paint and
   never unmounted, `web/test/android-ids.test.ts`). Links that leave the
   page open a new tab, so a click never ends the running phone. With a
-  coarse pointer the rows and buttons are touch-sized (`--hit`, 40 px).
+  coarse pointer, in both layouts (a tablet can be wide), the rows,
+  buttons, fields, links and segmented parts are touch-sized (`--hit`,
+  40 px; an icon button as wide), and so are the power menu's items; the
+  key pill's keys keep their size and the pill its height (chooseBench's
+  `NAV_H`): a key's press area is 40 px high, past its own edges.
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
     then Recent (the saved phone's row `#welcome`: its name, its facts,
     `recentFacts()`, Continue `#continue-saved` and Delete save

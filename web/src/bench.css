@@ -471,6 +471,28 @@
 @media (pointer: coarse) {
 	#android .b-xfer .b-btn.b-xfer-cancel { height: var(--hit); }
 }
+/* Touch, in both layouts (a tablet can be wide): the side panels' heads, small buttons and fields; their own rows, icon
+   buttons, links and segmented parts; the power menu; the key pill's keys, whose press area reaches past them, so the
+   pill keeps the height chooseBench lays the phone out with. */
+@media (pointer: coarse) {
+	#android .b-side .b-panel-head { height: calc(var(--hit) + 4px); }
+	#android .b-side :is(.b-btn.small, .btn-sm, .field) { height: var(--hit); }
+	#android .b-side .b-seg > * { min-width: var(--hit); justify-content: center; }
+	#android .b-tools > .b-tool { width: var(--hit); height: var(--hit); }
+	#android .b-tree .b-tree-row { min-height: var(--hit); padding-block: 0; }
+	#android .b-tree-row > .b-tree-fold { align-self: stretch; }
+	#android .b-files-drop .b-files-choose { display: inline-flex; align-items: center; min-height: var(--hit); padding-inline: 4px; }
+	#android :is(.b-rec > .b-rec-del, .b-phone-name > .b-pen) { align-items: center; justify-content: center; min-width: var(--hit); min-height: var(--hit); }
+	#android .b-this .b-row3 .b-btn { height: var(--hit); }
+	#android .b-links > .b-link { min-height: var(--hit); }
+	#android .b-vlist > .b-vitem { min-height: var(--hit); }
+	#android .b-opt .b-seg > * { height: calc(var(--hit) - 4px); }
+	#android .b-drawer > .b-fold { min-height: var(--hit); }
+	#android .dbg-pane[data-pane="device"] .android-seg-item { min-width: var(--hit); justify-content: center; }
+	#android .b-menu > .b-menu-item { height: var(--hit); }
+	#android .b-nav .b-nav-key { position: relative; }
+	#android .b-nav .b-nav-key::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+}
 
 /* Settings: the search, the restart line (amber) and Help's rows. */
 #android #android-settings .b-search { width: 100%; height: 30px; padding: 0 8px; }
