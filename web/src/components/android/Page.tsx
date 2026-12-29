@@ -11,8 +11,8 @@
 // (#low-memory) and the card of a visit that cannot run Android; the status bar's bell hides them. The toast and the
 // drawer's; the questions of a CPU change, of Restart Android, of a switch of the Android version (AndroidQuestion.tsx),
 // of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); and the sheets, About
-// (AboutSheet.tsx), What's new (WhatsNewSheet.tsx), the relay guide (RelaySheet.tsx) and Details (DetailsSheet.tsx,
-// which holds the console's log, #log: always mounted, as android.ts writes it from its load on).
+// (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log:
+// always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { androidUi, panelShown, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
@@ -32,7 +32,6 @@ import { DetailsSheet } from "./DetailsSheet.tsx";
 import { HelpTip } from "./HelpTip.tsx";
 import { OpenQuestion, PhonesToast } from "./PhonesDrawer.tsx";
 import { Rail } from "./Rail.tsx";
-import { RelaySheet } from "./RelaySheet.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion } from "./SaveCards.tsx";
@@ -91,7 +90,6 @@ export function Page() {
 			<DeleteSaveQuestion />
 			<AboutSheet />
 			<WhatsNewSheet />
-			<RelaySheet />
 			<DetailsSheet />
 		</div>
 	);

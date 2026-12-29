@@ -34,7 +34,7 @@ export const NO_PHONE_YET = "no phone yet";
 export const statusAndroid = (v: AndroidVersion) => `Android ${v}`;
 export function statusRelay(use: RelayUse): string {
 	if (use.kind === "ours") return "relay · Finland";
-	if (use.kind === "own") return use.loopback ? "your relay · this computer" : "your relay";
+	if (use.kind === "own") return use.loopback ? "your relay · this computer" : "your server";
 	if (use.kind === "local") return "relay · this computer";
 	return "no internet";
 }
@@ -905,21 +905,22 @@ export const RELAY_NO_HASH = "An address with # cannot be used. Remove the # and
 export const RELAY_NEEDS_WSS = "An address that is not on this computer must start with wss://.";
 export const RELAY_NOT_KEPT = "This browser refused to keep the address, so the page cannot use it.";
 
-/** The Internet group (RelayRow.tsx: its two choices, the pending banner), its how-to sheet and the notice for a relay that does not answer. */
+/** The Internet panel (RelayRow.tsx: its three cards, the pending banner), the relay guide in it and the notice for a relay that does not answer. */
 export const RELAY_LABEL = "Internet";
 export const RELAY_OURS = "wasmdroid's relay";
 export const RELAY_OURS_TAG = "Finland";
-export const RELAY_OURS_LINE = "Encrypted, keeps no record. Up to 3 MB/s.";
-export const RELAY_OWN = "Private relay";
-export const RELAY_OWN_TAG = "no speed cap";
-export const RELAY_OWN_LINE = "Runs on your computer.";
-/** The Private relay choice's button (#relay-cautious), which opens the relay guide. */
-export const RELAY_SET_UP = "Set up";
-export const RELAY_URL_LABEL = "Your relay's address";
+export const RELAY_OURS_LINE = "web ports · 3 MB/s · no UDP";
+/** Your relay: the script's relay on this computer (the relay guide's steps); Your server: an address typed in its field. */
+export const RELAY_OWN = "Your relay";
+export const RELAY_OWN_TAG = "this computer";
+export const RELAY_OWN_LINE = "no cap · UDP · adb";
+export const RELAY_SERVER_NAME = "Your server";
+export const RELAY_SERVER_LINE = "wss://… behind HTTPS";
+export const RELAY_URL_LABEL = "Your server's address";
 /** The local relay's port and address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
 export const RELAY_PORT = 6001;
 export const RELAY_LOCAL = `ws://127.0.0.1:${RELAY_PORT}/`;
-export const RELAY_PLACEHOLDER = `${RELAY_LOCAL} or wss://relay.example.com/`;
+export const RELAY_PLACEHOLDER = "wss://relay.example.com/";
 export const RELAY_USE = "Use";
 export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
 /** About's line under RELAY_TRUST_NOTE (#about-relay), which opens the relay guide. */
@@ -937,7 +938,7 @@ export const RELAY_HOWTO_LINK = "How to run a private relay";
 export const relayDownText = (host: string, local: boolean): string =>
 	`Your relay at ${host} does not answer.${local ? " Check that it runs, and if Chrome asks, allow this page to reach devices on your local network." : ""}`;
 export const USE_OURS_LABEL = "Use wasmdroid's relay";
-/** The relay guide (RelaySheet.tsx): its title and lead, the system switch, four numbered steps, then the parts after them. */
+/** The relay guide (RelaySheet.tsx, under Your relay): its name and lead, the system switch, four numbered steps, then the folded parts. */
 export const RELAY_HOWTO_TITLE = "Run a private relay";
 export const RELAY_GUIDE_LEAD = "The phone's internet then goes through your computer, not through our relay in Finland. Your own connection is the only speed limit.";
 export type RelayOs = "unix" | "windows";
@@ -961,19 +962,19 @@ export const RELAY_RUN_NOTE = "It downloads a small open-source Wisp server into
 /** Step 3: one button chooses the script's relay and restarts Android with it (RelaySheet.tsx useMine). */
 export const RELAY_STEP_USE = "Ran the command? Leave the rest to us";
 export const RELAY_USE_MINE = "Use my relay";
-export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and restarts Android with it. When your browser asks to let this page reach devices on your local network, allow it.`;
+export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and asks to restart Android with it. When your browser asks to let this page reach devices on your local network, allow it.`;
 export const RELAY_IN_USE = "Your relay is in use.";
 export const RELAY_STEP_CHECK = "Check that it works";
-export const RELAY_CHECK = `After the restart, Internet in the settings says ${RELAY_OWN}. Open a website in the phone.`;
+export const RELAY_CHECK = "After the restart, the route at the top says your relay. Open a website in the phone.";
 export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.";
 /** The closed section for doing step 3 by hand. */
 export const RELAY_HAND_TITLE = "Do it by hand";
 export const RELAY_HAND: readonly string[] = [
-	`In the settings beside the phone, under Internet, choose ${RELAY_OWN}. The address ${RELAY_LOCAL} is filled in: press ${RELAY_USE}, then ${RESTART_LABEL}. If you changed the script's port, enter your address.`,
+	`Choose ${RELAY_SERVER_NAME} and enter ${RELAY_LOCAL}, or your address if you changed the script's port. Press ${RELAY_USE}, then ${RESTART_LABEL}.`,
 	"Or open the link the script prints:",
 ];
 export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
-export const RELAY_SERVER = "The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then enter its address under Internet, such as";
+export const RELAY_SERVER = `The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then choose ${RELAY_SERVER_NAME} and enter its address, such as`;
 export const RELAY_SERVER_EXAMPLE = "wss://relay.example.com/";
 export const RELAY_SOURCE_LINK = "Inspect the relay's code";
 export const RELAY_SEES_TITLE = "What your relay sees";
@@ -989,6 +990,29 @@ export const RELAY_SCRIPT_SAYS: readonly string[] = [
 	`Open this link to use it: https://wasmdroid.dev/?wisp=${RELAY_LOCAL}`,
 	"Chrome may ask to let wasmdroid reach devices on your local network: allow it. Press Ctrl+C to stop the relay.",
 ];
+
+/** The Internet panel's back link, to the part that opened the relay guide (NetPanel.tsx #net-back). */
+export const NET_BACK: Readonly<Record<"about" | "debug", string>> = { about: "Back to About", debug: "Back to Debug" };
+/** The route line (NetPanel.tsx #net-route): the phone, Wisp, what carries its internet and where, the internet and its cap. */
+export const ROUTE_LABEL = "Where the phone's internet goes";
+export const ROUTE_PHONE = "phone";
+export const ROUTE_WISP = "Wisp";
+export const ROUTE_INTERNET = "internet";
+export type RouteRelay = { kind: "ours" | "relay" | "server" | "ai" | "none"; name: string; where: string; cap: string };
+/** The relay in use, or the AI's computer while its link carries the internet (`ai`). */
+export function routeOf(use: RelayUse, ai: boolean): RouteRelay {
+	if (ai) return { kind: "ai", name: "the AI's computer", where: "while connected", cap: "" };
+	if (use.kind === "ours") return { kind: "ours", name: RELAY_OURS, where: RELAY_OURS_TAG, cap: "3 MB/s" };
+	if (use.kind === "none") return { kind: "none", name: "no relay", where: "", cap: "off" };
+	if (use.kind === "own" && !use.loopback) return { kind: "server", name: "your server", where: use.host, cap: "no cap" };
+	// The person's relay on this computer, or a local build's.
+	return { kind: "relay", name: "your relay", where: RELAY_OWN_TAG, cap: "no cap" };
+}
+/** The local network at the panel's foot: the phones of this browser's tabs, by their address. */
+export const LAN_THIS = "this phone";
+export const LAN_OTHER = "another tab";
+export const LAN_NONE = "No phone runs in this browser yet.";
+export const lanTitle = (n: number) => (n === 0 ? "Local network" : `Local network · ${n} phone${n === 1 ? "" : "s"}`);
 
 /** The status file's [agent] section (android-status.ts): the link, the AI and the internet, as one of these words each. */
 export const STATUS_AGENT = {

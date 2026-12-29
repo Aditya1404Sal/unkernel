@@ -435,10 +435,12 @@
 	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
 	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6);
 }
-/* Touch: the AI panel's Copy and fold titles (AgentPanel.tsx). */
+/* Touch: the AI panel's Copy and fold titles (AgentPanel.tsx); the Internet panel's buttons, field, back link and folds. */
 @media (pointer: coarse) {
 	#android .ai-link .b-btn.small { height: var(--hit); }
 	#android .ai-fold > summary { min-height: var(--hit); }
+	#android #net-panel :is(.b-btn, .btn, .relay-os button, .field) { height: var(--hit); }
+	#android #net-panel :is(.net-back, .relay-more summary) { min-height: var(--hit); }
 }
 
 /* Start: the large primary, its Enter key cap at the right end. */

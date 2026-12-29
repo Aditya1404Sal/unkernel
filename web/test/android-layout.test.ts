@@ -289,25 +289,29 @@ test("android.css: in the phone layout a Save's move plays over the Files sheet,
 	}
 });
 
-test("Settings has the Phone card's rows; Internet's choices are tiles", () => {
+test("Settings has the Phone card's rows; Internet's choices are cards", () => {
 	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
 	assert.match(row, /<div className="cc-relay">/);
-	assert.match(readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8"), /<div className="cc-settings">\n\t+<RelayRow \/>/);
+	assert.match(readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8"), /<div className="net-pane">[\s\S]*?<Route \/>\n\t+<RelayRow \/>/);
 	// A card row: the label at the start, the control at the end, 12 px between them at least; a hairline between rows.
 	const cardRow = decls(".cc-card-row");
 	assert.equal(cardRow.display, "flex");
 	assert.equal(cardRow["justify-content"], "space-between");
 	assert.equal(cardRow.gap, "12px");
 	assert.equal(decls(".cc-card-row + .cc-card-row")["border-top"], "1px solid var(--color-line)");
-	// A tile: its name shrinks before its tag; the address field shrinks so Use stays in a 280 px panel.
-	assert.equal(decls(".cc-choice")["grid-template-columns"], "minmax(0, 1fr) auto");
+	// A card: its name and tag on the radio, its line under them; the address field shrinks so Use stays in a 280 px panel.
+	assert.equal(decls(".cc-choice")["grid-template-columns"], "minmax(0, 1fr)");
+	assert.equal(decls(".cc-choice-tag").flex, "none");
 	assert.equal(decls(".cc-choice-more")["grid-template-columns"], "minmax(0, 1fr) auto");
-	// A press anywhere on a tile is its radio's (stretched over the tile), Set up and the field above it.
+	// A press anywhere on a card is its radio's (stretched over the card), the field above it.
 	assert.equal(decls(".cc-choice").position, "relative");
 	assert.equal(decls(".cc-choice-radio::after").position, "absolute");
 	assert.equal(decls(".cc-choice-radio::after").inset, "0");
-	assert.equal(decls(".cc-choice-setup .btn")["z-index"], "1");
 	assert.equal(decls(".cc-choice-more")["z-index"], "1");
+	// The chosen card edged in ink, as the version list's chosen phone.
+	assert.deepEqual([decls(".cc-choice[data-on]")["border-color"], decls(".cc-choice[data-on]")["box-shadow"]], ["var(--ink)", "0 0 0 1px var(--ink)"]);
+	// The back link stays at the panel's top over the guide scrolled into view, on the panel's own ground.
+	assert.deepEqual([decls(".net-back").position, decls(".net-back").background], ["sticky", "var(--panel)"]);
 	// The pending banner in the warning tint, in both themes' tokens.
 	const banner = decls(".cc-relay-banner");
 	assert.match(banner.border ?? "", /var\(--color-warn\)/);

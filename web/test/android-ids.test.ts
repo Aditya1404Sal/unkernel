@@ -66,7 +66,7 @@ test("the wired ids are each rendered exactly once", () => {
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
 		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
 		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-down", "relay-ours", "about-relay", "relay-run", "relay-link", "relay-use-mine",
-		"kind-lite", "relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
+		"kind-lite", "relay-label", "relay-tile-ours", "relay-tile-own", "relay-tile-server", "relay-later", "relay-guide", "net-back", "net-route", "net-lan"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
@@ -1324,16 +1324,19 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	for (const f of ["TermPanel.tsx", "TermSheet.tsx"]) assert.match(component(f), /flushSync\(hideTerm\);\n\t+document\.getElementById\("row-term"\)\?\.focus\(\);/, f);
 	assert.match(component("BottomPanel.tsx"), /<Tab id="row-term" t="terminal" controls="pane-terminal"/);
 	assert.match(component("FilesPortal.tsx"), /if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
-	// The sheets: back to the control that opened them, else the rail's Settings (the relay guide: the rail's Internet).
+	// The sheets: back to the control that opened them, else the rail's Settings.
 	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
 	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void \{/);
 	assert.match(hook, /\[opener\.current, document\.getElementById\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
 	for (const f of ["AboutSheet.tsx", "WhatsNewSheet.tsx", "DetailsSheet.tsx"]) assert.match(component(f), /useFocusBack\(open\);/, f);
-	assert.match(component("RelaySheet.tsx"), /useFocusBack\(open, "rail-net"\);/);
+	// The relay guide is Internet's: Debug's adb link and About's open it there, and its back link gives the focus back to them.
+	assert.match(hook, /export function openGuideFrom\(el: HTMLElement\): void \{\n\tguideFrom = el;[\s\S]*?flushSync\(openRelayGuide\);[\s\S]*?getElementById\("net-back"\)/);
+	assert.match(hook, /export function backFromGuide\(\): void \{[\s\S]*?flushSync\(relayGuideBack\);[\s\S]*?if \(shows\(el\)\) el\.focus\(\);/);
+	for (const f of ["AdbPane.tsx", "AboutSheet.tsx"]) assert.equal(component(f).match(/onClick=\{\(e\) => openGuideFrom\(e\.currentTarget\)\}/g)?.length, 1, f);
+	assert.match(component("NetPanel.tsx"), /<button id="net-back" type="button" className="net-back" hidden=\{!back\} onClick=\{backFromGuide\}>/);
 	// Both Details openers say they opened it: Debug's (#android-details) and Settings' (#settings-details).
 	assert.match(component("DebugPanel.tsx"), /<button id="android-details"[^\n]*openedBy\(e\.currentTarget\); androidUi\.set\(\{ sheet: "details" \}\)/);
 	assert.match(component("SettingsPanel.tsx"), /<button id="settings-details"[^\n]*openedBy\(e\.currentTarget\);/);
-	assert.match(component("NetPanel.tsx"), /<button id="net-guide"[^\n]*openedBy\(e\.currentTarget\); openRelayGuide\(\);/);
 	for (const f of componentFiles) assert.ok(!component(f).includes('getElementById("settings")'), `${f}: the fallback is the hook's`);
 });
 

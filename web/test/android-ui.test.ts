@@ -21,7 +21,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal, openRelayGuide, closeRelayGuide,
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal, openRelayGuide, relayGuideBack, relayBackShown,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
 	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiPhonesWarn, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
@@ -600,38 +600,50 @@ test("uiRelayStored and uiRelayChosen before android.ts set the relay change not
 	assert.equal(page.href, "https://wasmdroid.dev/", "the link still leaves the address");
 });
 
-test("openRelayGuide opens Internet with the guide in view (More closes); its Close goes back to About or Debug when one opened it", (t) => {
+test("openRelayGuide opens Internet at Your relay's steps (About and More close); its way back goes to About or Debug until another panel opens or Internet closes", (t) => {
 	t.after(() => {
 		resetBench();
-		androidUi.set({ sheet: null, aboutAt: null, relayBack: null, runningSince: null, term: TERM_NONE, layout: "stack" });
+		androidUi.set({ sheet: null, aboutAt: null, relayBack: null, relayPick: null, runningSince: null, term: TERM_NONE, layout: "stack" });
 	});
-	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.bench.panel, s.relayBack]; };
+	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.bench.panel, s.relayBack, s.relayPick]; };
 	androidUi.set({ layout: "stack", sheet: null, aboutAt: null });
 	uiPanel("more");
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, "net", null]);
-	closeRelayGuide();
-	assert.deepEqual(at(), [null, null, "net", null], "Internet stays open");
+	assert.deepEqual(at(), [null, null, "net", null, "relay"]);
+	relayGuideBack();
+	assert.deepEqual(at(), [null, null, "net", null, "relay"], "no way back: Internet stays");
 	androidUi.set({ sheet: "about" });
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, "net", "about"]);
-	closeRelayGuide();
-	assert.deepEqual(at(), ["about", "about-relay", "net", null], "back to About at its relay line");
-	// From Debug's adb part: the guide's Close comes back to Debug (its link takes the focus, sheet-focus.ts).
+	assert.deepEqual(at(), [null, null, "net", "about", "relay"], "About closes: the guide is the panel's");
+	assert.equal(relayBackShown(androidUi.get()), "about");
+	relayGuideBack();
+	assert.deepEqual(at(), ["about", "about-relay", "net", null, "relay"], "back to About at its relay line");
+	// From Debug's adb part: back to Debug (its link takes the focus, sheet-focus.ts).
 	for (const layout of ["wide", "stack"] as const) {
 		androidUi.set({ runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, bench: BENCH_START, layout, sheet: null, aboutAt: null });
 		uiDebugOpen(true);
 		openRelayGuide();
-		assert.deepEqual(at(), ["relay", null, "net", "debug"], layout);
-		closeRelayGuide();
-		assert.deepEqual(at(), [null, null, "debug", null], `${layout}: back to Debug`);
+		assert.deepEqual(at(), [null, null, "net", "debug", "relay"], layout);
+		relayGuideBack();
+		assert.deepEqual(at(), [null, null, "debug", null, "relay"], `${layout}: back to Debug`);
 	}
-	// Android ended while the guide was open: Debug cannot show, so Internet stays.
+	// Another panel, Close, or a bottom tab's sheet in the phone layout end the way back.
+	for (const away of [() => uiPanel("phones"), () => uiPanel(null), () => uiPanelToggle("net"), () => uiBottom("logcat")]) {
+		uiDebugOpen(true);
+		openRelayGuide();
+		away();
+		assert.equal(androidUi.get().relayBack, null, String(away));
+	}
+	// The rail's Internet on a closed panel has no way back either.
+	uiPanelToggle("net");
+	assert.deepEqual([androidUi.get().bench.panel, androidUi.get().relayBack], ["net", null]);
+	// Android ended while the guide showed: Debug cannot show, so no way back, and Internet stays.
 	uiDebugOpen(true);
 	openRelayGuide();
 	androidUi.set({ ended: true });
-	closeRelayGuide();
-	assert.deepEqual(at(), [null, null, "net", null]);
+	assert.equal(relayBackShown(androidUi.get()), null);
+	relayGuideBack();
+	assert.equal(androidUi.get().bench.panel, "net");
 	androidUi.set({ ended: false });
 });
 

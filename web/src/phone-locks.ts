@@ -43,6 +43,16 @@ export const cpuLock = (n: number, cpus: number) => `wasmdroid.cpus:${n}:${cpus}
 export const memLock = (n: number, mib: number) => `wasmdroid.mem:${n}:${mib}`;
 /** Phone n's address on the tabs' LAN; phone 0 keeps every phone's 10.0.2.15. */
 export const lanAddress = (n: number) => `10.0.2.${15 + n}`;
+/** The numbers of the phones whose machine runs in this browser (a tab holds its cpuLock), each once, in order. */
+export function runningPhones(held: readonly string[]): number[] {
+	const ns = held.flatMap((name) => /^wasmdroid\.cpus:(\d+):\d+$/.exec(name)?.[1] ?? []).map(Number);
+	return [...new Set(ns)].sort((a, b) => a - b);
+}
+/** The phones on the tabs' LAN, by address: the running ones, and this tab's (`me`; null while its phone is not on it). */
+export function lanPhones(me: number | null, running: readonly number[]): { address: string; here: boolean }[] {
+	const ns = [...new Set([...running.filter((n) => n !== me), ...(me === null ? [] : [me])])].sort((a, b) => a - b);
+	return ns.map((n) => ({ address: lanAddress(n), here: n === me }));
+}
 
 export interface Held { release(): void }
 

@@ -595,32 +595,28 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-card-row select { max-width: 100%; }
 .cc-card-row .android-seg { font-family: var(--font-mono); }
 .cc-card-note { margin-top: 6px; }
-/* Internet (RelayRow.tsx): the choices as tiles, the chosen one edged in the text colour; each tile's radio stretches
-   over it (::after), its link and the address field above that. Then the links, the pending banner (the warning
-   tint) and the note. */
-.cc-relay { display: flex; flex-direction: column; margin-top: 14px; }
+/* Internet (RelayRow.tsx; the tokens are bench.css's): the choices as cards, the chosen one edged in ink; each card's radio
+   (the dot, the name, the tag) stretches over it (::after), the address field above that; its line in mono under it.
+   Then the pending banner (the warning tint) and the note. */
+.cc-relay { display: flex; flex-direction: column; gap: 8px; }
 .cc-choices { display: flex; flex-direction: column; gap: 8px; }
 .cc-choice {
-	position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 10px 11px;
-	border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface);
+	position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 9px 10px;
+	border: 1px solid var(--line); border-radius: 11px; background: var(--paper);
 }
-.cc-choice[data-on] { border-color: var(--color-fg); background: color-mix(in srgb, var(--color-ink) 4%, var(--color-surface)); }
-.cc-choice:not([data-on]):hover { border-color: var(--color-muted); }
-.cc-choice-radio { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; text-align: left; color: var(--color-fg); }
-.cc-choice-radio::after { content: ""; position: absolute; inset: 0; }
+.cc-choice[data-on] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.cc-choice:not([data-on]):hover { border-color: var(--faint); }
+.cc-choice-radio { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 500; text-align: left; color: var(--ink); cursor: pointer; }
+.cc-choice-radio::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .cc-choice-radio[aria-checked="true"] { cursor: default; }
 .cc-choice-radio:focus-visible { outline: none; }
 .cc-choice:has(> .cc-choice-radio:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.cc-choice-dot { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--color-muted); border-radius: 50%; }
-.cc-choice-radio[aria-checked="true"] .cc-choice-dot { border: 4px solid var(--color-fg); }
-.cc-choice-tag { justify-self: end; padding: 1px 6px; border: 1px solid var(--color-line-strong); border-radius: 999px; font: 11px/1.4 var(--font-mono); color: var(--color-muted); white-space: nowrap; }
-.cc-choice-tag-ok { border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); color: var(--color-ok); }
-.cc-choice-line { grid-column: 1 / -1; padding-left: 22px; font-size: 12px; line-height: 1.45; color: var(--color-muted); }
-/* Private relay's line with its Set up button, above the tile's press area. */
-.cc-choice-setup { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.cc-choice-setup .btn { position: relative; z-index: 1; flex: none; }
-.cc-choice-more { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; padding-left: 22px; }
-.cc-relay > .android-pop-note { margin-top: 6px; }
+.cc-choice-dot { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-right: 2px; border: 1.5px solid var(--faint); border-radius: 50%; }
+.cc-choice-radio[aria-checked="true"] .cc-choice-dot { border: 4px solid var(--ink); }
+.cc-choice-tag { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font: 400 10px/1.6 var(--font-mono); color: var(--muted); white-space: nowrap; }
+.cc-choice-line { padding-left: 23px; font: 400 10.5px/1.45 var(--font-mono); color: var(--dim); }
+.cc-choice-more { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 7px; padding-left: 23px; }
+.cc-choice-more .field { min-width: 0; }
 .cc-relay-banner {
 	margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-warn) 45%, transparent); border-radius: 10px;
 	background: color-mix(in srgb, var(--color-warn) 9%, transparent);
@@ -960,8 +956,6 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .about-note { flex-basis: 100%; font-size: 11.5px; color: var(--color-faint); }
 .about-end { margin-top: 2px; font-size: 12px; color: var(--color-faint); }
 @media (min-width: 640px) { .about-cols { column-count: 2; column-gap: 14px; } }
-#relay-guide .alert-title { margin-top: 0; font-size: 14px; }
-#relay-guide .alert-msg { text-wrap: balance; }
 .relay-guide .relay-more { margin-top: 10px; border-top: 1px solid var(--color-line); }
 .relay-guide .relay-more details { margin: 0; border-bottom: 1px solid var(--color-line); }
 .relay-guide .relay-more summary { display: flex; align-items: center; justify-content: space-between; padding: 7px 2px; font-size: 12.5px; list-style: none; }
@@ -988,9 +982,50 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .relay-guide .relay-cmd code { flex: 1; min-width: 0; font-size: 12px; user-select: all; }
 .relay-cmd .btn { flex: none; min-width: 64px; }
 .relay-guide .relay-stop { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--color-hover); color: var(--color-fg); }
-.relay-guide .relay-use-mine { margin-top: 4px; min-width: 160px; }
 .relay-guide .relay-done { color: var(--color-ok); font-weight: 600; }
 .relay-guide .relay-more details > p + p { margin-top: -4px; }
+
+/* The Internet panel's other parts (NetPanel.tsx, RelaySheet.tsx): the back link, the route line (the relay in use edged
+   in ink, the AI's computer in the AI's blue), Your relay's steps, the folds and the local network. */
+.net-pane { display: flex; flex-direction: column; gap: 12px; }
+/* The back link stays at the panel's top while the guide scrolls under it. */
+.net-back { position: sticky; top: -12px; z-index: 2; display: flex; align-items: center; gap: 5px; margin: -12px 0 -4px; padding: 12px 0 6px; font-size: 12px; color: var(--muted); background: var(--panel); cursor: pointer; }
+.net-back:hover { color: var(--ink); }
+.net-route { display: flex; align-items: flex-start; margin: 0; padding: 10px 8px 9px; border: 1px solid var(--line); border-radius: 11px; background: var(--sub); list-style: none; }
+.net-node { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 52px; min-width: 0; font-size: 10px; line-height: 1.25; text-align: center; color: var(--muted); }
+.net-node-relay { flex: 0 1 auto; width: auto; min-width: 52px; max-width: 98px; }
+.net-node > i { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--muted); }
+.net-node b { font-weight: 500; }
+.net-node small { max-width: 100%; overflow: hidden; font: 400 9.5px/1.3 var(--font-mono); color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+.net-node[data-on] > i { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); color: var(--ink); }
+.net-node[data-on] b { color: var(--ink); }
+.net-node[data-ai] > i { border-color: var(--ai); box-shadow: 0 0 0 1px var(--ai); color: var(--ai); }
+.net-wire { position: relative; flex: 1 1 0; min-width: 12px; height: 2px; margin-top: 17px; background: repeating-linear-gradient(90deg, var(--ink) 0 5px, transparent 5px 9px); }
+.net-wire > span { position: absolute; bottom: 5px; left: 50%; translate: -50% 0; font: 400 9px/1 var(--font-mono); color: var(--dim); white-space: nowrap; }
+.net-guide { display: flex; flex-direction: column; gap: 9px; padding: 2px 2px 4px; }
+.net-guide .relay-os { margin-top: 0; }
+.net-guide .relay-steps { gap: 10px; margin-top: 0; }
+.net-guide .relay-steps > li { padding-left: 26px; }
+.net-guide .relay-steps > li::before { top: 0; width: 18px; height: 18px; font-size: 10px; font-weight: 600; color: var(--muted); background: var(--sub-2); }
+.net-guide .relay-steps h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 600; }
+.net-guide .relay-small { margin-top: 3px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.net-guide > .relay-small { margin: 0; }
+.net-guide .b-btn { margin-top: 3px; }
+.net-guide .relay-done { margin-top: 3px; font-size: 12px; }
+.net-guide .relay-stop { margin-top: 0; padding: 7px 9px; font-size: 11.5px; line-height: 1.45; }
+.net-state { margin: 0; padding: 6px 9px; font-size: 12px; }
+.net-state .dbg-status-text { flex: 1; min-width: 0; }
+:is(.net-guide, .net-more) .relay-cmd { margin-top: 4px; padding: 4px 4px 4px 8px; border-color: var(--line); background: var(--sub); }
+:is(.net-guide, .net-more) .relay-cmd code { font: 400 10.5px/1.45 var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.net-more { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.net-more .relay-more { margin-top: 0; }
+.net-more summary { color: var(--ink); cursor: pointer; }
+.net-more code { font: 400 11px var(--font-mono); color: var(--ink); }
+.net-lan { display: flex; flex-direction: column; gap: 6px; }
+.net-lan ul { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; list-style: none; overflow: hidden; }
+.net-lan li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 9px; font-size: 12px; color: var(--muted); }
+.net-lan li + li { border-top: 1px solid var(--line-soft); }
+.net-lan li .b-mono { color: var(--ink); }
 
 /* The AI panel (AgentPanel.tsx, in the side panel's body; the tokens are bench.css's): the switch, the link with Copy
    and its note, the state line, the two folds (rules between them, flat inside), and where the internet goes at the foot.

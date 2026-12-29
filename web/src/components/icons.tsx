@@ -112,6 +112,10 @@ export const FileIcon = (p: P) => <Icon {...p}><path d="M6 3h8l4 4v14H6ZM14 3v4h
 /** A sheet with a zipper down its middle: a .zip. */
 export const ZipIcon = (p: P) => <Icon {...p}><path d="M6 3h12v18H6Z" /><path d="M12 3v2M12 7v2M12 11v2M11 15h2v3h-2Z" /></Icon>;
 export const GlobeIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="3.8" ry="9" /><path d="M3 12h18" /></Icon>;
+/** A laptop: this computer (the Internet panel's route). */
+export const LaptopIcon = (p: P) => <Icon {...p}><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M3 19h18" /></Icon>;
+/** Two stacked units with their lights: a server. */
+export const ServerIcon = (p: P) => <Icon {...p}><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01" /></Icon>;
 export const HeartIcon = (p: P) => <Icon {...p}><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" /></Icon>;
 /** Two phones, one behind the other: the saved phones. */
 export const PhonesIcon = (p: P) => <Icon {...p}><rect x="8.5" y="2.5" width="11" height="17" rx="2.2" /><path d="M5.5 6.5v12a3 3 0 0 0 3 3h7" /></Icon>;

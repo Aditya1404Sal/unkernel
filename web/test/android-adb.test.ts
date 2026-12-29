@@ -785,6 +785,6 @@ test("android.ts wires adb beside the other sessions: every snapshot's hooks, th
 	assert.match(panel, /<div className="dbg-pane" data-pane="adb"><AdbPane \/><\/div>/);
 	assert.ok(panel.indexOf("<DevicePane />") < panel.indexOf("<AdbPane />"), "Device, then adb");
 	const pane = code("../src/components/android/AdbPane.tsx");
-	// The relay guide's link says it opened the guide, so the guide's Close gives the focus back to it (sheet-focus.ts).
-	for (const c of ["adbApi()?.allow(", "adbApi()?.check()", "onClick={(e) => { openedBy(e.currentTarget); openRelayGuide(); }}", 'role="switch"', "adbPortShown(", "ADB_INSTALL_COMMAND"]) assert.ok(pane.includes(c), c);
+	// The relay guide's link opens it in Internet, whose back link gives the focus back to it (sheet-focus.ts).
+	for (const c of ["adbApi()?.allow(", "adbApi()?.check()", "onClick={(e) => openGuideFrom(e.currentTarget)}", 'role="switch"', "adbPortShown(", "ADB_INSTALL_COMMAND"]) assert.ok(pane.includes(c), c);
 });

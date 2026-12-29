@@ -257,11 +257,13 @@ export interface AndroidUi {
 	/** The toast (uiToast). */
 	toast: Toast | null;
 	/** The sheet open over the page, if any. */
-	sheet: "about" | "details" | "whatsnew" | "relay" | null;
+	sheet: "about" | "details" | "whatsnew" | null;
 	/** The element About opens at (the relay guide's way back), else null: About opens at its top. */
 	aboutAt: string | null;
-	/** The relay guide was opened from About or Debug: its Close goes back there (openRelayGuide), else null. */
+	/** Internet opened with the relay guide from About or Debug (openRelayGuide): its back link goes there; null once another panel opens or Internet closes. */
 	relayBack: "about" | "debug" | null;
+	/** The Internet card picked and not stored yet: Your relay (the guide's steps) or Your server (its field); null: the stored choice's card. */
+	relayPick: "relay" | "server" | null;
 	/** What's new has an entry this browser has not read: the brand row's sign (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** Advanced (This phone's fold) is open. */
@@ -445,7 +447,7 @@ export type SwitchProgress = {
 };
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, relayPick: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
 	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
@@ -552,13 +554,20 @@ function beforeRelay(): RelayUse {
 	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
 	return localUse;
 }
-/** Opens Internet with the relay guide (RelaySheet.tsx) in view; opened from About or Debug, the guide's Close goes back there. */
+/** Opens Internet at Your relay's steps, the relay guide (RelaySheet.tsx); opened from About (which closes) or Debug, its back link goes there. */
 export const openRelayGuide = () =>
-	androidUi.set((s) => ({ ...panelPatch(s, "net"), sheet: "relay", relayBack: s.sheet === "about" ? "about" : panelShown(s) === "debug" ? "debug" : null }));
-/** Closes the relay guide: back to About at its relay line, or to Debug (unless it is off now), when one opened it. */
-export const closeRelayGuide = () =>
-	androidUi.set((s) => (s.relayBack === "about" ? { sheet: "about", aboutAt: "about-relay", relayBack: null }
-		: { ...(s.relayBack === "debug" ? panelPatch(s, "debug") : {}), sheet: null, relayBack: null }));
+	androidUi.set((s) => ({ ...panelPatch(s, "net"), sheet: null, relayPick: "relay", relayBack: s.sheet === "about" ? "about" : panelShown(s) === "debug" ? "debug" : null }));
+/** The way back Internet shows (its back link): while Internet shows, and Debug's only while Debug can show. */
+export const relayBackShown = (s: AndroidUi): AndroidUi["relayBack"] =>
+	panelShown(s) !== "net" || (s.relayBack === "debug" && debugOff(s)) ? null : s.relayBack;
+/** The back link: to About at its relay line, or to Debug, whichever opened the guide. */
+export const relayGuideBack = () =>
+	androidUi.set((s) => {
+		const back = relayBackShown(s);
+		return back === "about" ? { sheet: "about", aboutAt: "about-relay", relayBack: null } : back === "debug" ? panelPatch(s, "debug") : {};
+	});
+/** The Internet card picked, not stored (null: the stored choice's). */
+export const uiRelayPick = (relayPick: AndroidUi["relayPick"]) => androidUi.set({ relayPick });
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 export const uiPieces = (pieces: AndroidUi["pieces"]) => androidUi.set({ pieces });
@@ -985,10 +994,12 @@ function panelPatch(s: AndroidUi, p: BenchPanel | null): Partial<AndroidUi> {
 	const panel = p && panelFor(p, s.layout);
 	if ((panel === "debug" && debugOff(s)) || (panel === "ai" && agentOff(s))) return {};
 	const bench = { ...s.bench, panel, ...(panel && s.layout === "stack" ? { bottomOpen: false } : {}) };
-	return { bench };
+	// Internet's way back ends with any other panel (openRelayGuide sets it after).
+	return { bench, relayBack: null };
 }
 /** Closes side panel `p` if it is the open one. */
-const panelClosed = (s: AndroidUi, p: BenchPanel): Partial<AndroidUi> => (s.bench.panel === panelFor(p, s.layout) ? { bench: { ...s.bench, panel: null } } : {});
+const panelClosed = (s: AndroidUi, p: BenchPanel): Partial<AndroidUi> =>
+	(s.bench.panel === panelFor(p, s.layout) ? { bench: { ...s.bench, panel: null }, relayBack: null } : {});
 /** Opens side panel `p` in place of the open one (null closes it): one at a time. */
 export const uiPanel = (p: BenchPanel | null) => androidUi.set((s) => panelPatch(s, p));
 /** A press on panel `p`'s control: opens it, or closes it when it is the open one. */
@@ -1002,6 +1013,7 @@ export const moreClosed = (s: AndroidUi): Partial<AndroidUi> => panelClosed(s, "
 export function uiBottom(t: BottomTab, open = true) {
 	androidUi.set((s) => ({
 		bench: { ...s.bench, bottom: t, bottomOpen: open, ...(open && s.layout === "stack" ? { panel: null } : {}) },
+		...(open && s.layout === "stack" ? { relayBack: null } : {}),
 	}));
 }
 /** A press on tab `t`: opens the bottom panel on it, or closes the panel when it shows `t`. */

@@ -5,7 +5,7 @@
 
 import { localRelayHost } from "./wasmdroid.ts";
 import { isLoopbackHost, wispAllowed, wispServersFor } from "./wasmdroid-wisp.ts";
-import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "./wasmdroid-text.ts";
+import { RELAY_EMPTY, RELAY_LOCAL, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "./wasmdroid-text.ts";
 
 /** The relay choice in localStorage: absent for wasmdroid's relay, else the typed relay's normalized URL. */
 export const RELAY_KEY = "wasmdroid.relay";
@@ -144,6 +144,11 @@ export function relayRow(use: RelayUse, stored: RelayChoice, at: RelayAt): Relay
 export function choiceRow(c: RelayChoice): RelayRow {
 	return c.kind === "own" ? { value: "own", text: c.url, pending: false } : { value: "ours", text: "", pending: false };
 }
+
+/** The Internet panel's three cards: wasmdroid's relay, Your relay (the script's address) and Your server (any other). */
+export type RelayCard = "ours" | "relay" | "server";
+/** The card a row shows. */
+export const cardOf = (row: RelayRow): RelayCard => (row.value === "ours" ? "ours" : row.text === RELAY_LOCAL ? "relay" : "server");
 
 /** How status lines and logs name the relay at `url`: a typed relay by where it runs, any other by its address. */
 export function relayLabel(use: RelayUse, url: string): string {

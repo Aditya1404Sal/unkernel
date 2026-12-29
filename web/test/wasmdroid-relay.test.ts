@@ -7,12 +7,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
-	OURS, RELAY_KEY, checkOwnRelay, choiceRow, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
+	OURS, RELAY_KEY, cardOf, checkOwnRelay, choiceRow, chooseOurRelay, chooseOwnRelay, hideRelay, readRelay, relayDown, relayFact, relayFor, relayLabel,
 	relayReport, relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse,
 } from "../src/wasmdroid-relay.ts";
 import { netOfLog } from "../src/android-view.ts";
-import { RELAY_EMPTY, RELAY_NEEDS_WSS, RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_SCHEME } from "../src/wasmdroid-text.ts";
+import {
+	LAN_NONE, LAN_OTHER, LAN_THIS, RELAY_AI, RELAY_AI_TITLE, RELAY_CHECK, RELAY_EMPTY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_IN_USE, RELAY_NEEDS_WSS,
+	RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_OURS, RELAY_OURS_LINE, RELAY_OURS_TAG, RELAY_OWN, RELAY_OWN_LINE, RELAY_OWN_TAG,
+	RELAY_PLACEHOLDER, RELAY_RUN_NOTE, RELAY_SCHEME, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_LINE, RELAY_SERVER_NAME, RELAY_SERVER_TITLE,
+	RELAY_SOURCE_LINK, RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_URL_LABEL, RELAY_USE_MINE, RELAY_USE_NOTE,
+	lanTitle, relayCommand, relayLink, relayScriptUrl, routeOf,
+} from "../src/wasmdroid-text.ts";
+import {
+	TERM_NONE, androidUi, panelShown, relayBackShown, uiAgent, uiAgentRelay, uiDebugOpen, uiLan, uiPanel, uiPanelToggle, uiRelay, uiRelayChosen,
+} from "../src/android-ui.ts";
+import { lanPhones, runningPhones } from "../src/phone-locks.ts";
+import { SITE } from "../src/wasmdroid.ts";
+import { loadTsx } from "./load-tsx.ts";
 
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
 const HOST = "wasmdroid.dev";
@@ -364,4 +378,275 @@ test("withoutWisp: the page's address without ?wisp=, everything else kept", () 
 	assert.equal(withoutWisp("https://wasmdroid.dev/android.html?cpus=4&wisp=ws%3A%2F%2F127.0.0.1%3A6001%2F&dark=1#x"), "https://wasmdroid.dev/android.html?cpus=4&dark=1#x");
 	assert.equal(withoutWisp("https://wasmdroid.dev/?cpus=4"), "https://wasmdroid.dev/?cpus=4");
 	assert.equal(withoutWisp("https://wasmdroid.dev/?wisp=0"), "https://wasmdroid.dev/");
+});
+
+// ---- The Internet panel (NetPanel.tsx, RelayRow.tsx, RelaySheet.tsx), drawn with the page's store ----
+
+const RUNS = { phase: "phone", runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null } as const;
+const LANDING = { phase: "landing", runningSince: null, ended: false, term: TERM_NONE, receive: null } as const;
+const SERVER: RelayChoice = { kind: "own", url: "wss://relay.example.com/" };
+const MINE: RelayChoice = { kind: "own", url: RELAY_LOCAL_URL };
+const SERVER_USE: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
+const MINE_USE: RelayUse = { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: true };
+const BENCH = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false } as const;
+const resetNet = () => androidUi.set({ ...LANDING, relay: null, relayPick: null, relayBack: null, sheet: null, aboutAt: null, restartAsk: null, lan: null,
+	bench: { ...BENCH, closed: [] }, layout: "wide", agent: { ...androidUi.get().agent, phone: 0, phones: {}, relay: "unknown" }, debug: { phone: 0, phones: {} } });
+
+async function drawn(file: string, name = file): Promise<string> {
+	const m = await loadTsx(new URL(`../src/components/android/${file}.tsx`, import.meta.url));
+	return renderToStaticMarkup(createElement(m[name] as () => null));
+}
+/** Text as React writes it into the markup. */
+const html = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+/** The opening tag of the element with id `id`. */
+const tagOf = (page: string, id: string) => new RegExp(`<[a-z]+ [^>]*\\bid="${id}"[^>]*>`).exec(page)?.[0] ?? "";
+/** The route line's markup. */
+const routeIn = (page: string) => page.slice(page.indexOf('id="net-route"'), page.indexOf("</ol>", page.indexOf('id="net-route"')));
+/** The page's address, history, session store and reload while `f` runs (Node has none of them); `reloads` gets the session's writes and each reload. */
+function onPage<T>(f: () => T, reloads: string[] = []): T {
+	const g = globalThis as Record<string, unknown>;
+	const keys = ["location", "history", "sessionStorage"];
+	const was = keys.map((k) => Object.getOwnPropertyDescriptor(g, k));
+	const set = (k: string, value: unknown) => Object.defineProperty(g, k, { value, configurable: true, writable: true });
+	set("location", { href: "https://wasmdroid.dev/", reload: () => void reloads.push("reload") });
+	set("history", { state: null, replaceState: () => {} });
+	set("sessionStorage", { setItem: (k: string, v: string) => void reloads.push(`${k}=${v}`) });
+	try {
+		return f();
+	} finally {
+		keys.forEach((k, i) => {
+			const d = was[i];
+			if (d) Object.defineProperty(g, k, d);
+			else delete g[k];
+		});
+	}
+}
+const inOrder = (page: string, parts: readonly string[]) => {
+	const at = parts.map((x) => page.indexOf(x));
+	assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), parts.map((x, i) => `${x} ${at[i]}`).join(", "));
+};
+
+test("net: the route line names the chosen relay, and the AI's computer while a link carries the internet", async (t) => {
+	t.after(resetNet);
+	assert.deepEqual(routeOf({ kind: "ours" }, false), { kind: "ours", name: "wasmdroid's relay", where: "Finland", cap: "3 MB/s" });
+	assert.deepEqual(routeOf(MINE_USE, false), { kind: "relay", name: "your relay", where: "this computer", cap: "no cap" });
+	assert.deepEqual(routeOf({ kind: "local", host: "127.0.0.1:8497" }, false), routeOf(MINE_USE, false), "a local build's relay is on this computer");
+	assert.deepEqual(routeOf(SERVER_USE, false), { kind: "server", name: "your server", where: "relay.example.com", cap: "no cap" });
+	assert.deepEqual(routeOf({ kind: "none" }, false), { kind: "none", name: "no relay", where: "", cap: "off" });
+	for (const u of [{ kind: "ours" }, MINE_USE, SERVER_USE] as RelayUse[]) assert.equal(routeOf(u, true).name, "the AI's computer");
+	assert.equal(routeOf({ kind: "ours" }, true).kind, "ai");
+
+	resetNet();
+	uiRelay({ kind: "ours" }, OURS, AT);
+	let route = routeIn(await drawn("NetPanel"));
+	inOrder(route, [">phone<", ">10.0.2.15<", ">Wisp<", `>${html("wasmdroid's relay")}<`, ">Finland<", ">internet<", ">3 MB/s<"]);
+	assert.match(route, /<li class="net-node net-node-relay" data-on="true">/, "the relay that carries it is marked");
+	assert.ok(!route.includes("data-ai"));
+	// The relay in use is what the line names (a choice that waits for a restart does not move it), and the tab's own address.
+	uiRelay(SERVER_USE, SERVER, AT);
+	androidUi.set((s) => ({ debug: { ...s.debug, phone: 2 } }));
+	route = routeIn(await drawn("NetPanel"));
+	inOrder(route, [">10.0.2.17<", ">your server<", ">relay.example.com<", ">no cap<"]);
+	onPage(() => uiRelayChosen(OURS));
+	assert.ok(routeIn(await drawn("NetPanel")).includes("relay.example.com"), "still the relay in use");
+	// An AI's link carries the phone's internet: the AI's computer in the relay's place, in the AI's blue.
+	androidUi.set((s) => ({ agent: { ...s.agent, phone: 2 } }));
+	uiAgent(2, () => ({ net: "program" }));
+	route = routeIn(await drawn("NetPanel"));
+	assert.match(route, /<li class="net-node net-node-relay" data-ai="true">/);
+	assert.ok(route.includes(html("the AI's computer")) && !route.includes("relay.example.com"));
+	uiAgent(2, () => ({ net: "own" }));
+	assert.ok(!routeIn(await drawn("NetPanel")).includes("data-ai"));
+});
+
+test("net: the three cards, and Your server's address field with Use", async (t) => {
+	t.after(resetNet);
+	assert.deepEqual([RELAY_OURS, RELAY_OURS_TAG, RELAY_OURS_LINE], ["wasmdroid's relay", "Finland", "web ports · 3 MB/s · no UDP"]);
+	assert.deepEqual([RELAY_OWN, RELAY_OWN_TAG, RELAY_OWN_LINE], ["Your relay", "this computer", "no cap · UDP · adb"]);
+	assert.deepEqual([RELAY_SERVER_NAME, RELAY_SERVER_LINE, RELAY_URL_LABEL, RELAY_PLACEHOLDER], ["Your server", "wss://… behind HTTPS", "Your server's address", "wss://relay.example.com/"]);
+	// A row's card: wasmdroid's, the script's address on this computer, or any other address.
+	assert.deepEqual([choiceRow(OURS), choiceRow(MINE), choiceRow(SERVER), choiceRow({ kind: "own", url: "ws://127.0.0.1:7001/" })].map(cardOf), ["ours", "relay", "server", "server"]);
+
+	resetNet();
+	uiRelay({ kind: "ours" }, OURS, AT);
+	let page = await drawn("NetPanel");
+	const radios = [...page.matchAll(/<button [^>]*role="radio"[^>]*>/g)].map((m) => m[0]);
+	assert.deepEqual(radios.map((r) => [/id="([\w-]+)"/.exec(r)?.[1], /aria-checked="(\w+)"/.exec(r)?.[1], /tabindex="(-?\d)"/.exec(r)?.[1]]),
+		[["relay-tile-ours", "true", "0"], ["relay-tile-own", "false", "-1"], ["relay-tile-server", "false", "-1"]]);
+	assert.match(page, /<div id="relay" role="radiogroup" aria-labelledby="relay-label"/);
+	inOrder(page, [html(RELAY_OURS), RELAY_OURS_TAG, RELAY_OURS_LINE, RELAY_OWN, RELAY_OWN_TAG, RELAY_OWN_LINE, RELAY_SERVER_NAME, RELAY_SERVER_LINE]);
+	assert.match(tagOf(page, "relay-server-more"), /hidden=""/, "no field while wasmdroid's relay is chosen");
+	// Your server picked: its field and Use, nothing stored yet.
+	androidUi.set({ relayPick: "server" });
+	page = await drawn("NetPanel");
+	assert.match(tagOf(page, "relay-tile-server"), /aria-checked="true"/);
+	assert.ok(!/hidden=""/.test(tagOf(page, "relay-server-more")));
+	inOrder(page, ['id="relay-tile-server"', `<label for="relay-url" class="sr-only">${html(RELAY_URL_LABEL)}</label>`, '<input id="relay-url" type="text"', '<button id="relay-use"']);
+	assert.match(tagOf(page, "relay-url"), /placeholder="wss:\/\/relay\.example\.com\/"/);
+	assert.match(page, /<button id="relay-use" [^>]*>Use<\/button>/);
+	// A stored server: its card, its address in the field, and the banner while it waits for a restart.
+	androidUi.set({ relayPick: null });
+	uiRelay({ kind: "ours" }, SERVER, AT);
+	page = await drawn("NetPanel");
+	assert.match(tagOf(page, "relay-tile-server"), /aria-checked="true"/);
+	assert.match(tagOf(page, "relay-url"), /value="wss:\/\/relay\.example\.com\/"/);
+	assert.ok(page.includes('id="relay-restart"'));
+	// The field is an input: Esc there stays the field's (SidePanel's escCloses), Internet stays open.
+	const { escCloses } = await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url)) as { escCloses: (e: unknown) => boolean };
+	type El = { tagName: string; closest(sel: string): El | null };
+	const field: El = { tagName: "INPUT", closest: (sel) => (sel.split(",").map((x) => x.trim()).includes("input") ? field : null) };
+	assert.equal(escCloses({ key: "Escape", defaultPrevented: false, target: field }), false);
+});
+
+test("net: Your relay shows this system's command with Copy, then Use my relay, which asks before it restarts Android", async (t) => {
+	t.after(resetNet);
+	resetNet();
+	androidUi.set({ ...RUNS, relayPick: "relay" });
+	uiRelay({ kind: "ours" }, OURS, AT);
+	let page = await drawn("NetPanel");
+	assert.match(tagOf(page, "relay-tile-own"), /aria-checked="true"/);
+	assert.ok(!/hidden=""/.test(tagOf(page, "relay-guide")), "the guide's steps show under Your relay");
+	assert.match(tagOf(page, "relay-os-unix"), /aria-pressed="true"/, "this system's (macOS or Linux here)");
+	inOrder(page, ['id="relay-tile-own"', 'id="relay-guide"', `<code id="relay-run">${html(relayCommand("unix", "wasmdroid.dev"))}</code>`, ">Copy</button>",
+		'<button id="relay-use-mine"', RELAY_USE_MINE, html(RELAY_USE_NOTE), 'id="relay-tile-server"']);
+	// The state line under the steps: not looked for yet, then running with Check again (the AI panel's look, shared).
+	assert.ok(page.includes("Your relay: not looked for yet") && page.includes(">Look for it</button>"));
+	uiAgentRelay("running");
+	page = await drawn("NetPanel");
+	assert.match(page, /<p class="dbg-status net-state" data-state="ok" role="status">[\s\S]*?Your relay: running[\s\S]*?>Check again<\/button>/);
+
+	// Use my relay while a phone runs: the script's address is stored, then Restart's question; nothing reloads.
+	const { chooseMyRelay } = await loadTsx(new URL("../src/components/android/RelaySheet.tsx", import.meta.url)) as { chooseMyRelay: () => string | null };
+	const { store, during } = watchedStorage();
+	assert.equal(during(() => onPage(chooseMyRelay)), null);
+	assert.equal(store.m.get(RELAY_KEY), RELAY_LOCAL_URL);
+	assert.deepEqual(androidUi.get().restartAsk, {}, "asks first");
+	assert.deepEqual(androidUi.get().relay?.stored, MINE);
+	// Before a phone runs nothing is lost: it reloads at once, as v12 did.
+	androidUi.set({ ...LANDING, restartAsk: null });
+	const reloads: string[] = [];
+	during(() => onPage(chooseMyRelay, reloads));
+	assert.equal(androidUi.get().restartAsk, null);
+	assert.equal(reloads.at(-1), "reload");
+	// In use: the button gives way to the line that says so.
+	uiRelay(MINE_USE, MINE, AT);
+	page = await drawn("NetPanel");
+	assert.match(tagOf(page, "relay-use-mine"), /hidden=""/);
+	assert.ok(page.includes(RELAY_IN_USE));
+});
+
+test("net: the local network lists this phone and the other tabs' phones", async (t) => {
+	t.after(resetNet);
+	// The phones whose machine runs, from the locks the tabs hold (cpuLock), each once.
+	assert.deepEqual(runningPhones(["wasmdroid.phone:0", "wasmdroid.cpus:0:4", "wasmdroid.mem:0:4096", "wasmdroid.cpus:3:8", "wasmdroid.phone:1", "wasmdroid.store:17", "wasmdroid.cpus:3:8", "other"]), [0, 3]);
+	assert.deepEqual(lanPhones(0, [0, 3]), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.18", here: false }]);
+	assert.deepEqual(lanPhones(3, [0]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.18", here: true }]);
+	assert.deepEqual(lanPhones(null, [0, 1]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.16", here: false }], "this tab's phone is not on it");
+	assert.deepEqual([lanTitle(0), lanTitle(1), lanTitle(2)], ["Local network", "Local network · 1 phone", "Local network · 2 phones"]);
+	assert.deepEqual([LAN_THIS, LAN_OTHER, LAN_NONE], ["this phone", "another tab", "No phone runs in this browser yet."]);
+
+	resetNet();
+	let page = await drawn("NetPanel");
+	let lan = page.slice(page.indexOf('id="net-lan"'));
+	assert.ok(lan.includes(lanTitle(0)) && lan.includes(LAN_NONE));
+	androidUi.set({ ...RUNS });
+	uiLan("10.0.2.15");
+	page = await drawn("NetPanel");
+	lan = page.slice(page.indexOf('id="net-lan"'));
+	inOrder(lan, [html(lanTitle(1)), ">10.0.2.15<", LAN_THIS]);
+	assert.ok(page.indexOf('id="net-lan"') > page.indexOf('id="relay-note"'), "at the panel's foot");
+	// The other tabs' phones come from the browser's locks while the panel shows.
+	const net = readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8");
+	assert.match(net, /const locks = navigator\.locks;[\s\S]*heldNames\(locks\)/);
+	assert.match(net, /runningPhones\(/);
+	assert.match(net, /lanPhones\(/);
+});
+
+test("relay: every v12 guide part is in the panel", async (t) => {
+	t.after(resetNet);
+	resetNet();
+	// From the first paint, with wasmdroid's relay chosen: the guide is there, hidden.
+	let page = await drawn("NetPanel");
+	assert.match(tagOf(page, "relay-guide"), /hidden=""/);
+	for (const id of ["relay-os-unix", "relay-os-windows", "relay-run", "relay-use-mine", "relay-link"]) assert.equal(page.split(`id="${id}"`).length, 2, id);
+	androidUi.set({ relayPick: "relay" });
+	page = await drawn("NetPanel");
+	const parts = [
+		RELAY_GUIDE_LEAD, RELAY_OS_LABEL.unix, RELAY_OS_LABEL.windows, RELAY_STEP_TERMINAL, RELAY_TERMINAL.unix, RELAY_STEP_RUN, RELAY_RUN_NOTE,
+		relayScriptUrl("unix", "wasmdroid.dev").replace("https://", ""), RELAY_SOURCE_LINK, RELAY_STEP_USE, RELAY_USE_MINE, RELAY_USE_NOTE, RELAY_STEP_CHECK, RELAY_CHECK, RELAY_STOP,
+		RELAY_HAND_TITLE, ...RELAY_HAND, relayLink("wasmdroid.dev"), RELAY_SERVER_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_AI_TITLE, ...RELAY_AI, RELAY_SEES_TITLE, ...RELAY_SEES,
+	];
+	for (const p of parts) assert.ok(page.includes(html(p)), p);
+	assert.match(page, new RegExp(`<code id="relay-link">${html(relayLink("wasmdroid.dev")).replace(/[.?]/g, "\\$&")}</code>`));
+	assert.match(page, /<div id="relay-guide" class="net-guide relay-guide" role="group" aria-label="Run a private relay">/);
+	// Four steps, in order; the folds start closed.
+	inOrder(page, [RELAY_STEP_TERMINAL, RELAY_STEP_RUN, html(RELAY_STEP_USE), RELAY_STEP_CHECK, html(RELAY_STOP), RELAY_HAND_TITLE, RELAY_SERVER_TITLE, RELAY_AI_TITLE, RELAY_SEES_TITLE]);
+	assert.equal(page.match(/<details>/g)?.length, 4);
+	assert.match(page, new RegExp(`href="${SITE.relaySource.replace(/[.]/g, "\\.")}"`));
+	// The guide is the panel's: no dialog, and the page has no sheet for it.
+	assert.ok(!page.includes("<dialog"));
+	const sheet = readFileSync(new URL("../src/components/android/RelaySheet.tsx", import.meta.url), "utf8");
+	assert.ok(!sheet.includes("Dialog") && !sheet.includes("useFocusBack"));
+	assert.ok(!readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8").includes("RelaySheet"));
+});
+
+test("net: the guide opened from Debug's adb link shows with a back link, which goes back to Debug with the focus on the link; from the rail, no back link", async (t) => {
+	// A page of a few elements: the adb pane's link, About's, the back link and the guide.
+	const focused: string[] = [];
+	class El { id: string; isConnected = true; constructor(id: string) { this.id = id; } getClientRects() { return [{}]; } focus() { focused.push(this.id); } scrollIntoView() {} closest() { return null; } }
+	const els = new Map(["adb-link", "about-link", "net-back", "relay-guide", "relay-tile-own"].map((id) => [id, new El(id)]));
+	const was = { d: Object.getOwnPropertyDescriptor(globalThis, "document"), h: Object.getOwnPropertyDescriptor(globalThis, "HTMLElement") };
+	Object.defineProperty(globalThis, "document", { value: { getElementById: (id: string) => els.get(id) ?? null, querySelector: () => null, activeElement: null }, configurable: true });
+	Object.defineProperty(globalThis, "HTMLElement", { value: El, configurable: true });
+	t.after(() => {
+		for (const [k, d] of [["document", was.d], ["HTMLElement", was.h]] as const) {
+			if (d) Object.defineProperty(globalThis, k, d);
+			else delete (globalThis as Record<string, unknown>)[k];
+		}
+		resetNet();
+	});
+	const { openGuideFrom, backFromGuide } = await import("../src/components/android/sheet-focus.ts");
+	resetNet();
+	androidUi.set({ ...RUNS });
+	uiRelay({ kind: "ours" }, OURS, AT);
+	uiDebugOpen(true);
+	assert.equal(panelShown(androidUi.get()), "debug");
+	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
+	const s = androidUi.get();
+	assert.deepEqual([panelShown(s), s.relayPick, s.relayBack, relayBackShown(s)], ["net", "relay", "debug", "debug"]);
+	assert.equal(focused.at(-1), "net-back");
+	let page = await drawn("NetPanel");
+	assert.match(page, /<button id="net-back" type="button" class="net-back">[\s\S]*?Back to Debug<\/button>/);
+	assert.ok(!/hidden=""/.test(tagOf(page, "relay-guide")), "the guide is in view");
+	assert.ok(page.indexOf('id="net-back"') < page.indexOf('id="net-route"'), "the back link at the panel's top");
+	backFromGuide();
+	assert.deepEqual([panelShown(androidUi.get()), androidUi.get().relayBack], ["debug", null]);
+	assert.equal(focused.at(-1), "adb-link", "the focus is back on the link that opened the guide");
+	// Going to another panel, or closing Internet, ends the way back.
+	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
+	uiPanel("phones");
+	assert.equal(androidUi.get().relayBack, null);
+	uiDebugOpen(true);
+	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
+	uiPanel(null);
+	assert.equal(androidUi.get().relayBack, null);
+	// From About: back to About at its relay part, the focus on its link.
+	androidUi.set({ sheet: "about", aboutAt: null });
+	openGuideFrom(els.get("about-link") as unknown as HTMLElement);
+	assert.deepEqual([androidUi.get().sheet, androidUi.get().relayBack, panelShown(androidUi.get())], [null, "about", "net"]);
+	assert.match(await drawn("NetPanel"), /Back to About<\/button>/);
+	backFromGuide();
+	assert.deepEqual([androidUi.get().sheet, androidUi.get().aboutAt, androidUi.get().relayBack], ["about", "about-relay", null]);
+	assert.equal(focused.at(-1), "about-link");
+	// From the rail (and the status bar's relay): no back link.
+	androidUi.set({ sheet: null });
+	uiPanel(null);
+	uiPanelToggle("net");
+	assert.deepEqual([panelShown(androidUi.get()), relayBackShown(androidUi.get())], ["net", null]);
+	assert.match(tagOf(await drawn("NetPanel"), "net-back"), /hidden=""/);
+	// Debug off by now: no way back to it.
+	uiDebugOpen(true);
+	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
+	androidUi.set({ ended: true });
+	assert.equal(relayBackShown(androidUi.get()), null);
 });

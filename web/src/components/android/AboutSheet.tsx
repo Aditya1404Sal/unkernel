@@ -5,19 +5,19 @@
 // sections, ABOUT_SECTIONS, then the sections as cards with an icon, in two columns from 640 px): what runs here (the visit's Android version) and
 // how it works (#how), how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (the browsers, WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
+// needs (the browsers, WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide in Internet), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
 // the button that opened it, or to the rail's Settings (sheet-focus.ts).
 import { useEffect, useRef, type ReactNode } from "react";
-import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { VERSIONS } from "../../android-versions.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
 import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
 import { ABOUT_AI, ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, REQS, SHARE_ABOUT, aboutText, howSteps, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
-import { useFocusBack } from "./sheet-focus.ts";
+import { openGuideFrom, useFocusBack } from "./sheet-focus.ts";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
 const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> = [
@@ -111,7 +111,7 @@ export function AboutSheet() {
 						{internetLines(use).map((line) => <p key={line}>{line}</p>)}
 						{!LOCAL_RUN && (
 							<p id="about-relay">
-								<button type="button" className="android-sheet-link" onClick={openRelayGuide}>{use.kind === "own" ? RELAY_HOWTO_LINK : RELAY_CAUTIOUS}</button>
+								<button type="button" className="android-sheet-link" onClick={(e) => openGuideFrom(e.currentTarget)}>{use.kind === "own" ? RELAY_HOWTO_LINK : RELAY_CAUTIOUS}</button>
 							</p>
 						)}
 						{!LOCAL_RUN && <p>{SHARE_ABOUT}</p>}

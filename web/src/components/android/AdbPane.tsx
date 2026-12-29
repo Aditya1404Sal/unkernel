@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's adb part: Allow adb, the relay's line with Check again (RelayLine.tsx), then the steps (the relay guide, adb connect
+// The Debug panel's adb part: Allow adb, the relay's line with Check again (RelayLine.tsx), then the steps (the relay guide in Internet, adb connect
 // on the tab's port with Copy, the install command), Android's question and the notes. The switch and Check again go
 // through adb's session (adbApi); the port is the relay's once it listens, else the tab's phone's own.
 import { useId } from "react";
 import { adbPortShown, adbStatus } from "../../android-adb.ts";
-import { adbApi, openRelayGuide, phoneDebugOf, useAndroidUi } from "../../android-ui.ts";
+import { adbApi, phoneDebugOf, useAndroidUi } from "../../android-ui.ts";
 import {
 	ADB_ALLOW, ADB_ASK, ADB_CHECK_AGAIN, ADB_IN_TERMINAL, ADB_INSTALL, ADB_INSTALL_COMMAND, ADB_OFF_NOTE, ADB_ONLY_HERE, ADB_RELAY_LINE, ADB_STEP_CONNECT,
 	ADB_STEP_RELAY, adbConnectCommand,
 } from "../../wasmdroid-text.ts";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd } from "./RelaySheet.tsx";
-import { openedBy } from "./sheet-focus.ts";
+import { openGuideFrom } from "./sheet-focus.ts";
 
 export function AdbPane() {
 	const adb = useAndroidUi((s) => phoneDebugOf(s).adb);
@@ -38,7 +38,7 @@ export function AdbPane() {
 				<ol className="relay-steps">
 					<li>
 						<h3>{ADB_STEP_RELAY}</h3>
-						<p className="relay-small">{before}<button type="button" className="android-sheet-link" onClick={(e) => { openedBy(e.currentTarget); openRelayGuide(); }}>{link}</button>{after}</p>
+						<p className="relay-small">{before}<button type="button" className="android-sheet-link" onClick={(e) => openGuideFrom(e.currentTarget)}>{link}</button>{after}</p>
 					</li>
 					<li>
 						<h3>{ADB_STEP_CONNECT}</h3>

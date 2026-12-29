@@ -2992,40 +2992,57 @@ panel's rows, tiles and settings with their components.
   - Debug (`DebugPanel.tsx`): the app picker (the app under test first,
     then the launcher apps; the app Logcat and Crashes show, `pickApp`),
     Device and adb, each under its label; at its foot Download status (the
-    status file) and Details `#android-details`. The relay guide opened
-    from adb opens Internet with the guide; its Close comes back to Debug
-    with the focus on the link that opened it (`relayBack`).
+    status file) and Details `#android-details`. The relay guide's link in
+    adb opens Internet at the guide (`openGuideFrom()`, sheet-focus.ts),
+    whose back link comes back to Debug with the focus on that link
+    (`relayBack`).
   - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy,
     the link's state line, the folds Set up your agent and What your agent
     sees, and where the internet goes; a phone the AI opened shows its card.
-  - Internet (`NetPanel.tsx`): `RelayRow.tsx` (`.cc-relay`): `#relay`, a
-    radiogroup of two tiles (`role="radio"` buttons stretched over their
-    tile: arrows move, Space or Enter choose), wasmdroid's relay
-    `#relay-tile-ours` (Finland: encrypted, no record, up to 3 MB/s), which
-    stores at once, and Private relay `#relay-tile-own` (no speed cap; its
-    Set up button `#relay-cautious` opens the relay guide), which shows
-    `#relay-url` (with `RELAY_LOCAL` filled in) and `#relay-use`; those
-    store a typed address only through `chooseOwnRelay` (a refusal is
-    `#relay-refusal`). Both tiles always show; while Private relay is picked
-    or stored, wasmdroid's tile drops its line. The relay guide is
-    `RelaySheet.tsx` (`#relay-guide`, `openRelayGuide()`: four numbered
-    steps for macOS or Linux or for Windows, the command with Copy, then
-    `#relay-use-mine`, which stores the script's address and restarts
-    Android with it; on the test site its commands name the test site's own
-    scripts); the tiles and the field show what a restart runs
-    (`relayRow()`: a link's relay as Private relay with its address, else
-    the stored choice), a choice made there (`uiRelayChosen()`) takes
-    `?wisp=` off the address, and while what the group shows is not the
-    relay in use, a banner in the warning tint says "Restart Android to
-    switch to your relay" (or to wasmdroid's relay; for a private relay on
-    this computer, also to allow local network access when the browser
-    asks), with `#relay-restart` (Restart's question) and `#relay-later`
-    (`RELAY_PENDING` as one line instead, until what the group shows
-    changes); `#relay-note` names the relay in use; a local build shows the
-    note only; a private relay that does not answer (`relayDown`) shows
-    `#relay-down` over the stage with `#relay-ours`, which forgets the
-    choice, takes `?wisp=` off the address and asks Restart's question. Then
-    the line that opens the relay guide (`#net-guide`).
+  - Internet (`NetPanel.tsx`): at its top `#net-back`, "Back to Debug" or
+    "Back to About" while the relay guide was opened from Debug's adb link
+    or About's (`openRelayGuide()` with `relayBack`; it stays at the panel's
+    top; `openGuideFrom()` puts the focus on it and scrolls Your relay's card
+    under it, `backFromGuide()` gives the focus back to that link; another
+    panel or closing Internet ends it, `relayBackShown()`; none from the
+    rail or `#status-relay`). Then the route line `#net-route`: the phone
+    (`lanAddress()`), Wisp, the relay in use (`routeOf()`: wasmdroid's in
+    Finland, your relay on this computer, your server by its host) or the
+    AI's computer in the AI's blue while its link carries the internet,
+    then the internet and its cap. `RelayRow.tsx` (`.cc-relay`): `#relay`,
+    a radiogroup of three cards (`role="radio"` buttons stretched over
+    their card: arrows move, Space or Enter choose): wasmdroid's relay
+    `#relay-tile-ours` (web ports, 3 MB/s, no UDP), which stores at once;
+    Your relay `#relay-tile-own` (this computer, no cap, UDP, adb), which
+    shows the relay guide's steps under it (`RelaySheet.tsx`
+    `#relay-guide`: for macOS or Linux or for Windows `#relay-os-*`, the
+    command `#relay-run` with Copy, then `#relay-use-mine`, which stores
+    the script's address and asks Restart's question while a phone runs,
+    else reloads with it, `chooseMyRelay()`; the relay's state line with
+    Check again, the AI panel's look for it, `checkAgentRelay()`); and
+    Your server `#relay-tile-server` (`wss://` behind HTTPS), which shows
+    `#relay-url` and `#relay-use`; those store a typed address only
+    through `chooseOwnRelay` (a refusal is `#relay-refusal`). A picked card
+    stores nothing (`relayPick`); the cards show what a restart runs
+    (`relayRow()`, `cardOf()`: the script's address is Your relay, any
+    other Your server, a link's relay by its address), a choice made there
+    (`uiRelayChosen()`) takes `?wisp=` off the address, and while what the
+    group shows is not the relay in use, a banner in the warning tint says
+    "Restart Android to switch to your relay" (or to wasmdroid's relay; for
+    a private relay on this computer, also to allow local network access
+    when the browser asks), with `#relay-restart` (Restart's question) and
+    `#relay-later` (`RELAY_PENDING` as one line instead, until what the
+    group shows changes); `#relay-note` names the relay in use; a local
+    build shows the route and the note only; a private relay that does
+    not answer (`relayDown`) shows `#relay-down` over the stage with
+    `#relay-ours`, which forgets the choice, takes `?wisp=` off the address
+    and asks Restart's question. Then the guide's other parts, folded (by
+    hand with the script's link `#relay-link`, a phone or a server, an AI
+    agent, what the relay sees; on the test site its commands name the
+    test site's own scripts), and at the foot the local network `#net-lan`:
+    this phone and the phones of the browser's other tabs by their address
+    (`runningPhones()` from the tabs' held locks, read while the panel
+    shows and every 5 s, `lanPhones()`).
   - Settings (`SettingsPanel.tsx`, `.cc-settings`): the Phone card, a label
     and its control at the end in each row: Android (the version switch
     where more than one version is served; a pick asks first,
@@ -3313,8 +3330,9 @@ panel's rows, tiles and settings with their components.
   main page's `fetch()` routes. The relay is decided once at load
   (`wasmdroid-relay.ts` `relayFor()`): `?wisp=0` none; a local build
   its own relay (`KW_WISP`, `?wisp=` by today's rule) and never a typed
-  one; else the person's private relay, typed under Internet in the
-  settings (localStorage `wasmdroid.relay`, read with `readRelay()`;
+  one; else the person's private relay, chosen under Internet (Your
+  relay's Use my relay, or Your server's address; localStorage
+  `wasmdroid.relay`, read with `readRelay()`;
   wasmdroid's where storage throws), as the only server: a `?wisp=`
   that names any server is not used then (the status line `relay`
   says so), except a link whose servers are all on this computer (the
@@ -3997,7 +4015,7 @@ pieces, wait for that prune); `facts.oldHold`.
 
 A build with `KW_WASMDROID_TEST=1` is the test site (`TEST_SITE`): `?iphone=1` lets an iPhone or iPad through (`phoneDoor`; without it the test site refuses one before the download, as the live site does) and the
 ready circle has a red Boot fresh (`#boot-fresh`, which opens `freshHref`). The tab
-says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide (`#about-relay`; its Close goes back to About there; not on a local build),
+says "wasmdroid", About has the credit, the phone's internet (`internetLines`: `INTERNET_TEXT` with `RELAY_TRUST_NOTE`, or the private relay's note), a line that opens the relay guide in Internet (`#about-relay`; its back link goes back to About there; not on a local build),
 the source links (the wasmdroid repo and the owner's fork), where LineageOS's source is (`SITE.lineage`), the licences
 page (`licenses.md` in the release's folder, `PAGE_BASE`, which the site keeps because the page links it; it also says where the Android image's source is), the Legal page (`SITE.legal`) and the contact. The set and the image come
 through a Worker on a free plan
