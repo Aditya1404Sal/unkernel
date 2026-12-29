@@ -10,7 +10,7 @@
 // Files fields (uiFiles: opening Files closes More), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
-// state (uiDebugOpen, uiDebugTab, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
+// state (uiDebugOpen, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
 // phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the AI panel (uiAgentPanel, agentOff, the tile's
 // marks, the switch, the link's field and Copy), the saved-phones drawer's (uiPhonesOpen: it, Debug and the AI panel
 // take turns in the side column; its rows and toast), the workbench's one record of what is open (bench: uiPanel, uiBottom,
@@ -43,7 +43,7 @@ import { ANDROID_KEY, type AndroidVersion } from "../src/android-versions.ts";
 import { CPUS_KEY } from "../src/android-manifest.ts";
 import { RES_KEY } from "../src/wasmdroid.ts";
 import {
-	CRASH_ROWS_MAX, PHONE_DEBUG_NONE, crashGroups, debugOff, debugShown, newestCrash, phoneDebugOf, uiCrashes, uiDebugOpen, uiDebugTab, uiPhoneDebug, type AndroidUi, type CrashKind,
+	CRASH_ROWS_MAX, PHONE_DEBUG_NONE, crashGroups, debugOff, debugShown, phoneDebugOf, uiCrashes, uiDebugOpen, uiPhoneDebug, type AndroidUi, type CrashKind,
 	type CrashRow, type DebugUi,
 } from "../src/android-ui.ts";
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
@@ -597,21 +597,39 @@ test("uiRelayStored and uiRelayChosen before android.ts set the relay change not
 	assert.equal(page.href, "https://wasmdroid.dev/", "the link still leaves the address");
 });
 
-test("openRelayGuide opens Internet with the guide in view (More closes); its Close goes back to About only when About opened it", (t) => {
-	t.after(resetBench);
+test("openRelayGuide opens Internet with the guide in view (More closes); its Close goes back to About or Debug when one opened it", (t) => {
+	t.after(() => {
+		resetBench();
+		androidUi.set({ sheet: null, aboutAt: null, relayBack: null, runningSince: null, term: TERM_NONE, layout: "stack" });
+	});
 	const at = () => { const s = androidUi.get(); return [s.sheet, s.aboutAt, s.bench.panel, s.relayBack]; };
 	androidUi.set({ layout: "stack", sheet: null, aboutAt: null });
 	uiPanel("more");
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, "net", false]);
+	assert.deepEqual(at(), ["relay", null, "net", null]);
 	closeRelayGuide();
-	assert.deepEqual(at(), [null, null, "net", false], "Internet stays open");
+	assert.deepEqual(at(), [null, null, "net", null], "Internet stays open");
 	androidUi.set({ sheet: "about" });
 	openRelayGuide();
-	assert.deepEqual(at(), ["relay", null, "net", true]);
+	assert.deepEqual(at(), ["relay", null, "net", "about"]);
 	closeRelayGuide();
-	assert.deepEqual(at(), ["about", "about-relay", "net", false], "back to About at its relay line");
-	androidUi.set({ sheet: null, aboutAt: null });
+	assert.deepEqual(at(), ["about", "about-relay", "net", null], "back to About at its relay line");
+	// From Debug's adb part: the guide's Close comes back to Debug (its link takes the focus, sheet-focus.ts).
+	for (const layout of ["wide", "stack"] as const) {
+		androidUi.set({ runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, bench: BENCH_START, layout, sheet: null, aboutAt: null });
+		uiDebugOpen(true);
+		openRelayGuide();
+		assert.deepEqual(at(), ["relay", null, "net", "debug"], layout);
+		closeRelayGuide();
+		assert.deepEqual(at(), [null, null, "debug", null], `${layout}: back to Debug`);
+	}
+	// Android ended while the guide was open: Debug cannot show, so Internet stays.
+	uiDebugOpen(true);
+	openRelayGuide();
+	androidUi.set({ ended: true });
+	closeRelayGuide();
+	assert.deepEqual(at(), [null, null, "net", null]);
+	androidUi.set({ ended: false });
 });
 
 test("termOff: no exec path, no phone, an ended session, a running save", () => {
@@ -1014,14 +1032,14 @@ test("switchFlow: a switch that is held (a write of the saved phone, a share) cl
 });
 
 // The Debug panel's state: a running phone whose exec path serves (debugOff false), and the store's first `debug`.
-const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 const RUNNING = { runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, bench: BENCH_START };
 const MY_APP = "com.example.myapp";
 const crash = (id: number, at: number, pkg = MY_APP, kind: CrashKind = "crash"): CrashRow =>
 	({ id, at, pkg, label: null, kind, head: "java.lang.RuntimeException: boom", text: `FATAL EXCEPTION: main\nProcess: ${pkg}, PID: ${id}`, pid: id, note: "" });
 const unseen = (phone?: number) => phoneDebugOf(androidUi.get(), phone).unseen;
 
-test("debug: the store starts closed on Crashes, phone 0, with no rows", () => {
+test("debug: the store starts with phone 0 and no rows", () => {
 	assert.deepEqual(androidUi.get().debug, DEBUG_START);
 	const d = PHONE_DEBUG_NONE;
 	assert.deepEqual([d.crashes, d.unseen, d.app, d.apps, d.log], [[], 0, null, [], { app: null, lines: [], paused: false, filter: "" }]);
@@ -1109,15 +1127,14 @@ test("debugOff: off before the phone runs, after it ended, before the exec path 
 	assert.deepEqual([panelOf(), debugShown(androidUi.get())], ["debug", false], "the session's end hides it");
 });
 
-test("debug: opening the panel closes More; closing leaves the tab", (t) => {
+test("debug: opening the panel closes More; closing closes it", (t) => {
 	t.after(resetBench);
 	androidUi.set({ ...RUNNING, debug: DEBUG_START, layout: "stack" });
 	uiPanel("more");
 	uiDebugOpen(true);
 	assert.equal(panelOf(), "debug");
-	uiDebugTab("log");
 	uiDebugOpen(false);
-	assert.deepEqual([panelOf(), androidUi.get().debug.tab], [null, "log"]);
+	assert.equal(panelOf(), null);
 });
 
 test("debug: rows that came while the Crashes tab was hidden are seen once it shows again", (t) => {
@@ -1161,10 +1178,6 @@ test("crashGroups: your app's rows first, then other apps, newest first in each"
 	const none = crashGroups({ ...PHONE_DEBUG_NONE, crashes: rows });
 	assert.deepEqual([none.mine, none.other.map((r) => r.id)], [[], [4, 2, 6, 3, 1, 5]], "no app under test: all are other apps'");
 	assert.deepEqual(rows.map((r) => r.id), [1, 2, 3, 4, 5, 6], "the rows are not sorted in place");
-	// The row that is open when the panel opens: the newest of all.
-	assert.equal(newestCrash(rows)?.id, 4);
-	assert.equal(newestCrash([crash(7, 10), crash(8, 10)])?.id, 8);
-	assert.equal(newestCrash([]), null);
 });
 
 test("uiTab: sets the tab and debug.phone to its number", (t) => {
@@ -1698,7 +1711,7 @@ test("bench: Debug, AI, Phones and Files openers keep their names and set bench.
 	t.after(resetBench);
 	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START, debug: DEBUG_START });
 	uiDebugOpen(true);
-	assert.deepEqual([panelOf(), debugShown(androidUi.get()), androidUi.get().debug.tab], ["debug", true, "crashes"]);
+	assert.deepEqual([panelOf(), debugShown(androidUi.get())], ["debug", true]);
 	uiAgentPanel(true);
 	assert.deepEqual([panelOf(), agentShown(androidUi.get()), debugShown(androidUi.get())], ["ai", true, false]);
 	uiPhonesOpen(true);

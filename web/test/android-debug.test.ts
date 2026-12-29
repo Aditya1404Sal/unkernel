@@ -4,20 +4,23 @@
 // whose readers' output the test pushes: which readers run when (the phone, the panel, ANR_ALWAYS), the live log's
 // limits, Pause, Clear and the filter, the snapshot's hooks (every reader's process killed within END_MS, then started
 // again), the app under test (installed, else LAST_APP_SH), a reader that ends on its own, Download full log, and what
-// the runs hold (counts, never log text). Also, from the sources as text: how android.ts and the panel wire it.
+// the runs hold (counts, never log text). The panel, the tabs and the rail rendered to text; how android.ts wires it.
 //
 //   node --test web/test/android-debug.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import { LOG_FLUSH_MS, debugSession, type DebugApi } from "../src/android-debug.ts";
-import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_CAP_MS, REPLAY_GAP_MS, logSh, logView } from "../src/android-logcat.ts";
+import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_CAP_MS, REPLAY_GAP_MS, logSh, logView, ownLine } from "../src/android-logcat.ts";
 import { END_SH, SH } from "../src/android-term.ts";
-import { PHONE_DEBUG_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, type DebugUi } from "../src/android-ui.ts";
+import { PHONE_DEBUG_NONE, TERM_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, uiBottom, uiDebugOpen, type CrashRow, type DebugUi } from "../src/android-ui.ts";
+import { loadTsx } from "./load-tsx.ts";
 
-const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 const enc = (t: string) => new TextEncoder().encode(t);
 /** After every microtask and the stream reads they start. */
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -130,14 +133,17 @@ function harness(o: { endMs?: number; timer?: boolean } = {}) {
 /** Opens or closes the panel in the store, as the tile and Close do. */
 const panel = (open: boolean) => androidUi.set((s) => ({ bench: { ...s.bench, panel: open ? "debug" : null } }));
 const phone0 = () => phoneDebugOf(androidUi.get(), 0);
-/** Each test starts with no Debug state, and ends its session's machine (so an old session never answers a later panel). */
+/** Each test starts with Android running and no Debug state, and ends its session's machine (so an old session never answers a later panel). */
 function fresh(t: { after(f: () => void): void }, o: { timer?: boolean } = {}) {
-	const closed = () => androidUi.set((s) => ({ debug: DEBUG_START, bench: { ...s.bench, panel: null } }));
-	closed();
+	const closed = (running: boolean) => androidUi.set((s) => ({
+		debug: DEBUG_START, bench: { ...s.bench, panel: null, bottom: "logcat", bottomOpen: false }, runningSince: running ? 1 : null, ended: false, receive: null,
+		term: running ? { ...TERM_NONE, ready: true } : TERM_NONE,
+	}));
+	closed(true);
 	const x = harness(o);
 	t.after(() => {
 		x.h.api.machineEnded();
-		closed();
+		closed(false);
 	});
 	return x;
 }
@@ -213,6 +219,169 @@ test("debug: the Logcat tab alone streams; closing Debug leaves it streaming; cl
 	await settle();
 	assert.equal(log!.closed, 1, "the bottom panel closed, Debug closed: it ends");
 	assert.equal(phone0().log.live, undefined);
+});
+
+test("debug: the readers of a tab left open wait until Android runs", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	// A restart: the Logcat tab stays open while the new machine comes; its exec path serves before Android runs.
+	androidUi.set((s) => ({ runningSince: null, bench: { ...s.bench, bottom: "logcat", bottomOpen: true } }));
+	h.api.ready(vm, 0);
+	await settle();
+	assert.ok(h.reader(CRASH_SH), "the crash reader runs with the phone");
+	assert.deepEqual([h.reader(logSh(10098)), h.ran(LAST_APP_SH), h.ran(APPS_SH)], [undefined, 0, 0], "no log reader and no app read before Android runs");
+	androidUi.set({ runningSince: 5 });
+	await settle();
+	assert.deepEqual([h.ran(LAST_APP_SH), h.ran(APPS_SH)], [1, 1]);
+	assert.ok(h.reader(logSh(10098)), "Android runs: the tab's reader starts");
+	androidUi.set({ ended: true });
+	await settle();
+	assert.equal(h.reader(logSh(10098)), undefined, "the session's end stops it");
+});
+
+/** The Debug parts rendered to text with the store as it is; each file loaded once. */
+const parts = new Map<string, Promise<Record<string, unknown>>>();
+async function html(file: string, props: Record<string, unknown> = {}, name = file): Promise<string> {
+	if (!parts.has(file)) parts.set(file, loadTsx(new URL(`../src/components/android/${file}.tsx`, import.meta.url)));
+	const m = await parts.get(file)!;
+	return renderToStaticMarkup(createElement(m[name] as (p: Record<string, unknown>) => null, props));
+}
+/** The crash rows Crashes lists, by their line (the app, then the time), and its folded row of other apps. */
+const listed = (page: string) => ({
+	rows: [...page.matchAll(/<button type="button" class="dbg-citem"[^>]*><span class="dbg-ctitle">[^<]*<\/span><span class="dbg-cmeta">([^ <]+) · /g)].map((m) => m[1]),
+	others: /<button type="button" class="b-fold dbg-cother" aria-expanded="(true|false)"[^>]*>[\s\S]*?(Other apps · \d+)<\/button>/.exec(page)?.slice(1) ?? null,
+});
+const SYSTEM_CRASH = (pid: number) => [
+	`12-17 19:56:22.100 ${pid} ${pid} E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main`,
+	`12-17 19:56:22.100 ${pid} ${pid} E AndroidRuntime: java.lang.IllegalStateException: system made`,
+	`12-17 19:56:22.100 ${pid} ${pid} E AndroidRuntime: \tat com.android.server.Watchdog.run(Watchdog.java:1)`,
+	"",
+].join("\n");
+
+test("debug: the side panel holds the picker, Device, adb and the foot's Details and Download status", async (t) => {
+	const { h, vm } = fresh(t);
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	const page = await html("DebugPanel");
+	const at = (re: RegExp) => page.search(re);
+	const order = [
+		at(/<h3[^>]*class="b-label"[^>]*>App<\/h3>/), at(/<select[^>]*aria-label="The app Logcat and Crashes show"/),
+		at(/<h3[^>]*class="b-label"[^>]*>Device<\/h3>/), at(/data-pane="device"/), at(/data-dev="screen"/),
+		at(/<h3[^>]*class="b-label"[^>]*>adb<\/h3>/), at(/data-pane="adb"/), at(/role="switch"[^>]*aria-label="Allow adb"/),
+		at(/class="b-panel-foot dbg-foot"/), at(/dbg-statusfile[^>]*>(?:<svg[\s\S]*?<\/svg>)?Download status</), at(/<button id="android-details"[^>]*>Details</),
+	];
+	assert.ok(order.every((i) => i >= 0), JSON.stringify(order));
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "the picker, Device, adb, then the foot's Download status and Details");
+	// The picker: the app under test first, then the launcher apps; no other picker in the bottom panel's tabs.
+	const options = [...page.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+	assert.deepEqual(options.slice(0, 2), ["dev.debug.check", "org.fossify.notes"]);
+	assert.match(page, /<option value="dev\.debug\.check" selected="">/);
+	uiBottom("logcat");
+	assert.ok(!/<select/.test(await html("LogPane")), "Logcat has no picker of its own");
+	uiBottom("logcat", false);
+});
+
+test("debug: the picker filters both Crashes and Logcat", async (t) => {
+	const { h, vm } = fresh(t);
+	setDebugApi(h.api);
+	t.after(() => setDebugApi(null));
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	panel(true);
+	await settle();
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", 4001) + JAVA_CRASH("org.fossify.notes", 4002) + SYSTEM_CRASH(615));
+	await quiet(h);
+	await settle();
+	assert.equal(phone0().crashes.length, 3);
+	// The app under test is picked: Logcat follows its uid, Crashes lists its rows, the rest under one folded row.
+	assert.ok(h.reader(logSh(10098)));
+	assert.deepEqual(listed(await html("CrashesPane")), { rows: ["dev.debug.check"], others: ["false", "Other apps · 2"] });
+	// The picker's change: Logcat and Crashes both move to the app picked.
+	h.api.pickApp("org.fossify.notes");
+	await settle();
+	assert.deepEqual([!!h.reader(logSh(10071)), h.reader(logSh(10098))], [true, undefined], "the log reader follows the app picked");
+	assert.deepEqual(listed(await html("CrashesPane")), { rows: ["org.fossify.notes"], others: ["false", "Other apps · 2"] });
+	// The folded row opened: the other apps' rows, system_server's among them, are a press away.
+	const d = phone0();
+	const opened = listed(await html("CrashesPane", { crashes: d.crashes, app: d.log.app, sel: null, others: true, onSel() {}, onOthers() {} }, "CrashesView"));
+	assert.deepEqual(opened, { rows: ["org.fossify.notes", "system_server", "dev.debug.check"], others: ["true", "Other apps · 2"] });
+	// No app picked: every row, no folded row.
+	const all = listed(await html("CrashesPane", { crashes: d.crashes, app: null, sel: null, others: false, onSel() {}, onOthers() {} }, "CrashesView"));
+	assert.deepEqual([all.rows.length, all.others], [3, null]);
+	// The picker is the panel's select, and its change is the session's pickApp.
+	assert.match(code("../src/components/android/DebugPanel.tsx"), /<select [^\n]*onChange=\{\(e\) => debugApi\(\)\?\.pickApp\(e\.target\.value\)\}/);
+});
+
+test("crashes: the tab's count is red and matches the rail's", async (t) => {
+	const { h, vm } = fresh(t);
+	h.api.ready(vm, 0);
+	await settle();
+	const counts = async () => [
+		/<span class="b-rail-count"[^>]*>(\d+)<\/span>/.exec(await html("Rail"))?.[1] ?? null,
+		/<span class="b-tab-n"[^>]*>(\d+)<\/span>/.exec(await html("BottomPanel"))?.[1] ?? null,
+	];
+	// Two of the app's crashes and one of system_server (a folded row in Crashes): one count, on both.
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", 4001) + JAVA_CRASH("dev.debug.check", 4002) + SYSTEM_CRASH(615));
+	await quiet(h);
+	await settle();
+	assert.deepEqual(await counts(), ["3", "3"]);
+	// The rail's Debug opens its panel only: the count stays until the Crashes tab shows.
+	uiDebugOpen(true);
+	assert.deepEqual(await counts(), ["3", "3"]);
+	uiBottom("crashes");
+	assert.deepEqual(await counts(), [null, null], "seen in the Crashes tab");
+	uiBottom("logcat");
+	h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", 4003));
+	await quiet(h);
+	await settle();
+	assert.deepEqual(await counts(), ["1", "1"]);
+	// Both counts are the crash red.
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
+	for (const sel of ["#android .b-rail-count", "#android .b-tab-n"]) assert.match(bench, new RegExp(`\n${sel.replace(/[.#]/g, "\\$&")} \\{[^}]*\\bbackground: var\\(--err\\);`), sel);
+});
+
+test("crashes: the app's own lines are marked", async () => {
+	const pkg = "dev.debug.check";
+	const text = [
+		"FATAL EXCEPTION: main", `Process: ${pkg}, PID: 4001`, "java.lang.NullPointerException: Attempt to invoke 'length()' on a null object",
+		`\tat ${pkg}.Actions.run(Actions.java:50)`, `\tat ${pkg}.Main$1.onCreate(Main.java:12)`, "\tat android.app.Activity.performCreate(Activity.java:9002)",
+		"      #00 pc 000000000001a2b4  /data/app/~~a1==/dev.debug.check-b2==/lib/arm64/libcheck.so (crash+20)",
+		"      #01 pc 0000000000062d50  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)",
+		"\tat dev.debug.checker.Other.run(Other.java:1)",
+	].join("\n");
+	const row: CrashRow = { id: 1, at: 1_796_923_100_000, pkg, label: "debug-check", kind: "crash", head: "java.lang.NullPointerException: Attempt to invoke 'length()' on a null object", text, pid: 4001, note: "pid 4001 · thread main" };
+	const page = await html("CrashesPane", { crashes: [row], app: { pkg, uid: 10098, label: "debug-check" }, sel: null, others: false, onSel() {}, onOthers() {} }, "CrashesView");
+	const lines = [...page.matchAll(/<div class="(dbg-[a-z]+)">([\s\S]*?)<\/div>/g)].filter((m) => ["dbg-own", "dbg-at", "dbg-ex", "dbg-tl"].includes(m[1]!)).map((m) => [m[1], m[2]!.trim()]);
+	assert.deepEqual(lines.filter(([c]) => c === "dbg-own").map(([, l]) => l), [
+		`at ${pkg}.Actions.run(Actions.java:50)`, `at ${pkg}.Main$1.onCreate(Main.java:12)`, "#00 pc 000000000001a2b4  /data/app/~~a1==/dev.debug.check-b2==/lib/arm64/libcheck.so (crash+20)",
+	], "the app's frames, Java and native");
+	assert.deepEqual(lines.filter(([c]) => c === "dbg-at").length, 3, "the framework's frames and another package's are not");
+	assert.deepEqual(lines.filter(([c]) => c === "dbg-ex").map(([, l]) => l), [row.head.replace(/'/g, "&#x27;")], "the exception line");
+	assert.equal(ownLine(`\tat ${pkg}.A.b(A.java:1)`, pkg), true);
+	assert.equal(ownLine(`\tat ${pkg}er.A.b(A.java:1)`, pkg), false);
+	assert.equal(ownLine(`Process: ${pkg}, PID: 1`, pkg), false);
+	// The mark is the soft yellow, in both themes.
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
+	assert.match(bench, /\n#android \.dbg-own \{[^}]*background: #fffbeb;/);
+	assert.match(bench, /\n:root\[data-theme="dark"\] #android \.dbg-own \{[^}]*background: #[0-9a-f]{6};/);
+});
+
+test("debug: the bottom panel does not open by itself on a new crash", async (t) => {
+	const { h, vm } = fresh(t);
+	h.api.ready(vm, 0);
+	await settle();
+	for (const [debug, pid] of [[false, 4001], [true, 4002]] as const) {
+		panel(debug);
+		const before = androidUi.get().bench;
+		h.reader(CRASH_SH)!.push(JAVA_CRASH("dev.debug.check", pid));
+		await quiet(h);
+		await settle();
+		assert.deepEqual(androidUi.get().bench, before, debug ? "with Debug open" : "with no panel open");
+	}
+	assert.deepEqual([phone0().crashes.length, phone0().unseen], [2, 2], "the counts tell");
+	assert.match(await html("BottomPanel"), /<div id="pane-crashes" class="b-pane"[^>]* hidden="">/, "Crashes stays hidden");
 });
 
 test("liveLog: a flood of 50 000 lines keeps the newest LOG_LINES_MAX and renders at most LOG_VIEW_MAX", async (t) => {
@@ -694,10 +863,10 @@ test("android.ts wires the session: ready with the terminal, every snapshot's ho
 
 test("the panes read only what they show, and their rows are memoized, so a log flush does not redraw Crashes", () => {
 	const pane = code("../src/components/android/LogPane.tsx");
-	for (const field of ["log", "app", "apps"]) assert.match(pane, new RegExp(`useAndroidUi\\(\\(s\\) => phoneDebugOf\\(s\\)\\.${field}\\)`), field);
+	for (const field of ["log", "app"]) assert.match(pane, new RegExp(`useAndroidUi\\(\\(s\\) => phoneDebugOf\\(s\\)\\.${field}\\)`), field);
 	assert.match(pane, /const LogRow = memo\(/);
 	const crashes = code("../src/components/android/CrashesPane.tsx");
-	for (const field of ["crashes", "app"]) assert.match(crashes, new RegExp(`useAndroidUi\\(\\(s\\) => phoneDebugOf\\(s\\)\\.${field}\\)`), field);
+	for (const field of ["crashes", "log.app"]) assert.match(crashes, new RegExp(`useAndroidUi\\(\\(s\\) => phoneDebugOf\\(s\\)\\.${field.replace(".", "\\.")}\\)`), field);
 	assert.match(crashes, /const Crash = memo\(/);
 	for (const src of [pane, crashes]) assert.ok(!/useAndroidUi\(\(s\) => phoneDebugOf\(s\)\)/.test(src), "never the whole PhoneDebug");
 });
@@ -705,12 +874,13 @@ test("the panes read only what they show, and their rows are memoized, so a log 
 test("the bottom panel: Logcat is LogPane's tab, Crashes CrashesPane's; Crashes has Download full log", () => {
 	const bottom = code("../src/components/android/BottomPanel.tsx");
 	assert.match(bottom, /<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label=\{BOTTOM_TABS\.logcat\} hidden=\{!logcat\}>\{logcat && <LogPane \/>\}<\/div>/);
-	assert.match(bottom, /<div id="pane-crashes" className="b-pane" role="region" aria-label=\{BOTTOM_TABS\.crashes\} hidden=\{!crashTab\}><CrashesPane \/><\/div>/);
+	assert.match(bottom, /<div id="pane-crashes" className="b-pane" data-pane="crashes" role="region" aria-label=\{BOTTOM_TABS\.crashes\} hidden=\{!crashTab\}><CrashesPane \/><\/div>/);
 	const crashes = code("../src/components/android/CrashesPane.tsx");
 	assert.match(crashes, /debugApi\(\)\?\.download\(\)/);
-	assert.match(crashes, /className="btn btn-sm dbg-dl"/);
+	assert.match(crashes, /className="b-btn small dbg-dl"/);
 	const pane = code("../src/components/android/LogPane.tsx");
-	for (const call of ["pickApp(", "pause(", "clear()", "filter("]) assert.ok(pane.includes(call), call);
+	for (const call of ["pause(", "clear()", "filter("]) assert.ok(pane.includes(call), call);
+	assert.ok(!pane.includes("pickApp("), "the picker is Debug's");
 	// Live (its green dot) only while the reader runs; else Off, the dot dim.
 	assert.match(pane, /const live = useAndroidUi\(\(s\) => !!phoneDebugOf\(s\)\.log\.live\);/);
 	assert.match(pane, /<span className="dbg-live" data-paused=\{log\.paused \|\| !live \|\| undefined\}>/);

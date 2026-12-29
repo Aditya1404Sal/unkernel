@@ -442,10 +442,28 @@ test("logcat: the Logcat pane is a column with the bottom panel's height, so its
 	assert.match(log2, /el\.scrollTop = el\.scrollHeight/);
 });
 
-test("debug: on touch the panel's tabs are touch-sized", () => {
-	const at = css.indexOf("@media (pointer: coarse) {\n", css.indexOf(".dbg-tabs .android-seg-item {"));
-	assert.ok(at > 0, "a coarse-pointer block after the tabs' rule");
-	assert.equal(decls(".dbg-tabs .android-seg-item", at).height, "calc(var(--hit) - 6px)");
+test("debug: Device's rows fit the side panel, and the old Debug sheet's rules are gone", () => {
+	const row = '.dbg-pane[data-pane="device"] .cc-card-row';
+	// A select gives up width to its label; a part too wide for the row (Network's five speeds) goes under it, at the right.
+	assert.equal(decls(`${row} select.field`)["max-width"], "62%");
+	assert.equal(decls(row)["flex-wrap"], "wrap");
+	assert.equal(decls(`${row} > :not(:first-child)`)["margin-left"], "auto");
+	// The five speeds fit the card's width on their own line, touch included (this rule outranks the coarse one).
+	assert.equal(decls('.dbg-pane[data-pane="device"] .android-seg-item')["padding-inline"], "6px");
+	// The sheet's root, head and tabs have no element left.
+	assert.doesNotMatch(css, /\.dbg[\s{,]|\.dbg-head|\.dbg-tabs|\.dbg-tab-n/);
+});
+
+test("crashes: stacked, the pane has a height and the list sits over the text, each scrolling itself", () => {
+	// The rules' anchor: the bottom panel's Crashes pane.
+	assert.match(tsxSrc("BottomPanel.tsx"), /<div id="pane-crashes" className="b-pane" data-pane="crashes" /);
+	assert.equal(benchRule('#android[data-layout="stack"] .b-pane[data-pane="crashes"]').height, "50dvh");
+	const grid = benchRule('#android[data-layout="stack"] .dbg-crashes');
+	assert.deepEqual([grid["grid-template-columns"], grid["grid-template-rows"]], ["minmax(0, 1fr)", "minmax(0, 2fr) minmax(0, 3fr)"]);
+	assert.equal(benchRule('#android[data-layout="stack"] .dbg-clist')["border-right"], "0");
+	assert.equal(benchRule("#android .dbg-crashes").height, "100%");
+	assert.equal(benchRule("#android .dbg-clist")["overflow-y"], "auto");
+	assert.equal(benchRule("#android .dbg-ctext .dbg-trace").overflow, "auto");
 });
 
 test("layout: before Start a short stacked window keeps a stage for Start, never above the running phone's room", () => {

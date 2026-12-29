@@ -23,7 +23,7 @@ import { netControl } from "../src/android-net.ts";
 import { PHONE_DEBUG_NONE, androidUi, phoneDebugOf, setNetApi, type DebugUi } from "../src/android-ui.ts";
 import { ANDROID_VERSIONS } from "../src/android-versions.ts";
 
-const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 const dev = () => phoneDebugOf(androidUi.get()).device;
 test.beforeEach(() => {
 	androidUi.set({ debug: DEBUG_START });

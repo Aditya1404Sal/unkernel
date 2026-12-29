@@ -27,7 +27,7 @@ import {
 	ADB_CONNECTED, ADB_INSTALL_COMMAND, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, ADB_WAITING, adbConnectCommand, adbStopNote,
 } from "../src/wasmdroid-text.ts";
 
-const DEBUG_START: DebugUi = { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
+const DEBUG_START: DebugUi = { phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 test.beforeEach(() => androidUi.set({ debug: DEBUG_START }));
 
 /** Lets the fakes' queued events run: a few turns of the event loop. */
@@ -782,7 +782,9 @@ test("android.ts wires adb beside the other sessions: every snapshot's hooks, th
 	assert.equal(src.split("adb.afterSnapshot(").length - 1, 3, "a save that goes on, a refused Save my phone and a refused Save snapshot");
 	assert.equal(src.split("adb.machineEnded()").length, src.split("term.machineEnded()").length - 1, "beside term's, but for the Save snapshot hook's");
 	const panel = code("../src/components/android/DebugPanel.tsx");
-	assert.match(panel, /<DevicePane \/><\/div>\n\t+<div className="dbg-pane" data-pane="adb"><AdbPane \/><\/div>/, "Device, then adb");
+	assert.match(panel, /<div className="dbg-pane" data-pane="adb"><AdbPane \/><\/div>/);
+	assert.ok(panel.indexOf("<DevicePane />") < panel.indexOf("<AdbPane />"), "Device, then adb");
 	const pane = code("../src/components/android/AdbPane.tsx");
-	for (const c of ["adbApi()?.allow(", "adbApi()?.check()", "onClick={openRelayGuide}", 'role="switch"', "adbPortShown(", "ADB_INSTALL_COMMAND"]) assert.ok(pane.includes(c), c);
+	// The relay guide's link says it opened the guide, so the guide's Close gives the focus back to it (sheet-focus.ts).
+	for (const c of ["adbApi()?.allow(", "adbApi()?.check()", "onClick={(e) => { openedBy(e.currentTarget); openRelayGuide(); }}", 'role="switch"', "adbPortShown(", "ADB_INSTALL_COMMAND"]) assert.ok(pane.includes(c), c);
 });

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The relay guide (#relay-guide, a sheet as About's; opened by openRelayGuide from the Internet group's Set up button
-// #relay-cautious, and from About's #about-relay): running a private relay in four numbered steps, for macOS or Linux
-// or for Windows (#relay-os-*, starting at the visitor's system), the command with a Copy button; step 3's button
-// (#relay-use-mine) chooses the script's relay and restarts Android with it (reloadWith "restart"). Then doing that by
-// hand, a phone or a server, and what the relay sees, each closed until pressed. The commands name this page's host
-// on the test site (its own copies of relay.sh and relay.ps1), else wasmdroid.dev. Close goes back to About when About
-// opened it (closeRelayGuide), else gives the focus back to the control that opened it, or to the rail's Internet
-// (sheet-focus.ts).
+// #relay-cautious, from About's #about-relay and from Debug's adb part): running a private relay in four numbered
+// steps, for macOS or Linux or for Windows (#relay-os-*, starting at the visitor's system), the command with a Copy
+// button; step 3's button (#relay-use-mine) chooses the script's relay and restarts Android with it (reloadWith
+// "restart"). Then doing that by hand, a phone or a server, and what the relay sees, each closed until pressed. The
+// commands name this page's host on the test site (its own copies of relay.sh and relay.ps1), else wasmdroid.dev. Close
+// goes back to About or Debug when one opened it (closeRelayGuide), and gives the focus back to the control that opened
+// it, else to the rail's Internet (sheet-focus.ts).
 import { useEffect, useRef, useState } from "react";
 import { closeRelayGuide, reloadWith, relayUseOf, uiRelayChosen, useAndroidUi } from "../../android-ui.ts";
 import { chooseOwnRelay } from "../../wasmdroid-relay.ts";

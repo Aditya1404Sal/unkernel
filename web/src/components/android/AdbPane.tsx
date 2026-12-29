@@ -12,6 +12,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd } from "./RelaySheet.tsx";
+import { openedBy } from "./sheet-focus.ts";
 
 export function AdbPane() {
 	const adb = useAndroidUi((s) => phoneDebugOf(s).adb);
@@ -37,7 +38,7 @@ export function AdbPane() {
 				<ol className="relay-steps">
 					<li>
 						<h3>{ADB_STEP_RELAY}</h3>
-						<p className="relay-small">{before}<button type="button" className="android-sheet-link" onClick={openRelayGuide}>{link}</button>{after}</p>
+						<p className="relay-small">{before}<button type="button" className="android-sheet-link" onClick={(e) => { openedBy(e.currentTarget); openRelayGuide(); }}>{link}</button>{after}</p>
 					</li>
 					<li>
 						<h3>{ADB_STEP_CONNECT}</h3>

@@ -251,6 +251,49 @@
 #android .b-files-choose:not(:disabled):hover { color: var(--ink); }
 #android .b-files-choose:disabled { opacity: .5; cursor: default; }
 
+/* Debug (DebugPanel.tsx): the app picker, Device and adb, each under its label, scrolling above the foot (Download status,
+   Details). */
+#android .dbg-body { display: flex; flex-direction: column; gap: 18px; }
+#android .dbg-part .dbg-pane { min-height: 0; }
+#android .dbg-pick { width: 100%; min-width: 0; font: 400 12px/1.3 var(--font-mono); }
+
+/* Crashes (CrashesPane.tsx): the list at the left (each crash's name over its app and time, the open one raised with an
+   ink bar; the other apps' under one fold), the open crash's text at the right under its line, Copy and Download full log. */
+#android .b-pane[data-pane="crashes"] { padding: 0; overflow: hidden; }
+#android .dbg-crashes { display: grid; grid-template-columns: 210px minmax(0, 1fr); height: 100%; min-height: 0; }
+#android .dbg-clist { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--line-soft); }
+#android .dbg-clist .dbg-none { padding: 8px 12px; color: var(--dim); }
+#android .dbg-citem { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 7px 12px; border-bottom: 1px solid var(--line-soft); text-align: left; cursor: pointer; }
+#android .dbg-citem:hover { background: var(--sub); }
+#android .dbg-citem[aria-current="true"] { background: var(--sub-2); box-shadow: inset 2px 0 0 var(--ink); }
+#android .dbg-ctitle { overflow: hidden; font-size: 12px; font-weight: 500; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+#android .dbg-cmeta { overflow: hidden; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+#android .dbg-cother { flex: none; padding: 7px 12px; border-bottom: 1px solid var(--line-soft); font-size: 11.5px; color: var(--muted); }
+#android .dbg-ctext { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#android .dbg-chead { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--line-soft); }
+#android .dbg-cwhat { flex: 1; min-width: 0; overflow: hidden; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+#android .dbg-ctext .dbg-trace {
+	flex: 1; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; padding: 8px 0; border: 0; border-radius: 0; background: none;
+	font: 400 11.5px/1.6 var(--font-mono); color: var(--muted);
+}
+#android .dbg-ctext .dbg-trace > div { padding: 0 12px 0 calc(12px + 2em); text-indent: -2em; overflow-wrap: anywhere; }
+#android .dbg-ctext .dbg-trace > :is(.dbg-at, .dbg-own) { padding-left: calc(12px + 3.4em); }
+#android .dbg-ctext .dbg-trace > .dbg-at { color: var(--dim); }
+#android .dbg-ctext .dbg-trace > :is(.dbg-ex, .dbg-anr) { font-weight: 500; }
+/* The app's own lines on a soft yellow. */
+#android .dbg-own { color: var(--ink); background: #fffbeb; }
+:root[data-theme="dark"] #android .dbg-own { background: #2a2410; }
+/* Stacked: the pane takes a fixed height, the list over the text. */
+#android[data-layout="stack"] .b-pane[data-pane="crashes"] { height: 50dvh; }
+#android[data-layout="stack"] .dbg-crashes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+#android[data-layout="stack"] .dbg-clist { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+
+/* Logcat (LogPane.tsx): the live line and its app at the left of its bar, the filter, Pause and Clear at the right. */
+#android .dbg-logbar { flex-wrap: nowrap; }
+#android .dbg-live-app { flex: 1; min-width: 0; overflow: hidden; font-size: 11.5px; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+#android .dbg-logbar .dbg-filter { flex: 0 1 200px; }
+#android .dbg-logbar .b-btn { flex: none; }
+
 /* The stage: the dot grid; the phone (#left) takes what the padding, the key pill and the legal line leave, so the
    screen is chooseBench's size. Before Start the screen is the chosen phone's hatched outline. */
 #android .b-stage {

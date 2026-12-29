@@ -1287,6 +1287,28 @@ test("ids: the removed ids (#row-getfiles, #row-addfiles, #row-look) are named n
 		for (const id of ["row-getfiles", "row-addfiles", "row-look"]) assert.ok(!readFileSync(f, "utf8").includes(id), `${f} names #${id}`);
 });
 
+test("focus: Esc in a field of a side panel keeps the panel open; the field's own Esc still runs", async () => {
+	const { escCloses } = (await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url))) as { escCloses: (e: { key: string; defaultPrevented: boolean; target: unknown }) => boolean };
+	// An element as focus.ts reads it: closest() of a plain tag list.
+	type El = { tagName: string; closest(sel: string): El | null };
+	const el = (tag: string): El => ({ tagName: tag.toUpperCase(), closest: (sel) => (sel.split(",").map((x) => x.trim()).includes(tag) ? el(tag) : null) });
+	const esc = (target: El, defaultPrevented = false) => ({ key: "Escape", defaultPrevented, target });
+	assert.equal(escCloses(esc(el("button"))), true, "on a button, Esc closes the panel");
+	for (const tag of ["input", "select", "textarea"]) assert.equal(escCloses(esc(el(tag))), false, `in a field (${tag}) it does not`);
+	assert.equal(escCloses({ ...esc(el("button")), key: "Enter" }), false);
+	assert.equal(escCloses(esc(el("button"), true)), false, "a part that took Esc keeps it");
+	// Device's place search fields are search fields: Esc clears them, as the browser does.
+	assert.match(component("DevicePane.tsx"), /<input ref=\{el\} id=\{o\.id\} type="search"/);
+	// This phone's name edit: its own Esc cancels the edit, and the panel stays open.
+	const { NameInput } = await loadTsx(new URL("../src/components/android/NameEdit.tsx", import.meta.url));
+	let cancelled = 0;
+	const edit = { input: { current: null }, value: "Pixel", err: null, busy: false, problem: { name: "Pixel" }, begin() {}, type() {}, async save() {}, cancel: () => void cancelled++ };
+	const input = (NameInput as (p: unknown) => { props: { onKeyDown(e: unknown): void } })({ edit, className: "b-name-input" });
+	const e = { ...esc(el("input")), stopped: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stopped = true; } };
+	input.props.onKeyDown(e);
+	assert.deepEqual([cancelled, e.defaultPrevented, e.stopped, escCloses(e)], [1, true, true, false]);
+});
+
 test("focus: each Close and each sheet gives the focus back to the rail icon or tab that opened it", () => {
 	// Each panel's Close (and its Esc) focuses its rail button, which opens that panel.
 	const side = component("SidePanel.tsx"), rail = component("Rail.tsx");
@@ -1295,7 +1317,7 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	for (const [panel, back] of pairs) assert.match(rail, new RegExp(`<Item id="${back}" p="\\w+" controls="${panel}"`), back);
 	assert.match(side, /function closePanel\(back: string\) \{\n\tflushSync\(\(\) => uiPanel\(null\)\);\n\tdocument\.getElementById\(back\)\?\.focus\(\{ preventScroll: true \}\);/);
 	assert.match(side, /onClick=\{\(\) => closePanel\(back\)\}>\{CLOSE_LABEL\}/);
-	assert.match(side, /if \(e\.key !== "Escape" \|\| e\.defaultPrevented\) return;\n\t\te\.preventDefault\(\);\n\t\tclosePanel\(back\);/);
+	assert.match(side, /if \(!escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tclosePanel\(back\);/);
 	// No part of a panel focuses a control of the old frame.
 	for (const f of componentFiles) for (const id of ["phone-name", "choose-phone", "saved-phones", "android-column"]) assert.ok(!component(f).includes(`getElementById("${id}")`), `${f}: ${id}`);
 	// The terminal's Close (panel and sheet) gives it to its tab; the portal's Esc to the rail's Files.
@@ -1407,7 +1429,7 @@ test("this phone: Esc on the name edit's Save or Cancel cancels the edit, not th
 	const name = component("PhoneName.tsx");
 	assert.match(name, /<div className="b-name-edit" onKeyDown=\{\(e\) => \{\n\t+if \(e\.key !== "Escape"\) return;\n\t+e\.preventDefault\(\);\n\t+edit\.cancel\(\);\n\t+\}\}>/);
 	ordered(name, ['<div className="b-name-edit"', "<NameInput ", ">{SAVE_LABEL}</button>", ">{CANCEL_LABEL}</button>"]);
-	assert.match(component("SidePanel.tsx"), /if \(e\.key !== "Escape" \|\| e\.defaultPrevented\) return;/);
+	assert.match(component("SidePanel.tsx"), /export const escCloses = [^\n]*e\.key === "Escape" && !e\.defaultPrevented/);
 });
 
 test("phones: the panel's foot is Load from file · about 400 MB once, before Start only, its ids rendered once", () => {

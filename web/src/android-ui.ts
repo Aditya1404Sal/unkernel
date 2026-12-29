@@ -159,8 +159,7 @@ export interface FilesApi {
 	openDownloads(): void;
 }
 
-/** The Debug panel's tabs, its crash rows' kinds, an app on the phone (its package, user id and label when known). */
-export type DebugTab = "crashes" | "log" | "adb" | "device";
+/** A crash row's kind, an app on the phone (its package, user id and label when known). */
 export type CrashKind = "crash" | "native" | "anr";
 export interface AppRef { pkg: string; uid: number; label: string | null }
 /** A crash: when it came (ms), the app or process, its kind, its first line (head), its full text, its pid and a note. */
@@ -192,8 +191,8 @@ export interface PhoneDebug {
 	adb: AdbUi;
 	device: DeviceUi;
 }
-/** The Debug panel: on which tab, for the tab's phone number, and each phone's state (bench.panel says whether it is open). */
-export interface DebugUi { tab: DebugTab; phone: number; phones: Readonly<Record<number, PhoneDebug>> }
+/** The Debug state: for the tab's phone number, each phone's (bench.panel says whether its panel is open). */
+export interface DebugUi { phone: number; phones: Readonly<Record<number, PhoneDebug>> }
 /** A phone with no Debug state yet. */
 export const PHONE_DEBUG_NONE: PhoneDebug = {
 	crashes: [], unseen: 0, app: null, apps: [], log: { app: null, lines: [], paused: false, filter: "" },
@@ -261,8 +260,8 @@ export interface AndroidUi {
 	sheet: "about" | "details" | "whatsnew" | "relay" | null;
 	/** The element About opens at (the relay guide's way back), else null: About opens at its top. */
 	aboutAt: string | null;
-	/** The relay guide was opened from About: its Close goes back there (openRelayGuide). */
-	relayBack: boolean;
+	/** The relay guide was opened from About or Debug: its Close goes back there (openRelayGuide), else null. */
+	relayBack: "about" | "debug" | null;
 	/** What's new has an entry this browser has not read: the brand row's sign (wasmdroid-news.ts); read when the store is made. */
 	news: boolean;
 	/** Advanced (This phone's fold) is open. */
@@ -446,7 +445,7 @@ export type SwitchProgress = {
 };
 
 export const androidUi = createStore<AndroidUi>({
-	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
+	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
 	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
@@ -455,13 +454,14 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
+	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
 });
 
-/** A field of the page's UI state; the component re-renders when it changes. */
+/** A field of the page's UI state; the component re-renders when it changes. A render to text (the tests) reads it too. */
 export function useAndroidUi<U>(select: (s: AndroidUi) => U): U {
-	return useSyncExternalStore(androidUi.subscribe, () => select(androidUi.get()));
+	const now = () => select(androidUi.get());
+	return useSyncExternalStore(androidUi.subscribe, now, now);
 }
 
 type ThemeWatch = ReturnType<typeof watchTheme>;
@@ -552,11 +552,13 @@ function beforeRelay(): RelayUse {
 	if (localUse?.kind !== "local" || localUse.host !== host) localUse = { kind: "local", host };
 	return localUse;
 }
-/** Opens Internet with the relay guide (RelaySheet.tsx) in view; opened from About, the guide's Close goes back to About. */
-export const openRelayGuide = () => androidUi.set((s) => ({ ...panelPatch(s, "net"), sheet: "relay", relayBack: s.sheet === "about" }));
-/** Closes the relay guide: back to About at its relay line when About opened it. */
+/** Opens Internet with the relay guide (RelaySheet.tsx) in view; opened from About or Debug, the guide's Close goes back there. */
+export const openRelayGuide = () =>
+	androidUi.set((s) => ({ ...panelPatch(s, "net"), sheet: "relay", relayBack: s.sheet === "about" ? "about" : panelShown(s) === "debug" ? "debug" : null }));
+/** Closes the relay guide: back to About at its relay line, or to Debug (unless it is off now), when one opened it. */
 export const closeRelayGuide = () =>
-	androidUi.set(androidUi.get().relayBack ? { sheet: "about", aboutAt: "about-relay", relayBack: false } : { sheet: null, relayBack: false });
+	androidUi.set((s) => (s.relayBack === "about" ? { sheet: "about", aboutAt: "about-relay", relayBack: null }
+		: { ...(s.relayBack === "debug" ? panelPatch(s, "debug") : {}), sheet: null, relayBack: null }));
 export const setDownloadTotal = (downloadTotal: number | null) => androidUi.set({ downloadTotal });
 export const setRunningSince = (runningSince: number | null) => androidUi.set({ runningSince });
 export const uiPieces = (pieces: AndroidUi["pieces"]) => androidUi.set({ pieces });
@@ -953,8 +955,8 @@ export const bottomShown = (s: AndroidUi, t: BottomTab) => s.bench.bottomOpen &&
 /** The bottom panel shows the live log (Logcat) or Crashes, and Debug is not off. */
 export const logcatShown = (s: AndroidUi) => bottomShown(s, "logcat") && !debugOff(s);
 export const crashTabShown = (s: AndroidUi) => bottomShown(s, "crashes") && !debugOff(s);
-/** Debug's readers are wanted (android-debug.ts): its panel, or the bottom panel on Logcat or Crashes, is open. */
-export const debugReading = (s: AndroidUi) => s.bench.panel === "debug" || bottomShown(s, "logcat") || bottomShown(s, "crashes");
+/** Debug's readers are wanted (android-debug.ts): its panel, or the bottom panel on Logcat or Crashes, shows (so not before Android runs). */
+export const debugReading = (s: AndroidUi) => debugShown(s) || logcatShown(s) || crashTabShown(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
 /** The tab's LAN address as the Device tab and the status file show it: while its machine has one, unless Offline (eth0 down). */
@@ -1126,10 +1128,6 @@ export async function renameTabPhone(name: string): Promise<string | null> {
 	return (await phonesApiNow?.rename({ v: tab.v, id: tab.id }, name)) ?? null;
 }
 export const phonesApi = () => phonesApiNow;
-/** Shows a tab; the Crashes tab clears the badge while the panel shows. */
-export function uiDebugTab(tab: DebugTab) {
-	androidUi.set((s) => ({ debug: { ...(tab === "crashes" && debugShown(s) ? withPhone(s, s.debug.phone, { unseen: 0 }) : s.debug), tab } }));
-}
 /** Changes phone `phone`'s Debug state. */
 /** The tab's phone number, known before its phone (takePhoneNumber): the Debug and AI states and the start mark are its. */
 export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n }, agent: { ...s.agent, phone: n } }));
@@ -1255,14 +1253,12 @@ androidUi.subscribe(() => {
 });
 /** Newest first: the later `at`, then the later row. */
 const newestFirst = (a: CrashRow, b: CrashRow) => b.at - a.at || b.id - a.id;
-/** The app under test's rows, then the rest; newest first in each. */
+/** `app`'s rows (the app under test's, or the picked app's in Crashes), then the rest; newest first in each. */
 export function crashGroups(d: Pick<PhoneDebug, "crashes" | "app">): { mine: CrashRow[]; other: CrashRow[] } {
 	const rows = [...d.crashes].sort(newestFirst);
 	const pkg = d.app?.pkg;
 	return { mine: rows.filter((r) => r.pkg === pkg), other: rows.filter((r) => r.pkg !== pkg) };
 }
-/** The newest row of all, else null. */
-export const newestCrash = (rows: readonly CrashRow[]): CrashRow | null => rows.reduce<CrashRow | null>((n, r) => (n && newestFirst(n, r) <= 0 ? n : r), null);
 let debugApiNow: DebugApi | null = null;
 /** The Debug panel's session (android.ts makes it), which the panes call; null: none. */
 export const setDebugApi = (api: DebugApi | null) => void (debugApiNow = api);

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The bottom panel's Crashes tab (BottomPanel.tsx): the phone's crash rows, the app under test's first (crashGroups), each opening to its
-// full text with Copy (the newest open each time the tab shows); Download full log saves them with the app's log.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { crashGroups, crashTabShown, debugApi, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
+// The bottom panel's Crashes tab (BottomPanel.tsx): the picked app's crashes at the left (the other apps' under one folded
+// row), the open one's text at the right with the app's own lines marked, Copy and Download full log.
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { rovingStep } from "../../android-focus.ts";
+import { ownLine } from "../../android-logcat.ts";
+import { crashGroups, crashTabShown, debugApi, phoneDebugOf, useAndroidUi, type AppRef, type CrashRow } from "../../android-ui.ts";
 import {
-	COPIED_LABEL, COPY_LABEL, CRASHES_MINE, CRASHES_NOTE, CRASHES_OTHER, CRASH_KINDS, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES,
+	BOTTOM_TABS, COPIED_LABEL, COPY_LABEL, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES, crashTitle, noCrashesOf, otherAppsLine,
 } from "../../wasmdroid-text.ts";
 import { copyLink } from "../../wasmdroid.ts";
 import { CheckIcon, ChevronIcon, CopyIcon, DownloadIcon } from "../icons.tsx";
@@ -14,80 +16,96 @@ import { CheckIcon, ChevronIcon, CopyIcon, DownloadIcon } from "../icons.tsx";
 const COPIED_MS = 1400;
 
 const two = (n: number) => String(n).padStart(2, "0");
-/** A row's time on this computer's clock, as 12:04. */
+/** A row's time on this computer's clock, as 12:04:31. */
 const timeOf = (at: number) => {
 	const d = new Date(at);
-	return `${two(d.getHours())}:${two(d.getMinutes())}`;
+	return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 };
-const openOnly = (row: CrashRow | null): ReadonlySet<number> => new Set(row ? [row.id] : []);
+/** Down and Up move along the list (Home and End to its ends), as the arrows along a row of tabs. */
+const ALONG: Record<string, string> = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", Home: "Home", End: "End" };
 
 export function CrashesPane() {
 	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes);
-	const app = useAndroidUi((s) => phoneDebugOf(s).app);
+	const app = useAndroidUi((s) => phoneDebugOf(s).log.app);
 	const shown = useAndroidUi(crashTabShown);
-	const { mine, other } = useMemo(() => crashGroups({ crashes, app }), [crashes, app]);
-	const [open, setOpen] = useState(() => openOnly(newestCrash(crashes)));
-	// Each opening of the panel starts with the newest row open (state set while rendering, as React's docs show).
+	// The open row (null: the newest listed); each showing of the tab starts at the newest (state set while rendering).
+	const [sel, setSel] = useState<number | null>(null);
+	const [others, setOthers] = useState(false);
 	const [wasShown, setWasShown] = useState(shown);
 	if (wasShown !== shown) {
 		setWasShown(shown);
-		if (shown) setOpen(openOnly(newestCrash(crashes)));
+		if (shown) setSel(null);
 	}
-	const toggle = useCallback((id: number) => setOpen((o) => {
-		const next = new Set(o);
-		if (!next.delete(id)) next.add(id);
-		return next;
-	}), []);
-	const group = (title: string, rows: readonly CrashRow[]) => <>
-		<h3 className="cc-group">{title}</h3>
-		{rows.length === 0 ? <p className="dbg-none">{NO_CRASHES}</p> : rows.map((r) => <Crash key={r.id} row={r} open={open.has(r.id)} onToggle={toggle} />)}
-	</>;
-	return <>
-		<div className="dbg-bar"><p className="android-pop-note">{CRASHES_NOTE}</p><DownloadButton /></div>
-		{app && group(CRASHES_MINE, mine)}
-		{group(CRASHES_OTHER, other)}
-	</>;
+	const onOthers = useCallback(() => setOthers((o) => !o), []);
+	return <CrashesView crashes={crashes} app={app} sel={sel} others={others} onSel={setSel} onOthers={onOthers} />;
 }
 
-/** One row; drawn again only when it or its open state changes. */
-const Crash = memo(function Crash({ row, open, onToggle }: { row: CrashRow; open: boolean; onToggle: (id: number) => void }) {
+/**
+ * The list and the open crash: `app`'s rows (every row while `app` is null), the rest under one folded row (`others`:
+ * open); the open one is `sel` while it is listed, else the newest listed.
+ */
+export function CrashesView({ crashes, app, sel, others, onSel, onOthers }: {
+	crashes: readonly CrashRow[]; app: AppRef | null; sel: number | null; others: boolean; onSel: (id: number) => void; onOthers: () => void;
+}) {
+	const { mine, other } = useMemo(() => crashGroups({ crashes, app }), [crashes, app]);
+	const [list, rest] = app ? [mine, other] : [other, []];
+	const listed = others ? [...list, ...rest] : list;
+	const open = listed.find((r) => r.id === sel) ?? listed[0] ?? null;
 	const trace = useRef<HTMLDivElement>(null);
+	const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+		const along = ALONG[e.key];
+		const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".dbg-citem")];
+		const to = along ? rovingStep(items.indexOf(document.activeElement as HTMLButtonElement), items.length, along) : null;
+		if (to === null) return;
+		e.preventDefault();
+		items[to]!.focus();
+		onSel(Number(items[to]!.dataset.id));
+	};
+	const rows = (r: readonly CrashRow[]) => r.map((x) => <Crash key={x.id} row={x} open={x.id === open?.id} onSel={onSel} />);
 	return (
-		<div className="dbg-crash" data-open={open || undefined}>
-			<button type="button" className="dbg-crash-head" aria-expanded={open} onClick={() => onToggle(row.id)}>
-				<ChevronIcon size={14} className="dbg-chev" />
-				<span className="dbg-time">{timeOf(row.at)}</span>
-				<span className="dbg-kind" data-kind={row.kind}>{CRASH_KINDS[row.kind]}</span>
-				<span className="dbg-app">{row.label ?? row.pkg}{row.label && <span className="dbg-pkg">{row.pkg}</span>}</span>
-				<span className="dbg-first">{row.head}</span>
-			</button>
-			{open && (
-				<div className="dbg-crash-body">
-					<Trace row={row} box={trace} />
-					<div className="dbg-crash-actions">
-						<CopyButton text={row.text} box={trace} />
-						{row.note && <span className="android-pop-note">{row.note}</span>}
-					</div>
+		<div className="dbg-crashes">
+			<div className="dbg-clist" role="group" aria-label={BOTTOM_TABS.crashes} onKeyDown={keys}>
+				{list.length === 0 && <p className="dbg-none">{app ? noCrashesOf(app) : NO_CRASHES}</p>}
+				{rows(list)}
+				{rest.length > 0 && (
+					<button type="button" className="b-fold dbg-cother" aria-expanded={others} onClick={onOthers}>
+						<ChevronIcon size={11} className="b-fold-chev" />{otherAppsLine(rest.length)}
+					</button>
+				)}
+				{others && rows(rest)}
+			</div>
+			<div className="dbg-ctext">
+				<div className="dbg-chead">
+					<span className="dbg-cwhat">{open ? [timeOf(open.at), open.label ?? open.pkg, open.note].filter(Boolean).join(" · ") : ""}</span>
+					{open && <CopyButton key={open.id} text={open.text} box={trace} />}
+					<DownloadButton />
 				</div>
-			)}
+				{open && <Trace row={open} box={trace} />}
+			</div>
 		</div>
+	);
+}
+
+/** A row of the list: the crash's name, its app and time; drawn again only when it or its open state changes. */
+const Crash = memo(function Crash({ row, open, onSel }: { row: CrashRow; open: boolean; onSel: (id: number) => void }) {
+	return (
+		<button type="button" className="dbg-citem" data-id={row.id} data-kind={row.kind} aria-current={open || undefined} tabIndex={open ? 0 : -1} onClick={() => onSel(row.id)}>
+			<span className="dbg-ctitle">{crashTitle(row)}</span><span className="dbg-cmeta">{`${row.label ?? row.pkg} · ${timeOf(row.at)}`}</span>
+		</button>
 	);
 });
 
-/** The full text, a line each: frames indented, the app's own brighter; the line with the head in the kind's colour. */
+/** The full text, a line each: the head in the kind's colour, frames indented, the app's own (ownLine) marked. */
 function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | null> }) {
 	const lines = row.text.split("\n");
 	const headAt = row.head ? lines.findIndex((l) => l.includes(row.head)) : -1;
 	return (
 		<div ref={box} className="dbg-trace">
 			{lines.map((line, i) => {
+				if (i === headAt) return <div key={i} className={row.kind === "anr" ? "dbg-anr" : "dbg-ex"}>{line}</div>;
 				const t = line.trim();
-				if (t.startsWith("at ")) {
-					const frame = t.slice(3);
-					return <div key={i} className="dbg-at">at {frame.startsWith(`${row.pkg}.`) ? <b>{frame}</b> : frame}</div>;
-				}
-				if (i === headAt) return <div key={i}><span className={row.kind === "anr" ? "dbg-anr" : "dbg-ex"}>{line}</span></div>;
-				return <div key={i}>{line || " "}</div>;
+				if (t.startsWith("at ") || /^#\d+ pc /.test(t)) return <div key={i} className={ownLine(t, row.pkg) ? "dbg-own" : "dbg-at"}>{t}</div>;
+				return <div key={i} className="dbg-tl">{line || " "}</div>;
 			})}
 		</div>
 	);
@@ -106,8 +124,8 @@ function DownloadButton() {
 		void (debugApi()?.download() ?? Promise.resolve()).then(() => setState("done"), () => setState("idle"));
 	};
 	return (
-		<button type="button" className="btn btn-sm dbg-dl" disabled={state === "busy"} onClick={download}>
-			{state === "done" ? <><CheckIcon size={14} />{DOWNLOADED_LABEL}</> : <><DownloadIcon size={14} />{DOWNLOAD_LOG_LABEL} <span className="dbg-ext">{DOWNLOAD_LOG_EXT}</span></>}
+		<button type="button" className="b-btn small dbg-dl" disabled={state === "busy"} onClick={download}>
+			{state === "done" ? <><CheckIcon size={13} />{DOWNLOADED_LABEL}</> : <><DownloadIcon size={13} stroke={1.8} />{DOWNLOAD_LOG_LABEL} <span className="dbg-ext">{DOWNLOAD_LOG_EXT}</span></>}
 		</button>
 	);
 }
@@ -129,8 +147,8 @@ function CopyButton({ text, box }: { text: string; box: RefObject<HTMLDivElement
 		getSelection()?.addRange(r);
 	});
 	return (
-		<button type="button" className="btn btn-sm dbg-copy" onClick={copy}>
-			{copied ? <><CheckIcon size={14} />{COPIED_LABEL}</> : <><CopyIcon size={14} />{COPY_LABEL}</>}
+		<button type="button" className="b-btn small dbg-copy" onClick={copy}>
+			{copied ? <><CheckIcon size={13} />{COPIED_LABEL}</> : <><CopyIcon size={13} stroke={1.8} />{COPY_LABEL}</>}
 		</button>
 	);
 }

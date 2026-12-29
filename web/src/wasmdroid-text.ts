@@ -4,7 +4,7 @@
 // relay's, the root terminal's, the Debug panel's, the AI panel's and What's new's copy, without a DOM.
 
 import type { LinkRow, LinkUi } from "./agent-link.ts";
-import type { AdbUi, AskKind, CrashKind, DebugTab, NetPreset } from "./android-ui.ts";
+import type { AdbUi, AskKind, CrashKind, CrashRow, NetPreset } from "./android-ui.ts";
 import type { CpuCount } from "./android-manifest.ts";
 import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from "./android-versions.ts";
 import type { SharedCircle } from "./shared-circle.ts";
@@ -563,12 +563,15 @@ export function termEndText(e: TermEnd): string {
 export const DEBUG_LABEL = "Debug";
 export const DEBUG_TIP = "Your app's crashes, a live log, adb for Android Studio, and the phone's screen, language, time zone, location and network.";
 export const debugTileLabel = (unseen: number) => (unseen === 0 ? DEBUG_LABEL : `${DEBUG_LABEL}, ${unseen} new crash${unseen === 1 ? "" : "es"}`);
-/** The Debug panel's head link: Download status, its hover help, and its label while the file is made. */
+/** Debug's foot: Download status, its hover help, and its label while the file is made. */
 export const STATUS_LABEL = "Download status";
 export const STATUS_TIP = "The phone's setup, this browser, your app's crashes and its recent log, in one .txt file. The page adds no IDs, keys or internet addresses; the crashes and the log are as the phone wrote them.";
 export const STATUS_BUSY = "Making the file…";
-/** The tabs' names (Crashes has its rows' count after it). */
-export const DEBUG_TABS: Record<DebugTab, string> = { crashes: "Crashes", log: "Live log", adb: "adb", device: "Device" };
+/** The Debug panel's parts, each under its label; the app picker's name, and the line under it (`underTest`: the app installed last). */
+export const DEBUG_PARTS = { app: "App", device: "Device", adb: "adb" } as const;
+export const PICK_LABEL = "The app Logcat and Crashes show";
+export const pickNote = (underTest: boolean) => `${underTest ? "The app installed last. " : ""}Logcat and Crashes show this app.`;
+export const PICK_NONE = "Install an APK, or pick an app: Logcat and Crashes show it.";
 /** Device (DevicePane.tsx): the Network row's name, each pick's name and the line under the row, the kept line, and the note when a pick failed. */
 export const NET_LABEL = "Network";
 export const NET_SPEED_LABEL = "Network speed";
@@ -605,20 +608,30 @@ export const DEVICE_NOT_KNOWN = "The panel does not know that choice.";
 export const DEVICE_CHANGING = "Changing…";
 export const deviceFailed = (why: string) => `The phone did not change: ${why}`;
 export const netFailed = (why: string) => `The network did not change: ${why}`;
-/** Crashes (CrashesPane.tsx): the note over the rows, the two groups, a group with none, each kind's name, Copy. */
-export const CRASHES_NOTE = "Newest first. Your app's crashes come first.";
-export const CRASHES_MINE = "Your app";
-export const CRASHES_OTHER = "Other apps";
+/** Crashes (CrashesPane.tsx): the folded row of the other apps' crashes, none at all or none of the picked app, each kind's name, Copy. */
+export const otherAppsLine = (n: number) => `Other apps · ${n}`;
 export const NO_CRASHES = "No crashes.";
+export const noCrashesOf = (a: { pkg: string; label: string | null }) => `No crashes of ${a.label ?? a.pkg}.`;
 export const CRASH_KINDS: Record<CrashKind, string> = { crash: "Crash", native: "Native crash", anr: "Not responding" };
+/** A crash's name in the list: a Java crash's exception class, a native crash's signal, else its kind. */
+export function crashTitle(r: Pick<CrashRow, "kind" | "head">): string {
+	// The head's first word, as java.lang.NullPointerException: its last name, if it names a throwable.
+	if (r.kind === "crash") return /(?:^|\.)([\w$]*(?:Exception|Error|Throwable))$/.exec(r.head.trim().split(/[:\s]/, 1)[0]!.slice(0, 200))?.[1] ?? CRASH_KINDS.crash;
+	if (r.kind === "native") {
+		const sig = /\b(SIG[A-Z]+)\b/.exec(r.head)?.[1];
+		return sig ? `${CRASH_KINDS.native} · ${sig}` : CRASH_KINDS.native;
+	}
+	return CRASH_KINDS.anr;
+}
+/** The Crashes tab's name for screen readers, with the count of crashes not seen yet. */
+export const crashTabLabel = (unseen: number) => (unseen === 0 ? "Crashes" : `Crashes, ${unseen} new`);
 export const COPY_LABEL = "Copy";
 export const COPIED_LABEL = "Copied";
 /** Download full log (CrashesPane.tsx): its name, its file's kind, and its name once the file went to the downloads. */
 export const DOWNLOAD_LOG_LABEL = "Download full log";
 export const DOWNLOAD_LOG_EXT = ".txt";
 export const DOWNLOADED_LABEL = "Downloaded";
-/** Live log (LogPane.tsx): the app picker, the filter, Pause, Resume, Clear, the live line, the lines' box and the note under it. */
-export const LOG_APP_LABEL = "App";
+/** Logcat (LogPane.tsx; its app is Debug's picker's): the picker's first choice, the filter, Pause, Resume, Clear, the live line, the lines' box and the note under it. */
 export const LOG_PICK_APP = "Pick an app";
 export const LOG_FILTER = "Filter";
 export const LOG_FILTER_LABEL = "Filter the lines";
@@ -636,7 +649,7 @@ export const LOG_LINES_LABEL = "Log lines";
 export const LOG_NOTE = "Lines stay in this page only. A reload clears them.";
 export const LOG_NONE = "No lines yet.";
 export const LOG_NONE_MATCH = "No line matches the filter.";
-export const LOG_NO_APP = "No app installed yet: drop an APK on the phone, or pick an app above.";
+export const LOG_NO_APP = "No app yet: install an APK, or pick an app in Debug.";
 /** An app in the picker: its label and package, or its package. */
 export const logAppOption = (a: { pkg: string; label: string | null }) => (a.label ? `${a.label} · ${a.pkg}` : a.pkg);
 /** The live line's app: the app under test is "the app installed last". */

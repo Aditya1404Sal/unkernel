@@ -9,7 +9,7 @@ import {
 	agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
 	useAndroidUi, type BottomTab,
 } from "../../android-ui.ts";
-import { BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE } from "../../wasmdroid-text.ts";
+import { BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
 import { Steps } from "./AgentPanel.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { LogPane } from "./LogPane.tsx";
@@ -53,7 +53,8 @@ function Tab({ id, t, controls, off, rover, label, help, count }: {
 }
 
 export function BottomPanel() {
-	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes.length);
+	// The crashes not seen in the Crashes tab yet: the rail's Debug shows the same count.
+	const unseen = useAndroidUi((s) => phoneDebugOf(s).unseen);
 	const debugIsOff = useAndroidUi(debugOff), termIsOff = useAndroidUi(termOff), agentIsOff = useAndroidUi(agentOff);
 	const logcat = useAndroidUi((s) => bottomShown(s, "logcat")), crashTab = useAndroidUi((s) => bottomShown(s, "crashes"));
 	const term = useAndroidUi((s) => bottomShown(s, "terminal")), steps = useAndroidUi((s) => bottomShown(s, "steps"));
@@ -77,13 +78,13 @@ export function BottomPanel() {
 		<section id="android-bottom" className="b-bottom" aria-label="Bottom panel">
 			<div className="b-tabs" role="toolbar" aria-label={BOTTOM_TABS_LABEL} onKeyDown={keys}>
 				<Tab id="tab-logcat" t="logcat" controls="pane-logcat" off={debugIsOff} rover={rover === "logcat"} />
-				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} count={crashes} />
+				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} label={crashTabLabel(unseen)} count={unseen} />
 				<Tab id="row-term" t="terminal" controls="pane-terminal" off={termIsOff} rover={rover === "terminal"} label={TERM_LABEL} help={TERM_TIP} />
 				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} rover={rover === "steps"} />
 				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} />
 			</div>
 			<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
-			<div id="pane-crashes" className="b-pane" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>
+			<div id="pane-crashes" className="b-pane" data-pane="crashes" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>
 			<div id="pane-terminal" className="b-pane" role="region" aria-label={BOTTOM_TABS.terminal} data-pane="terminal" data-on={term || undefined}><TermPanel /><TermSheet /></div>
 			<div id="pane-steps" className="b-pane" role="region" aria-label={BOTTOM_TABS.steps} hidden={!steps}><Steps /></div>
 			<div id="pane-transfers" className="b-pane" role="region" aria-label={BOTTOM_TABS.transfers} hidden={!transfers}><p className="b-mono b-empty">{TRANSFERS_NONE}</p></div>

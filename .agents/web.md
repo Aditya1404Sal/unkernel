@@ -2827,7 +2827,8 @@ panel's rows, tiles and settings with their components.
     file input `#apkfile`.
   - The rail (`Rail.tsx`, `#android-rail`, named "Panels"): Phones
     `#rail-phones`, Files `#row-files`, Debug `#row-debug` (a red count of
-    the crashes not seen yet), AI `#row-ai` (`agentDot`: a blue dot while an
+    the crashes not seen in the Crashes tab yet; that tab shows the same
+    count), AI `#row-ai` (`agentDot`: a blue dot while an
     AI acts or connects, an amber one while it needs the person or lost its
     link), Internet `#rail-net`, then Settings `#settings` at its foot. Each
     opens its panel; a press on the open one closes it. Files, Debug and AI
@@ -2838,7 +2839,8 @@ panel's rows, tiles and settings with their components.
     `#android-settings`); the open one is `data-on`, the others inert and
     not shown (the store's `bench.panel`, one at a time). Each has a head
     with its name and Close; Close, or Esc inside it, closes it and gives
-    the focus back to its rail button. Wide, it pushes the stage
+    the focus back to its rail button (Esc in a field does not: a search
+    field clears, a name edit cancels; `escCloses`). Wide, it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
@@ -2872,16 +2874,26 @@ panel's rows, tiles and settings with their components.
     focus goes back to Power. An APK dragged over the page (`#android`'s
     `drop` class) outlines the stage.
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
-    `#tab-logcat`, Crashes `#tab-crashes` (its count), Terminal `#row-term`,
+    `#tab-logcat`, Crashes `#tab-crashes` (Debug's red count), Terminal `#row-term`,
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
     Left, Right, Home and End move along the tabs that are on (`rovingStep`)
     and show the reached one while the panel is open; a press on the shown
     tab closes the panel. Each tab has its pane (`#pane-logcat`,
     `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
     the terminal's pane keeps its size and only hides. Debug's readers run
-    while Debug, Logcat or Crashes shows (`debugReading`), and Logcat says
-    Live only while its reader runs; the crash count clears when the Crashes
-    tab shows.
+    while Debug, Logcat or Crashes shows and Android runs (`debugReading`),
+    and Logcat says Live only while its reader runs; the crash count clears
+    when the Crashes tab shows, and no crash opens the panel by itself.
+    Logcat (`LogPane.tsx`): the live line with its app, the filter, Pause
+    and Clear over the picked app's lines. Crashes (`CrashesPane.tsx`): the
+    picked app's crashes listed at the left (each one's exception, signal or
+    "Not responding" over its app and time), the other apps' under one fold
+    "Other apps · N", every crash while no app is picked; the open one's
+    text at the right (stacked, the list over the text), its exception
+    line red and the app's own frames (`ownLine`: Java frames in its
+    package, native ones in its installed code) on a soft yellow, with Copy
+    and Download full log. Each showing opens the newest listed; Down and
+    Up move along the list.
   - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
     (the phone's light: neutral while it starts, green while it runs,
     `stageDot`; Android N, or no phone yet; a press opens Phones), the facts
@@ -2976,8 +2988,12 @@ panel's rows, tiles and settings with their components.
     `filesZip`). The room left and the
     keep note are under the tree; the drop area `#files-drop` ("Drop
     files here · They go to Download · or choose files") is at the foot.
-  - Debug (`DebugPanel.tsx`): the Device and adb panes; at its foot the
-    status file's link and Details `#android-details`.
+  - Debug (`DebugPanel.tsx`): the app picker (the app under test first,
+    then the launcher apps; the app Logcat and Crashes show, `pickApp`),
+    Device and adb, each under its label; at its foot Download status (the
+    status file) and Details `#android-details`. The relay guide opened
+    from adb opens Internet with the guide; its Close comes back to Debug
+    with the focus on the link that opened it (`relayBack`).
   - AI (`AgentPanel.tsx`): the mode, the link and the set-up.
   - Internet (`NetPanel.tsx`): `RelayRow.tsx` (`.cc-relay`): `#relay`, a
     radiogroup of two tiles (`role="radio"` buttons stretched over their
@@ -4435,12 +4451,13 @@ LAN. The kernel worker opens the BroadcastChannel `wasmdroid.lan` itself, so the
 only, no IPv6; nothing reaches it from outside the browser, from another browser or from another computer.
 
 The Debug panel (`android-debug.ts`, `android-logcat.ts`, `android-device.ts`, `android-net.ts`, `android-status.ts`,
-`DebugPanel.tsx`; the tile's side column, one at a time with the drawer; off while no phone runs, the session ended or
-a share is received): four tabs. Crashes: the crash and `am_anr` readers (`logcat -b crash`, `-b events`, a native
-crash held until its tombstone lines are in) make the rows; the ANR reader runs with the phone and, waiting, forks
-nothing. Live log: one app's lines by its uid (the app under test is the last installed; others from a list), up to
-5000 lines kept, with Pause, Clear, a filter and Download full log; a reader's replay of old lines is skipped. adb:
-below. Device: the screen (presets, "This phone" the running phone's own size, 480p, 720p, 1080p or 1440p: `phoneRes`), language, time zone ("auto" is the page's own),
+`DebugPanel.tsx`; a side panel, one at a time with the others; off while no phone runs, the session ended or
+a share is received): the panel (the app picker, Device, adb) and the bottom panel's Crashes and Logcat tabs. Crashes:
+the crash and `am_anr` readers (`logcat -b crash`, `-b events`, a native crash held until its tombstone lines are in)
+make the rows; the ANR reader runs with the phone and, waiting, forks nothing. Logcat: the picked app's lines by its uid
+(the picker follows the app under test, the last installed, until another is picked; others from a list), up to 5000
+lines kept, with Pause, Clear and a filter; Crashes has Download full log; a reader's replay of old lines is skipped.
+adb: below. Device: the screen (presets, "This phone" the running phone's own size, 480p, 720p, 1080p or 1440p: `phoneRes`), language, time zone ("auto" is the page's own),
 location (a city) and network speed. Network speed: Fast, 4G, 3G and Slow shape the worker's Wisp backend
 (`WorkerKernel.netShape`, `net-shape.ts`: a delay of half the round trip each way and a token bucket, one queue per
 connection; the LAN and a tunnel are not shaped), Offline takes eth0 down and the others bring it up with

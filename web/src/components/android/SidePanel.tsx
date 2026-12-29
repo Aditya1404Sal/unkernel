@@ -6,6 +6,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { panelShown, uiPanel, useAndroidUi } from "../../android-ui.ts";
+import { isField } from "../../focus.ts";
 import { CLOSE_LABEL, RAIL_NAMES, SIDE_LABEL, THIS_PHONE } from "../../wasmdroid-text.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { DebugPanel } from "./DebugPanel.tsx";
@@ -21,11 +22,14 @@ function closePanel(back: string) {
 	document.getElementById(back)?.focus({ preventScroll: true });
 }
 
+/** Esc closes the open panel, but not from a field (a search field clears, a name edit cancels) or once a part took it. */
+export const escCloses = (e: { key: string; defaultPrevented: boolean; target: EventTarget | null }) => e.key === "Escape" && !e.defaultPrevented && !isField(e.target);
+
 /** A panel: `id` its region, `back` its rail button; `close` the class its Close keeps for a script that finds it; `tools` in its head before Close. */
 function Panel({ id, back, p, name, close = "", tools, children }: { id: string; back: string; p: RailPanel; name: string; close?: string; tools?: ReactNode; children: ReactNode }) {
 	const on = useAndroidUi((s) => panelShown(s) === p);
 	const keys = (e: KeyboardEvent) => {
-		if (e.key !== "Escape" || e.defaultPrevented) return;
+		if (!escCloses(e)) return;
 		e.preventDefault();
 		closePanel(back);
 	};

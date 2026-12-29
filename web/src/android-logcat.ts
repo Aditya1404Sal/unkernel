@@ -210,6 +210,13 @@ export function crashFeed(now: () => number): { push(chunk: string): CrashRow[];
 	};
 }
 
+/** A line of a crash's text is `pkg`'s own: a Java frame in its package, or a native frame in its installed code (/data/app/…/pkg-…/). */
+export function ownLine(line: string, pkg: string): boolean {
+	const t = line.trim();
+	if (t.startsWith("at ")) return t.startsWith(`at ${pkg}.`);
+	return /^#\d+ pc /.test(t) && t.includes(`/${pkg}-`);
+}
+
 const AM_ANR = /^\[(\d+),(\d+),([^,]+),([^,]*),(.*)\]$/;
 /** A "not responding" row from an am_anr line and ANR_TRACE_SH's answer; the trace joins only if its main thread is the pid's. */
 export function anrRow(eventLine: string, trace: string | null, now: number): CrashRow | null {
