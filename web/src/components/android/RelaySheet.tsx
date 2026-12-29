@@ -6,7 +6,8 @@
 // (#relay-use-mine) chooses the script's relay and restarts Android with it (reloadWith "restart"). Then doing that by
 // hand, a phone or a server, and what the relay sees, each closed until pressed. The commands name this page's host
 // on the test site (its own copies of relay.sh and relay.ps1), else wasmdroid.dev. Close goes back to About when About
-// opened it (closeRelayGuide), else gives the focus to More.
+// opened it (closeRelayGuide), else gives the focus back to the control that opened it, or to the rail's Internet
+// (sheet-focus.ts).
 import { useEffect, useRef, useState } from "react";
 import { closeRelayGuide, reloadWith, relayUseOf, uiRelayChosen, useAndroidUi } from "../../android-ui.ts";
 import { chooseOwnRelay } from "../../wasmdroid-relay.ts";
@@ -18,6 +19,7 @@ import {
 	relayCommand, relayLink, relayScriptUrl, restartNote, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
+import { useFocusBack } from "./sheet-focus.ts";
 
 const HOST = TEST_SITE ? location.host : "wasmdroid.dev";
 const OS: RelayOs[] = ["unix", "windows"];
@@ -70,12 +72,10 @@ export function RelaySheet() {
 		uiRelayChosen(r.choice);
 		reloadWith("restart");
 	};
-	const was = useRef(open);
-	// After the dialog's own effect: an opened guide starts at its top; closed to nothing, the focus goes back to More.
+	useFocusBack(open, "rail-net");
+	// After the dialog's own effect: an opened guide starts at its top.
 	useEffect(() => {
 		if (open) document.getElementById("relay-guide")!.scrollTop = 0;
-		if (was.current && !open && !document.querySelector("dialog[open]")) document.getElementById("settings")?.focus();
-		was.current = open;
 	}, [open]);
 	const script = relayScriptUrl(os, HOST);
 	return (

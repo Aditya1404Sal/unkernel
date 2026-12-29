@@ -243,7 +243,6 @@ test("full screen: the badge and both cards are inside #left", () => {
 	const phone = src("Phone.tsx");
 	const left = phone.slice(phone.indexOf('<main id="left"'), phone.indexOf("</main>"));
 	assert.ok(left.includes("<AgentBadge />"), "the badge in #left, which Full screen shows");
-	assert.ok(phone.indexOf("<PhoneName />") < phone.indexOf("<AgentBadge />"), "after the name label");
 	const badge = src("AgentBadge.tsx");
 	const bar = badge.slice(badge.indexOf('className="ai-bar"'));
 	assert.ok(bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards grow out of the badge");

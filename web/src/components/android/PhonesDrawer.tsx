@@ -1,28 +1,27 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The saved-phones drawer (#phones-drawer), the side column's second panel (Page.tsx Side, in turns with the Debug
-// panel): its head (Saved phones and Close), the totals, then every saved phone by Android version, newest first
-// (android-ui.ts phones.groups, which android.ts lists), each with where it runs, when it was saved (the exact time on
-// hover), its size, its setup and apps lines, and Open, Rename (the name a field in place), Download and Delete (which
-// asks in the row); android.ts does them (phonesApi). Always rendered, inert while hidden; listed again when it opens and
-// on its tick; a row another tab runs is checked against the locks again before its Open, Download or Delete says so.
-// Esc leaves a row's rename or question, else closes it, the focus back on the name label (on the landing, on the
-// Continue card's Choose another phone). On the landing, where nothing runs yet, a phone of the page's version has
-// Start this one instead of Open: it starts in this tab at once. PhonesToast: the drawer's toast at the window's foot.
-// OpenQuestion: Open here's question while this tab runs a phone.
+// The saved phones (#phones-drawer, the Phones panel's list: PhonesPanel.tsx): the totals, then every saved phone by
+// Android version, newest first (android-ui.ts phones.groups, which android.ts lists), each with where it runs, when it
+// was saved (the exact time on hover), its size, its setup and apps lines, and Open, Rename (the name a field in place),
+// Download and Delete (which asks in the row); android.ts does them (phonesApi). Always rendered; listed again when the
+// panel opens and on its tick; a row another tab runs is checked against the locks again before its Open, Download or
+// Delete says so. Esc leaves a row's rename or question (the panel's Esc closes it, SidePanel.tsx). On the landing,
+// where nothing runs yet, a phone of the page's version has Start this one instead of Open: it starts in this tab at
+// once. PhonesToast: the drawer's toast at the window's foot. OpenQuestion: Open here's question while this tab runs a
+// phone.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { answerOpenAsk, phonesApi, phonesShown, takePhonesToastLater, uiPhonesOpen, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
+import { answerOpenAsk, phonesApi, phonesShown, takePhonesToastLater, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
 import { nameProblem } from "../../phone-names.ts";
 import { drawerSum, exactTime, openTarget, openTip, savedAgo, type DrawerRow } from "../../phones-drawer.ts";
 import { LEGACY } from "../../saved-phones.ts";
 import { openHref } from "../../tab-phone.ts";
 import {
-	AGENT_PHONE_LINE, CANCEL_LABEL, CLOSE_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
+	AGENT_PHONE_LINE, CANCEL_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
 	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
 	KIND_LITE, START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-import { BotIcon, CheckIcon, PhonesIcon } from "../icons.tsx";
+import { BotIcon, CheckIcon } from "../icons.tsx";
 
 /** How long Download's "Downloaded" look stays. */
 const DONE_MS = 1400;
@@ -46,12 +45,6 @@ function follow(href: string) {
 	a.click();
 }
 
-/** Closes the drawer; the focus goes to the name label that opens it, or on the landing to Choose another phone. */
-const close = () => {
-	uiPhonesOpen(false);
-	(document.getElementById("phone-name") ?? document.getElementById("choose-phone"))?.focus({ preventScroll: true });
-};
-
 export function PhonesDrawer() {
 	const shown = useAndroidUi(phonesShown);
 	const groups = useAndroidUi((s) => s.phones.groups);
@@ -60,38 +53,25 @@ export function PhonesDrawer() {
 	const box = useRef<HTMLElement>(null);
 	const [mode, setMode] = useState<{ key: string; kind: Mode } | null>(null);
 	const [now, setNow] = useState(() => new Date());
-	// Opened: listed again, the times now, the focus in it, and the toast Open here's reload carried; listed again on its
-	// tick; closed, a rename or question in a row ends.
+	// Opened: listed again, the times now, and the toast Open here's reload carried (the focus stays on the rail's
+	// Phones); listed again on its tick; closed, a rename or question in a row ends.
 	useEffect(() => {
 		if (!shown) return setMode(null);
 		void phonesApi()?.refresh();
 		setNow(new Date());
 		const later = takePhonesToastLater();
 		if (later) uiPhonesToast(later);
-		const f = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }));
 		const t = setInterval(() => {
 			setNow(new Date());
 			void phonesApi()?.refresh();
 		}, TICK_MS);
-		return () => {
-			cancelAnimationFrame(f);
-			clearInterval(t);
-		};
+		return () => clearInterval(t);
 	}, [shown]);
 	const rows = groups.flatMap((g) => g.rows);
 	const bytes = rows.reduce((n, r) => n + (r.bytes ?? 0), 0);
-	const keys = (e: KeyboardEvent) => {
-		if (e.key !== "Escape" || e.defaultPrevented) return;
-		e.preventDefault();
-		e.stopPropagation();
-		close();
-	};
 	return (
-		<section id="phones-drawer" className="ph" ref={box} role="region" aria-label={PHONES_LABEL} tabIndex={-1} onKeyDown={keys} data-on={shown || undefined} inert={!shown}>
-			<div className="ph-head">
-				<h2><PhonesIcon size={15} />{PHONES_LABEL}</h2>
-				<button type="button" className="cc-link ph-close" onClick={close}>{CLOSE_LABEL}</button>
-			</div>
+		<section id="phones-drawer" className="ph" ref={box} role="region" aria-label={PHONES_LABEL} tabIndex={-1} data-on={shown || undefined} inert={!shown}>
+			<h3 className="cc-group">{PHONES_LABEL}</h3>
 			{rows.length > 0 && <p className="android-pop-note ph-sum">{drawerSum(rows.length, bytes)}</p>}
 			<div className="ph-body">
 				{groups.map((g) => (

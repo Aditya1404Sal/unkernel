@@ -180,7 +180,7 @@ import { idStep, renewFor, restoreWake, statsOff, type IdStep } from "./android-
 import { netControl } from "./android-net.ts";
 import { termSession } from "./android-term.ts";
 import {
-	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, openMore, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
+	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
@@ -2078,7 +2078,7 @@ const armStart = () => {
 armStart();
 /** The Start ring continues the saved phone while the welcome card offers it. */
 const ringContinues = () => !!androidUi.get().welcome && !!offered;
-// The circle's buttons (Circle.tsx renders them when they apply; Delete's Download a copy first), the welcome card's and
+// The start block's buttons (StartBlock.tsx renders them when they apply; Delete's Download a copy first), the welcome card's and
 // the save cards' (SaveCards.tsx: the downloads), and the panel's Report a problem, whose links are made at the click
 // (this moment's time and window), unless a failure's card already holds its own.
 document.addEventListener("click", (e) => {
@@ -3595,10 +3595,10 @@ async function sendSaved(made: string, f: ShareFacts): Promise<void> {
 		env: browserEnv, page: PAGE, base: PAGE_BASE, android: version, manifest: { ...saved.manifest, name: androidUi.get().tab!.name }, part: (n) => phone.file(saved.slot, n),
 		ui: (st) => {
 			if (st.stage !== "waiting") joined = true;
-			// Someone opened the link: a toast that stays, and the card in view on a stacked page.
+			// Someone opened the link: a toast that stays, and the card in view (This phone).
 			if (st.stage === "joined" && androidUi.get().share?.stage !== "joined") {
 				uiToast({ msg: SHARE_JOINED, stay: true });
-				if (androidUi.get().layout === "stack") openMore();
+				uiPhonesOpen(true);
 			}
 			sharedState(f, st);
 			uiShare(st);

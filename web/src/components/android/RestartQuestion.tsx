@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The question Restart Android (#restart, SettingsPopover.tsx) asks first, in unkernel.dev's alert (Dialog.tsx Alert,
+// The question Restart Android (#restart, ThisPhone.tsx) asks first, in unkernel.dev's alert (Dialog.tsx Alert,
 // #restart-ask: its buttons #restart-ask-ok and #restart-ask-cancel), as a change of the CPUs does: Restart reloads
 // (reloadWith "restart": with a saved phone the welcome card, which never picks for the visitor; else a new phone from
 // the saved home screen), Cancel or Esc keeps the phone. A change of the running phone's screen (ResSwitch.tsx) asks

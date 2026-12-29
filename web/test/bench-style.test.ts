@@ -101,9 +101,9 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 
 // The one rule each signal token may paint in; a later part that shows a signal adds its rule here.
 const SIGNALS: Record<string, string[]> = {
-	"--ok": ["#android .b-led.ok"],
-	"--ai": ["#android .b-led.ai"],
-	"--err": ["#android .b-led.err"],
+	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
+	"--ai": ["#android .b-led.ai", "#android .b-rail-dot"],
+	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
 	"--warn": ["#android .b-led.warn"],
 };
 
@@ -184,4 +184,11 @@ test("icons: stroke defaults to 2 and a passed stroke (the rail's 1.8) reaches t
 	assert.equal(width(icons.LayersIcon, { stroke: 1.8 }), "1.8");
 	assert.equal(width(icons.NetIcon, { stroke: 1.8, off: true }), "1.8");
 	assert.equal(width(icons.SettingsIcon, { stroke: 1.8 }), "1.8");
+});
+
+test("icons: the rail passes 1.8", () => {
+	const rail = text("src/components/android/Rail.tsx");
+	const icons = [...rail.matchAll(/<(\w+Icon) ([^/]*)\/>/g)];
+	assert.deepEqual(icons.map((m) => m[1]), ["PhonesIcon", "FolderIcon", "BugIcon", "BotIcon", "GlobeIcon", "SettingsIcon"]);
+	for (const m of icons) assert.match(m[2]!, /\bstroke=\{1\.8\}/, m[1]);
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The wide running panel's Tab order (ControlPanel.tsx). Its two groups' boxes are `display: contents`, so the page's
+// A grid panel's Tab order (no part uses it since the workbench frame). Its two groups' boxes are `display: contents`, so the page's
 // own order (and CSS reading-flow, which orders each box apart) runs one group after the other; Tab follows the
 // panel's rows instead. Pure order, no DOM: the component measures the boxes.
 export type Box = { top: number; bottom: number; left: number };

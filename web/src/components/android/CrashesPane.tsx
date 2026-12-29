@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's Crashes tab: the phone's crash rows, the app under test's first (crashGroups), each opening to its
-// full text with Copy (the newest open each time the panel opens); Download full log saves them with the app's log.
+// The bottom panel's Crashes tab (BottomPanel.tsx): the phone's crash rows, the app under test's first (crashGroups), each opening to its
+// full text with Copy (the newest open each time the tab shows); Download full log saves them with the app's log.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { crashGroups, debugApi, debugShown, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
+import { crashGroups, crashTabShown, debugApi, newestCrash, phoneDebugOf, useAndroidUi, type CrashRow } from "../../android-ui.ts";
 import {
 	COPIED_LABEL, COPY_LABEL, CRASHES_MINE, CRASHES_NOTE, CRASHES_OTHER, CRASH_KINDS, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES,
 } from "../../wasmdroid-text.ts";
@@ -24,7 +24,7 @@ const openOnly = (row: CrashRow | null): ReadonlySet<number> => new Set(row ? [r
 export function CrashesPane() {
 	const crashes = useAndroidUi((s) => phoneDebugOf(s).crashes);
 	const app = useAndroidUi((s) => phoneDebugOf(s).app);
-	const shown = useAndroidUi(debugShown);
+	const shown = useAndroidUi(crashTabShown);
 	const { mine, other } = useMemo(() => crashGroups({ crashes, app }), [crashes, app]);
 	const [open, setOpen] = useState(() => openOnly(newestCrash(crashes)));
 	// Each opening of the panel starts with the newest row open (state set while rendering, as React's docs show).

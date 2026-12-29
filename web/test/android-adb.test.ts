@@ -772,7 +772,7 @@ test("listen_addrs: every start and every restore names vsock as adbd's only add
 /** A source file as text, comments dropped (a comment may name a call). */
 const code = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 
-test("android.ts wires adb beside the other sessions: every snapshot's hooks, the machine's end; the panel shows AdbPane", () => {
+test("android.ts wires adb beside the other sessions: every snapshot's hooks, the machine's end; the Debug panel shows AdbPane under Device", () => {
 	const src = code("../src/android.ts");
 	assert.match(src, /const adb = adbBridge\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm, relayUse: \(\) => relay\.use, status: \(v\) => status\("adb", v\) \}\);\nsetAdbApi\(adb\);/);
 	assert.equal(src.split("adb.beforeSnapshot(").length - 1, 2, "Save snapshot's hook and Save my phone's");
@@ -782,7 +782,7 @@ test("android.ts wires adb beside the other sessions: every snapshot's hooks, th
 	assert.equal(src.split("adb.afterSnapshot(").length - 1, 3, "a save that goes on, a refused Save my phone and a refused Save snapshot");
 	assert.equal(src.split("adb.machineEnded()").length, src.split("term.machineEnded()").length - 1, "beside term's, but for the Save snapshot hook's");
 	const panel = code("../src/components/android/DebugPanel.tsx");
-	assert.match(panel, /\["log", LogPane\],\n\t\["adb", AdbPane\],\n\t\["device", DevicePane\],/);
+	assert.match(panel, /<DevicePane \/><\/div>\n\t+<div className="dbg-pane" data-pane="adb"><AdbPane \/><\/div>/, "Device, then adb");
 	const pane = code("../src/components/android/AdbPane.tsx");
 	for (const c of ["adbApi()?.allow(", "adbApi()?.check()", "onClick={openRelayGuide}", 'role="switch"', "adbPortShown(", "ADB_INSTALL_COMMAND"]) assert.ok(pane.includes(c), c);
 });

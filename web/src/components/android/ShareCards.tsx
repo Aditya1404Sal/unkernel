@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What Share (#row-share, android.ts) shows. In the panel before the save card (SettingsPopover.tsx): the sender's card
+// What Share (#row-share, android.ts) shows. In This phone before the save card (ThisPhone.tsx): the sender's card
 // (#share-card): the save for the share, then the link (#share-link, a read-only input; #share-copy, and the time left,
 // counted each second), the two check words with Send (#share-send, once the receiver's words are in) and Cancel
 // (#share-cancel, also on the joined card), the parts' progress, and the end: Close (#share-close), and Download a copy
 // (#share-download) when its save was made. Over the page, the question before a share (#share-ask). Before Start, at the
-// top of the column (Column.tsx), the receiver's card (#receive-card): joining, the words, the progress and the end, with
+// top of the Phones panel (PhonesPanel.tsx), the receiver's card (#receive-card): joining, the words, the progress and the end, with
 // Cancel (#receive-cancel); over the page, what becomes of a running phone when a shared one arrives (#receive-running:
 // Download a copy first, #receive-download; Don't save, #receive-nosave; Cancel, #receive-cancel-ask). The buttons have
 // ids and no handlers: android.ts wires them (Esc on the running-phone question is its Dialog's Cancel).

@@ -250,9 +250,9 @@ test("device: the panel reads the phone's values when it opens", async () => {
 	await d.read();
 	assert.deepEqual(h.events, [READ_DEVICE_SH]);
 	assert.deepEqual([dev().screen, dev().lang, dev().tz, dev().loc, dev().read], [{ preset: "small" }, "ja-JP", "Asia/Kolkata", { kind: "city", city: "Helsinki, Finland" }, true]);
-	// Each time the Device tab shows (not while the panel is closed), and again for a new machine while it shows.
+	// Each time the Debug panel shows (not while it is closed), and again for a new machine while it shows.
 	const pane = readFileSync(new URL("../src/components/android/DevicePane.tsx", import.meta.url), "utf8");
-	assert.match(pane, /const shown = useAndroidUi\(\(s\) => debugShown\(s\) && s\.debug\.tab === "device"\);/);
+	assert.match(pane, /const shown = useAndroidUi\(debugShown\);/);
 	assert.match(pane, /const read = shown && \(!wasShown\.current \|\| !dev\.read\);/);
 	assert.ok(!pane.includes("if (!dev.read) void deviceApi()?.read();"));
 });

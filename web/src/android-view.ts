@@ -40,7 +40,7 @@ const FILLING_TEXT = "Running. Getting the rest of Android in the background";
 const READY_TEXT = "Running and fully ready: this phone needs nothing more from the network";
 
 /**
- * The stage's corner dot (StageDot.tsx): Ended (off) once the session ended; Starting (warn) until the phone is
+ * The phone's state dot (the status bar's #status-box): Ended (off) once the session ended; Starting (warn) until the phone is
  * touchable, with the start bytes (the landing circle's while it downloads, else all of `downloadTotal`); then Running
  * (ok): a ring that fills (`fill`, 0 to 1) with the background pieces' bytes (one that stopped stays where it is) until
  * they are all in (`pieces.done`: ready); a phone that reads the image from the server (`pieces.network`) is never

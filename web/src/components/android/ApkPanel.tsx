@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// "Will my app work?" (#apk-panel): what an app needs to run on this phone. It opens from the panel's "Will my app
-// work?" (SettingsPopover.tsx; "?" in the slim row, PhoneRow.tsx) and from a failed install (uiApkPanel(true)): on a
-// wide page under the panel's tiles, scrolled into the column's view; on a stacked one a popover over the slim row,
-// which takes the focus unless the screen has it (the sheet whose link opened it has just closed).
+// "Will my app work?" (#apk-panel): what an app needs to run on this phone. It opens from Settings' "Will my app
+// work?" (SettingsPanel.tsx), the top bar's "?" (TopBar.tsx) and a failed install (uiApkPanel(true)): a popover under
+// the top bar, which takes the focus on a stacked page unless the screen has it.
 import { useEffect, useRef } from "react";
 import { uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { APK_WORKS, apkDoesNot } from "../../wasmdroid-text.ts";

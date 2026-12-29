@@ -578,7 +578,7 @@ test("About's text matches the image's apps and what a reload keeps", () => {
 });
 
 test("the APK picker's accept list names the bundle types", () => {
-	const src = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
+	const src = readFileSync(new URL("../src/components/android/TopBar.tsx", import.meta.url), "utf8");
 	assert.match(src, /accept="\.apk,\.apks,\.xapk,\.apkm,application\/vnd\.android\.package-archive,application\/zip,application\/octet-stream"/);
 });
 
@@ -672,14 +672,14 @@ test("Share's cards and the page that mounts them: ids, copy constants and place
 	assert.ok(joined.includes('id="share-cancel"') && joined.includes("CANCEL_LABEL"), "Cancel on the joined card");
 	assert.ok(!/onClick=\{\(\) => answerReceiveRunning/.test(cards), "no onClick of the running-phone question");
 	assert.ok(cards.includes("onCancel={() => answerReceiveRunning(null)}"));
-	const pop = src("SettingsPopover.tsx");
+	const pop = src("ThisPhone.tsx");
 	for (const want of ['id="row-share"', "SHARE_TIP", "SHARE_LABEL"]) assert.ok(pop.includes(want), want);
 	assert.ok(pop.indexOf("<ShareCard />") >= 0 && pop.indexOf("<ShareCard />") < pop.indexOf("<SaveCard />"));
-	const col = src("Column.tsx");
+	const col = src("PhonesPanel.tsx");
 	assert.ok(col.indexOf("<ReceiveCard />") >= 0 && col.indexOf("<ReceiveCard />") < col.indexOf("<WelcomeCard />"));
 	const page = src("Page.tsx");
 	assert.ok(page.includes("<ShareQuestion />") && page.includes("<ReceiveRunningQuestion />"));
-	assert.ok(src("Circle.tsx").includes("disabled={loading || receiving}"));
+	assert.ok(src("StartBlock.tsx").includes("disabled={!ready || loading || receiving}"));
 	assert.ok(src("AboutSheet.tsx").includes("SHARE_ABOUT"));
 	assert.ok(src("SaveCards.tsx").includes("if (share) return null;"));
 });
@@ -801,7 +801,7 @@ test("a local build's words: its internet, and no human check", () => {
 	assert.match(about, /useAndroidUi\(relayUseOf\)/);
 	assert.ok(!about.includes("aboutInternet"), "the old equality-checked paragraph is gone");
 	assert.match(about, /!LOCAL_RUN && <p>\{SHARE_ABOUT\}<\/p>/);
-	const pop = readFileSync(new URL("../src/components/android/SettingsPopover.tsx", import.meta.url), "utf8");
+	const pop = readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8");
 	assert.match(pop, /\{!LOCAL_RUN && \(\s*<button id="row-share"/);
 	const page = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(page, /sessionTokens\(LOCAL_RUN, \(\) => captchaIn\(/);
@@ -971,9 +971,9 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.match(row, /\n\t\t\t<p id="relay-note" className="android-pop-note">\{carried \? AI_NET_NOW : relayNote\(use\)\}<\/p>\n\t\t<\/div>/);
 	assert.match(row, /const carried = useAndroidUi\(\(s\) => agentOf\(s\)\.net === "program"\);/);
 	for (const c of ['inputMode="url"', 'autoCapitalize="none"', "spellCheck={false}", 'autoComplete="off"', 'role="alert"', 'htmlFor="relay-url"']) assert.ok(row.includes(c), c);
-	const pop = src("SettingsPopover.tsx");
-	assert.match(pop, /<RelayRow \/>/);
-	assert.ok(pop.indexOf("<RelayRow />") > pop.indexOf('id="look-label"'), "after the Theme row");
+	const net = src("NetPanel.tsx");
+	assert.match(net, /<RelayRow \/>/);
+	assert.ok(!src("SettingsPanel.tsx").includes("<RelayRow />"), "its own panel, Internet");
 	const page = src("Page.tsx");
 	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayChosen(", "RELAY_NOT_KEPT", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
 	assert.ok(page.indexOf("uiRelayChosen(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
@@ -1000,9 +1000,9 @@ test("the settings' Phone group: Android (where more than one version is served)
 	assert.equal(phoneRestartNote(true), "Changing CPUs or Screen restarts Android.");
 	assert.equal(phoneRestartNote(false), "Changing CPUs restarts Android.");
 	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
-	const pop = src("SettingsPopover.tsx");
+	const pop = src("SettingsPanel.tsx");
 	const at = pop.indexOf('<div className="cc-settings">');
-	const settings = pop.slice(at, pop.indexOf("<RelayRow />", at) + "<RelayRow />".length);
+	const settings = pop.slice(at, pop.indexOf("</div>\n\t\t\t<DeleteAll />", at));
 	assert.match(settings, /<h3 className="cc-group">\{PHONE_LABEL\}<\/h3>\s*<div className="cc-card">/);
 	const card = settings.slice(settings.indexOf('<div className="cc-card">'), settings.indexOf('<p className="android-pop-note cc-card-note">'));
 	for (const c of ['<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", 'id="look-label"']) assert.ok(card.includes(c), c);
@@ -1012,7 +1012,7 @@ test("the settings' Phone group: Android (where more than one version is served)
 	assert.equal(card.match(/android-pop-note/g), null, "no row has a note of its own");
 	assert.match(pop, /const screen = phase === "phone" && has1440;/);
 	assert.match(settings, /\{screen && <div className="cc-card-row"><span>Screen<\/span><ResSwitch running \/><\/div>\}/);
-	assert.match(settings, /<p className="android-pop-note cc-card-note">\{phoneRestartNote\(screen\)\}<\/p>\s*<RelayRow \/>/);
+	assert.match(settings, /<p className="android-pop-note cc-card-note">\{phoneRestartNote\(screen\)\}<\/p>\s*$/);
 	assert.ok(!pop.includes("A change restarts Android"));
 	// The running switch leaves its note to the card's; the landing's keeps its own: the version's, else the chosen size's.
 	const sw = src("ResSwitch.tsx");
@@ -1029,18 +1029,18 @@ test("SITE.legal is legal.html beside the page", () => {
 	assert.equal(SITE.legal, "/legal.html");
 });
 
-test("Column renders LegalFoot in both phases", () => {
-	const col = readFileSync(new URL("../src/components/android/Column.tsx", import.meta.url), "utf8");
-	assert.equal(col.match(/<LegalFoot/g)?.length, 1);
-	const at = col.indexOf("<LegalFoot");
-	const landing = col.indexOf('<div className="android-col-landing">');
-	const panel = col.indexOf('<div className="android-col-panel"');
-	assert.ok(!(at > landing && at < col.indexOf("</div>", landing)), "not inside the landing group");
-	assert.ok(!(at > panel && at < col.indexOf("</div>", panel)), "not inside the panel group");
-	// Inert behind a wide overlay, as the Control Center is.
-	assert.match(col, /<div className="android-col-panel" inert=\{covered\}>/);
-	assert.match(col, /<LegalFoot inert=\{covered\} \/>/);
-	assert.match(readFileSync(new URL("../src/components/android/LegalFoot.tsx", import.meta.url), "utf8"), /<footer className="android-legal" inert=\{inert\}>/);
+test("legal: the legal line is on the stage in both phases", () => {
+	const stage = readFileSync(new URL("../src/components/android/Stage.tsx", import.meta.url), "utf8");
+	assert.equal(stage.match(/<LegalFoot/g)?.length, 1);
+	// At the stage's foot, after the phone and its keys, with no phase or condition around it.
+	assert.match(stage, /<\/nav>\n\t+<LegalFoot \/>\n\t+<\/div>/);
+	assert.ok(stage.indexOf("<Phone />") < stage.indexOf("<LegalFoot />"));
+	const page = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
+	assert.match(page, /\n\t+<Stage \/>\n/, "the stage on the page in both phases");
+	// Nothing makes it inert or hides it: it covers nothing.
+	const foot = readFileSync(new URL("../src/components/android/LegalFoot.tsx", import.meta.url), "utf8");
+	assert.match(foot, /<footer className="android-legal">/);
+	assert.ok(!/inert|hidden/.test(foot));
 });
 
 test("LegalFoot links Legal, Licences and the contact, in that order", () => {

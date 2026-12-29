@@ -7,12 +7,14 @@
 // load and writes its textContent from then on, so the sheet stays mounted while closed (a closed <dialog>) and React
 // renders #log once, with no children. Opened, the log shows its end; android.ts keeps it there while it is. Only an
 // open sheet reads the status lines (StatusLines), so a closed one does not render again for each. Closed, it gives
-// the focus back to More on a stacked page (the button that opened it went with the sheet).
-import { useEffect, useRef, type ReactNode } from "react";
+// the focus back to the Details that opened it (Debug's #android-details or Settings' #settings-details), else to the
+// rail's Settings (sheet-focus.ts).
+import { useEffect, type ReactNode } from "react";
 import { androidUi, useAndroidUi } from "../../android-ui.ts";
 import { FULL_MEMORY_MIB, LOCAL_RUN } from "../../wasmdroid.ts";
 import { statusLines } from "../../android-view.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
+import { useFocusBack } from "./sheet-focus.ts";
 
 /** A URL option or a name, kept on one line; `wrap`: a manifest's JSON, which breaks where it must. */
 const C = ({ wrap, children }: { wrap?: boolean; children: ReactNode }) => <code className={wrap ? "" : "whitespace-nowrap"}>{children}</code>;
@@ -21,14 +23,11 @@ export function DetailsSheet() {
 	const open = useAndroidUi((s) => s.sheet === "details");
 	const what = useAndroidUi((s) => s.what);
 	const close = () => androidUi.set({ sheet: null });
-	const was = useRef(open);
-	// After the dialog's own effect (it is a child): the dialog is shown, so the log has its height; or it has closed
-	// (and given the focus back to the hidden button that opened it).
+	useFocusBack(open);
+	// After the dialog's own effect (it is a child): the dialog is shown, so the log has its height.
 	useEffect(() => {
 		const log = document.getElementById("log");
 		if (open && log) log.scrollTop = log.scrollHeight;
-		if (was.current && !open) document.getElementById("settings")?.focus();
-		was.current = open;
 	}, [open]);
 	return (
 		<Dialog id="details" open={open} onCancel={close} size="sheet" labelledBy="details-title" className="android-sheet android-details">

@@ -5,7 +5,7 @@
 // note beside it: the version's (setNote: what is saved and what boots fresh, where a size never has a set), else the
 // chosen size's own. Shown only where the site serves 1440p (has1440). Once Android runs, a change asks Restart
 // Android's question (RestartQuestion.tsx), whose Restart starts a new phone at the new size; the settings' Phone card
-// says so in its one note (SettingsPopover.tsx), so the switch has no note then.
+// says so in its one note (SettingsPanel.tsx), so the switch has no note then.
 import { androidUi, setRes, useAndroidUi } from "../../android-ui.ts";
 import { resPress, sizeOff } from "../../wasmdroid-kind.ts";
 import { LITE_SCREEN_NOTE } from "../../wasmdroid-text.ts";

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { parseSync } from "vite";
 import { ABOUT_SECTIONS } from "../src/wasmdroid-text.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -51,7 +52,7 @@ test("the prefixed ids are files-tab-, res-, look- and relay-os-", () => {
 
 test("the wired ids are each rendered exactly once", () => {
 	const once = ["android", "start", "delete", "copy-link", "copy-link-text", "retry", "ts", "left", "fb", "row-back", "row-home", "row-apps",
-		"row-apk", "row-full", "row-look", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
+		"row-apk", "row-full", "row-off", "apkfile", "settings", "save", "sync", "stop", "restart", "cpus", "log", "android-settings",
 		"details", "cpu-ask", "how", "fresh", "saved", "delete-download", "delete-download-yes", "delete-download-no", "row-save", "saved-card", "save-room",
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
 		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
@@ -63,10 +64,10 @@ test("the wired ids are each rendered exactly once", () => {
 test("#row-ai, #ai-link, #ai-copy and #ai-panel are rendered once", () => {
 	for (const id of ["row-ai", "ai-link", "ai-copy", "ai-panel", "ai-mode", "ai-mode-note"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
-	// The tile opens the panel it names; the panel's Close gives the focus back to the tile.
-	const row = readFileSync(`${web}src/components/android/PhoneRow.tsx`, "utf8"), panel = readFileSync(`${web}src/components/android/AgentPanel.tsx`, "utf8");
-	assert.match(row, /id="row-ai"[^>]*aria-controls="ai-panel"/);
-	assert.match(panel, /document\.getElementById\("row-ai"\)\?\.focus\(\{ preventScroll: true \}\)/);
+	// The rail's AI opens the panel it names; the panel's Close gives the focus back to it.
+	const rail = readFileSync(`${web}src/components/android/Rail.tsx`, "utf8"), side = readFileSync(`${web}src/components/android/SidePanel.tsx`, "utf8");
+	assert.match(rail, /<Item id="row-ai" p="ai" controls="ai-panel"/);
+	assert.match(side, /<Panel id="ai-panel" back="row-ai" p="ai"/);
 });
 
 test("the Android switch's items and its question's buttons are each rendered once, their ids written out", () => {
@@ -97,38 +98,43 @@ test("About: each of ABOUT_SECTIONS has its Section (the jump buttons' targets),
 	assert.match(about, /ABOUT_SECTIONS\.map\(\(\[k, title\]\) => <button key=\{k\} type="button" onClick=\{\(\) => jump\(k\)\}>/);
 });
 
-test("About and What's new give the focus back to their opener on close, else to More", () => {
+test("About and What's new give the focus back to their opener on close, else to the rail's Settings", () => {
 	for (const name of ["AboutSheet.tsx", "WhatsNewSheet.tsx"]) {
 		const src = component(name);
 		assert.match(src, /useFocusBack\(open\);/, name);
 		assert.ok(!src.includes('getElementById("settings")'), name);
 	}
 	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
-	// Kept before the dialog takes the focus; on close the opener while it shows, then More.
+	// Kept before the dialog takes the focus; on close the opener while it shows, then the rail's Settings (#settings).
 	assert.match(hook, /useLayoutEffect\(\(\) => \{\s*if \(!open \|\| was\.current\) return;/);
-	assert.match(hook, /\[opener\.current, document\.getElementById\("settings"\)\]\.find\(shows\)\?\.focus\(\)/);
+	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void/);
+	assert.match(hook, /\[opener\.current, document\.getElementById\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
 	// The opener from the click's button, as Safari and Firefox on macOS leave the focus on the page.
 	assert.match(hook, /const a = pressed \?\? document\.activeElement;/);
 	assert.equal(component("BrandRow.tsx").match(/openedBy\(e\.currentTarget\);/g)?.length, 2);
 });
 
-test("More's links are today's controls as tiles (Will my app work?, Details, Report a problem, Advanced, Close), Off not among them; Advanced keeps its ids", () => {
-	const src = component("SettingsPopover.tsx");
-	const at = src.indexOf('<nav className="cc-links"');
-	const nav = src.slice(at, src.indexOf("</nav>", at));
-	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, "android-details", "android-report-open", "advanced", "android-settings-close"]);
-	for (const label of ["<span>Will my app work?</span>", "<span>Details</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>Advanced</span>", ">Close</button>"]) assert.ok(nav.includes(label), label);
+test("Settings' Help and This phone's Advanced are today's controls; Advanced keeps its ids, Turn off its last row", () => {
+	const settings = component("SettingsPanel.tsx");
+	const at = settings.indexOf('<nav className="cc-links" aria-label="Help">');
+	const nav = settings.slice(at, settings.indexOf("</nav>", at));
+	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, "android-report-open", "settings-details"]);
+	for (const label of ["<span>Will my app work?</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>Details</span>"]) assert.ok(nav.includes(label), label);
 	assert.match(nav, /aria-controls="apk-panel"/);
-	assert.ok(!src.includes("row-off"), "Off stays in the phone's row");
-	const adv = src.slice(src.indexOf('<div id="android-advanced"'), src.indexOf("function AdvancedRow"));
-	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download"]);
+	assert.ok(!settings.includes("delete-download") && !settings.includes("row-off"), "This phone's, not Settings'");
+	const phone = component("ThisPhone.tsx");
+	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
+	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download", "row-off"]);
 	assert.match(adv, /<AdvancedRow id="save"[^\n]*\bhidden\b/);
+	assert.match(adv, /<AdvancedRow id="row-off" icon=\{<PowerIcon size=\{16\} \/>\} name=\{TURN_OFF_LABEL\} note=\{TURN_OFF_NOTE\} \/>/);
+	// Advanced is folded at first and hidden, never unmounted, while folded.
+	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
 	// Each row is the button: its name and its note (the button's description) inside it.
-	assert.match(src, /<button id=\{id\} type="button" className="cc-adv-row"[^\n]*aria-label=\{name\} aria-describedby=\{noteId\}/);
+	assert.match(phone, /<button id=\{id\} type="button" className="cc-adv-row"[^\n]*aria-label=\{name\} aria-describedby=\{noteId\}/);
 });
 
 test("Load from file is a button with a hint when nothing is saved, a quiet link when something is", () => {
-	const src = component("Landing.tsx");
+	const src = component("PhonesPanel.tsx");
 	assert.match(src, /LOAD_FILE_HINT/);
 	assert.match(src, /UploadIcon/);
 	const cond = /const (\w+) = useAndroidUi\(\(s\) => s\.savedPhone === null && s\.unreadableSave === null && \(s\.canLoad \|\| s\.loading\)\)/.exec(src);
@@ -139,15 +145,15 @@ test("Load from file is a button with a hint when nothing is saved, a quiet link
 	assert.match(src, new RegExp(`aria-describedby=\\{${v} \\? "load-file-hint" : undefined\\}`));
 });
 
-test("the landing: Android above Screen when the page serves more than one version, Screen first for 17 alone; the other versions' saved phones under the switch", () => {
-	const src = component("Landing.tsx");
+test("New phone: Android above Screen when the page serves more than one version, Screen first for 17 alone; the other versions' saved phones under the switch", () => {
+	const src = component("PhonesPanel.tsx");
 	assert.match(src, /const versions = useAndroidUi\(\(s\) => s\.versions\);/);
 	assert.match(src, /\{versions\.length > 1 \? <>\{androidRow\}\{kindRow\}\{screenRow\}<\/> : <>\{kindRow\}\{screenRow\}\{androidRow\}<\/>\}/);
-	// The Screen row's one note is the switch's own (ResSwitch.tsx).
-	assert.match(src, /const screenRow = phase === "landing" && has1440 && \(\n\t\t<div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/><\/div>\n\t\);/);
+	// The Screen row's one note is the switch's own (ResSwitch.tsx); before Start only, as the running one is Settings'.
+	assert.match(src, /const screenRow = landing && has1440 && <div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/><\/div>;/);
 	assert.ok(!src.includes("freshNote"));
 	assert.match(src, /<span className="cc-label">Android<\/span><AndroidSwitch \/>\{otherSaves\.length > 0 && <p className="android-pop-note">\{otherSavesText\(otherSaves\)\}<\/p>\}/);
-	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch on the landing");
+	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch in New phone");
 	// android.ts names the served versions only, readable saves only (pre-v11 or not), once it has read the visit's own.
 	const page = readFileSync(`${web}src/android.ts`, "utf8");
 	const at = page.indexOf("void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});");
@@ -163,11 +169,11 @@ test("the screen question names the size and says whether a saved phone stays; R
 });
 
 test("the tiles carry their hover help as data-help, not a title, and the page mounts the hover box once", () => {
-	const pop = component("SettingsPopover.tsx");
+	const pop = component("ThisPhone.tsx");
 	assert.match(pop, /id="row-save"[^>]*data-help=\{SAVE_PHONE_TIP\}/);
 	assert.match(pop, /id="row-download"[^>]*data-help=\{DOWNLOAD_TIP\}/);
 	assert.ok(!/title=\{(SAVE_PHONE|DOWNLOAD|INSTALL_APK)_TIP\}/.test(pop));
-	const row = component("PhoneRow.tsx");
+	const row = component("TopBar.tsx");
 	assert.match(row, /id="row-apk"[^>]*data-help=\{INSTALL_APK_TIP\}/);
 	assert.ok(!/title=\{INSTALL_APK_TIP\}/.test(row));
 	assert.ok(!row.includes("pick an APK, or drop one"));
@@ -176,7 +182,7 @@ test("the tiles carry their hover help as data-help, not a title, and the page m
 });
 
 test("Share's tile has the Beta badge beside its label, out of its name, and the hint first in its hover help and as its description", () => {
-	const tile = /<button id="row-share"[^>]*>[\s\S]*?<\/button>/.exec(component("SettingsPopover.tsx"))?.[0] ?? "";
+	const tile = /<button id="row-share"[^>]*>[\s\S]*?<\/button>/.exec(component("ThisPhone.tsx"))?.[0] ?? "";
 	assert.match(tile, /data-help=\{`\$\{SHARE_BETA_HINT\} \$\{SHARE_TIP\}`\}/);
 	assert.match(tile, /aria-description=\{SHARE_BETA_HINT\}/);
 	assert.ok(!/\btitle=/.test(tile), "the hover help is data-help, not a title");
@@ -189,13 +195,10 @@ test("Share's tile has the Beta badge beside its label, out of its name, and the
 	assert.match(css, /\n#android\[data-layout="stack"\] \.cc-beta \{[^}]*position: absolute/);
 });
 
-test("the theme switch is Theme with a sun or a moon, and no visible text says Look", () => {
-	const row = component("PhoneRow.tsx");
-	assert.match(row, /theme === "dark" \? <MoonIcon size=\{16\} \/> : <SunIcon size=\{16\} \/>/);
-	assert.match(row, /THEME_LABEL/);
-	assert.ok(!row.includes("WallpaperIcon") && !/>Look</.test(row));
-	assert.match(row, /s\.theme\)/);
-	assert.match(component("SettingsPopover.tsx"), /id="look-label"[^>]*>\{THEME_LABEL\}/);
+test("the theme switch is Settings' Theme (Auto, Dark, Light), and no visible text says Look", () => {
+	const settings = component("SettingsPanel.tsx");
+	assert.match(settings, /id="look-label"[^>]*>\{THEME_LABEL\}/);
+	assert.match(settings, /const LOOKS: Array<\[ThemePref, string\]> = \[\["auto", "Auto"\], \["dark", "Dark"\], \["light", "Light"\]\];/);
 	for (const src of components) {
 		const text = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 		assert.ok(!/>[^<{]*\bLook\b/.test(text), "a component still says Look");
@@ -282,17 +285,18 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
 });
 
-test("Files' controls follow filesOff: the tiles, the tabs, Save and Save all; a pick goes through filesPicked; Esc on the open portal gives the focus to Add files", () => {
-	const row = component("PhoneRow.tsx"), panel = component("FilesPanel.tsx"), portal = component("FilesPortal.tsx");
-	assert.match(row, /const off = useAndroidUi\(filesOff\);/);
-	assert.match(row, /onChange=\{picked\}/);
-	assert.match(row, /filesPicked\(files\)/);
-	assert.ok(!row.includes("uiFiles({ filesOpen: false });\n\tif (files.length)"), "the pick does not close the wide panel itself");
+test("Files' controls follow filesOff: the rail's Files, the tabs, Save and Save all; a pick goes through filesPicked; Esc on the open portal gives the focus to the rail's Files", () => {
+	const rail = component("Rail.tsx"), panel = component("FilesPanel.tsx"), portal = component("FilesPortal.tsx");
+	assert.match(rail, /<Item id="row-files" p="files" controls="files-panel"[^\n]*off=\{filesIsOff\}/);
+	assert.match(rail, /filesIsOff = useAndroidUi\(filesOff\)/);
+	assert.match(panel, /<input id="filesinput" type="file" multiple hidden onChange=\{picked\} \/>/);
+	assert.match(panel, /filesPicked\(files\)/);
+	assert.ok(!panel.includes("uiFiles({ filesOpen: false });\n\tif (files.length)"), "the pick does not close the panel itself");
 	assert.match(panel, /const off = useAndroidUi\(filesOff\);/);
 	assert.match(panel, /id=\{`files-tab-\$\{t\}`\}[^>]*disabled=\{off\}/);
 	assert.match(panel, /className="btn btn-sm files-save" disabled=\{busy \|\| off\}/);
 	assert.match(panel, /id="files-save-all"[^>]*disabled=\{!ok \|\| ok\.files\.length === 0 \|\| busy \|\| off\}/);
-	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-addfiles"\)\?\.focus\(\);/);
+	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
 });
 
 test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alone there, as in the Get files panel", () => {
@@ -306,24 +310,23 @@ test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alo
 	assert.match(readFileSync(`${web}src/android.css`, "utf8"), /#term-panel:focus \{ outline: none; \}/);
 });
 
-test("the files tiles, input, panel and sheet are rendered once, the tiles with their hover help", () => {
-	for (const id of ["row-addfiles", "row-getfiles", "row-files", "filesinput", "files-panel", "files-sheet", "files-add", "files-save-all"])
+test("the rail's Files, the picker, the Files panel and Add files are rendered once", () => {
+	for (const id of ["row-files", "filesinput", "files-panel", "files-add", "files-save-all"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
-	const row = component("PhoneRow.tsx");
-	assert.match(row, /id="row-addfiles"[^>]*data-help=\{ADD_FILES_TIP\}/);
-	assert.match(row, /id="row-getfiles"[^>]*data-help=\{GET_FILES_TIP\}/);
-	assert.match(row, /id="filesinput"[^>]*type="file"[^>]*multiple/);
-	assert.ok(!/id="filesinput"[^>]*accept=/.test(row));
+	const panel = component("FilesPanel.tsx");
+	assert.match(panel, /<button id="files-add" type="button" className="files-addbox" onClick=\{\(\) => document\.getElementById\("filesinput"\)\?\.click\(\)\}>/);
+	assert.ok(!/id="filesinput"[^>]*accept=/.test(panel));
+	assert.ok(!literalIds.includes("files-sheet"), "one Files panel in both layouts");
 });
 
-test("the Debug tile, the side column and the Debug panel are each rendered once; the column sits between the phone and the controls", () => {
-	for (const id of ["row-debug", "side", "debug-panel"])
+test("the rail's Debug, the side panel and the Debug panel are each rendered once; the side panel sits between the rail and the stage", () => {
+	for (const id of ["row-debug", "android-side", "debug-panel"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 	const page = component("Page.tsx");
-	const phone = page.indexOf("<Phone />"), side = page.indexOf("<Side />"), column = page.indexOf("<Column />");
-	assert.ok(phone > 0 && phone < side && side < column, "Phone, then the side column, then Column");
-	assert.match(page, /<div id="side" ref=\{ref\}><DebugPanel \/><PhonesDrawer \/><AgentPanel \/><\/div>/);
-	assert.match(component("PhoneRow.tsx"), /id="row-debug"[^>]*aria-controls="debug-panel"/);
+	const at = ["<TopBar />", "<Rail />", "<SidePanel />", "<Stage />", "<BottomPanel />", "<StatusBar />"].map((p) => page.indexOf(p));
+	assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1]!)), "the top bar, the rail, the side panel, the stage, the bottom panel, the status bar");
+	assert.match(component("Rail.tsx"), /<Item id="row-debug" p="debug" controls="debug-panel"/);
+	assert.match(component("SidePanel.tsx"), /<Panel id="debug-panel" back="row-debug" p="debug" name=\{RAIL_NAMES\.debug\} close="dbg-close"><DebugPanel \/><\/Panel>/);
 });
 
 test("renew: newPhone's set restore passes renew true; continueTo passes false", () => {
@@ -457,7 +460,7 @@ test("#new-tab-phone and #phones-warn rendered once", () => {
 });
 
 test("tabs: New phone in a new tab is a link of its own browsing context group whose address asks for a new phone, read once", () => {
-	const pop = readFileSync(`${web}src/components/android/SettingsPopover.tsx`, "utf8");
+	const pop = readFileSync(`${web}src/components/android/ThisPhone.tsx`, "utf8");
 	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	const src = page();
 	assert.ok(!src.includes("new-tab-phone") && !src.includes("openPhoneTab") && !src.includes("window.open("), "no wiring: a link works with or without a machine");
@@ -466,8 +469,8 @@ test("tabs: New phone in a new tab is a link of its own browsing context group w
 	assert.match(fnBody(src, "async function main("), /const next = \(\(\) => \{ try \{ const n = takeNext\(sessionStorage\); return newTab \? "start" : n; \} catch \{ return newTab \? "start" : null; \} \}\)\(\);/);
 });
 
-test("C1: the circle's Delete question counts every saved phone it removes, and offers Download a copy first only for one it can read", () => {
-	const circle = readFileSync(`${web}src/components/android/Circle.tsx`, "utf8");
+test("C1: Settings' Delete everything question counts every saved phone it removes, and offers Download a copy first only for one it can read", () => {
+	const circle = readFileSync(`${web}src/components/android/SettingsPanel.tsx`, "utf8");
 	assert.match(circle, /const deletes = useAndroidUi\(\(s\) => s\.deletes\);/);
 	assert.match(circle, /\{noStorage \? NO_STORAGE : deleteAsk\(kept!\.bytes\)\}\{!noStorage && deletes && deletes\.count > 0 && ` \$\{deleteSavesLine\(deletes, android, new Date\(\)\)\}`\}/);
 	assert.match(circle, /\{!noStorage && deletes\?\.count === 1 && deletes\.readable && <button id="download-first"/);
@@ -589,18 +592,16 @@ test("names: a phone's name never reaches a status line, the facts, a report or 
 	assert.ok(!/(fetch|sendBeacon)\([^)]*(document\.title|tab\??\.name)/.test(src));
 });
 
-test("#phones-drawer, #phone-name and #saved-phones rendered once", () => {
-	for (const id of ["phones-drawer", "phone-name", "saved-phones"])
+test("#phones-drawer and #phone-name rendered once: the saved phones in the Phones panel, the name at This phone's top", () => {
+	for (const id of ["phones-drawer", "phone-name"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
-	// The label and More's Saved phones open and close the drawer, and say whether it shows.
-	for (const [file, id] of [["PhoneName.tsx", "phone-name"], ["SettingsPopover.tsx", "saved-phones"]] as const)
-		assert.match(component(file), new RegExp(`id="${id}"[^>]*aria-expanded=\\{open\\} aria-controls="phones-drawer"[^>]*onClick=\\{\\(\\) => uiPhonesOpen\\(!open\\)\\}`), file);
-	assert.match(component("PhoneName.tsx"), /data-help=\{PHONE_NAME_TIP\}/);
-	// Saved phones (with the count) under Save / Download / Share, above New phone in a new tab.
-	const pop = component("SettingsPopover.tsx");
-	const save = pop.indexOf('id="row-save"'), phones = pop.indexOf("<SavedPhones />"), newTab = pop.indexOf('id="new-tab-phone"');
-	assert.ok(save > 0 && save < phones && phones < newTab, "Save, then Saved phones, then New phone in a new tab");
-	assert.match(pop, /<span className="cc-phones-n">\{count\}<\/span>/);
+	assert.ok(!literalIds.includes("saved-phones"), "the rail's Phones opens them");
+	// The name is a label now (the rail's Phones opens the list); the list comes after This phone.
+	assert.match(component("PhoneName.tsx"), /<p id="phone-name" className="b-phone-name"><span className="phone-name-text">\{name\}<\/span><\/p>/);
+	const panel = component("PhonesPanel.tsx");
+	assert.ok(panel.indexOf("<ThisPhone />") < panel.indexOf("<PhonesDrawer />"), "This phone, then the other phones");
+	const phone = component("ThisPhone.tsx");
+	assert.ok(phone.indexOf("<PhoneName />") < phone.indexOf('id="row-save"') && phone.indexOf('id="row-save"') < phone.indexOf('id="new-tab-phone"'), "the name, Save, then New phone in a new tab");
 });
 
 test("phones: a save reads the phone's status once right after its goesOn; the save ends first, then its setup is written under the phone's lock", () => {
@@ -731,7 +732,7 @@ test("M7: the Save card is refused at its opening and at its Save while a save c
 	assert.match(cards, /<button id="save-name-new" type="button" className="btn btn-sm" onClick=\{\(\) => newSaveName\(\)\}><NewNameIcon size=\{14\} \/>\{NEW_NAME\}<\/button>/);
 	assert.match(cards, /<p id="save-name-err" className="ph-err" aria-live="polite">\{f\.taken \?\? f\.refused\}<\/p>/);
 	assert.match(cards, /document\.getElementById\("row-save"\)\?\.focus\(\{ preventScroll: true \}\)/);
-	assert.match(component("SettingsPopover.tsx"), /<button id="row-save" [^>]*aria-expanded=\{naming\}/);
+	assert.match(component("ThisPhone.tsx"), /<button id="row-save" [^>]*aria-expanded=\{naming\}/);
 	assert.match(readFileSync(`${web}src/components/icons.tsx`, "utf8"), /export const NewNameIcon = \(p: P\) => <Icon \{\.\.\.p\}><path d="M16 3\.5h4\.5V8M4 20 20\.5 3\.5M20\.5 16v4\.5H16M14\.5 14\.5l6 6M4 4l5 5" \/><\/Icon>;/);
 });
 
@@ -783,15 +784,17 @@ test("M9: a download's status line names the downloaded phone's version", () => 
 	assert.match(fnBody(src, "async function downloadSaved("), /await downloadOf\(saved, slot, [^\n]*, k\.v\);/);
 });
 
-test("landing: the Continue card's Choose another phone opens the drawer beside the landing, only while its version has two or more saved phones", () => {
+test("landing: the Continue card's Choose another phone takes the focus to the saved phones under it, only while its version has two or more saved phones", () => {
 	const cards = component("SaveCards.tsx");
 	const welcome = cards.slice(cards.indexOf("export function WelcomeCard("), cards.indexOf("export function UpdateCard("));
 	assert.match(welcome, /const choosing = useAndroidUi\(\(s\) => choosesAnother\(s\.phones\.groups, s\.savedPhone\?\.android \?\? null\)\);/);
-	assert.match(welcome, /\{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose"[^>]*aria-expanded=\{open\} aria-controls="phones-drawer"[^>]*onClick=\{\(\) => uiPhonesOpen\(!open\)\}>\{CHOOSE_PHONE\}<\/button>\}/);
+	assert.match(welcome, /\{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-controls="phones-drawer"\n\t+onClick=\{\(\) => document\.getElementById\("phones-drawer"\)\?\.focus\(\)\}>\{CHOOSE_PHONE\}<\/button>\}/);
 	assert.equal(literalIds.filter((x) => x === "choose-phone").length, 1);
 	assert.match(readFileSync(`${web}src/wasmdroid-text.ts`, "utf8"), /export const CHOOSE_PHONE = "Choose another phone", START_THIS_ONE = "Start this one";/);
-	assert.match(component("PhonesDrawer.tsx"), /\(document\.getElementById\("phone-name"\) \?\? document\.getElementById\("choose-phone"\)\)\?\.focus\(\{ preventScroll: true \}\);/, "Close gives the focus back to the link on the landing");
-	assert.match(readFileSync(`${web}src/android-side.ts`, "utf8"), /page\.querySelector<HTMLElement>\(page\.dataset\.phase === "landing" \? "#welcome" : "\.android-cc"\)/);
+	// The card and the list are in the same panel: the list's section takes the focus (tabIndex -1).
+	const panel = component("PhonesPanel.tsx");
+	assert.ok(panel.indexOf("<WelcomeCard />") < panel.indexOf("<PhonesDrawer />"));
+	assert.match(component("PhonesDrawer.tsx"), /<section id="phones-drawer" className="ph" ref=\{box\} role="region" aria-label=\{PHONES_LABEL\} tabIndex=\{-1\}/);
 });
 
 test("landing: Start this one makes the chosen phone the tab's and starts it at once; another tab's phone never starts; a stopped landing reloads into it", () => {
@@ -839,4 +842,173 @@ test("tabs: create() keeps the tab's LAN address in androidUi once its machine i
 	assert.ok(make.includes("uiLan(net ? lanAddress(androidUi.get().debug.phone) : null);"));
 	assert.ok(make.indexOf("uiLan(net ?") > make.indexOf("createKernelOn("), "set once the machine is made");
 	assert.match(make, /void vm\.exited\.then\(\(\) => \{\n\t\tmachineHeld\.release\(\);\n\t\tif \(run === started\) uiLan\(null\);/);
+});
+
+// The workbench's frame. A component's JSX read as an AST (vite's parser): an element is "outside any condition" when
+// nothing between it and its component's return is a `&&`, `||`, `??` or `?:` branch, an `if`, or a callback, and the
+// component has no other return (an early `return null`); its component is then rendered so by every host, up to Page.
+type Node = { type: string; start: number; end: number; [k: string]: unknown };
+const parsed = new Map<string, { src: string; parents: Map<Node, Node>; root: Node }>();
+const componentFiles = readdirSync(`${web}src/components/android`).filter((n) => n.endsWith(".tsx"));
+function ast(name: string) {
+	let p = parsed.get(name);
+	if (p) return p;
+	const src = component(name);
+	const root = parseSync(name, src, { lang: "tsx" }).program as unknown as Node;
+	const parents = new Map<Node, Node>();
+	const walk = (n: Node) => {
+		for (const v of Object.values(n)) {
+			for (const c of Array.isArray(v) ? v : [v]) {
+				if (c && typeof c === "object" && typeof (c as Node).type === "string") {
+					parents.set(c as Node, n);
+					walk(c as Node);
+				}
+			}
+		}
+	};
+	walk(root);
+	p = { src, parents, root };
+	parsed.set(name, p);
+	return p;
+}
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+/** The component a node is in (a named function or arrow), or why it is under a condition. */
+function enclosing(name: string, node: Node): { component: string } | { why: string } {
+	const { parents } = ast(name);
+	let at = node;
+	for (let up = parents.get(at); up; at = up, up = parents.get(at)) {
+		if (up.type === "ConditionalExpression" && at !== up.test) return { why: "under ?:" };
+		if (up.type === "LogicalExpression" && at === up.right) return { why: `under ${up.operator as string}` };
+		if (up.type === "IfStatement") return { why: "under if" };
+		if (!FUNCTIONS.has(up.type)) continue;
+		const decl = up.type === "FunctionDeclaration" ? up : parents.get(up);
+		const id = (decl?.id as Node | undefined)?.name as string | undefined;
+		if (!id || !/^[A-Z]/.test(id)) return { why: "in a callback" };
+		// One return only, the one that holds the element: no early return (of null) in the component.
+		const returns: Node[] = [];
+		const find = (n: Node) => {
+			if (n !== up && FUNCTIONS.has(n.type)) return;
+			if (n.type === "ReturnStatement") returns.push(n);
+			for (const v of Object.values(n)) for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && typeof (c as Node).type === "string") find(c as Node);
+		};
+		find(up.body as Node);
+		if (returns.length > 1) return { why: `${id} returns early` };
+		return { component: id };
+	}
+	return { why: "outside a component" };
+}
+/** Every `<Name` element in the components, with its file. */
+const elementsNamed = (tag: string): Array<[string, Node]> => componentFiles.flatMap((f) => {
+	const out: Array<[string, Node]> = [];
+	for (const n of ast(f).parents.keys()) if (n.type === "JSXOpeningElement" && (n.name as Node).type === "JSXIdentifier" && (n.name as Node).name === tag) out.push([f, n]);
+	return out;
+});
+/** Why component `c` is not on the page from the first paint, unconditionally (null: it is). */
+function mountedWhy(c: string, seen = new Set<string>()): string | null {
+	if (c === "Page") return null;
+	if (seen.has(c)) return null;
+	seen.add(c);
+	const uses = elementsNamed(c);
+	if (uses.length === 0) return `${c} is rendered nowhere`;
+	for (const [f, el] of uses) {
+		const at = enclosing(f, el);
+		if ("why" in at) return `<${c}> in ${f}: ${at.why}`;
+		const up = mountedWhy(at.component, seen);
+		if (up) return up;
+	}
+	return null;
+}
+/** Where literal id `id` is rendered: each `id="…"` attribute with its file. */
+const idAttrs = (id: string): Array<[string, Node]> => componentFiles.flatMap((f) => {
+	const out: Array<[string, Node]> = [];
+	for (const n of ast(f).parents.keys())
+		if (n.type === "JSXAttribute" && (n.name as Node).name === "id" && (n.value as Node | null)?.type === "Literal" && (n.value as Node).value === id) out.push([f, n]);
+	return out;
+});
+/** Why id `id` is not rendered once, outside any condition, from the first paint (null: it is). */
+function idWhy(id: string): string | null {
+	const at = idAttrs(id);
+	if (at.length !== 1) return `#${id} rendered ${at.length} times`;
+	const [f, attr] = at[0]!;
+	const where = enclosing(f, attr);
+	if ("why" in where) return `#${id} in ${f}: ${where.why}`;
+	const up = mountedWhy(where.component);
+	return up && `#${id}: ${up}`;
+}
+
+/** The ids android.ts and the other modules take by id (page map 2a, 2b), and the frame's hosts and tabs. */
+const TAKEN_BY_ID = [
+	"fb", "log", "row-apk", "apkfile", "android", "loadfile", "load-file", "cpus", "start", "ts", "retry", "copy-link", "copy-link-text", "boot-fresh", "download-again",
+	"term-host", "row-back", "row-home", "row-apps", "row-off", "sync", "stop", "save", "row-save", "row-download", "android-report-open", "filesinput",
+	"rail-phones", "row-files", "row-debug", "row-ai", "rail-net", "settings",
+	"phones-panel", "files-panel", "debug-panel", "ai-panel", "net-panel", "android-settings",
+	"tab-logcat", "tab-crashes", "row-term", "tab-steps", "tab-transfers",
+];
+
+test("ids: every id a script takes is rendered once, outside any condition, from the first paint", () => {
+	assert.deepEqual(TAKEN_BY_ID.map(idWhy).filter(Boolean), []);
+	// The reading finds a condition where there is one: a `&&`, an early return, a part a card holds.
+	assert.match(idWhy("row-share") ?? "", /under &&/);
+	assert.match(idWhy("phone-name") ?? "", /PhoneName returns early/);
+	assert.match(idWhy("continue-saved") ?? "", /WelcomeCard returns early/);
+	assert.match(idWhy("delete") ?? "", /under \?:|DeleteAll returns early/);
+	// Share is not on a local build: its one condition is the build's.
+	const share = idAttrs("row-share");
+	assert.equal(share.length, 1);
+	assert.match(component(share[0]![0]), /\{!LOCAL_RUN && \(\n\t+<button id="row-share"/);
+	// The ids android.ts matches at a click (closest) are in their cards, each rendered once, each card on the page from
+	// the first paint (the card itself shows only while it applies).
+	const cards: Record<string, string[]> = {
+		WelcomeCard: ["continue-saved", "start-new", "delete-saved"], UpdateCard: ["continue-old", "start-latest"], SaveCard: ["saved-download", "room-download"],
+		ReceiveCard: ["receive-cancel"], ShareCard: ["share-link"], UnreadableCard: ["delete-unreadable"],
+	};
+	for (const [card, ids] of Object.entries(cards)) {
+		assert.equal(mountedWhy(card), null, card);
+		for (const id of ids) assert.equal(idAttrs(id).length, 1, id);
+	}
+});
+
+test("ids: the load-time ids (#fb #log #row-apk #apkfile #android #loadfile #load-file #cpus) are in parts that never unmount", () => {
+	const page = readFileSync(`${web}src/android.ts`, "utf8");
+	for (const id of ["fb", "log", "row-apk", "apkfile", "android", "loadfile", "load-file", "cpus"]) {
+		assert.match(page, new RegExp(`\\$(<\\w+>)?\\("${id}"\\)`), `android.ts takes #${id}`);
+		assert.equal(idWhy(id), null);
+	}
+	// Hidden, never unmounted: Install APK before Start, Load from file once Android runs.
+	assert.match(component("TopBar.tsx"), /<button id="row-apk"[^\n]*hidden=\{!running\}>/);
+	assert.match(component("PhonesPanel.tsx"), /<LoadFile hidden=\{!landing\} \/>/);
+});
+
+test("ids: the removed ids (#row-getfiles, #row-addfiles, #row-look) are named nowhere in web/src", () => {
+	const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+	for (const f of files(`${web}src`).filter((f) => /\.(tsx?|css|html)$/.test(f)))
+		for (const id of ["row-getfiles", "row-addfiles", "row-look"]) assert.ok(!readFileSync(f, "utf8").includes(id), `${f} names #${id}`);
+});
+
+test("focus: each Close and each sheet gives the focus back to the rail icon or tab that opened it", () => {
+	// Each panel's Close (and its Esc) focuses its rail button, which opens that panel.
+	const side = component("SidePanel.tsx"), rail = component("Rail.tsx");
+	const pairs = [...side.matchAll(/<Panel id="([\w-]+)" back="([\w-]+)"/g)].map((m) => [m[1], m[2]]);
+	assert.deepEqual(pairs, [["phones-panel", "rail-phones"], ["files-panel", "row-files"], ["debug-panel", "row-debug"], ["ai-panel", "row-ai"], ["net-panel", "rail-net"], ["android-settings", "settings"]]);
+	for (const [panel, back] of pairs) assert.match(rail, new RegExp(`<Item id="${back}" p="\\w+" controls="${panel}"`), back);
+	assert.match(side, /function closePanel\(back: string\) \{\n\tflushSync\(\(\) => uiPanel\(null\)\);\n\tdocument\.getElementById\(back\)\?\.focus\(\{ preventScroll: true \}\);/);
+	assert.match(side, /onClick=\{\(\) => closePanel\(back\)\}>\{CLOSE_LABEL\}/);
+	assert.match(side, /if \(e\.key !== "Escape" \|\| e\.defaultPrevented\) return;\n\t\te\.preventDefault\(\);\n\t\tclosePanel\(back\);/);
+	// No part of a panel focuses a control of the old frame.
+	for (const f of componentFiles) for (const id of ["phone-name", "choose-phone", "saved-phones", "android-column"]) assert.ok(!component(f).includes(`getElementById("${id}")`), `${f}: ${id}`);
+	// The terminal's Close (panel and sheet) gives it to its tab; the portal's Esc to the rail's Files.
+	for (const f of ["TermPanel.tsx", "TermSheet.tsx"]) assert.match(component(f), /flushSync\(hideTerm\);\n\t+document\.getElementById\("row-term"\)\?\.focus\(\);/, f);
+	assert.match(component("BottomPanel.tsx"), /<Tab id="row-term" t="terminal" controls="pane-terminal"/);
+	assert.match(component("FilesPortal.tsx"), /if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
+	// The sheets: back to the control that opened them, else the rail's Settings (the relay guide: the rail's Internet).
+	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
+	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void \{/);
+	assert.match(hook, /\[opener\.current, document\.getElementById\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
+	for (const f of ["AboutSheet.tsx", "WhatsNewSheet.tsx", "DetailsSheet.tsx"]) assert.match(component(f), /useFocusBack\(open\);/, f);
+	assert.match(component("RelaySheet.tsx"), /useFocusBack\(open, "rail-net"\);/);
+	// Both Details openers say they opened it: Debug's (#android-details) and Settings' (#settings-details).
+	assert.match(component("DebugPanel.tsx"), /<button id="android-details"[^\n]*openedBy\(e\.currentTarget\); androidUi\.set\(\{ sheet: "details" \}\)/);
+	assert.match(component("SettingsPanel.tsx"), /<button id="settings-details"[^\n]*openedBy\(e\.currentTarget\);/);
+	assert.match(component("NetPanel.tsx"), /<button id="net-guide"[^\n]*openedBy\(e\.currentTarget\); openRelayGuide\(\);/);
+	for (const f of componentFiles) assert.ok(!component(f).includes('getElementById("settings")'), `${f}: the fallback is the hook's`);
 });

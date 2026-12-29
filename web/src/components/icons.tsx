@@ -126,6 +126,8 @@ export const HandIcon = (p: P) => (
 );
 /** An arrow up: a swipe or a scroll. */
 export const SwipeIcon = (p: P) => <Icon {...p}><path d="M12 20V4M6.5 9.5 12 4l5.5 5.5" /></Icon>;
+/** A bell: the notices (the android page's status bar). */
+export const BellIcon = (p: P) => <Icon {...p}><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></Icon>;
 /** A clock face: a wait. */
 export const ClockIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></Icon>;
 /** A broken chain: the AI's connection dropped. */

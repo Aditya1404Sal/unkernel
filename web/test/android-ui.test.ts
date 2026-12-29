@@ -34,7 +34,7 @@ import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 import { openMore } from "../src/android-ui.ts";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
 import { apkLabel, barAria, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
 import { cancelSwitch, switchFlow, switchNow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
@@ -56,7 +56,7 @@ import {
 import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import {
-	filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
+	crashTabShown, filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
 	type BenchUi, type NoticeId,
 } from "../src/android-ui.ts";
 
@@ -662,12 +662,16 @@ test("openMore opens More as More's button does: Files closes and the terminal h
 	showTerm();
 	openMore();
 	assert.deepEqual([panelOf(), termShown(androidUi.get())], ["more", false], "the terminal's sheet hides");
-	// More's button toggles it, and a share's "joined" (sendSaved) opens it through openMore; nothing else names More.
+	// The rail's Settings opens Settings, which is More's place in both layouts; a share's "joined" shows its card in This
+	// phone. No part of the page opens More by that name.
 	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-	const row = src("../src/components/android/PhoneRow.tsx"), page = src("../src/android.ts");
-	assert.match(row, /const more = \(\) => uiPanelToggle\("more"\);/);
-	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
-	for (const s of [row, page]) assert.ok(!/uiPanel\("more"\)/.test(s), "no other way to open More");
+	const page = src("../src/android.ts"), rail = src("../src/components/android/Rail.tsx");
+	assert.match(rail, /settings: \(\) => uiPanelToggle\("settings"\),/);
+	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*uiPhonesOpen\(true\);/);
+	const dir = new URL("../src/components/android/", import.meta.url);
+	const parts = readdirSync(dir).filter((n) => n.endsWith(".tsx")).map((n) => [n, readFileSync(new URL(n, dir), "utf8")] as const);
+	for (const [name, s] of [...parts, ["android.ts", page] as const])
+		assert.ok(!/uiPanel(Toggle)?\("more"\)|openMore\(\)/.test(s), `${name} opens More`);
 });
 
 /** pickAndroid's seams, recording what is stored and reloaded; `writing`: a write of the saved phone runs; `has`: what the browser had stored. */
@@ -1023,25 +1027,25 @@ test("debug: the store starts closed on Crashes, phone 0, with no rows", () => {
 });
 
 test("debug: the badge counts new rows and clears when the Crashes tab shows", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
-	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, bench: BENCH_START }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, bench: BENCH_START });
 	uiCrashes(0, [crash(1, 1000), crash(2, 2000)]);
 	assert.equal(unseen(), 2);
-	uiDebugOpen(true);
-	assert.deepEqual([panelOf(), androidUi.get().debug.tab, debugShown(androidUi.get()), unseen()], ["debug", "crashes", true, 0], "open on Crashes");
+	uiBottom("crashes");
+	assert.deepEqual([crashTabShown(androidUi.get()), unseen()], [true, 0], "the Crashes tab shows: seen");
 	uiCrashes(0, [crash(3, 3000)]);
 	assert.equal(unseen(), 0, "a row while the Crashes tab shows");
-	uiDebugTab("log");
+	uiBottom("logcat");
 	uiCrashes(0, [crash(4, 4000)]);
-	assert.equal(unseen(), 1, "on Live log a row counts");
-	uiDebugTab("crashes");
+	assert.equal(unseen(), 1, "on Logcat a row counts");
+	uiBottom("crashes");
 	assert.equal(unseen(), 0, "the Crashes tab shown again");
-	uiDebugOpen(false);
+	uiBottom("crashes", false);
 	uiCrashes(0, [crash(5, 5000)]);
 	assert.equal(unseen(), 1, "closed, a row counts");
-	uiDebugTab("log");
+	// The rail's Debug clears its count as it opens the panel.
 	uiDebugOpen(true);
-	assert.deepEqual([androidUi.get().debug.tab, unseen()], ["crashes", 0], "the panel opens on Crashes");
+	assert.deepEqual([panelOf(), unseen()], ["debug", 0]);
 	assert.deepEqual(phoneDebugOf(androidUi.get()).crashes.map((r) => r.id), [1, 2, 3, 4, 5], "rows append");
 	uiCrashes(0, []);
 	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 5);
@@ -1111,21 +1115,21 @@ test("debug: opening the panel closes More; closing leaves the tab", (t) => {
 	assert.deepEqual([panelOf(), androidUi.get().debug.tab], [null, "log"]);
 });
 
-test("debug: rows that came while the panel was hidden are seen once it shows again on Crashes", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null }));
-	androidUi.set({ ...RUNNING, debug: DEBUG_START });
-	uiDebugOpen(true);
+test("debug: rows that came while the Crashes tab was hidden are seen once it shows again", (t) => {
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, receive: null, bench: BENCH_START }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, bench: BENCH_START });
+	uiBottom("crashes");
 	androidUi.set({ receive: { stage: "joining" } });
 	uiCrashes(0, [crash(1, 1000)]);
-	assert.deepEqual([debugShown(androidUi.get()), unseen()], [false, 1], "hidden by a share: the row counts");
+	assert.deepEqual([crashTabShown(androidUi.get()), unseen()], [false, 1], "hidden by a share: the row counts");
 	androidUi.set({ receive: null });
-	assert.deepEqual([debugShown(androidUi.get()), unseen()], [true, 0], "shown again on Crashes: seen");
-	uiDebugTab("log");
+	assert.deepEqual([crashTabShown(androidUi.get()), unseen()], [true, 0], "shown again: seen");
+	uiBottom("logcat");
 	androidUi.set({ receive: { stage: "joining" } });
 	uiCrashes(0, [crash(2, 2000)]);
 	androidUi.set({ receive: null });
-	assert.equal(unseen(), 1, "shown again on Live log: still new");
-	uiDebugTab("crashes");
+	assert.equal(unseen(), 1, "shown again on Logcat: still new");
+	uiBottom("crashes");
 	assert.equal(unseen(), 0);
 });
 
@@ -1295,11 +1299,11 @@ test("phones: opening the drawer closes Debug and opening Debug closes the drawe
 	});
 	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", layout: "stack" });
 	uiPanel("more");
-	assert.deepEqual([phonesShown(androidUi.get()), sideOpen(androidUi.get())], [false, false]);
+	assert.deepEqual([phonesShown(androidUi.get()), sideOpen(androidUi.get())], [false, true], "More is the Settings panel");
 	uiPhonesOpen(true);
 	assert.deepEqual([panelOf(), phonesShown(androidUi.get()), sideOpen(androidUi.get())], ["phones", true, true], "More closes");
 	uiDebugOpen(true);
-	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the side panel");
 	uiPhonesOpen(true);
 	assert.deepEqual([phonesShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [true, false, true], "and gives it back");
 	uiPhonesOpen(false);
@@ -1454,11 +1458,11 @@ test("agent: opening AI closes Debug and the drawer, and each of them closes AI"
 	t.after(resetAgent);
 	androidUi.set({ ...RUNNING, debug: DEBUG_START, phase: "phone", layout: "stack" });
 	uiPanel("more");
-	assert.deepEqual([agentShown(androidUi.get()), sideOpen(androidUi.get())], [false, false]);
+	assert.deepEqual([agentShown(androidUi.get()), sideOpen(androidUi.get())], [false, true], "More is the Settings panel");
 	uiAgentPanel(true);
 	assert.deepEqual([panelOf(), agentShown(androidUi.get()), sideOpen(androidUi.get())], ["ai", true, true], "More closes");
 	uiDebugOpen(true);
-	assert.deepEqual([agentShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the column");
+	assert.deepEqual([agentShown(androidUi.get()), debugShown(androidUi.get()), sideOpen(androidUi.get())], [false, true, true], "Debug takes the side panel");
 	uiAgentPanel(true);
 	assert.deepEqual([debugShown(androidUi.get()), agentShown(androidUi.get())], [false, true], "AI takes it back");
 	uiPhonesOpen(true);
@@ -1489,8 +1493,8 @@ test("agent: no tile while a share is received, none before the phone runs", (t)
 	assert.equal(agentShown(androidUi.get()), true);
 	androidUi.set({ receive: { stage: "joining" } });
 	assert.deepEqual([panelOf(), agentShown(androidUi.get()), sideOpen(androidUi.get())], ["ai", false, false], "a share that arrives hides it");
-	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
-	assert.match(row, /\{!agentIsOff && <button id="row-ai"/, "no tile while agentOff");
+	const rail = readFileSync(new URL("../src/components/android/Rail.tsx", import.meta.url), "utf8");
+	assert.match(rail, /<Item id="row-ai" p="ai" controls="ai-panel"[^\n]*off=\{agentIsOff\}/, "the rail's AI is off while agentOff");
 });
 
 test("agent: each phone number keeps its own state", (t) => {
@@ -1624,10 +1628,10 @@ test("tile: the marks of each state", () => {
 	];
 	for (const [what, ui, mark, tone] of rows) assert.deepEqual(agentTile(ui), { mark, tone }, what);
 	assert.deepEqual(Object.values(AI_MARKS).sort(), ["connecting", "link on", "lost", "needs you", "on", "paused", "your turn"]);
-	// The tile's name for screen readers; on the slim row "!" only where the person must answer (both cards).
+	// The rail's name for screen readers; its blue dot while there is a mark.
 	assert.deepEqual([agentTileLabel(null), agentTileLabel("needs you")], ["AI", "AI, AI needs you"]);
-	const row = readFileSync(new URL("../src/components/android/PhoneRow.tsx", import.meta.url), "utf8");
-	assert.match(row, /stack \? \(tile\.mark === AI_MARKS\.needs \? "!" : ""\) : tile\.mark/);
+	const rail = readFileSync(new URL("../src/components/android/Rail.tsx", import.meta.url), "utf8");
+	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{mark && <i className="b-rail-dot" aria-hidden="true" \/>\}/);
 });
 
 test("bench: opening a panel closes the open one; a press on the open one closes it", (t) => {
@@ -1727,12 +1731,10 @@ test("bench: showTerm opens the terminal tab in wide and the sheet in the phone 
 	showTerm();
 	openMore();
 	assert.deepEqual([termShown(androidUi.get()), panelOf()], [false, "more"], "More hides it");
-	// More's button and a share's joined step (sendSaved) open More through openMore; Terminal's toggles the terminal.
-	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-	const row = src("../src/components/android/PhoneRow.tsx"), page = src("../src/android.ts");
-	assert.match(row, /const more = \(\) => uiPanelToggle\("more"\);/);
-	assert.match(row, /if \(termShown\(s\)\) return hideTerm\(\);/);
-	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*if \(androidUi\.get\(\)\.layout === "stack"\) openMore\(\);/);
+	// The Terminal tab toggles the terminal.
+	const tabs = readFileSync(new URL("../src/components/android/BottomPanel.tsx", import.meta.url), "utf8");
+	assert.match(tabs, /if \(termShown\(s\)\) return hideTerm\(\);/);
+	assert.match(tabs, /onClick=\{t === "terminal" \? toggleTerm : \(\) => uiBottomToggle\(t\)\}/);
 });
 
 test("bench: a crossing keeps the open panel and ends only the other layout's shell", (t) => {

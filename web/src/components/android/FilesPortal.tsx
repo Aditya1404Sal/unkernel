@@ -108,10 +108,10 @@ export function FilesPortal() {
 			if (e.key !== "Escape" || escElsewhere(e)) return;
 			const p = androidUi.get().portal;
 			if (p.kind === "open") {
-				// The portal goes: a focus it had moves to Add files, not to the page's body.
+				// The portal goes: a focus it had moves to the rail's Files, not to the page's body.
 				const focused = document.activeElement?.id === "files-portal";
 				closePortal();
-				if (focused) document.getElementById("row-addfiles")?.focus();
+				if (focused) document.getElementById("row-files")?.focus();
 			} else if (p.kind === "in") filesApi()?.cancel();
 			else return;
 			e.preventDefault();

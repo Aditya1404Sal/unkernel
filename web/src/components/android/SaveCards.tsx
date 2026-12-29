@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What Save my phone (#row-save, android.ts) shows besides its status line and toasts. In the panel after the state line
-// (SettingsPopover.tsx; on a wide page a row of the grid, on a stacked one in More's sheet): the card after a save
+// What Save my phone (#row-save, android.ts) shows besides its status line and toasts. In This phone, after its name
+// (ThisPhone.tsx, the Phones panel): the card after a save
 // (#saved-card: Saved in this browser, its size and time in mono, Download a copy? with Download a copy, #saved-download,
 // primary, and Not now, and the line that a copy is private) or, for a save refused for want of room, the room line
 // (#save-room) with Download a copy (#room-download: the same save made into a file, not into the browser), until the
 // next save, and once that copy is made, its link (#copy-file), should the browser have held its download back;
 // android.ts wires the downloads.
-// Before Start, at the top of the column (Column.tsx), the welcome card of a visit that finds a saved phone this page
+// Before Start, at the top of the Phones panel (PhonesPanel.tsx), the welcome card of a visit that finds a saved phone this page
 // continues (#welcome): its facts in mono (when, size, Android, CPUs, screen), the cores line when this computer has
 // fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary,
 // in starlight green) and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
 // (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
-// While its version has two or more saved phones, Choose another phone (#choose-phone) opens the saved-phones drawer
-// beside the landing (PhonesDrawer.tsx), whose Start this one starts another phone than the newest.
+// While its version has two or more saved phones, Choose another phone (#choose-phone) takes the focus to the saved
+// phones under the card (PhonesDrawer.tsx), whose Start this one starts another phone than the newest.
 // In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
 // and the save's release, or on an older page whose save is on the newest release that it is newer; Continue on it,
 // #continue-old, primary, and Start a new phone on the latest, #start-latest, which on the latest's own page waits for
@@ -22,7 +22,7 @@
 // (#delete-unreadable, which asks first) and, on a release's own page, the link to the latest page (#open-latest).
 // android.ts wires their buttons. The welcome and update cards' Start buttons wait while a file loads.
 import { useEffect, useRef } from "react";
-import { answerDeleteSave, answerSaveName, newSaveName, phonesShown, saveNameOk, typeSaveName, uiPhonesOpen, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
+import { answerDeleteSave, answerSaveName, newSaveName, saveNameOk, typeSaveName, uiSavedCard, useAndroidUi } from "../../android-ui.ts";
 import { choosesAnother } from "../../phones-drawer.ts";
 import {
 	CANCEL_LABEL, CHOOSE_PHONE, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
@@ -127,7 +127,6 @@ export function WelcomeCard() {
 	const ready = useAndroidUi((s) => s.circle.kind === "ready" && !s.loading);
 	const name = useAndroidUi((s) => s.tab?.name ?? "");
 	const choosing = useAndroidUi((s) => choosesAnother(s.phones.groups, s.savedPhone?.android ?? null));
-	const open = useAndroidUi(phonesShown);
 	if (!saved?.mine || !welcome) return null;
 	return (
 		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
@@ -141,8 +140,8 @@ export function WelcomeCard() {
 				<button id="start-new" type="button" className="btn btn-sm" disabled={!ready}>{START_NEW_LABEL}</button>
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>
-			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-expanded={open} aria-controls="phones-drawer"
-				onClick={() => uiPhonesOpen(!open)}>{CHOOSE_PHONE}</button>}
+			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-controls="phones-drawer"
+				onClick={() => document.getElementById("phones-drawer")?.focus()}>{CHOOSE_PHONE}</button>}
 		</section>
 	);
 }

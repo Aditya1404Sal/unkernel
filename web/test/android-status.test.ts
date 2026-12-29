@@ -343,7 +343,7 @@ test("wiring: the page makes the session with the tab's phone getter, reportFact
 	assert.match(src, /setStatusApi\(/);
 	const panel = readFileSync(`${web}src/components/android/DebugPanel.tsx`, "utf8");
 	assert.match(panel, /className="cc-link dbg-statusfile"/);
-	assert.ok(panel.indexOf("dbg-statusfile") < panel.indexOf("dbg-close"));
+	assert.ok(panel.indexOf("dbg-statusfile") < panel.indexOf('id="android-details"'), "in the foot, before Details");
 	assert.match(panel, /disabled=\{busy \|\| off\}/);
 	assert.match(panel, /useAndroidUi\(\(s\) => debugOff\(s\) \|\| s\.saving\)/);
 	assert.equal([...src.matchAll(/statusSession\.settled\(\)/g)].length, 2);

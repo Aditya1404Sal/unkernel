@@ -181,7 +181,7 @@ test("net: a new page starts at Fast (the speed is not saved)", async () => {
 	assert.ok(!/localStorage|sessionStorage|indexedDB/.test(src("../src/android-net.ts")), "nothing is stored");
 });
 
-test("android.ts wires the session beside the Debug panel's: the hooks of every snapshot, the machine, the Device tab", () => {
+test("android.ts wires the session beside the Debug panel's: the hooks of every snapshot, the machine, the Device part", () => {
 	const src = src_("../src/android.ts");
 	assert.match(src, /const netSession = netControl\(\{ phone: \(\) => androidUi\.get\(\)\.debug\.phone, vm: \(\) => netVm \}\);\n\s*setNetApi\(\{\n\t\.\.\.netSession,\n\tset: \(p\) => \{\n\t\tagent\.personInput\("device"\);\n\t\treturn netSession\.set\(p\);\n\t\},\n\}\);/);
 	assert.equal(src.split("netSession.beforeSnapshot()").length - 1, 2, "Off's hook and Save's");
@@ -189,7 +189,7 @@ test("android.ts wires the session beside the Debug panel's: the hooks of every 
 	assert.equal(src.split("deviceSession.settled()").length - 1, 2, "both hooks wait for the device's picks");
 	assert.ok(!/\bnetPick\b/.test(src_("../src/android-net.ts")), "no unused helper");
 	assert.match(src, /netVm = vm;/);
-	assert.match(src_("../src/components/android/DebugPanel.tsx"), /\["device", DevicePane\],/);
+	assert.match(src_("../src/components/android/DebugPanel.tsx"), /<div className="dbg-pane" data-pane="device"><DevicePane \/><\/div>/);
 });
 function src_(path: string) {
 	return readFileSync(new URL(path, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");

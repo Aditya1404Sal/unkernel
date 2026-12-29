@@ -359,7 +359,7 @@ export interface AndroidUi {
 	oldSave: { choice: Exclude<SaveChoice, { kind: "continue" }>; here: boolean; note: string | null } | null;
 	/** Delete save's question (askDeleteSave) while it is open: its answer. */
 	deleteSaveAsk: { resolve: (ok: boolean) => void } | null;
-	/** Load from file (Landing.tsx) may run (a visit that waits for Start), one runs, and why the last file was not loaded (with its release's page, when another kept release runs it). */
+	/** Load from file (PhonesPanel.tsx) may run (a visit that waits for Start), one runs, and why the last file was not loaded (with its release's page, when another kept release runs it). */
 	canLoad: boolean;
 	loading: boolean;
 	loadNote: string | null;
@@ -877,8 +877,19 @@ export const shareArrives = (s: AndroidUi) => arrives(s.receive);
 export const agentOff = (s: AndroidUi) => s.runningSince === null || s.ended || arrives(s.receive);
 /** The AI panel shows: open, and not off. */
 export const agentShown = (s: AndroidUi) => s.bench.panel === "ai" && !agentOff(s);
-/** The side column (#side) is open: it shows the Debug panel, the saved-phones drawer or the AI panel. */
-export const sideOpen = (s: AndroidUi) => debugShown(s) || phonesShown(s) || agentShown(s);
+/** The side panel that shows (SidePanel.tsx): the open one, unless it is off (Debug, AI); More shows Settings. */
+export function panelShown(s: AndroidUi): Exclude<BenchPanel, "more"> | null {
+	const p = s.bench.panel;
+	if ((p === "debug" && debugOff(s)) || (p === "ai" && agentOff(s))) return null;
+	return p === "more" ? "settings" : p;
+}
+/** The side panel is open (panelShown). */
+export const sideOpen = (s: AndroidUi) => panelShown(s) !== null;
+/** The bottom panel is open on tab `t`. */
+export const bottomShown = (s: AndroidUi, t: BottomTab) => s.bench.bottomOpen && s.bench.bottom === t;
+/** The bottom panel shows the live log (Logcat) or Crashes, and Debug is not off. */
+export const logcatShown = (s: AndroidUi) => bottomShown(s, "logcat") && !debugOff(s);
+export const crashTabShown = (s: AndroidUi) => bottomShown(s, "crashes") && !debugOff(s);
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
 /** The tab's LAN address as the Device tab and the status file show it: while its machine has one, unless Offline (eth0 down). */
@@ -886,7 +897,7 @@ export const lanShown = (s: AndroidUi): string | null => (s.lan !== null && phon
 /** The running machine's LAN address (its net spec's), null without one or once it ended (android.ts create()). */
 export const uiLan = (lan: string | null) => androidUi.set({ lan });
 /** The Crashes tab shows phone `phone`'s rows. */
-const crashesShow = (s: AndroidUi, phone: number) => debugShown(s) && s.debug.tab === "crashes" && s.debug.phone === phone;
+const crashesShow = (s: AndroidUi, phone: number) => crashTabShown(s) && s.debug.phone === phone;
 /** The debug state with phone `phone`'s changed by `patch`. */
 const withPhone = (s: AndroidUi, phone: number, patch: Partial<PhoneDebug>): DebugUi =>
 	({ ...s.debug, phones: { ...s.debug.phones, [phone]: { ...phoneDebugOf(s, phone), ...patch } } });
@@ -922,7 +933,9 @@ export const moreClosed = (s: AndroidUi): Partial<AndroidUi> => panelClosed(s, "
  * the phone layout the tab is a sheet, and the side panel's closes.
  */
 export function uiBottom(t: BottomTab, open = true) {
-	androidUi.set((s) => ({ bench: { ...s.bench, bottom: t, bottomOpen: open, ...(open && s.layout === "stack" ? { panel: null } : {}) } }));
+	androidUi.set((s) => ({
+		bench: { ...s.bench, bottom: t, bottomOpen: open, ...(open && s.layout === "stack" ? { panel: null } : {}) },
+	}));
 }
 /** A press on tab `t`: opens the bottom panel on it, or closes the panel when it shows `t`. */
 export function uiBottomToggle(t: BottomTab) {
@@ -1124,7 +1137,7 @@ export function uiCrashes(phone: number, rows: readonly CrashRow[]) {
 		return { debug: withPhone(s, phone, { crashes, unseen }) };
 	});
 }
-// A panel that shows again on Crashes (a share hid it while rows came): its rows are seen.
+// The Crashes tab that shows (again: a share hid it while rows came): its rows are seen.
 let crashesShown = false;
 androidUi.subscribe(() => {
 	const s = androidUi.get(), shows = crashesShow(s, s.debug.phone), was = crashesShown;

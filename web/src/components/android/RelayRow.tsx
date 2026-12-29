@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The settings' Internet group (SettingsPopover.tsx, after the Phone card): which Wisp relay the phone's internet goes
+// The Internet panel's relay group (NetPanel.tsx): which Wisp relay the phone's internet goes
 // through, as two choices drawn as tiles (#relay, a radiogroup of role="radio" buttons: arrows move, Space or Enter
 // choose; a press anywhere on a tile is its radio's). wasmdroid's (#relay-tile-ours) stores that at once; Private relay
 // (#relay-tile-own; its Set up button #relay-cautious opens the relay guide) shows the address field (#relay-url) and

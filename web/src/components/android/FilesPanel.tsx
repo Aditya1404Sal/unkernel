@@ -1,31 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Get files list and its two shells. FilesList is the phone's shared folders:
-// the tabs, one row per file (badge, name, its sub-path, size and age, Save), the room left and Save all (.zip).
-// - FilesPanel (#files-panel), on a wide page: a non-modal panel over the column (absolute, opaque, its own scroll) with
-//   GET_FILES_LABEL and Close; the panel behind it is inert while it shows. Esc inside it closes it (preventDefault, so
-//   the portal's Esc leaves it alone) and gives the focus back to #row-getfiles.
-// - FilesSheet (#files-sheet), on a stacked page: More's popover rules (a bottom sheet below 640 px) with the Add files
-//   box (#files-add, which clicks #filesinput), GET_FILES_HEAD and the list; Esc or a press outside closes it.
-// PhoneRow.tsx has the tiles and #filesinput; the store's filesShown (and the layout) says which shell shows.
-import { useEffect, useRef, type KeyboardEvent as ReactKey } from "react";
+// The Files panel's body (#files-panel, SidePanel.tsx): Add files (#files-add, which clicks #filesinput, the picker the
+// files portal opens too; files chosen go in, filesPicked), then the Get files list. FilesList is the phone's shared
+// folders: the tabs, one row per file (badge, name, its sub-path, size and age, Save), the room left and Save all (.zip).
+import type { ChangeEvent } from "react";
 import { relParts, type SharedFile } from "../../android-files.ts";
-import { filesApi, filesOff, filesShown, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
-import { useOutsidePress } from "../../hooks.ts";
+import { filesApi, filesOff, filesPicked, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
 import {
-	ADD_BOX_NOTE, ADD_FILES_LABEL, CLOSE_LABEL, FILES_EMPTY, FILES_KEEP, FILES_LABEL, FILES_LEAD, FILES_READING, FILES_TABS, GET_FILES_HEAD, GET_FILES_LABEL,
+	ADD_BOX_NOTE, ADD_FILES_LABEL, FILES_EMPTY, FILES_KEEP, FILES_LEAD, FILES_READING, FILES_TABS, GET_FILES_HEAD,
 	SAVE_ALL_LABEL, SAVE_LABEL, SAVING_LABEL, fileAge, fileBadge, fileSizeText, filesListFailed, olderNotListed, roomFree, type FileTone,
 } from "../../wasmdroid-text.ts";
 
 /** The badge's colour per kind of file. */
 const TONES: Record<FileTone, string> = { doc: "#fde68a", image: "#bfdbfe", audio: "#bbf7d0", video: "#fbcfe8", app: "#e9d5ff", other: "#e4e4e7" };
 const transfers = (s: { portal: { kind: string } }) => s.portal.kind === "in" || s.portal.kind === "out";
-
-/** Closes Files; `focus` gives the focus back to the control that opened it. */
-function closeFiles(focus?: string) {
-	uiFiles({ filesOpen: false });
-	if (focus) document.getElementById(focus)?.focus();
-}
 
 /** A listed file's age: its mtime on the guest's clock, dated by when the guest listed. */
 const ageOf = (f: SharedFile, l: Extract<FilesListUi, { state: "ok" }>) => fileAge(new Date(l.at - (l.guestNow - f.mtime) * 1000), new Date(l.at));
@@ -83,64 +71,23 @@ export function FilesList() {
 	);
 }
 
-/** The Get files panel over the wide column. */
-export function FilesPanel() {
-	const open = useAndroidUi((s) => filesShown(s) && s.layout === "wide");
-	const box = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		if (open) box.current?.focus({ preventScroll: true });
-	}, [open]);
-	if (!open) return null;
-	const key = (e: ReactKey) => {
-		if (e.key !== "Escape" || e.defaultPrevented) return;
-		e.preventDefault();
-		closeFiles("row-getfiles");
-	};
-	return (
-		<div ref={box} id="files-panel" role="region" aria-label={GET_FILES_LABEL} tabIndex={-1} onKeyDown={key}>
-			<div className="files-head">
-				<h2 className="files-title">{GET_FILES_LABEL}</h2>
-				<button type="button" className="btn btn-sm" onClick={() => closeFiles("row-getfiles")}>{CLOSE_LABEL}</button>
-			</div>
-			<FilesList />
-		</div>
-	);
-}
+/** Files chosen with the picker go in (filesPicked); the input is emptied so the same file can be chosen again. */
+const picked = (e: ChangeEvent<HTMLInputElement>) => {
+	const input = e.currentTarget, files = [...(input.files ?? [])];
+	input.value = "";
+	filesPicked(files);
+};
 
-/** The Files sheet on a stacked page. */
-export function FilesSheet() {
-	const open = useAndroidUi((s) => filesShown(s) && s.layout === "stack");
-	const box = useRef<HTMLDivElement>(null);
-	const inside = (t: EventTarget | null) => t instanceof Element && (!!box.current?.contains(t) || !!t.closest("#row-files, dialog"));
-	useOutsidePress(inside, (e) => {
-		if (e.target instanceof Element && e.target.closest("#fb")) e.stopPropagation();
-		closeFiles();
-	}, open);
-	useEffect(() => {
-		if (!open) return;
-		box.current?.focus({ preventScroll: true });
-		const key = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || e.defaultPrevented) return;
-			e.preventDefault();
-			closeFiles("row-files");
-		};
-		document.addEventListener("keydown", key);
-		return () => document.removeEventListener("keydown", key);
-	}, [open]);
-	if (!open) return null;
+export function FilesPanel() {
 	return (
-		<div ref={box} id="files-sheet" role="dialog" aria-label={FILES_LABEL} tabIndex={-1} className="popover">
-			<div className="files-head">
-				<h2 className="files-title">{FILES_LABEL}</h2>
-				<button type="button" className="btn btn-sm" onClick={() => closeFiles("row-files")}>{CLOSE_LABEL}</button>
-			</div>
+		<>
 			<button id="files-add" type="button" className="files-addbox" onClick={() => document.getElementById("filesinput")?.click()}>
 				<span className="files-addlabel"><span aria-hidden="true">◉ </span>{ADD_FILES_LABEL}</span>
 				<span className="files-addnote">{ADD_BOX_NOTE}</span>
 			</button>
+			<input id="filesinput" type="file" multiple hidden onChange={picked} />
 			<h3 className="files-subhead">{GET_FILES_HEAD}</h3>
 			<FilesList />
-		</div>
+		</>
 	);
 }
-

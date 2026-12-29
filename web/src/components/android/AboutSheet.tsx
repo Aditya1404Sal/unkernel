@@ -2,18 +2,19 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // About (#about, opened from the brand row's About): the android page's text for visitors, in a sheet (Dialog size
 // "sheet"; a bottom sheet below 640 px, android.css; its head and Close fixed, its body scrolling: jump links to the
-// sections, ABOUT_SECTIONS, then the sections as cards with an icon, in two columns from 640 px): what runs here (the visit's Android version), how to use the phone, its six apps and microG with their licences
+// sections, ABOUT_SECTIONS, then the sections as cards with an icon, in two columns from 640 px): what runs here (the visit's Android version) and
+// how it works (#how), how to use the phone, its six apps and microG with their licences
 // and their F-Droid pages (f-droid.org/packages/<package>, which link their source), installing an APK, and what it
-// needs (WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
+// needs (the browsers, WebGL2, the cores for 8 CPUs), the phone's internet (internetLines: the relay in use, and the line that opens the relay guide, RelaySheet.tsx), and the credit, source links, where
 // LineageOS's source is, the licences page and contact (wasmdroid.ts SITE). Short plain sentences: the URL options and the measurements are in Details'
 // "For developers" (DetailsSheet.tsx) and in .agents/web.md (The android page). Closed, it gives the focus back to
-// the button that opened it, or to More on a stacked page (sheet-focus.ts).
+// the button that opened it, or to the rail's Settings (sheet-focus.ts).
 import { useEffect, useRef, type ReactNode } from "react";
 import { androidUi, openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { VERSIONS } from "../../android-versions.ts";
 import { LOCAL_RUN, SITE } from "../../wasmdroid.ts";
 import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
-import { ABOUT_AI, ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, SHARE_ABOUT, aboutText, internetLines } from "../../wasmdroid-text.ts";
+import { ABOUT_AI, ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, REQS, SHARE_ABOUT, aboutText, howSteps, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
 import { useFocusBack } from "./sheet-focus.ts";
@@ -63,7 +64,10 @@ export function AboutSheet() {
 		<Dialog id="about" open={open} onCancel={close} size="sheet" labelledBy="about-title" describedBy="about-msg" className="android-sheet android-sheet-split">
 			<header className="sheet-head">
 				<img src={MASCOT_URL} width={56} height={56} alt="" />
-				<div><h2 id="about-title" className="sheet-title">About wasmdroid</h2><p id="about-msg" className="sheet-lead">{aboutText(android)}</p></div>
+				<div>
+					<h2 id="about-title" className="sheet-title">About wasmdroid</h2><p id="about-msg" className="sheet-lead">{aboutText(android)}</p>
+					<p id="how" className="android-how">{howSteps(android).map((step, i) => <span key={step}>{i > 0 && <i aria-hidden="true">→ </i>}{step}</span>)}</p>
+				</div>
 			</header>
 			<div ref={body} className="sheet-body">
 				<nav className="about-jump" aria-label={ABOUT_JUMP_LABEL}>
@@ -115,6 +119,7 @@ export function AboutSheet() {
 					</Section>
 					<Section k="needs">
 						<ul>
+							<li>{REQS}.</li>
 							<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
 							<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs in the settings; Android then restarts from its home screen.</li>
 						</ul>

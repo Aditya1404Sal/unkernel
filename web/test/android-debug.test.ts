@@ -667,9 +667,10 @@ test("the panes read only what they show, and their rows are memoized, so a log 
 	for (const src of [pane, crashes]) assert.ok(!/useAndroidUi\(\(s\) => phoneDebugOf\(s\)\)/.test(src), "never the whole PhoneDebug");
 });
 
-test("the panel: Live log is LogPane's tab; Crashes has Download full log", () => {
-	const panelSrc = code("../src/components/android/DebugPanel.tsx");
-	assert.match(panelSrc, /\["crashes", CrashesPane\],\n\t\["log", LogPane\],/);
+test("the bottom panel: Logcat is LogPane's tab, Crashes CrashesPane's; Crashes has Download full log", () => {
+	const bottom = code("../src/components/android/BottomPanel.tsx");
+	assert.match(bottom, /<div id="pane-logcat" className="b-pane" role="region" aria-label=\{BOTTOM_TABS\.logcat\} hidden=\{!logcat\}>\{logcat && <LogPane \/>\}<\/div>/);
+	assert.match(bottom, /<div id="pane-crashes" className="b-pane" role="region" aria-label=\{BOTTOM_TABS\.crashes\} hidden=\{!crashTab\}><CrashesPane \/><\/div>/);
 	const crashes = code("../src/components/android/CrashesPane.tsx");
 	assert.match(crashes, /debugApi\(\)\?\.download\(\)/);
 	assert.match(crashes, /className="btn btn-sm dbg-dl"/);

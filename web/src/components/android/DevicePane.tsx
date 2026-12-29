@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's Device tab: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
+// The Debug panel's Device part: Screen, Language, Time zone, Location and Network rows, each with its line, the line that
 // says what a saved phone keeps, and Reset to default. Picks go through the device session (deviceApi) and the network's (netApi).
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { CITIES, DEFAULT_CITY, LANGUAGES, SCREENS, ZONES, phoneRes, placeCommit, typedPlace } from "../../android-device.ts";
@@ -52,7 +52,7 @@ export function DevicePane() {
 	// This phone is the running phone's own size.
 	const res = useAndroidUi(phoneRes);
 	const lan = useAndroidUi(lanShown);
-	const shown = useAndroidUi((s) => debugShown(s) && s.debug.tab === "device");
+	const shown = useAndroidUi(debugShown);
 	const [size, setSize] = useState<Draft>(null);
 	const [at, setAt] = useState<Draft>(null);
 	const wasShown = useRef(false);

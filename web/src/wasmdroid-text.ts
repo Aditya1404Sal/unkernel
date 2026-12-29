@@ -17,9 +17,29 @@ export const HEADLINE = "Android, running entirely in your browser.";
 /** The landing's lead, for the visit's version. */
 export const leadText = (v: AndroidVersion) =>
 	`A real Android ${v} phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.`;
-/** The line of how it works (#how, in the column), as its steps, for the visit's version. */
+/** The line of how it works (#how, in About), as its steps, for the visit's version. */
 export const howSteps = (v: AndroidVersion) => ["Your browser", "Linux in WebAssembly", `Android ${v}`, "your screen"] as const;
 export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone";
+/** The workbench's frame: the rail's names (each its panel's head too), This phone (Phones once Android runs), the bottom panel's tabs. */
+export const RAIL_NAMES = { phones: "Phones", files: "Files", debug: "Debug", ai: "AI", net: "Internet", settings: "Settings" } as const;
+export const THIS_PHONE = "This phone";
+export const BOTTOM_TABS = { logcat: "Logcat", crashes: "Crashes", terminal: "Terminal", steps: "AI steps", transfers: "Transfers" } as const;
+export const TRANSFERS_NONE = "No transfers yet. Files you add or get show here.";
+/** The stage's start block: the version line over the outline, and Start's words while it waits and once it is ready. */
+export const startLine = (v: AndroidVersion, w: number, h: number) => `Android ${v} · LineageOS ${VERSIONS[v].lineage} · ${w} × ${h}`;
+export const startLabel = (v: AndroidVersion, continues: boolean, name: string) => (continues ? `Continue ${name}`.trim() : `Start Android ${v}`);
+export const gettingReady = (v: AndroidVersion, got: number, total: number) => `Getting Android ${v} ready ${MB(got)}/${MB(total)} MB`;
+/** The status bar: its box before a phone runs, the relay fact, Save's two states, the bell's name. */
+export const NO_PHONE_YET = "no phone yet";
+export const statusAndroid = (v: AndroidVersion) => `Android ${v}`;
+export function statusRelay(use: RelayUse): string {
+	if (use.kind === "ours") return "relay · Finland";
+	if (use.kind === "own") return use.loopback ? "your relay · this computer" : "your relay";
+	if (use.kind === "local") return "relay · this computer";
+	return "no internet";
+}
+export const STATUS_SAVED = "saved", STATUS_UNSAVED = "not saved";
+export const BELL_LABEL = "Notices";
 /** The Android row of the landing's column when the page serves 17 alone. */
 export const ANDROID_VERSION = "17 · LineageOS 24";
 /** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
@@ -156,7 +176,7 @@ export type Kept = { bytes: number; memory?: boolean };
 /** Bytes as whole MB (10^6), as the page's words write sizes: "N MB before Start", "N of M MB". */
 export const MB = (n: number) => Math.round(n / 1e6);
 
-/** Delete and Restart Android: the controls' words (Circle.tsx, SettingsPopover.tsx). */
+/** Delete and Restart Android: the controls' words (SettingsPanel.tsx, ThisPhone.tsx). */
 export const DELETE_LABEL = "Delete";
 export const CANCEL_LABEL = "Cancel";
 export const DOWNLOAD_AGAIN = "Download again";
@@ -252,7 +272,7 @@ export const screenNote = (size: string, hasSave: boolean) =>
 /** Hover help of Save my phone (#row-save). */
 /** The switch of dark and light: its tile, and the settings row. */
 export const THEME_LABEL = "Theme";
-/** The settings' Phone group (SettingsPopover.tsx): its title, and the one note under its card. */
+/** The settings' Phone group (SettingsPanel.tsx): its title, and the one note under its card. */
 export const PHONE_LABEL = "Phone";
 /** The note under the Phone card; `screen`: the card has the Screen row. */
 export const phoneRestartNote = (screen: boolean) => (screen ? "Changing CPUs or Screen restarts Android." : "Changing CPUs restarts Android.");
@@ -995,9 +1015,8 @@ export const savedAs = (name: string) => `Saved as ${name}, just now`;
 /** The tab's title while it has a phone. */
 export const tabTitle = (name: string, v: AndroidVersion) => `${name} · Android ${v}`;
 
-/** The saved-phones drawer (PhonesDrawer.tsx), the name label that opens it (PhoneName.tsx) and More's Saved phones. */
+/** The saved-phones drawer (PhonesDrawer.tsx), in the Phones panel. */
 export const PHONES_LABEL = "Saved phones";
-export const PHONE_NAME_TIP = "This phone's name. Opens your saved phones.";
 export const PHONES_EMPTY = "No saved phones. Save this phone, and it shows here.";
 /** Bytes in GB with one decimal, as the drawer shows sizes. */
 export const gbText = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
@@ -1065,7 +1084,7 @@ export const DELETE_ROW_ASK = ["Delete ", "? This cannot be undone."] as const;
 /** The Device tab's line: the address this tab's phone has on the browser's LAN. */
 export const lanLine = (address: string) => `On the LAN as ${address}`;
 
-/** The AI tile and panel (PhoneRow.tsx #row-ai, AgentPanel.tsx): the tile's name and marks, the mode and its link, the state line, the set-up. */
+/** The AI rail icon and panel (Rail.tsx #row-ai, AgentPanel.tsx): the tile's name and marks, the mode and its link, the state line, the set-up. */
 export const AI_LABEL = "AI";
 /** The tile's mark per state (android-ui.ts agentTile): words beside the name on a wide page, a dot on the slim row. */
 export const AI_MARKS = { linkOn: "link on", needs: "needs you", connecting: "connecting", on: "on", lost: "lost", paused: "paused", turn: "your turn" } as const;
@@ -1073,6 +1092,9 @@ export const AI_MARKS = { linkOn: "link on", needs: "needs you", connecting: "co
 export const agentTileLabel = (mark: string | null) => (mark ? `${AI_LABEL}, AI ${mark}` : AI_LABEL);
 /** Off's name (#row-off), its aria-label too: below 640 px the button is its icon. */
 export const OFF_LABEL = "Off";
+/** Advanced's Turn off (#row-off): the same stop as Stop. */
+export const TURN_OFF_LABEL = "Turn off";
+export const TURN_OFF_NOTE = "Turns Android off and ends this session; reload the page to start it again";
 export const AI_MODE = "Let an AI use this phone";
 export const AI_MODE_NOTE = "Turn this on to get a link for your AI. You accept each AI before it sees anything.";
 /** The note once the link shows (the layout's first state): who gets the link. */

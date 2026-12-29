@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the circle while a shared phone arrives (src/shared-circle.ts): which receive stage shows, when the
-// base circle shows instead, and what Circle.tsx leaves out under the shared ring.
+// base circle shows instead, and what the start block (StartBlock.tsx) and Settings' Delete everything leave out
+// while it arrives.
 //
 //   node --test web/test/shared-circle.test.ts
 import test from "node:test";
@@ -20,13 +21,17 @@ test("sharedCircle: an ended receive, or none, leaves the base circle", () => {
 	assert.equal(sharedCircle(null), null);
 });
 
-test("Circle.tsx: no Start, Delete, Download again, Boot fresh, Retry or report links under the shared ring", () => {
-	const src = readFileSync(new URL("../src/components/android/Circle.tsx", import.meta.url), "utf8");
-	for (const el of ['id="start"', 'id="delete"', 'id="download-again"', 'id="boot-fresh"', 'id="retry"', "<ReportLinks"]) {
+test("StartBlock.tsx and Settings: no Start, Delete, Download again, Boot fresh, Retry or report links while a shared phone arrives", () => {
+	const src = readFileSync(new URL("../src/components/android/StartBlock.tsx", import.meta.url), "utf8");
+	assert.match(src, /const ready = !shared && c\.kind === "ready";/);
+	for (const el of ['id="start"', 'id="download-again"', 'id="boot-fresh"', 'id="retry"', "<ReportLinks"]) {
 		const at = src.indexOf(el);
 		assert.ok(at > 0, el);
-		// The circle's child that holds it: from its opening brace (three tabs in) to the element.
-		const child = src.slice(src.lastIndexOf("\n\t\t\t{", at), at);
-		assert.ok(child.includes("!shared"), `${el} is guarded by !shared`);
+		// The element's own line: hidden (or not rendered) under the shared phone's words.
+		const line = src.slice(src.lastIndexOf("\n", at), src.indexOf("\n", at));
+		assert.match(line, /shared !== null|!shared|!ready/, `${el} is guarded by the shared phone`);
 	}
+	const settings = readFileSync(new URL("../src/components/android/SettingsPanel.tsx", import.meta.url), "utf8");
+	assert.match(settings, /const ready = useAndroidUi\(\(s\) => s\.circle\.kind === "ready" && !sharedCircle\(s\.receive\)\);/);
+	assert.match(settings, /if \(!ready \|\| !canDelete\(kept\)\) return null;/, "Delete everything");
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The circle in the phone's screen while a shared phone arrives (Circle.tsx; its words are wasmdroid-text.ts
+// The start block in the phone's screen while a shared phone arrives (StartBlock.tsx; its words are wasmdroid-text.ts
 // sharedCircleWords), chosen from the receive's stage, without a DOM.
 
 import type { ReceiveUi } from "./android-ui.ts";

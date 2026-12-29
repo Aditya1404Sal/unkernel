@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The AI panel (#ai-panel) in the side column, the third beside Debug and the drawer: its head (the AI, Close), then on
-// the person's phone the mode's switch (#ai-mode: off on every load, on only after the human check) and, by the link's
-// layout (aiLayout), the four numbered steps (the AI sets itself up, copy the link with #ai-link and #ai-copy, paste it,
-// press Accept), the link's state line, and the notes in folds; the whole link goes to the clipboard, never to the page.
-// A phone the AI opened shows its card instead, then What the AI sees. Always rendered, inert while hidden; Close gives
-// the focus back to the tile (#row-ai).
+// The AI panel's body (#ai-panel, SidePanel.tsx): on the person's phone the mode's switch (#ai-mode: off on every load,
+// on only after the human check) and, by the link's layout (aiLayout), the four numbered steps (the AI sets itself up,
+// copy the link with #ai-link and #ai-copy, paste it, press Accept), the link's state line, and the notes in folds; the
+// whole link goes to the clipboard, never to the page. A phone the AI opened shows its card instead, then What the AI
+// sees. The AI's steps are the bottom panel's AI steps tab (Steps, BottomPanel.tsx).
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { checkAgentRelay, relayPort } from "../../android-adb.ts";
 import {
-	agentApi, agentCopy, agentOf, agentShown, agentSwitch, aiLayout, firstOpen, linkField, panelLink, relayUseOf, uiAgentPanel, uiToast, useAndroidUi, type AgentStep,
+	agentApi, agentCopy, agentOf, agentSwitch, aiLayout, firstOpen, linkField, panelLink, relayUseOf, uiToast, useAndroidUi, type AgentStep,
 } from "../../android-ui.ts";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
-	ACCEPT_WORDS_SR, AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BROWSER, AI_BY_HAND, AI_COPY_REFUSED, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GO_ON, AI_GUIDE, AI_LABEL,
+	ACCEPT_WORDS_SR, AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BROWSER, AI_BY_HAND, AI_COPY_REFUSED, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GO_ON, AI_GUIDE,
 	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART,
 	AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE_EXAMPLE, AI_SEES, AI_SEES_TEXT, AI_SETUP_NOTE, AI_SET_UP, AI_STEPS, AI_STEP_ACCEPT,
-	AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, CLOSE_LABEL, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkPathNote, linkTitle, needsYou,
+	AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, COPIED_LABEL, COPY_LABEL, LINK_ROWS, RELAY_OS_LABEL, agentRelayLine, linkHint, linkPathNote, linkTitle, needsYou,
 	otherLine, relayNote, setupLines, type HintPart, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
@@ -37,29 +36,16 @@ const LINE_TONES: Record<Exclude<LinkUi["state"], "off">, readonly [string | und
 	no_path: ["err", "err"], old: ["none", "warn"], ended: [undefined, undefined],
 };
 
-/** Closes the panel; the focus goes back to the tile. */
-const close = () => {
-	uiAgentPanel(false);
-	document.getElementById("row-ai")?.focus({ preventScroll: true });
-};
-
 export function AgentPanel() {
-	const shown = useAndroidUi(agentShown);
 	const by = useAndroidUi((s) => agentOf(s).by);
 	return (
-		<section id="ai-panel" className="dbg ai-panel" role="region" aria-label={AI_LABEL} data-on={shown || undefined} inert={!shown}>
-			<div className="dbg-head">
-				<h2><BotIcon size={15} />{AI_LABEL}</h2>
-				<button type="button" className="cc-link dbg-close ai-close" onClick={close}>{CLOSE_LABEL}</button>
-			</div>
-			<div className="dbg-body">
-				<div className="dbg-pane" data-pane="ai">
-					<div className="ai-pane">
-						{by === "agent" ? <><Opened /><Sees /><Steps always /></> : <Mode />}
-					</div>
+		<div className="dbg-body">
+			<div className="dbg-pane" data-pane="ai">
+				<div className="ai-pane">
+					{by === "agent" ? <><Opened /><Sees /></> : <Mode />}
 				</div>
 			</div>
-		</section>
+		</div>
 	);
 }
 
@@ -109,7 +95,6 @@ function Mode() {
 			{layout === "connected" && link && (
 				<>
 					<StateLine link={link} />
-					<Steps always />
 					<Fold icon={<LinkIcon size={15} />} title={AI_FOLD_LINK}>
 						<LinkField link={link} />
 						<p className="relay-small">{AI_LINK_NOTE}</p>
@@ -119,7 +104,6 @@ function Mode() {
 					</Fold>
 				</>
 			)}
-			{layout !== "connected" && <Steps />}
 			{layout === "off" && <OwnPhones os={os} />}
 		</>
 	);
@@ -294,12 +278,11 @@ function stepIcon(s: AgentStep): ReactNode {
 	return <BotIcon size={14} />;
 }
 
-/** The Steps, newest first; while the AI drives, its newest step is marked now. Without `always`, none while it has no steps. */
-function Steps({ always }: { always?: boolean }) {
+/** The AI's steps, newest first (the bottom panel's AI steps tab); while the AI drives, its newest step is marked now. */
+export function Steps() {
 	const steps = useAndroidUi((s) => agentOf(s).steps);
 	const driving = useAndroidUi((s) => agentOf(s).state === "driving");
 	const now = driving ? steps.findIndex((s) => s.by === "ai") : -1;
-	if (!always && steps.length === 0) return null;
 	return (
 		<section className="ai-stepbox">
 			<h3 className="cc-group">{AI_STEPS}{steps.length > 0 && <> <span>{steps.length}</span></>}</h3>

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The workbench's look (android.html, after android.css): the colour tokens on #android for the light theme and on
-   :root[data-theme="dark"] #android for the dark one, the sizes of a wide page, the type, the buttons, the segmented
-   control, the signal LEDs and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a
+   :root[data-theme="dark"] #android for the dark one, the sizes, the frame (the top bar, the rail, the side panel, the
+   stage with the start block, the bottom panel and the status bar), the type, the buttons, the segmented control, the
+   signal LEDs and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a
    download's fill line, a done transfer; --ai the AI acts; --err crashes and errors; --warn warnings (--warn-text its
    words). */
 #android {
@@ -50,6 +51,172 @@
 #android[data-layout="wide"] {
 	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
+/* The phone layout: the rail is the bottom bar, the panels sheets over the stage. */
+#android[data-layout="stack"] { --tabs-h: 32px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px; }
+
+/* The frame. Wide: the top bar over the rail, the side panel (280 px while one shows: it pushes the stage, or lies over
+   its left edge, data-side), the stage over the bottom panel's tab row (a third of the room between the bars once the
+   bottom panel opens), and the status bar. The phone layout: the top bar, the notices, the stage, the tab row and the
+   rail as the bottom bar; its sheets (a panel, a pane) lie over the stage above the bar. */
+#android[data-layout="wide"] {
+	display: grid; grid-template-columns: var(--rail-w) auto minmax(0, 1fr);
+	grid-template-rows: var(--top-h) minmax(0, 1fr) var(--tabs-h) var(--status-h);
+	grid-template-areas: "top top top" "rail side stage" "rail side bottom" "status status status"; overflow: hidden;
+}
+#android[data-layout="wide"][data-bottom="open"] { grid-template-rows: var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h); }
+#android[data-layout="stack"] {
+	display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) var(--tabs-h) calc(var(--bar-h) + var(--sb));
+	grid-template-areas: "top" "notes" "stage" "bottom" "rail"; padding: var(--st) var(--sr) 0 var(--sl); overflow: hidden;
+}
+
+/* Type of the frame's parts: Geist 13 px, headings Geist 600 and tight. */
+#android :is(.b-top, .b-rail, .b-side, .b-stage, .b-bottom) { font: 400 13px/1.45 var(--font-sans); }
+:where(#android .b-side, #android .b-stage) :is(h1, h2, h3) { font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+
+/* The top bar: the brand row at the left (the wordmark, then its links in a row), Install APK at the right. */
+#android .b-top {
+	grid-area: top; position: relative; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
+	height: var(--top-h); padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--paper);
+}
+#android .b-top .android-landing-nav { container-type: normal; min-width: 0; }
+#android .b-top .android-brand-box { display: flex; align-items: center; gap: 14px; }
+#android .b-top .android-landing-links { display: flex; gap: 2px; }
+#android .b-top .android-link-tile { flex-direction: row; gap: 5px; height: 26px; padding: 0 8px; border-color: transparent; background: none; font-size: 12px; }
+#android .b-top .android-link-tile:hover { background: var(--sub-2); }
+#android .b-top-end { position: relative; display: flex; align-items: center; gap: 6px; }
+#android .b-top .android-apk-panel { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; translate: none; }
+#android[data-layout="stack"] .b-top { flex-wrap: wrap; height: auto; min-height: 44px; padding: 6px 8px; }
+
+/* The rail: the panels' buttons, their names under the icons; the open one raised with a bar at its left; Settings at
+   the foot. Off ones dim. Debug's red count, the AI's blue dot. */
+#android .b-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-right: 1px solid var(--line); background: var(--rail); }
+#android .b-rail-item {
+	position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 56px; padding: 7px 0 6px; border-radius: 8px;
+	font: 500 10px/1.1 var(--font-sans); color: var(--muted); cursor: pointer;
+}
+#android .b-rail-item:not(:disabled):hover { color: var(--ink); background: var(--sub-2); }
+#android .b-rail-item[data-on] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 2px rgba(0,0,0,.08), inset 0 0 0 1px var(--line); }
+#android .b-rail-item[data-on]::before { content: ""; position: absolute; left: -4px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--ink); }
+#android .b-rail-item:disabled { opacity: .4; cursor: default; }
+#android .b-rail-rule { margin-top: auto; }
+#android .b-rail-count {
+	position: absolute; top: 2px; right: 8px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px;
+	background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center;
+}
+#android .b-rail-dot { position: absolute; top: 6px; right: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--rail); }
+#android[data-layout="stack"] .b-rail {
+	flex-direction: row; justify-content: space-around; padding: 0 4px var(--sb); border-top: 1px solid var(--line); border-right: 0;
+}
+#android[data-layout="stack"] .b-rail-item { width: auto; flex: 1; }
+#android[data-layout="stack"] .b-rail-item[data-on]::before { inset: auto 12px -1px; width: auto; height: 2px; }
+#android[data-layout="stack"] .b-rail-rule { display: none; }
+
+/* The side panel: one region shown (data-on), its head (the name in caps, Close), its body scrolling. */
+#android .b-side { grid-area: side; display: flex; flex-direction: column; width: var(--panel-w); min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+#android:not([data-panel]) .b-side { display: none; }
+#android[data-layout="wide"][data-side="overlay"] .b-side {
+	position: absolute; z-index: 20; top: var(--top-h); bottom: var(--status-h); left: var(--rail-w); box-shadow: 8px 0 24px rgba(0,0,0,.12);
+}
+#android[data-layout="stack"] .b-side {
+	position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(var(--bar-h) + var(--sb)); width: auto; max-height: min(75dvh, calc(100dvh - 120px));
+	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.18);
+}
+#android .b-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#android .b-panel:not([data-on]) { display: none; }
+#android .b-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-soft); }
+#android .b-panel-head h2 { font: 600 10.5px/1 var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+#android .b-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 16px; overflow-y: auto; overscroll-behavior: contain; }
+#android .b-group { display: flex; flex-direction: column; gap: 12px; }
+#android .b-panel-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+#android .b-panel .ph { padding: 0; background: none; }
+#android .b-phone-name { font: 600 13px/1.3 var(--font-mono); }
+#android .b-row-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* The stage: the dot grid; the phone (#left) takes what the padding, the key pill and the legal line leave, so the
+   screen is chooseBench's size. Before Start the screen is the chosen phone's hatched outline. */
+#android .b-stage {
+	grid-area: stage; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+	padding: var(--stage-pad) var(--stage-pad) 0; background: var(--stage-dots), var(--stage); overflow: hidden;
+}
+#android #left { grid-area: auto; flex: 1 1 0; min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+#android #left[data-band]:not(:fullscreen) { padding-top: 56px; }
+#android #left[data-band]:not(:fullscreen) .ai-top { top: 0; left: 8px; right: 8px; }
+#android .android-frame { background: var(--bezel); }
+#android[data-phase="landing"] .android-frame { background: repeating-linear-gradient(-45deg, var(--sub-2) 0 6px, var(--sub) 6px 12px); box-shadow: inset 0 0 0 1px var(--line); }
+#android[data-phase="landing"] .android-screen { background: none; }
+#android[data-phase="landing"] #fb { visibility: hidden; }
+#android .b-nav {
+	flex: none; align-self: center; display: flex; align-items: center; gap: 2px; height: calc(var(--nav-h) - 10px); margin-block: 5px; padding: 0 3px;
+	border: 1px solid var(--line); border-radius: 999px; background: var(--paper); box-shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+#android .b-nav[data-landing] { visibility: hidden; }
+#android .b-nav-key { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 999px; font: 500 12px/1 var(--font-sans); color: var(--muted); cursor: pointer; }
+#android .b-nav-key:not(:disabled):hover { background: var(--sub-2); color: var(--ink); }
+#android .b-nav-key:disabled { opacity: .38; cursor: default; }
+/* The legal line in the room under the pill (the stage's bottom padding with it): small, dim, centred. */
+#android .b-stage .android-legal { flex: none; height: calc(var(--legal-h) + var(--stage-pad)); margin: 0; padding: 2px 0 0; overflow: hidden; font-size: 10px; line-height: 1.3; text-align: center; color: var(--faint); }
+#android .b-stage .android-legal p { margin: 0 0 2px; text-wrap: balance; }
+#android .b-stage .android-legal nav { justify-content: center; }
+#android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
+
+/* The start block, over the outline: the version line at its top, the headline and the lead for a first visit, Start
+   with its states at its foot; a sentence where the phone cannot run. */
+#android .b-startblock {
+	position: absolute; inset: 0; z-index: 1; container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+	gap: 10px; padding: 14px 12px 18px; text-align: center; color: var(--ink);
+}
+#android .b-start-line { color: var(--dim); }
+#android .b-start-head { display: flex; flex-direction: column; gap: 8px; }
+#android .b-start-headline { font-size: clamp(16px, 7cqw, 24px); font-weight: 600; letter-spacing: -.02em; line-height: 1.15; text-wrap: balance; }
+#android .b-start-lead { font-size: clamp(11px, 4.4cqw, 13px); line-height: 1.45; color: var(--muted); text-wrap: balance; }
+#android .b-start-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+#android .b-startblock .b-start { min-width: min(230px, 100%); max-width: 100%; }
+#android .b-start-l { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#android .b-start-sub { color: var(--dim); text-wrap: balance; }
+#android .b-start-says { font-size: 12.5px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
+#android .b-fill { display: block; width: min(230px, 100%); height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+#android .b-fill > i { display: block; width: calc(var(--p) * 1%); height: 100%; background: var(--ok); transition: width .2s linear; }
+
+/* The bottom panel: the tab row (caps, the shown one underlined), the panes under it at a third of the room between the
+   bars, cut off while it is closed; the terminal's pane keeps its size and only hides. */
+#android .b-bottom { grid-area: bottom; position: relative; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); background: var(--panel); }
+#android .b-tabs { display: flex; align-items: stretch; gap: 2px; height: calc(var(--tabs-h) - 1px); padding: 0 6px; }
+#android .b-tab { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font: 500 11px/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--dim); cursor: pointer; }
+#android .b-tab:not(:disabled):hover { color: var(--ink); }
+#android .b-tab[data-on] { color: var(--ink); }
+#android .b-tab[data-on]::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 1.5px; background: var(--ink); }
+#android .b-tab:disabled { opacity: .4; cursor: default; }
+#android .b-tab-n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center; }
+#android .b-pane {
+	position: absolute; left: 0; right: 0; top: calc(var(--tabs-h) - 1px); height: calc((100dvh - var(--top-h) - var(--status-h)) / 3 - var(--tabs-h));
+	overflow: auto; overscroll-behavior: contain; padding: 8px 12px;
+}
+#android .b-pane[data-pane="terminal"] { overflow: hidden; padding: 0; }
+#android .b-pane[data-pane="terminal"]:not([data-on]) { visibility: hidden; }
+#android .b-empty { color: var(--dim); }
+#android[data-layout="stack"] .b-pane {
+	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;
+	border-top: 1px solid var(--line); background: var(--panel);
+}
+#android[data-layout="stack"] .b-pane[data-pane="terminal"] { position: static; height: 0; border: 0; }
+#android[data-layout="stack"] #term-panel { display: none; }
+
+/* The status bar, in mono: the phone's box (dark on light, light on dark), the facts, the relay, then saved or not, the
+   bell and the command list's key at its right end. Not in the phone layout. */
+#android .b-status {
+	grid-area: status; display: flex; align-items: center; gap: 10px; min-width: 0; height: var(--status-h); padding: 0 4px 0 0;
+	border-top: 1px solid var(--line); background: var(--rail); color: var(--dim); white-space: nowrap; overflow: hidden;
+}
+#android .b-status-box { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; background: #18181b; color: #fff; font: inherit; cursor: pointer; }
+:root[data-theme="dark"] #android .b-status-box { background: #ededed; color: #0a0a0a; }
+#android .b-status-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#android .b-status-item { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 6px; font: inherit; color: inherit; cursor: pointer; }
+#android .b-status-item:not(:disabled):hover { color: var(--ink); }
+#android .b-status-end { display: flex; align-items: center; height: 100%; margin-left: auto; }
+#android[data-layout="stack"] .b-status { display: none; }
+
+/* The notices: over the stage's top right on a wide page (in the phone layout under the top bar). */
+#android[data-layout="wide"] .android-notes { position: absolute; z-index: 30; top: calc(var(--top-h) + 12px); right: 12px; width: min(380px, 40%); }
 
 /* Type: Geist Mono 11 px for sizes, numbers, ids and commands; labels in it upper case. */
 #android .b-mono { font: 400 11px/1.4 var(--font-mono); }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's adb tab: Allow adb, the relay's line with Check again (RelayLine.tsx), then the steps (the relay guide, adb connect
+// The Debug panel's adb part: Allow adb, the relay's line with Check again (RelayLine.tsx), then the steps (the relay guide, adb connect
 // on the tab's port with Copy, the install command), Android's question and the notes. The switch and Check again go
 // through adb's session (adbApi); the port is the relay's once it listens, else the tab's phone's own.
 import { useId } from "react";

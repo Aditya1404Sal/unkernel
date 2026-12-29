@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Debug panel's Live log tab: one app's lines from the panel's session (debugApi), its picker, filter, Pause and
+// The bottom panel's Logcat tab (BottomPanel.tsx): one app's lines from the panel's session (debugApi), its picker, filter, Pause and
 // Clear; the newest matching lines (logView), kept scrolled to the newest unless the person scrolled up.
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { logView } from "../../android-logcat.ts";
-import { debugApi, debugShown, phoneDebugOf, useAndroidUi, type AppRef, type LogLine } from "../../android-ui.ts";
+import { debugApi, logcatShown, phoneDebugOf, useAndroidUi, type AppRef, type LogLine } from "../../android-ui.ts";
 import {
 	CLEAR_LABEL, LOG_APP_LABEL, LOG_FILTER, LOG_FILTER_LABEL, LOG_LINES_LABEL, LOG_LIVE, LOG_NO_APP, LOG_NONE, LOG_NONE_MATCH, LOG_NOTE, LOG_PAUSED, LOG_PICK_APP,
 	PAUSE_LABEL, RESUME_LABEL, logAppNote, logAppOption,
@@ -18,7 +18,7 @@ export function LogPane() {
 	const log = useAndroidUi((s) => phoneDebugOf(s).log);
 	const app = useAndroidUi((s) => phoneDebugOf(s).app);
 	const apps = useAndroidUi((s) => phoneDebugOf(s).apps);
-	const shown = useAndroidUi(debugShown);
+	const shown = useAndroidUi(logcatShown);
 	const view = useMemo(() => logView(log.lines, log.filter), [log.lines, log.filter]);
 	// The app under test first, then the other apps (and the app followed, should no list have it).
 	const options = useMemo(() => {
