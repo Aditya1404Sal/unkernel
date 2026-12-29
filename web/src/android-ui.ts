@@ -23,7 +23,7 @@
 // the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
 // runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire;
 // its dialog (switchProgress) is switchFlow's. The CPU count and the counts #cpus offers (cpus, cpusOffered) are
-// android.ts's (uiCpus); New phone's CPUs (CpuSeg.tsx) picks through #cpus (pickCpus).
+// android.ts's (uiCpus); the 4 | 8 control (CpuSeg.tsx) picks through #cpus (pickCpus).
 // The Debug panel's state (debug) is per phone, keyed by the tab's phone number (debug.phone); its sessions write it
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it

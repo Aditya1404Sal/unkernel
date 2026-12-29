@@ -20,7 +20,7 @@ export function AndroidSwitch({ running }: { running?: boolean }) {
 	// Each id written out: a template would make "android-" a prefix that every android-* id passes (android-ids.test.ts).
 	return (
 		<>
-			<div role="radiogroup" aria-label="Android version" className={running ? "android-seg" : "b-vlist"}>
+			<div role="radiogroup" aria-label="Android version" className={running ? "b-seg" : "b-vlist"}>
 				{versions.includes("15") && <Item id="android-15" v="15" kind="full" running={running} off={off} />}
 				{versions.includes("16") && <Item id="android-16" v="16" kind="full" running={running} off={off} />}
 				{versions.includes("17") && <Item id="android-17" v="17" kind="full" running={running} off={off} />}
@@ -39,7 +39,7 @@ function Item({ id, v, kind, running, off }: { id: string; v: AndroidVersion; ki
 	const picked = useAndroidUi((s) => (running ? s.android === v : s.android === v && s.kind === kind && !stageContinues(s)));
 	const item = phoneItem(v, kind, kind === "lite" ? PHONE_KINDS.lite : FULL_MEMORY_MIB ?? PHONE_KINDS.full);
 	return (
-		<button id={id} type="button" role="radio" aria-checked={picked} className={running ? "android-seg-item" : "b-vitem"} disabled={off}
+		<button id={id} type="button" role="radio" aria-checked={picked} className={running ? undefined : "b-vitem"} disabled={off}
 			aria-label={running ? undefined : `Android ${v}, ${item.words}, ${item.size}`} onClick={() => (running ? chooseAndroid(v) : pickNewPhone(v, kind))}>
 			{running ? v : <><span className="b-vitem-n">{item.n}</span><span className="b-vitem-w">{item.words}</span><span className="b-vitem-t">{item.size}</span></>}
 		</button>

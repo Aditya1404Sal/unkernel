@@ -163,3 +163,29 @@ test("a Kind change: the next load starts at once on the other kind, as a screen
 	assert.deepEqual([local.m.get("wasmdroid.kind"), session.m.get(NEXT_KEY), went.length], ["lite", "start", 1]);
 	assert.ok(!went[0]!.includes("cpus="), "the kind's own CPUs");
 });
+
+test("settings: CPUs is New phone's 4 | 8 view of #cpus, which stays one hidden select", (t) => {
+	t.after(reset);
+	androidUi.set({ ...RUNS, cpus: 4, cpusOffered: [4, 8] });
+	const html = draw();
+	assert.equal(html.match(/<select id="cpus"[^>]*>/g)?.length, 1);
+	assert.match(/<select id="cpus"[^>]*>/.exec(html)![0], /\shidden=""/);
+	const seg = /<div role="radiogroup" aria-label="CPUs" class="b-seg">(.*?)<\/div>/.exec(html)?.[1] ?? "";
+	assert.deepEqual([...seg.matchAll(/aria-checked="(\w+)"[^>]*>(\d)</g)].map((m) => [m[2], m[1]]), [["4", "true"], ["8", "false"]]);
+	// Before Start too: the select is outside any condition.
+	androidUi.set(LANDS);
+	assert.match(draw(), /<select id="cpus"/);
+});
+
+test("settings: every segmented control is the raised .b-seg", (t) => {
+	t.after(reset);
+	androidUi.set(RUNS);
+	const html = draw();
+	assert.equal(html.match(/class="b-seg"/g)?.length, 5, "Android, CPUs, Screen, Kind, Theme");
+	assert.ok(!/android-seg/.test(html), "none of the old flat look");
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
+	assert.ok(!/#android-settings[^{]*android-seg/.test(bench), "no flat tint left for them");
+	// Theme's chosen part is a label around its radio: raised as the buttons' is.
+	assert.match(bench, /\n#android \.b-seg > label:has\(:checked\) \{ background: var\(--paper\); color: var\(--ink\); box-shadow: 0 1px 2px rgba\(0,0,0,\.15\); \}/);
+	assert.match(bench, /\n:root\[data-theme="dark"\] #android \.b-seg > label:has\(:checked\) \{ background: #262626; \}/);
+});

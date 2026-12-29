@@ -259,9 +259,9 @@ test("phones: the saved phones' list keeps its height in the scrolling panel, so
 	assert.equal(decls("#android .b-panel .ph").flex, "none");
 });
 
-test("touch: Settings' search, rows, CPUs and screen sizes keep their target size", () => {
+test("touch: Settings' search, rows and segmented controls keep their target size", () => {
 	const media = /@media \(pointer: coarse\) \{\n\t#android #android-settings ([\s\S]*?)\n\}/.exec(bench)?.[0] ?? "";
 	const coarse = rules(media.slice(media.indexOf("{") + 1));
-	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn, select.field)")?.decls["min-height"], "var(--hit)");
-	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .android-res .android-seg-item")?.decls.height, "calc(var(--hit) - 6px)");
+	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn)")?.decls["min-height"], "var(--hit)");
+	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .b-seg > *")?.decls.height, "calc(var(--hit) - 4px)");
 });

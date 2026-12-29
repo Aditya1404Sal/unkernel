@@ -1357,8 +1357,8 @@ test("phones: before Start the panel shows the receive card first, then Recent, 
 	// New phone: its label, the versions as a list, then Screen and CPUs, segmented.
 	const np = fnBody(panel, "function NewPhone(");
 	ordered(np, ["{NEW_PHONE_LABEL}</h3>", "<AndroidSwitch />", "<ResSwitch />", "<CpuSeg />"]);
-	assert.match(component("ResSwitch.tsx"), /<div role="radiogroup" aria-label="Screen size" className=\{running \? "android-seg" : "b-seg"\}>/);
-	assert.match(component("AndroidSwitch.tsx"), /<div role="radiogroup" aria-label="Android version" className=\{running \? "android-seg" : "b-vlist"\}>/);
+	assert.match(component("ResSwitch.tsx"), /<div role="radiogroup" aria-label="Screen size" className="b-seg">/);
+	assert.match(component("AndroidSwitch.tsx"), /<div role="radiogroup" aria-label="Android version" className=\{running \? "b-seg" : "b-vlist"\}>/);
 	// Saved phones, then Load from file at the foot.
 	assert.match(component("PhonesDrawer.tsx"), /<span id="phones-drawer-label" className="b-label">\{landing \? PHONES_LABEL : OTHER_PHONES_LABEL\}<\/span>/);
 	assert.match(panel, /<div className="b-panel-foot android-save-slot" hidden=\{hidden\}>/);

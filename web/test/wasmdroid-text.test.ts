@@ -1017,7 +1017,7 @@ test("the settings' Phone group: Android (where more than one version is served)
 	const pop = src("SettingsPanel.tsx");
 	const at = pop.indexOf("<Group title={PHONE_LABEL}");
 	const card = pop.slice(at, pop.indexOf("</Group>", at));
-	ordered(card, ["<AndroidSwitch running />", '<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", "{KIND_LABEL}", '<p className="b-warn-line"', 'id="look-label"']);
+	ordered(card, ["<AndroidSwitch running />", "<CpuSeg />", '<select id="cpus" className="field h-7 px-2" hidden disabled />', "<ResSwitch running />", "{KIND_LABEL}", '<p className="b-warn-line"', 'id="look-label"']);
 	assert.equal(card.match(/className="cc-card-row"/g)?.length, 5);
 	assert.match(pop, /const versionRow = useAndroidUi\(\(s\) => s\.phase === "phone" && s\.versions\.length > 1\);/);
 	assert.match(pop, /const kindRow = useAndroidUi\(\(s\) => s\.phase === "phone" && hasPhoneRow\(s\.android\)\);/);

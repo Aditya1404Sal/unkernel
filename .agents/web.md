@@ -3053,7 +3053,8 @@ panel's rows, tiles and settings with their components.
     version switch where more than one version is served; a pick asks first,
     `AndroidQuestion.tsx` `#android-ask`: Save and switch
     `#android-ask-save`, Switch `#android-ask-switch`, Cancel
-    `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select), Screen,
+    `#android-ask-cancel` or Esc), CPUs (`CpuSeg.tsx`'s 4 | 8, a view of
+    the hidden native select `#cpus`), Screen,
     Kind (17 while a phone runs; Restart's question, then `restartAsKind`),
     the amber restart line and Theme (Auto, Dark, Light). This browser: each
     served version's download with its size (`storedBytes`, read while the

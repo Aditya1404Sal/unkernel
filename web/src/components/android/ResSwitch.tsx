@@ -19,9 +19,9 @@ export function ResSwitch({ running }: { running?: boolean }) {
 	if (!has1440) return null;
 	return (
 		<div className={running ? "android-res" : "b-res"}>
-			<div role="radiogroup" aria-label="Screen size" className={running ? "android-seg" : "b-seg"}>
+			<div role="radiogroup" aria-label="Screen size" className="b-seg">
 				{sizes.map(({ res: value, label }) => (
-					<button key={value} id={`res-${value}`} type="button" role="radio" aria-checked={res === value} className={running ? "android-seg-item" : undefined} disabled={sizeOff(kind, value)}
+					<button key={value} id={`res-${value}`} type="button" role="radio" aria-checked={res === value} disabled={sizeOff(kind, value)}
 						aria-label={running ? undefined : label} onClick={() => { const pick = resPress(kind, value); if (pick) (!running ? setRes(pick) : pick !== res && androidUi.set({ restartAsk: { res: pick } })); }}>
 						{running ? label : value}
 					</button>

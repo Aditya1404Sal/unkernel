@@ -13,7 +13,7 @@ import { sharedCircle } from "../../shared-circle.ts";
 import { hasPhoneRow } from "../../wasmdroid-kind.ts";
 import { storedBytes } from "../../wasmdroid-store.ts";
 import {
-	APP_WORKS_LABEL, CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_EVERYTHING_LABEL, DELETE_LABEL, DETAILS_LABEL, DOWNLOAD_FIRST, KIND_FULL, KIND_LABEL, KIND_LITE, LEGAL_LINK,
+	APP_WORKS_LABEL, CANCEL_LABEL, CPUS_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_EVERYTHING_LABEL, DELETE_LABEL, DETAILS_LABEL, DOWNLOAD_FIRST, KIND_FULL, KIND_LABEL, KIND_LITE, LEGAL_LINK,
 	LICENCES_LINK, NEWS_LABEL, NO_STORAGE, PHONE_LABEL, PHONE_RESTART_NOTE, REPORT_PROBLEM_LABEL, SAVED_PHONES_ROW, SETTINGS_SEARCH_LABEL, SETTINGS_WORDS, THEME_LABEL,
 	THIS_BROWSER_LABEL, canDelete, deleteAsk, deleteSavesLine, downloadName, savedTotal, settingsNone, sizeText,
 } from "../../wasmdroid-text.ts";
@@ -21,6 +21,7 @@ import type { Variant } from "../../wasmdroid-visit.ts";
 import { SITE } from "../../wasmdroid.ts";
 import { ChevronIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
+import { CpuSeg } from "./CpuSeg.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { openedBy } from "./sheet-focus.ts";
@@ -131,17 +132,19 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 				<div className="cc-card">
 					{versionRow && <div className="cc-card-row" data-row="android" hidden={!show.android}><span>Android</span><AndroidSwitch running /></div>}
 					<div className="cc-card-row" data-row="cpus" hidden={!show.cpus}>
-						<label htmlFor="cpus">CPUs</label>
-						<select id="cpus" className="field h-7 px-2" disabled />
+						<span>{CPUS_LABEL}</span>
+						<CpuSeg />
+						{/* What android.ts fills and wires: CpuSeg shows it and picks through it. */}
+						<select id="cpus" className="field h-7 px-2" hidden disabled />
 					</div>
 					{/* The New phone group has its own switch: one mounted at a time, so its ids stay unique. */}
 					{screen && <div className="cc-card-row" data-row="screen" hidden={!show.screen}><span>Screen</span><ResSwitch running /></div>}
 					{kindRow && (
 						<div className="cc-card-row" data-row="kind" hidden={!show.kind}>
 							<span>{KIND_LABEL}</span>
-							<div role="radiogroup" aria-label={KIND_LABEL} className="android-seg">
+							<div role="radiogroup" aria-label={KIND_LABEL} className="b-seg">
 								{KINDS.map(([value, label]) => (
-									<button key={value} type="button" role="radio" aria-checked={kind === value} className="android-seg-item"
+									<button key={value} type="button" role="radio" aria-checked={kind === value}
 										onClick={() => { if (value !== kind) androidUi.set({ restartAsk: { kind: value } }); }}>{label}</button>
 								))}
 							</div>
@@ -150,9 +153,9 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 					<p className="b-warn-line" hidden={!(show.cpus || show.screen || show.kind)}>{PHONE_RESTART_NOTE}</p>
 					<div role="radiogroup" aria-labelledby="look-label" className="cc-card-row" data-row="theme" hidden={!show.theme}>
 						<span id="look-label">{THEME_LABEL}</span>
-						<span className="android-seg">
+						<span className="b-seg">
 							{LOOKS.map(([value, label]) => (
-								<label key={value} className="android-seg-item">
+								<label key={value}>
 									<input id={`look-${value}`} name="look" type="radio" value={value} checked={look === value} onChange={pick} className="sr-only" />
 									{label}
 								</label>

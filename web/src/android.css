@@ -760,7 +760,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-apk-panel h3 { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--color-fg); }
 .android-apk-panel ul { padding-left: 1.15em; list-style: disc; }
 .android-apk-panel .btn { align-self: flex-end; margin-top: 6px; }
-/* Look and Screen: radio inputs (keys and screen readers use them, sr-only) or radio buttons, as a segmented control. */
+/* Radio buttons as a segmented control (Debug's Device). */
 .android-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: 8px; font-family: var(--font-sans); }
 .android-seg-item {
 	display: flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 6px;
@@ -769,16 +769,12 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-seg-item:hover { color: var(--color-fg); }
 /* The Android switch is off while a share is pending or arriving (AndroidSwitch.tsx). */
 .android-seg-item:disabled { opacity: .5; cursor: default; }
-.android-seg-item:has(:checked) { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
-.android-seg-item:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (pointer: coarse) {
 	.cc-link { min-height: var(--hit); }
 	/* Touch-sized in both layouts (a tablet can be wide); the wide tiles' rule wins for Restart. */
 	#android-settings .btn { height: var(--hit); padding-inline: var(--hit-pad); }
 	.android-seg-item { height: calc(var(--hit) - 6px); padding-inline: 14px; }
 }
-/* iOS zooms into a field under 16 px when it takes the focus. */
-@supports (-webkit-touch-callout: none) { #cpus { font-size: 16px; } }
 
 /* The side panels' Close (SidePanel.tsx) and Debug's body (DebugPanel.tsx), which scrolls inside the panel. */
 .dbg-close { margin-left: 0; }
