@@ -2965,11 +2965,15 @@ panel's rows, tiles and settings with their components.
     too) and Refresh before Close. The phone's shared folders are a tree:
     Download, DCIM with Camera under it, Pictures, Documents, Music and
     Movies, each with its count and size (`folderLine`: "3 files · 12.4
-    MB", or "empty"). A folder opens in place, one at a time, its files
-    under it (the name, then the sub-path, size and age). A hover or the
-    focus on a row shows Get on a file and Get as .zip on a folder that
-    holds files over its size (always shown where nothing hovers; an
-    empty folder has none). The room left and the
+    MB", "1 file · 48 MB" with a whole ".0" left out, or "empty"). A
+    folder opens in place, one at a time, its files under it (the name,
+    then the sub-path, size and age). DCIM shows Camera's line and folds
+    open to show Camera (`filesDcimOpen`; closing it closes an open
+    Camera); its Get as .zip is Camera's. A hover or the focus on a row
+    shows Get on a file and Get as .zip on a folder that holds files over
+    its size (always shown where nothing hovers; an empty folder has
+    none); a running one stays shown, reading "Getting…" (`aria-busy`,
+    `filesZip`). The room left and the
     keep note are under the tree; the drop area `#files-drop` ("Drop
     files here · They go to Download · or choose files") is at the foot.
   - Debug (`DebugPanel.tsx`): the Device and adb panes; at its foot the
@@ -3553,8 +3557,11 @@ panel's rows, tiles and settings with their components.
   (`listShared`: up to 3 subfolders deep, no dot files, the newest 500; a
   subfolder find cannot read is left out and logged; the counts follow
   the same rule). Get saves one file, Get as .zip a folder's files as a
-  stored zip (the open folder's list, else the folder listed first; no
-  zip64; at most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries): the
+  stored zip (the open folder's list when it shows them all, else the
+  folder listed first, past the list's 500 up to `ZIP_MAX_ENTRIES`; no
+  zip64; at most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries; a
+  zip that limit cuts says "the newest N of M files" on the status line
+  `files` and in the HUD, in the warning tone): the
   listed sizes are checked first and the read stops once it passes the
   cap (a file that grew since the list), and a path that is no plain
   file now is refused before any read. A file's path is one argument of

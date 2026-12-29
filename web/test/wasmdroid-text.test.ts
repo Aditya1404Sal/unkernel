@@ -727,12 +727,15 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });
 
-import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText } from "../src/wasmdroid-text.ts";
+import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText, zipCut } from "../src/wasmdroid-text.ts";
 
 test("files: the files portal's copy, word for word", () => {
 	assert.deepEqual(hudText({ kind: "in", names: ["trip-notes.pdf"] }), { title: "◇ TRANSFER COMPLETE ◇", line: "trip-notes.pdf → DOWNLOADS", tap: true, tone: "ok" });
 	assert.equal(hudText({ kind: "in", names: ["a", "b", "c"] }).line, "3 FILES → DOWNLOADS");
 	assert.deepEqual(hudText({ kind: "out", name: "photo.jpg" }), { title: "◇ TRANSFER COMPLETE ◇", line: "photo.jpg → YOUR COMPUTER", tap: false, tone: "ok" });
+	// A zip a limit cut: the newest N of M, in the warning tone.
+	assert.deepEqual(hudText({ kind: "out", name: "phone-Download.zip", cut: { n: 65534, of: 70000 } }), { title: "◇ TRANSFER COMPLETE ◇", line: "THE NEWEST 65534 OF 70000 FILES → YOUR COMPUTER", tap: false, tone: "warn" });
+	assert.equal(zipCut(65534, 70000), "the newest 65534 of 70000 files");
 	assert.deepEqual(hudText({ kind: "cancelled", k: 1, n: 3 }), { title: "◇ TRANSFER CANCELLED ◇", line: "1 OF 3 FILES IN DOWNLOADS", tap: false, tone: "ok" });
 	assert.deepEqual(hudText({ kind: "failed", short: FILES_SHORT.room }), { title: "◇ TRANSFER FAILED ◇", line: "NOT ENOUGH ROOM IN THE PHONE", tap: false, tone: "warn" });
 	assert.deepEqual(portalSending(2, 3, "holiday.mp4", 61, 100), ["SENDING 2 OF 3", "holiday.mp4 · 61%"]);

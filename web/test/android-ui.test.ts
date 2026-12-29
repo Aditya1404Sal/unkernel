@@ -366,11 +366,11 @@ test("shareRuns: true while a share saves, waits, shows words or sends; false on
 	uiShare(null);
 });
 
-test("the files fields: the portal closed, no HUD, Files shut with Download open in it, no list or folders read, no tile label, no Save running, no files API", () => {
+test("the files fields: the portal closed, no HUD, Files shut with Download open in it and DCIM closed, no list or folders read, no tile label, no Save or zip running, no files API", () => {
 	const s = androidUi.get();
 	assert.deepEqual(
-		[s.portal, s.hud, filesShown(s), s.filesTab, s.filesList, s.filesFolders, s.filesTile, s.filesSaving, filesApi()],
-		[{ kind: "closed" }, null, false, "Download", null, null, null, null, null],
+		[s.portal, s.hud, filesShown(s), s.filesTab, s.filesDcimOpen, s.filesList, s.filesFolders, s.filesTile, s.filesSaving, s.filesZip, filesApi()],
+		[{ kind: "closed" }, null, false, "Download", false, null, null, null, null, null, null],
 	);
 	const api: FilesApi = { take() {}, cancel() {}, list() {}, refresh() {}, save() {}, saveAll() {}, openDownloads() {} };
 	setFilesApi(api);

@@ -153,7 +153,7 @@ export interface FilesApi {
 	refresh(): void;
 	/** Saves one listed file to the computer. */
 	save(f: SharedFile): void;
-	/** Saves a folder's files as one .zip: the open folder's list, else the folder listed first. */
+	/** Saves a folder's files as one .zip: the open folder's whole list, else the folder listed first (up to ZIP_MAX_ENTRIES). */
 	saveAll(tab: FilesTab): void;
 	/** The HUD's tap: Download opens on the phone, then the HUD goes. */
 	openDownloads(): void;
@@ -388,6 +388,8 @@ export interface AndroidUi {
 	hud: HudUi | null;
 	/** The tree's open folder (null: none) and its list (null: not read yet); filesShown says whether the panel is open. */
 	filesTab: FilesTab | null;
+	/** DCIM is open in the tree, showing Camera under it. */
+	filesDcimOpen: boolean;
 	filesList: FilesListUi | null;
 	/** The tree's six folders (null: not read yet). */
 	filesFolders: FoldersUi | null;
@@ -395,6 +397,8 @@ export interface AndroidUi {
 	filesTile: string | null;
 	/** The path a Save reads now (Save all: each in turn), else null. */
 	filesSaving: string | null;
+	/** The folder a Get as .zip runs for, from the press to its end, else null. */
+	filesZip: FilesTab | null;
 	/** The root terminal (TermUi). */
 	term: TermUi;
 	/** The visit's Android version, the versions the page serves (ascending), and the landing's Screen note for them (setNote; null: none). */
@@ -449,7 +453,7 @@ export const androidUi = createStore<AndroidUi>({
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
-	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null,
+	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
@@ -855,7 +859,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
 export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
 /** The Files fields; `filesOpen` opens the Files panel (uiPanel: one at a time) or closes it. */
-export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" | "filesList" | "filesFolders" | "filesTile" | "filesSaving"> & { filesOpen: boolean }>) {
+export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" | "filesDcimOpen" | "filesList" | "filesFolders" | "filesTile" | "filesSaving" | "filesZip"> & { filesOpen: boolean }>) {
 	androidUi.set((s) => ({ ...f, ...(filesOpen === undefined ? {} : filesOpen ? panelPatch(s, "files") : panelClosed(s, "files")) }));
 }
 /**

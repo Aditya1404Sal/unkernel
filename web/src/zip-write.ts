@@ -13,6 +13,8 @@ export class ZipRefused extends Error {}
 
 // The values web/src/zip-read.ts treats as zip64 markers: reaching them is refused.
 const MAX_ENTRIES = 0xffff;
+/** The most files one zip holds. */
+export const ZIP_MAX_ENTRIES = MAX_ENTRIES - 1;
 const MAX_ARCHIVE = 0xffffffff;
 const LOCAL_LEN = 30, CENTRAL_LEN = 46, END_LEN = 22;
 
@@ -49,7 +51,7 @@ async function crcOf(blob: Blob): Promise<number> {
 }
 
 export async function storedZip(entries: readonly ZipInput[]): Promise<Blob> {
-	if (entries.length >= MAX_ENTRIES) throw new ZipRefused("too many files for one zip");
+	if (entries.length > ZIP_MAX_ENTRIES) throw new ZipRefused("too many files for one zip");
 	const names = entries.map((e) => {
 		if (badName(e.name)) throw new ZipRefused(`a name the zip cannot hold: ${e.name}`);
 		const b = new TextEncoder().encode(e.name);

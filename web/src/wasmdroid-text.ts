@@ -763,15 +763,19 @@ export const sendingTile = (got: number, total: number) => `Sending ${pct(got, t
 
 export type HudFor =
 	| { kind: "in"; names: readonly string[] }
-	| { kind: "out"; name: string }
+	| { kind: "out"; name: string; cut?: { n: number; of: number } }
 	| { kind: "cancelled"; k: number; n: number }
 	| { kind: "failed"; short: string };
 export const HUD_TAP = "TAP TO OPEN";
+/** A zip that a limit cut: the newest n of the folder's `of` files. */
+export const zipCut = (n: number, of: number) => `the newest ${n} of ${of} files`;
 /** The HUD after a transfer: its title, its line, whether it offers HUD_TAP, and its tone. */
 export function hudText(h: HudFor): { title: string; line: string; tap: boolean; tone: "ok" | "warn" } {
 	switch (h.kind) {
 		case "in": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.names.length === 1 ? h.names[0] : `${h.names.length} FILES`} → DOWNLOADS`, tap: true, tone: "ok" };
-		case "out": return { title: "◇ TRANSFER COMPLETE ◇", line: `${h.name} → YOUR COMPUTER`, tap: false, tone: "ok" };
+		case "out": return h.cut
+			? { title: "◇ TRANSFER COMPLETE ◇", line: `${zipCut(h.cut.n, h.cut.of).toUpperCase()} → YOUR COMPUTER`, tap: false, tone: "warn" }
+			: { title: "◇ TRANSFER COMPLETE ◇", line: `${h.name} → YOUR COMPUTER`, tap: false, tone: "ok" };
 		case "cancelled": return { title: "◇ TRANSFER CANCELLED ◇", line: `${h.k} OF ${h.n} FILES IN DOWNLOADS`, tap: false, tone: "ok" };
 		case "failed": return { title: "◇ TRANSFER FAILED ◇", line: h.short, tap: false, tone: "warn" };
 	}
@@ -797,8 +801,9 @@ export const SAVING_LABEL = "Saving…";
 // The Files panel's tree: the six folders (Camera under DCIM), each with its count and size, files under an open one.
 export const FILES_TREE_LABEL = "The phone's folders";
 export const DCIM_LABEL = "DCIM";
-/** A folder's line in the tree: its files and their size, or "empty". */
-export const folderLine = (f: { count: number; bytes: number }) => (f.count === 0 ? "empty" : `${f.count} ${f.count === 1 ? "file" : "files"} · ${fileSizeText(f.bytes)}`);
+/** A folder's line in the tree: its files and their size (a whole ".0" left out), or "empty". */
+export const folderLine = (f: { count: number; bytes: number }) =>
+	(f.count === 0 ? "empty" : `${f.count} ${f.count === 1 ? "file" : "files"} · ${fileSizeText(f.bytes).replace(/\.0 /, " ")}`);
 export const GET_LABEL = "Get";
 export const GET_ZIP_LABEL = "Get as .zip";
 export const GETTING_LABEL = "Getting…";

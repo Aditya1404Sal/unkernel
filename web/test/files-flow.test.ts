@@ -12,15 +12,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
-import { Cancelled, FILES_MARGIN, TooBigToRead, type FolderCount, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
+import { Cancelled, FILES_MARGIN, LIST_MAX, TooBigToRead, type FolderCount, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
 import {
 	FILES_EMPTY, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_TABS, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread,
-	saveFailed, saveRoomLost, tooBigText, type FilesTab,
+	saveFailed, saveRoomLost, tooBigText, zipCut, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { zipDirectory, zipEntryStream } from "../src/zip-read.ts";
+import { ZIP_MAX_ENTRIES } from "../src/zip-write.ts";
 
 const VM = {} as KernelHandle;
 const MiB = 1048576;
@@ -58,7 +59,7 @@ function fakeGuest() {
 		/** Held reads and lists, answered by the test. */
 		heldReads: false,
 		readsWaiting: [] as Array<() => void>,
-		lists: [] as Array<{ tab: FilesTab; answer(l: SharedList | Error): void }>,
+		lists: [] as Array<{ tab: FilesTab; max: number | undefined; answer(l: SharedList | Error): void }>,
 		/** Held reads of the six folders, answered by the test. */
 		folders: [] as Array<{ answer(f: readonly FolderCount[] | Error): void }>,
 		openWaits: null as Promise<void> | null,
@@ -90,8 +91,8 @@ function fakeGuest() {
 			if (b instanceof Error) throw b;
 			return b;
 		},
-		listShared: (_v: KernelHandle, tab: FilesTab) => new Promise<SharedList>((resolve, reject) => {
-			g.lists.push({ tab, answer: (l) => (l instanceof Error ? reject(l) : resolve(l)) });
+		listShared: (_v: KernelHandle, tab: FilesTab, max?: number) => new Promise<SharedList>((resolve, reject) => {
+			g.lists.push({ tab, max, answer: (l) => (l instanceof Error ? reject(l) : resolve(l)) });
 		}),
 		listFolders: () => new Promise<readonly FolderCount[]>((resolve, reject) => {
 			g.folders.push({ answer: (f) => (f instanceof Error ? reject(f) : resolve(f)) });
@@ -110,7 +111,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 /** A flow on a fresh store, with mock timers from t = 0, its options recorded. */
 function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy?: () => string | undefined; ready?: boolean } = {}) {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null }));
+	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null }));
 	const g = fakeGuest();
 	const status: Record<string, string> = {};
 	const lines: Array<[string, string | null]> = [];
@@ -131,7 +132,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	});
 	t.after(() => {
 		off();
-		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null }));
+		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null }));
 	});
 	const o: FilesOptions = {
 		status: (k, v) => {
@@ -982,6 +983,90 @@ test("out: Get as .zip on a folder that is not open lists it first, then zips it
 	await flush();
 	assert.equal(h.status.files, `not saved: ${saveFailed("phone-Documents.zip", FILES_EMPTY)}`);
 	assert.equal(h.downloads.length, 1);
+});
+
+test("out: Get as .zip zips every file past the list's 500: an open folder showing 500 of 700 is listed again up to ZIP_MAX_ENTRIES, and all 700 are zipped", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const all: SharedFile[] = Array.from({ length: 700 }, (_, i) => ({ path: `${D}/f${i}.txt`, rel: `f${i}.txt`, size: 1, mtime: 700 - i }));
+	for (const f of all) h.g.blobs.set(f.path, new Blob(["x"]));
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: all.slice(0, LIST_MAX), more: 200, guestNow: 0, at: 0 } });
+	h.f.saveAll("Download");
+	assert.deepEqual(h.g.lists.map((l) => [l.tab, l.max]), [["Download", ZIP_MAX_ENTRIES]], "the shown 500 are not all: listed again");
+	h.g.lists[0]!.answer({ files: all, more: 0, guestNow: 1 });
+	// 700 reads and a zip of 700: more turns than one flush.
+	for (let i = 0; i < 100 && !h.downloads.length; i++) await flush();
+	assert.equal(h.g.reads.length, 700);
+	assert.equal((await zipDirectory(h.downloads[0]!.blob)).length, 700);
+	assert.equal(h.status.files, "saved phone-Download.zip, 0.1 MiB (0.0 s)");
+	assert.equal(h.f.runs[0]!.cut, undefined);
+	h.tick(MOVE.flyMs);
+	assert.equal(pick(androidUi.get().hud)?.line, "phone-Download.zip → YOUR COMPUTER");
+	h.tick(MOVE.closeMs);
+	// A folder that is not open is listed up to ZIP_MAX_ENTRIES too, never LIST_MAX.
+	h.f.saveAll("Music");
+	assert.deepEqual(h.g.lists.map((l) => [l.tab, l.max]).at(-1), ["Music", ZIP_MAX_ENTRIES]);
+});
+
+test("out: a Get as .zip cut by the zip's entry limit says the newest N of M in the files line and the HUD", async (t) => {
+	const h = harness(t);
+	const P = "/storage/emulated/0/Pictures";
+	const four: SharedFile[] = Array.from({ length: 4 }, (_, i) => ({ path: `${P}/p${i}.png`, rel: `p${i}.png`, size: 2, mtime: 9 - i }));
+	for (const f of four) h.g.blobs.set(f.path, new Blob(["pp"]));
+	h.f.saveAll("Pictures");
+	h.g.lists[0]!.answer({ files: four, more: 3, guestNow: 1 });
+	await flush();
+	assert.equal((await zipDirectory(h.downloads[0]!.blob)).length, 4);
+	assert.deepEqual(h.f.runs[0]!.cut, { n: 4, of: 7 });
+	assert.equal(h.status.files, `saved phone-Pictures.zip, 0.0 MiB (0.0 s): ${zipCut(4, 7)}`);
+	assert.equal(zipCut(4, 7), "the newest 4 of 7 files");
+	h.tick(MOVE.flyMs);
+	assert.deepEqual(pick(androidUi.get().hud), { title: "◇ TRANSFER COMPLETE ◇", line: "THE NEWEST 4 OF 7 FILES → YOUR COMPUTER", tap: false, tone: "warn", where: "stage" });
+});
+
+test("out: a running Get as .zip marks its folder (filesZip) until it ends, done or failed; a refused one never does", async (t) => {
+	const h = harness(t);
+	const M = "/storage/emulated/0/Movies";
+	const a: SharedFile = { path: `${M}/a.mp4`, rel: "a.mp4", size: 1, mtime: 1 };
+	h.g.blobs.set(a.path, new Blob(["a"]));
+	h.g.heldReads = true;
+	uiFiles({ filesTab: "Movies", filesList: { tab: "Movies", state: "ok", files: [a], more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Movies");
+	assert.equal(androidUi.get().filesZip, "Movies", "from the press");
+	await flush();
+	assert.equal(androidUi.get().filesZip, "Movies", "while it reads");
+	h.g.readsWaiting.shift()!();
+	await flush();
+	assert.equal(h.f.runs[0]!.result, "done");
+	assert.equal(androidUi.get().filesZip, null);
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	h.g.heldReads = false;
+	h.f.saveAll("Pictures");
+	assert.equal(androidUi.get().filesZip, "Pictures");
+	h.g.lists[0]!.answer(new Error("sh: find: not found"));
+	await flush();
+	assert.equal(h.f.runs[1]!.result, "failed");
+	assert.equal(androidUi.get().filesZip, null);
+	h.tick(MOVE.closeMs);
+	uiFiles({ filesList: { tab: "Movies", state: "ok", files: [{ ...a, size: SAVE_MAX + 1 }], more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Movies");
+	assert.equal(h.f.runs[2]!.result, "refused");
+	assert.equal(androidUi.get().filesZip, null);
+});
+
+test("out: Get as .zip with an empty shown list never returns silently: the folder is listed again and what it holds is zipped", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const two: SharedFile[] = [{ path: `${D}/a.txt`, rel: "a.txt", size: 1, mtime: 2 }, { path: `${D}/b.txt`, rel: "b.txt", size: 1, mtime: 1 }];
+	for (const f of two) h.g.blobs.set(f.path, new Blob(["x"]));
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [], more: 0, guestNow: 0, at: 0 }, filesFolders: { state: "ok", folders: sixFolders(2), room: null } });
+	h.f.saveAll("Download");
+	assert.equal(h.f.runs.length, 1, "a run from the press");
+	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Download"]);
+	h.g.lists[0]!.answer({ files: two, more: 0, guestNow: 1 });
+	await flush();
+	assert.deepEqual((await zipDirectory(h.downloads[0]!.blob)).map((e) => e.name), ["a.txt", "b.txt"]);
+	assert.equal(h.f.runs[0]!.result, "done");
 });
 
 test("openDownloads: a tap on the HUD opens Download (after the pending INDEX), then the HUD goes", async (t) => {

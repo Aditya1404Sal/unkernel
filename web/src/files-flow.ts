@@ -25,9 +25,9 @@ import { DATA_RAW_MAX } from "./android-manifest.ts";
 import { androidUi, filesShown, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
 	FILES_EMPTY, FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
-	saveFailed, saveRoomLost, sendingTile, tooBigText, type FilesTab, type HudFor,
+	saveFailed, saveRoomLost, sendingTile, tooBigText, zipCut, type FilesTab, type HudFor,
 } from "./wasmdroid-text.ts";
-import { storedZip, type ZipInput } from "./zip-write.ts";
+import { ZIP_MAX_ENTRIES, storedZip, type ZipInput } from "./zip-write.ts";
 
 /** The move's times (ms); android.css's --files-* variables must match them. */
 export const MOVE = { openMs: 600, suckMs: 600, ringAfterMs: 1000, beamMs: 900, closeMs: 400, hudOpenMs: 350, hudMs: 4000, hudEndMs: 450, flyMs: 900, fadeMs: 200 } as const;
@@ -51,6 +51,8 @@ export interface FilesRun {
 	hudAt?: number;
 	/** The status line `files` it ended with. */
 	message?: string;
+	/** A zip a limit cut: the newest n of the folder's `of` files. */
+	cut?: { n: number; of: number };
 }
 
 /** The guest calls (android-files.ts, android-apk.ts freeBytes); a test gives its own. */
@@ -372,33 +374,35 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	}
 
 	/** A Save's read (`read`), its download as `name` and its move. */
-	async function sendOut(r: FilesRun, name: string, read: () => Promise<Blob>) {
+	async function sendOut(r: FilesRun, name: string, read: () => Promise<{ blob: Blob; cut?: FilesRun["cut"] }>) {
 		const reduced = o.reduced();
 		current = { run: r };
 		lastDownload?.();
 		lastDownload = undefined;
 		const m = move<OutCard>(r, { kind: "out", step: "read", name }, reduced);
 		try {
-			const blob = await read();
+			const { blob, cut } = await read();
 			if (blob.size > SAVE_MAX) throw new TooBig(blob.size);
 			lastDownload = o.download(blob, name);
 			r.lastByte = now();
 			r.bytes = blob.size;
 			r.landed = [name];
 			r.result = "done";
-			r.message = `saved ${name}, ${MiB(blob.size)} MiB (${secs(r)} s)`;
+			if (cut) r.cut = cut;
+			r.message = `saved ${name}, ${MiB(blob.size)} MiB (${secs(r)} s)${cut ? `: ${zipCut(cut.n, cut.of)}` : ""}`;
 			o.status("files", r.message);
-			uiFiles({ filesSaving: null });
-			if (reduced) m.close({ kind: "out", name }, "stage");
+			uiFiles({ filesSaving: null, filesZip: null });
+			const hud: HudFor = { kind: "out", name, ...(cut ? { cut } : {}) };
+			if (reduced) m.close(hud, "stage");
 			else {
 				m.set({ step: "fly" });
-				m.after(MOVE.flyMs, () => m.close({ kind: "out", name }, "stage"));
+				m.after(MOVE.flyMs, () => m.close(hud, "stage"));
 			}
 		} catch (e) {
 			r.result = "failed";
 			r.message = `not saved: ${e instanceof TooBig ? e.message : saveFailed(name, said(e))}`;
 			o.status("files", r.message);
-			uiFiles({ filesSaving: null });
+			uiFiles({ filesSaving: null, filesZip: null });
 			m.close({ kind: "failed", short: FILES_SHORT.out }, "stage");
 			// The list may name a file that went or changed: the next press sees it as it is.
 			reread();
@@ -423,16 +427,16 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		if (why) return notSaved(r, why);
 		const v = vm!;
 		uiFiles({ filesSaving: f.path });
-		void sendOut(r, name, () => g.readShared(v, f, { max: SAVE_MAX }).catch((e: unknown) => {
+		void sendOut(r, name, () => g.readShared(v, f, { max: SAVE_MAX }).then((blob) => ({ blob }), (e: unknown) => {
 			throw e instanceof TooBigToRead ? new TooBig(e.bytes) : e;
 		}));
 	}
 
 	function saveAll(tab: FilesTab) {
 		const s = androidUi.get(), l = s.filesList;
-		// The open folder's shown list, else the folder is listed as the read's first step.
-		const shown = l?.state === "ok" && l.tab === tab && s.filesTab === tab ? l.files : null;
-		if (shown?.length === 0) return;
+		// The open folder's shown list if it is all of it, else the folder is listed (up to the zip's limit) as the
+		// read's first step.
+		const shown = l?.state === "ok" && l.tab === tab && s.filesTab === tab && l.files.length && !l.more ? l.files : null;
 		const name = `phone-${tab}.zip`;
 		const r: FilesRun = { dir: "out", via: "zip", files: shown?.map((f) => f.rel) ?? [], landed: [], bytes: 0, result: "running", at: now() };
 		runs.push(r);
@@ -440,8 +444,10 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		const why = refusal() ?? (shown && sum(shown) > SAVE_MAX ? tooBigText(sum(shown)) : undefined);
 		if (why) return notSaved(r, why);
 		const v = vm!;
+		uiFiles({ filesZip: tab });
 		void sendOut(r, name, async () => {
-			const files = shown ?? (await g.listShared(v, tab)).files;
+			const listed = shown ? { files: shown, more: 0 } : await g.listShared(v, tab, ZIP_MAX_ENTRIES);
+			const files = listed.files;
 			if (!shown) {
 				r.files = files.map((f) => f.rel);
 				if (!files.length) throw new Error(FILES_EMPTY);
@@ -462,7 +468,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				if (got > SAVE_MAX) throw new TooBig(got);
 				entries.push({ name: f.rel, blob, mtime: new Date(f.mtime * 1000) });
 			}
-			return storedZip(entries);
+			const blob = await storedZip(entries);
+			return listed.more ? { blob, cut: { n: files.length, of: files.length + listed.more } } : { blob };
 		});
 	}
 

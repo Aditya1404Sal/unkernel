@@ -221,14 +221,14 @@
 #android .b-tree, #android .b-tree ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 #android .b-tree { margin: -4px -6px 0; }
 #android .b-tree-row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
-#android .b-tree-row:not([data-kind="group"]):is(:hover, :focus-within) { background: var(--sub-2); }
+#android .b-tree-row:is(:hover, :focus-within) { background: var(--sub-2); }
 #android :is(.b-tree-row, .b-tree-note)[data-depth="1"] { padding-left: 24px; }
 #android :is(.b-tree-row, .b-tree-note)[data-depth="2"] { padding-left: 42px; }
 #android .b-tree-row svg { flex: none; color: var(--dim); }
 #android .b-tree-fold { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; color: var(--ink); text-align: left; cursor: pointer; }
-#android .b-tree-fold:disabled, #android .b-tree-row[data-kind="group"] .b-tree-fold { cursor: default; }
+#android .b-tree-fold:disabled { cursor: default; }
 #android .b-tree-row .b-tree-chev { color: var(--faint); transition: transform .15s; }
-#android :is(.b-tree-fold[aria-expanded="true"], .b-tree-row[data-kind="group"]) .b-tree-chev { transform: rotate(90deg); }
+#android .b-tree-fold[aria-expanded="true"] .b-tree-chev { transform: rotate(90deg); }
 #android .b-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #android .b-tree-file { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 #android .b-tree-meta { overflow: hidden; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }

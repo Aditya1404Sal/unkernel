@@ -164,7 +164,7 @@ export interface SharedFile {
 }
 
 export interface SharedList {
-	/** The newest LIST_MAX, newest first. */
+	/** The newest LIST_MAX (or the `max` asked for), newest first. */
 	readonly files: readonly SharedFile[];
 	/** The older files left out. */
 	readonly more: number;
@@ -392,10 +392,10 @@ export async function listFolders(v: KernelHandle): Promise<readonly FolderCount
 }
 
 /**
- * The files of `tab`'s folder (LIST_SH as FILES_USER), newest first. A missing folder is an empty list; subfolders find
- * could not read are left out and named in `skipped`.
+ * The files of `tab`'s folder (LIST_SH as FILES_USER), the newest `max` first (a zip lists with its own limit). A
+ * missing folder is an empty list; subfolders find could not read are left out and named in `skipped`.
  */
-export async function listShared(v: KernelHandle, tab: FilesTab): Promise<SharedList> {
+export async function listShared(v: KernelHandle, tab: FilesTab, max = LIST_MAX): Promise<SharedList> {
 	const dir = `${SHARED_ROOT}/${TAB_DIR[tab]}`;
 	const { x, said } = await listRun(v, LIST_SH, [dir]);
 	const failed = () => new Error(said.join("; ") || `exit ${x.exitCode}`);
@@ -417,7 +417,7 @@ export async function listShared(v: KernelHandle, tab: FilesTab): Promise<Shared
 		all.push({ path: `${dir}/${rel}`, rel, size: Number(m[1]), mtime: Number(m[2]) });
 	}
 	all.sort((a, b) => b.mtime - a.mtime);
-	return { files: all.slice(0, LIST_MAX), more: Math.max(0, all.length - LIST_MAX), guestNow, ...(skipped ? { skipped } : {}) };
+	return { files: all.slice(0, max), more: Math.max(0, all.length - max), guestNow, ...(skipped ? { skipped } : {}) };
 }
 
 /**

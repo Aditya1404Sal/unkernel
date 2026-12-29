@@ -17,7 +17,7 @@ import { parseSync } from "vite";
 import type { SharedFile } from "../src/android-files.ts";
 import { androidUi, filesApi, setFilesApi, uiFiles, type FilesApi, type FoldersUi } from "../src/android-ui.ts";
 import {
-	ABOUT_SECTIONS, FILES_DROP, FILES_EMPTY, FILES_READING, GET_LABEL, GET_ZIP_LABEL, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS,
+	ABOUT_SECTIONS, DCIM_LABEL, FILES_DROP, FILES_EMPTY, FILES_READING, GET_LABEL, GET_ZIP_LABEL, GETTING_LABEL, getFolderLabel, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS,
 	thisAndroid, thisSetup, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { loadTsx } from "./load-tsx.ts";
@@ -302,22 +302,23 @@ const treeFiles: SharedFile[] = [
 ];
 const treeFolders: FoldersUi = {
 	state: "ok", room: 2.1e9,
-	folders: [["Download", 2, 414_048], ["Camera", 0, 0], ["Pictures", 4, 2.1e6], ["Documents", 0, 0], ["Music", 0, 0], ["Movies", 1, 48e6]]
+	folders: [["Download", 2, 414_048], ["Camera", 1, 2.4e6], ["Pictures", 4, 2.1e6], ["Documents", 0, 0], ["Music", 0, 0], ["Movies", 1, 48e6]]
 		.map(([tab, count, bytes]) => ({ tab: tab as FilesTab, count: count as number, bytes: bytes as number })),
 };
 async function tree(o: Record<string, unknown> = {}): Promise<string> {
 	const { FilesTree } = await loadTsx(FILES_PANEL);
 	return renderToStaticMarkup(createElement(FilesTree as (p: Record<string, unknown>) => null, {
 		folders: treeFolders, open: "Download", list: { tab: "Download", state: "ok", files: treeFiles, more: 0, guestNow: 1796923100, at: 0 },
-		saving: null, busy: false, off: false, ...o,
+		saving: null, zipping: null, dcimOpen: false, busy: false, off: false, ...o,
 	}));
 }
-type Btn = { cls: string; text: string; disabled: boolean };
+type Btn = { cls: string; text: string; disabled: boolean; busy: boolean; expanded: string | undefined; label: string | undefined };
 /** The tree's rows: each one's kind (folder, file or group), its folder and its buttons. */
 const treeRows = (html: string) => [...html.matchAll(/<div class="b-tree-row"([^>]*)>([\s\S]*?)<\/div>/g)].map((m) => ({
 	kind: /data-kind="(\w+)"/.exec(m[1]!)?.[1], tab: /data-tab="(\w+)"/.exec(m[1]!)?.[1],
 	buttons: [...m[2]!.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map((b): Btn => ({
-		cls: /class="([^"]*)"/.exec(b[1]!)?.[1] ?? "", text: b[2]!.replace(/<[^>]+>/g, ""), disabled: /\bdisabled=""/.test(b[1]!),
+		cls: /class="([^"]*)"/.exec(b[1]!)?.[1] ?? "", text: b[2]!.replace(/<[^>]+>/g, ""), disabled: /\bdisabled=""/.test(b[1]!), busy: /aria-busy="true"/.test(b[1]!),
+		expanded: /aria-expanded="(\w+)"/.exec(b[1]!)?.[1], label: /aria-label="([^"]*)"/.exec(b[1]!)?.[1],
 	})),
 }));
 const gets = (r: { buttons: Btn[] }) => r.buttons.filter((b) => b.cls.includes("b-tree-get"));
@@ -325,15 +326,14 @@ const folds = (r: { buttons: Btn[] }) => r.buttons.filter((b) => b.cls.includes(
 
 test("files: a hover or focus on a file shows Get, on a folder Get as .zip", async () => {
 	const rows = treeRows(await tree());
-	// The six folders in the tree's order, Camera under DCIM (a row of its own, with no Get); Download open with its files.
-	assert.deepEqual(rows.map((r) => r.tab ?? r.kind), ["Download", "file", "file", "group", "Camera", "Pictures", "Documents", "Music", "Movies"]);
-	// Get as .zip on each folder that holds files; an empty one has none.
-	for (const r of rows.filter((r) => r.kind === "folder")) {
-		const holds: boolean = treeFolders.state === "ok" && treeFolders.folders.find((f) => f.tab === r.tab)!.count > 0;
-		assert.deepEqual(gets(r).map((b) => b.text), holds ? [GET_ZIP_LABEL] : [], r.tab);
+	// The six folders in the tree's order, Camera under DCIM (closed here); Download open with its files.
+	assert.deepEqual(rows.map((r) => r.tab ?? r.kind), ["Download", "file", "file", "group", "Pictures", "Documents", "Music", "Movies"]);
+	// Get as .zip on each folder that holds files (DCIM: Camera's); an empty one has none.
+	for (const r of treeRows(await tree({ dcimOpen: true })).filter((r) => r.kind !== "file")) {
+		const holds: boolean = treeFolders.state === "ok" && treeFolders.folders.find((f) => f.tab === (r.tab ?? "Camera"))!.count > 0;
+		assert.deepEqual(gets(r).map((b) => b.text), holds ? [GET_ZIP_LABEL] : [], r.tab ?? r.kind);
 	}
 	for (const r of rows.filter((r) => r.kind === "file")) assert.deepEqual(gets(r).map((b) => b.text), [GET_LABEL]);
-	assert.deepEqual(rows.find((r) => r.kind === "group")!.buttons, [], "DCIM has no Get of its own");
 	// Hidden while the row is not hovered and holds no focus, never out of the tab order: Tab reaches a Get and shows it.
 	const css = readFileSync(`${web}src/bench.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 	// Only where a pointer hovers (on touch each Get shows beside the line); a running Get stays shown.
@@ -371,13 +371,13 @@ test("files: Add files opens the picker at once", async () => {
 test("files: the panel's controls follow filesOff as today", async () => {
 	// Off (no phone runs, the session ended, or a save runs): every control in the tree is off.
 	const off = treeRows(await tree({ off: true })).flatMap((r) => r.buttons);
-	assert.equal(off.length, 11, "6 folds, 3 Get as .zip (the folders that hold files), 2 Get");
+	assert.equal(off.length, 12, "6 folds (DCIM's among them), 4 Get as .zip (the folders that hold files, DCIM's too), 2 Get");
 	assert.ok(off.every((b) => b.disabled));
 	// On: every folder opens and closes, each file's Get works, and Get as .zip on each folder that holds files.
 	const on = treeRows(await tree());
 	assert.ok(on.flatMap(folds).every((b) => !b.disabled));
 	assert.ok(on.filter((r) => r.kind === "file").flatMap(gets).every((b) => !b.disabled));
-	assert.deepEqual(on.filter((r) => r.kind === "folder" && gets(r).length).map((r) => r.tab), ["Download", "Pictures", "Movies"]);
+	assert.deepEqual(on.filter((r) => r.kind !== "file" && gets(r).length).map((r) => r.tab ?? r.kind), ["Download", "group", "Pictures", "Movies"]);
 	assert.ok(on.flatMap(gets).every((b) => !b.disabled));
 	// While a transfer runs, the Gets wait; the folders still open.
 	const busy = treeRows(await tree({ busy: true }));
@@ -426,6 +426,49 @@ test("files: a folder opens in place, one at a time: opening one reads its files
 	// The six folders' counts: "N files · size", or "empty".
 	assert.ok((await tree()).includes(`<span class="b-tree-size">2 files · 414 KB</span>`));
 	assert.ok((await tree()).includes(`<span class="b-tree-size">empty</span>`));
+});
+
+test("files: DCIM shows Camera's line, folds open to show Camera, and its Get as .zip zips Camera", async () => {
+	const closed = treeRows(await tree());
+	const group = closed.find((r) => r.kind === "group")!;
+	assert.deepEqual(folds(group).map((b) => [b.text, b.expanded]), [[DCIM_LABEL, "false"]], "a fold, closed at first");
+	assert.deepEqual(gets(group).map((b) => [b.text, b.label]), [[GET_ZIP_LABEL, getFolderLabel(DCIM_LABEL)]]);
+	assert.ok(!closed.some((r) => r.tab === "Camera"), "Camera is under a closed DCIM");
+	const html = await tree();
+	assert.match(html, /data-kind="group"[^>]*>[\s\S]*?<span class="b-tree-size">1 file · 2.4 MB<\/span>/, "Camera's count and size on DCIM's row");
+	const open = treeRows(await tree({ dcimOpen: true }));
+	assert.deepEqual(folds(open.find((r) => r.kind === "group")!).map((b) => b.expanded), ["true"]);
+	assert.deepEqual(open.map((r) => r.tab ?? r.kind).slice(3, 5), ["group", "Camera"]);
+	// DCIM's Get as .zip is Camera's zip; its chevron turns with its fold, as every folder's does.
+	const panel = component("FilesPanel.tsx");
+	assert.match(panel, /<FolderRow kind="group" name=\{DCIM_LABEL\} c=\{camera\} zip="Camera"/);
+	assert.match(panel, /onClick=\{\(\) => filesApi\(\)\?\.saveAll\(zip\)\}/);
+	const css = readFileSync(`${web}src/bench.css`, "utf8");
+	assert.ok(!css.includes('[data-kind="group"]'), "no rule for a group row of its own: no dead chevron");
+	assert.match(css, /#android \.b-tree-fold\[aria-expanded="true"\] \.b-tree-chev \{ transform: rotate\(90deg\); \}/);
+	// The fold: DCIM opens and closes; closing it closes an open Camera too.
+	const { toggleDcim } = await loadTsx(FILES_PANEL);
+	try {
+		uiFiles({ filesDcimOpen: false, filesTab: "Download" });
+		(toggleDcim as () => void)();
+		assert.deepEqual([androidUi.get().filesDcimOpen, androidUi.get().filesTab], [true, "Download"], "Download's list stays open");
+		uiFiles({ filesTab: "Camera" });
+		(toggleDcim as () => void)();
+		assert.deepEqual([androidUi.get().filesDcimOpen, androidUi.get().filesTab], [false, null]);
+	} finally {
+		uiFiles({ filesDcimOpen: false, filesTab: "Download" });
+	}
+	assert.match(panel, /const dcimOpen = useAndroidUi\(\(s\) => s\.filesDcimOpen\);/);
+});
+
+test("files: a running Get as .zip keeps its button shown (aria-busy) and says Getting…, DCIM's with Camera's", async () => {
+	const zipBtn = (rows: ReturnType<typeof treeRows>, k: string) => gets(rows.find((r) => (r.tab ?? r.kind) === k)!)[0]!;
+	const pics = treeRows(await tree({ zipping: "Pictures", busy: true }));
+	assert.deepEqual([zipBtn(pics, "Pictures").busy, zipBtn(pics, "Pictures").text], [true, GETTING_LABEL]);
+	assert.ok(!zipBtn(pics, "Download").busy && !zipBtn(pics, "Movies").busy && !zipBtn(pics, "group").busy);
+	const cam = treeRows(await tree({ zipping: "Camera", busy: true, dcimOpen: true }));
+	assert.deepEqual([zipBtn(cam, "group").busy, zipBtn(cam, "Camera").busy, zipBtn(cam, "Pictures").busy], [true, true, false]);
+	assert.match(component("FilesPanel.tsx"), /const zipping = useAndroidUi\(\(s\) => s\.filesZip\);/);
 });
 
 test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alone there, as in the Get files panel", () => {

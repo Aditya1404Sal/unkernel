@@ -24,6 +24,7 @@ import {
 	ensureFilesUser, indexed, indexing, listFolders, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
 } from "../src/android-files.ts";
 import { FILE_GONE, FILES_TABS, filesShort, filesTaken, folderLine } from "../src/wasmdroid-text.ts";
+import { ZIP_MAX_ENTRIES } from "../src/zip-write.ts";
 import { loadTsx } from "./load-tsx.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -38,6 +39,7 @@ test("constants: the files user (shell, never root), the shared root, each tab's
 	assert.deepEqual(Object.keys(TAB_DIR), [...FILES_TABS]);
 	assert.equal(FILES_MARGIN, 268435456);
 	assert.equal(LIST_MAX, 500);
+	assert.equal(ZIP_MAX_ENTRIES, 0xfffe, "one below the zip64 marker");
 });
 
 test("downloadName: guestName's rules, then FAT's bad characters as _", () => {
@@ -747,6 +749,12 @@ test("listShared: as FILES_USER, find to 3 subfolders, dot names pruned; newest 
 	assert.ok(list.files.every((f, i) => i === 0 || list.files[i - 1]!.mtime >= f.mtime));
 	assert.deepEqual(list.files.find((f) => f.rel === "Screenshots/shot.png"), { path: `${SHARED_ROOT}/Pictures/Screenshots/shot.png`, rel: "Screenshots/shot.png", size: 42, mtime: 1796923000.340755 });
 	assert.ok(!list.files.some((f) => f.rel.includes("..") || f.rel.startsWith("/")));
+	// A zip lists with its own limit (`max`): all 600 here, the newest first, none counted as more.
+	const all = await listShared(m.vm, "Pictures", ZIP_MAX_ENTRIES);
+	assert.deepEqual([all.files.length, all.more], [600, 0]);
+	assert.ok(all.files.every((f, i) => i === 0 || all.files[i - 1]!.mtime >= f.mtime));
+	const two = await listShared(m.vm, "Pictures", 2);
+	assert.deepEqual([two.files.map((f) => f.rel), two.more], [list.files.slice(0, 2).map((f) => f.rel), 598]);
 });
 
 test("listShared: Camera is DCIM/Camera; a missing folder (No such file, or FUSE's Invalid argument) is an empty list, not an error", async () => {
@@ -861,6 +869,12 @@ test("files: listFolders parses one command's output for the six folders, and a 
 	assert.equal(folderLine({ count: 0, bytes: 0 }), "empty");
 	assert.equal(folderLine({ count: 1, bytes: 2048 }), "1 file · 2 KB");
 	assert.equal(folderLine({ count: 3, bytes: 12_400_000 }), "3 files · 12.4 MB");
+	// A whole ".0" is left out of a folder's line (a file's size keeps it).
+	assert.equal(folderLine({ count: 1, bytes: 48_000_000 }), "1 file · 48 MB");
+	assert.equal(folderLine({ count: 12, bytes: 12_000_000 }), "12 files · 12 MB");
+	assert.equal(folderLine({ count: 2, bytes: 2_000_000_000 }), "2 files · 2 GB");
+	assert.equal(folderLine({ count: 2, bytes: 1_050_000 }), "2 files · 1.1 MB");
+	assert.equal(folderLine({ count: 600, bytes: 600 }), "600 files · 600 B");
 });
 
 test("files: hostile file names show as plain text and are passed as one argument", async () => {

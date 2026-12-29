@@ -23,6 +23,11 @@ export function toggleFolder(tab: FilesTab) {
 	if (androidUi.get().filesTab === tab) uiFiles({ filesTab: null });
 	else filesApi()?.list(tab);
 }
+/** DCIM pressed: it opens to show Camera, or closes, and an open Camera with it. */
+export function toggleDcim() {
+	const s = androidUi.get();
+	uiFiles(s.filesDcimOpen ? { filesDcimOpen: false, ...(s.filesTab === "Camera" ? { filesTab: null } : {}) } : { filesDcimOpen: true });
+}
 
 /** The head's tools, before its Close: Add files and Refresh. */
 export function FilesTools() {
@@ -39,7 +44,9 @@ export function FilesTools() {
 	);
 }
 
-type TreeProps = { folders: FoldersUi | null; open: FilesTab | null; list: FilesListUi | null; saving: string | null; busy: boolean; off: boolean };
+type TreeProps = {
+	folders: FoldersUi | null; open: FilesTab | null; dcimOpen: boolean; list: FilesListUi | null; saving: string | null; zipping: FilesTab | null; busy: boolean; off: boolean;
+};
 
 /** A file of the open folder: its name, then its sub-path, size and age; Get on hover or focus. */
 function FileRow({ f, list, depth, p }: { f: SharedFile; list: Listed; depth: number; p: TreeProps }) {
@@ -74,40 +81,48 @@ function FolderFiles({ list, depth, p }: { list: FilesListUi | null; depth: numb
 	);
 }
 
-/** A folder: it opens and closes in place, with its count and size; Get as .zip on hover or focus, if it holds files. */
+type RowProps = { kind: "folder" | "group"; name: string; c: FolderCount; zip: FilesTab; open: boolean; fold: () => void; depth: number; p: TreeProps };
+/** A folder's row: its fold, its count and size, and Get as .zip (of `zip`) on hover or focus if it holds files. */
+function FolderRow({ kind, name, c, zip, open, fold, depth, p }: RowProps) {
+	const zipping = p.zipping === zip;
+	return (
+		<div className="b-tree-row" data-kind={kind} data-tab={kind === "folder" ? c.tab : undefined} data-depth={depth || undefined}>
+			<button type="button" className="b-tree-fold" aria-expanded={open} disabled={p.off} onClick={fold}>
+				<ChevronIcon size={12} className="b-tree-chev" /><FolderIcon size={14} stroke={1.8} /><span className="b-tree-name">{name}</span>
+			</button>
+			<span className="b-tree-size">{folderLine(c)}</span>
+			{c.count > 0 && (
+				<button type="button" className="b-btn small b-tree-get" aria-label={getFolderLabel(name)} aria-busy={zipping || undefined} disabled={p.off || p.busy}
+					onClick={() => filesApi()?.saveAll(zip)}><ZipIcon size={12} stroke={1.8} />{zipping ? GETTING_LABEL : GET_ZIP_LABEL}</button>
+			)}
+		</div>
+	);
+}
+
+/** A folder: it opens and closes in place, its files under it. */
 function Folder({ c, depth, p }: { c: FolderCount; depth: number; p: TreeProps }) {
 	const open = p.open === c.tab;
 	return (
 		<li>
-			<div className="b-tree-row" data-kind="folder" data-tab={c.tab} data-depth={depth || undefined}>
-				<button type="button" className="b-tree-fold" aria-expanded={open} disabled={p.off} onClick={() => toggleFolder(c.tab)}>
-					<ChevronIcon size={12} className="b-tree-chev" /><FolderIcon size={14} stroke={1.8} /><span className="b-tree-name">{c.tab}</span>
-				</button>
-				<span className="b-tree-size">{folderLine(c)}</span>
-				{c.count > 0 && (
-					<button type="button" className="b-btn small b-tree-get" aria-label={getFolderLabel(c.tab)} disabled={p.off || p.busy}
-						onClick={() => filesApi()?.saveAll(c.tab)}><ZipIcon size={12} stroke={1.8} />{GET_ZIP_LABEL}</button>
-				)}
-			</div>
+			<FolderRow kind="folder" name={c.tab} c={c} zip={c.tab} open={open} fold={() => toggleFolder(c.tab)} depth={depth} p={p} />
 			{open && <FolderFiles list={p.list?.tab === c.tab ? p.list : null} depth={depth + 1} p={p} />}
 		</li>
 	);
 }
 
-/** The six folders in FILES_TABS' order, Camera under DCIM, the open one's files under it. */
+/** The six folders in FILES_TABS' order, the open one's files under it; DCIM (Camera's line and zip) folds over Camera. */
 export function FilesTree(p: TreeProps) {
 	const f = p.folders;
 	if (!f || f.state === "reading") return <p className="b-note">{FILES_READING}</p>;
 	if (f.state === "error") return <p className="b-note" role="alert">{filesListFailed(f.why)}</p>;
 	const count = (tab: FilesTab) => f.folders.find((c) => c.tab === tab) ?? { tab, count: 0, bytes: 0 };
+	const camera = count("Camera");
 	return (
 		<ul className="b-tree" aria-label={FILES_TREE_LABEL}>
 			{FILES_TABS.map((tab) => tab !== "Camera" ? <Folder key={tab} c={count(tab)} depth={0} p={p} /> : (
 				<li key={tab}>
-					<div className="b-tree-row" data-kind="group">
-						<span className="b-tree-fold"><ChevronIcon size={12} className="b-tree-chev" /><FolderIcon size={14} stroke={1.8} /><span className="b-tree-name">{DCIM_LABEL}</span></span>
-					</div>
-					<ul><Folder c={count(tab)} depth={1} p={p} /></ul>
+					<FolderRow kind="group" name={DCIM_LABEL} c={camera} zip="Camera" open={p.dcimOpen} fold={toggleDcim} depth={0} p={p} />
+					{p.dcimOpen && <ul><Folder c={camera} depth={1} p={p} /></ul>}
 				</li>
 			))}
 		</ul>
@@ -124,15 +139,17 @@ const picked = (e: ChangeEvent<HTMLInputElement>) => {
 export function FilesPanel() {
 	const folders = useAndroidUi((s) => s.filesFolders);
 	const open = useAndroidUi((s) => s.filesTab);
+	const dcimOpen = useAndroidUi((s) => s.filesDcimOpen);
 	const list = useAndroidUi((s) => s.filesList);
 	const saving = useAndroidUi((s) => s.filesSaving);
+	const zipping = useAndroidUi((s) => s.filesZip);
 	const busy = useAndroidUi(transfers);
 	// No phone, an ended session or a save of the phone: nothing to read or save (the flow refuses it too).
 	const off = useAndroidUi(filesOff);
 	const room = folders?.state === "ok" ? folders.room : null;
 	return (
 		<>
-			<FilesTree folders={folders} open={open} list={list} saving={saving} busy={busy} off={off} />
+			<FilesTree folders={folders} open={open} dcimOpen={dcimOpen} list={list} saving={saving} zipping={zipping} busy={busy} off={off} />
 			<div className="b-files-notes">
 				{room !== null && <p className="b-note">{roomFree(room)}</p>}
 				<p className="b-note">{FILES_KEEP}</p>
