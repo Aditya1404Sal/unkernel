@@ -4,7 +4,8 @@
 // relayBackShown), the route line (#net-route: the phone, Wisp, the relay in use or the AI's computer while its link
 // carries the internet, the internet), the relay's cards (RelayRow.tsx, Your relay's steps the guide's), the guide's
 // other parts folded (RelaySheet.tsx) and at the foot the local network (#net-lan): this phone and the phones of the
-// browser's other tabs, read from their locks while the panel shows. A local build has no cards and no guide.
+// browser's other tabs, read from their locks while the panel shows. A local build has no cards and no folds; the
+// relay guide asked for shows Your relay's steps there too.
 import { useEffect, useState, type ReactNode } from "react";
 import { agentOf, lanShown, panelShown, relayBackShown, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { heldNames, lanAddress, lanPhones, runningPhones } from "../../phone-locks.ts";
@@ -23,14 +24,15 @@ const RELAY_ICON: Record<RouteRelay["kind"], ReactNode> = {
 	ai: <BotIcon size={17} stroke={1.7} />, none: <UnlinkIcon size={17} stroke={1.7} />,
 };
 
-export function NetPanel() {
+/** `local`: a local build's panel. */
+export function NetPanel({ local = LOCAL_RUN }: { local?: boolean }) {
 	const back = useAndroidUi(relayBackShown);
 	return (
 		<div className="net-pane">
 			<button id="net-back" type="button" className="net-back" hidden={!back} onClick={backFromGuide}><BackIcon size={13} />{back ? NET_BACK[back] : ""}</button>
 			<Route />
-			<RelayRow />
-			{!LOCAL_RUN && <RelayMore />}
+			<RelayRow local={local} />
+			{!local && <RelayMore />}
 			<Lan />
 		</div>
 	);
@@ -87,8 +89,9 @@ function useRunningPhones(): number[] {
 
 /** The tabs' local network: each phone's address, this one's and the other tabs'. */
 function Lan() {
-	const me = useAndroidUi((s) => (lanShown(s) === null ? null : s.debug.phone));
-	const rows = lanPhones(me, useRunningPhones());
+	const phone = useAndroidUi((s) => s.debug.phone);
+	const onLan = useAndroidUi((s) => lanShown(s) !== null);
+	const rows = lanPhones(phone, onLan, useRunningPhones());
 	return (
 		<section id="net-lan" className="net-lan" aria-labelledby="net-lan-title">
 			<h3 id="net-lan-title" className="b-label">{lanTitle(rows.length)}</h3>

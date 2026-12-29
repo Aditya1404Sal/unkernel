@@ -962,7 +962,7 @@ export const RELAY_RUN_NOTE = "It downloads a small open-source Wisp server into
 /** Step 3: one button chooses the script's relay and restarts Android with it (RelaySheet.tsx useMine). */
 export const RELAY_STEP_USE = "Ran the command? Leave the rest to us";
 export const RELAY_USE_MINE = "Use my relay";
-export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and asks to restart Android with it. When your browser asks to let this page reach devices on your local network, allow it.`;
+export const RELAY_USE_NOTE = `This chooses your relay, ${RELAY_LOCAL}, and restarts Android with it; while a phone runs, it asks first. When your browser asks to let this page reach devices on your local network, allow it.`;
 export const RELAY_IN_USE = "Your relay is in use.";
 export const RELAY_STEP_CHECK = "Check that it works";
 export const RELAY_CHECK = "After the restart, the route at the top says your relay. Open a website in the phone.";

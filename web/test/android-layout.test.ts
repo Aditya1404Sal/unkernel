@@ -292,7 +292,7 @@ test("android.css: in the phone layout a Save's move plays over the Files sheet,
 test("Settings has the Phone card's rows; Internet's choices are cards", () => {
 	const row = readFileSync(new URL("../src/components/android/RelayRow.tsx", import.meta.url), "utf8");
 	assert.match(row, /<div className="cc-relay">/);
-	assert.match(readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8"), /<div className="net-pane">[\s\S]*?<Route \/>\n\t+<RelayRow \/>/);
+	assert.match(readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8"), /<div className="net-pane">[\s\S]*?<Route \/>\n\t+<RelayRow local=\{local\} \/>/);
 	// A card row: the label at the start, the control at the end, 12 px between them at least; a hairline between rows.
 	const cardRow = decls(".cc-card-row");
 	assert.equal(cardRow.display, "flex");

@@ -3033,16 +3033,18 @@ panel's rows, tiles and settings with their components.
     when the browser asks), with `#relay-restart` (Restart's question) and
     `#relay-later` (`RELAY_PENDING` as one line instead, until what the
     group shows changes); `#relay-note` names the relay in use; a local
-    build shows the route and the note only; a private relay that does
+    build shows the route and the note, and Your relay's steps once the
+    guide is asked for (`relayPick`; no cards, no folds); a private relay that does
     not answer (`relayDown`) shows `#relay-down` over the stage with
     `#relay-ours`, which forgets the choice, takes `?wisp=` off the address
     and asks Restart's question. Then the guide's other parts, folded (by
     hand with the script's link `#relay-link`, a phone or a server, an AI
     agent, what the relay sees; on the test site its commands name the
     test site's own scripts), and at the foot the local network `#net-lan`:
-    this phone and the phones of the browser's other tabs by their address
-    (`runningPhones()` from the tabs' held locks, read while the panel
-    shows and every 5 s, `lanPhones()`).
+    this phone while it is on the LAN and the phones of the browser's other
+    tabs by their address (`runningPhones()` from the tabs' held locks, read
+    while the panel shows and every 5 s; `lanPhones()` never counts this
+    tab's own phone as another tab's).
   - Settings (`SettingsPanel.tsx`, `.cc-settings`): the Phone card, a label
     and its control at the end in each row: Android (the version switch
     where more than one version is served; a pick asks first,

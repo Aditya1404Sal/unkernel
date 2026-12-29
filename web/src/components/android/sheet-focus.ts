@@ -41,11 +41,11 @@ export function openGuideFrom(el: HTMLElement): void {
 	const back = document.getElementById("net-back");
 	const radio = document.getElementById("relay-tile-own");
 	(shows(back) ? back : radio)?.focus({ preventScroll: true });
-	// Your relay's card just under the back link (it stays at the panel's top), the guide's steps after it.
+	// Your relay's card (a local build has none: the steps) just under the back link, which stays at the panel's top.
 	const body = back?.closest(".net-pane")?.parentElement;
-	const card = radio?.parentElement;
-	if (back && body && card && shows(back)) body.scrollTop += card.getBoundingClientRect().top - back.getBoundingClientRect().bottom - 8;
-	else document.getElementById("relay-guide")?.scrollIntoView({ block: "nearest" });
+	const top = radio?.parentElement ?? document.getElementById("relay-guide");
+	if (back && body && top && shows(back)) body.scrollTop += top.getBoundingClientRect().top - back.getBoundingClientRect().bottom - 8;
+	else top?.scrollIntoView({ block: "nearest" });
 }
 /** Internet's back link: to the part that opened the guide, the focus on its link. */
 export function backFromGuide(): void {

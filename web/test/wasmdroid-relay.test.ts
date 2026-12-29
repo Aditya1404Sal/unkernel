@@ -22,7 +22,7 @@ import {
 	lanTitle, relayCommand, relayLink, relayScriptUrl, routeOf,
 } from "../src/wasmdroid-text.ts";
 import {
-	TERM_NONE, androidUi, panelShown, relayBackShown, uiAgent, uiAgentRelay, uiDebugOpen, uiLan, uiPanel, uiPanelToggle, uiRelay, uiRelayChosen,
+	TERM_NONE, androidUi, lanShown, panelShown, relayBackShown, uiAgent, uiAgentRelay, uiDebugOpen, uiLan, uiPanel, uiPanelToggle, uiPhoneDebug, uiRelay, uiRelayChosen,
 } from "../src/android-ui.ts";
 import { lanPhones, runningPhones } from "../src/phone-locks.ts";
 import { SITE } from "../src/wasmdroid.ts";
@@ -392,9 +392,9 @@ const BENCH = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay
 const resetNet = () => androidUi.set({ ...LANDING, relay: null, relayPick: null, relayBack: null, sheet: null, aboutAt: null, restartAsk: null, lan: null,
 	bench: { ...BENCH, closed: [] }, layout: "wide", agent: { ...androidUi.get().agent, phone: 0, phones: {}, relay: "unknown" }, debug: { phone: 0, phones: {} } });
 
-async function drawn(file: string, name = file): Promise<string> {
+async function drawn(file: string, name = file, props: Record<string, unknown> = {}): Promise<string> {
 	const m = await loadTsx(new URL(`../src/components/android/${file}.tsx`, import.meta.url));
-	return renderToStaticMarkup(createElement(m[name] as () => null));
+	return renderToStaticMarkup(createElement(m[name] as (p: Record<string, unknown>) => null, props));
 }
 /** Text as React writes it into the markup. */
 const html = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
@@ -539,9 +539,24 @@ test("net: the local network lists this phone and the other tabs' phones", async
 	t.after(resetNet);
 	// The phones whose machine runs, from the locks the tabs hold (cpuLock), each once.
 	assert.deepEqual(runningPhones(["wasmdroid.phone:0", "wasmdroid.cpus:0:4", "wasmdroid.mem:0:4096", "wasmdroid.cpus:3:8", "wasmdroid.phone:1", "wasmdroid.store:17", "wasmdroid.cpus:3:8", "other"]), [0, 3]);
-	assert.deepEqual(lanPhones(0, [0, 3]), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.18", here: false }]);
-	assert.deepEqual(lanPhones(3, [0]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.18", here: true }]);
-	assert.deepEqual(lanPhones(null, [0, 1]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.16", here: false }], "this tab's phone is not on it");
+	assert.deepEqual(lanPhones(0, true, [0, 3]), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.18", here: false }]);
+	assert.deepEqual(lanPhones(3, true, [0]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.18", here: true }]);
+	// This tab holds its own phone's lock too: off the LAN (no network, or Debug's offline preset), its phone is in no row,
+	// least of all as another tab's. lanPhones gets what the panel gives it: the store's phone and lanShown.
+	const rows = () => {
+		const s = androidUi.get();
+		return lanPhones(s.debug.phone, lanShown(s) !== null, [0, 1]);
+	};
+	resetNet();
+	androidUi.set({ ...RUNS });
+	uiLan("10.0.2.15");
+	assert.deepEqual(rows(), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.16", here: false }]);
+	uiLan(null);
+	assert.deepEqual(rows(), [{ address: "10.0.2.16", here: false }], "started without the network");
+	uiLan("10.0.2.15");
+	uiPhoneDebug(0, (d) => ({ device: { ...d.device, net: "offline" } }));
+	assert.deepEqual(rows(), [{ address: "10.0.2.16", here: false }], "Debug's offline preset");
+	assert.deepEqual(lanPhones(0, false, [0]), [], "alone and off the LAN: no row");
 	assert.deepEqual([lanTitle(0), lanTitle(1), lanTitle(2)], ["Local network", "Local network · 1 phone", "Local network · 2 phones"]);
 	assert.deepEqual([LAN_THIS, LAN_OTHER, LAN_NONE], ["this phone", "another tab", "No phone runs in this browser yet."]);
 
@@ -590,11 +605,12 @@ test("relay: every v12 guide part is in the panel", async (t) => {
 	assert.ok(!readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8").includes("RelaySheet"));
 });
 
-test("net: the guide opened from Debug's adb link shows with a back link, which goes back to Debug with the focus on the link; from the rail, no back link", async (t) => {
-	// A page of a few elements: the adb pane's link, About's, the back link and the guide.
+/** A page of a few elements (by id) for the guide's way back, until the test ends: what got the focus, what scrolled. */
+function guidePage(t: { after: (f: () => void) => void }, ids: string[]) {
 	const focused: string[] = [];
-	class El { id: string; isConnected = true; constructor(id: string) { this.id = id; } getClientRects() { return [{}]; } focus() { focused.push(this.id); } scrollIntoView() {} closest() { return null; } }
-	const els = new Map(["adb-link", "about-link", "net-back", "relay-guide", "relay-tile-own"].map((id) => [id, new El(id)]));
+	const scrolled: string[] = [];
+	class El { id: string; isConnected = true; constructor(id: string) { this.id = id; } getClientRects() { return [{}]; } focus() { focused.push(this.id); } scrollIntoView() { scrolled.push(this.id); } closest() { return null; } }
+	const els = new Map(ids.map((id) => [id, new El(id)]));
 	const was = { d: Object.getOwnPropertyDescriptor(globalThis, "document"), h: Object.getOwnPropertyDescriptor(globalThis, "HTMLElement") };
 	Object.defineProperty(globalThis, "document", { value: { getElementById: (id: string) => els.get(id) ?? null, querySelector: () => null, activeElement: null }, configurable: true });
 	Object.defineProperty(globalThis, "HTMLElement", { value: El, configurable: true });
@@ -605,6 +621,12 @@ test("net: the guide opened from Debug's adb link shows with a back link, which 
 		}
 		resetNet();
 	});
+	return { els, focused, scrolled };
+}
+
+test("net: the guide opened from Debug's adb link shows with a back link, which goes back to Debug with the focus on the link; from the rail, no back link", async (t) => {
+	// The adb pane's link, About's, the back link, the guide and Your relay's radio.
+	const { els, focused } = guidePage(t, ["adb-link", "about-link", "net-back", "relay-guide", "relay-tile-own"]);
 	const { openGuideFrom, backFromGuide } = await import("../src/components/android/sheet-focus.ts");
 	resetNet();
 	androidUi.set({ ...RUNS });
@@ -649,4 +671,29 @@ test("net: the guide opened from Debug's adb link shows with a back link, which 
 	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
 	androidUi.set({ ended: true });
 	assert.equal(relayBackShown(androidUi.get()), null);
+});
+
+test("net: on a local build, the adb link opens Internet with Your relay's steps in view and the back link", async (t) => {
+	// A local build has no cards: no radio, the steps are the guide's own.
+	const { els, focused, scrolled } = guidePage(t, ["adb-link", "net-back", "relay-guide"]);
+	const { openGuideFrom, backFromGuide } = await import("../src/components/android/sheet-focus.ts");
+	resetNet();
+	androidUi.set({ ...RUNS });
+	uiRelay({ kind: "local", host: "127.0.0.1:8479" }, OURS, { ...AT, local: true });
+	const local = { local: true };
+	let page = await drawn("NetPanel", "NetPanel", local);
+	assert.match(tagOf(page, "relay-guide"), /hidden=""/, "drawn from the start, hidden until asked for");
+	for (const id of ["relay", "relay-tile-own", "relay-link"]) assert.ok(!page.includes(`id="${id}"`), `the local build has no ${id}`);
+	uiDebugOpen(true);
+	openGuideFrom(els.get("adb-link") as unknown as HTMLElement);
+	assert.deepEqual([panelShown(androidUi.get()), relayBackShown(androidUi.get())], ["net", "debug"]);
+	page = await drawn("NetPanel", "NetPanel", local);
+	assert.ok(!/hidden=""/.test(tagOf(page, "relay-guide")), "Your relay's steps show");
+	inOrder(page, ['id="net-back"', "Back to Debug", 'id="net-route"', 'id="relay-guide"', 'id="relay-os-unix"', 'id="relay-run"', 'id="relay-use-mine"', 'id="relay-note"']);
+	for (const id of ["relay", "relay-tile-own", "relay-link"]) assert.ok(!page.includes(`id="${id}"`), `still no ${id}`);
+	assert.equal(focused.at(-1), "net-back");
+	assert.deepEqual(scrolled, ["relay-guide"], "the steps scrolled into view");
+	backFromGuide();
+	assert.equal(panelShown(androidUi.get()), "debug");
+	assert.equal(focused.at(-1), "adb-link");
 });

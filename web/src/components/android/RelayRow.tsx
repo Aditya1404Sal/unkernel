@@ -10,7 +10,8 @@
 // off the address (uiRelayChosen) and applies when Android restarts, so while it is pending a banner says so: Restart
 // Android (#relay-restart asks) and Later (#relay-later: RELAY_PENDING's line instead, until what the group shows
 // changes). #relay-note names the relay in use now, or the AI's computer while its program carries the phone's internet.
-// A local build has only the note. This group and the guide's Use my relay are the only places that store a relay.
+// A local build has only the note, and the guide's steps once asked for (Debug's adb link, About's). This group and
+// the guide's Use my relay are the only places that store a relay.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { agentOf, androidUi, relayUseOf, uiRelayChosen, uiRelayPick, uiRelayStored, useAndroidUi } from "../../android-ui.ts";
 import { OURS, RELAY_KEY, cardOf, checkOwnRelay, choiceRow, chooseOurRelay, chooseOwnRelay, readRelay, relayRow, type RelayCard, type RelayChoice } from "../../wasmdroid-relay.ts";
@@ -56,7 +57,8 @@ function Choice({ id, lineId, on, name, tag, line, radio, onPick, children }: {
 	);
 }
 
-export function RelayRow() {
+/** `local`: a local build's group (the build's own relay, no choices). */
+export function RelayRow({ local = LOCAL_RUN }: { local?: boolean }) {
 	const use = useAndroidUi(relayUseOf);
 	const carried = useAndroidUi((s) => agentOf(s).net === "program");
 	const relay = useAndroidUi((s) => s.relay);
@@ -140,7 +142,7 @@ export function RelayRow() {
 	return (
 		<div className="cc-relay">
 			<h3 id="relay-label" className="sr-only">{RELAY_LABEL}</h3>
-			{!LOCAL_RUN && (
+			{!local && (
 				<div id="relay" role="radiogroup" aria-labelledby="relay-label" className="cc-choices">
 					<Choice id="relay-tile-ours" lineId="relay-ours-line" on={card === "ours"} name={RELAY_OURS} tag={RELAY_OURS_TAG} line={RELAY_OURS_LINE} radio={radio.ours} onPick={chooseOurs} />
 					<Choice id="relay-tile-own" lineId="relay-own-line" on={card === "relay"} name={RELAY_OWN} tag={RELAY_OWN_TAG} line={RELAY_OWN_LINE} radio={radio.relay} onPick={() => pickCard("relay")} />
@@ -155,8 +157,9 @@ export function RelayRow() {
 					</Choice>
 				</div>
 			)}
+			{local && <RelayGuide shown={picked === "relay"} />}
 			{refusal && <p id="relay-refusal" role="alert" className="android-pop-note">{refusal}</p>}
-			{!LOCAL_RUN && row.pending && (later ? <p className="android-pop-note">{RELAY_PENDING}</p> : (
+			{!local && row.pending && (later ? <p className="android-pop-note">{RELAY_PENDING}</p> : (
 				<div className="cc-relay-banner">
 					<p className="cc-relay-banner-title">{relaySwitchTitle(row.value === "own")}</p>
 					{askLocal && <p className="cc-relay-banner-line">{RELAY_ALLOW_LOCAL}</p>}

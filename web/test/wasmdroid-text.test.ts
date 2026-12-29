@@ -853,7 +853,7 @@ test("the relay guide: its words, exactly, and the test site's host in its comma
 	});
 	assert.equal(RELAY_RUN_NOTE, "It downloads a small open-source Wisp server into a folder of its own, checks its SHA-256 and starts it. Nothing else to install. To read the script first, open");
 	assert.deepEqual([RELAY_USE_MINE, RELAY_IN_USE], ["Use my relay", "Your relay is in use."]);
-	assert.equal(RELAY_USE_NOTE, "This chooses your relay, ws://127.0.0.1:6001/, and asks to restart Android with it. When your browser asks to let this page reach devices on your local network, allow it.");
+	assert.equal(RELAY_USE_NOTE, "This chooses your relay, ws://127.0.0.1:6001/, and restarts Android with it; while a phone runs, it asks first. When your browser asks to let this page reach devices on your local network, allow it.");
 	assert.equal(RELAY_CHECK, "After the restart, the route at the top says your relay. Open a website in the phone.");
 	assert.equal(RELAY_STOP, "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.");
 	assert.equal(RELAY_HAND_TITLE, "Do it by hand");
@@ -964,7 +964,7 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.match(row, /addEventListener\("storage", f\)/);
 	// The pending banner: its title by the pending choice, the local network line for one on this computer, Restart
 	// through Restart's question, and Later, which leaves RELAY_PENDING's line until what the group shows changes.
-	assert.match(row, /\{!LOCAL_RUN && row\.pending && \(later \? <p className="android-pop-note">\{RELAY_PENDING\}<\/p> : \(/);
+	assert.match(row, /\{!local && row\.pending && \(later \? <p className="android-pop-note">\{RELAY_PENDING\}<\/p> : \(/);
 	assert.match(row, /\{relaySwitchTitle\(row\.value === "own"\)\}/);
 	assert.match(row, /const next = row\.value === "own" \? checkOwnRelay\(row\.text\) : null;\s*const askLocal = !!next && !\("refused" in next\) && next\.loopback;/);
 	assert.match(row, /\{askLocal && <p className="cc-relay-banner-line">\{RELAY_ALLOW_LOCAL\}<\/p>\}/);
@@ -972,16 +972,19 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.match(row, /id="relay-later" type="button" className="b-btn small" onClick=\{putOff\}>\{RELAY_LATER\}/);
 	assert.match(body("const putOff = () => {"), /setLater\(true\);\s*radio\[card\]\.current\?\.focus\(\);/);
 	assert.match(row, /setText\(row\.text\);\s*uiRelayPick\(null\);\s*setLater\(false\);\s*\}, \[row\.value, row\.text\]\);/);
-	// A local build has the title and the note only.
-	assert.equal(row.match(/\{!LOCAL_RUN && /g)?.length, 2, "the choices and the banner");
+	// A local build (LOCAL_RUN, a prop for the tests) has the title and the note, and the guide's steps once asked for.
+	assert.match(row, /export function RelayRow\(\{ local = LOCAL_RUN \}: \{ local\?: boolean \}\) \{/);
+	assert.equal(row.match(/\{!local && /g)?.length, 2, "the choices and the banner");
+	assert.match(row, /\{local && <RelayGuide shown=\{picked === "relay"\} \/>\}/);
 	// The note names the relay in use, or the AI's computer while its program carries the phone's internet.
 	assert.match(row, /\n\t\t\t<p id="relay-note" className="android-pop-note">\{carried \? AI_NET_NOW : relayNote\(use\)\}<\/p>\n\t\t<\/div>/);
 	assert.match(row, /const carried = useAndroidUi\(\(s\) => agentOf\(s\)\.net === "program"\);/);
 	for (const c of ['inputMode="url"', 'autoCapitalize="none"', "spellCheck={false}", 'autoComplete="off"', 'role="alert"', 'htmlFor="relay-url"']) assert.ok(row.includes(c), c);
 	const net = src("NetPanel.tsx");
-	assert.match(net, /<RelayRow \/>/);
-	assert.match(net, /\{!LOCAL_RUN && <RelayMore \/>\}/);
-	assert.ok(!src("SettingsPanel.tsx").includes("<RelayRow />"), "its own panel, Internet");
+	assert.match(net, /export function NetPanel\(\{ local = LOCAL_RUN \}: \{ local\?: boolean \}\) \{/);
+	assert.match(net, /<RelayRow local=\{local\} \/>/);
+	assert.match(net, /\{!local && <RelayMore \/>\}/);
+	assert.ok(!src("SettingsPanel.tsx").includes("<RelayRow"), "its own panel, Internet");
 	const page = src("Page.tsx");
 	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayChosen(", "RELAY_NOT_KEPT", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
 	assert.ok(page.indexOf("uiRelayChosen(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
