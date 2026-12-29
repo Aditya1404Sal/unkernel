@@ -2799,270 +2799,220 @@ machine facts (Running, Starting, Ended, "internet on") live with
 their rule in `src/android-view.ts`, and the short labels of the
 panel's rows, tiles and settings with their components.
 
-- **Layout**: one DOM tree that `src/android.css` lays out on a grid
-  over the window (`#android`, `Page.tsx`): the phone on a green
-  stage (`#left`: on the dark page a radial from #0f3d27 at the top centre
-  to #05140d with a 1 px inset edge #12301f; on the light page a pale
-  green radial from #eef7f1 to #d9eadf with a 1 px edge #cfe3d6 (owner,
-  2026-12-09); 12 px corners) and the column (`#android-column`,
-  `Column.tsx`). `#android`'s `data-layout` is `setLayout()`'s
-  (`src/android-ui.ts`: `chooseBench()` of `src/android-layout.ts`,
-  wide from a window of 900 x 560 px, for the window, `#android`'s
-  border box, and the screen's native
-  size in CSS px, `nativeSize()`: its device pixels, raised to the
-  1080 floor (`NATIVE_FLOOR`: a 480p or 720p phone is drawn as large as
-  a 1080p one), over the device pixel ratio, the most the phone is drawn
-  at; measured before the
-  first paint, by a ResizeObserver and again when the screen size
-  changes; `web/test/android-layout.test.ts`,
-  `web/test/android-ui.test.ts`):
-  `wide`, the stage on the left and the column on the right, `--col`
-  420 px wide, with 16 px gutters and a 48 px gap,
-  the page fixed and the column scrolling; or `stack`, the stage on
-  top and the column under it, the page scrolling: before Start the
-  stage is 260 px shorter than the window inside the gutters
-  (`LANDING_PEEK`), so the brand row and the headline show under it
-  in the first view (sized for the tallest brand row, its narrow form
-  with How it works touch-sized); on a short window the stage keeps at
-  least 220 px (`STAGE_FLOOR`, less on a window under 290 px), so Start
-  stays pressable and the words fall below the first view; while the phone runs
-  the stage takes what the slim row leaves. The stage's padding is 20 px top and bottom
-  and clamp(40px, 5vw, 88px) at the sides. While the phone runs, a
-  stacked page has 8 px gutters, 12 by 8 px of padding and the slim
-  row under the stage; below 640 px it is edge to edge (no gutters,
-  no bezel, a flat stage with 8 px above and below the phone), and
-  before Start 8 px gutters and 12 by 8 px of padding. The rule knows
-  each of these (its constants; `web/test/android-layout.test.ts`
-  reads `android.css` and checks that it draws with them): the page
-  is wide only where the wide stage draws the phone at least as
-  large as either stacked phone would, it always stacks below
-  640 px, and the chosen layout's running phone is never smaller
-  than the v6 page's before the stage (the window's height less
-  84.5 px, measured in Chrome 2026-12-09; the test sweeps the
-  windows). In the stage the
-  phone's screen (`.android-screen`: `#fb` and, before Start, the
-  circle) is the largest rectangle of the screen size's ratio, drawn
-  at most at its native size (its width in device pixels, at least 1080
-  of them, so 480p and 720p are drawn upscaled); a dark
-  bezel (`.android-frame`: 6 px of #161616, 24 px corners outside and
-  18 px on the screen) lies in the stage's padding, and the stage
-  clips the frame's shadow. The screen is dark in both looks, so the
-  circle (`.android-circle`) takes the dark look's tokens: its buttons
-  (Copy link, Retry, the report's, Delete's question) read on it in
-  the light look too; Start keeps the look's green, with white words
-  on the light look's darker green. Full screen shows `#left` on black, without the
-  stage's padding or the bezel. An APK dragged over the page
-  (`#android`'s `drop` class, android-apk.ts) outlines the stage.
-  `#android`'s `data-phase` shows the column's landing words
-  (`.android-col-landing`, `Landing.tsx`, left-aligned: the brand row
-  (the wordmark, `Wordmark.tsx` drawn by `src/bench.css`: the mascot, then
-  the word in Jersey 10, `kw-wordmark`, web/src/assets/fonts, licence
-  through /licenses.md, both 28 px; under the wordmark the tiles Source,
-  About and What's new, How it works under them); the headline and the lead
-  (`leadText`, and `#how`'s `howSteps`, name the visit's version); a
-  hairline; the rows, with uppercase mono labels (Screen: the size
-  switch, `#res-480`, `#res-720`, `#res-1080` and `#res-1440`, each with its
-  note (`resChoices`: the size's own words, or that it boots fresh at the
-  visit's CPUs where the version has no set of it), and, on a version
-  whose sizes are not all saved at some count, the note of what is saved and
-  what boots fresh, `setNote`;
-  Phone, on 17 only: Full or Lite, `KindSwitch.tsx` (the lite phone, below);
-  Android: `ANDROID_VERSION` on a page that serves 17 alone, else the
-  version switch, `AndroidSwitch.tsx`: `#android-15`, `#android-16` and
-  `#android-17` (the served ones, ids written out), `versionNote` under it,
-  off while a share is pending or arriving; a pick reloads with
-  `?android=N`, android-ui.ts `pickAndroid`: the stored size and CPUs stand
-  where the version has a set of them, else its default set's, `switchPick`:
-  15's and 16's 1440p with 4 CPUs, 17's 1080p with 4); A tab the AI opens boots at the screen the AI asked for
-  (`agent-open.ts`'s `screen`, set before the visit by android.ts), not the stored one;
-  Download: `downloadRow` of `src/wasmdroid-text.ts`, "N MB before
-  Start" from the store's `downloadTotal`, which `visitFor` sets to
-  every item the visit fetches before Start, kernel included, or
-  "kept in this browser" once the files are in storage (`kept`, not
-  memory only, as in a private window: those download again on the
-  next visit); `visitFor` resets both at its start, so a switch of
-  the screen size hides the row until the new size is known); the
-  line of how it works, `#how`; a hairline; the requirements and the
-  credits) or, once the phone runs, the Control Center
-  (`.android-col-panel`, below). The notices (`Page.tsx` Notes) sit
-  over the column, and at the top of the stacked page: the card of a
-  visit that cannot run Android (`#android-error`, "Android did not
-  start", no WebGL2, no Android to serve, or a page that did not load;
-  the screen stays dark), `#fresh` (a restore whose screen failed its
-  check, with the link that boots fresh), `#saved` (a Save's three
-  files as links and how to restore them) and, before Start, the
-  notice that the last visit stopped.
+- **Layout** (`Page.tsx`; `src/bench.css`, loaded after `src/android.css`):
+  one DOM tree on a grid over the window (`#android`, fixed to it).
+  `#android`'s `data-layout` is `setLayout()`'s (`src/android-ui.ts`:
+  `chooseBench()` of `src/android-layout.ts`, for the window, `#android`'s
+  border box and the screen's native size in CSS px, `nativeSize()`;
+  measured before the first paint, by a ResizeObserver, and when the screen
+  size, the side panel or the bottom panel changes;
+  `web/test/android-layout.test.ts`): `wide`, the workbench, from a window
+  of 900 x 560 px (`WIDE_MIN_W`, `WIDE_MIN_H`), else `stack`, the phone
+  layout. Wide, the grid's columns are the rail (`--rail-w`, 64 px), the
+  side panel (`--panel-w`, 280 px, while it pushes) and the stage; its rows
+  the top bar (`--top-h`, 44 px), the work area, the bottom panel's tab row
+  (`--tabs-h`, 32 px) and the status bar (`--status-h`, 24 px); an open
+  bottom panel (`data-bottom="open"`) takes a third of the room between the
+  bars. `bench.css` draws with `src/android-layout.ts`'s numbers (the test
+  reads both). The parts:
+  - The top bar (`TopBar.tsx`, `.b-top`): the brand row (`BrandRow.tsx`: the
+    wordmark, `Wordmark.tsx`, the mascot then "wasmdroid" as one word in
+    Jersey 10, `kw-wordmark`, "wasm" in ink and "droid" in the mascot's
+    aqua; then About `#android-about`, Source and What's new, whose news
+    sign stands on the bar's lower edge) and, once Android runs, "?" (Will
+    my app work?, `#apk-panel` under it) and Install APK `#row-apk` with its
+    file input `#apkfile`.
+  - The rail (`Rail.tsx`, `#android-rail`, named "Panels"): Phones
+    `#rail-phones`, Files `#row-files`, Debug `#row-debug` (a red count of
+    the crashes not seen yet), AI `#row-ai` (`agentDot`: a blue dot while an
+    AI acts or connects, an amber one while it needs the person or lost its
+    link), Internet `#rail-net`, then Settings `#settings` at its foot. Each
+    opens its panel; a press on the open one closes it. Files, Debug and AI
+    are dim and off until Android runs (`filesOff`, `debugOff`, `agentOff`).
+  - The side panel (`SidePanel.tsx`, `#android-side`, named "Side panel"):
+    every panel is mounted from the first paint (`#phones-panel`,
+    `#files-panel`, `#debug-panel`, `#ai-panel`, `#net-panel`,
+    `#android-settings`); the open one is `data-on`, the others inert and
+    not shown (the store's `bench.panel`, one at a time). Each has a head
+    with its name and Close; Close, or Esc inside it, closes it and gives
+    the focus back to its rail button. Wide, it pushes the stage
+    (`data-side="push"`) while the stage beside it still holds the phone at
+    the stage's height, else it lies over the stage's left edge (`overlay`),
+    ending above the bottom panel's tabs (and above the open bottom panel),
+    so the panel never takes from the phone.
+  - The stage (`Stage.tsx`, `#android-stage`): the dot grid with `#left`
+    (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
+    AI's badge and cards, the files portal; Full screen shows `#left`
+    alone), the phone as large as the room allows at the screen's ratio, at
+    most its native size. Before Start the start block (`StartBlock.tsx`) is
+    in the screen, over the chosen phone's hatched outline: the version
+    line, a first visit's headline and lead (`leadText`), Start `#start`
+    with its Enter cap and its states (Checking, Getting Android N ready
+    with a green fill line, Starting), under it the human check `#ts`
+    (compact where its room is under 300 px, `turnstileSize`) and the
+    states' controls (`#download-again`, `#boot-fresh`, `#copy-link`,
+    `#copy-link-text`, `#retry`, the report's links); where the browser, the
+    GPU or the phone cannot run it, a sentence in the outline's place. Under
+    the phone the key pill (Back `#row-back`, Home `#row-home`, Apps
+    `#row-apps`: a press takes no focus, so a focused screen keeps Esc as
+    Back and typing; its room is kept before Start, so the phone does not
+    move) and the legal line. An APK dragged over the page (`#android`'s
+    `drop` class) outlines the stage.
+  - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
+    `#tab-logcat`, Crashes `#tab-crashes` (its count), Terminal `#row-term`,
+    AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
+    Left, Right, Home and End move along the tabs that are on (`rovingStep`)
+    and show the reached one while the panel is open; a press on the shown
+    tab closes the panel. Each tab has its pane (`#pane-logcat`,
+    `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
+    the terminal's pane keeps its size and only hides. Debug's readers run
+    while Debug, Logcat or Crashes shows (`debugReading`), and Logcat says
+    Live only while its reader runs; the crash count clears when the Crashes
+    tab shows.
+  - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
+    (the phone's light: neutral while it starts, green while it runs,
+    `stageDot`; Android N, or no phone yet; a press opens Phones), the facts
+    (`stateLine()`: the CPU count, the screen size, "internet on" or
+    "internet off" when the page knows it, the uptime, counted each second;
+    the store's `net` and `runningSince`, which `src/android.ts` sets: `net`
+    off without a Wisp server, on once the Wisp answers and whenever the
+    guest's Wisp client connects, off when it cannot reach a server, unknown
+    again once its connection closed, `netOfLog()`; `runningSince` when the
+    phone turns touchable, null again when the machine ends or the start
+    fails), `#status-relay` (the relay; a press opens Internet),
+    `#status-save` (saved or not, while the session can save; a press opens
+    Phones, then is Save my phone's), `#status-bell` (hides the notices) and
+    `#status-keys` (hidden for now).
+  The notices (`Page.tsx` Notes) lie over the stage: the card of a visit
+  that cannot run Android (`#android-error`: "Android did not start", no
+  WebGL2, no Android to serve, or a page that did not load), `#fresh` (a
+  restore whose screen failed its check, with the link that boots fresh),
+  `#saved` (a Save's three files and how to restore them), `#relay-down`,
+  the notice that the last visit stopped and the low-memory warning. The
+  phone layout is interim: the rail is a bar along the bottom edge, and the
+  side panel and the bottom panel's panes are sheets over the stage.
 - **The legal footer and the Legal page**: `LegalFoot.tsx`
-  (`.android-legal`) ends the column in both phases: `LEGAL_FOOT` (the
-  not-affiliated sentence, word for word as approved; the README has it
-  too) and the links Legal (`SITE.legal`), Licences (`SITE.licenses`)
-  and the contact. It is in the column's flow, with the landing words'
-  edges, except on a stacked page while the phone runs: there it hangs
-  under the column (absolute, `top: 100%`), so the stage keeps what the
-  slim row leaves and the page scrolls down to it. It is inert with the
-  Control Center while a wide overlay covers the column. The Legal page
-  is `web/public/legal.html`: static (no script, no outside resource),
+  (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
+  the key pill; `--legal-h` with the stage's padding, its own height on a
+  stacked page): `LEGAL_FOOT` (the not-affiliated sentence, word for word as
+  approved; the README has it too) and the links Legal (`SITE.legal`),
+  Licences (`SITE.licenses`) and the contact. The Legal page is
+  `web/public/legal.html`: static (no script, no outside resource),
   following `prefers-color-scheme`, its own links relative (a release
-  folder's copy leads to that release's page and licences) and its
-  source links equal to `SITE`'s (`web/test/wasmdroid-text.test.ts`).
+  folder's copy leads to that release's page and licences) and its source
+  links equal to `SITE`'s (`web/test/wasmdroid-text.test.ts`).
   The site serves it at `/<release>/legal` and its latest copy at
   `/legal` (the site assembly refuses a build without it). Its privacy
   lines state only what the Worker, the share rooms and the relay
   design show; `THIRD-PARTY.md`'s "The Android image" section, which
   `/licenses.md` carries, has the written offer and the list of sources
   we keep.
-- **The Control Center** (`ControlPanel.tsx`, in `.android-col-panel`,
-  modelled on unkernel's own, `components/ControlCenter.tsx`): one tree
-  that `src/android.css` lays out for both layouts. Wide, the panel
-  fills the column (in its middle; it scrolls when taller), top to
-  bottom: the brand row (Source, About `#android-about`, What's new; Source, like
-  every link that leaves the page, the report's mail link included,
-  opens a new tab, so a click never ends the running phone); the state
-  line, a dot in the state's colour, Running, Starting or Ended, then in
-  mono the CPU count, the screen size, "internet on" or "internet off"
-  (only when the page knows it) and the uptime, counted each second
-  while the line is in view (`stateLine()`, `uptimeText()`; the store's
-  `net` and `runningSince`, which `src/android.ts` sets: `net` off
-  without a Wisp server, on once the Wisp answers (the probe at Start)
-  and whenever the guest's Wisp client connects, off when it cannot
-  reach a server, unknown again once its connection closed
-  (`netOfLog()` reads the client's console lines); `runningSince` when
-  the phone turns touchable, null again when the machine ends or the
-  start fails, which also marks the session ended: Ended, not
-  Starting, beside the "Android did not start" card); a 2 by 2 grid of
-  tiles, Install APK `#row-apk` (its hidden file input `#apkfile`), Add
-  files `#row-addfiles` (wide only: it opens the portal; its file input
-  is `#filesinput`), Get files `#row-getfiles` (wide: it opens the panel
-  `#files-panel` over the column; stacked, Files `#row-files` after "?"
-  opens the sheet `#files-sheet`; all three are disabled until the phone
-  runs and after the session ended), Full
-  screen `#row-full`, Theme `#row-look` (dark or light) and Restart
-  Android `#restart` (it asks first, as a change of the CPUs does: the
-  dialog `#restart-ask`, "Restart Android?" with `RESTART_NOTE`,
-  Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc), and
-  under them Terminal `#row-term`, a full-width tile of its own (Terminal,
-  below); the rows Back `#row-back` (its key, Esc, at the
-  row's end, `aria-keyshortcuts`: Android takes Esc on the focused
-  screen as Back), Home `#row-home` and Apps `#row-apps` (a click on
-  the three takes no focus, so a focused screen keeps Esc and typing);
-  the settings (`.cc-settings`, one item of the grid), two groups under a
-  small mono caps title each: Phone, one card of rows, a label and its
-  control at the end: Android (the version switch, on a page that serves
-  more than one version; a pick asks first, `AndroidQuestion.tsx`
-  `#android-ask`: Save and switch `#android-ask-save`, which saves the
-  phone and then switches, Switch `#android-ask-switch`, Cancel
-  `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select in unkernel's `.field`),
-  Screen (the screen size switch, `#res-480`, `#res-720`, `#res-1080` and `#res-1440`: a change
-  takes effect after a restart) and Theme (Auto, Dark, Light: three radio
-  inputs drawn as a segmented control), with one note under the card
-  (`phoneRestartNote`: changing CPUs or Screen restarts Android); and
-  Internet (`RelayRow.tsx`, `.cc-relay`): `#relay`, a radiogroup of two
-  tiles (`role="radio"` buttons stretched over their tile: arrows move,
-  Space or Enter choose), wasmdroid's relay `#relay-tile-ours` (Finland:
-  encrypted, no record, up to 3 MB/s), which stores at once, and Private
-  relay `#relay-tile-own` (no speed cap; its Set up button `#relay-cautious`
-  opens the relay guide), which shows `#relay-url` (with `RELAY_LOCAL`
-  filled in) and `#relay-use`; those store a typed address only through
-  `chooseOwnRelay` (a refusal is `#relay-refusal`). Both tiles always show;
-  while Private relay is picked or stored, wasmdroid's tile drops its line.
-  The relay guide is `RelaySheet.tsx` (`#relay-guide`,
-  `openRelayGuide()`: four numbered steps for macOS or Linux or for Windows, the command with
-  Copy, then `#relay-use-mine`, which stores the script's address and restarts Android with it; on
-  the test site its commands name the test site's own scripts); the tiles and the field
-  show what a restart runs (`relayRow()`: a link's relay as Private relay with its address, else
-  the stored choice), a choice made there (`uiRelayChosen()`) takes `?wisp=` off the address, and
-  while what the group shows is not the relay in use, a banner in the
-  warning tint says "Restart Android to switch to your relay" (or to
-  wasmdroid's relay; for a private relay on this computer, also to allow
-  local network access when the browser asks), with `#relay-restart`
-  (Restart's question) and `#relay-later` (`RELAY_PENDING` as one line
-  instead, until what the group shows changes); `#relay-note` names the
-  relay in use; a local build shows the note only); a private relay
-  that does not answer (`relayDown`) shows `#relay-down` over the column with
-  `#relay-ours`, which forgets the choice, takes `?wisp=` off the address and asks Restart's
-  question; the links Will my app work?
-  (`#apk-panel`, shown under the tiles), Details, Report a problem
-  (`#android-report-open`: the report's two links, which `src/android.ts`
-  makes at each click, with that moment's time and window; after a
-  failure, the card's own) and
-  Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync
-  disk `#sync`, Stop `#stop` and Delete download `#delete-download` with
-  its question, as rows in one card, each with its icon and what it does;
-  Save's note says what a Save waits for while it waits), the links as
-  tiles (an icon over the label), and Off `#row-off`, outlined in the danger
-  colour, beside them. Nothing hides behind a menu there. With a coarse
-  pointer (a touch screen, a tablet can be wide) the rows, the buttons
-  of the settings' part and Off are touch-sized (`--hit`, 40 px); the
-  tiles keep 64 px, the links' tiles 58 px, Advanced's rows 44 px. Stacked, the
-  same elements: the slim row under the stage (Back, Home, Apps, Install
-  APK, "?" for Will my app work? (stacked only: one tap), Files
-  `#row-files`, Terminal, Theme (these three show their icons only
-  below 640 px, each name its button's `aria-label`, so the row keeps
-  two lines at 390 px),
-  Full screen, Off and More `#settings`), and the rest of the
-  panel (`#android-settings`: the brand row, the state line, Restart,
-  the settings, the links and Advanced) as the popover More opens
-  over the row, a sheet along the bottom edge below 640 px; Will my app
-  work? opens over the row too, and takes the focus unless the screen
-  has it. The boxes of the two groups,
-  `#android-settings` and `#android-row`, are `display: contents` on a
-  wide page, so their buttons are the panel grid's items, placed by area
-  (Tab and Shift+Tab follow the grid's rows, left to right, Off after
-  the links: `readingOrder()` of `src/android-focus.ts` over the items'
-  boxes, `web/test/android-focus.test.ts`; Chrome's `reading-flow`
-  orders each `display: contents` box apart and is not used): no element exists
-  twice, and a window that crosses between the layouts keeps every
-  control and its state (`#cpus` is never remounted; More's popover left
-  open becomes Settings as the page turns wide, `setLayout()`: a crossing
-  keeps the open panel, `bench.panel`). More and Advanced are
-  toggles with `aria-expanded` (a second click closes). The popover
-  follows the row in the page's order and takes the focus when it
-  opens, so Tab goes from More into it; Esc (which gives the focus back
-  to More) or a press outside closes it (a press on the phone that
-  closes it does not reach Android); it stays mounted while closed, so
-  its controls exist from the first paint.
+- **The panels** (each a region of the side panel; every control
+  `src/android.ts` takes by id is rendered once from the first paint and
+  never unmounted, `web/test/android-ids.test.ts`). Links that leave the
+  page open a new tab, so a click never ends the running phone. With a
+  coarse pointer the rows and buttons are touch-sized (`--hit`, 40 px).
+  - Phones (`PhonesPanel.tsx`): before Start the visit's cards (a share's
+    `#receive-card`, the welcome card `#welcome` with Continue
+    `#continue-saved`, the update and unreadable cards) and New phone, its
+    rows with uppercase mono labels: Phone (on 17 only, Full or Lite,
+    `KindSwitch.tsx`), Screen (the size switch `#res-480`, `#res-720`,
+    `#res-1080` and `#res-1440`, each with its note, `resChoices`, and the
+    version's `setNote`), Android (`ANDROID_VERSION` where 17 alone is
+    served, else the version switch `AndroidSwitch.tsx`, `#android-15` to
+    `#android-17`; a pick reloads with `?android=N`, `pickAndroid`,
+    `switchPick`) and Download (`downloadRow`: "N MB before Start" from the
+    store's `downloadTotal`, or "kept in this browser"); under them the
+    saved phones (`PhonesDrawer.tsx`, `#phones-drawer`) and Load from file
+    (`#load-file`, its input `#loadfile`). While Android runs, This phone
+    (`ThisPhone.tsx`): its name `#phone-name`, the save and share cards
+    (`SaveCards.tsx`, `ShareCards.tsx`), Save my phone `#row-save`, Download
+    `#row-download`, Share `#row-share` (not on a local build), Full screen
+    `#row-full`, Restart Android `#restart` (it asks first: `#restart-ask`,
+    Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc),
+    Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync disk
+    `#sync`, Stop `#stop`, Delete download `#delete-download` with its
+    question and Turn off `#row-off`, each a row with its icon and what it
+    does) and New phone in a new tab `#new-tab-phone`.
+  - Files (`FilesPanel.tsx`): Add files `#files-add` (its input
+    `#filesinput`, which the portal's tap opens too) and the phone's
+    folders.
+  - Debug (`DebugPanel.tsx`): the Device and adb panes; at its foot the
+    status file's link and Details `#android-details`.
+  - AI (`AgentPanel.tsx`): the mode, the link and the set-up.
+  - Internet (`NetPanel.tsx`): `RelayRow.tsx` (`.cc-relay`): `#relay`, a
+    radiogroup of two tiles (`role="radio"` buttons stretched over their
+    tile: arrows move, Space or Enter choose), wasmdroid's relay
+    `#relay-tile-ours` (Finland: encrypted, no record, up to 3 MB/s), which
+    stores at once, and Private relay `#relay-tile-own` (no speed cap; its
+    Set up button `#relay-cautious` opens the relay guide), which shows
+    `#relay-url` (with `RELAY_LOCAL` filled in) and `#relay-use`; those
+    store a typed address only through `chooseOwnRelay` (a refusal is
+    `#relay-refusal`). Both tiles always show; while Private relay is picked
+    or stored, wasmdroid's tile drops its line. The relay guide is
+    `RelaySheet.tsx` (`#relay-guide`, `openRelayGuide()`: four numbered
+    steps for macOS or Linux or for Windows, the command with Copy, then
+    `#relay-use-mine`, which stores the script's address and restarts
+    Android with it; on the test site its commands name the test site's own
+    scripts); the tiles and the field show what a restart runs
+    (`relayRow()`: a link's relay as Private relay with its address, else
+    the stored choice), a choice made there (`uiRelayChosen()`) takes
+    `?wisp=` off the address, and while what the group shows is not the
+    relay in use, a banner in the warning tint says "Restart Android to
+    switch to your relay" (or to wasmdroid's relay; for a private relay on
+    this computer, also to allow local network access when the browser
+    asks), with `#relay-restart` (Restart's question) and `#relay-later`
+    (`RELAY_PENDING` as one line instead, until what the group shows
+    changes); `#relay-note` names the relay in use; a local build shows the
+    note only; a private relay that does not answer (`relayDown`) shows
+    `#relay-down` over the stage with `#relay-ours`, which forgets the
+    choice, takes `?wisp=` off the address and asks Restart's question. Then
+    the line that opens the relay guide (`#net-guide`).
+  - Settings (`SettingsPanel.tsx`, `.cc-settings`): the Phone card, a label
+    and its control at the end in each row: Android (the version switch
+    where more than one version is served; a pick asks first,
+    `AndroidQuestion.tsx` `#android-ask`: Save and switch
+    `#android-ask-save`, Switch `#android-ask-switch`, Cancel
+    `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select), Screen
+    and Theme (Auto, Dark, Light), with one note under the card
+    (`phoneRestartNote`); This browser (Delete everything `#delete` with its
+    question and `#download-first`); Help (Will my app work?, Report a
+    problem `#android-report-open`, whose two links `src/android.ts` makes
+    at each click, and Details `#settings-details`) and the report's box
+    `#android-report`.
 - **Terminal** (`src/android-term.ts`, `src/android-wterm.ts`,
-  `PhoneRow.tsx` `#row-term`, `TermPanel.tsx`, `TermKeys.tsx`,
+  `BottomPanel.tsx` `#row-term`, `TermPanel.tsx`, `TermKeys.tsx`,
   `TermSheet.tsx`; the store's `term`): a root shell in the phone through
-  kwtty (`vm.spawn` and `vm.exec` with `user: 0`), one session per page,
-  in the shape of the layout. Wide: a pty in the column's panel
-  (`#term-panel`), drawn by wterm in `#term-host` (12 px on 14 px rows,
-  the grid fit to the panel, `xterm-256color`, the colours of
-  `style.css`'s two terminal palettes by the page's theme), with the key
-  bar under it while the shell runs (Esc, Tab, Ctrl latched for one key,
-  ^C, the arrows, `|`, `/`, `-`, `~`); Esc goes to the shell, Close is a
-  button.
-  Stacked (every stacked page, 640 px and wider too): the line console's
-  sheet (`#term-sheet`, along the bottom edge below 640 px, a centred
-  560 px card from 640 px, on the on-screen keyboard: `useKeyboardInset`
-  sets `--kb-inset` and `--vvh`), its output as lines, a prompt and one
-  input line (`#term-input`, 16 px on touch so nothing zooms), Stop while
-  a command runs, New shell once the shell ended. A layout change hides
-  the terminal and ends a session of the other shape (its note says so);
-  one of the new layout's shape stays. Both show the guard note
-  (`TERM_NOTE`) at the top; no command is filtered. The tile is off
-  until the exec path serves (where Install APK's turns on), after the
-  machine ended and while a save runs (`termOff`); it starts a shell
-  when none ran yet; after an end (a save, a share, the layout, Stop,
-  Off, the shell's own) it shows the end's line and New shell, and only
-  New shell starts the next. A phone replaced by another machine (a
-  restore: `term.ready()` with a new machine) leaves no end line: the
-  tile starts a fresh shell at `/`, as after a reload. Close (or the tile) only hides it: the shell
-  runs on and its output is still read. The
-  column's one-overlay rule (wide): the terminal's panel and the Get
-  files panel (`#files-panel`) are overlays of the column (absolute,
-  inset 0, opaque), the Control Center and the legal footer under them
-  inert (`Column.tsx` `covered`); Files is a side panel and the terminal
-  the bottom panel's tab (`bench`), so both can show, the terminal's
-  panel over Get files. Each scrolls the column to
-  its top when it opens (`PhoneRow.tsx`), the column does not scroll while
-  one shows, and the terminal's hidden panel stays laid out (`visibility: hidden`), so
-  wterm keeps its grid. The one-sheet rule (stacked): the side panels
-  (More's popover, the Files sheet `#files-sheet`, the drawer, Debug and
-  AI) and the terminal's sheet show one at a time, opening one closes
-  the others (`uiPanel` and `uiBottom`: `openMore`, used by More and by
-  a share's joined step; `uiFiles`; `showTerm`); the terminal's sheet
-  only hides, its shell runs on.
+  kwtty (`vm.spawn` and `vm.exec` with `user: 0`), one session per page, in
+  the shape of the layout; both shapes live in the bottom panel's Terminal
+  pane (`#pane-terminal`). Wide: a pty in `#term-panel`, drawn by wterm in
+  `#term-host` (12 px on 14 px rows, the grid fit to the pane,
+  `xterm-256color`, the colours of `style.css`'s two terminal palettes by
+  the page's theme), with the key bar under it while the shell runs (Esc,
+  Tab, Ctrl latched for one key, ^C, the arrows, `|`, `/`, `-`, `~`); Esc
+  goes to the shell, Close is a button. Stacked (every stacked page, 640 px
+  and wider too): the line console's sheet (`#term-sheet`, along the bottom
+  edge below 640 px, a centred 560 px card from 640 px, on the on-screen
+  keyboard: `useKeyboardInset` sets `--kb-inset` and `--vvh`), its output as
+  lines, a prompt and one input line (`#term-input`, 16 px on touch so
+  nothing zooms), Stop while a command runs, New shell once the shell ended.
+  A layout change hides the terminal and ends a session of the other shape
+  (its note says so); one of the new layout's shape stays. Both show the
+  guard note (`TERM_NOTE`) at the top; no command is filtered. The tab is
+  off until the exec path serves (where Install APK turns on), after the
+  machine ended and while a save runs (`termOff`); it starts a shell when
+  none ran yet; after an end (a save, a share, the layout, Stop, Off, the
+  shell's own) it shows the end's line and New shell, and only New shell
+  starts the next. A phone replaced by another machine (a restore:
+  `term.ready()` with a new machine) leaves no end line: the tab starts a
+  fresh shell at `/`, as after a reload. Close (or the tab) only hides it:
+  the shell runs on, its output is still read, and the hidden panel stays
+  laid out (`visibility: hidden`), so wterm keeps its grid. Files is a side
+  panel and the terminal a bottom tab (`bench`), so both can show. In the
+  phone layout the side panels and the bottom tabs are sheets that show one
+  at a time: opening one closes the others (`uiPanel` and `uiBottom`;
+  `uiFiles`; `showTerm`); the terminal's sheet only hides, its shell runs
+  on.
   The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
   `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`
   and `TERM`, then root's (`HOME=/`, `USER=root`, `HISTFILE` empty: no
@@ -3143,16 +3093,17 @@ panel's rows, tiles and settings with their components.
   of an APK install or of a Save, a Save's refusal and the per-CPU
   memory failure stay 15 s, or until a press on the phone; others go
   after 6 s. Once the session ends (a Save, Off, Stop or a failure),
-  Back, Home, Apps, Install APK and Terminal dim, and Sync disk and Stop in
-  Advanced. About (`#about`) is a sheet for visitors (how to use the
+  Back, Home, Apps, Install APK, Terminal, Files, Debug and AI dim, and
+  Sync disk and Stop in Advanced. About (`#about`) is a sheet for visitors
+  (how to use the
   phone, the six apps and microG with their licences and F-Droid pages, APKs,
   what it needs), with no URL options or numbers; Details (`#details`)
   holds what runs, the status lines, "For developers" (closed at first:
   the URL options, Save and restore with the sets' formats, the CPUs,
   the measurements and the memory, as below) and the console's log
   (`#log`, which stays mounted while the sheet is closed); a sheet that
-  closes gives the focus back to the button that opened it (to More on a
-  stacked page, whose sheet went with the click). What's new (`#whatsnew`)
+  closes gives the focus back to the button that opened it, else to the
+  rail's Settings (`sheet-focus.ts`). What's new (`#whatsnew`)
   is a sheet of `WHATS_NEW` (`src/wasmdroid-text.ts`, newest first: each
   release adds its entry on top, with the day as ISO and its version;
   a card per release, the newest marked NEW, and the days without a
@@ -3168,8 +3119,8 @@ panel's rows, tiles and settings with their components.
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
   nothing drawn within 15 s) puts why there, with Reload: the page is
-  never blank. Below 640 px the popover, About, What's new and Details are sheets
-  along the bottom edge.
+  never blank. Below 640 px About, What's new and Details are sheets along
+  the bottom edge.
 - **The theme** (`src/android-theme.ts`): unkernel.dev's, from
   localStorage `kw.theme` ("auto", "dark" or "light", read and written
   in try/catch), the main page's key, so on one origin a choice made on
@@ -3177,26 +3128,25 @@ panel's rows, tiles and settings with their components.
   Auto follows `prefers-color-scheme`. `android.html`'s script applies it
   before the first paint (`data-theme` and the `theme-color`,
   `color-scheme` and Apple status bar metas, as `applyTheme()` does);
-  the panel's Theme changes it. Android's night mode and the snapshot a
+  Settings' Theme changes it. Android's night mode and the snapshot a
   set restores follow the theme the page shows (Night mode and A
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
   snapshot, and the page keeps its own theme.
-- **No pills**: every control on the page is unkernel's `.btn` /
-  `.btn-sm` (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a
-  hairline edge; `.btn-primary` for the one main action, a danger style
-  for Off) or a segmented control with 8 px corners. No control has round
-  ends (`border-radius: 999px`, `rounded-full`, or a radius of half its
-  height or more). Only the Start ring in the phone's screen and plain
-  status dots are round; popovers (14 px corners), bottom sheets (16 px
-  top corners) and cards are panels, not controls.
-- **Page-stage decisions** (2026-12-09: page-stage redesign): the save
-  tiles (Save my phone and Download, the grid's first row), Continue my
-  phone (the welcome card), Load from file (the before-Start column's save
-  slot, under the lead) and the two cue cards are the save feature's
-  (android.ts, SaveCards.tsx, wasmdroid-file.ts);
-  #row-look is the Theme tile with today's handler, and the Auto/Dark/Light
-  radio group stays as the settings row LOOK, under Screen, so no choice
-  is lost; Restart `#restart` is a tile, not a button beside Off.
+- **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
+  (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;
+  `.btn-primary` for the one main action, a danger style for Off) or a
+  segmented control with 8 px corners. No other control has round ends
+  (`border-radius: 999px`, `rounded-full`, or a radius of half its height or
+  more) than the keys of the key pill under the phone. Only those keys and
+  their pill, status dots and lights and the count badges are round;
+  popovers (14 px corners), bottom sheets (16 px top corners) and cards are
+  panels, not controls.
+- **Page-stage decisions** (2026-12-09: page-stage redesign): the save cards
+  (Save my phone and Download), Continue my phone (the welcome card), Load
+  from file (in the Phones panel) and the two cue cards are the save
+  feature's (android.ts, SaveCards.tsx, wasmdroid-file.ts); the
+  Auto/Dark/Light radio group is Settings' Theme, under Screen; Restart
+  `#restart` is one of This phone's tiles, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no
   typed or printed text, `error`) and `globalThis.vm`; `#fb`, a
@@ -3206,13 +3156,13 @@ panel's rows, tiles and settings with their components.
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
   `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`; the files
-  portal's `#files-portal`, `#row-addfiles`, `#row-getfiles`,
-  `#row-files` and `#filesinput`;
+  portal's `#files-portal`, Files' `#files-add`, `#row-files` and
+  `#filesinput`;
   `#row-home`, shown in both layouts while the phone runs (the restore
-  check clicks it). Save sits under Advanced: on a stacked page a tool
-  opens `#settings`, then `#advanced`, each when its `aria-expanded`
-  is false, before it clicks `#save`; on a wide page `#settings` is not
-  shown (Advanced is in the column), so a tool opens `#advanced` alone.
+  check clicks it). Save sits under Advanced in the Phones panel: in both
+  layouts a tool opens Phones (`#rail-phones`, when `#phones-panel` is not
+  `data-on`), then `#advanced` when its `aria-expanded` is false, before it
+  clicks `#save`.
   The CPU question is the dialog `#cpu-ask` (below), never `confirm()`.
 - **What it runs** (`androidSource()` in `web/scripts/kernel.ts`,
   `virtual:unkernel-android`): the variant's bundle `KW_ANDROID_KERNEL`
