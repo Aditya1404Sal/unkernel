@@ -440,17 +440,31 @@ test("badge: on a wide page the stage's top eases 240 ms cubic-bezier(0, 0, .2, 
 	assert.ok(!decls('#android[data-layout="wide"] #left[data-strip-moving]:not(:fullscreen)').transition!.includes("!important"));
 });
 
-test("debug: on a wide page the Live log pane fills the panel and its box scrolls itself", () => {
-	assert.equal(decls('#android[data-layout="wide"] .dbg-pane[data-pane="log"]').height, "100%", "a definite height for the box to flex in");
+/** bench.css's declarations for selector `sel` (every rule with that exact selector, merged). */
+function benchRule(sel: string): Record<string, string> {
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	const found = [...bench.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === sel);
+	assert.ok(found.length > 0, `bench.css has no rule ${sel}`);
+	return Object.assign({}, ...found.map((m) => Object.fromEntries(m[2]!.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]))));
+}
+
+test("logcat: the Logcat pane is a column with the bottom panel's height, so its log box scrolls itself", () => {
+	// The pane LogPane renders into: the bottom panel's Logcat pane, a flex column.
+	const bottom = tsxSrc("BottomPanel.tsx");
+	assert.match(bottom, /<div id="pane-logcat" className="b-pane" data-pane="logcat" [^>]*>\{logcat && <LogPane \/>\}<\/div>/);
+	const pane = benchRule('#android .b-pane[data-pane="logcat"]');
+	assert.deepEqual([pane.display, pane["flex-direction"]], ["flex", "column"]);
+	// A wide page's panes have a definite height (a third of the room between the bars), for the box to flex in.
+	assert.match(benchRule("#android .b-pane").height ?? "", /^calc\(/);
 	const log = decls(".dbg-log");
 	assert.deepEqual([log.flex, log["min-height"], log["overflow-y"]], ["1 1 0", "140px", "auto"]);
-	assert.deepEqual([decls(".dbg-body").flex, decls(".dbg-body")["min-height"]], ["1", "0"]);
 	const stacked = decls('#android[data-layout="stack"] .dbg-log');
-	assert.deepEqual([stacked.flex, stacked.height], ["none", "300px"], "stacked: a fixed box in the page's scroll");
+	assert.deepEqual([stacked.flex, stacked.height], ["none", "300px"], "stacked: a fixed box in the sheet's scroll");
+	assert.ok(!css.includes('.dbg-pane[data-pane="log"]'), "no rule for the old Debug pane's log");
 	// LogPane keeps that box at its newest line.
-	const pane = tsxSrc("LogPane.tsx");
-	assert.match(pane, /className="dbg-log"/);
-	assert.match(pane, /el\.scrollTop = el\.scrollHeight/);
+	const log2 = tsxSrc("LogPane.tsx");
+	assert.match(log2, /className="dbg-log"/);
+	assert.match(log2, /el\.scrollTop = el\.scrollHeight/);
 });
 
 test("debug: on touch the panel's tabs are touch-sized", () => {
@@ -591,6 +605,15 @@ test("stage: the start block is inside #left, the pill and the legal line outsid
 	assert.match(stage, /data-landing=\{landing \|\| undefined\} inert=\{landing\}/);
 	const css = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	assert.match(css, /#android \.b-nav\[data-landing\] \{ visibility: hidden; \}/);
+});
+
+test("start: the human check (#ts) is under Start, in its foot, rendered always", () => {
+	const block = tsxSrc("StartBlock.tsx");
+	const foot = block.indexOf('<div className="b-start-foot">');
+	assert.ok(foot > 0);
+	assert.ok(!block.slice(0, foot).includes('id="ts"'), "not above Start");
+	const start = block.indexOf('id="start"', foot), ts = block.indexOf('<div id="ts" className="android-ts" />', foot);
+	assert.ok(start > foot && ts > start, "Start, then the check");
 });
 
 test("full screen: the badge, cards, portal and HUD are inside #left", () => {

@@ -4,9 +4,9 @@
 // outline then, android.css): the version line (Android, its LineageOS, the screen size), on a first visit the headline
 // and the lead, and Start (#start, which android.ts wires: Continue <name> while the welcome card offers the saved phone,
 // which a press continues, else Start Android N; it waits while a file loads or a share arrives). Start shows its own
-// states: Checking you're human…, Getting Android N ready with a green fill line, Starting…. Under it the line of what
-// Start keeps, and Start's own states' controls: #ts, the human check's box (Turnstile shows itself in it when it asks
-// for a click); #download-again after a delete; #boot-fresh on the test site; #copy-link on a phone or in an app's
+// states: Checking you're human…, Getting Android N ready with a green fill line, Starting…. Under it the human check's
+// box (#ts: Turnstile shows itself in it when it asks for a click), the line of what Start keeps, and Start's own
+// states' controls: #download-again after a delete; #boot-fresh on the test site; #copy-link on a phone or in an app's
 // browser, with the link as selectable text (#copy-link-text) when the clipboard refused it; #retry and the report's
 // links after a failure. A browser, a GPU or a phone that cannot run it gets its sentence in the outline's place. While
 // a shared phone arrives (shared-circle.ts), its words and fill line only. Every id is rendered at every state (hidden
@@ -58,12 +58,12 @@ export function StartBlock({ hide }: { hide: boolean }) {
 		<div className="b-startblock" data-kind={c.kind} data-says={says || undefined} hidden={hide || c.kind === "running"}>
 			<p className="b-mono b-start-line">{startLine(android, width, height)}</p>
 			{first && !says && <div className="b-start-head"><h1 className="b-start-headline">{HEADLINE}</h1><p className="b-start-lead">{leadText(android)}</p></div>}
-			<div id="ts" className="android-ts" />
 			<div className="b-start-foot">
 				{shared && <p className="b-start-shared">{title}</p>}
 				<button id="start" type="button" className="b-start" hidden={shared !== null || says} disabled={!ready || loading || receiving}>
 					<span className="b-start-l"><PlayIcon size={12} />{label}</span>{ready && <kbd className="b-kbd" aria-hidden="true">Enter</kbd>}
 				</button>
+				<div id="ts" className="android-ts" />
 				{filling && <FillLine pct={pct} />}
 				<p role="status" className={says ? "b-start-says" : "b-mono b-start-sub"}>{line}</p>
 				<button id="download-again" type="button" className="b-btn small" hidden={shared !== null || c.kind !== "deleted"} onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>

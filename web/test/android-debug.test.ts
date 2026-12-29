@@ -669,7 +669,7 @@ test("the panes read only what they show, and their rows are memoized, so a log 
 
 test("the bottom panel: Logcat is LogPane's tab, Crashes CrashesPane's; Crashes has Download full log", () => {
 	const bottom = code("../src/components/android/BottomPanel.tsx");
-	assert.match(bottom, /<div id="pane-logcat" className="b-pane" role="region" aria-label=\{BOTTOM_TABS\.logcat\} hidden=\{!logcat\}>\{logcat && <LogPane \/>\}<\/div>/);
+	assert.match(bottom, /<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label=\{BOTTOM_TABS\.logcat\} hidden=\{!logcat\}>\{logcat && <LogPane \/>\}<\/div>/);
 	assert.match(bottom, /<div id="pane-crashes" className="b-pane" role="region" aria-label=\{BOTTOM_TABS\.crashes\} hidden=\{!crashTab\}><CrashesPane \/><\/div>/);
 	const crashes = code("../src/components/android/CrashesPane.tsx");
 	assert.match(crashes, /debugApi\(\)\?\.download\(\)/);

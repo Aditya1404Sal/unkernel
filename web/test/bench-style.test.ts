@@ -104,7 +104,7 @@ const SIGNALS: Record<string, string[]> = {
 	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
 	"--ai": ["#android .b-led.ai", "#android .b-rail-dot"],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
-	"--warn": ["#android .b-led.warn"],
+	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]'],
 };
 
 test("signals: one colour per meaning", () => {

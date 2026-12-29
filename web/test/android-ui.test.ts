@@ -51,7 +51,7 @@ import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent
 import { lanShown, uiLan } from "../src/android-ui.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
-	agentCopy, aiLayout, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
+	agentCopy, aiLayout, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
 import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
@@ -1043,9 +1043,11 @@ test("debug: the badge counts new rows and clears when the Crashes tab shows", (
 	uiBottom("crashes", false);
 	uiCrashes(0, [crash(5, 5000)]);
 	assert.equal(unseen(), 1, "closed, a row counts");
-	// The rail's Debug clears its count as it opens the panel.
+	// The rail's Debug opens its panel and leaves the count and the bottom panel as they are: Crashes is a bottom tab.
 	uiDebugOpen(true);
-	assert.deepEqual([panelOf(), unseen()], ["debug", 0]);
+	assert.deepEqual([panelOf(), unseen(), androidUi.get().bench.bottomOpen], ["debug", 1, false]);
+	uiBottom("crashes");
+	assert.equal(unseen(), 0, "the Crashes tab clears it");
 	assert.deepEqual(phoneDebugOf(androidUi.get()).crashes.map((r) => r.id), [1, 2, 3, 4, 5], "rows append");
 	uiCrashes(0, []);
 	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 5);
@@ -1062,8 +1064,8 @@ test("debug: the newest CRASH_ROWS_MAX rows are kept, and the badge never counts
 });
 
 test("debug: two phones keep their own rows, badge and device values", (t) => {
-	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE }));
-	androidUi.set({ ...RUNNING, debug: DEBUG_START });
+	t.after(() => androidUi.set({ debug: DEBUG_START, runningSince: null, term: TERM_NONE, bench: BENCH_START }));
+	androidUi.set({ ...RUNNING, debug: DEBUG_START, bench: BENCH_START });
 	uiCrashes(0, [crash(1, 100)]);
 	uiCrashes(1, [crash(2, 200, "org.fossify.notes"), crash(3, 300, "org.fossify.notes", "anr")]);
 	uiPhoneDebug(1, (d) => ({ device: { ...d.device, lang: "de-DE" } }));
@@ -1072,14 +1074,14 @@ test("debug: two phones keep their own rows, badge and device values", (t) => {
 	assert.deepEqual([phoneDebugOf(s, 1).crashes.map((r) => r.id), unseen(1), phoneDebugOf(s, 1).device.lang], [[2, 3], 2, "de-DE"]);
 	assert.equal(phoneDebugOf(s), phoneDebugOf(s, 0), "the tab's phone (debug.phone) by default");
 	assert.equal(phoneDebugOf(s, 5), PHONE_DEBUG_NONE, "a phone with no state yet");
-	// The panel shows the tab's phone: phone 0's badge clears, phone 1's rows still count.
-	uiDebugOpen(true);
+	// The Crashes tab shows the tab's phone: phone 0's badge clears, phone 1's rows still count.
+	uiBottom("crashes");
 	uiCrashes(1, [crash(4, 400, "org.fossify.notes")]);
 	assert.deepEqual([unseen(0), unseen(1)], [0, 3]);
-	uiDebugOpen(false);
+	uiBottom("crashes", false);
 	androidUi.set((x) => ({ debug: { ...x.debug, phone: 1 } }));
 	assert.equal(phoneDebugOf(androidUi.get()).crashes.length, 3, "a tab whose number is 1 reads phone 1's state");
-	uiDebugOpen(true);
+	uiBottom("crashes");
 	assert.deepEqual([unseen(0), unseen(1)], [0, 0]);
 });
 
@@ -1628,10 +1630,36 @@ test("tile: the marks of each state", () => {
 	];
 	for (const [what, ui, mark, tone] of rows) assert.deepEqual(agentTile(ui), { mark, tone }, what);
 	assert.deepEqual(Object.values(AI_MARKS).sort(), ["connecting", "link on", "lost", "needs you", "on", "paused", "your turn"]);
-	// The rail's name for screen readers; its blue dot while there is a mark.
+	// The rail's name for screen readers names every mark; the dot is blue while an AI acts or connects, amber while it
+	// waits on the person or lost its link, and none for the person's turn or a link that is only on.
 	assert.deepEqual([agentTileLabel(null), agentTileLabel("needs you")], ["AI", "AI, AI needs you"]);
+	assert.deepEqual((["on", "wait", "ok", "off"] as const).map(agentDot), ["ai", "warn", null, null]);
+	const dotOf = (ui: AgentUi) => agentDot(agentTile(ui).tone);
+	assert.deepEqual([
+		dotOf(a({ state: "driving", link: linkUi("connected") })), dotOf(a({ link: linkUi("connecting") })), dotOf(a({ state: "asking", link: linkUi("connected") })),
+		dotOf(a({ state: "driving", link: linkUi("lost") })), dotOf(a({ state: "paused", link: linkUi("connected") })), dotOf(a({ state: "person", link: linkUi("connected") })),
+		dotOf(a({ link: linkUi("waiting") })),
+	], ["ai", "ai", "warn", "warn", "warn", null, null]);
 	const rail = readFileSync(new URL("../src/components/android/Rail.tsx", import.meta.url), "utf8");
-	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{mark && <i className="b-rail-dot" aria-hidden="true" \/>\}/);
+	assert.match(rail, /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\.tone\)\);/);
+	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{dot && <i className="b-rail-dot" data-tone=\{dot\} aria-hidden="true" \/>\}/);
+});
+
+test("status bar: Saved / Not saved opens Phones before it presses Save, so the name card is in a shown panel", (t) => {
+	t.after(resetBench);
+	const part = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
+	const bar = part("StatusBar.tsx");
+	assert.match(bar, /function saveFromStatus\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tdocument\.getElementById\("row-save"\)\?\.click\(\);\n\}/);
+	assert.match(bar, /<button id="status-save" [^>]*onClick=\{saveFromStatus\}>/);
+	// The first save's name card is This phone's, in the Phones panel.
+	assert.match(part("ThisPhone.tsx"), /<SaveNameCard \/>/);
+	assert.match(part("PhonesPanel.tsx"), /<ThisPhone \/>/);
+	assert.match(part("SidePanel.tsx"), /<Panel id="phones-panel" [^>]*>\s*<PhonesPanel \/>/);
+	// From any open panel, Phones takes its place.
+	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
+	uiPanel("debug");
+	uiPanel("phones");
+	assert.equal(panelOf(), "phones");
 });
 
 test("bench: opening a panel closes the open one; a press on the open one closes it", (t) => {

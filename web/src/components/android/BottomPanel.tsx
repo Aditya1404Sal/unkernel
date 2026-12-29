@@ -58,7 +58,7 @@ export function BottomPanel() {
 				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} />
 				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} />
 			</div>
-			<div id="pane-logcat" className="b-pane" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
+			<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
 			<div id="pane-crashes" className="b-pane" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>
 			<div id="pane-terminal" className="b-pane" role="region" aria-label={BOTTOM_TABS.terminal} data-pane="terminal" data-on={term || undefined}><TermPanel /><TermSheet /></div>
 			<div id="pane-steps" className="b-pane" role="region" aria-label={BOTTOM_TABS.steps} hidden={!steps}><Steps /></div>

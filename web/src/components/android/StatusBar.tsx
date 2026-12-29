@@ -4,13 +4,20 @@
 // stageDot, whose words are its hover box, and Android N, or no phone yet before Start; a press opens Phones), the
 // facts (stateLine: CPUs, the screen, the internet, the uptime, counting each second while Android runs), the relay
 // (#status-relay; a press opens Internet), and at the right end, while the session can save, saved or not saved
-// (#status-save: a press is Save my phone's), the bell (#status-bell: hides the notices, or shows them again) and the
+// (#status-save: a press opens Phones, where the save's name card shows, then is Save my phone's), the bell (#status-bell: hides the notices, or shows them again) and the
 // command list's key (#status-keys, shown once the list is there).
 import { useEffect, useReducer } from "react";
+import { flushSync } from "react-dom";
 import { relayUseOf, uiBell, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
 import { BELL_LABEL, NO_PHONE_YET, STATUS_SAVED, STATUS_UNSAVED, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { BellIcon } from "../icons.tsx";
+
+/** Saved or not saved: Save my phone, with Phones open so its name card is in a shown panel. */
+function saveFromStatus() {
+	flushSync(() => uiPanel("phones"));
+	document.getElementById("row-save")?.click();
+}
 
 /** Renders again each second while `on`. */
 function useEachSecond(on: boolean) {
@@ -49,7 +56,7 @@ export function StatusBar() {
 			<button id="status-relay" type="button" className="b-status-item" onClick={() => uiPanel("net")}>{statusRelay(use)}</button>
 			<span className="b-status-end">
 				<button id="status-save" type="button" className="b-status-item" hidden={!phone || !canSave} disabled={ended}
-					onClick={() => document.getElementById("row-save")?.click()}>{saved ? STATUS_SAVED : STATUS_UNSAVED}</button>
+					onClick={saveFromStatus}>{saved ? STATUS_SAVED : STATUS_UNSAVED}</button>
 				<button id="status-bell" type="button" className="b-status-item" aria-label={BELL_LABEL} aria-pressed={!bell} onClick={uiBell}><BellIcon size={13} stroke={1.8} /></button>
 				<span id="status-keys" className="b-status-item" hidden><kbd className="b-kbd">⌘K</kbd> every action</span>
 			</span>

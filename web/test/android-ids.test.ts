@@ -936,7 +936,7 @@ function idWhy(id: string): string | null {
 	return up && `#${id}: ${up}`;
 }
 
-/** The ids android.ts and the other modules take by id (page map 2a, 2b), and the frame's hosts and tabs. */
+/** The ids android.ts and the other modules take by id, and the frame's hosts and tabs. */
 const TAKEN_BY_ID = [
 	"fb", "log", "row-apk", "apkfile", "android", "loadfile", "load-file", "cpus", "start", "ts", "retry", "copy-link", "copy-link-text", "boot-fresh", "download-again",
 	"term-host", "row-back", "row-home", "row-apps", "row-off", "sync", "stop", "save", "row-save", "row-download", "android-report-open", "filesinput",

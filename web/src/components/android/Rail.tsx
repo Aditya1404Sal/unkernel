@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The rail (bench.css .b-rail): one button per side panel, its name under its icon: Phones (#rail-phones), Files
-// (#row-files), Debug (#row-debug: its red count is the crashes not seen yet), AI (#row-ai: a blue dot while an AI uses
-// or asks for the phone, agentTile), Internet (#rail-net), a line, and Settings (#settings) at the foot. The open
+// (#row-files), Debug (#row-debug: its red count is the crashes not seen yet), AI (#row-ai: a blue dot while an AI acts
+// or connects, an amber one while it waits on the person or lost its link, agentDot), Internet (#rail-net), a line, and Settings (#settings) at the foot. The open
 // panel's button is raised (data-on); a press on it closes the panel, so the stage gets the room. Files, Debug and AI
 // are dim and off until Android runs (filesOff, debugOff, agentOff). In the phone layout the rail is the bottom bar.
 // The focus stays on the button a press opens a panel from; the panel's Close gives it back (SidePanel.tsx).
 import type { ReactNode } from "react";
 import {
-	agentOf, agentOff, agentTile, androidUi, debugOff, filesApi, filesOff, filesShown, panelShown, phoneDebugOf, uiAgentPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,
+	agentDot, agentOf, agentOff, agentTile, androidUi, debugOff, filesApi, filesOff, filesShown, panelShown, phoneDebugOf, uiAgentPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,
 	type BenchPanel,
 } from "../../android-ui.ts";
 import { DEBUG_TIP, RAIL_NAMES, agentTileLabel, debugTileLabel } from "../../wasmdroid-text.ts";
@@ -47,6 +47,7 @@ function Item({ id, p, controls, icon, off = false, label, help, mark }: {
 export function Rail() {
 	const unseen = useAndroidUi((s) => phoneDebugOf(s).unseen);
 	const mark = useAndroidUi((s) => agentTile(agentOf(s)).mark);
+	const dot = useAndroidUi((s) => agentDot(agentTile(agentOf(s)).tone));
 	const filesIsOff = useAndroidUi(filesOff), debugIsOff = useAndroidUi(debugOff), agentIsOff = useAndroidUi(agentOff);
 	return (
 		<nav id="android-rail" className="b-rail" aria-label="Panels">
@@ -55,7 +56,7 @@ export function Rail() {
 			<Item id="row-debug" p="debug" controls="debug-panel" icon={<BugIcon size={18} stroke={1.8} />} off={debugIsOff} label={debugTileLabel(unseen)} help={DEBUG_TIP}
 				mark={unseen > 0 && <span className="b-rail-count" aria-hidden="true">{unseen}</span>} />
 			<Item id="row-ai" p="ai" controls="ai-panel" icon={<BotIcon size={18} stroke={1.8} />} off={agentIsOff} label={agentTileLabel(mark)}
-				mark={mark && <i className="b-rail-dot" aria-hidden="true" />} />
+				mark={dot && <i className="b-rail-dot" data-tone={dot} aria-hidden="true" />} />
 			<Item id="rail-net" p="net" controls="net-panel" icon={<GlobeIcon size={18} stroke={1.8} />} />
 			<span className="b-rail-rule" aria-hidden="true" />
 			<Item id="settings" p="settings" controls="android-settings" icon={<SettingsIcon size={18} stroke={1.8} />} />

@@ -104,6 +104,7 @@
 	background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center;
 }
 #android .b-rail-dot { position: absolute; top: 6px; right: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--rail); }
+#android .b-rail-dot[data-tone="warn"] { background: var(--warn); }
 #android[data-layout="stack"] .b-rail {
 	flex-direction: row; justify-content: space-around; padding: 0 4px var(--sb); border-top: 1px solid var(--line); border-right: 0;
 }
@@ -193,6 +194,8 @@
 }
 #android .b-pane[data-pane="terminal"] { overflow: hidden; padding: 0; }
 #android .b-pane[data-pane="terminal"]:not([data-on]) { visibility: hidden; }
+/* Logcat's column: its log box (.dbg-log, flex 1 1 0) takes the pane's height, so it scrolls itself to the newest line. */
+#android .b-pane[data-pane="logcat"] { display: flex; flex-direction: column; gap: 10px; }
 #android .b-empty { color: var(--dim); }
 #android[data-layout="stack"] .b-pane {
 	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;

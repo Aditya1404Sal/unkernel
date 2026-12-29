@@ -901,7 +901,7 @@ const crashesShow = (s: AndroidUi, phone: number) => crashTabShown(s) && s.debug
 /** The debug state with phone `phone`'s changed by `patch`. */
 const withPhone = (s: AndroidUi, phone: number, patch: Partial<PhoneDebug>): DebugUi =>
 	({ ...s.debug, phones: { ...s.debug.phones, [phone]: { ...phoneDebugOf(s, phone), ...patch } } });
-/** Opens the Debug panel on Crashes (its badge cleared), unless it is off; or closes it. */
+/** Opens the Debug panel, unless it is off; or closes it. Its count clears once the bottom panel's Crashes tab shows. */
 export const uiDebugOpen = (open: boolean) => (open ? uiPanel("debug") : androidUi.set((s) => panelClosed(s, "debug")));
 /** Opens the saved-phones drawer (Phones), or closes it. */
 export const uiPhonesOpen = (open: boolean) => (open ? uiPanel("phones") : androidUi.set((s) => panelClosed(s, "phones")));
@@ -911,14 +911,14 @@ export const uiAgentPanel = (open: boolean) => (open ? uiPanel("ai") : androidUi
 /** The panel `p` opens as on a page of `layout`: More is the phone layout's, a wide page has Settings in its place. */
 const panelFor = (p: BenchPanel, layout: AndroidUi["layout"]): BenchPanel => (p === "more" && layout === "wide" ? "settings" : p);
 /**
- * Opens side panel `p` (null: none) in place of the open one, unless it is off (Debug, AI: debugOff, agentOff); Debug
- * opens on Crashes, its badge cleared. In the phone layout a panel is a sheet: a bottom tab's sheet closes.
+ * Opens side panel `p` (null: none) in place of the open one, unless it is off (Debug, AI: debugOff, agentOff). In the
+ * phone layout a panel is a sheet: a bottom tab's sheet closes.
  */
 function panelPatch(s: AndroidUi, p: BenchPanel | null): Partial<AndroidUi> {
 	const panel = p && panelFor(p, s.layout);
 	if ((panel === "debug" && debugOff(s)) || (panel === "ai" && agentOff(s))) return {};
 	const bench = { ...s.bench, panel, ...(panel && s.layout === "stack" ? { bottomOpen: false } : {}) };
-	return { bench, ...(panel === "debug" ? { debug: { ...withPhone(s, s.debug.phone, { unseen: 0 }), tab: "crashes" as const } } : {}) };
+	return { bench };
 }
 /** Closes side panel `p` if it is the open one. */
 const panelClosed = (s: AndroidUi, p: BenchPanel): Partial<AndroidUi> => (s.bench.panel === panelFor(p, s.layout) ? { bench: { ...s.bench, panel: null } } : {});
@@ -1124,6 +1124,8 @@ export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on"
 	}
 	return { mark: null, tone: "off" };
 }
+/** The rail's AI dot for the tile's tone: blue while an AI acts or connects, amber while it waits, none otherwise. */
+export const agentDot = (tone: ReturnType<typeof agentTile>["tone"]): "ai" | "warn" | null => (tone === "on" ? "ai" : tone === "wait" ? "warn" : null);
 export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
 /** The crash rows a phone keeps, newest last. */
 export const CRASH_ROWS_MAX = 200;
