@@ -183,7 +183,7 @@ import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	closePortal, openPortal, setFilesApi, startTransfer, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -438,8 +438,8 @@ let machineLive = false;
 let loadOpen = false;
 // Set up before the machine runs, so that an early drop gets a message instead of opening the file in the tab.
 // While a Save runs (and after it ends the session), a dropped APK is refused: no new input reaches Android then.
-// Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", and its
-// starfield, the page's: how much of the app was sent).
+// Install APK opens the file picker, and is disabled while an install runs (its label, "Installing…", and its green
+// fill line: how much of the app was sent); each install is a row in the Transfers tab.
 /** The latest stats of the data disk's overlay (at most about 500 ms old); zeroed blocks count too, so this errs on the early side. */
 const filesDataBlocks = (v: KernelHandle) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks;
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
@@ -450,6 +450,7 @@ const apk = apkInstall({
 		apkButton.disabled = busy;
 		uiApkBusy(busy, label, progress);
 	},
+	transfer: startTransfer,
 	busy: () => {
 		const save = saveState();
 		return save === "saved" ? "this session ended with its Save; reload the page to install" : save === "running" ? SAVE_RUNS : undefined;

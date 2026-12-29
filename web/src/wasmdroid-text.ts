@@ -24,7 +24,11 @@ export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone
 export const RAIL_NAMES = { phones: "Phones", files: "Files", debug: "Debug", ai: "AI", net: "Internet", settings: "Settings" } as const;
 export const THIS_PHONE = "This phone";
 export const BOTTOM_TABS = { logcat: "Logcat", crashes: "Crashes", terminal: "Terminal", steps: "AI steps", transfers: "Transfers" } as const;
-export const TRANSFERS_NONE = "No transfers yet. Files you add or get show here.";
+export const TRANSFERS_NONE = "No transfers yet. Files you add or get, and apps you install, show here.";
+/** The Transfers tab's name with its count of the running ones; a row's direction; a transfer of several files' name. */
+export const transfersTabLabel = (running: number) => (running === 0 ? "Transfers" : `Transfers, ${running} running`);
+export const TRANSFER_DIR = { in: "Into the phone", out: "To your computer" } as const;
+export const transferName = (names: readonly string[]) => (names.length === 1 ? names[0]! : `${names.length} files`);
 /** The stage's start block: the version line over the outline, and Start's words while it waits and once it is ready. */
 export const startLine = (v: AndroidVersion, w: number, h: number) => `Android ${v} · LineageOS ${VERSIONS[v].lineage} · ${w} × ${h}`;
 export const startLabel = (v: AndroidVersion, continues: boolean, name: string) => (continues ? `Continue ${name}`.trim() : `Start Android ${v}`);
@@ -809,6 +813,7 @@ export type HudFor =
 	| { kind: "in"; names: readonly string[] }
 	| { kind: "out"; name: string; cut?: { n: number; of: number } }
 	| { kind: "cancelled"; k: number; n: number }
+	| { kind: "zip-cancelled" }
 	| { kind: "failed"; short: string };
 export const HUD_TAP = "TAP TO OPEN";
 /** A zip that a limit cut: the newest n of the folder's `of` files. */
@@ -821,6 +826,7 @@ export function hudText(h: HudFor): { title: string; line: string; tap: boolean;
 			? { title: "◇ TRANSFER COMPLETE ◇", line: `${zipCut(h.cut.n, h.cut.of).toUpperCase()} → YOUR COMPUTER`, tap: false, tone: "warn" }
 			: { title: "◇ TRANSFER COMPLETE ◇", line: `${h.name} → YOUR COMPUTER`, tap: false, tone: "ok" };
 		case "cancelled": return { title: "◇ TRANSFER CANCELLED ◇", line: `${h.k} OF ${h.n} FILES IN DOWNLOADS`, tap: false, tone: "ok" };
+		case "zip-cancelled": return { title: "◇ TRANSFER CANCELLED ◇", line: "NO ZIP SAVED", tap: false, tone: "ok" };
 		case "failed": return { title: "◇ TRANSFER FAILED ◇", line: h.short, tap: false, tone: "warn" };
 	}
 }

@@ -2784,7 +2784,8 @@ the guest side of the files portal (send, the folders' counts, list, read, index
 `web/test/android-files.test.ts`, which, with `web/test/android-ids.test.ts`, draws the Files
 panel's tree with React's server renderer, the component loaded by `web/test/load-tsx.ts`),
 `src/android-drop.ts` the drop's routing (`web/test/android-drop.test.ts`),
-`src/files-flow.ts` its transfers (`web/test/files-flow.test.ts`) and
+`src/files-flow.ts` its transfers (`web/test/files-flow.test.ts`),
+`src/android-transfers.ts` the Transfers tab's rows (`web/test/android-transfers.test.ts`) and
 `src/zip-write.ts` the stored zip of Get as .zip (`web/test/zip-write.test.ts`);
 `src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
@@ -2824,7 +2825,8 @@ panel's rows, tiles and settings with their components.
     aqua; then About `#android-about`, Source and What's new, whose news
     sign stands on the bar's lower edge) and, once Android runs, "?" (Will
     my app work?, `#apk-panel` under it) and Install APK `#row-apk` with its
-    file input `#apkfile`.
+    file input `#apkfile` (while an install runs: its step and a green fill
+    line of the bytes sent along its foot).
   - The rail (`Rail.tsx`, `#android-rail`, named "Panels"): Phones
     `#rail-phones`, Files `#row-files`, Debug `#row-debug` (a red count of
     the crashes not seen in the Crashes tab yet; that tab shows the same
@@ -2880,7 +2882,14 @@ panel's rows, tiles and settings with their components.
     Left, Right, Home and End move along the tabs that are on (`rovingStep`)
     and show the reached one while the panel is open; a press on the shown
     tab closes the panel. AI steps lists the AI's steps newest first, the
-    newest tinted and the person's own acts green. Each tab has its pane (`#pane-logcat`,
+    newest tinted and the person's own acts green. Transfers
+    (`src/android-transfers.ts`, the store's `transfers`) lists this tab's
+    file transfers (in, Get, Get as .zip) and APK installs, newest first, at
+    most 50, in memory only: each row its direction, its name (plain text,
+    never in the status file), a green fill line and "18 MB of 300 MB", "120
+    of 600 files", done (green), failed (red) or cancelled (plain); a running
+    Get as .zip has Cancel. Its tab counts the running ones in grey, not red.
+    Each tab has its pane (`#pane-logcat`,
     `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
     the terminal's pane keeps its size and only hides. Debug's readers run
     while Debug, Logcat or Crashes shows and Android runs (`debugReading`),
@@ -3081,9 +3090,13 @@ panel's rows, tiles and settings with their components.
   keyboard: `useKeyboardInset` sets `--kb-inset` and `--vvh`), its output as
   lines, a prompt and one input line (`#term-input`, 16 px on touch so
   nothing zooms), Stop while a command runs, New shell once the shell ended.
-  A layout change hides the terminal and ends a session of the other shape
-  (its note says so); one of the new layout's shape stays. Both show the
-  guard note (`TERM_NOTE`) at the top; no command is filtered. The tab is
+  A layout change keeps an open terminal open and ends a session of the
+  other shape (its note says so): the new layout's view shows the end's line
+  and New shell (`termView`), never the other shape's shell; one of the new
+  layout's shape stays. The wide panel stays laid out on the phone layout
+  too (hidden, a box of its own), so no crossing sizes wterm to nothing. Both
+  show the guard note (`TERM_NOTE`) at the top (the panel's beside Close);
+  no command is filtered. The tab is
   off until the exec path serves (where Install APK turns on), after the
   machine ended and while a save runs (`termOff`); it starts a shell when
   none ran yet; after an end (a save, a share, the layout, Stop, Off, the
@@ -3547,7 +3560,8 @@ panel's rows, tiles and settings with their components.
   fails is added to it, here and for `install-abandon`); uninstalling the app removes its OBB folder. A file the page cannot use
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
   is refused before anything is sent, with the "Will my app work?"
-  panel opened. Install APK's tile shows a bar while it runs, and the
+  panel opened. Install APK shows a green fill line of the bytes sent while
+  it runs (each install is a row in the Transfers tab), and the
   toast says how it ended ("Installed and opened: <package>"). When the
   data disk's changed blocks (`dataBlocks`, the worker's `overlayBlocks`)
   plus the install's bytes (a plain .apk, or a bundle's parts and game
@@ -3621,7 +3635,11 @@ panel's rows, tiles and settings with their components.
   for files out; its tap opens Download) run on the store (`portal`,
   `hud`, `files*`); with `prefers-reduced-motion` they only fade. A click
   on the sending portal cancels (`FILES_CANCEL_HINT`); a file whose last
-  byte went before the cancel still lands and is counted. One transfer
+  byte went before the cancel still lands and is counted. Each transfer is
+  a row in the Transfers tab (`startTransfer`): its bytes, or for Get as
+  .zip its files counted; that row's Cancel stops the zip before its next
+  file, keeps no zip ("TRANSFER CANCELLED", "NO ZIP SAVED") and frees the
+  transfer for the next. One transfer
   runs at a time, in either direction (`transferring()`): it holds back a
   Get, Get as .zip, Save my phone, a share and a change of CPUs, and is
   refused while a Save runs and after the session ended; Files' tree,

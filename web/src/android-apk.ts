@@ -29,9 +29,10 @@
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
 // start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
 // never navigates away from the running Android to show the file. The page is told when an install
-// starts and ends, and the share of its bytes sent (`setBusy`, for its Install APK button), and wires
-// that button's click to the file input. installing() names the file of the install that runs, which
-// the page's change of CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped
+// starts and ends, and the share of its bytes sent (`setBusy`, for its Install APK button); each
+// install is a Transfers row of its bytes sent and its end (`transfer`). It wires that button's
+// click to the file input. installing() names the file of the install that runs, which the page's
+// change of CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped
 // or picked alone is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone, android-drop.ts.
 // An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
 // ahead; the status line `apk room` says so before the install starts (after the free-space check), with both sizes
@@ -41,6 +42,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, REFUSE_UNKNOWN, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
 import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
+import type { TransferHandle, TransferStart } from "./android-transfers.ts";
 import { dragWatch, dropItems, splitDrop } from "./android-drop.ts";
 import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
@@ -82,6 +84,8 @@ interface Options {
 	zone: HTMLElement;
 	/** An install runs (busy, "Installing…", the share of its bytes sent, null while none are) or ended (not busy, "Install APK"). */
 	setBusy: (busy: boolean, label: string, progress?: number | null) => void;
+	/** A row for an install that starts (the Transfers tab's), told its bytes sent and its end. */
+	transfer?: (o: TransferStart) => TransferHandle;
 	/** The file input a pick comes from (its change event). */
 	input: HTMLInputElement;
 	/** A status line set (null: removed). */
@@ -472,10 +476,15 @@ export function apkInstall(o: Options) {
 	const since = (r: ApkRun) => `${s(performance.now() - r.at)} s`;
 	/** The progress last told to setBusy: the share of the install's bytes sent, null while none are. */
 	let told: number | null = null;
-	/** The status line; for the install that runs, its progress too (`share`: none sent, the default, as while Android installs). */
-	const show = (r: ApkRun, m: string, share: number | null = null) => {
+	/** The install's row, and the bytes it sends: the file, or a bundle's parts and game data. */
+	let row: TransferHandle | undefined, bytes = 0;
+	/** The status line; for the install that runs, its progress too (`sent` bytes: none, the default, as while Android installs). */
+	const show = (r: ApkRun, m: string, sent: number | null = null) => {
 		o.status("apk", `${r.file} (${size(r.size)}): ${m}`);
-		if (r !== current || share === told) return;
+		if (r !== current) return;
+		if (sent !== null) row?.progress(sent, bytes);
+		const share = sent === null || !bytes ? null : sent / bytes;
+		if (share === told) return;
 		told = share;
 		o.setBusy(true, "Installing…", share);
 	};
@@ -497,7 +506,7 @@ export function apkInstall(o: Options) {
 					const now = performance.now();
 					if (now - shown > 250) {
 						shown = now;
-						show(r, `sending ${MiB(sent)} of ${MiB(file.size)} MiB to Android (${since(r)})`, sent / file.size);
+						show(r, `sending ${MiB(sent)} of ${MiB(file.size)} MiB to Android (${since(r)})`, sent);
 					}
 					ctl.enqueue(c);
 				},
@@ -549,7 +558,9 @@ export function apkInstall(o: Options) {
 		const v = vm;
 		current = r;
 		told = null;
+		bytes = file.size;
 		o.setBusy(true, "Installing…", null);
+		row = o.transfer?.({ dir: "in", name: file.name, total: bytes });
 		try {
 			show(r, `reading the installed packages (${since(r)})`);
 			// What the file is comes from its zip directory. A .apk the reader cannot read goes the plain way (Android answers).
@@ -590,9 +601,9 @@ export function apkInstall(o: Options) {
 			}
 			const before = await codePaths(v);
 			// The bar goes over all the bytes the install sends: the parts, then any game data after Android installed them.
-			const total = plan ? plan.partBytes + plan.gameBytes : file.size;
-			const share = (sent: number | undefined) => (sent === undefined || !total ? null : sent / total);
-			if (plan) r.android = await installSession(v, file, plan, r, (m, sent) => show(r, m, share(sent)));
+			bytes = plan ? plan.partBytes + plan.gameBytes : file.size;
+			row?.progress(0, bytes);
+			if (plan) r.android = await installSession(v, file, plan, r, (m, sent) => show(r, m, sent ?? null));
 			else await send(v, file, r);
 			r.installed = Math.round(performance.now());
 			const after = await codePaths(v);
@@ -605,7 +616,7 @@ export function apkInstall(o: Options) {
 			if (plan?.game.length) {
 				if (pkg !== plan.pkg) throw new Error(`installed ${pkg}, but its game data was not copied: the bundle's manifest.json names ${plan.pkg}, and Android installed ${pkg}`);
 				try {
-					await writeGameData(v, file, plan.game, pkg, r, (m, sent) => show(r, m, share(sent === undefined ? undefined : plan.partBytes + sent)));
+					await writeGameData(v, file, plan.game, pkg, r, (m, sent) => show(r, m, sent === undefined ? null : plan.partBytes + sent));
 				} catch (e) {
 					throw new Error(`installed ${pkg}, but its game data was not copied: ${(e as Error).message}`);
 				}
@@ -662,6 +673,8 @@ export function apkInstall(o: Options) {
 		} finally {
 			o.log(`[apk] ${r.file}: ${r.result}: ${r.message ?? ""}`);
 			current = undefined;
+			row?.end(r.result === "failed" || r.result === "refused" ? "failed" : "done");
+			row = undefined;
 			o.setBusy(false, "Install APK");
 		}
 		return r;

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The line console (#term-sheet) on a stacked page: a sheet on the bottom edge with the guard note, the output (a
-// log), and a prompt and one input line; Stop while a command runs, New shell once the shell ended. It sits on the
-// on-screen keyboard (useKeyboardInset sets --kb-inset and --vvh on #android, which android.css reads). The commands
-// and their output are page state only (term.lines); nothing here writes them anywhere else.
+// log), and a prompt and one input line; Stop while a command runs, New shell once the shell ended or while the session
+// is the wide page's (termView). It sits on the on-screen keyboard (useKeyboardInset sets --kb-inset and --vvh on
+// #android, which android.css reads). The commands and their output are page state only (term.lines); nothing here
+// writes them anywhere else.
 import { useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { keyboardInset } from "../../android-term.ts";
-import { hideTerm, termApi, termOff, termShown, useAndroidUi } from "../../android-ui.ts";
+import { hideTerm, termApi, termOff, termShown, termView, useAndroidUi } from "../../android-ui.ts";
 import { CLOSE_LABEL, TERM_INPUT_HINT, TERM_INPUT_LABEL, TERM_LABEL, TERM_NEW_LABEL, TERM_NOTE, TERM_STARTING, TERM_STOP_LABEL, termPrompt } from "../../wasmdroid-text.ts";
 
 /** The prompt shows at most this many characters; a longer one loses its start (the working directory's end matters). */
@@ -64,7 +65,7 @@ export function TermSheet() {
 	// The input takes the focus when the sheet opens (the opening tap's own task, so a phone raises its keyboard), and
 	// again when New shell brings the input back. It stays editable while the shell opens (a read-only field raises no
 	// keyboard): Enter does nothing until the shell runs (run() refuses), and the typed line stays.
-	const ended = term.state === "ended";
+	const ended = termView(term, "line") === "ended";
 	useLayoutEffect(() => {
 		if (open && !ended) input.current?.focus();
 	}, [open, ended]);
@@ -81,7 +82,7 @@ export function TermSheet() {
 		const el = input.current!;
 		if (termApi()?.run(el.value)) el.value = "";
 	};
-	const opening = term.state === "opening";
+	const opening = !ended && term.state === "opening";
 	// A press on a button keeps the input's focus, so the keyboard stays up.
 	const keep = (e: { preventDefault(): void }) => e.preventDefault();
 	return (
@@ -100,7 +101,7 @@ export function TermSheet() {
 			</div>
 			{ended ? (
 				<>
-					{term.note && <p className="term-end">{term.note}</p>}
+					{term.state === "ended" && term.note && <p className="term-end">{term.note}</p>}
 					<div className="term-line">
 						<button type="button" className="btn btn-sm" disabled={off} onMouseDown={keep} onClick={() => void termApi()?.open("line")}>{TERM_NEW_LABEL}</button>
 					</div>

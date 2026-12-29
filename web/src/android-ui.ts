@@ -49,6 +49,7 @@ import { COLUMN_W, chooseBench, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
+import { transferRow, withTransfer, type Transfer, type TransferStart } from "./android-transfers.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY, storedCount } from "./android-manifest.ts";
 import { madeUpName, nameProblem } from "./phone-names.ts";
@@ -268,8 +269,11 @@ export interface AndroidUi {
 	news: boolean;
 	/** Advanced (This phone's fold) is open. */
 	advanced: boolean;
-	/** Install APK's label and progress while an install runs (the share of its bytes sent; null while none are), else null. */
-	apkBusy: { label: string; progress: number | null } | null;
+	/**
+	 * Install APK's label and progress while an install runs (the share of its bytes sent; null while none are, and while
+	 * Android installs), and its fill line's share (`sent`: the last share told, 0 before any), else null.
+	 */
+	apkBusy: { label: string; progress: number | null; sent: number } | null;
 	/** Why Android does not run on this visit: a card among the notices (Page.tsx Notes). */
 	error: { title: string; msg: string } | null;
 	/** A Save's files, as links to download (again). */
@@ -402,6 +406,8 @@ export interface AndroidUi {
 	filesSaving: string | null;
 	/** The folder a Get as .zip runs for, from the press to its end, else null. */
 	filesZip: FilesTab | null;
+	/** The Transfers tab's rows: this tab's file transfers and APK installs, newest first (android-transfers.ts). */
+	transfers: readonly Transfer[];
 	/** The root terminal (TermUi). */
 	term: TermUi;
 	/** The visit's Android version, the versions the page serves (ascending), and the landing's Screen note for them (setNote; null: none). */
@@ -456,7 +462,7 @@ export const androidUi = createStore<AndroidUi>({
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
-	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null,
+	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [],
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
@@ -514,8 +520,9 @@ export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 let measured = false;
 /**
  * chooseBench's pick, set on a change. The load opens Phones on a wide page (nothing in the phone layout). A crossing
- * keeps the open panel (More turns into Settings on a wide page), closes an idle portal as the page stacks, and hides
- * the terminal, then tells its session (layoutChanged), which ends a shell of the other layout's shape.
+ * keeps the open panel (More turns into Settings on a wide page) and an open terminal, closes an idle portal as the page
+ * stacks, then tells the terminal's session (layoutChanged), which ends a shell of the other layout's shape: the new
+ * layout's view shows that end and New shell.
  */
 export function setLayout(win: Size, screen: Size) {
 	const now = androidUi.get(), b = now.bench;
@@ -528,7 +535,7 @@ export function setLayout(win: Size, screen: Size) {
 	if (load && layout === "wide") panel ??= "phones";
 	const idle = crossed && layout === "stack" && now.portal.kind === "open";
 	androidUi.set({
-		layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side, ...(crossed && termShown(now) ? { bottomOpen: false } : {}) },
+		layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side },
 		...(idle ? { portal: CLOSED } : {}),
 	});
 	if (crossed) termApi()?.layoutChanged(layout);
@@ -619,7 +626,8 @@ export function pickCpus(n: 4 | 8): void {
 	select.value = String(n);
 	select.dispatchEvent(new Event("change", { bubbles: true }));
 }
-export const uiApkBusy = (busy: boolean, label: string, progress: number | null = null) => androidUi.set({ apkBusy: busy ? { label, progress } : null });
+export const uiApkBusy = (busy: boolean, label: string, progress: number | null = null) =>
+	androidUi.set((s) => ({ apkBusy: busy ? { label, progress, sent: progress ?? s.apkBusy?.sent ?? 0 } : null }));
 export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
 export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgress: saving ? 0 : null });
 export const uiSaveProgress = (saveProgress: number | null) => androidUi.set({ saveProgress });
@@ -634,7 +642,7 @@ export const barAria = (label: string, value: number | null, done = false) => ({
 	...(done ? { "aria-valuenow": 100 } : value === null ? {} : { "aria-valuenow": percent(value) }),
 });
 /** Install APK's label while an install runs ("Installing… 40%", no number while Android installs), else null: its own. */
-export const apkLabel = (apkBusy: AndroidUi["apkBusy"]) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
+export const apkLabel = (apkBusy: { label: string; progress: number | null } | null) => (apkBusy ? busyLabel(apkBusy.label, apkBusy.progress) : null);
 /** Save my phone's label while a save runs ("Saving… 60%"), else null: its own. */
 export const saveLabel = (saving: boolean, progress: number | null) => (saving ? busyLabel(SAVING_LABEL, progress) : null);
 /**
@@ -919,6 +927,10 @@ export function filesPicked(chosen: readonly File[]) {
 	if (chosen.length) files?.take(chosen, 0, "pick");
 }
 
+/** Puts a Transfers row in its place (transferRow's `put`). */
+export const uiTransfer = (t: Transfer) => androidUi.set((s) => ({ transfers: withTransfer(s.transfers, t) }));
+/** A new row in the Transfers tab, running: files-flow.ts's transfers and the APK install tell it their bytes and end. */
+export const startTransfer = (o: TransferStart) => transferRow(uiTransfer, o);
 /** Changes the terminal's state (termSession's `ui`). */
 export const uiTerm = (t: Partial<TermUi>) => androidUi.set((s) => ({ term: { ...s.term, ...t } }));
 /** The terminal's shape on a layout: the panel's pty on a wide page, the line console on a stacked one. */
@@ -928,6 +940,12 @@ export const termShapeFor = (layout: AndroidUi["layout"]): TermShape => (layout 
  * starts none: the panel or the sheet shows why it ended, and New shell starts the next.
  */
 export const termStartNeeded = (t: TermUi, layout: AndroidUi["layout"]) => t.state === "none" || (t.state !== "ended" && t.shape !== termShapeFor(layout));
+/**
+ * What the terminal's view of `shape` (the panel's pty, the sheet's console) shows: its own shell while it opens or
+ * runs; an end's line and New shell after an end, or while a shell of the other shape is the session's; none yet.
+ */
+export const termView = (t: TermUi, shape: TermShape): "shell" | "ended" | "none" =>
+	t.state === "none" ? "none" : t.state !== "ended" && t.shape === shape ? "shell" : "ended";
 /** The terminal shows: the bottom panel open on its tab (wide), or its sheet (the phone layout). */
 export const termShown = (s: AndroidUi) => s.bench.bottomOpen && s.bench.bottom === "terminal";
 /** Shows the terminal: its tab (wide, beside the side panel), or its sheet (the phone layout: one sheet at a time). */

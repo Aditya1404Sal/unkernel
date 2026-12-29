@@ -4,7 +4,8 @@
 // sendFile the test feeds (onBytes) and ends (lands or fails), Node's mock timers for setTimeout and Date (the flow's
 // clock is Date.now here), and the page store's portal, HUD and Add files label recorded by a subscriber. They cover
 // the in flow (the room check, the save-limit line, the move's steps and times, cancel, failure, refusals, reduced
-// motion), the out flow (Get, Get as .zip), the tree's reads (refresh, list) and the HUD's tap.
+// motion), the out flow (Get, Get as .zip, its Cancel), each transfer's row in the Transfers tab, the tree's reads
+// (refresh, list) and the HUD's tap.
 //
 //   node --test web/test/files-flow.test.ts
 import test, { type TestContext } from "node:test";
@@ -14,6 +15,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
 import { Cancelled, FILES_MARGIN, LIST_MAX, TooBigToRead, type FolderCount, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
+import { transferLine } from "../src/android-transfers.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
 import {
@@ -111,7 +113,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 /** A flow on a fresh store, with mock timers from t = 0, its options recorded. */
 function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy?: () => string | undefined; ready?: boolean } = {}) {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null }));
+	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [] }));
 	const g = fakeGuest();
 	const status: Record<string, string> = {};
 	const lines: Array<[string, string | null]> = [];
@@ -132,7 +134,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	});
 	t.after(() => {
 		off();
-		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null }));
+		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [] }));
 	});
 	const o: FilesOptions = {
 		status: (k, v) => {
@@ -1052,6 +1054,68 @@ test("out: a running Get as .zip marks its folder (filesZip) until it ends, done
 	h.f.saveAll("Movies");
 	assert.equal(h.f.runs[2]!.result, "refused");
 	assert.equal(androidUi.get().filesZip, null);
+});
+
+test("out: Get as .zip is one Transfers row that counts files; its Cancel stops it between files, keeps no zip and frees the slot for a transfer and a phone save", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const files: SharedFile[] = ["a", "b", "c"].map((n, i) => ({ path: `${D}/${n}.txt`, rel: `${n}.txt`, size: 1, mtime: 3 - i }));
+	for (const f of files) h.g.blobs.set(f.path, new Blob(["x"]));
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, guestNow: 0, at: 0 } });
+	h.g.heldReads = true;
+	h.f.saveAll("Download");
+	const row = () => androidUi.get().transfers[0]!;
+	const { id: _, ...first } = row();
+	assert.deepEqual(first, { dir: "out", name: "phone-Download.zip", done: 0, total: 3, state: "running", unit: "files" });
+	assert.equal(transferLine(row()), "0 of 3 files");
+	await flush();
+	h.g.readsWaiting.shift()!();
+	await flush();
+	assert.equal(transferLine(row()), "1 of 3 files");
+	// Cancel while the second file is read: that read ends, no third read, no zip, no download.
+	h.f.cancel();
+	assert.equal(row().state, "running", "between files: the read that runs ends first");
+	h.g.readsWaiting.shift()!();
+	await flush();
+	assert.deepEqual(h.g.reads, [files[0]!.path, files[1]!.path]);
+	assert.deepEqual(h.downloads, []);
+	assert.deepEqual([row().state, row().done, transferLine(row()), androidUi.get().transfers.length], ["cancelled", 2, "cancelled", 1]);
+	assert.equal(h.f.runs[0]!.result, "cancelled");
+	assert.equal(h.status.files, "cancelled phone-Download.zip after 2 of 3 files (0.0 s)");
+	assert.deepEqual(h.opened().map(({ at: _, ...x }) => x), [{ title: "◇ TRANSFER CANCELLED ◇", line: "NO ZIP SAVED", tap: false, tone: "ok", where: "stage" }]);
+	assert.deepEqual([androidUi.get().filesZip, androidUi.get().filesSaving], [null, null]);
+	// The slot is free once its portal closed: files go in again, and a phone save (held while one runs) may run.
+	h.tick(MOVE.closeMs);
+	assert.equal(h.f.transferring(), undefined);
+	h.f.take([file("d.txt", 10)], 0, "pick");
+	await flush();
+	assert.deepEqual([h.f.runs.at(-1)!.result, h.g.sent], ["running", ["d.txt"]]);
+	assert.equal(androidUi.get().transfers.length, 2);
+	// The files going in have no Cancel of the row's: only a zip counts files.
+	assert.equal(androidUi.get().transfers[0]!.unit, undefined);
+});
+
+test("in: the Transfers row fills by the bytes of all the files; a cancel leaves it cancelled, a phone without room failed", async (t) => {
+	const h = harness(t);
+	h.f.take([file("a.pdf", MiB), file("b.pdf", 3 * MiB)], 0, "drop");
+	const row = () => androidUi.get().transfers[0]!;
+	assert.deepEqual([row().dir, row().name, row().done, row().total, row().state], ["in", "2 files", 0, 4 * MiB, "running"]);
+	await flush();
+	await sendAll(h.g.sends[0]!);
+	h.g.sends[1]!.o.onBytes(MiB);
+	assert.equal(row().done, 2 * MiB, "the files sent, then the bytes of the one going");
+	h.f.cancel();
+	await flush();
+	assert.deepEqual([row().state, row().done], ["cancelled", 2 * MiB]);
+	h.tick(MOVE.closeMs);
+	h.g.free = FILES_MARGIN + MiB;
+	h.f.take([file("big.iso", 2 * MiB)], 0, "pick");
+	await flush();
+	assert.deepEqual([row().name, row().state, row().done], ["big.iso", "failed", 0]);
+	assert.equal(androidUi.get().transfers.length, 2);
+	// Refused before it started (one runs, the session ended): no row.
+	h.f.take([file("c.pdf", MiB)], 0, "pick");
+	assert.equal(androidUi.get().transfers.length, 2);
 });
 
 test("out: Get as .zip with an empty shown list never returns silently: the folder is listed again and what it holds is zipped", async (t) => {

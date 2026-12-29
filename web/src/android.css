@@ -686,11 +686,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-key { gap: 6px; }
 .android-key:disabled { opacity: .38; cursor: default; }
 #android[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #row-files, #row-term, #row-debug, #sync, #stop) { opacity: .38; }
-/* Install APK and Save my phone while busy (aria-busy): the starfield under the icon and the label, the tile not dimmed
-   and Save without its primary white or black (mockup v10.1 item 2 A). */
-#android :is(#row-apk, #row-save) { position: relative; isolation: isolate; }
-#android :is(#row-apk, #row-save) > .cc-starfield { z-index: -1; }
-#android :is(#row-apk, #row-save)[aria-busy="true"] {
+/* Save my phone while busy (aria-busy): the starfield under the icon and the label, the tile not dimmed and without
+   its primary white or black. */
+#android #row-save { position: relative; isolation: isolate; }
+#android #row-save > .cc-starfield { z-index: -1; }
+#android #row-save[aria-busy="true"] {
 	border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); background: color-mix(in srgb, var(--color-ok) 7%, var(--color-bg));
 	color: var(--color-fg); opacity: 1; cursor: default; text-shadow: 0 1px 2px color-mix(in srgb, var(--color-bg) 85%, transparent);
 }

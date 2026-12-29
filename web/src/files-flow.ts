@@ -16,16 +16,19 @@
 //     portal fades (fadeMs) once the files landed and the HUD follows fadeMs later.
 //   - Out: the portal reads, flies out (flyMs) once the download started, and closes with the HUD over the stage.
 //   - A transfer runs from its start until its portal has closed (transferring(), and the portal `in` or `out`); a save
-//     of the phone also waits while Android lists the files that went in (indexing()).
+//     of the phone also waits while Android lists the files that went in (indexing()). Cancel ends files going in, or a
+//     Get as .zip between its files (no zip is kept).
+//   - Each transfer that starts is a row in the Transfers tab (startTransfer): its bytes, or a zip's files, and its end.
 // Every transfer is recorded in `runs` (times on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { freeBytes, saveRoomAfter } from "./android-apk.ts";
 import { Cancelled, FILES_MARGIN, TooBigToRead, indexing, listFolders, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
 import { DATA_RAW_MAX } from "./android-manifest.ts";
-import { androidUi, filesShown, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
+import type { TransferHandle } from "./android-transfers.ts";
+import { androidUi, filesShown, startTransfer, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
 	FILES_EMPTY, FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
-	saveFailed, saveRoomLost, sendingTile, tooBigText, zipCut, type FilesTab, type HudFor,
+	saveFailed, saveRoomLost, sendingTile, tooBigText, transferName, zipCut, type FilesTab, type HudFor,
 } from "./wasmdroid-text.ts";
 import { ZIP_MAX_ENTRIES, storedZip, type ZipInput } from "./zip-write.ts";
 
@@ -101,6 +104,16 @@ const tempName = () => `.wasmdroid-in.${Array.from(crypto.getRandomValues(new Ui
 const CLOSED: PortalUi = { kind: "closed" };
 type InCard = Extract<PortalUi, { kind: "in" }>;
 type OutCard = Extract<PortalUi, { kind: "out" }>;
+/** A Get as .zip that Cancel stopped after `k` of its `n` files. */
+class ZipCancelled extends Error {
+	readonly k: number;
+	readonly n: number;
+	constructor(k: number, n: number) {
+		super("cancelled");
+		this.k = k;
+		this.n = n;
+	}
+}
 /** Files that passed SAVE_MAX as they were read (they grew since the list). */
 class TooBig extends Error {
 	constructor(bytes: number) {
@@ -120,7 +133,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	const runs: FilesRun[] = [];
 	let vm: KernelHandle | undefined;
 	let neverWhy: string | undefined;
-	/** The transfer that runs, until its portal has closed; `stop` ends files going in. */
+	/** The transfer that runs, until its portal has closed; `stop` ends files going in, or a zip between its files. */
 	let current: { run: FilesRun; stop?: AbortController } | undefined;
 	/** FILES_KEEP was toasted on this visit. */
 	let kept = false;
@@ -232,6 +245,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		const stop = new AbortController();
 		current = { run: r, stop };
 		const m = move<InCard>(r, { kind: "in", step: reduced ? "send" : "suck", name: files[0]!.name, size: files[0]!.size, i: 1, n, got: 0, ring: false }, reduced);
+		const row = startTransfer({ dir: "in", name: transferName(files.map((f) => f.name)), total });
 		uiFiles({ filesTile: sendingTile(0, total) });
 		// The beam waits for the later of the last byte and the suck's end; the close for the beam's end and the landing.
 		let lastByte = false, suckOver = reduced, beamOver = reduced, landed = false;
@@ -269,6 +283,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				r.result = "refused";
 				r.message = `refused: ${filesNoRoom(room, total)}`;
 				o.status("files", r.message);
+				row.end("failed");
 				m.close({ kind: "failed", short: FILES_SHORT.room }, "phone");
 				return;
 			}
@@ -297,6 +312,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 					onBytes: (got) => {
 						if (got > 0) r.firstByte ??= now();
 						r.bytes = done + got;
+						row.progress(r.bytes);
 						const p = file.size > 0 ? Math.floor((got * 100) / file.size) : 100;
 						if (p !== pct) {
 							pct = p;
@@ -319,6 +335,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			r.result = "done";
 			r.message = `sent ${n === 1 ? "1 file" : `${n} files`}, ${MiB(total)} MiB in ${secs(r)} s: ${r.landed.join(", ")}`;
 			o.status("files", r.message);
+			row.end("done");
 			landed = true;
 			finish();
 		} catch (e) {
@@ -327,11 +344,13 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				r.result = "cancelled";
 				r.message = `cancelled after ${k} of ${n} files (${secs(r)} s)`;
 				o.status("files", r.message);
+				row.end("cancelled");
 				m.close({ kind: "cancelled", k, n }, "phone");
 			} else {
 				r.result = "failed";
 				r.message = `failed: ${filesFailed(said(e), k, n)}`;
 				o.status("files", r.message);
+				row.end("failed");
 				m.close({ kind: "failed", short: shortReason(e) }, "phone");
 			}
 		} finally {
@@ -373,10 +392,13 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		void sendIn(files, r);
 	}
 
-	/** A Save's read (`read`), its download as `name` and its move. */
-	async function sendOut(r: FilesRun, name: string, read: () => Promise<{ blob: Blob; cut?: FilesRun["cut"] }>) {
+	/**
+	 * A Save's read (`read`), its download as `name`, its move and its row; `stop` (a zip's) ends the read between files:
+	 * `read` throws ZipCancelled then, and nothing is downloaded.
+	 */
+	async function sendOut(r: FilesRun, name: string, row: TransferHandle, read: () => Promise<{ blob: Blob; cut?: FilesRun["cut"] }>, stop?: AbortController) {
 		const reduced = o.reduced();
-		current = { run: r };
+		current = { run: r, stop };
 		lastDownload?.();
 		lastDownload = undefined;
 		const m = move<OutCard>(r, { kind: "out", step: "read", name }, reduced);
@@ -391,6 +413,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			if (cut) r.cut = cut;
 			r.message = `saved ${name}, ${MiB(blob.size)} MiB (${secs(r)} s)${cut ? `: ${zipCut(cut.n, cut.of)}` : ""}`;
 			o.status("files", r.message);
+			row.end("done");
 			uiFiles({ filesSaving: null, filesZip: null });
 			const hud: HudFor = { kind: "out", name, ...(cut ? { cut } : {}) };
 			if (reduced) m.close(hud, "stage");
@@ -399,10 +422,19 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				m.after(MOVE.flyMs, () => m.close(hud, "stage"));
 			}
 		} catch (e) {
+			uiFiles({ filesSaving: null, filesZip: null });
+			if (e instanceof ZipCancelled) {
+				r.result = "cancelled";
+				r.message = `cancelled ${name} after ${e.k} of ${e.n} files (${secs(r)} s)`;
+				o.status("files", r.message);
+				row.end("cancelled");
+				m.close({ kind: "zip-cancelled" }, "stage");
+				return;
+			}
 			r.result = "failed";
 			r.message = `not saved: ${e instanceof TooBig ? e.message : saveFailed(name, said(e))}`;
 			o.status("files", r.message);
-			uiFiles({ filesSaving: null, filesZip: null });
+			row.end("failed");
 			m.close({ kind: "failed", short: FILES_SHORT.out }, "stage");
 			// The list may name a file that went or changed: the next press sees it as it is.
 			reread();
@@ -427,7 +459,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		if (why) return notSaved(r, why);
 		const v = vm!;
 		uiFiles({ filesSaving: f.path });
-		void sendOut(r, name, () => g.readShared(v, f, { max: SAVE_MAX }).then((blob) => ({ blob }), (e: unknown) => {
+		const row = startTransfer({ dir: "out", name, total: f.size });
+		void sendOut(r, name, row, () => g.readShared(v, f, { max: SAVE_MAX, onBytes: (got) => row.progress(got) }).then((blob) => ({ blob }), (e: unknown) => {
 			throw e instanceof TooBigToRead ? new TooBig(e.bytes) : e;
 		}));
 	}
@@ -445,17 +478,26 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		if (why) return notSaved(r, why);
 		const v = vm!;
 		uiFiles({ filesZip: tab });
-		void sendOut(r, name, async () => {
+		// One row that counts the files read; Cancel stops it before the next file's read.
+		const row = startTransfer({ dir: "out", name, total: shown?.length ?? 0, unit: "files" });
+		const stop = new AbortController();
+		const stopped = (k: number, n: number) => {
+			if (stop.signal.aborted) throw new ZipCancelled(k, n);
+		};
+		void sendOut(r, name, row, async () => {
 			const listed = shown ? { files: shown, more: 0 } : await g.listShared(v, tab, ZIP_MAX_ENTRIES);
 			const files = listed.files;
+			stopped(0, files.length);
 			if (!shown) {
 				r.files = files.map((f) => f.rel);
 				if (!files.length) throw new Error(FILES_EMPTY);
 				if (sum(files) > SAVE_MAX) throw new TooBig(sum(files));
+				row.progress(0, files.length);
 			}
 			const entries: ZipInput[] = [];
 			let got = 0;
 			for (const f of files) {
+				stopped(entries.length, files.length);
 				uiFiles({ filesSaving: f.path });
 				let blob: Blob;
 				try {
@@ -467,10 +509,12 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 				got += blob.size;
 				if (got > SAVE_MAX) throw new TooBig(got);
 				entries.push({ name: f.rel, blob, mtime: new Date(f.mtime * 1000) });
+				row.progress(entries.length);
 			}
+			stopped(entries.length, files.length);
 			const blob = await storedZip(entries);
 			return listed.more ? { blob, cut: { n: files.length, of: files.length + listed.more } } : { blob };
-		});
+		}, stop);
 	}
 
 	/**
@@ -525,6 +569,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	return {
 		runs,
 		take,
+		/** Ends the files going in (the ones landed stay), or a Get as .zip before its next file (no zip is kept). */
 		cancel() {
 			if (current?.stop && current.run.result === "running") current.stop.abort();
 		},

@@ -99,9 +99,9 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 // The one rule each signal token may paint in; a later part that shows a signal adds its rule here.
 const SIGNALS: Record<string, string[]> = {
 	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
-	"--ok-text": ['#android .b-steps li[data-by="person"]'],
+	"--ok-text": ['#android .b-steps li[data-by="person"]', '#android .b-xfer[data-state="done"] .b-xfer-line'],
 	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i"],
-	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
+	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i'],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
 };
 
@@ -264,4 +264,14 @@ test("touch: Settings' search, rows and segmented controls keep their target siz
 	const coarse = rules(media.slice(media.indexOf("{") + 1));
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn)")?.decls["min-height"], "var(--hit)");
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .b-seg > *")?.decls.height, "calc(var(--hit) - 4px)");
+});
+
+test("touch: the Transfers tab's Cancel keeps its target size", () => {
+	const media = /@media \(pointer: coarse\) \{\n\t#android \.b-xfer([\s\S]*?)\n\}/.exec(bench)?.[0] ?? "";
+	const coarse = rules(media.slice(media.indexOf("{") + 1));
+	const cancel = coarse.find((r) => r.sel === "#android .b-xfer .b-btn.b-xfer-cancel");
+	assert.equal(cancel?.decls.height, "var(--hit)");
+	// An id and three classes: it out-ranks the small button's 24 px (#android .b-btn.small) by its own weight.
+	const weight = (sel: string) => (sel.match(/#[\w-]+/g)?.length ?? 0) * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0) * 10;
+	assert.ok(weight(cancel!.sel) > weight("#android .b-btn.small"));
 });

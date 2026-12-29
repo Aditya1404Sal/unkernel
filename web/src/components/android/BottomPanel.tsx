@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The bottom panel (bench.css .b-bottom): Logcat, Crashes, Terminal, AI steps and Transfers, tabs the arrows move
-// along, over one pane each, all mounted; the terminal's pane keeps its size and only hides.
+// along, over one pane each, all mounted; the terminal's pane keeps its size and only hides. Transfers lists this tab's
+// transfers and installs, its tab counting the running ones.
 import type { KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";
+import { transferLine, transferPct, transfersRunning } from "../../android-transfers.ts";
 import {
-	agentOf, agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
-	useAndroidUi, type BottomTab,
+	agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom,
+	uiBottomToggle, useAndroidUi, type BottomTab,
 } from "../../android-ui.ts";
-import { AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
+import {
+	AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, CANCEL_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFER_DIR, TRANSFERS_NONE, crashTabLabel, transfersTabLabel,
+} from "../../wasmdroid-text.ts";
+import { DownloadIcon, UploadIcon } from "../icons.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
+import { FillLine } from "./FillLine.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
@@ -38,15 +44,18 @@ function showTab(t: BottomTab) {
 const TAB_ORDER: readonly BottomTab[] = ["logcat", "crashes", "terminal", "steps", "transfers"];
 const TAB_IDS: Record<BottomTab, string> = { logcat: "tab-logcat", crashes: "tab-crashes", terminal: "row-term", steps: "tab-steps", transfers: "tab-transfers" };
 
-/** A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel; `rover`: the one Tab reaches. */
-function Tab({ id, t, controls, off, rover, label, help, count }: {
-	id: string; t: BottomTab; controls: string; off: boolean; rover: boolean; label?: string; help?: string; count?: number;
+/**
+ * A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel; `rover`: the one Tab reaches;
+ * `count` beside its name, red unless `plain`.
+ */
+function Tab({ id, t, controls, off, rover, label, help, count, plain }: {
+	id: string; t: BottomTab; controls: string; off: boolean; rover: boolean; label?: string; help?: string; count?: number; plain?: boolean;
 }) {
 	const on = useAndroidUi((s) => bottomShown(s, t));
 	return (
 		<button id={id} type="button" className="b-tab" aria-label={label} data-help={help} aria-expanded={on} aria-controls={controls} data-on={on || undefined}
 			disabled={off} tabIndex={rover ? 0 : -1} data-tab={t} onClick={t === "terminal" ? toggleTerm : () => uiBottomToggle(t)}>
-			{BOTTOM_TABS[t]}{!!count && <span className="b-tab-n" aria-hidden="true">{count}</span>}
+			{BOTTOM_TABS[t]}{!!count && <span className="b-tab-n" data-tone={plain ? "plain" : undefined} aria-hidden="true">{count}</span>}
 		</button>
 	);
 }
@@ -69,13 +78,34 @@ function Steps() {
 	);
 }
 
+/** The transfers, newest first: the direction, the name, the fill line and what is done; a running zip's Cancel. */
+function Transfers() {
+	const rows = useAndroidUi((s) => s.transfers);
+	if (rows.length === 0) return <p className="b-mono b-empty">{TRANSFERS_NONE}</p>;
+	return (
+		<ol className="b-xfers">
+			{rows.map((t) => (
+				<li key={t.id} className="b-xfer" data-state={t.state}>
+					<span className="b-xfer-dir" role="img" aria-label={TRANSFER_DIR[t.dir]} title={TRANSFER_DIR[t.dir]}>
+						{t.dir === "in" ? <UploadIcon size={14} stroke={1.8} /> : <DownloadIcon size={14} stroke={1.8} />}
+					</span>
+					<span className="b-xfer-name" title={t.name}>{t.name}</span>
+					<FillLine pct={transferPct(t)} />
+					<span className="b-xfer-line b-mono">{transferLine(t)}</span>
+					{t.unit === "files" && t.state === "running" && <button type="button" className="b-btn small b-xfer-cancel" onClick={() => filesApi()?.cancel()}>{CANCEL_LABEL}</button>}
+				</li>
+			))}
+		</ol>
+	);
+}
+
 export function BottomPanel() {
 	// The crashes not seen in the Crashes tab yet: the rail's Debug shows the same count.
 	const unseen = useAndroidUi((s) => phoneDebugOf(s).unseen);
 	const debugIsOff = useAndroidUi(debugOff), termIsOff = useAndroidUi(termOff), agentIsOff = useAndroidUi(agentOff);
 	const logcat = useAndroidUi((s) => bottomShown(s, "logcat")), crashTab = useAndroidUi((s) => bottomShown(s, "crashes"));
 	const term = useAndroidUi((s) => bottomShown(s, "terminal")), steps = useAndroidUi((s) => bottomShown(s, "steps"));
-	const transfers = useAndroidUi((s) => bottomShown(s, "transfers"));
+	const transfers = useAndroidUi((s) => bottomShown(s, "transfers")), running = useAndroidUi((s) => transfersRunning(s.transfers));
 	const current = useAndroidUi((s) => s.bench.bottom);
 	// One tab in the Tab order (the shown one, else the first that is on); the arrows, Home and End move along those on,
 	// and show the reached tab while the panel is open.
@@ -98,13 +128,13 @@ export function BottomPanel() {
 				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} label={crashTabLabel(unseen)} count={unseen} />
 				<Tab id="row-term" t="terminal" controls="pane-terminal" off={termIsOff} rover={rover === "terminal"} label={TERM_LABEL} help={TERM_TIP} />
 				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} rover={rover === "steps"} />
-				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} />
+				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} label={transfersTabLabel(running)} count={running} plain />
 			</div>
 			<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
 			<div id="pane-crashes" className="b-pane" data-pane="crashes" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>
 			<div id="pane-terminal" className="b-pane" role="region" aria-label={BOTTOM_TABS.terminal} data-pane="terminal" data-on={term || undefined}><TermPanel /><TermSheet /></div>
 			<div id="pane-steps" className="b-pane" role="region" aria-label={BOTTOM_TABS.steps} hidden={!steps}><Steps /></div>
-			<div id="pane-transfers" className="b-pane" role="region" aria-label={BOTTOM_TABS.transfers} hidden={!transfers}><p className="b-mono b-empty">{TRANSFERS_NONE}</p></div>
+			<div id="pane-transfers" className="b-pane" data-pane="transfers" role="region" aria-label={BOTTOM_TABS.transfers} hidden={!transfers}><Transfers /></div>
 		</section>
 	);
 }

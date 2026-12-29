@@ -4,8 +4,8 @@
 // panel meets the stage, and the phone each draws; android.css and bench.css drawing with the rule's numbers (the
 // frame's grid, the stage, the pill and the legal line); the files portal's place, and android.css timing its move with
 // files-flow.ts's MOVE; the settings' Phone card and Internet choices; the root terminal's sheet and panel (the keyboard,
-// the theme's palettes); the rail; the start block, the badge, the cards, the portal and the HUD inside #left; and the
-// AI's badge (its strip, kept from the mode on to off).
+// the theme's palettes, the panel hidden only by visibility); the rail; the start block, the badge, the cards, the portal
+// and the HUD inside #left; Install APK's fill line; and the AI's badge (its strip, kept from the mode on to off).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -349,20 +349,30 @@ test("the terminal follows the page's theme: the dark palette by default, the li
 	assert.match(css, /@supports \(-webkit-touch-callout: none\) \{ #term-panel textarea \{ font-size: 16px !important; \} \}/);
 });
 
-test("the starfield: a --color-ok fill, its stars still under reduced motion, and a busy Install APK or Save my phone not dimmed", () => {
+test("the starfield: a --color-ok fill, its stars still under reduced motion, and a busy Save my phone not dimmed; a busy Install APK fills a green line", () => {
 	assert.match(decls(".cc-starfill").background ?? "", /var\(--color-ok\)/);
 	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-starfill {"));
 	assert.ok(at > 0, "the starfield's reduced-motion block");
 	assert.equal(decls(".cc-star, .cc-star::before, .cc-staredge", at).animation, "none", "the stars stop");
 	const block = css.slice(at, css.indexOf("\n}", at));
 	assert.ok(!/\.cc-starfill[^{]*\{[^}]*(width|display|opacity)/.test(block), "the fill stays");
-	// Over .android-key:disabled's dim and .btn-primary's white or black: one look for both tiles while busy.
-	const busy = decls('#android :is(#row-apk, #row-save)[aria-busy="true"]');
+	// Over .android-key:disabled's dim and .btn-primary's white or black while it saves.
+	const busy = decls('#android #row-save[aria-busy="true"]');
 	assert.equal(busy.opacity, "1");
 	assert.match(busy.background ?? "", /var\(--color-ok\)/);
 	assert.equal(busy.color, "var(--color-fg)");
+	assert.ok(!css.includes("#row-apk, #row-save"), "Install APK has no starfield's look");
+	// Install APK stays the primary while it installs (disabled, not dimmed), with the green fill line along its foot.
+	const apk = benchRule('#android #row-apk[aria-busy="true"]');
+	assert.deepEqual([apk.opacity, apk.cursor], ["1", "default"]);
+	const line = benchRule("#android #row-apk .b-fill");
+	assert.deepEqual([line.position, line.bottom, line.height], ["absolute", "3px", "2px"]);
+	assert.equal(benchRule("#android #row-apk").position, "relative");
 	const source = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
 	assert.match(source("TopBar.tsx"), /id="row-apk"[^>]*aria-busy=\{apkBusy \? true : undefined\}/);
+	// The line shows while it is busy: its bytes sent, kept full while Android installs (apkBusy.sent).
+	assert.match(source("TopBar.tsx"), /\{apkBusy && <FillLine pct=\{apkBusy\.sent \* 100\} \/>\}/);
+	assert.ok(!source("TopBar.tsx").includes("<Starfield"), "no starfield on Install APK");
 	assert.match(source("ThisPhone.tsx"), /id="row-save"[^>]*disabled=\{ended\} aria-disabled=\{saving \|\| undefined\} aria-busy=\{saving \|\| undefined\}/);
 });
 
@@ -376,7 +386,6 @@ test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its cli
 	for (const part of ["cc-starfill", "cc-stars", "cc-staredge"]) assert.match(star, new RegExp(`<span className="${part}" aria-hidden="true"`), part);
 	assert.match(source("components/android/AndroidQuestion.tsx"), /<Starfield value=\{row\.bar\.value\} done=\{row\.bar\.done\} label=\{row\.name\} \/>/);
 	// A busy tile's starfield stays hidden: the tile's words give the share.
-	assert.match(source("components/android/TopBar.tsx"), /<Starfield value=\{apkBusy\.progress\} \/>/);
 	assert.match(source("components/android/ThisPhone.tsx"), /<Starfield value=\{saveProgress\} \/>/);
 });
 
@@ -652,4 +661,46 @@ test("full screen: the badge, cards, portal and HUD are inside #left", () => {
 	assert.ok(bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards grow out of the badge");
 	// Full screen shows #left.
 	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
+});
+
+test("bottom: the terminal pane is hidden by visibility, never display:none or unmount", async (t) => {
+	const ui = await import("../src/android-ui.ts");
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const was = ui.androidUi.get(), B = was.bench;
+	t.after(() => ui.androidUi.set({ layout: was.layout, phase: was.phase, bench: was.bench }));
+	const m = await loadTsx(new URL("../src/components/android/BottomPanel.tsx", import.meta.url));
+	type Part = Pick<typeof was, "phase" | "layout" | "bench">;
+	const at = (phase: Part["phase"], layout: Part["layout"], bottom: Part["bench"]["bottom"], bottomOpen: boolean): Part => ({ phase, layout, bench: { ...B, bottom, bottomOpen } });
+	const states: Array<[string, Part]> = [
+		["landing", at("landing", "wide", "logcat", false)], ["wide, closed", at("phone", "wide", "terminal", false)],
+		["wide, Logcat", at("phone", "wide", "logcat", true)], ["wide, Transfers", at("phone", "wide", "transfers", true)],
+		["wide, Terminal", at("phone", "wide", "terminal", true)], ["stack, Terminal", at("phone", "stack", "terminal", true)],
+		["stack, Crashes", at("phone", "stack", "crashes", true)], ["stack, closed", at("phone", "stack", "terminal", false)],
+	];
+	// In every state the pane and its terminal host are there, once: a tab switch, a closed panel or a crossing unmounts nothing.
+	for (const [name, s] of states) {
+		ui.androidUi.set(s);
+		const html = renderToStaticMarkup(createElement(m.BottomPanel as () => null));
+		assert.equal(html.match(/id="term-host"/g)?.length, 1, name);
+		const pane = /<div id="pane-terminal"[^>]*>/.exec(html)?.[0] ?? "";
+		assert.ok(pane && !/\shidden=/.test(pane), `${name}: ${pane}`);
+		const shown = s.phase === "phone" && s.layout === "wide" && s.bench.bottomOpen && s.bench.bottom === "terminal";
+		const panel = /<section id="term-panel"[^>]*>/.exec(html)?.[0] ?? "";
+		assert.deepEqual([/ data-hidden=""/.test(panel), / inert=""/.test(panel)], [!shown, !shown], `${name}: ${panel}`);
+	}
+	// No rule takes the terminal's parts out with display: none or sizes its box to nothing; hidden is visibility.
+	const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
+	const sheets = [strip(css), strip(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"))];
+	const terminal = /term-panel|term-host|term-pty|pane-terminal|data-pane="terminal"|\.b-bottom\b|\.b-pane(?![\w-]|\[data-pane="(?!terminal))/;
+	const hits = sheets.flatMap((sheet) => [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((r) => ({ sel: r[1]!.trim().replace(/\s+/g, " "), body: r[2]! })).filter((r) => terminal.test(r.sel)));
+	assert.ok(hits.length > 8, String(hits.length));
+	for (const r of hits) assert.ok(!/(^|;)\s*display:\s*none/.test(r.body), `${r.sel}: display none`);
+	for (const r of hits.filter((x) => /term-panel|term-host|term-pty/.test(x.sel))) assert.ok(!/(^|;)\s*(height|width):\s*0(px)?\s*(;|$)/.test(r.body), `${r.sel}: no size`);
+	assert.match(css, /#term-panel\[data-hidden\] \{ visibility: hidden; \}/);
+	assert.equal(benchRule('#android .b-pane[data-pane="terminal"]:not([data-on])').visibility, "hidden");
+	// The phone layout keeps the panel laid out off the line console's sheet: a box of its own, its height not zero.
+	const stacked = benchRule('#android[data-layout="stack"] #term-panel');
+	assert.deepEqual([stacked.position, stacked.height], ["fixed", "40dvh"]);
 });

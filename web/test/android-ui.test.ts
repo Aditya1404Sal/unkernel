@@ -826,15 +826,19 @@ test("switchOff: the switch is off while a share is pending or arriving, on whil
 	assert.equal(switchOff({ ...s, share: null, receive: { stage: "ended", text: "x" } }), false);
 });
 
-test("apkProgress: bytes sent give the fraction; null while Android installs; reset on failure", () => {
+test("apkProgress: bytes sent give the fraction; null while Android installs, the fill line kept; reset on failure", () => {
 	uiApkBusy(true, "Installing…");
-	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null }, "no bytes sent yet");
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null, sent: 0 }, "no bytes sent yet");
 	uiApkBusy(true, "Installing…", 0.4);
-	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: 0.4 });
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: 0.4, sent: 0.4 });
+	uiApkBusy(true, "Installing…", 1);
 	uiApkBusy(true, "Installing…", null);
-	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null }, "sent: Android installs");
+	assert.deepEqual(androidUi.get().apkBusy, { label: "Installing…", progress: null, sent: 1 }, "sent: Android installs, the line stays full");
 	uiApkBusy(false, "Install APK");
 	assert.equal(androidUi.get().apkBusy, null, "a failed (or ended) install puts the tile back");
+	uiApkBusy(true, "Installing…");
+	assert.equal(androidUi.get().apkBusy?.sent, 0, "the next install's line starts empty");
+	uiApkBusy(false, "Install APK");
 	// A save's progress starts at 0 (the fill grows from the left from the press) and goes with the save.
 	uiSaving(true);
 	assert.equal(androidUi.get().saveProgress, 0);
@@ -1885,7 +1889,12 @@ test("bench: a crossing keeps the open panel and ends only the other layout's sh
 	const off = androidUi.subscribe(() => sets++);
 	setLayout({ w: 880, h: 800 }, S);
 	off();
-	assert.deepEqual([androidUi.get().layout, panelOf(), termShown(androidUi.get()), calls, sets], ["stack", "debug", false, ["stack"], 1], "the panel stays, the terminal hides");
+	assert.deepEqual([androidUi.get().layout, panelOf(), termShown(androidUi.get()), calls, sets], ["stack", "debug", true, ["stack"], 1], "the panel stays, and the open terminal");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual([androidUi.get().layout, termShown(androidUi.get()), calls], ["wide", true, ["stack", "wide"]], "back on a wide page too");
+	calls.length = 0;
+	setLayout({ w: 880, h: 800 }, S);
+	hideTerm();
 	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual(calls, ["stack"], "no crossing: no call");
 	// More turns into Settings on a wide page; Settings stays Settings back on a phone.

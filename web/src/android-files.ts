@@ -423,9 +423,10 @@ export async function listShared(v: KernelHandle, tab: FilesTab, max = LIST_MAX)
 /**
  * One listed file's bytes (readPaths as FILES_USER), under an idle limit (default READ_IDLE_MS). A path that is no
  * plain file now (gone, or a folder) is refused before any read (FILE_GONE); a read past `max` bytes is stopped at
- * once and rejects with TooBigToRead, so a file that grew since the list never fills the page's memory.
+ * once and rejects with TooBigToRead, so a file that grew since the list never fills the page's memory. `onBytes`
+ * gets the bytes read so far.
  */
-export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: number; max?: number } = {}): Promise<Blob> {
+export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: number; max?: number; onBytes?: (got: number) => void } = {}): Promise<Blob> {
 	const limitMs = o.limitMs ?? READ_IDLE_MS, max = o.max ?? Infinity;
 	// The read ends at the idle limit or past `max`, whichever comes first.
 	const stop = new AbortController();
@@ -440,6 +441,7 @@ export async function readShared(v: KernelHandle, f: SharedFile, o: { limitMs?: 
 			onBytes: (got) => {
 				w.arm();
 				if (got > max && !stop.signal.aborted) stop.abort(new TooBigToRead(got));
+				o.onBytes?.(got);
 			},
 		}));
 		return r.blob;

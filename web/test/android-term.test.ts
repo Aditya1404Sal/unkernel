@@ -23,8 +23,11 @@ import {
 	ConsoleFeed, END_SH, ENV_MAX, ENV_SH, LINE_SH, STOP_SH, ctrlOf, keyboardInset, lineCommand, parseEnviron, shellEnv, termKeySeq, termSession,
 	type TermSink,
 } from "../src/android-term.ts";
-import { TERM_NONE, androidUi, termStartNeeded, uiTerm, type TermUi } from "../src/android-ui.ts";
-import { TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_STOPPED, termEndText, termFailed } from "../src/wasmdroid-text.ts";
+import { TERM_NONE, androidUi, hideTerm, setLayout, setTermApi, showTerm, termShown, termStartNeeded, termView, uiBottom, uiTerm, type TermUi } from "../src/android-ui.ts";
+import { TERM_NEW_LABEL, TERM_NO_ANDROID_ENV, TERM_NO_SERVER, TERM_STOPPED, termEndText, termFailed } from "../src/wasmdroid-text.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadTsx } from "./load-tsx.ts";
 
 test("parseEnviron: NUL-separated pairs, the first = splits, junk skipped", () => {
 	assert.deepEqual(parseEnviron("PATH=/system/bin\0A=x=y\0noeq\0=v\0\0"), { PATH: "/system/bin", A: "x=y" });
@@ -630,6 +633,61 @@ test("one session per page: open('line') ends a pty session first; layoutChanged
 	assert.equal(h.ui().state, "open", "a pty session stays on a wide page");
 	h.api.layoutChanged("stack");
 	assert.equal(h.api.runs[2]!.end, "layout");
+});
+
+/** TermPanel.tsx or TermSheet.tsx drawn with the store as it is. */
+async function view(name: "TermPanel" | "TermSheet"): Promise<string> {
+	const m = await loadTsx(new URL(`../src/components/android/${name}.tsx`, import.meta.url));
+	return renderToStaticMarkup(createElement(m[name] as () => null));
+}
+
+test("term: a crossing ends only the other layout's shell", async (t) => {
+	// As the page wires it: the store's term (uiTerm), and the store's crossing telling the session (setLayout).
+	const was = androidUi.get();
+	t.after(() => {
+		setTermApi(null);
+		androidUi.set({ term: TERM_NONE, layout: was.layout, column: was.column, bench: was.bench, phase: was.phase, runningSince: was.runningSince });
+	});
+	const h = harness({ ui: uiTerm });
+	setTermApi(h.api);
+	const S = { w: 1080, h: 1920 }, WIDE = { w: 1440, h: 900 }, STACK = { w: 880, h: 800 };
+	androidUi.set({ phase: "phone", runningSince: 1, ended: false, saving: false });
+	setLayout(WIDE, S);
+	showTerm();
+	await h.api.open("pty");
+	// Another tab, the panel closed and opened again: the same shell, its connection open.
+	uiBottom("logcat");
+	hideTerm();
+	showTerm();
+	assert.deepEqual([h.ui().state, h.ui().shape, h.pty.closed, h.api.runs.length], ["open", "pty", 0, 1]);
+	// Wide to stacked: the panel's shell ends; the terminal stays open, its sheet with the end's line and New shell.
+	setLayout(STACK, S);
+	await tick();
+	assert.deepEqual([androidUi.get().layout, termShown(androidUi.get()), h.api.runs[0]!.end, h.ui().state, h.ui().note], ["stack", true, "layout", "ended", termEndText({ kind: "layout" })]);
+	const sheet = await view("TermSheet");
+	assert.ok(sheet.includes(`>${TERM_NEW_LABEL}<`) && sheet.includes(termEndText({ kind: "layout" })) && !sheet.includes('id="term-input"'), sheet);
+	// New shell there: the console's shell; a resize that stays stacked ends nothing.
+	await h.api.open("line");
+	setLayout({ w: 500, h: 800 }, S);
+	assert.deepEqual([h.ui().state, h.ui().shape, h.api.runs.length, h.api.runs[1]!.end], ["open", "line", 2, undefined]);
+	assert.ok((await view("TermSheet")).includes('id="term-input"'));
+	// Stacked to wide: the console's shell ends; the panel shows the end's line and New shell, no key bar.
+	setLayout(WIDE, S);
+	await tick();
+	assert.deepEqual([termShown(androidUi.get()), h.api.runs[1]!.end, h.ui().state], [true, "layout", "ended"]);
+	const panel = await view("TermPanel");
+	assert.ok(panel.includes(`>${TERM_NEW_LABEL}<`) && !panel.includes("term-keys") && !/<section id="term-panel"[^>]*data-hidden/.test(panel), panel);
+	// A pty opened again stays through a resize that stays wide.
+	await h.api.open("pty");
+	setLayout({ w: 1600, h: 900 }, S);
+	assert.deepEqual([h.ui().state, h.ui().shape, h.api.runs.length, h.api.runs[2]!.end], ["open", "pty", 3, undefined]);
+	assert.ok((await view("TermPanel")).includes('class="term-keys"'));
+	// Never the pty in the line console (nor the console in the panel): a view of the other shape shows New shell.
+	assert.deepEqual([termView(h.ui(), "pty"), termView(h.ui(), "line"), termView(TERM_NONE, "line")], ["shell", "ended", "none"]);
+	androidUi.set({ layout: "stack" });
+	const other = await view("TermSheet");
+	assert.ok(other.includes(`>${TERM_NEW_LABEL}<`) && !other.includes('id="term-input"'), other);
+	androidUi.set({ layout: "wide" });
 });
 
 test("a new machine ends the old one's session; no spawn is detachable and no attach is made (Review Focus 3)", async () => {

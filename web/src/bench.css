@@ -368,6 +368,8 @@
 #android .b-tab[data-on]::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 1.5px; background: var(--ink); }
 #android .b-tab:disabled { opacity: .4; cursor: default; }
 #android .b-tab-n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center; }
+/* A count that is no error (the running transfers): grey, not the Crashes' red. */
+#android .b-tab-n[data-tone="plain"] { background: var(--sub-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 #android .b-pane {
 	position: absolute; left: 0; right: 0; top: calc(var(--tabs-h) - 1px); height: calc((100dvh - var(--top-h) - var(--status-h)) / 3 - var(--tabs-h));
 	overflow: auto; overscroll-behavior: contain; padding: 8px 12px;
@@ -385,12 +387,30 @@
 #android .b-steps span { min-width: 0; overflow-wrap: anywhere; }
 #android .b-steps li[data-by="person"] { color: var(--ok-text); }
 #android .b-steps li[data-new] { color: var(--ai); background: color-mix(in srgb, var(--ai) 9%, transparent); }
+/* The Transfers tab: one row a transfer, newest first, in columns shared by all rows (subgrid): the direction, the name
+   (cut with an ellipsis), the green fill line (at most a quarter of the row, so a phone keeps room for the name), its
+   words in mono and Cancel on a running Get as .zip. A done one's words are green, a failed one red, a cancelled one
+   plain. */
+#android .b-xfers {
+	display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(48px, min(180px, 25%)) auto auto; gap: 4px 10px; align-items: center;
+	margin: 0; padding: 0; list-style: none;
+}
+#android .b-xfer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; }
+#android .b-xfer-dir { display: inline-flex; color: var(--dim); }
+#android .b-xfer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+#android .b-xfer .b-fill { width: 100%; height: 5px; border-radius: 3px; background: var(--sub-2); }
+#android .b-xfer-line { color: var(--dim); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#android .b-xfer[data-state="done"] .b-xfer-line { color: var(--ok-text); }
+#android .b-xfer[data-state="failed"] .b-xfer-line { color: var(--err); }
+#android .b-xfer[data-state="failed"] .b-fill > i { background: var(--err); }
+#android .b-xfer[data-state="cancelled"] .b-fill > i { background: var(--faint); }
 #android[data-layout="stack"] .b-pane {
 	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;
 	border-top: 1px solid var(--line); background: var(--panel);
 }
 #android[data-layout="stack"] .b-pane[data-pane="terminal"] { position: static; height: 0; border: 0; }
-#android[data-layout="stack"] #term-panel { display: none; }
+/* On the phone layout the wide terminal stays laid out, hidden, in a box of its own: its shell keeps its grid. */
+#android[data-layout="stack"] #term-panel { position: fixed; inset: auto 0 0; height: 40dvh; }
 
 /* The status bar, in mono: the phone's box (dark on light, light on dark), the facts, the relay, then saved or not, the
    bell and the command list's key at its right end. Not in the phone layout. */
@@ -427,6 +447,11 @@
 	box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35), 0 2px 5px rgba(23,33,58,.22);
 }
 #android .b-btn:disabled { opacity: .5; cursor: default; }
+/* Install APK while it installs: still the primary (not dimmed), its green fill line along the foot. */
+#android #row-apk { position: relative; }
+#android #row-apk[aria-busy="true"] { opacity: 1; cursor: default; }
+#android #row-apk .b-fill { position: absolute; left: 8px; right: 8px; bottom: 3px; width: auto; height: 2px; background: rgba(255,255,255,.2); }
+:root[data-theme="dark"] #android #row-apk .b-fill { background: rgba(0,0,0,.14); }
 :root[data-theme="dark"] #android .b-btn {
 	border-color: #2e2e2e; background: linear-gradient(#1c1c1c,#141414); color: #e5e5e5;
 	box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.5);
@@ -441,6 +466,10 @@
 	#android .ai-fold > summary { min-height: var(--hit); }
 	#android #net-panel :is(.b-btn, .btn, .relay-os button, .field) { height: var(--hit); }
 	#android #net-panel :is(.net-back, .relay-more summary) { min-height: var(--hit); }
+}
+/* Touch: the Transfers tab's Cancel (BottomPanel.tsx). */
+@media (pointer: coarse) {
+	#android .b-xfer .b-btn.b-xfer-cancel { height: var(--hit); }
 }
 
 /* Settings: the search, the restart line (amber) and Help's rows. */
