@@ -18,16 +18,17 @@ import {
 	LAN_NONE, LAN_OTHER, LAN_THIS, RELAY_AI, RELAY_AI_TITLE, RELAY_CHECK, RELAY_EMPTY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_IN_USE, RELAY_NEEDS_WSS,
 	RELAY_NO_HASH, RELAY_NO_LOGIN, RELAY_NOT_ADDRESS, RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_OURS, RELAY_OURS_LINE, RELAY_OURS_TAG, RELAY_OWN, RELAY_OWN_LINE, RELAY_OWN_TAG,
 	RELAY_PLACEHOLDER, RELAY_RUN_NOTE, RELAY_SCHEME, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_LINE, RELAY_SERVER_NAME, RELAY_SERVER_TITLE,
-	RELAY_SOURCE_LINK, RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_URL_LABEL, RELAY_USE_MINE, RELAY_USE_NOTE,
-	lanTitle, relayCommand, relayLink, relayScriptUrl, routeOf,
+	RELAY_SOURCE_LINK, RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_STOP_LOCAL, RELAY_TERMINAL, RELAY_URL_LABEL, RELAY_USE_MINE,
+	RELAY_USE_NOTE, lanTitle, relayCommand, relayLink, relayScriptUrl, routeOf, statusRelay,
 } from "../src/wasmdroid-text.ts";
 import {
-	TERM_NONE, androidUi, lanShown, panelShown, relayBackShown, uiAgent, uiAgentRelay, uiDebugOpen, uiLan, uiPanel, uiPanelToggle, uiPhoneDebug, uiRelay, uiRelayChosen,
+	TERM_NONE, androidUi, panelShown, relayBackShown, uiAgent, uiAgentRelay, uiDebugOpen, uiLan, uiPanel, uiPanelToggle, uiPhoneDebug, uiPhoneNumber, uiRelay, uiRelayChosen,
 } from "../src/android-ui.ts";
 import { lanPhones, runningPhones } from "../src/phone-locks.ts";
 import { SITE } from "../src/wasmdroid.ts";
 import { fakeAt, fakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
+import { byId, findAll, runHooks } from "./run-hooks.ts";
 
 const BUILT = ["wss://wasmdroid.dev/wisp/"];
 const HOST = "wasmdroid.dev";
@@ -391,7 +392,7 @@ const SERVER_USE: RelayUse = { kind: "own", url: "wss://relay.example.com/", hos
 const MINE_USE: RelayUse = { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: true };
 const BENCH = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false } as const;
 const resetNet = () => androidUi.set({ ...LANDING, relay: null, relayPick: null, relayBack: null, sheet: null, aboutAt: null, restartAsk: null, lan: null,
-	bench: { ...BENCH, closed: [] }, layout: "wide", agent: { ...androidUi.get().agent, phone: 0, phones: {}, relay: "unknown" }, debug: { phone: 0, phones: {} } });
+	bench: { ...BENCH, closed: [] }, layout: "wide", agent: { ...androidUi.get().agent, phone: 0, phones: {}, relay: "unknown" }, debug: { phone: 0, phones: {} }, numbered: false });
 
 async function drawn(file: string, name = file, props: Record<string, unknown> = {}): Promise<string> {
 	const m = await loadTsx(new URL(`../src/components/android/${file}.tsx`, import.meta.url));
@@ -436,6 +437,15 @@ test("net: the route line names the chosen relay, and the AI's computer while a 
 	assert.deepEqual(routeOf({ kind: "none" }, false), { kind: "none", name: "no relay", where: "", cap: "off" });
 	for (const u of [{ kind: "ours" }, MINE_USE, SERVER_USE] as RelayUse[]) assert.equal(routeOf(u, true).name, "the AI's computer");
 	assert.equal(routeOf({ kind: "ours" }, true).kind, "ai");
+	// One rule names an own relay in the cards, the route and the status bar: the script's address is Your relay, any
+	// other is Your server, one on this computer too (another port, a link's relay).
+	for (const [url, card] of [[RELAY_LOCAL_URL, "relay"], ["ws://127.0.0.1:6001", "relay"], ["ws://127.0.0.1:7001/", "server"], [LINK.url, "server"], [SERVER.url, "server"]] as const) {
+		const c = checkOwnRelay(url);
+		assert.ok(!("refused" in c), url);
+		const u: RelayUse = { kind: "own", ...c, typed: true };
+		assert.deepEqual([cardOf(choiceRow({ kind: "own", url: c.url })), routeOf(u, false).kind, statusRelay(u)], [card, card, card === "relay" ? "your relay · this computer" : "your server"], url);
+	}
+	assert.deepEqual(routeOf(LINK, false), { kind: "server", name: "your server", where: "127.0.0.1:8479", cap: "no cap" });
 
 	resetNet();
 	uiRelay({ kind: "ours" }, OURS, AT);
@@ -535,46 +545,91 @@ test("net: Your relay shows this system's command with Copy, then Use my relay, 
 	assert.ok(page.includes(RELAY_IN_USE));
 });
 
+/** The browser's locks (navigator.locks.query, the names in `held`) and the page's visibilitychange listeners, until the test ends. */
+function tabLocks(t: { after: (f: () => void) => void }) {
+	const held: string[] = [];
+	const shown = new Set<() => void>();
+	const was = { locks: Object.getOwnPropertyDescriptor(globalThis.navigator, "locks"), document: Object.getOwnPropertyDescriptor(globalThis, "document") };
+	Object.defineProperty(globalThis.navigator, "locks", { value: { query: async () => ({ held: held.map((name) => ({ name })) }) }, configurable: true });
+	const on = (add: boolean) => (k: string, f: () => void) => { if (k === "visibilitychange") void (add ? shown.add(f) : shown.delete(f)); };
+	Object.defineProperty(globalThis, "document", { value: { addEventListener: on(true), removeEventListener: on(false) }, configurable: true });
+	t.after(() => {
+		if (was.locks) Object.defineProperty(globalThis.navigator, "locks", was.locks);
+		else delete (globalThis.navigator as { locks?: unknown }).locks;
+		if (was.document) Object.defineProperty(globalThis, "document", was.document);
+		else delete (globalThis as { document?: unknown }).document;
+	});
+	return { held, shown };
+}
+type Rendered = { props: { children?: unknown } };
+/** The rows the Internet panel's local network rendered: each one's address and whose phone it is. */
+const lanRowsOf = (out: ReturnType<typeof runHooks>["out"]) =>
+	findAll(out, (e) => e.type === "li").map((li) => (li.props.children as Rendered[]).map((c) => c.props.children));
+
 test("net: the local network lists this phone and the other tabs' phones", async (t) => {
 	t.after(resetNet);
 	// The phones whose machine runs, from the locks the tabs hold (cpuLock), each once.
 	assert.deepEqual(runningPhones(["wasmdroid.phone:0", "wasmdroid.cpus:0:4", "wasmdroid.mem:0:4096", "wasmdroid.cpus:3:8", "wasmdroid.phone:1", "wasmdroid.store:17", "wasmdroid.cpus:3:8", "other"]), [0, 3]);
 	assert.deepEqual(lanPhones(0, true, [0, 3]), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.18", here: false }]);
 	assert.deepEqual(lanPhones(3, true, [0]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.18", here: true }]);
-	// This tab holds its own phone's lock too: off the LAN (no network, or Debug's offline preset), its phone is in no row,
-	// least of all as another tab's. lanPhones gets what the panel gives it: the store's phone and lanShown.
-	const rows = () => {
-		const s = androidUi.get();
-		return lanPhones(s.debug.phone, lanShown(s) !== null, [0, 1]);
-	};
-	resetNet();
-	androidUi.set({ ...RUNS });
-	uiLan("10.0.2.15");
-	assert.deepEqual(rows(), [{ address: "10.0.2.15", here: true }, { address: "10.0.2.16", here: false }]);
-	uiLan(null);
-	assert.deepEqual(rows(), [{ address: "10.0.2.16", here: false }], "started without the network");
-	uiLan("10.0.2.15");
-	uiPhoneDebug(0, (d) => ({ device: { ...d.device, net: "offline" } }));
-	assert.deepEqual(rows(), [{ address: "10.0.2.16", here: false }], "Debug's offline preset");
 	assert.deepEqual(lanPhones(0, false, [0]), [], "alone and off the LAN: no row");
+	assert.deepEqual(lanPhones(null, false, [0, 3]), [{ address: "10.0.2.15", here: false }, { address: "10.0.2.18", here: false }], "no number yet: none is this tab's");
 	assert.deepEqual([lanTitle(0), lanTitle(1), lanTitle(2)], ["Local network", "Local network · 1 phone", "Local network · 2 phones"]);
 	assert.deepEqual([LAN_THIS, LAN_OTHER, LAN_NONE], ["this phone", "another tab", "No phone runs in this browser yet."]);
 
+	// The panel's foot as the page runs it: the other tabs' phones read from the browser's locks while Internet shows,
+	// again when the tab shows again.
+	const { held, shown } = tabLocks(t);
+	const { Lan } = await loadTsx(new URL("../src/components/android/NetPanel.tsx", import.meta.url));
+	resetNet();
+	held.push("wasmdroid.phone:0", "wasmdroid.cpus:0:4", "wasmdroid.mem:0:4096", "wasmdroid.store:17", "wasmdroid.phone:3", "wasmdroid.cpus:3:8");
+	const lan = runHooks(Lan as () => null, {});
+	t.after(() => lan.unmount());
+	const rows = async () => {
+		lan.render();
+		await new Promise((r) => setImmediate(r));
+		lan.render();
+		return lanRowsOf(lan.out);
+	};
+	assert.deepEqual(await rows(), [], "Internet closed: no lock read");
+	assert.equal(shown.size, 0);
+	uiPanel("net");
+	// A tab that holds no phone number yet (its page still loading): every running phone is another tab's.
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER], ["10.0.2.18", LAN_OTHER]]);
+	uiPhoneNumber(1);
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER], ["10.0.2.18", LAN_OTHER]], "this tab's phone 1 not started");
+	// This tab's phone runs on the LAN; the tab holds its lock too, which is never another tab's.
+	held.push("wasmdroid.phone:1", "wasmdroid.cpus:1:4");
+	androidUi.set({ ...RUNS });
+	uiLan("10.0.2.16");
+	for (const f of shown) f();
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER], ["10.0.2.16", LAN_THIS], ["10.0.2.18", LAN_OTHER]]);
+	// Off the LAN (no network, or Debug's offline preset), its phone is in no row, least of all as another tab's.
+	uiLan(null);
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER], ["10.0.2.18", LAN_OTHER]], "started without the network");
+	uiLan("10.0.2.16");
+	uiPhoneDebug(1, (d) => ({ device: { ...d.device, net: "offline" } }));
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER], ["10.0.2.18", LAN_OTHER]], "Debug's offline preset");
+	// Another tab's phone stops: the next read leaves it out.
+	held.splice(held.indexOf("wasmdroid.cpus:3:8"), 1);
+	for (const f of shown) f();
+	assert.deepEqual(await rows(), [["10.0.2.15", LAN_OTHER]]);
+	// Internet closed: the reads stop.
+	uiPanel(null);
+	lan.render();
+	assert.equal(shown.size, 0);
+
 	resetNet();
 	let page = await drawn("NetPanel");
-	let lan = page.slice(page.indexOf('id="net-lan"'));
-	assert.ok(lan.includes(lanTitle(0)) && lan.includes(LAN_NONE));
+	let foot = page.slice(page.indexOf('id="net-lan"'));
+	assert.ok(foot.includes(lanTitle(0)) && foot.includes(LAN_NONE));
 	androidUi.set({ ...RUNS });
+	uiPhoneNumber(0);
 	uiLan("10.0.2.15");
 	page = await drawn("NetPanel");
-	lan = page.slice(page.indexOf('id="net-lan"'));
-	inOrder(lan, [html(lanTitle(1)), ">10.0.2.15<", LAN_THIS]);
+	foot = page.slice(page.indexOf('id="net-lan"'));
+	inOrder(foot, [html(lanTitle(1)), ">10.0.2.15<", LAN_THIS]);
 	assert.ok(page.indexOf('id="net-lan"') > page.indexOf('id="relay-note"'), "at the panel's foot");
-	// The other tabs' phones come from the browser's locks while the panel shows.
-	const net = readFileSync(new URL("../src/components/android/NetPanel.tsx", import.meta.url), "utf8");
-	assert.match(net, /const locks = navigator\.locks;[\s\S]*heldNames\(locks\)/);
-	assert.match(net, /runningPhones\(/);
-	assert.match(net, /lanPhones\(/);
 });
 
 test("relay: every v12 guide part is in the panel", async (t) => {
@@ -693,7 +748,61 @@ test("net: on a local build, the adb link opens Internet with Your relay's steps
 	for (const id of ["relay", "relay-tile-own", "relay-link"]) assert.ok(!page.includes(`id="${id}"`), `still no ${id}`);
 	assert.equal(focused.at(-1), "net-back");
 	assert.deepEqual(scrolled, ["relay-guide"], "the steps scrolled into view");
+	// How to stop it, in the local build's words: nothing on its page chose the relay.
+	assert.ok(page.includes(html(RELAY_STOP_LOCAL)) && !page.includes(html(RELAY_STOP)));
 	backFromGuide();
 	assert.equal(panelShown(androidUi.get()), "debug");
 	assert.equal(focused.at(-1), "adb-link");
+});
+
+test("net: on a local build Use my relay leaves Your relay's steps open; with the cards, the stored relay's card takes the pick's place", async (t) => {
+	t.after(resetNet);
+	// The window's storage listener (another tab's choice), which Node has no window for.
+	const g = globalThis as Record<string, unknown>;
+	const was = (["addEventListener", "removeEventListener"] as const).map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
+	for (const [k] of was) Object.defineProperty(g, k, { value: () => {}, configurable: true, writable: true });
+	t.after(() => {
+		for (const [k, d] of was) {
+			if (d) Object.defineProperty(g, k, d);
+			else delete g[k];
+		}
+	});
+	const { RelayRow } = await loadTsx(new URL("../src/components/android/RelayRow.tsx", import.meta.url));
+	const { chooseMyRelay } = await loadTsx(new URL("../src/components/android/RelaySheet.tsx", import.meta.url));
+	for (const local of [true, false]) {
+		resetNet();
+		androidUi.set({ ...RUNS });
+		uiRelay(local ? { kind: "local", host: "127.0.0.1:8479" } : { kind: "ours" }, OURS, { ...AT, local });
+		const row = runHooks(RelayRow as (p: { local: boolean }) => null, { local });
+		row.render();
+		// The guide asked for (a local build's adb link), or Your relay's card pressed.
+		androidUi.set({ relayPick: "relay" });
+		row.render();
+		const { during } = watchedStorage();
+		assert.equal(during(() => onPage(chooseMyRelay as () => string | null)), null);
+		assert.deepEqual(androidUi.get().relay?.stored, MINE);
+		row.render();
+		assert.equal(androidUi.get().relayPick, local ? "relay" : null, local ? "the steps stay open" : "Your relay's card shows from the stored choice");
+		row.unmount();
+	}
+});
+
+test("net: the status bar's relay opens Internet, and Internet opened again ends the guide's way back", async (t) => {
+	const { els } = guidePage(t, ["about-link", "net-back", "relay-guide", "relay-tile-own"]);
+	const { openGuideFrom } = await import("../src/components/android/sheet-focus.ts");
+	resetNet();
+	androidUi.set({ ...RUNS, sheet: "about", aboutAt: null });
+	uiRelay({ kind: "ours" }, OURS, AT);
+	openGuideFrom(els.get("about-link") as unknown as HTMLElement);
+	assert.deepEqual([panelShown(androidUi.get()), relayBackShown(androidUi.get())], ["net", "about"]);
+	// Internet asked for again (its rail key, the command list): the way back ends.
+	uiPanel("net");
+	assert.deepEqual([panelShown(androidUi.get()), androidUi.get().relayBack], ["net", null]);
+	uiPanel(null);
+	const { StatusBar } = await loadTsx(new URL("../src/components/android/StatusBar.tsx", import.meta.url));
+	const bar = runHooks(StatusBar as () => null, {});
+	t.after(() => bar.unmount());
+	bar.render();
+	(byId(bar.out, "status-relay").props.onClick as () => void)();
+	assert.deepEqual([panelShown(androidUi.get()), relayBackShown(androidUi.get())], ["net", null]);
 });

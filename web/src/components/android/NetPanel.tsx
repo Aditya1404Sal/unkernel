@@ -88,8 +88,8 @@ function useRunningPhones(): number[] {
 }
 
 /** The tabs' local network: each phone's address, this one's and the other tabs'. */
-function Lan() {
-	const phone = useAndroidUi((s) => s.debug.phone);
+export function Lan() {
+	const phone = useAndroidUi((s) => (s.numbered ? s.debug.phone : null));
 	const onLan = useAndroidUi((s) => lanShown(s) !== null);
 	const rows = lanPhones(phone, onLan, useRunningPhones());
 	return (

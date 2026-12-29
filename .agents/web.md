@@ -3025,8 +3025,9 @@ panel's rows, tiles and settings with their components.
     panel or closing Internet ends it, `relayBackShown()`; none from the
     rail or `#status-relay`). Then the route line `#net-route`: the phone
     (`lanAddress()`), Wisp, the relay in use (`routeOf()`: wasmdroid's in
-    Finland, your relay on this computer, your server by its host) or the
-    AI's computer in the AI's blue while its link carries the internet,
+    Finland, your relay on this computer, your server by its host, an own
+    address named by `ownRelayCard()` as the cards and `#status-relay`
+    name it) or the AI's computer in the AI's blue while its link carries the internet,
     then the internet and its cap. `RelayRow.tsx` (`.cc-relay`): `#relay`,
     a radiogroup of three cards (`role="radio"` buttons stretched over
     their card: arrows move, Space or Enter choose): wasmdroid's relay
@@ -3042,27 +3043,34 @@ panel's rows, tiles and settings with their components.
     `#relay-url` and `#relay-use`; those store a typed address only
     through `chooseOwnRelay` (a refusal is `#relay-refusal`). A picked card
     stores nothing (`relayPick`); the cards show what a restart runs
-    (`relayRow()`, `cardOf()`: the script's address is Your relay, any
-    other Your server, a link's relay by its address), a choice made there
+    (`relayRow()`, `cardOf()` by `ownRelayCard()`: exactly the script's
+    address is Your relay, any other Your server, one on this computer or
+    a link's relay too), a choice made there
     (`uiRelayChosen()`) takes `?wisp=` off the address, and while what the
     group shows is not the relay in use, a banner in the warning tint says
-    "Restart Android to switch to your relay" (or to wasmdroid's relay; for
+    "Restart Android to switch to your relay" (or to your server, or to
+    wasmdroid's relay, by the card; for
     a private relay on this computer, also to allow local network access
     when the browser asks), with `#relay-restart` (Restart's question) and
     `#relay-later` (`RELAY_PENDING` as one line instead, until what the
     group shows changes); `#relay-note` names the relay in use; a local
     build shows the route and the note, and Your relay's steps once the
-    guide is asked for (`relayPick`; no cards, no folds); a private relay that does
+    guide is asked for (`relayPick`, which Use my relay leaves open; how to
+    stop the relay in the local build's words; no cards, no folds); a
+    private relay that does
     not answer (`relayDown`) shows `#relay-down` over the stage with
     `#relay-ours`, which forgets the choice, takes `?wisp=` off the address
     and asks Restart's question. Then the guide's other parts, folded (by
-    hand with the script's link `#relay-link`, a phone or a server, an AI
+    hand with the script's link `#relay-link`, Your server only for
+    another port, a phone or a server, an AI
     agent, what the relay sees; on the test site its commands name the
     test site's own scripts), and at the foot the local network `#net-lan`:
     this phone while it is on the LAN and the phones of the browser's other
     tabs by their address (`runningPhones()` from the tabs' held locks, read
-    while the panel shows and every 5 s; `lanPhones()` never counts this
-    tab's own phone as another tab's).
+    while the panel shows, every 5 s and when the tab shows again;
+    `lanPhones()` never counts this tab's own phone as another tab's, and
+    until the tab holds its number, `numbered`, every running one is
+    another tab's).
   - Settings (`SettingsPanel.tsx`): a search over its rows
     (`settings-search.ts` `settingsMatch`: case and accents ignored, every
     word starts a word of the row's `SETTINGS_WORDS`; rows are hidden, never

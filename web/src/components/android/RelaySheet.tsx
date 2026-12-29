@@ -15,8 +15,8 @@ import { SITE, TEST_SITE, copyLink } from "../../wasmdroid.ts";
 import {
 	RELAY_CHECK, RELAY_COPIED, RELAY_COPY, RELAY_GUIDE_LEAD, RELAY_HAND, RELAY_HAND_TITLE, RELAY_HOWTO_TITLE, RELAY_IN_USE, RELAY_LOCAL,
 	RELAY_NOT_KEPT, RELAY_OS_LABEL, RELAY_RUN_NOTE, RELAY_AI, RELAY_AI_TITLE, RELAY_SEES, RELAY_SEES_TITLE, RELAY_SOURCE_LINK, RELAY_SERVER, RELAY_SERVER_EXAMPLE, RELAY_SERVER_TITLE,
-	RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE,
-	agentRelayLine, relayCommand, relayLink, relayScriptUrl, type RelayOs,
+	RELAY_STEP_CHECK, RELAY_STEP_RUN, RELAY_STEP_TERMINAL, RELAY_STEP_USE, RELAY_STOP, RELAY_STOP_LOCAL, RELAY_TERMINAL, RELAY_USE_MINE, RELAY_USE_NOTE,
+	agentRelayLine, ownRelayCard, relayCommand, relayLink, relayScriptUrl, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import { RelayLine } from "./RelayLine.tsx";
 
@@ -68,13 +68,13 @@ export function chooseMyRelay(): string | null {
 	return null;
 }
 
-/** Your relay's steps (`shown`: its card is the one chosen), then the relay's state line and how to stop it. */
-export function RelayGuide({ shown }: { shown: boolean }) {
+/** Your relay's steps (`shown`: its card is the one chosen), then the relay's state line and how to stop it (`local`: a local build's words). */
+export function RelayGuide({ shown, local }: { shown: boolean; local: boolean }) {
 	const [os, setOs] = useState<RelayOs>(startOs);
 	const use = useAndroidUi(relayUseOf);
 	const look = useAndroidUi((s) => s.agent.relay);
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const inUse = use.kind === "own" && use.url === RELAY_LOCAL;
+	const inUse = use.kind === "own" && ownRelayCard(use.url) === "relay";
 	const script = relayScriptUrl(os, HOST);
 	return (
 		<div id="relay-guide" className="net-guide relay-guide" role="group" aria-label={RELAY_HOWTO_TITLE} hidden={!shown}>
@@ -107,7 +107,7 @@ export function RelayGuide({ shown }: { shown: boolean }) {
 				</li>
 			</ol>
 			<RelayLine className="net-state" line={agentRelayLine(look)} onAgain={() => void checkAgentRelay(use)} />
-			<p className="relay-stop">{RELAY_STOP}</p>
+			<p className="relay-stop">{local ? RELAY_STOP_LOCAL : RELAY_STOP}</p>
 		</div>
 	);
 }
@@ -120,8 +120,8 @@ export function RelayMore() {
 				<details>
 					<summary>{RELAY_HAND_TITLE}</summary>
 					<p>{RELAY_HAND[0]}</p>
-					<p>{RELAY_HAND[1]}</p>
 					<Cmd id="relay-link" text={relayLink(HOST)} />
+					<p>{RELAY_HAND[1]}</p>
 				</details>
 				<details>
 					<summary>{RELAY_SERVER_TITLE}</summary>

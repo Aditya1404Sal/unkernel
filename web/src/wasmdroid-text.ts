@@ -38,7 +38,7 @@ export const NO_PHONE_YET = "no phone yet";
 export const statusAndroid = (v: AndroidVersion) => `Android ${v}`;
 export function statusRelay(use: RelayUse): string {
 	if (use.kind === "ours") return "relay · Finland";
-	if (use.kind === "own") return use.loopback ? "your relay · this computer" : "your server";
+	if (use.kind === "own") return ownRelayCard(use.url) === "relay" ? "your relay · this computer" : "your server";
 	if (use.kind === "local") return "relay · this computer";
 	return "no internet";
 }
@@ -957,14 +957,26 @@ export const RELAY_URL_LABEL = "Your server's address";
 /** The local relay's port and address (the wasmdroid repo's relay/: 127.0.0.1, its port and path). */
 export const RELAY_PORT = 6001;
 export const RELAY_LOCAL = `ws://127.0.0.1:${RELAY_PORT}/`;
+/**
+ * The card that names an own relay's address, in the Internet panel and its route alike: Your relay for the script's
+ * own address (RELAY_LOCAL) only, Your server for any other, one on this computer too.
+ */
+export function ownRelayCard(url: string): "relay" | "server" {
+	try {
+		return new URL(url).href === RELAY_LOCAL ? "relay" : "server";
+	} catch {
+		return "server";
+	}
+}
 export const RELAY_PLACEHOLDER = "wss://relay.example.com/";
 export const RELAY_USE = "Use";
 export const RELAY_TRUST_NOTE = "Your sign-ins are encrypted from the phone to the site. Our relay in Finland passes them on but cannot read them, and it keeps no record of your address or the sites the phone visits. Sites see the relay's address, not yours.";
 /** About's line under RELAY_TRUST_NOTE (#about-relay), which opens the relay guide. */
 export const RELAY_CAUTIOUS = "Extra cautious? Run a private relay with one script.";
 export const ownRelayNote = (host: string): string => `The phone's internet goes through your private relay at ${host}.`;
-/** The pending banner's title, by the relay a restart switches to (`own`: the person's). */
-export const relaySwitchTitle = (own: boolean): string => `Restart Android to switch to ${own ? "your relay" : "wasmdroid's relay"}`;
+/** The pending banner's title, by the card of the relay a restart switches to. */
+export const relaySwitchTitle = (card: "ours" | "relay" | "server"): string =>
+	`Restart Android to switch to ${card === "relay" ? "your relay" : card === "server" ? "your server" : "wasmdroid's relay"}`;
 /** The banner's line for a private relay on this computer. */
 export const RELAY_ALLOW_LOCAL = "Allow local network access when your browser asks.";
 /** The banner's second button; after it, RELAY_PENDING stands in for the banner. */
@@ -1004,11 +1016,13 @@ export const RELAY_IN_USE = "Your relay is in use.";
 export const RELAY_STEP_CHECK = "Check that it works";
 export const RELAY_CHECK = "After the restart, the route at the top says your relay. Open a website in the phone.";
 export const RELAY_STOP = "To stop the relay, press Ctrl+C in the terminal. Your relay stays chosen for later visits: start it before each visit, or choose wasmdroid's relay under Internet.";
+/** A local build's: its relay is the build's own, chosen by nothing on the page. */
+export const RELAY_STOP_LOCAL = "To stop the relay, press Ctrl+C in the terminal. The phone's internet stops with it: start it before each visit.";
 /** The closed section for doing step 3 by hand. */
 export const RELAY_HAND_TITLE = "Do it by hand";
 export const RELAY_HAND: readonly string[] = [
-	`Choose ${RELAY_SERVER_NAME} and enter ${RELAY_LOCAL}, or your address if you changed the script's port. Press ${RELAY_USE}, then ${RESTART_LABEL}.`,
-	"Or open the link the script prints:",
+	"Open the link the script prints:",
+	`If you changed the script's port, choose ${RELAY_SERVER_NAME} and enter your address (ws://127.0.0.1: and your port). Press ${RELAY_USE}, then ${RESTART_LABEL}.`,
 ];
 export const RELAY_SERVER_TITLE = "On a phone, or on your own server";
 export const RELAY_SERVER = `The script runs on computers only. On a phone, use a relay on your own server: run a Wisp server behind HTTPS, then choose ${RELAY_SERVER_NAME} and enter its address, such as`;
@@ -1041,8 +1055,8 @@ export function routeOf(use: RelayUse, ai: boolean): RouteRelay {
 	if (ai) return { kind: "ai", name: "the AI's computer", where: "while connected", cap: "" };
 	if (use.kind === "ours") return { kind: "ours", name: RELAY_OURS, where: RELAY_OURS_TAG, cap: "3 MB/s" };
 	if (use.kind === "none") return { kind: "none", name: "no relay", where: "", cap: "off" };
-	if (use.kind === "own" && !use.loopback) return { kind: "server", name: "your server", where: use.host, cap: "no cap" };
-	// The person's relay on this computer, or a local build's.
+	if (use.kind === "own" && ownRelayCard(use.url) === "server") return { kind: "server", name: "your server", where: use.host, cap: "no cap" };
+	// The script's relay on this computer, or a local build's.
 	return { kind: "relay", name: "your relay", where: RELAY_OWN_TAG, cap: "no cap" };
 }
 /** The local network at the panel's foot: the phones of this browser's tabs, by their address. */

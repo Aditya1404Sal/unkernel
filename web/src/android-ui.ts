@@ -426,6 +426,8 @@ export interface AndroidUi {
 	switchProgress: SwitchProgress | null;
 	/** The Debug panel (DebugUi). */
 	debug: DebugUi;
+	/** The tab holds its phone number (uiPhoneNumber, uiTab): until then debug.phone's 0 is no phone of this tab's. */
+	numbered: boolean;
 	/** The AI panel and each phone's AI state (AgentPanelUi); android-agent.ts writes it through uiAgent. */
 	agent: AgentPanelUi;
 	/** The phone this tab runs, once claimed (uiTab), else null. */
@@ -464,7 +466,7 @@ export const androidUi = createStore<AndroidUi>({
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [],
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
-	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
+	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, numbered: false, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
 });
 
@@ -1176,9 +1178,9 @@ export async function renameTabPhone(name: string): Promise<string | null> {
 export const phonesApi = () => phonesApiNow;
 /** Changes phone `phone`'s Debug state. */
 /** The tab's phone number, known before its phone (takePhoneNumber): the Debug and AI states and the start mark are its. */
-export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n }, agent: { ...s.agent, phone: n } }));
+export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...s.debug, phone: n }, numbered: true, agent: { ...s.agent, phone: n } }));
 /** The tab's phone (null: none); its number is the Debug and AI panels' phone too. */
-export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n }, agent: { ...s.agent, phone: t.n } } : {}) }));
+export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n }, numbered: true, agent: { ...s.agent, phone: t.n } } : {}) }));
 /** Phone `phone`'s AI state (the tab's phone by default). */
 export const agentOf = (s: AndroidUi, phone = s.agent.phone): AgentUi => s.agent.phones[phone] ?? AGENT_NONE;
 /** Changes phone `phone`'s AI state. */

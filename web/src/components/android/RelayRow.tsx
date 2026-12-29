@@ -72,10 +72,11 @@ export function RelayRow({ local = LOCAL_RUN }: { local?: boolean }) {
 	// Later pressed on the pending banner.
 	const [later, setLater] = useState(false);
 	const radio = { ours: useRef<HTMLButtonElement>(null), relay: useRef<HTMLButtonElement>(null), server: useRef<HTMLButtonElement>(null) };
-	// What the group shows changed (a choice here or in another tab, the notice's button): the field, the pick and Later follow it.
+	// What the group shows changed (a choice here or in another tab, the notice's button): the field, the pick and Later
+	// follow it. A local build has no cards: its pick is the guide asked for, which Use my relay must not close.
 	useEffect(() => {
 		setText(row.text);
-		uiRelayPick(null);
+		if (!local) uiRelayPick(null);
 		setLater(false);
 	}, [row.value, row.text]);
 	// The choice made in another tab.
@@ -146,7 +147,7 @@ export function RelayRow({ local = LOCAL_RUN }: { local?: boolean }) {
 				<div id="relay" role="radiogroup" aria-labelledby="relay-label" className="cc-choices">
 					<Choice id="relay-tile-ours" lineId="relay-ours-line" on={card === "ours"} name={RELAY_OURS} tag={RELAY_OURS_TAG} line={RELAY_OURS_LINE} radio={radio.ours} onPick={chooseOurs} />
 					<Choice id="relay-tile-own" lineId="relay-own-line" on={card === "relay"} name={RELAY_OWN} tag={RELAY_OWN_TAG} line={RELAY_OWN_LINE} radio={radio.relay} onPick={() => pickCard("relay")} />
-					<RelayGuide shown={card === "relay"} />
+					<RelayGuide shown={card === "relay"} local={false} />
 					<Choice id="relay-tile-server" lineId="relay-server-line" on={card === "server"} name={RELAY_SERVER_NAME} line={RELAY_SERVER_LINE} radio={radio.server} onPick={() => pickCard("server")}>
 						<div id="relay-server-more" className="cc-choice-more" hidden={card !== "server"}>
 							<label htmlFor="relay-url" className="sr-only">{RELAY_URL_LABEL}</label>
@@ -157,11 +158,11 @@ export function RelayRow({ local = LOCAL_RUN }: { local?: boolean }) {
 					</Choice>
 				</div>
 			)}
-			{local && <RelayGuide shown={picked === "relay"} />}
+			{local && <RelayGuide shown={picked === "relay"} local />}
 			{refusal && <p id="relay-refusal" role="alert" className="android-pop-note">{refusal}</p>}
 			{!local && row.pending && (later ? <p className="android-pop-note">{RELAY_PENDING}</p> : (
 				<div className="cc-relay-banner">
-					<p className="cc-relay-banner-title">{relaySwitchTitle(row.value === "own")}</p>
+					<p className="cc-relay-banner-title">{relaySwitchTitle(cardOf(row))}</p>
 					{askLocal && <p className="cc-relay-banner-line">{RELAY_ALLOW_LOCAL}</p>}
 					<div className="cc-relay-banner-actions">
 						<button id="relay-restart" type="button" className="b-btn primary small" onClick={() => androidUi.set({ restartAsk: {} })}>{RESTART_LABEL}</button>

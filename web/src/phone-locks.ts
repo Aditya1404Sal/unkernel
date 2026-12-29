@@ -48,10 +48,13 @@ export function runningPhones(held: readonly string[]): number[] {
 	const ns = held.flatMap((name) => /^wasmdroid\.cpus:(\d+):\d+$/.exec(name)?.[1] ?? []).map(Number);
 	return [...new Set(ns)].sort((a, b) => a - b);
 }
-/** The phones on the tabs' LAN, by address: the other tabs' running ones, and this tab's `phone` while it is on the LAN. */
-export function lanPhones(phone: number, onLan: boolean, running: readonly number[]): { address: string; here: boolean }[] {
+/**
+ * The phones on the tabs' LAN, by address: the other tabs' running ones, and this tab's `phone` while it is on the LAN;
+ * `phone` null while the tab holds no number yet, when every running one is another tab's.
+ */
+export function lanPhones(phone: number | null, onLan: boolean, running: readonly number[]): { address: string; here: boolean }[] {
 	// This tab holds its own phone's lock too: that one is never another tab's.
-	const ns = [...new Set([...running.filter((n) => n !== phone), ...(onLan ? [phone] : [])])].sort((a, b) => a - b);
+	const ns = [...new Set([...running.filter((n) => n !== phone), ...(onLan && phone !== null ? [phone] : [])])].sort((a, b) => a - b);
 	return ns.map((n) => ({ address: lanAddress(n), here: n === phone }));
 }
 
