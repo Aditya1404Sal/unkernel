@@ -32,25 +32,32 @@ export function CrashesPane() {
 	const [sel, setSel] = useState<number | null>(null);
 	const [others, setOthers] = useState(false);
 	const [wasShown, setWasShown] = useState(shown);
-	if (wasShown !== shown) {
-		setWasShown(shown);
-		if (shown) setSel(null);
-	}
+	const next = wasShown !== shown && shown ? null : sel;
+	if (wasShown !== shown) setWasShown(shown);
+	// While the tab shows, the open row is pinned: a newer crash joins the list, not the place of the one being read.
+	const open = useMemo(() => crashList(crashes, app, next, others).open, [crashes, app, next, others]);
+	const pinned = shown && open ? open.id : next;
+	if (pinned !== sel) setSel(pinned);
 	const onOthers = useCallback(() => setOthers((o) => !o), []);
-	return <CrashesView crashes={crashes} app={app} sel={sel} others={others} onSel={setSel} onOthers={onOthers} />;
+	return <CrashesView crashes={crashes} app={app} sel={pinned} others={others} onSel={setSel} onOthers={onOthers} />;
 }
 
 /**
- * The list and the open crash: `app`'s rows (every row while `app` is null), the rest under one folded row (`others`:
- * open); the open one is `sel` while it is listed, else the newest listed.
+ * The list's rows: `app`'s (every row while `app` is null), the rest for the folded row, listed too while `others`;
+ * the open one is `sel` while it is listed, else the newest listed.
  */
+function crashList(crashes: readonly CrashRow[], app: AppRef | null, sel: number | null, others: boolean) {
+	const { mine, other } = crashGroups({ crashes, app });
+	const [list, rest] = app ? [mine, other] : [other, []];
+	const listed = others ? [...list, ...rest] : list;
+	return { list, rest, open: listed.find((r) => r.id === sel) ?? listed[0] ?? null };
+}
+
+/** The list and the open crash (crashList): the rows not `app`'s under one folded row (`others`: open). */
 export function CrashesView({ crashes, app, sel, others, onSel, onOthers }: {
 	crashes: readonly CrashRow[]; app: AppRef | null; sel: number | null; others: boolean; onSel: (id: number) => void; onOthers: () => void;
 }) {
-	const { mine, other } = useMemo(() => crashGroups({ crashes, app }), [crashes, app]);
-	const [list, rest] = app ? [mine, other] : [other, []];
-	const listed = others ? [...list, ...rest] : list;
-	const open = listed.find((r) => r.id === sel) ?? listed[0] ?? null;
+	const { list, rest, open } = useMemo(() => crashList(crashes, app, sel, others), [crashes, app, sel, others]);
 	const trace = useRef<HTMLDivElement>(null);
 	const keys = (e: KeyboardEvent<HTMLDivElement>) => {
 		const along = ALONG[e.key];

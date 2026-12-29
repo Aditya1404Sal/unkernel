@@ -38,6 +38,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTsx } from "./load-tsx.ts";
+import { byId, runHooks } from "./run-hooks.ts";
+import { AI_COPY_REFUSED, COPIED_LABEL, COPY_LABEL } from "../src/wasmdroid-text.ts";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
 import { apkLabel, barAria, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
 import { cancelSwitch, switchFlow, switchNow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
@@ -1707,19 +1709,35 @@ test("ai: the panel holds the switch, the masked link, Copy, the state line, the
 	assert.match(await drawn("AgentPanel"), /<details class="ai-fold ai-fold-top" open="">/);
 });
 
-test("ai: Copy puts the whole link on the clipboard and the page shows only its start", async (t) => {
+test("ai: Copy, pressed, asks the link to copy itself and says Copied, or why not; the page shows only the link's start", async (t) => {
 	t.after(resetAgent);
 	bigRun();
-	const clipboard: string[] = [];
-	setAgentLinkApi(fakeLink([], { copy: async () => void clipboard.push(`${LINK_START}${TOKEN}`) }));
-	uiAgentLink(0, linkUi("waiting", { shown: `${LINK_START}${TOKEN.slice(0, 4)}` }), "own");
-	assert.equal(await agentCopy(), true);
-	assert.deepEqual(clipboard, [`${LINK_START}${TOKEN}`]);
+	const asked: string[] = [];
+	setAgentLinkApi(fakeLink(asked));
+	const link = linkUi("waiting", { shown: `${LINK_START}${TOKEN.slice(0, 4)}` });
+	uiAgentLink(0, link, "own");
 	const html = await drawn("AgentPanel");
 	assert.ok(!html.includes(TOKEN.slice(0, 4)));
 	assert.ok(html.includes(">wasmdroid.dev/ai#ai=<i"));
-	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
-	assert.match(panel, /id="ai-copy"[^>]*onClick=\{copy\}/);
+	// The panel's own Copy: the link writes its whole self (agent-link.test.ts checks what), then the button says Copied.
+	const { LinkField } = await loadTsx(new URL("../src/components/android/AgentPanel.tsx", import.meta.url));
+	const press = async (field: ReturnType<typeof runHooks>) => {
+		(byId(field.render(), "ai-copy").props.onClick as () => void)();
+		await new Promise((r) => setImmediate(r));
+		return byId(field.render(), "ai-copy").props.children;
+	};
+	const field = runHooks(LinkField as (p: { link: typeof link }) => null, { link });
+	t.after(() => field.unmount());
+	assert.equal(byId(field.render(), "ai-copy").props.children, COPY_LABEL);
+	assert.equal(await press(field), COPIED_LABEL);
+	assert.deepEqual(asked, ["copy"]);
+	// A clipboard that refuses: a toast says so, and Copy stays.
+	setAgentLinkApi(fakeLink(asked, { copy: async () => { throw new Error("refused"); } }));
+	const refused = runHooks(LinkField as (p: { link: typeof link }) => null, { link });
+	t.after(() => refused.unmount());
+	assert.equal(await press(refused), COPY_LABEL);
+	assert.equal(androidUi.get().toast?.msg, AI_COPY_REFUSED);
+	uiPhonePress();
 });
 
 test("steps: the newest step is tinted, the person's acts are green, text is plain", async (t) => {

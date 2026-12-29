@@ -34,6 +34,8 @@ import { NEW_TAB_NOTE, NEW_TAB_PHONE, cpusWarning, memoryWarning } from "../src/
 import { checkingText, lastStoppedText, localInternetText, lowMemoryText } from "../src/wasmdroid-text.ts";
 import { THEME_LABEL, DOWNLOAD_TIP, INSTALL_APK_TIP, LOAD_FILE_HINT, SAVE_PHONE_TIP, screenAsk, screenNote } from "../src/wasmdroid-text.ts";
 import { FILES_CANCEL_HINT, LEGAL_FOOT } from "../src/wasmdroid-text.ts";
+import { CRASH_KINDS, NO_CRASHES, PICK_NONE, crashTabLabel, crashTitle, noCrashesOf, otherAppsLine, pickNote } from "../src/wasmdroid-text.ts";
+import type { CrashKind } from "../src/android-ui.ts";
 import { SITE } from "../src/wasmdroid.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { RELEASE, RELEASE_CHANGES } from "../src/releases.ts";
@@ -1631,4 +1633,30 @@ test("status: savedAgo's texts", () => {
 
 test("phones: the panel's foot is \"Load from file · about 400 MB once\"", () => {
 	assert.equal(`${LOAD_FILE_LABEL} · ${LOAD_FILE_ONCE}`, "Load from file · about 400 MB once");
+});
+
+test("crashes: a crash's name in the list, the tab's name, the empty list's lines and the picker's notes", () => {
+	const title = (kind: CrashKind, head: string) => crashTitle({ kind, head });
+	assert.deepEqual(CRASH_KINDS, { crash: "Crash", native: "Native crash", anr: "Not responding" });
+	// A Java crash: the last name of the throwable its head names, a nested class's too; a head that names none is a Crash.
+	assert.equal(title("crash", "java.lang.NullPointerException: Attempt to invoke 'length()' on a null object"), "NullPointerException");
+	assert.equal(title("crash", "  java.lang.OutOfMemoryError"), "OutOfMemoryError");
+	assert.equal(title("crash", "java.lang.Throwable"), "Throwable");
+	assert.equal(title("crash", "dev.debug.check.Main$BadStateException: no state"), "Main$BadStateException");
+	for (const head of ["FATAL EXCEPTION: main", "dev.debug.check.Main$Boom: thrown", ""]) assert.equal(title("crash", head), "Crash", head);
+	// A native crash: its signal, if the head names one; a phone that does not respond: its kind.
+	assert.equal(title("native", "Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0"), "Native crash · SIGSEGV");
+	assert.equal(title("native", "signal 6 (SIGABRT), code -1 (SI_QUEUE)"), "Native crash · SIGABRT");
+	assert.equal(title("native", "Abort message: 'check failed'"), "Native crash");
+	assert.equal(title("anr", "Input dispatching timed out (java.lang.IllegalStateException)"), "Not responding");
+	// The tab's name for screen readers, with the crashes not seen yet.
+	assert.deepEqual([crashTabLabel(0), crashTabLabel(1), crashTabLabel(12)], ["Crashes", "Crashes, 1 new", "Crashes, 12 new"]);
+	// The empty list: the app picked by its name, else its package; no app picked; the folded row of the other apps.
+	assert.equal(noCrashesOf({ pkg: "dev.debug.check", label: "debug-check" }), "No crashes of debug-check.");
+	assert.equal(noCrashesOf({ pkg: "dev.debug.check", label: null }), "No crashes of dev.debug.check.");
+	assert.deepEqual([NO_CRASHES, otherAppsLine(2)], ["No crashes.", "Other apps · 2"]);
+	// The picker's note: the app under test says so; no app yet.
+	assert.equal(pickNote(true), "The app installed last. Logcat and Crashes show this app.");
+	assert.equal(pickNote(false), "Logcat and Crashes show this app.");
+	assert.equal(PICK_NONE, "Install an APK, or pick an app: Logcat and Crashes show it.");
 });

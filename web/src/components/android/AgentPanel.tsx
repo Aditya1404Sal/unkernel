@@ -83,7 +83,7 @@ function Fold({ icon, title, open, top, children }: { icon?: ReactNode; title: s
 }
 
 /** The link's start with Copy (the secret stays hidden); the one place #ai-link and #ai-copy are written. */
-function LinkField({ link }: { link: LinkUi }) {
+export function LinkField({ link }: { link: LinkUi }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
 		if (!copied) return;

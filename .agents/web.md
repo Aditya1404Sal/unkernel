@@ -2907,8 +2907,9 @@ panel's rows, tiles and settings with their components.
     text at the right (stacked, the list over the text), its exception
     line red and the app's own frames (`ownLine`: Java frames in its
     package, native ones in its installed code) on a soft yellow, with Copy
-    and Download full log. Each showing opens the newest listed; Down and
-    Up move along the list.
+    and Download full log. Each showing opens the newest listed, and while
+    the tab shows the open one stays (a newer crash joins the list, not its
+    place); Down and Up move along the list.
   - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
     (the phone's light: neutral while it starts, green while it runs,
     `stageDot`; Android N, or no phone yet; a press opens Phones), the facts

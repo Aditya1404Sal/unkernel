@@ -17,8 +17,9 @@ import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
 import { LOG_FLUSH_MS, debugSession, type DebugApi } from "../src/android-debug.ts";
 import { ANR_ALWAYS, ANR_SH, ANR_TRACE_SH, APPS_SH, CRASH_SH, GAP_MS, LAST_APP_SH, LOG_LINES_MAX, LOG_VIEW_MAX, REPLAY_CAP_MS, REPLAY_GAP_MS, logSh, logView, ownLine } from "../src/android-logcat.ts";
 import { END_SH, SH } from "../src/android-term.ts";
-import { PHONE_DEBUG_NONE, TERM_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, uiBottom, uiDebugOpen, type CrashRow, type DebugUi } from "../src/android-ui.ts";
+import { PHONE_DEBUG_NONE, TERM_NONE, androidUi, crashGroups, debugApi, phoneDebugOf, setDebugApi, uiBottom, uiDebugOpen, uiPhoneDebug, type CrashRow, type DebugUi } from "../src/android-ui.ts";
 import { loadTsx } from "./load-tsx.ts";
+import { runHooks } from "./run-hooks.ts";
 
 const DEBUG_START: DebugUi = { phone: 0, phones: { 0: PHONE_DEBUG_NONE } };
 const enc = (t: string) => new TextEncoder().encode(t);
@@ -340,6 +341,35 @@ test("crashes: the tab's count is red and matches the rail's", async (t) => {
 	// Both counts are the crash red.
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	for (const sel of ["#android .b-rail-count", "#android .b-tab-n"]) assert.match(bench, new RegExp(`\n${sel.replace(/[.#]/g, "\\$&")} \\{[^}]*\\bbackground: var\\(--err\\);`), sel);
+});
+
+test("crashes: while the tab shows, the open crash stays the one being read; each showing opens the newest", async (t) => {
+	const was = androidUi.get();
+	t.after(() => androidUi.set({ runningSince: was.runningSince, ended: was.ended, term: was.term, receive: was.receive, bench: was.bench, debug: was.debug }));
+	const pkg = "dev.debug.check";
+	const row = (id: number): CrashRow => ({ id, at: 1_796_923_100_000 + id * 1000, pkg, label: "debug-check", kind: "crash", head: `java.lang.IllegalStateException: ${id}`, text: `java.lang.IllegalStateException: ${id}`, pid: 4000 + id, note: "" });
+	const arrives = (id: number) => uiPhoneDebug(0, (d) => ({ crashes: [...d.crashes, row(id)] }));
+	androidUi.set({ runningSince: 1, ended: false, term: { ...TERM_NONE, ready: true }, receive: null, debug: { ...DEBUG_START, phones: { 0: { ...PHONE_DEBUG_NONE, log: { ...PHONE_DEBUG_NONE.log, app: { pkg, uid: 10098, label: "debug-check" } } } } } });
+	arrives(1);
+	uiBottom("crashes");
+	const { CrashesPane } = await loadTsx(new URL("../src/components/android/CrashesPane.tsx", import.meta.url));
+	const pane = runHooks(CrashesPane as () => null, {});
+	t.after(() => pane.unmount());
+	/** The open row, as the list marks it. */
+	const open = () => Number(/data-id="(\d+)" data-kind="\w+" aria-current="true"/.exec(renderToStaticMarkup(pane.render() as ReturnType<typeof createElement>))?.[1]);
+	assert.equal(open(), 1);
+	// A newer crash joins the list; the one being read stays open.
+	arrives(2);
+	assert.equal(open(), 1);
+	// The person opens the newer one; the next stays out of its place too.
+	((pane.out as { props: { onSel: (id: number) => void } }).props.onSel)(2);
+	arrives(3);
+	assert.equal(open(), 2);
+	// The tab shown again: the newest.
+	uiBottom("logcat");
+	pane.render();
+	uiBottom("crashes");
+	assert.equal(open(), 3);
 });
 
 test("crashes: the app's own lines are marked", async () => {
