@@ -9,7 +9,7 @@ import {
 	parseAppLines, parseLogLine, REPLAY_CAP_MS, REPLAY_GAP_MS, replayFilter, type LogMark,
 } from "./android-logcat.ts";
 import { END_MS, END_SH, SH } from "./android-term.ts";
-import { androidUi, phoneDebugOf, uiCrashes, uiPhoneDebug, type AppRef, type CrashKind, type CrashRow, type LogLine } from "./android-ui.ts";
+import { androidUi, debugReading, phoneDebugOf, uiCrashes, uiPhoneDebug, type AppRef, type CrashKind, type CrashRow, type LogLine } from "./android-ui.ts";
 
 export type DebugReader = "crash" | "anr" | "log";
 /** A reader as window.android records it: when it started and ended, why it ended, its rows by kind or its lines. Never log text. */
@@ -114,7 +114,8 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	let picked = false;
 	/** Bumped by installed(): a LAST_APP_SH answer that started before it is stale. */
 	let gen = 0;
-	let open = androidUi.get().bench.panel === "debug";
+	/** Debug, Logcat or Crashes shows (debugReading): the log reader and the app reads run then. */
+	let open = debugReading(androidUi.get());
 	/** Live log lines not yet in the store, and those that came while paused. */
 	let pending: LogLine[] = [], paused: LogLine[] = [], queued = false;
 	/** The newest line the live log took of `uid`: a restarted reader drops its replay up to it (kept through Clear). */
@@ -190,16 +191,27 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		r.opened = v.spawn(SH, ["-c", sh], { pty: false, user: 0, signal: r.abort.signal }).then((proc) => {
 			r.proc = proc;
 			if (r.over) return;
+			if (kind === "log") live(true);
 			void proc.stderr.cancel().catch(() => {});
 			void pump(r, proc);
 			proc.ended.then((e) => ownEnd(r, whyOf(e)), () => ownEnd(r, "lost"));
 		}, () => ownEnd(r, "failed"));
 	}
 
+	/** Logcat's Live: on while the log reader runs, else the key is gone (the store's state as it was before). */
+	function live(on: boolean) {
+		if (!!d().log.live === on) return;
+		uiPhoneDebug(phone, (x) => {
+			const { live: _was, ...log } = x.log;
+			return { log: on ? { ...log, live: true } : log };
+		});
+	}
+
 	/** A reader that ended on its own: recorded, and left off until afterSnapshot or the panel's open. */
 	function ownEnd(r: Reader, why: string) {
 		if (r.over) return;
 		r.over = true;
+		if (r.kind === "log") live(false);
 		Object.assign(r.run, { ended: pageMs(), why });
 		if (readers[r.kind] === r) delete readers[r.kind];
 		quit.add(r.kind);
@@ -210,6 +222,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 		if (readers[r.kind] === r) delete readers[r.kind];
 		if (r.over) return DONE;
 		r.over = r.closing = true;
+		if (r.kind === "log") live(false);
 		Object.assign(r.run, { ended: pageMs(), why });
 		r.abort.abort();
 		return track(within((async () => {
@@ -413,7 +426,7 @@ export function debugSession(o: DebugOptions = {}): DebugApi {
 	}
 
 	androidUi.subscribe(() => {
-		const now = androidUi.get().bench.panel === "debug";
+		const now = debugReading(androidUi.get());
 		if (now === open) return;
 		open = now;
 		if (open) {

@@ -152,7 +152,7 @@ const JAVA_CRASH = (pkg: string, pid: number) => [
 ].join("\n");
 const AM_ANR = "12-17 19:57:00.571   615 11165 I am_anr  : [0,11109,dev.debug.check,81433351..,Broadcast of Intent { act=ANR flg=0x10400030 cmp=dev.debug.check/.R }]\n";
 
-test("debug: the crash reader starts with the phone; the ANR reader as ANR_ALWAYS says; the log reader only while the panel is open", async (t) => {
+test("debug: the crash reader starts with the phone; the ANR reader as ANR_ALWAYS says; the log reader while Debug, Logcat or Crashes shows", async (t) => {
 	const { h, vm } = fresh(t);
 	h.lastApp = { stdout: "dev.debug.check 10098\n" };
 	h.api.ready(vm, 0);
@@ -167,17 +167,52 @@ test("debug: the crash reader starts with the phone; the ANR reader as ANR_ALWAY
 	assert.deepEqual([h.ran(LAST_APP_SH), h.ran(APPS_SH)], [1, 1], "the panel reads the app under test and the apps");
 	const log = h.reader(logSh(10098));
 	assert.ok(log, "the log reader follows the app under test's uid");
+	assert.equal(phone0().log.live, true, "Live while it runs");
 	assert.deepEqual(phone0().log.app, { pkg: "dev.debug.check", uid: 10098, label: null });
 	assert.deepEqual(phone0().apps.map((a) => a.pkg), ["dev.debug.check", "org.fossify.notes"]);
 	panel(false);
 	await settle();
 	assert.equal(log.closed, 1, "the panel's close ends the log reader");
+	assert.equal(phone0().log.live, undefined, "not Live once it stopped");
 	assert.ok(h.execs.some((e) => e.sh === END_SH), "and what is left of its session");
 	assert.ok(h.reader(CRASH_SH) && !!h.reader(ANR_SH) === ANR_ALWAYS, "the phone's readers run on");
 	const logRun = h.api.runs.find((r) => r.reader === "log")!;
 	assert.equal(logRun.why, "panel");
 	assert.ok(logRun.ended !== undefined);
 	assert.equal(h.spawns.length, ANR_ALWAYS ? 3 : 2);
+});
+
+test("debug: the Logcat tab alone streams; closing Debug leaves it streaming; closing the bottom panel stops it", async (t) => {
+	const { h, vm } = fresh(t);
+	t.after(() => androidUi.set((s) => ({ bench: { ...s.bench, bottom: "logcat", bottomOpen: false } })));
+	const bottom = (open: boolean, tab: "logcat" | "crashes" = "logcat") => androidUi.set((s) => ({ bench: { ...s.bench, bottom: tab, bottomOpen: open } }));
+	h.lastApp = { stdout: "dev.debug.check 10098\n" };
+	h.api.ready(vm, 0);
+	await settle();
+	bottom(true);
+	await settle();
+	assert.deepEqual([h.ran(LAST_APP_SH), h.ran(APPS_SH)], [1, 1], "the tab reads the app under test and the apps for its picker");
+	const log = h.reader(logSh(10098));
+	assert.ok(log, "the Logcat tab alone runs the log reader");
+	assert.equal(phone0().log.live, true);
+	log!.push(logLines(0, 2));
+	await settle();
+	assert.equal(phone0().log.lines.length, 2, "its lines reach the store");
+	panel(true);
+	await settle();
+	panel(false);
+	await settle();
+	assert.deepEqual([h.reader(logSh(10098)), log!.closed], [log, 0], "Debug opened and closed: the tab's reader runs on");
+	log!.push(logLines(2, 1));
+	await settle();
+	assert.equal(phone0().log.lines.length, 3, "and streams");
+	bottom(true, "crashes");
+	await settle();
+	assert.equal(h.reader(logSh(10098)), log, "the Crashes tab keeps it too");
+	bottom(false);
+	await settle();
+	assert.equal(log!.closed, 1, "the bottom panel closed, Debug closed: it ends");
+	assert.equal(phone0().log.live, undefined);
 });
 
 test("liveLog: a flood of 50 000 lines keeps the newest LOG_LINES_MAX and renders at most LOG_VIEW_MAX", async (t) => {
@@ -676,6 +711,10 @@ test("the bottom panel: Logcat is LogPane's tab, Crashes CrashesPane's; Crashes 
 	assert.match(crashes, /className="btn btn-sm dbg-dl"/);
 	const pane = code("../src/components/android/LogPane.tsx");
 	for (const call of ["pickApp(", "pause(", "clear()", "filter("]) assert.ok(pane.includes(call), call);
+	// Live (its green dot) only while the reader runs; else Off, the dot dim.
+	assert.match(pane, /const live = useAndroidUi\(\(s\) => !!phoneDebugOf\(s\)\.log\.live\);/);
+	assert.match(pane, /<span className="dbg-live" data-paused=\{log\.paused \|\| !live \|\| undefined\}>/);
+	assert.match(pane, /\{log\.paused \? LOG_PAUSED : live \? LOG_LIVE : LOG_OFF\}/);
 	assert.match(pane, /logView\(/);
 	assert.match(pane, /role="log"/);
 });

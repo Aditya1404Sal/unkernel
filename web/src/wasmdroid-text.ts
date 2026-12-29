@@ -608,6 +608,8 @@ export const RESUME_LABEL = "Resume";
 export const CLEAR_LABEL = "Clear";
 export const LOG_LIVE = "Live";
 export const LOG_PAUSED = "Paused";
+/** Logcat's state while no reader runs (no app yet, or the reader stopped). */
+export const LOG_OFF = "Off";
 export const LOG_LINES_LABEL = "Log lines";
 export const LOG_NOTE = "Lines stay in this page only. A reload clears them.";
 export const LOG_NONE = "No lines yet.";

@@ -178,7 +178,8 @@ export interface PhoneDebug {
 	unseen: number;
 	app: AppRef | null;
 	apps: readonly AppRef[];
-	log: { app: AppRef | null; lines: readonly LogLine[]; paused: boolean; filter: string };
+	/** The live log; `live` while its reader runs (android-debug.ts), which Logcat's Live shows. */
+	log: { app: AppRef | null; lines: readonly LogLine[]; paused: boolean; filter: string; live?: true };
 	adb: AdbUi;
 	device: DeviceUi;
 }
@@ -890,6 +891,8 @@ export const bottomShown = (s: AndroidUi, t: BottomTab) => s.bench.bottomOpen &&
 /** The bottom panel shows the live log (Logcat) or Crashes, and Debug is not off. */
 export const logcatShown = (s: AndroidUi) => bottomShown(s, "logcat") && !debugOff(s);
 export const crashTabShown = (s: AndroidUi) => bottomShown(s, "crashes") && !debugOff(s);
+/** Debug's readers are wanted (android-debug.ts): its panel, or the bottom panel on Logcat or Crashes, is open. */
+export const debugReading = (s: AndroidUi) => s.bench.panel === "debug" || bottomShown(s, "logcat") || bottomShown(s, "crashes");
 /** Phone `phone`'s Debug state (the tab's phone by default). */
 export const phoneDebugOf = (s: AndroidUi, phone = s.debug.phone): PhoneDebug => s.debug.phones[phone] ?? PHONE_DEBUG_NONE;
 /** The tab's LAN address as the Device tab and the status file show it: while its machine has one, unless Offline (eth0 down). */

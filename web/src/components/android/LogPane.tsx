@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The bottom panel's Logcat tab (BottomPanel.tsx): one app's lines from the panel's session (debugApi), its picker, filter, Pause and
-// Clear; the newest matching lines (logView), kept scrolled to the newest unless the person scrolled up.
+// Clear; the newest matching lines (logView), kept scrolled to the newest unless the person scrolled up; Live only while
+// its reader runs (the tab, Crashes or Debug shows).
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { logView } from "../../android-logcat.ts";
 import { debugApi, logcatShown, phoneDebugOf, useAndroidUi, type AppRef, type LogLine } from "../../android-ui.ts";
 import {
-	CLEAR_LABEL, LOG_APP_LABEL, LOG_FILTER, LOG_FILTER_LABEL, LOG_LINES_LABEL, LOG_LIVE, LOG_NO_APP, LOG_NONE, LOG_NONE_MATCH, LOG_NOTE, LOG_PAUSED, LOG_PICK_APP,
+	CLEAR_LABEL, LOG_APP_LABEL, LOG_FILTER, LOG_FILTER_LABEL, LOG_LINES_LABEL, LOG_LIVE, LOG_NO_APP, LOG_NONE, LOG_NONE_MATCH, LOG_NOTE, LOG_OFF, LOG_PAUSED, LOG_PICK_APP,
 	PAUSE_LABEL, RESUME_LABEL, logAppNote, logAppOption,
 } from "../../wasmdroid-text.ts";
 import { PauseIcon, PlayIcon } from "../icons.tsx";
@@ -19,6 +20,7 @@ export function LogPane() {
 	const app = useAndroidUi((s) => phoneDebugOf(s).app);
 	const apps = useAndroidUi((s) => phoneDebugOf(s).apps);
 	const shown = useAndroidUi(logcatShown);
+	const live = useAndroidUi((s) => !!phoneDebugOf(s).log.live);
 	const view = useMemo(() => logView(log.lines, log.filter), [log.lines, log.filter]);
 	// The app under test first, then the other apps (and the app followed, should no list have it).
 	const options = useMemo(() => {
@@ -54,8 +56,8 @@ export function LogPane() {
 			<button type="button" className="btn btn-sm dbg-clear" onClick={() => api?.clear()}>{CLEAR_LABEL}</button>
 		</div>
 		<div className="dbg-bar">
-			<span className="dbg-live" data-paused={log.paused || undefined}>
-				<span className="cc-dot" data-tone="ok" aria-hidden="true" /><span className="dbg-live-text">{log.paused ? LOG_PAUSED : LOG_LIVE}</span>
+			<span className="dbg-live" data-paused={log.paused || !live || undefined}>
+				<span className="cc-dot" data-tone="ok" aria-hidden="true" /><span className="dbg-live-text">{log.paused ? LOG_PAUSED : live ? LOG_LIVE : LOG_OFF}</span>
 			</span>
 			<span className="android-pop-note dbg-live-app">{log.app ? logAppNote(log.app, log.app.pkg === app?.pkg) : LOG_NO_APP}</span>
 		</div>
