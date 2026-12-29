@@ -154,6 +154,19 @@ test("wordmark: droid is #14b394 light and #2ee6c0 dark; the four drop-shadows a
 	assert.match(src, /<span className="wm" data-size=\{size\}>\s*<img src=\{MASCOT_URL\} width=\{size\} height=\{size\} alt="" \/>\s*<span className="wm-wasm">wasm<\/span><span className="wm-droid">droid<\/span>\s*<\/span>/);
 });
 
+test("wordmark: one word, no gap between wasm and droid; the space is the mascot's, 7 px up to 28 px and 18 px at 84", () => {
+	assert.equal(decls("#android .wm").gap, "0");
+	assert.equal(decls('#android .wm[data-size="84"]').gap, undefined, "the large one keeps no gap of its own");
+	assert.equal(decls("#android .wm > img")["margin-inline-end"], "7px");
+	assert.equal(decls('#android .wm[data-size="84"] > img')["margin-inline-end"], "18px");
+	// Nothing else spaces the two words: neither span has a margin, and only droid's edge pads it.
+	for (const sel of ["#android .wm-wasm", "#android .wm-droid"]) {
+		const r = all.filter((x) => x.sel === sel);
+		assert.ok(r.every((x) => !Object.keys(x.decls).some((k) => k.startsWith("margin"))), sel);
+	}
+	assert.equal(decls("#android .wm-droid").padding, "0 .06em", "the outline's room only");
+});
+
 test("type: Geist Mono 11 px for numbers and ids; labels upper case at .05em", () => {
 	assert.equal(decls("#android .b-mono").font, "400 11px/1.4 var(--font-mono)");
 	const label = decls("#android .b-label");

@@ -85,6 +85,8 @@
 #android .b-top .android-link-tile:hover { background: var(--sub-2); }
 #android .b-top-end { position: relative; display: flex; align-items: center; gap: 6px; }
 #android .b-top .android-apk-panel { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; translate: none; }
+/* The news sign stands on the bar's lower edge right of What's new, so it shows whole under the window's top. */
+#android[data-layout="wide"] .b-top .news-sign { left: 100%; right: auto; bottom: calc((var(--top-h) - 26px) / -2 - 2.5px); margin-left: 4px; }
 #android[data-layout="stack"] .b-top { flex-wrap: wrap; height: auto; min-height: 44px; padding: 6px 8px; }
 
 /* The rail: the panels' buttons, their names under the icons; the open one raised with a bar at its left; Settings at
@@ -283,13 +285,15 @@
    kw-wordmark face). On light only, "droid" has the mascot's outline edge, E (--wm-e) wide: 1 px up to 28 px. */
 #android .wm {
 	--wm-e: 1px;
-	display: inline-flex; align-items: center; gap: 7px;
+	display: inline-flex; align-items: center; gap: 0;
 	font-family: "kw-wordmark", ui-monospace, monospace;
 	font-size: 28px; font-weight: 400; line-height: .9; letter-spacing: 0; white-space: nowrap; color: var(--ink);
 }
 #android .wm[data-size="20"] { font-size: 20px; }
-#android .wm[data-size="84"] { --wm-e: .045em; gap: 18px; font-size: 84px; }
-#android .wm > img { display: block; flex: none; width: 1em; height: 1em; image-rendering: pixelated; }
+#android .wm[data-size="84"] { --wm-e: .045em; font-size: 84px; }
+/* One word: the only space is the mascot's. */
+#android .wm > img { display: block; flex: none; width: 1em; height: 1em; margin-inline-end: 7px; image-rendering: pixelated; }
+#android .wm[data-size="84"] > img { margin-inline-end: 18px; }
 #android .wm-droid {
 	display: inline-block; padding: 0 .06em; color: #14b394;
 	filter: drop-shadow(var(--wm-e) 0 0 #0b3f3b) drop-shadow(calc(-1 * var(--wm-e)) 0 0 #0b3f3b) drop-shadow(0 var(--wm-e) 0 #0b3f3b) drop-shadow(0 calc(-1 * var(--wm-e)) 0 #0b3f3b);
