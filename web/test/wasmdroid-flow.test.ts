@@ -7,7 +7,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { Refused, downloadItems } from "../src/wasmdroid-flow.ts";
+import { Refused, TURNSTILE_NORMAL_W, downloadItems, turnstileSize } from "../src/wasmdroid-flow.ts";
+import { readFileSync } from "node:fs";
 import { memoryStore, type StoreItem } from "../src/wasmdroid-store.ts";
 
 const data = (n: number, fill: number): Uint8Array<ArrayBuffer> => new Uint8Array(new ArrayBuffer(n)).fill(fill);
@@ -71,4 +72,12 @@ test("downloadItems: a range item must answer 206; a 200 means the server ignore
 	const store = memoryStore();
 	await downloadItems([item], store, async () => new Response(bytes, { status: 206, headers: { "x-wasmdroid": "1" } }), judge, () => {}, new AbortController().signal);
 	assert.equal(await store.has(item), true);
+});
+
+test("turnstileSize: the human check's normal size where its 300 px fit, else the compact one", () => {
+	assert.equal(TURNSTILE_NORMAL_W, 300);
+	assert.deepEqual([turnstileSize(299), turnstileSize(300), turnstileSize(371), turnstileSize(0)], ["compact", "normal", "normal", "compact"]);
+	// captchaIn sizes it to the room of the box's parent (the box itself is not shown while it is empty).
+	const flow = readFileSync(new URL("../src/wasmdroid-flow.ts", import.meta.url), "utf8");
+	assert.match(flow, /size: turnstileSize\(box\.parentElement\?\.clientWidth \?\? TURNSTILE_NORMAL_W\),/);
 });

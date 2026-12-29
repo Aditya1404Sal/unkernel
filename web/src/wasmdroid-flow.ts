@@ -85,6 +85,10 @@ export async function downloadItems(
 }
 
 const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+/** The human check's width in its normal size; its compact one is 150 px. */
+export const TURNSTILE_NORMAL_W = 300;
+/** The check's size for `room` px: normal where it fits, else compact (a narrow phone's screen clips it). */
+export const turnstileSize = (room: number): "normal" | "compact" => (room >= TURNSTILE_NORMAL_W ? "normal" : "compact");
 
 interface TurnstileApi {
 	render(box: HTMLElement, o: Record<string, unknown>): string;
@@ -110,7 +114,8 @@ function loadTurnstile(): Promise<TurnstileApi> {
 }
 
 /**
- * The human check in `box` (managed mode: it shows itself only when Cloudflare asks for a click). token() gives a
+ * The human check in `box` (managed mode: it shows itself only when Cloudflare asks for a click), compact where the
+ * room of the box's parent is under its normal width. token() gives a
  * fresh token each call (the widget is reset for the next), and rejects when the check fails or the script is blocked.
  */
 export function captchaIn(box: HTMLElement, siteKey: string): { token(): Promise<string> } {
@@ -124,6 +129,7 @@ export function captchaIn(box: HTMLElement, siteKey: string): { token(): Promise
 			if (widget) return api.reset(widget.id);
 			const id = api.render(box, {
 				sitekey: siteKey, appearance: "interaction-only", theme: "auto",
+				size: turnstileSize(box.parentElement?.clientWidth ?? TURNSTILE_NORMAL_W),
 				callback: (t: string) => waiting?.resolve(t),
 				"error-callback": (c: unknown) => (waiting?.reject(new Error(`the human check failed (${String(c)})`)), true),
 				"timeout-callback": () => waiting?.reject(new Error("the human check timed out")),
