@@ -929,8 +929,8 @@ export function filesPicked(chosen: readonly File[]) {
 	if (chosen.length) files?.take(chosen, 0, "pick");
 }
 
-/** Puts a Transfers row in its place (transferRow's `put`). */
-export const uiTransfer = (t: Transfer) => androidUi.set((s) => ({ transfers: withTransfer(s.transfers, t) }));
+/** Puts a Transfers row in its place, a new one first (transferRow's `put`). */
+export const uiTransfer = (t: Transfer, added: boolean) => androidUi.set((s) => ({ transfers: withTransfer(s.transfers, t, added) }));
 /** A new row in the Transfers tab, running: files-flow.ts's transfers and the APK install tell it their bytes and end. */
 export const startTransfer = (o: TransferStart) => transferRow(uiTransfer, o);
 /** Changes the terminal's state (termSession's `ui`). */

@@ -2887,8 +2887,12 @@ panel's rows, tiles and settings with their components.
     file transfers (in, Get, Get as .zip) and APK installs, newest first, at
     most 50, in memory only: each row its direction, its name (plain text,
     never in the status file), a green fill line and "18 MB of 300 MB", "120
-    of 600 files", done (green), failed (red) or cancelled (plain); a running
-    Get as .zip has Cancel. Its tab counts the running ones in grey, not red.
+    of 600 files", done (green), failed (red) or cancelled (plain); a zip the
+    entry limit cut ends with how many of the folder's files went in
+    ("65,534 of 70,000 files", amber, as its HUD); a running Get as .zip has
+    Cancel; a row past the 50 no longer kept stays out. An install's row is
+    done once Android installed it (opened or not), else failed. Its tab
+    counts the running ones in grey, not red.
     Each tab has its pane (`#pane-logcat`,
     `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
     the terminal's pane keeps its size and only hides. Debug's readers run
@@ -3566,7 +3570,8 @@ panel's rows, tiles and settings with their components.
   (an .aab, a locked or damaged zip, a bundle with no 64-bit ARM part)
   is refused before anything is sent, with the "Will my app work?"
   panel opened. Install APK shows a green fill line of the bytes sent while
-  it runs (each install is a row in the Transfers tab), and the
+  it runs, full while Android installs (each install is a row in the
+  Transfers tab), and the
   toast says how it ended ("Installed and opened: <package>"). When the
   data disk's changed blocks (`dataBlocks`, the worker's `overlayBlocks`)
   plus the install's bytes (a plain .apk, or a bundle's parts and game
@@ -3643,7 +3648,8 @@ panel's rows, tiles and settings with their components.
   byte went before the cancel still lands and is counted. Each transfer is
   a row in the Transfers tab (`startTransfer`): its bytes, or for Get as
   .zip its files counted; that row's Cancel stops the zip before its next
-  file, keeps no zip ("TRANSFER CANCELLED", "NO ZIP SAVED") and frees the
+  file, or once the zip is built when it came after the last file's read,
+  keeps no zip ("TRANSFER CANCELLED", "NO ZIP SAVED") and frees the
   transfer for the next. One transfer
   runs at a time, in either direction (`transferring()`): it holds back a
   Get, Get as .zip, Save my phone, a share and a change of CPUs, and is

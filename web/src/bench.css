@@ -389,8 +389,8 @@
 #android .b-steps li[data-new] { color: var(--ai); background: color-mix(in srgb, var(--ai) 9%, transparent); }
 /* The Transfers tab: one row a transfer, newest first, in columns shared by all rows (subgrid): the direction, the name
    (cut with an ellipsis), the green fill line (at most a quarter of the row, so a phone keeps room for the name), its
-   words in mono and Cancel on a running Get as .zip. A done one's words are green, a failed one red, a cancelled one
-   plain. */
+   words in mono and Cancel on a running Get as .zip. A done one's words are green (amber for a zip the entry limit
+   cut), a failed one red, a cancelled one plain. */
 #android .b-xfers {
 	display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(48px, min(180px, 25%)) auto auto; gap: 4px 10px; align-items: center;
 	margin: 0; padding: 0; list-style: none;
@@ -401,6 +401,8 @@
 #android .b-xfer .b-fill { width: 100%; height: 5px; border-radius: 3px; background: var(--sub-2); }
 #android .b-xfer-line { color: var(--dim); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #android .b-xfer[data-state="done"] .b-xfer-line { color: var(--ok-text); }
+/* A zip the entry limit cut: its line says how many of the folder's files went in, in the warning colour (as its HUD). */
+#android .b-xfer[data-state="done"][data-cut] .b-xfer-line { color: var(--warn-text); }
 #android .b-xfer[data-state="failed"] .b-xfer-line { color: var(--err); }
 #android .b-xfer[data-state="failed"] .b-fill > i { background: var(--err); }
 #android .b-xfer[data-state="cancelled"] .b-fill > i { background: var(--faint); }

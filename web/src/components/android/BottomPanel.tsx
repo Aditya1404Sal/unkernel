@@ -85,7 +85,7 @@ function Transfers() {
 	return (
 		<ol className="b-xfers">
 			{rows.map((t) => (
-				<li key={t.id} className="b-xfer" data-state={t.state}>
+				<li key={t.id} className="b-xfer" data-state={t.state} data-cut={t.of !== undefined || undefined}>
 					<span className="b-xfer-dir" role="img" aria-label={TRANSFER_DIR[t.dir]} title={TRANSFER_DIR[t.dir]}>
 						{t.dir === "in" ? <UploadIcon size={14} stroke={1.8} /> : <DownloadIcon size={14} stroke={1.8} />}
 					</span>

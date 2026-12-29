@@ -223,6 +223,20 @@ test("setBusy's progress: the share of the file's bytes sent, null while Android
 	assert.deepEqual(p.busy.at(-1), [false, "Install APK"]);
 });
 
+test("setBusy's progress: a file sent in several chunks within 250 ms tells its whole share before Android installs", async () => {
+	let lists = 0;
+	const { vm } = fakeVm((_cmd, args) => (args.join(" ") === "package list packages -f" ? done(lists++ ? "package:/data/app/~~A1==/a.b-B2==/base.apk=a.b" : "") : done("No activity found\n")));
+	(vm as unknown as { spawn: unknown }).spawn = installs();
+	const p = page();
+	p.apk.ready(vm);
+	// Four 64 KiB chunks (a File of four parts streams one each): the 250 ms steps show the first only.
+	p.pick(new File(Array.from({ length: 4 }, () => new Uint8Array(65536)), "Big.apk"));
+	await new Promise((r) => setTimeout(r, 100));
+	assert.equal(p.apk.runs[0]!.result, "no-icon");
+	assert.deepEqual(p.shares, [null, 0.25, 1, null, undefined], "full (1) before the installing line's none");
+	assert.match(p.statuses.filter(([k]) => k === "apk").map(([, v]) => v).find((v) => v.includes("sending 0.3 of 0.3 MiB")) ?? "", /Big\.apk \(256 KiB\): sending 0\.3 of 0\.3 MiB to Android/);
+});
+
 const SPLIT = "This file is not a complete, signed APK. If it came out of a bundle, install the whole bundle file (.apks, .xapk or .apkm).";
 test("plainReason: one plain sentence per Android reason", () => {
 	const cases: [string, string][] = [
@@ -540,6 +554,18 @@ test("installSession: create, one install-write per part with its bytes on stdin
 	assert.ok(r.sending !== undefined && r.sent !== undefined && r.sent >= r.sending);
 	assert.match(say[0]!, /^part 1 of 3 \(base\.apk\): sending 0\.0 of 0\.0 MiB to Android \(\d+\.\d s\)$/);
 	assert.match(say.at(-1)!, /^sent 3 parts in \d+\.\d s; installing \(\d+\.\d s\)$/);
+});
+
+test("installSession: a part sent in several chunks says its whole size before the next part", async () => {
+	const big = bytes(4 * 65536, 5);
+	const f = zipFile("app.apkm", [{ name: "base.apk", data: big, method: 0 }, { name: "split_config.arm64_v8a.apk", data: ARM64 }, { name: "info.json", data: "{}" }]);
+	const a = android(), plan = await planOf(f);
+	const said: Array<[string, number | undefined]> = [];
+	await installSession(a.vm, f, plan, run(f), (m, sent) => void said.push([m, sent]));
+	const part1 = said.filter(([m]) => m.startsWith("part 1 of 2"));
+	assert.ok(part1.length >= 2);
+	assert.equal(part1.at(-1)![1], big.length, "the part's last line counts all its bytes");
+	assert.equal(said.find(([m]) => m.startsWith("part 2 of 2"))![1], big.length, "the next part starts from there");
 });
 
 test("installSession: a write Android refuses ends the session with install-abandon, no commit", async () => {

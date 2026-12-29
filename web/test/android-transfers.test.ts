@@ -13,10 +13,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
-import { apkInstall } from "../src/android-apk.ts";
 import type { SharedFile } from "../src/android-files.ts";
 import { statusDownload } from "../src/android-status.ts";
-import { TRANSFERS_MAX, transferLine, transfersRunning, type Transfer } from "../src/android-transfers.ts";
+import { TRANSFERS_MAX, transferLine, transferRow, transfersRunning, type Transfer } from "../src/android-transfers.ts";
+import { APK_ROW_END, apkInstall } from "../src/android-apk.ts";
 import { agentOf, androidUi, phoneDebugOf, startTransfer } from "../src/android-ui.ts";
 import { MOVE, filesFlow, type FilesGuest } from "../src/files-flow.ts";
 import { transfersTabLabel } from "../src/wasmdroid-text.ts";
@@ -60,8 +60,15 @@ function apkVm() {
 		}),
 	} as unknown as KernelHandle;
 }
-function apkPage() {
-	(globalThis as { document?: unknown }).document ??= { addEventListener: () => {} };
+/** apkInstall on stand-in page elements; its `document` (for the drop's listeners) goes when the test ends. */
+function apkPage(t: { after: (f: () => void) => void }) {
+	const g = globalThis as { document?: unknown };
+	const had = "document" in g, was = g.document;
+	g.document ??= { addEventListener: () => {} };
+	t.after(() => {
+		if (had) g.document = was;
+		else delete g.document;
+	});
 	let change = () => {};
 	const input = { files: null as unknown, value: "", addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
 	const apk = apkInstall({
@@ -80,6 +87,9 @@ test("transferLine: MB done of MB, files done of files, and the ends' words", ()
 	assert.equal(transferLine(t({ unit: "files", done: 120, total: 600 })), "120 of 600 files");
 	assert.equal(transferLine(t({ unit: "files", done: 0, total: 1 })), "0 of 1 file");
 	assert.equal(transferLine(t({ unit: "files", done: 0, total: 0 })), "listing files", "a folder still being listed");
+	assert.equal(transferLine(t({ unit: "files", done: 6000, total: 65534 })), "6,000 of 65,534 files");
+	// A zip the entry limit cut says how many of the folder's files went in, not a bare "done".
+	assert.equal(transferLine(t({ unit: "files", state: "done", done: 65534, total: 65534, of: 70000 })), "65,534 of 70,000 files");
 	assert.equal(transferLine(t({ state: "done", done: 412e3, total: 412e3 })), "done");
 	assert.equal(transferLine(t({ state: "failed", done: 2e6, total: 9e6 })), "failed");
 	assert.equal(transferLine(t({ state: "cancelled", unit: "files", done: 2, total: 9 })), "cancelled");
@@ -90,7 +100,7 @@ test("transfers: a file in, a Save out and an APK install each make one row; 51 
 	t.after(reset);
 	reset();
 	// The APK install: its busy state is a row, into the phone, by the bytes the install sends.
-	const p = apkPage();
+	const p = apkPage(t);
 	p.apk.ready(apkVm());
 	p.pick(new File([new Uint8Array(4096)], "made-up-app.apk"));
 	for (let i = 0; i < 50 && p.apk.runs[0]?.result === "running"; i++) await sleep(10);
@@ -130,6 +140,39 @@ test("transfers: a file in, a Save out and an APK install each make one row; 51 
 	handles[50]!.end("done");
 	assert.deepEqual(bare(androidUi.get().transfers[0]!), { dir: "in", name: "made-up-50.txt", done: 10, total: 10, state: "done" });
 	assert.equal(transfersRunning(androidUi.get().transfers), 49);
+	// The oldest, no longer kept, stays out: its progress and its end change nothing.
+	const kept = androidUi.get().transfers;
+	handles[0]!.progress(5);
+	handles[0]!.end("done");
+	assert.equal(androidUi.get().transfers, kept);
+	assert.ok(!kept.some((r) => r.name === "made-up-0.txt"));
+});
+
+test("transferRow: a row is put when it starts and ends, and on progress only when its whole percent, its count of files or its total changes", () => {
+	const puts: Array<[Transfer, boolean]> = [];
+	const bytes = transferRow((t, added) => void puts.push([t, added]), { dir: "in", name: "made-up.bin", total: 1000 });
+	for (const done of [1, 5, 9, 10, 11, 19, 20]) bytes.progress(done);
+	assert.deepEqual(puts.map(([t, added]) => [t.done, added]), [[0, true], [10, false], [20, false]], "1% steps of 1000 bytes");
+	bytes.progress(20, 2000);
+	assert.deepEqual(puts.at(-1)!.map((x) => (typeof x === "boolean" ? x : x.total)), [2000, false], "a total once known");
+	bytes.end("done");
+	bytes.end("failed");
+	bytes.progress(1500);
+	assert.deepEqual([puts.length, puts.at(-1)![0].state, puts.at(-1)![0].done], [5, "done", 2000], "one end, whole; nothing after it");
+	puts.length = 0;
+	const files = transferRow((t, added) => void puts.push([t, added]), { dir: "out", name: "made-up.zip", total: 0, unit: "files" });
+	files.progress(0, 600);
+	for (const done of [1, 1, 2]) files.progress(done);
+	files.end("done", 900);
+	assert.deepEqual(puts.map(([t]) => [t.done, t.total]), [[0, 0], [0, 600], [1, 600], [2, 600], [600, 600]], "each file counts");
+	assert.equal(puts.at(-1)![0].of, 900);
+});
+
+test("transfers: an install's row ends done once installed, failed for a refusal, a failure or an end that said none", () => {
+	assert.deepEqual(APK_ROW_END, { opened: "done", "no-icon": "done", installed: "done", failed: "failed", refused: "failed", running: "failed" });
+	const src = readFileSync(new URL("../src/android-apk.ts", import.meta.url), "utf8");
+	assert.equal(src.match(/row\?\.end\(/g)?.length, 1);
+	assert.match(src, /row\?\.end\(APK_ROW_END\[r\.result\]\);/);
 });
 
 /** BottomPanel drawn with the store as it is. */
@@ -188,6 +231,14 @@ test("transfers: the tab's count shows the running ones", async (t) => {
 	const plain = /#android \.b-tab-n\[data-tone="plain"\] \{([^}]*)\}/.exec(bench)?.[1] ?? "";
 	assert.match(plain, /background: var\(--sub-2\)/);
 	assert.ok(!/var\(--(err|ok|ai|warn)\)/.test(plain), plain);
+	// A zip the entry limit cut: its line in the warning colour, as its HUD's.
+	androidUi.set({ transfers: [row({ id: 6, dir: "out", name: "made-up.zip", unit: "files", state: "done", done: 4, total: 4, of: 7 })] });
+	const cut = await bottom();
+	assert.match(cut, /<li class="b-xfer" data-state="done" data-cut="true">[\s\S]*?<span class="b-xfer-line b-mono">4 of 7 files<\/span>/);
+	androidUi.set({ transfers: [row({ id: 5, dir: "out", name: "made-up.zip", unit: "files", done: 3, total: 9 }), row({ id: 4, name: "made-up-a.mp4", done: 18e6, total: 300e6 }),
+		row({ id: 3, state: "done", done: 100 }), row({ id: 2, state: "failed" }), row({ id: 1, state: "cancelled" })] });
+	const html2 = await bottom();
+	assert.ok(!html2.includes("data-cut"));
 	// Each row: its direction, name, fill line and line; Cancel only on the running zip.
 	const pane = html.slice(html.indexOf('<div id="pane-transfers"'));
 	const items = [...pane.matchAll(/<li class="b-xfer" data-state="(\w+)"[^>]*>([\s\S]*?)<\/li>/g)];

@@ -413,7 +413,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			if (cut) r.cut = cut;
 			r.message = `saved ${name}, ${MiB(blob.size)} MiB (${secs(r)} s)${cut ? `: ${zipCut(cut.n, cut.of)}` : ""}`;
 			o.status("files", r.message);
-			row.end("done");
+			row.end("done", cut?.of);
 			uiFiles({ filesSaving: null, filesZip: null });
 			const hud: HudFor = { kind: "out", name, ...(cut ? { cut } : {}) };
 			if (reduced) m.close(hud, "stage");
@@ -513,6 +513,8 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			}
 			stopped(entries.length, files.length);
 			const blob = await storedZip(entries);
+			// A Cancel while the zip was built (its CRCs read every file again) keeps no zip either.
+			stopped(entries.length, files.length);
 			return listed.more ? { blob, cut: { n: files.length, of: files.length + listed.more } } : { blob };
 		}, stop);
 	}

@@ -42,7 +42,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, REFUSE_UNKNOWN, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
 import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
-import type { TransferHandle, TransferStart } from "./android-transfers.ts";
+import type { TransferHandle, TransferStart, TransferState } from "./android-transfers.ts";
 import { dragWatch, dropItems, splitDrop } from "./android-drop.ts";
 import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
@@ -78,6 +78,10 @@ export interface ApkRun {
 	/** A refusal because an install runs or a Save does (try again later), not because of the file. */
 	busy?: boolean;
 }
+/** An install's Transfers row at its end: installed (opened or not) is done; a refusal, a failure, or an end that said none, failed. */
+export const APK_ROW_END: Readonly<Record<ApkRun["result"], Exclude<TransferState, "running">>> = {
+	opened: "done", "no-icon": "done", installed: "done", failed: "failed", refused: "failed", running: "failed",
+};
 
 interface Options {
 	/** Where a drop installs (the phone column). */
@@ -428,6 +432,8 @@ export async function installSession(v: KernelHandle, file: Blob, plan: BundlePl
 		} catch (e) {
 			throw e instanceof TooLong ? tooLong(part.file, entry.size) : e instanceof Idle ? e : new Error(`the browser could not read ${part.file} ${(e as Error).message}`);
 		}
+		// The part's last bytes, which the 250 ms steps skip.
+		line();
 		const [stdout, stderr] = await w.guard(Promise.all([out, err]));
 		const end = await w.guard(p.ended);
 		w.arm();
@@ -520,6 +526,8 @@ export function apkInstall(o: Options) {
 				return false;
 			});
 			r.sent = Math.round(performance.now());
+			// The last bytes' line (the 250 ms steps skip it), so Install APK's line is full while Android installs.
+			if (piped) show(r, `sending ${MiB(file.size)} of ${MiB(file.size)} MiB to Android (${since(r)})`, file.size);
 			show(r, `${piped ? `sent in ${s(r.sent - r.sending)} s` : readError || `Android stopped reading after ${MiB(sent)} MiB`}; installing (${since(r)})`);
 			const [stdout, stderr] = await Promise.all([out, err]);
 			const end = await p.ended;
@@ -673,7 +681,7 @@ export function apkInstall(o: Options) {
 		} finally {
 			o.log(`[apk] ${r.file}: ${r.result}: ${r.message ?? ""}`);
 			current = undefined;
-			row?.end(r.result === "failed" || r.result === "refused" ? "failed" : "done");
+			row?.end(APK_ROW_END[r.result]);
 			row = undefined;
 			o.setBusy(false, "Install APK");
 		}

@@ -1024,6 +1024,9 @@ test("out: a Get as .zip cut by the zip's entry limit says the newest N of M in 
 	assert.equal(zipCut(4, 7), "the newest 4 of 7 files");
 	h.tick(MOVE.flyMs);
 	assert.deepEqual(pick(androidUi.get().hud), { title: "◇ TRANSFER COMPLETE ◇", line: "THE NEWEST 4 OF 7 FILES → YOUR COMPUTER", tap: false, tone: "warn", where: "stage" });
+	// The Transfers row, which stays after the HUD: done, and how many of the folder's files went in.
+	const row = androidUi.get().transfers[0]!;
+	assert.deepEqual([row.state, row.done, row.of, transferLine(row)], ["done", 4, 7, "4 of 7 files"]);
 });
 
 test("out: a running Get as .zip marks its folder (filesZip) until it ends, done or failed; a refused one never does", async (t) => {
@@ -1093,6 +1096,60 @@ test("out: Get as .zip is one Transfers row that counts files; its Cancel stops 
 	assert.equal(androidUi.get().transfers.length, 2);
 	// The files going in have no Cancel of the row's: only a zip counts files.
 	assert.equal(androidUi.get().transfers[0]!.unit, undefined);
+});
+
+test("out: a Cancel during the last file's read, or while the zip is built, keeps no zip and ends the row cancelled", async (t) => {
+	const h = harness(t);
+	const D = "/storage/emulated/0/Download";
+	const files: SharedFile[] = ["a", "b"].map((n, i) => ({ path: `${D}/${n}.txt`, rel: `${n}.txt`, size: 1, mtime: 2 - i }));
+	const shown = () => uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, guestNow: 0, at: 0 } });
+	const row = () => androidUi.get().transfers[0]!;
+	for (const f of files) h.g.blobs.set(f.path, new Blob(["x"]));
+	// The last file's read: Cancel while it runs; it ends, and nothing is zipped.
+	shown();
+	h.g.heldReads = true;
+	h.f.saveAll("Download");
+	await flush();
+	h.g.readsWaiting.shift()!();
+	await flush();
+	h.f.cancel();
+	h.g.readsWaiting.shift()!();
+	await flush();
+	assert.deepEqual([h.g.reads.length, h.downloads.length, row().state, h.f.runs[0]!.result], [2, 0, "cancelled", "cancelled"]);
+	assert.equal(h.status.files, "cancelled phone-Download.zip after 2 of 2 files (0.0 s)");
+	h.tick(MOVE.closeMs);
+	// The build: every file read, the zip's CRCs still reading the last one when Cancel comes.
+	h.g.heldReads = false;
+	let built!: () => void;
+	const gate = new Promise<void>((r) => (built = r));
+	class Held extends Blob {
+		override stream(): ReturnType<Blob["stream"]> {
+			const s = super.stream();
+			return new ReadableStream({ async start(c) { await gate; for await (const x of s) c.enqueue(x); c.close(); } });
+		}
+	}
+	h.g.blobs.set(files[1]!.path, new Held(["x"]));
+	shown();
+	h.f.saveAll("Download");
+	await flush();
+	assert.deepEqual([h.g.reads.length, transferLine(row()), row().state], [4, "2 of 2 files", "running"], "both read, the zip being built");
+	h.f.cancel();
+	built();
+	await flush();
+	assert.deepEqual([h.downloads.length, row().state, h.f.runs[1]!.result], [0, "cancelled", "cancelled"]);
+	assert.deepEqual(h.opened().map((x) => x.line), ["NO ZIP SAVED", "NO ZIP SAVED"]);
+});
+
+test("in: a send that fails ends the Transfers row failed", async (t) => {
+	const h = harness(t);
+	h.f.take([file("a.pdf", MiB), file("b.pdf", MiB)], 0, "pick");
+	await flush();
+	await sendAll(h.g.sends[0]!);
+	h.g.sends[1]!.o.onBytes(MiB / 2);
+	h.g.sends[1]!.fail(new Error("write: No space left on device"));
+	await flush();
+	const row = androidUi.get().transfers[0]!;
+	assert.deepEqual([row.state, row.done, transferLine(row), h.f.runs[0]!.result], ["failed", 1.5 * MiB, "failed", "failed"]);
 });
 
 test("in: the Transfers row fills by the bytes of all the files; a cancel leaves it cancelled, a phone without room failed", async (t) => {
