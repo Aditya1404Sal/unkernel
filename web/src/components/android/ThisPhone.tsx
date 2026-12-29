@@ -1,18 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// This phone (the Phones panel while Android runs, PhonesPanel.tsx), top to bottom: the phone's name (PhoneName.tsx);
-// the Save card (SaveCards.tsx SaveNameCard: the phone's name, opened by Save my phone, which says so: aria-expanded),
-// the share's card (ShareCards.tsx ShareCard) and the card after a save, or the room line of one refused (SaveCard);
-// Save my phone (#row-save; shown in a session that can save, its click android.ts's; a starfield and aria-disabled,
-// keeping its focus, while a save runs), Download (#row-download: the same save, then its download as one file) and
-// Share (#row-share, not on a local build); Full screen (#row-full: #left, so the AI's badge, the cards and the files
-// portal come along) and Restart Android (#restart, which asks first, RestartQuestion.tsx, and waits while a save runs; a
-// browser that refuses the page's storage says so under it);
-// Advanced, closed at first, its actions as rows (an icon, the name, what it does): Save snapshot (#save, which
-// android.ts shows once a snapshot session can save), Sync disk (#sync), Stop (#stop), Delete download
-// (#delete-download; asks #delete-download-yes or -no first, only for a download kept in storage) and Turn off
-// (#row-off); then New phone in a new tab (#new-tab-phone, opened with noopener: its own process). Every control
-// android.ts takes is rendered from the first paint (the group is hidden before Start), never unmounted.
+// This phone (the Phones panel while Android runs): its name, the save and share cards, Save, Download, Share, Full
+// screen, Restart, then Advanced (snapshot, Sync, Stop, Delete download, Turn off); every id android.ts takes stays.
 import type { ReactNode } from "react";
 import { androidUi, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { newTabHref } from "../../tab-phone.ts";

@@ -1,11 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
-/* The workbench's look (android.html, after android.css): the colour tokens on #android for the light theme and on
-   :root[data-theme="dark"] #android for the dark one, the sizes, the frame (the top bar, the rail, the side panel, the
-   stage with the start block, the bottom panel and the status bar), the type, the buttons, the segmented control, the
-   signal LEDs and the wordmark (Wordmark.tsx). Each signal colour means one thing: --ok running, a
-   download's fill line, a done transfer; --ai the AI acts; --err crashes and errors; --warn warnings (--warn-text its
-   words). */
+/* The workbench's look after android.css: the tokens per theme, the frame, the type, the controls and the wordmark. */
+/* One meaning per signal colour: --ok running or done, --ai the AI acts, --err crashes and errors, --warn warnings. */
 #android {
 	--paper: #ffffff;
 	--panel: #ffffff;

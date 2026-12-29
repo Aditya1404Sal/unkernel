@@ -1,18 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Settings panel (SidePanel.tsx; More in the phone layout). The group Phone, a card of rows, a label and its control
-// at the end each: on a page that serves more than one version and while the phone runs, Android (AndroidSwitch.tsx: a
-// pick asks first, AndroidQuestion.tsx, then reloads the page on that version); CPUs, #cpus, a native select that
-// android-cpus.ts fills and listens to (its options, value and disabled are android.ts's: React renders it once,
-// disabled, and never writes it again); while the phone runs, Screen (ResSwitch.tsx: a change restarts Android at once,
-// after its question); Theme, Auto, Dark or Light, the page's theme (android-theme.ts), which Android's night mode
-// follows: three radio inputs drawn as a segmented control (android.css .android-seg); under the card the note that CPUs
-// and Screen restart Android. This browser, before Start while the download is kept: Delete everything (#delete; asks
-// #delete-yes or #delete-no first, its question naming the saved phones it deletes too, every one of the version no
-// other tab runs, deleteSavesLine, and offering #download-first, the copy as a file of the one it names when this page
-// reads it, which android.ts wires). Help: Will my app work? (ApkPanel.tsx), Report a problem (#android-report-open:
-// the report's two links, which android.ts makes at each click) and Details (#settings-details: the sheet, whose Close
-// gives the focus back here).
+// Settings: the Phone card (Android, CPUs, Screen, Theme, one note), This browser (Delete everything), Help (Will my
+// app work?, Report a problem, Details) and the report's box (#android-report).
 import { useEffect, useState, type ChangeEvent } from "react";
 import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
 import { androidUi, pageTheme, reloadWith, useAndroidUi, type AndroidUi } from "../../android-ui.ts";

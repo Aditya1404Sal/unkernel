@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The stage's start block, in the phone's screen before Android runs (Phone.tsx; the screen is the chosen phone's hatched
-// outline then, android.css): the version line (Android, its LineageOS, the screen size), on a first visit the headline
-// and the lead, and Start (#start, which android.ts wires: Continue <name> while the welcome card offers the saved phone,
-// which a press continues, else Start Android N; it waits while a file loads or a share arrives). Start shows its own
-// states: Checking you're human…, Getting Android N ready with a green fill line, Starting…. Under it the human check's
-// box (#ts: Turnstile shows itself in it when it asks for a click), the line of what Start keeps, and Start's own
-// states' controls: #download-again after a delete; #boot-fresh on the test site; #copy-link on a phone or in an app's
-// browser, with the link as selectable text (#copy-link-text) when the clipboard refused it; #retry and the report's
-// links after a failure. A browser, a GPU or a phone that cannot run it gets its sentence in the outline's place. While
-// a shared phone arrives (shared-circle.ts), its words and fill line only. Every id is rendered at every state (hidden
-// where it does not apply), so android.ts finds them; the block hides once Android runs.
+// The start block, in the phone's screen before Android runs: the version line, a first visit's headline, Start
+// (#start) and its states' controls under it. Every id is rendered at every state, hidden where it does not apply.
 import { useAndroidUi } from "../../android-ui.ts";
 import { sharedCircle } from "../../shared-circle.ts";
 import { RES } from "../../wasmdroid-visit.ts";

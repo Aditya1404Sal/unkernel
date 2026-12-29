@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The rail (bench.css .b-rail): one button per side panel, its name under its icon: Phones (#rail-phones), Files
-// (#row-files), Debug (#row-debug: its red count is the crashes not seen yet), AI (#row-ai: a blue dot while an AI acts
-// or connects, an amber one while it needs the person or lost its link, agentDot), Internet (#rail-net), a line, and Settings (#settings) at the foot. The open
-// panel's button is raised (data-on); a press on it closes the panel, so the stage gets the room. Files, Debug and AI
-// are dim and off until Android runs (filesOff, debugOff, agentOff). In the phone layout the rail is the bottom bar.
-// The focus stays on the button a press opens a panel from; the panel's Close gives it back (SidePanel.tsx).
+// The rail (bench.css .b-rail): one button per side panel, its name under its icon, a press on the open one closes it;
+// Files, Debug and AI are off until Android runs. Debug counts unseen crashes; AI's dot is agentDot's.
 import type { ReactNode } from "react";
 import {
 	agentDot, agentOf, agentOff, agentTile, androidUi, debugOff, filesApi, filesOff, filesShown, panelShown, phoneDebugOf, uiAgentPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,

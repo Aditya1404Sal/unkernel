@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The android page (android.html, rendered by android-main.tsx before android.ts runs), a workbench in unkernel.dev's
-// look: the top bar (TopBar.tsx), the rail (Rail.tsx), the side panel (SidePanel.tsx: the rail's panels), the stage
+// The android page (android.html, rendered by android-main.tsx before android.ts runs), laid out as a workbench: the
+// top bar (TopBar.tsx), the rail (Rail.tsx), the side panel (SidePanel.tsx: the rail's panels), the stage
 // (Stage.tsx: the phone, Phone.tsx, its keys and the legal line), the bottom panel (BottomPanel.tsx) and the status bar
 // (StatusBar.tsx), in one DOM tree that bench.css lays out by #android's data-layout (setLayout, measured here: wide, the
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and

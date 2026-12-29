@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Guard: the workbench's look (src/bench.css) holds the design's values: the light and dark tokens, the buttons, the
-// segmented control, one colour per signal, the wordmark and the type; the page's styles load nothing from another
-// origin; the icons' stroke. Reads the styles as text; renders icons.tsx after vite's own transform.
-//
-//   node --test web/test/bench-style.test.ts
+// The workbench's look (src/bench.css): its tokens, controls, signal colours, wordmark and type, read as text; the styles
+// load nothing from another origin; the icons' stroke. Run: node --test web/test/bench-style.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Phones panel (SidePanel.tsx). Before Start: a shared phone's card (ShareCards.tsx ReceiveCard), the welcome card
-// of a saved phone, the update or gone card of one of another build, or the card of one this page cannot read
-// (SaveCards.tsx), then New phone: what Start runs (the version, Full or Lite on Android 17, the screen size, the
-// download). While Android runs: This phone (ThisPhone.tsx). In both, the saved phones (PhonesDrawer.tsx), and before
-// Start at the foot Load from file (#load-file and its hidden input #loadfile, android.ts's at its load: always
-// rendered; enabled once the visit waits for Start: a button with a hint when the browser holds no saved phone and the
-// page can load a file, else a quiet link) with why the last file was not loaded and its release's page (#load-release).
+// The Phones panel: before Start the visit's cards and New phone, while Android runs This phone (ThisPhone.tsx); under
+// both the saved phones and Load from file (#load-file, #loadfile: hidden while Android runs, never unmounted).
 import { useAndroidUi } from "../../android-ui.ts";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";

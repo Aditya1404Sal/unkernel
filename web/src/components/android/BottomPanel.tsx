@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The bottom panel (bench.css .b-bottom): the tab row and the five panes, one shown while the panel is open (#android's
-// data-bottom). Logcat (#tab-logcat: the live log, LogPane.tsx) and Crashes (#tab-crashes, its count; CrashesPane.tsx)
-// while Debug is not off; Terminal (#row-term: the root terminal, TermPanel.tsx on a wide page, the line console's sheet,
-// TermSheet.tsx, in the phone layout; a shell of the layout's shape starts when none ran yet; off while termOff); AI
-// steps (#tab-steps, AgentPanel.tsx Steps) while an AI can use the phone; Transfers (#tab-transfers). A press on the
-// shown tab closes the panel. The Terminal pane is never hidden: the terminal keeps its size and its grid (TermPanel).
+// The bottom panel (bench.css .b-bottom): Logcat, Crashes, Terminal, AI steps and Transfers, tabs the arrows move
+// along, over one pane each, all mounted; the terminal's pane keeps its size and only hides.
 import type { KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";

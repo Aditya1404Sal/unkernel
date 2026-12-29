@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The stage (bench.css .b-stage): the dot grid with the phone (#left, Phone.tsx) as large as the room allows, under it the
-// navigation pill (Back, Home and Apps: #row-back, #row-home and #row-apps, android.ts's; shown once Android runs, its
-// room kept before, so the phone does not move at Start) and at its foot the legal line (LegalFoot.tsx), in both phases.
-// A click on a key leaves the focus where it was, so a focused screen keeps Esc (Back) and typing.
+// The stage (bench.css .b-stage): the phone (#left, Phone.tsx), under it the key pill (Back, Home, Apps; its room kept
+// before Start) and the legal line. A press on a key leaves the focus where it was.
 import type { MouseEvent } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, GridIcon, HomeIcon } from "../icons.tsx";

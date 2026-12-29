@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The status bar (bench.css .b-status), in mono: the phone's box (#status-box: its state's light, android-view.ts
-// stageDot, whose words are its hover box, and Android N, or no phone yet before Start; a press opens Phones), the
-// facts (stateLine: CPUs, the screen, the internet, the uptime, counting each second while Android runs), the relay
-// (#status-relay; a press opens Internet), and at the right end, while the session can save, saved or not saved
-// (#status-save: a press opens Phones, where the save's name card shows, then is Save my phone's), the bell (#status-bell: hides the notices, or shows them again) and the
-// command list's key (#status-keys, shown once the list is there).
+// The status bar (bench.css .b-status), in mono: the phone's light and state, its facts, the relay, saved or not
+// (#status-save opens Phones, then saves), the bell (hides the notices) and the command list's key.
 import { useEffect, useReducer } from "react";
 import { flushSync } from "react-dom";
 import { relayUseOf, uiBell, uiPanel, useAndroidUi } from "../../android-ui.ts";

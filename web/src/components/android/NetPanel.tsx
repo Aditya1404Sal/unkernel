@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Internet panel (SidePanel.tsx): the relay the phone's internet goes through (RelayRow.tsx), then the line that
-// opens the relay guide (#net-guide, RelaySheet.tsx, whose Close gives the focus back to it); a local build has its
-// relay's note only.
+// The Internet panel: the relay the phone's internet goes through (RelayRow.tsx) and the line that opens its guide
+// (#net-guide); a local build has the relay's note only.
 import { openRelayGuide, relayUseOf, useAndroidUi } from "../../android-ui.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { RELAY_CAUTIOUS, RELAY_HOWTO_LINK } from "../../wasmdroid-text.ts";

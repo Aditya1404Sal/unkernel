@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The top bar (bench.css .b-top): the brand row (BrandRow.tsx: the wordmark, Source, About, What's new) and at its right
-// end, once Android runs, "?" (Will my app work?, ApkPanel.tsx, under it) and Install APK (#row-apk, android.ts's at its
-// load with its hidden file input #apkfile: both rendered from the first paint; its title says what files work: .apk,
-// and the bundles .apks, .xapk and .apkm; a starfield while it installs).
+// The top bar (bench.css .b-top): the brand row (BrandRow.tsx) at the left; "?" (ApkPanel.tsx) and Install APK
+// (#row-apk, #apkfile) at the right, shown once Android runs and rendered from the first paint.
 import { apkLabel, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { INSTALL_APK_TIP } from "../../wasmdroid-text.ts";
 import { PlusIcon } from "../icons.tsx";

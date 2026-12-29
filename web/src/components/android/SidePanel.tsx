@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The side panel (bench.css .b-side), the rail's panels in one host: Phones (This phone while Android runs), Files, Debug,
-// AI, Internet and Settings, each a region with a head (its name, Close) and its body. Every panel stays mounted from the
-// first paint (android.ts takes ids in them at its load and at the machine's start); the one open is data-on, the
-// others are inert and not shown. Close, or Esc in the panel, closes it and gives the focus to its rail button. On a
-// wide page the panel pushes the stage or lies over its edge (#android's data-side); in the phone layout it is a sheet.
+// The side panel (bench.css .b-side): every rail panel mounted, the open one data-on, the rest inert; Close or Esc
+// gives the focus to its rail button. Wide, it pushes the stage or lies over it (data-side); stacked, it is a sheet.
 import type { KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { panelShown, uiPanel, useAndroidUi } from "../../android-ui.ts";
