@@ -180,14 +180,13 @@ function OwnPhones({ os }: { os: RelayOs }) {
 /** A line's parts as nodes: the AI's name, as its client gives it, isolated (<bdi>) from the words around it. */
 const parts = (ps: readonly HintPart[]) => ps.map((p, i) => (typeof p === "string" ? p : <bdi key={i}>{p.who}</bdi>));
 
-/** The link's state in words, with a second line where a next step helps, and the check words while it asks. */
+/** The link's state in words, with a second line where a next step helps, and the check words while it asks; its LED is the rail's dot. */
 function StateLine({ link, dot, words }: { link: LinkUi; dot: "ai" | "warn" | null; words?: LinkUi["words"] }) {
-	const tone = link.state === "no_path" ? "err" : link.state === "old" ? "warn" : dot;
 	// While it waits, the link's own note above already says what the hint would.
 	const hint = link.state === "waiting" ? null : linkHint(link);
 	return (
 		<div className="ai-line" role="status">
-			<span className={tone ? `b-led ${tone}` : "b-led"} aria-hidden="true" />
+			<span className={dot ? `b-led ${dot}` : "b-led"} aria-hidden="true" />
 			<div className="ai-line-text">
 				<b>{parts(linkTitle(link))}</b>
 				{hint && <small>{parts(hint)}</small>}

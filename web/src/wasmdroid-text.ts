@@ -33,9 +33,10 @@ export const transferName = (names: readonly string[]) => (names.length === 1 ? 
 export const startLine = (v: AndroidVersion, w: number, h: number) => `Android ${v} · LineageOS ${VERSIONS[v].lineage} · ${w} × ${h}`;
 export const startLabel = (v: AndroidVersion, continues: boolean, name: string) => (continues ? `Continue ${name}`.trim() : `Start Android ${v}`);
 export const gettingReady = (v: AndroidVersion, got: number, total: number) => `Getting Android ${v} ready ${MB(got)}/${MB(total)} MB`;
-/** The status bar: its box before a phone runs, the relay fact, the save state (savedAgo), the bell's name. */
+/** The status bar: its box before a phone runs, the AI's part, the relay fact, the save state (savedAgo), the bell's name. */
 export const NO_PHONE_YET = "no phone yet";
 export const statusAndroid = (v: AndroidVersion) => `Android ${v}`;
+export const STATUS_AI_DRIVING = "AI driving", STATUS_AI_TURN = "AI paused · your turn";
 export function statusRelay(use: RelayUse): string {
 	if (use.kind === "ours") return "relay · Finland";
 	if (use.kind === "own") return ownRelayCard(use.url) === "relay" ? "your relay · this computer" : "your server";

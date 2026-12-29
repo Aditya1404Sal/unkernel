@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The badge over the stage (.ai-top in #left, so Full screen shows it too): what the AI does now (agent-badge.ts
-// badgeOf), in the stage's top edge beside the phone's name on a stage of 928 px or more, else under it (Phone.tsx sets
-// the band); Stop is always its last button, at the same place. It grows into the hand-over card (AgentAsk.tsx) and
-// the accept card (AgentAccept.tsx), which start outside the phone's screen, take the focus (not a button: Enter on the
-// card chooses nothing) and give it to the phone after a choice. Its words open the AI panel, except on a card, in
-// full screen and before the phone runs. The steps are read politely, a card at once. On a stacked page whose stage
-// scrolled away it floats at the window's top (.ai-float in #android), so Stop never scrolls away.
+// The AI's strip over the stage (.ai-top in #left, so Full screen shows it too), in the stage's top edge beside the
+// phone's name on a stage of 928 px or more, else under it (Phone.tsx sets the band). While the AI is linked it is a
+// pill (agent-badge.ts badgeOf): the state's LED, what the AI does now, and its buttons, Stop always the last, at the
+// same place. A question is a card of its own in the pill's place: the hand-over card (AgentAsk.tsx) and the accept
+// card (AgentAccept.tsx), which start outside the phone's screen, take the focus (not a button: Enter on the card
+// chooses nothing) and give it to the phone after a choice. The pill's words open the AI panel, except in full screen
+// and before the phone runs. The steps are read politely, a card at once. On a stacked page whose stage scrolled away
+// it floats at the window's top (.ai-float in #android), so Stop never scrolls away. TapMark marks each tap of the AI
+// on the screen.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { onTap } from "../../agent-act.ts";
 import {
-	badgeFloats, badgeOf, badgeStrip, cardDescribedBy, cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus, type Badge, type BadgeButton,
-	type BadgeRow,
+	badgeFloats, badgeOf, badgeStrip, cardDescribedBy, cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus, tapMarker, type Badge, type BadgeButton,
+	type TapMarkAt,
 } from "../../agent-badge.ts";
 import { FLOAT_TOP } from "../../android-layout.ts";
 import { agentApi, agentLinkApi, agentOf, agentStop, shareArrives, uiAgentPanel, useAndroidUi } from "../../android-ui.ts";
-import {
-	AI_GO_ON, ASK_KINDS, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_SHOW_SWITCH, BADGE_STOP, BADGE_TIP,
-} from "../../wasmdroid-text.ts";
-import {
-	BotIcon, CaptchaIcon, CardIcon, CheckIcon, ClockIcon, CloseIcon, DiskIcon, DotsIcon, EyeOffIcon, HandIcon, HashIcon, LinkIcon, LockIcon, PauseIcon, PersonIcon,
-	StopFillIcon, SwapIcon, UnlinkIcon,
-} from "../icons.tsx";
+import { AI_GO_ON, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_SHOW_SWITCH, BADGE_STOP, BADGE_TIP } from "../../wasmdroid-text.ts";
+import { CloseIcon, EyeOffIcon, StopFillIcon } from "../icons.tsx";
 import { AgentAccept } from "./AgentAccept.tsx";
 import { AgentAsk } from "./AgentAsk.tsx";
 
@@ -33,13 +31,6 @@ export function useBadge(): { b: Badge | null; strip: boolean } {
 	const viewer = useAndroidUi(shareArrives);
 	return { b: badgeOf(a, { name, hidden, viewer }), strip: badgeStrip(a, { hidden, viewer }) };
 }
-
-/** Each row's icon: its shape says the state, its tone only repeats it. */
-const ROW_ICON: Record<BadgeRow, typeof BotIcon> = {
-	linkon: LinkIcon, accept: LinkIcon, connecting: SwapIcon, lost: UnlinkIcon, driving: BotIcon, connected: BotIcon, paused: PauseIcon, asks: HandIcon,
-	turn: PersonIcon, stopped: StopFillIcon, saving: DiskIcon, tabwait: ClockIcon,
-};
-export const KIND_ICON = { password: LockIcon, code: HashIcon, payment: CardIcon, captcha: CaptchaIcon, confirm: CheckIcon, other: DotsIcon } as const;
 
 /** Full screen is on (#left fills the screen). */
 function useFull(): boolean {
@@ -145,38 +136,37 @@ export function AgentBadge() {
 		const onButton = e.target !== e.currentTarget && !!(e.target as Element).closest("button");
 		if (cardKey(e.key, onButton) === "nothing") e.preventDefault();
 	};
-	const Icon = ROW_ICON[b.row];
-	const Kind = b.kind ? KIND_ICON[b.kind] : null;
+	const led = b.led && <i className={`b-led ${b.led}`} aria-hidden="true" />;
 	const line = <><b>{b.head}</b>{b.text.slice(b.head.length)}</>;
 	const words = (
 		<>
-			<span className="ai-ico"><Icon size={16} /></span>
-			<span className="ai-text" aria-live={b.card ? undefined : "polite"}>
+			{led}
+			<span className="ai-text" aria-live="polite">
 				{b.row === "turn" ? <span className="ai-turn">{line}</span> : line}
-				{b.note && <small><EyeOffIcon size={12} />{b.note}</small>}
+				{b.note && <small><EyeOffIcon size={11} />{b.note}</small>}
 			</span>
-			{Kind && b.kind && <span className="ai-kind"><Kind size={12} />{ASK_KINDS[b.kind]}</span>}
 		</>
 	);
 	const titleId = b.card === "ask" ? "ai-ask-title" : b.card === "accept" ? "ai-acc-title" : undefined;
-	const say = b.card || full || !running
-		? <span className="ai-say" id={titleId}>{words}</span>
+	const say = full || !running
+		? <span className="ai-say">{words}</span>
 		: <button type="button" className="ai-say" title={BADGE_TIP} onClick={openPanel}>{words}</button>;
-	const acts = b.buttons.filter((x) => x !== "mine" && x !== "ai" && x !== "accept" && x !== "refuse");
 	const section = (
-		<section ref={bar} className="ai-bar" data-state={b.row} role={b.card ? "alertdialog" : undefined} aria-label={b.card ? undefined : BADGE_LABEL}
+		<section ref={bar} className={b.card ? "ai-bar ai-card" : "ai-bar ai-pill"} data-state={b.row} role={b.card ? "alertdialog" : undefined} aria-label={b.card ? undefined : BADGE_LABEL}
 			aria-labelledby={titleId} aria-describedby={cardDescribedBy(b)} aria-live={b.card ? "assertive" : undefined} tabIndex={b.card ? -1 : undefined} onKeyDown={key}
 			onFocus={() => void (inCard.current = !!b.card)} onBlur={(e) => void (inCard.current = !!b.card && !!bar.current?.contains(e.relatedTarget as Node | null))}>
-			<div className="ai-row">
-				{say}
-				{acts.length > 0 && (
-					<span className="ai-acts">
-						{acts.map((x) => <Act key={x} x={x} press={press} />)}
-					</span>
-				)}
-			</div>
-			{b.card === "ask" && <AgentAsk b={b} press={press} />}
-			{b.card === "accept" && <AgentAccept b={b} press={press} />}
+			{b.card ? (
+				<>
+					<h2 className="ai-card-head" id={titleId}>{led}{b.text}</h2>
+					{b.card === "ask" && <AgentAsk b={b} press={press} />}
+					{b.card === "accept" && <AgentAccept b={b} press={press} />}
+				</>
+			) : (
+				<>
+					{say}
+					{b.buttons.length > 0 && <span className="ai-acts">{b.buttons.map((x) => <Act key={x} x={x} press={press} />)}</span>}
+				</>
+			)}
 		</section>
 	);
 	return (
@@ -187,16 +177,30 @@ export function AgentBadge() {
 	);
 }
 
-/** One of the row's buttons: Stop in the warning's red, the next step (Resume AI, Hand back, Let the AI go on) filled, the cross quiet. */
+/** One of the pill's buttons, small pills: Stop the dark one, the next step (Resume AI, Hand back, Let the AI go on) and Show the switch light, the cross quiet. */
 function Act({ x, press }: { x: BadgeButton; press: (x: BadgeButton) => void }) {
 	const go = () => press(x);
 	switch (x) {
-		case "stop": return <button type="button" className="ai-act ai-stop" onClick={go}><StopFillIcon size={14} />{BADGE_STOP}</button>;
+		case "stop": return <button type="button" className="ai-act ai-stop" onClick={go}><StopFillIcon size={9} />{BADGE_STOP}</button>;
 		case "resume": return <button type="button" className="ai-act ai-go" onClick={go}>{BADGE_RESUME}</button>;
 		case "back": return <button type="button" className="ai-act ai-go" onClick={go}>{BADGE_BACK}</button>;
 		case "go_on": return <button type="button" className="ai-act ai-go" onClick={go}>{AI_GO_ON}</button>;
 		case "show_switch": return <button type="button" className="ai-act" onClick={go}>{BADGE_SHOW_SWITCH}</button>;
-		case "dismiss": return <button type="button" className="ai-act ai-x" aria-label={BADGE_DISMISS} onClick={go}><CloseIcon size={15} /></button>;
+		case "dismiss": return <button type="button" className="ai-act ai-x" aria-label={BADGE_DISMISS} onClick={go}><CloseIcon size={12} /></button>;
 		default: return null;
 	}
+}
+
+/** The AI's tap on the screen (in .android-screen): one mark at its place (left and top as shares) for TAP_MARK_MS. */
+export function TapMark() {
+	const [m, setM] = useState<TapMarkAt | null>(null);
+	useEffect(() => {
+		const mark = tapMarker(setM);
+		const off = onTap(mark.tap);
+		return () => {
+			off();
+			mark.stop();
+		};
+	}, []);
+	return m && <i key={m.n} className="ai-tap" style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }} aria-hidden="true" />;
 }

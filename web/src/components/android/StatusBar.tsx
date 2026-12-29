@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The status bar (bench.css .b-status), in mono: the phone's light and state, its facts, the relay, the save's age
-// (#status-save opens Phones, then saves), the bell (hides the notices) and the command list's key.
+// The status bar (bench.css .b-status), in mono: the phone's light and state, the AI's part (agent-badge.ts statusAi:
+// "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save opens
+// Phones, then saves), the bell (hides the notices) and the command list's key.
 import { useEffect, useReducer } from "react";
 import { flushSync } from "react-dom";
+import { statusAi } from "../../agent-badge.ts";
 import { relayUseOf, uiBell, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
-import { BELL_LABEL, NO_PHONE_YET, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
+import { BELL_LABEL, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { BellIcon } from "../icons.tsx";
+import { useBadge } from "./AgentBadge.tsx";
 
 /** The save's age: Save my phone, with Phones open so its name card is in a shown panel. */
 function saveFromStatus() {
@@ -42,6 +45,7 @@ export function StatusBar() {
 	const saving = useAndroidUi((s) => s.saving);
 	const savedAt = useAndroidUi(tabSavedAt);
 	const bell = useAndroidUi((s) => s.bench.bell);
+	const ai = statusAi(useBadge().b);
 	// The uptime and the save's age move on.
 	useEachSecond(phone);
 	const dot = stageDot({ ended, runningSince, circle, downloadTotal, pieces });
@@ -51,6 +55,7 @@ export function StatusBar() {
 			<button id="status-box" type="button" className="b-status-box" data-help={phone ? dot.text : undefined} onClick={() => uiPanel("phones")}>
 				<i className={`b-led ${phone ? dot.tone : ""}`} aria-hidden="true" />{phone ? statusAndroid(android) : NO_PHONE_YET}
 			</button>
+			{ai && <span className="b-status-ai" data-tone={ai}>{ai === "driving" ? STATUS_AI_DRIVING : STATUS_AI_TURN}</span>}
 			{facts.length > 0 && <span className="b-status-facts">{facts.join(" · ")}</span>}
 			<button id="status-relay" type="button" className="b-status-item" onClick={() => uiPanel("net")}>{statusRelay(use)}</button>
 			<span className="b-status-end">

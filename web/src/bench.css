@@ -422,6 +422,9 @@
 }
 #android .b-status-box { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; background: #18181b; color: #fff; font: inherit; cursor: pointer; }
 :root[data-theme="dark"] #android .b-status-box { background: #ededed; color: #0a0a0a; }
+/* The AI's part, against the box: "AI driving" on the AI's blue while it acts, "AI paused · your turn" in grey. */
+#android .b-status-ai { display: inline-flex; align-items: center; height: 100%; margin-left: -10px; padding: 0 10px; background: var(--ai); color: #fff; }
+#android .b-status-ai[data-tone="turn"] { background: var(--muted); color: var(--paper); }
 #android .b-status-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #android .b-status-item { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 6px; font: inherit; color: inherit; cursor: pointer; }
 #android .b-status-item:not(:disabled):hover { color: var(--ink); }

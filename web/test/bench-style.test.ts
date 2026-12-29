@@ -101,7 +101,11 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 const SIGNALS: Record<string, string[]> = {
 	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
 	"--ok-text": ['#android .b-steps li[data-by="person"]', '#android .b-xfer[data-state="done"] .b-xfer-line'],
-	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i"],
+	"--ai": [
+		"#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i", "#android .b-status-ai", ".ai-opened", ".ai-tap",
+		'#android[data-layout="wide"] #left[data-ring]:not(:fullscreen) .android-frame',
+		':is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-screen::after',
+	],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i'],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
 	"--warn-text": ["#android #android-settings .b-warn-line", '#android .b-xfer[data-state="done"][data-cut] .b-xfer-line'],
@@ -150,6 +154,30 @@ const inPanel = (panel: string, ...parts: string[]) => fakeAt("html", "div#andro
 test("touch: the AI link's Copy and fold titles keep their target size", () => {
 	touchSized(inPanel("ai-panel", "div.ai-pane", "div.ai-link", "button#ai-copy.b-btn.small"), "height");
 	touchSized(inPanel("ai-panel", "div.ai-pane", "details.ai-fold.ai-fold-top", "summary"), "min-height");
+});
+
+test("touch: the strip's pill keeps its size, its buttons' press areas reach var(--hit); the cards' buttons are var(--hit) high", () => {
+	// On the stage (#left in the stage) and in the float (#android's own, on a stacked page whose stage scrolled away).
+	const strip = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "main#left", "div.ai-top", ...parts);
+	const float = (...parts: string[]) => fakeAt("html", "div#android[data-layout=stack]", "div.ai-float", ...parts);
+	const acts = ["button.ai-act.ai-stop", "button.ai-act.ai-go", "button.ai-act.ai-x", "button.ai-act"];
+	for (const at of [strip, float]) {
+		for (const act of acts) {
+			const btn = at("section.ai-bar.ai-pill", "span.ai-acts", act);
+			const area = placed.filter((r) => r.coarse && reach(r, btn, "before"));
+			assert.equal(area.length, 1, act);
+			assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position], ['""', "absolute"], act);
+			assert.match(area[0]!.decls.inset ?? "", /^calc\(\(100% - var\(--hit\)\) \/ 2\)/, act);
+			assert.ok(placed.some((r) => r.coarse && reach(r, btn) && r.decls.position === "relative"), `${act}: the area is the button's`);
+		}
+		assert.ok(!placed.some((r) => r.coarse && ["height", "min-height"].some((p) => p in r.decls) && reach(r, at("section.ai-bar.ai-pill"))), "the pill keeps its height");
+		touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.primary.ai-choice"), "height");
+		touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.ai-choice"), "height");
+		touchSized(at("section.ai-bar.ai-card", "div.ai-btns.ai-btns3", "button.b-btn.ai-stop"), "height");
+	}
+	// The pill's words open the AI panel: their press area too.
+	const say = strip("section.ai-bar.ai-pill", "button.ai-say");
+	assert.equal(placed.filter((r) => r.coarse && reach(r, say, "before")).length, 1, "the words' press area");
 });
 
 test("touch: the Internet panel's buttons, its field, its back link and its folds keep their target size", () => {

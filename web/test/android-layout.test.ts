@@ -553,24 +553,22 @@ test("layout: the stage keeps its place from the mode on to off", () => {
 });
 
 test("layout: at 390 px an 80-character step takes two lines and Stop stays in view", () => {
-	// At 390 px the stage is edge to edge, the badge 8 px in from each side, under its 400 px container's narrow rules.
+	// At 390 px the stage is edge to edge, the strip 8 px in from each side; the strip (or the float) is the container,
+	// the pill as wide as its words up to the whole strip.
 	assert.deepEqual([decls(".ai-top").left, decls(".ai-top").right], ["8px", "8px"]);
-	assert.equal(decls(".ai-top .ai-bar").width, "min(440px, 100%)");
-	assert.equal(decls(".ai-bar")["container-type"], "inline-size");
-	const narrow = css.indexOf("@container (max-width: 399.98px) {");
-	assert.ok(narrow > 0, "the badge's narrow rules");
-	assert.equal(decls(".ai-say", narrow)["font-size"], "12.5px");
-	assert.equal(decls(".ai-stop svg", narrow).display, "none");
-	assert.equal(decls(".ai-act", narrow).padding, "0 11px");
-	// The words wrap; Stop keeps its width, on the bar's own right end.
+	assert.equal(decls(".ai-top, .ai-float")["container-type"], "inline-size");
+	assert.equal(decls(".ai-pill")["max-width"], "100%");
+	assert.ok(!("container-type" in decls(".ai-bar")), "the pill is no container: its width is its words'");
+	// The words wrap; Stop keeps its width, on the pill's own right end.
+	assert.equal(decls(".ai-say")["min-width"], "0");
 	assert.equal(decls(".ai-text")["min-width"], "0");
 	assert.equal(decls(".ai-text")["overflow-wrap"], "anywhere");
 	assert.equal(decls(".ai-acts").flex, "none");
-	assert.equal(decls(".ai-act")["white-space"], "nowrap");
-	// Measured in Chrome at 390 px (12.5 px Geist): the word "Stop" and its button, the step's text box beside it, and
-	// "AI · " with the 80-character step on one line. Chrome drew the step in two lines, Stop's right end at 372 px.
-	const STOP_WORD = 29.5, STOP_W = 52.5, TEXT_W = 255.5, LINE_W = 491.6, STOP_RIGHT = 372;
-	assert.equal(2 * 11 + 1 + STOP_WORD, STOP_W, "Stop: 2 × 11 px, its 1 px edge and the word");
+	assert.equal(decls(".ai-pill .ai-act")["white-space"], "nowrap");
+	// Measured in Chrome at 390 px (12 px Geist, Stop 11.5 px): the Stop pill, the step's text box beside it, and "AI · "
+	// with the 80-character step on one line. Chrome drew the step in two lines, Stop's right end at STOP_RIGHT.
+	const STOP_W = 59.4, TEXT_W = 254.6, LINE_W = 471.9, STOP_RIGHT = 367;
+	assert.ok(STOP_W >= 2 * 9 + 2 + 9 + 5, "Stop: 2 × 9 px, its 1 px edges, the square, the gap and the word");
 	assert.ok(LINE_W > TEXT_W, "one line does not hold the step");
 	assert.ok(LINE_W <= 2 * TEXT_W, "two lines do");
 	assert.ok(STOP_RIGHT <= 390 - 8, "Stop's right end in the window");
@@ -652,13 +650,13 @@ test("start: the human check (#ts) is under Start, in its foot, rendered always"
 	assert.ok(start > foot && ts > start, "Start, then the check");
 });
 
-test("full screen: the badge, cards, portal and HUD are inside #left", () => {
+test("full screen: the strip, cards, tap mark, portal and HUD are inside #left", () => {
 	const phone = readFileSync(new URL("../src/components/android/Phone.tsx", import.meta.url), "utf8");
 	const left = phone.slice(phone.indexOf('<main id="left"'), phone.indexOf("</main>"));
-	for (const part of ["<AgentBadge />", "<FilesPortal />", '<FilesHud where="stage" />', '<FilesHud where="phone" />', "<FilesLive />"]) assert.ok(left.includes(part), part);
+	for (const part of ["<AgentBadge />", "<TapMark />", "<FilesPortal />", '<FilesHud where="stage" />', '<FilesHud where="phone" />', "<FilesLive />"]) assert.ok(left.includes(part), part);
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
-	const bar = badge.slice(badge.indexOf('className="ai-bar"'));
-	assert.ok(bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards grow out of the badge");
+	const bar = badge.slice(badge.indexOf('className={b.card ? "ai-bar ai-card" : "ai-bar ai-pill"}'));
+	assert.ok(bar.length < badge.length && bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards in the strip's section");
 	// Full screen shows #left.
 	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
 });

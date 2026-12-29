@@ -1,19 +1,29 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the badge over the stage (src/agent-badge.ts): its row and buttons in each state, the hand-over card
-// and the accept card, the ring and the dim, the strip, the tab's title; and where the components put them
-// (AgentBadge.tsx, AgentAsk.tsx, AgentAccept.tsx inside #left). Every name, word and step is made up.
+// and the accept card, the ring and the dim, the strip, the tab's title, the status bar's AI part and the tap mark; and
+// how the components draw them (AgentBadge.tsx, AgentAsk.tsx, AgentAccept.tsx inside #left, android.css's strip rules).
+// Every name, word and step is made up.
 //
 //   node --test web/test/agent-badge.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { agentTitle, badgeFloats, badgeOf, badgeStrip, cardDescribedBy, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { agentAct, onTap, type ActPhone } from "../src/agent-act.ts";
+import { TAP_MARK_MS, agentTitle, badgeFloats, badgeOf, badgeStrip, cardDescribedBy, statusAi, type Badge, type BadgeOpts } from "../src/agent-badge.ts";
+import { Refs } from "../src/agent-tree.ts";
 import { FLOAT_MAX, FLOAT_SIDE, FLOAT_TOP } from "../src/android-layout.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import type { AgentApi } from "../src/android-agent.ts";
-import { AGENT_NONE, agentStop, agentSwitch, androidUi, setAgentApi, setAgentLinkApi, uiAgent, uiAgentHuman, type AgentUi } from "../src/android-ui.ts";
-import { ACCEPT_ADDR, ACCEPT_NET, ACCEPT_REFUSE_NOTE, ACCEPT_WORDS_NOTE, ASK_MINE_NOTE, askLet, askLetNote } from "../src/wasmdroid-text.ts";
+import { AGENT_NONE, agentDot, agentStop, agentSwitch, agentTile, androidUi, setAgentApi, setAgentLinkApi, uiAgent, uiAgentHuman, type AgentUi } from "../src/android-ui.ts";
+import {
+	ACCEPT_ADDR, ACCEPT_NET, ACCEPT_REFUSE_NOTE, ACCEPT_WORDS_NOTE, ASK_MINE_NOTE, STATUS_AI_DRIVING, STATUS_AI_TURN, askLet, askLetNote,
+} from "../src/wasmdroid-text.ts";
+import { fakeClock } from "./fake-clock.ts";
+import { loadTsx } from "./load-tsx.ts";
+import { findAll, runHooks } from "./run-hooks.ts";
 
 const O: BadgeOpts = { name: "made-up-phone-7", hidden: false, viewer: false };
 const link = (state: LinkUi["state"], more: Partial<LinkUi> = {}): LinkUi => ({ on: state !== "off", state, shown: null, words: null, who: null, path: null, ...more });
@@ -23,6 +33,49 @@ const PAYMENT = { kind: "payment" as const, reason: "Pay €18.40 to Made-up Sho
 const on = link("connected", { path: "direct", who: "made-up-client" });
 const row = (b: Badge | null) => b && [b.text, b.buttons];
 const src = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
+
+// android.css as text, comments out: the declarations of its one rule with exactly the selector `sel` (spaces collapsed).
+const CSS = readFileSync(new URL("../src/android.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const BENCH = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+type Rule = { sel: string; decls: Record<string, string> };
+const rulesOf = (css: string): Rule[] => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+	sel: m[1]!.trim().replace(/\s+/g, " "),
+	decls: Object.fromEntries(m[2]!.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()])),
+}));
+const RULES = rulesOf(CSS), BENCH_RULES = rulesOf(BENCH);
+/** The first rule with exactly the selector `sel` (a reduced-motion block's comes after it). */
+function rule(sel: string, from: Rule[] = RULES): Record<string, string> {
+	const found = from.find((r) => r.sel === sel);
+	assert.ok(found, `a rule ${sel}`);
+	return found.decls;
+}
+
+/** AgentBadge.tsx's markup for AI state `a` on a running phone named O.name; the store is put back after. */
+async function drawn(a: AgentUi): Promise<string> {
+	const { AgentBadge } = await loadTsx(new URL("../src/components/android/AgentBadge.tsx", import.meta.url));
+	const was = androidUi.get();
+	const g = globalThis as { document?: unknown };
+	const doc = g.document;
+	// Its full screen check reads document.fullscreenElement once.
+	g.document = { fullscreenElement: null };
+	try {
+		androidUi.set({ phase: "phone", runningSince: 1, ended: false, tab: { n: 1, v: "17", id: "made-up-id", name: O.name, saved: false } });
+		uiAgent(androidUi.get().agent.phone, () => a);
+		return renderToStaticMarkup(createElement(AgentBadge as () => null));
+	} finally {
+		androidUi.set({ phase: was.phase, runningSince: was.runningSince, ended: was.ended, tab: was.tab, agent: was.agent });
+		g.document = doc;
+	}
+}
+/** The badge's section tag, and its buttons in order: their classes and their words (tags out). */
+function parts(html: string) {
+	const section = /<section [^>]*>/.exec(html)?.[0] ?? "";
+	const buttons = [...html.matchAll(/<button ([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({
+		cls: /class="([^"]*)"/.exec(m[1]!)?.[1] ?? "", main: /\sdata-main="true"/.test(m[1]!), text: m[2]!.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'"), html: m[2]!,
+	}));
+	return { section, cls: /class="([^"]*)"/.exec(section)?.[1] ?? "", buttons };
+}
+const has = (cls: string, c: string) => cls.split(" ").includes(c);
 
 test("badge: the text and buttons of each state are the design's table with its approved words", () => {
 	const rows: Array<[string, AgentUi, string, readonly string[]]> = [
@@ -136,13 +189,235 @@ test("card: the accept card shows the words, the quoted name (plain text, at mos
 	assert.match(badge, /tabIndex=\{b\.card \? -1 : undefined\}/);
 });
 
-test("badge: Stop's square is filled, on its button and the stopped row", () => {
+test("badge: Stop's square is filled, 9 px on the badge's Stop and 11 px on the hand-over card's", () => {
 	const icons = readFileSync(new URL("../src/components/icons.tsx", import.meta.url), "utf8");
 	assert.match(icons, /export const StopFillIcon = \(p: P\) => <Icon \{\.\.\.p\}><rect x="6\.5" y="6\.5" width="11" height="11" rx="1\.5" fill="currentColor" \/><\/Icon>;/);
-	const badge = src("AgentBadge.tsx");
-	assert.match(badge, /className="ai-act ai-stop" onClick=\{go\}><StopFillIcon size=\{14\} \/>\{BADGE_STOP\}/);
-	assert.match(badge, /stopped: StopFillIcon,/);
-	assert.ok(!/\bStopIcon\b/.test(badge), "no outlined square in the badge");
+	assert.match(src("AgentBadge.tsx"), /className="ai-act ai-stop" onClick=\{go\}><StopFillIcon size=\{9\} \/>\{BADGE_STOP\}/);
+	assert.match(src("AgentAsk.tsx"), /<StopFillIcon size=\{11\} \/>\{BADGE_STOP\}/);
+	for (const f of ["AgentBadge.tsx", "AgentAsk.tsx"]) assert.ok(!/\bStopIcon\b/.test(src(f)), `${f}: no outlined square`);
+});
+
+// The states the badge draws a pill for, one each: Stop's states, the person's turn, the link's own rows, AI stopped.
+const PILLS: Array<[string, AgentUi]> = [
+	["driving", ui({ state: "driving", step: 'Tap "Sign in"', link: on })], ["connected", ui({ state: "accepted", link: on })],
+	["connecting", ui({ link: link("connecting") })], ["lost", ui({ state: "driving", step: "Swipe up", link: link("lost") })],
+	["paused", ui({ state: "paused", link: on })], ["saving", ui({ state: "saving", link: on })], ["turn", ui({ state: "person", ask: PASSWORD, link: on })],
+	["linkon", ui({ link: link("waiting") })], ["stopped", ui({ state: "stopped", link: link("off"), linked: true })], ["stopped", ui({ by: "agent", state: "stopped", link: on })],
+	["tabwait", ui({ by: "agent", note: "Press Allow in Chrome's question." })],
+];
+
+test("badge: a pill of 12 px text with a 7 px LED, and Stop a small dark pill, last in every state that has it", async () => {
+	// The pill: 12 px words, 5 px above and below, 11 px at its ends (6 px right of its buttons), a 1 px line and a soft shadow.
+	assert.equal(rule(".ai-bar").font, "12px/1.45 var(--font-sans)");
+	const pill = rule(".ai-pill");
+	assert.deepEqual([pill.display, pill["border-radius"], pill.padding, pill.border, pill.background, pill["box-shadow"], pill["max-width"]],
+		["inline-flex", "999px", "5px 11px", "1px solid var(--line)", "var(--panel)", "0 6px 18px -10px rgba(20,38,68,.35)", "100%"]);
+	assert.equal(rule(".ai-acts")["margin-right"], "-5px");
+	// Its buttons are small pills of 11.5 px; Stop is the dark one (the light theme's ink, the dark theme's white).
+	const act = rule(".ai-pill .ai-act");
+	assert.deepEqual([act["border-radius"], act.padding, act.font], ["999px", "3px 9px", "500 11.5px/1.25 var(--font-sans)"]);
+	const stop = rule(".ai-pill .ai-stop");
+	assert.deepEqual([stop.background, stop.color], ["#18181b", "#fff"]);
+	assert.deepEqual([rule(':root[data-theme="dark"] .ai-pill .ai-stop').background, rule(':root[data-theme="dark"] .ai-pill .ai-stop').color], ["linear-gradient(#fafafa,#e5e5e5)", "#0a0a0a"]);
+	// Drawn: a pill (no card, no dialog), the LED bench.css's 7 px .b-led, Stop the last button wherever it shows.
+	let stops = 0;
+	for (const [name, a] of PILLS) {
+		const b = badgeOf(a, O)!;
+		assert.equal(b.row, name);
+		const { section, cls, buttons } = parts(await drawn(a));
+		assert.ok(has(cls, "ai-pill") && !has(cls, "ai-card") && !/role=/.test(section), `${name}: ${section}`);
+		assert.deepEqual(buttons.filter((x) => has(x.cls, "ai-act")).length, b.buttons.length, `${name}: one pill per button`);
+		if (!b.buttons.includes("stop")) continue;
+		stops++;
+		const last = buttons.at(-1)!;
+		assert.ok(has(last.cls, "ai-stop") && last.text === "Stop", `${name}: Stop is last`);
+		assert.match(last.html, /<svg [^>]*width="9" height="9"/, `${name}: its 9 px square`);
+	}
+	assert.equal(stops, 6);
+	assert.deepEqual([rule("#android .b-led", BENCH_RULES).width, rule("#android .b-led", BENCH_RULES).height], ["7px", "7px"]);
+});
+
+test("badge: blue is the only tone; no amber, green or red ring", async () => {
+	// The LED is agentDot's (the rail's dot): blue while the AI is connected and acts, amber while it needs the person or
+	// lost its link, none while paused, on the person's turn, stopped or waiting for an AI.
+	const want: Record<string, "ai" | "warn" | null> = { driving: "ai", connected: "ai", connecting: "ai", saving: "ai", lost: "warn", paused: null, turn: null, linkon: null, stopped: null, tabwait: null };
+	const cards: Array<[string, AgentUi]> = [["asks", ui({ state: "asking", ask: PASSWORD, link: on })], ["accept", ui({ link: link("asking", { words: ["maple", "orbit"] }) })]];
+	for (const [name, a] of [...PILLS, ...cards]) {
+		const b = badgeOf(a, O)!;
+		assert.equal(b.led, agentDot(agentTile(a)), `${name}: the rail's map`);
+		assert.equal(b.led, name in want ? want[name] : "warn", name);
+		const leds = [...(await drawn(a)).matchAll(/<i class="b-led( [a-z]+)?"/g)].map((m) => m[1]?.trim() ?? "off");
+		assert.deepEqual(leds, b.led ? [b.led] : [], `${name}: ${leds}`);
+	}
+	// The strip's rules paint no state in a colour: no tone, no warning, success or error colour, no coloured ring; the
+	// accent only for the focus; the AI's blue only for the ring round the phone and the tap mark.
+	const strip = /\.ai-(top|float|bar|pill|card|say|text|turn|acts|act|stop|go|x|which|kind|reason|who|own|words|note|btns|tap)\b|#left\[data-(ring|dim)\]/;
+	const mine = RULES.filter((r) => strip.test(r.sel));
+	assert.ok(mine.length > 30, String(mine.length));
+	for (const r of mine) {
+		const v = Object.values(r.decls).join(";");
+		assert.ok(!/var\(--(color-warn|color-ok|color-err|warn|warn-text|ok|ok-text|err|tone)\)|--tone:/.test(v), `${r.sel}: ${v}`);
+		if (v.includes("var(--color-accent)")) assert.ok(/:focus-visible$/.test(r.sel), `${r.sel}: the accent only rings the focus`);
+		if (v.includes("var(--ai)")) assert.ok(/\.ai-tap$|data-ring/.test(r.sel), `${r.sel}: blue only for the ring and the tap`);
+		if (/\.ai-(pill|card)$/.test(r.sel) && r.decls["box-shadow"]) assert.ok(!/var\(/.test(r.decls["box-shadow"]), `${r.sel}: a shadow, no coloured ring`);
+	}
+	// The pill and the cards carry no tone of their own: their state is a data attribute that no rule colours.
+	for (const r of mine) assert.ok(!/data-state/.test(r.sel), `${r.sel}: no rule by state`);
+	// The rail's dot, the AI panel's state line and the cards' heads take the same map (Rail.tsx, AgentPanel.tsx).
+	assert.match(src("Rail.tsx"), /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\)\);/);
+	assert.match(src("AgentPanel.tsx"), /const dot = agentDot\(agentTile\(agent\)\);/);
+	// The panel's LED is that dot in every link state: no path and an older program get no colour of their own.
+	assert.match(src("AgentPanel.tsx"), /<span className=\{dot \? `b-led \$\{dot\}` : "b-led"\} aria-hidden="true" \/>/);
+	assert.doesNotMatch(src("AgentPanel.tsx"), /const tone =|"err"/);
+});
+
+test("card: the accept card is its own 300 px card, the check words in Jersey 10 at 32 px with a dashed border, Accept primary and Refuse", async () => {
+	const card = rule(".ai-card");
+	assert.deepEqual([card.width, card["border-radius"], card.padding, card.gap, card.border, card.background],
+		["min(300px, 100%)", "16px", "14px", "8px", "1px solid var(--line)", "var(--panel)"]);
+	assert.equal(card["box-shadow"], "0 22px 48px -22px rgba(20,38,68,.55), 0 2px 4px rgba(20,38,68,.06)");
+	assert.equal(rule(".ai-card-head").font, "600 14px/1.3 var(--font-sans)");
+	const words = rule(".ai-words");
+	assert.deepEqual([words.font, words.border, words["border-radius"], words.background, words["text-align"]],
+		['400 32px/1 "kw-wordmark", var(--font-mono)', "1px dashed var(--line)", "10px", "var(--sub)", "center"]);
+	// The AI panel's state line shows the same words in the same face, 24 px to fit its line.
+	assert.equal(rule(".ai-line .ai-words")["font-size"], "24px");
+	// Its buttons are the bench's raised ones, 34 px high, two in a row.
+	assert.equal(rule("#android .ai-card .b-btn").height, "34px");
+	assert.equal(rule(".ai-btns")["grid-template-columns"], "repeat(2, minmax(0, 1fr))");
+	// Drawn: its own card (not the pill grown), an alert dialog headed by its question with the amber LED; the words;
+	// Accept the primary, then Refuse, and no other button.
+	const html = await drawn(ui({ link: link("asking", { words: ["maple", "orbit"], who: "made-up-client" }) }));
+	const { section, cls, buttons } = parts(html);
+	assert.ok(has(cls, "ai-card") && !has(cls, "ai-pill") && / role="alertdialog"/.test(section), section);
+	assert.match(html, /<h2 class="ai-card-head" id="ai-acc-title"><i class="b-led warn" aria-hidden="true"><\/i>An AI wants to use this phone<\/h2>/);
+	assert.match(html, /<p class="ai-words" id="ai-words"><span class="sr-only">The check words: <\/span><span>maple<\/span><i aria-hidden="true">·<\/i><span>orbit<\/span><\/p>/);
+	assert.deepEqual(buttons.map((x) => [x.text, x.main, has(x.cls, "b-btn"), has(x.cls, "primary")]), [["Accept", true, true, true], ["Refuse", false, true, false]]);
+});
+
+test("card: the hand-over card has Stop as a third button", async () => {
+	const html = await drawn(ui({ state: "asking", ask: PASSWORD, link: on }));
+	const { section, cls, buttons } = parts(html);
+	assert.ok(has(cls, "ai-card") && / role="alertdialog"/.test(section), section);
+	assert.match(html, /<h2 class="ai-card-head" id="ai-ask-title"><i class="b-led warn" aria-hidden="true"><\/i>The AI needs you<\/h2>/);
+	// I'll do it (the main one), Let the AI type it, then Stop: three raised buttons in one row.
+	assert.deepEqual(buttons.map((x) => [x.text, x.main, has(x.cls, "primary")]), [["I'll do it", true, true], ["Let the AI type it", false, false], ["Stop", false, false]]);
+	assert.ok(buttons.every((x) => has(x.cls, "b-btn")));
+	assert.ok(has(buttons[2]!.cls, "ai-stop"));
+	assert.match(html, /<div class="ai-btns ai-btns3">/);
+	assert.equal(rule(".ai-btns3").display, "flex");
+	assert.equal(rule(".ai-btns3 > .b-btn").flex, "1 0 auto");
+	// Its kind a neutral chip (mono 10.5 px, the line's border), the reason in the AI's own words.
+	assert.match(html, /<p class="ai-kind"><svg [^>]*>[\s\S]*?<\/svg>Password<\/p>/);
+	const kind = rule(".ai-kind");
+	assert.deepEqual([kind.font, kind.border, kind.color], ["500 10.5px/1.4 var(--font-mono)", "1px solid var(--line)", "var(--muted)"]);
+	assert.match(html, /<p class="ai-reason" id="ai-ask-reason"><bdi>Type the password for Made-up Shop<\/bdi><\/p>/);
+	// What each choice means stays on the card, under them.
+	assert.ok(html.includes(ASK_MINE_NOTE) && html.includes(askLetNote("password")));
+	// Stop on the card is the session's Stop, and leaves the focus in the badge, as on the pill.
+	assert.match(src("AgentAsk.tsx"), /onClick=\{\(\) => press\("stop"\)\}/);
+});
+
+test("ring: 2 px blue with a 2 px gap while the AI acts", () => {
+	// Wide: round the bezel, a 2 px gap of the paper, then 2 px of the AI's blue; the frame keeps its own shadows.
+	const wide = rule('#android[data-layout="wide"] #left[data-ring]:not(:fullscreen) .android-frame');
+	assert.equal(wide["box-shadow"], "inset 0 0 0 1px rgb(255 255 255 / 8%), 0 0 0 2px var(--paper), 0 0 0 4px var(--ai), 0 18px 40px -10px rgb(0 0 0 / 80%)");
+	assert.equal(rule(".android-frame")["box-shadow"], "inset 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 40px -10px rgb(0 0 0 / 80%)", "the same shadows without it");
+	// Edge to edge (stacked) or filling the screen: 2 px of blue on the screen's own edge.
+	const edge = rule(':is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-screen::after');
+	assert.equal(edge.border, "2px solid var(--ai)");
+	assert.ok(!RULES.some((r) => /data-ring/.test(r.sel) && "outline" in r.decls), "no outline ring");
+	// Phone.tsx sets it from the badge, which rings only while the AI drives (the ring test above).
+	assert.match(src("Phone.tsx"), /data-ring=\{b\?\.ring \|\| undefined\}/);
+});
+
+/** A phone the AI taps on: a screenshot of 1080 x 1920 to point at, every touch recorded. */
+function tapPhone() {
+	const touches: string[] = [];
+	const phone: ActPhone = {
+		tree: () => Promise.reject(new Error("no tree here")),
+		setText: () => Promise.reject(new Error("no text here")),
+		touch: { tablet: (x, y) => void touches.push(`at ${x} ${y}`), finger: (d) => void touches.push(d ? "down" : "up"), back: () => void touches.push("back") },
+		key: () => {},
+		allApps: () => Promise.resolve(),
+		draw: () => false,
+		shot: () => ({ w: 1080, h: 1920 }),
+	};
+	return { phone, touches };
+}
+
+test("tap: a tap of the AI draws one mark at its place for 600 ms", async (t) => {
+	const { TapMark } = await loadTsx(new URL("../src/components/android/AgentBadge.tsx", import.meta.url));
+	// The mark's own timer only (the agent's clock is the fake one); loaded first, as the loader waits on real timers.
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const mark = runHooks(TapMark as () => null, {});
+	t.after(() => mark.unmount());
+	const marks = () => findAll(mark.render(), (e) => e.props.className === "ai-tap");
+	assert.equal(marks().length, 0, "no mark before a tap");
+	// The AI taps a quarter across and three quarters down a 1080 x 1920 screenshot; onTap gives the place as a share.
+	const c = fakeClock();
+	const { phone, touches } = tapPhone();
+	const act = agentAct(phone, new Refs(), c.clock);
+	const seen: Array<{ x: number; y: number }> = [];
+	const off = onTap((p) => void seen.push(p));
+	await c.run(act.tap({ x: 270, y: 1440 }, {}, new AbortController().signal));
+	off();
+	assert.deepEqual(seen, [{ x: 0.25, y: 0.75 }]);
+	assert.deepEqual(touches, ["at 0.25 0.75", "down", "up"]);
+	const [m] = marks();
+	assert.equal(marks().length, 1);
+	assert.deepEqual([m!.props.style, m!.props["aria-hidden"]], [{ left: "25%", top: "75%" }, "true"]);
+	assert.equal(TAP_MARK_MS, 600);
+	t.mock.timers.tick(599);
+	assert.equal(marks().length, 1, "still there at 599 ms");
+	t.mock.timers.tick(1);
+	assert.equal(marks().length, 0, "gone at 600 ms");
+	// Two taps in a row: one mark, at the second's place, for 600 ms from it.
+	await c.run(act.tap({ x: 540, y: 960 }, {}, new AbortController().signal));
+	t.mock.timers.tick(300);
+	await c.run(act.tap({ x: 108, y: 192 }, { long: true }, new AbortController().signal));
+	assert.deepEqual(marks().map((x) => x.props.style), [{ left: "10%", top: "10%" }]);
+	t.mock.timers.tick(599);
+	assert.equal(marks().length, 1);
+	t.mock.timers.tick(1);
+	assert.equal(marks().length, 0);
+	// Unmounted, it marks no more.
+	mark.unmount();
+	await c.run(act.tap({ x: 540, y: 960 }, {}, new AbortController().signal));
+	assert.equal(findAll(mark.out, (e) => e.props.className === "ai-tap").length, 0);
+	// Its look: an 18 px ring of 2 px blue with an 18 % fill, centred on the place; it fades in 600 ms, and under
+	// reduced motion it is a still dot for its 600 ms.
+	const tap = rule(".ai-tap");
+	assert.deepEqual([tap.width, tap.height, tap.border, tap["border-radius"], tap.background, tap.translate, tap["pointer-events"]],
+		["18px", "18px", "2px solid var(--ai)", "50%", "color-mix(in srgb, var(--ai) 18%, transparent)", "-50% -50%", "none"]);
+	assert.equal(tap.animation, "ai-tap .6s ease-out both");
+	const still = CSS.indexOf("@media (prefers-reduced-motion: reduce) {", CSS.indexOf(".ai-tap {"));
+	assert.ok(still > 0);
+	assert.equal(rulesOf(CSS.slice(still, CSS.indexOf("\n}", still) + 2)).find((r) => r.sel === ".ai-tap")?.decls.animation, "none");
+	// Phone.tsx draws it on the screen, inside #left (so full screen shows it too).
+	const phoneSrc = src("Phone.tsx");
+	const screen = phoneSrc.slice(phoneSrc.indexOf('<div className="android-screen">'), phoneSrc.indexOf("<AgentBadge />"));
+	assert.ok(screen.includes("<TapMark />"), "on the screen");
+});
+
+test("status: AI driving on blue while the AI acts, AI paused · your turn in grey while it waits for the person", async () => {
+	const cases: Array<[AgentUi, "driving" | "turn" | null]> = [
+		[ui({ state: "driving", step: "Swipe up", link: on }), "driving"], [ui({ state: "driving", step: null, link: on }), "driving"],
+		[ui({ state: "paused", link: on }), "turn"], [ui({ state: "asking", ask: PASSWORD, link: on }), "turn"], [ui({ state: "person", ask: PASSWORD, link: on }), "turn"],
+		[ui({ state: "accepted", link: on }), null], [ui({ state: "saving", link: on }), null], [ui({ state: "driving", step: "Swipe up", link: link("lost") }), null],
+		[ui({ link: link("asking", { words: ["maple", "orbit"] }) }), null], [ui({ link: link("waiting") }), null], [ui({ state: "stopped", link: link("off"), linked: true }), null],
+	];
+	for (const [a, want] of cases) assert.equal(statusAi(badgeOf(a, O)), want, `${a.state} ${a.link?.state}`);
+	assert.equal(statusAi(null), null);
+	assert.deepEqual([STATUS_AI_DRIVING, STATUS_AI_TURN], ["AI driving", "AI paused · your turn"]);
+	// StatusBar.tsx draws it right after the phone's box; bench.css paints it.
+	assert.match(src("StatusBar.tsx"), /\{ai && <span className="b-status-ai" data-tone=\{ai\}>\{ai === "driving" \? STATUS_AI_DRIVING : STATUS_AI_TURN\}<\/span>\}/);
+	const bar = src("StatusBar.tsx");
+	assert.ok(bar.indexOf('id="status-box"') < bar.indexOf('className="b-status-ai"') && bar.indexOf('className="b-status-ai"') < bar.indexOf("b-status-facts"));
+	const blue = rule("#android .b-status-ai", BENCH_RULES);
+	assert.deepEqual([blue.background, blue.color], ["var(--ai)", "#fff"]);
+	const grey = rule('#android .b-status-ai[data-tone="turn"]', BENCH_RULES);
+	assert.deepEqual([grey.background, grey.color], ["var(--muted)", "var(--paper)"]);
 });
 
 test("badge: the ring only while driving, the dim only while it asks for the person", () => {
@@ -238,13 +513,13 @@ test("title: the agent's phone, the asking phone and the accept card", () => {
 	assert.ok(/const title = t \? agentTitle\(t\.name, version, agentOf\(s\)\) : "wasmdroid";/.test(readFileSync(new URL("../src/android.ts", import.meta.url), "utf8")), "android.ts's title");
 });
 
-test("full screen: the badge and both cards are inside #left", () => {
+test("full screen: the strip and cards are inside #left", () => {
 	const phone = src("Phone.tsx");
 	const left = phone.slice(phone.indexOf('<main id="left"'), phone.indexOf("</main>"));
-	assert.ok(left.includes("<AgentBadge />"), "the badge in #left, which Full screen shows");
+	assert.ok(left.includes("<AgentBadge />") && left.includes("<TapMark />"), "the strip and the tap mark in #left, which Full screen shows");
 	const badge = src("AgentBadge.tsx");
-	const bar = badge.slice(badge.indexOf('className="ai-bar"'));
-	assert.ok(bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards grow out of the badge");
+	const bar = badge.slice(badge.indexOf('className={b.card ? "ai-bar ai-card" : "ai-bar ai-pill"}'));
+	assert.ok(bar.length < badge.length && bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards in the strip's section");
 	// Full screen places it beside the phone on a wide window, else over its top edge.
 	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
 	assert.ok(css.includes("#android #left:fullscreen .ai-top {"), "its place in full screen");
@@ -259,7 +534,7 @@ test("float: on a stacked page, outside full screen, the badge leaves #left for 
 	// The slot: fixed, outside #left (whose size containment holds a fixed child), 6 px from the top, 8 px sides, 440 px at most.
 	assert.deepEqual([FLOAT_TOP, FLOAT_SIDE, FLOAT_MAX], [6, 8, 440]);
 	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
-	assert.match(css, /\n\.ai-float \{ position: fixed; z-index: 45; top: max\(6px, var\(--st\)\); left: 8px; right: 8px; max-width: 440px; margin-inline: auto; \}/);
+	assert.match(css, /\n\.ai-float \{ position: fixed; z-index: 45; top: max\(6px, var\(--st\)\); left: 8px; right: 8px; max-width: 440px; margin-inline: auto; display: flex; justify-content: center; \}/);
 	assert.match(css, /\n\.ai-mark \{ position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; \}/);
 	const badge = src("AgentBadge.tsx");
 	// A 1 px mark at the badge's place in #left, watched against the window's top less 6 px.

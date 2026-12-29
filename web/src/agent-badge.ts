@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// What the badge over the stage shows (AgentBadge.tsx) for a phone's AI state: its row, its buttons (Stop always the
-// last), the hand-over card or the accept card, the ring and the dim; whether the stage keeps the badge's strip; the
-// tab's title; and where a card's keys and the focus go. Pure, no DOM.
+// What the badge over the stage shows (AgentBadge.tsx) for a phone's AI state: its row, its LED, its buttons (Stop
+// always the last), the hand-over card or the accept card, the ring and the dim; whether the stage keeps the badge's
+// strip; the status bar's AI part; the tab's title; where a card's keys and the focus go; and how long a tap's mark
+// shows. Pure, no DOM.
 import { whoOf } from "./agent-wire.ts";
 import { plain } from "./android-agent.ts";
-import { REASON_CHARS, STEP_CHARS, type AgentUi, type AskKind } from "./android-ui.ts";
+import { REASON_CHARS, STEP_CHARS, agentDot, agentTile, type AgentUi, type AskKind } from "./android-ui.ts";
 import type { AndroidVersion } from "./android-versions.ts";
 import { BADGE_AI, BADGE_ROWS, BADGE_TURN_NOTE, badgeStep, tabTitle } from "./wasmdroid-text.ts";
 
@@ -32,6 +33,8 @@ export interface Badge {
 	card: "ask" | "accept" | null;
 	ring: boolean;
 	dim: boolean;
+	/** The state's LED, the rail's dot's (agentDot): blue while the AI acts, amber while it needs you or lost its link. */
+	led: "ai" | "warn" | null;
 }
 export interface BadgeOpts {
 	/** The tab's phone's name. */
@@ -48,7 +51,7 @@ const HOLDS: ReadonlySet<AgentUi["state"]> = new Set(["accepted", "driving", "pa
 export const NAME_CHARS = 40;
 
 const row = (r: BadgeRow, [head, rest]: readonly [string, string], buttons: readonly BadgeButton[], more: Partial<Badge> = {}): Badge => ({
-	row: r, head, text: `${head}${rest}`.trim(), quote: null, words: null, kind: null, note: null, which: null, buttons, card: null, ring: false, dim: false, ...more,
+	row: r, head, text: `${head}${rest}`.trim(), quote: null, words: null, kind: null, note: null, which: null, buttons, card: null, ring: false, dim: false, led: null, ...more,
 });
 
 /**
@@ -58,6 +61,12 @@ const row = (r: BadgeRow, [head, rest]: readonly [string, string], buttons: read
  * what its tab waits for (AgentUi.note) until its AI connects.
  */
 export function badgeOf(a: AgentUi, o: BadgeOpts): Badge | null {
+	const b = rowOf(a, o);
+	return b && { ...b, led: agentDot(agentTile(a)) };
+}
+
+/** badgeOf's badge before its LED. */
+function rowOf(a: AgentUi, o: BadgeOpts): Badge | null {
 	if (o.hidden || o.viewer) return null;
 	const l = a.link?.on ? a.link.state : null;
 	const ask = a.ask;
@@ -105,6 +114,36 @@ export function badgeOf(a: AgentUi, o: BadgeOpts): Badge | null {
 		default:
 			return null;
 	}
+}
+
+/**
+ * The status bar's AI part: "driving" (on blue) while the AI acts, as long as the ring shows; "turn" (in grey) while it
+ * waits for the person: paused by a touch, the hand-over card, the person's turn. Else none.
+ */
+export function statusAi(b: Badge | null): "driving" | "turn" | null {
+	if (!b) return null;
+	if (b.ring) return "driving";
+	return b.row === "paused" || b.row === "asks" || b.row === "turn" ? "turn" : null;
+}
+
+/** A tap's mark on the phone shows this long (AgentBadge.tsx TapMark). */
+export const TAP_MARK_MS = 600;
+/** The mark that shows: the tap's place (agent-act.ts onTap) and its number, which a new tap's mark changes. */
+export interface TapMarkAt { x: number; y: number; n: number }
+/**
+ * Each tap shows one mark: the newest tap's, from its press for TAP_MARK_MS (`show` gets it, then null). stop() ends
+ * the one that shows without a call.
+ */
+export function tapMarker(show: (m: TapMarkAt | null) => void): { tap(p: { x: number; y: number }): void; stop(): void } {
+	let n = 0, timer: ReturnType<typeof setTimeout> | undefined;
+	return {
+		tap(p) {
+			clearTimeout(timer);
+			show({ x: p.x, y: p.y, n: ++n });
+			timer = setTimeout(() => show(null), TAP_MARK_MS);
+		},
+		stop: () => clearTimeout(timer),
+	};
 }
 
 /**

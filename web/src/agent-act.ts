@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The agent's actions on the phone after Playwright's: taps at an element's centre, fill, type, keys, swipes and
-// scrolls through the page's touch device and keyboard, with the waits before and after each. Pure: phone and clock come in.
+// scrolls through the page's touch device and keyboard, with the waits before and after each. Pure: phone and clock
+// come in, and each tap's place goes out to onTap's listeners (the page's tap mark).
 import { domCodeToLinux } from "../../js/core/input.ts";
 import type { AgentClock } from "./agent-clock.ts";
 import { AgentError } from "./agent-error.ts";
@@ -85,6 +86,15 @@ const TYPED: ReadonlyMap<string, readonly [number, boolean]> = (() => {
 /** The finger's way on the screen, in shares. */
 const DIRS: Readonly<Record<Direction, Point>> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
+/** A tap's place: x and y from 0 to 1 over the screen's logical size, from its left and top edges. */
+export type TapPlace = { x: number; y: number };
+const taps = new Set<(p: TapPlace) => void>();
+/** Calls cb with the place of each tap of the agent, as its finger goes down; returns the call that stops it. */
+export function onTap(cb: (p: TapPlace) => void): () => void {
+	taps.add(cb);
+	return () => void taps.delete(cb);
+}
+
 const isPoint = (t: Target): t is PointTarget => !("ref" in t) && !("locator" in t);
 const bad = (text: string) => new AgentError("bad_target", text);
 const secret = () => new AgentError("password_field", "this is a password field: call ask_person with kind password, then act on the person's choice");
@@ -137,6 +147,7 @@ export function agentAct(p: ActPhone, refs: Refs, clock: AgentClock): AgentAct {
 		finger = true;
 		p.touch.finger(true);
 		try {
+			for (const cb of taps) cb({ x: at[0], y: at[1] });
 			await clock.sleep(ms, s);
 		} finally {
 			fingerUp();
