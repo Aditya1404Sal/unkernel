@@ -415,3 +415,115 @@ test "x64 jit vecf: changing sticky PE at a packed loop checks both halves when 
         if (jc.enabled) try t.expect(ms[0].cpu.priv.jit.entries != 0);
     }
 }
+
+test "x64 jit vecf: FP guard hoisting adapts to MXCSR level transitions" {
+    // Packed + scalar FP loop exercising Level 1 (PE=1 hoisted) -> Level 2
+    // (PE=0 exact check) -> non-default rounding/unmasked -> denormal input,
+    // plus chained known-normal propagation (vmulps -> vaddps -> vsqrtps).
+    const code = comptime blk: {
+        var c = [_]u8{
+            0xc5, 0xfc, 0x59, 0xc1, // vmulps ymm0, ymm0, ymm1
+            0xc5, 0xfc, 0x58, 0xc2, // vaddps ymm0, ymm0, ymm2
+            0xc5, 0xfc, 0x51, 0xc0, // vsqrtps ymm0, ymm0
+            0xc5, 0xe3, 0x58, 0xdc, // vaddsd xmm3, xmm3, xmm4
+            0xff, 0xc9, 0x75, 0x00, // dec ecx; jnz loop
+            0xcc,
+        };
+        c[c.len - 2] = @bitCast(@as(i8, -@as(i8, c.len - 1)));
+        break :blk c;
+    };
+    const one_f32: u64 = 0x3f80_0000_3f80_0000;
+    const inexact_f32: u64 = 0x3f80_0001_3f80_0001;
+    const denorm_f32: u64 = 0x0000_0001_3f80_0000;
+    for ([_]bool{ false, true }) |compat| {
+        var ms: [2]Machine = .{ try Machine.init(t.allocator, compat), try Machine.init(t.allocator, compat) };
+        defer for (&ms) |*m| m.deinit();
+        for (&ms) |*m| m.code(0x10000, &code);
+        const cases = [_]struct { csr: u32, y1: u64, y2: u64, iters: u64 }{
+            .{ .csr = 0x1fa0, .y1 = inexact_f32, .y2 = one_f32, .iters = 40 },
+            .{ .csr = 0x1f80, .y1 = inexact_f32, .y2 = one_f32, .iters = 16 },
+            .{ .csr = 0x3f80, .y1 = inexact_f32, .y2 = one_f32, .iters = 8 },
+            .{ .csr = 0x1fa0, .y1 = denorm_f32, .y2 = one_f32, .iters = 8 },
+            .{ .csr = 0x1fa0, .y1 = one_f32, .y2 = one_f32, .iters = 40 },
+        };
+        for (cases) |cs| {
+            for (&ms) |*m| {
+                m.regs.rip = 0x10000;
+                m.regs.gpr[state.RCX] = cs.iters;
+                m.regs.mxcsr = cs.csr;
+                m.regs.ymm[0] = @splat(one_f32);
+                m.regs.ymm[1] = @splat(cs.y1);
+                m.regs.ymm[2] = @splat(cs.y2);
+                m.regs.ymm[3] = .{ @bitCast(@as(f64, 1.25)), 0, 0, 0 };
+                m.regs.ymm[4] = .{ @bitCast(@as(f64, 0.375)), 0, 0, 0 };
+                m.cpu.icount = 0;
+            }
+            const a = run(&ms[0], 10000);
+            const b = runRef(&ms[1], 10000);
+            try expectSame(&ms[0], &ms[1], a, b);
+            try t.expectEqual(@as(u32, kw.KW_EV_BREAKPOINT), a);
+        }
+        if (jc.enabled) {
+            try t.expect(ms[0].cpu.priv.jit.entries != 0);
+            try t.expectEqual(@as(u64, 0), ms[0].cpu.priv.jit.fails);
+        }
+    }
+}
+
+test "x64 jit vecf: FP entry checks relevel across MXCSR changes and respect LDMXCSR" {
+    // Part 1: compile at Level 2 (0x1fbf), then re-enter under 0x1fa0, 0x1f80,
+    // RTZ (0x7f80), and FTZ (0x9fa0) — fpEntry must hand back when MXCSR drops.
+    const loop_code = [_]u8{
+        0xc5, 0xfd, 0x59, 0xc1, // vmulpd ymm0, ymm0, ymm1
+        0xc5, 0xfd, 0x58, 0xc2, // vaddpd ymm0, ymm0, ymm2
+        0xff, 0xc9, 0x75, 0xf4, // dec ecx; jnz loop
+        0xcc,
+    };
+    {
+        // Freed before part 2: compiled machines share the table slots.
+        var ms: [2]Machine = .{ try Machine.init(t.allocator, false), try Machine.init(t.allocator, false) };
+        defer for (&ms) |*m| m.deinit();
+        for (&ms) |*m| m.code(0x10000, &loop_code);
+        for ([_]u32{ 0x1fbf, 0x1fa0, 0x1f80, 0x7f80, 0x9fa0, 0x1fbf }) |csr| {
+            for (&ms) |*m| {
+                m.regs.rip = 0x10000;
+                m.regs.gpr[state.RCX] = 20;
+                m.regs.mxcsr = csr;
+                m.regs.ymm[0] = @splat(@bitCast(@as(f64, 1.1)));
+                m.regs.ymm[1] = @splat(@bitCast(@as(f64, 1.0001)));
+                m.regs.ymm[2] = @splat(@bitCast(@as(f64, 0.3)));
+                m.cpu.icount = 0;
+            }
+            const actual = run(&ms[0], 500);
+            try expectSame(&ms[0], &ms[1], actual, runRef(&ms[1], 500));
+            try t.expectEqual(@as(u32, kw.KW_EV_BREAKPOINT), actual);
+        }
+        if (jc.enabled) {
+            try t.expect(ms[0].cpu.priv.jit.entries != 0);
+            try t.expectEqual(@as(u64, 0), ms[0].cpu.priv.jit.fails);
+        }
+    }
+
+    // Part 2: LDMXCSR inside the block changes rounding mode to RTZ before ADDSD;
+    // writesFpEnv must prevent fpEntry from assuming the entry MXCSR still holds.
+    const ldmxcsr_code = [_]u8{
+        0x0f, 0xae, 0x13, // ldmxcsr [rbx]
+        0xf2, 0x0f, 0x58, 0xc1, // addsd xmm0, xmm1
+        0xcc,
+    };
+    var ms2: [2]Machine = .{ try Machine.init(t.allocator, false), try Machine.init(t.allocator, false) };
+    defer for (&ms2) |*m| m.deinit();
+    for (&ms2) |*m| {
+        const page = m.mapPage(0x20000, PTE_R);
+        std.mem.writeInt(u32, page[0..4], 0x7fa0, .little); // RTZ + PE
+        m.code(0x10000, &ldmxcsr_code);
+        m.regs.rip = 0x10000;
+        m.regs.gpr[state.RBX] = 0x20000;
+        m.regs.mxcsr = 0x1fbf;
+        m.regs.ymm[0][0] = @bitCast(@as(f64, 1.0));
+        m.regs.ymm[1][0] = 0x3cb0_0000_0000_0001; // rounds up under RNE, truncates under RTZ
+    }
+    const a2 = run(&ms2[0], 64);
+    try expectSame(&ms2[0], &ms2[1], a2, runRef(&ms2[1], 64));
+    try t.expectEqual(@as(u32, kw.KW_EV_BREAKPOINT), a2);
+}

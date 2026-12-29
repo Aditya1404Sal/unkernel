@@ -91,6 +91,12 @@ pub const Xfer = extern struct {
 };
 /// Module emit buffer.
 pub const buf_size = 32 * 1024;
+/// Tests only: the bytes of the buffer a module may fill, so that small
+/// blocks and regions are cut as large ones are.
+pub var test_buf_limit: usize = buf_size;
+inline fn bufLimit() usize {
+    return if (builtin.is_test) test_buf_limit else buf_size;
+}
 /// Room for the emission state (`Jit(I).Emit`, the ISA's `EmitExt` with its
 /// planner scratch included), which lives in the CPU rather than on the
 /// kernel stack (16 KiB, no guard).
@@ -263,10 +269,10 @@ pub const iv_no: u64 = 1 << 14;
 /// Windows although the loop is short: its checks kept handing back.
 pub const iv_force: u64 = 1 << 15;
 pub inline fn ivKey(pc: u64) u64 {
-    return (pc >> 2) << iv_key_shift | iv_valid;
+    return ((pc ^ (pc >> 46)) << iv_key_shift) | iv_valid;
 }
 pub inline fn ivEntry(st: *State, pc: u64) *u64 {
-    return &st.iv_trips[@intCast((pc >> 2) & (iv_trips_n - 1))];
+    return &st.iv_trips[@intCast((pc ^ (pc >> 2)) & (iv_trips_n - 1))];
 }
 /// The entry's flags and passes if it is pc's, else `iv_passes` (not known).
 pub inline fn ivFields(st: *State, pc: u64) u64 {
@@ -303,7 +309,7 @@ pub const iv_not_loop: u32 = 0xffff_fc00;
 pub inline fn ivEnter(b: *Block, comptime is_loop: anytype, ops: anytype) void {
     const h = b.jx.hits;
     if (h == iv_not_loop) return;
-    if (h == 0 and !is_loop(ops[b.n - 1], b)) {
+    if (h == 0 and !is_loop(ops[b.ninsn - 1], b)) {
         b.jx.hits = iv_not_loop;
         return;
     }
@@ -1161,7 +1167,12 @@ pub const fp_fail_value = 2;
 /// hand-back was a failed FP check (which `ivHandBack` must not count: an
 /// entry check hands op 0 back, which may be a page-window site).
 pub fn fpHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) bool {
+    return fpHandBackFor(cpu, s, b, insns, false);
+}
+
+pub fn fpHandBackFor(cpu: *Cpu, s: u32, b: *const Block, insns: u64, comptime x86: bool) bool {
     const st = &cpu.priv.jit;
+    const again = if (x86) &st.x86_again else &st.fp_again;
     if (st.fp_flag == 0) return false;
     const value = st.fp_flag == fp_fail_value;
     st.fp_flag = 0;
@@ -1173,8 +1184,8 @@ pub fn fpHandBack(cpu: *Cpu, s: u32, b: *const Block, insns: u64) bool {
         p.fp_since = t;
     }
     p.fp_miss +|= 1;
-    if (p.fp_miss < fp_miss_limit or st.fp_again != 0) return true;
-    st.fp_again = s + 1;
+    if (p.fp_miss < fp_miss_limit or again.* != 0) return true;
+    again.* = s + 1;
     if (value and table_ok) if (fpMark(cpu, b.pc, insns)) |e| {
         e.calls = 1;
         return true;
@@ -1841,7 +1852,7 @@ pub fn Jit(comptime I: type) type {
             }
 
             pub fn op(e: *Emit, b: u8) void {
-                if (e.pos < buf_size) {
+                if (e.pos < bufLimit()) {
                     e.buf[e.pos] = b;
                     e.pos += 1;
                 } else e.ok = false;
@@ -2004,7 +2015,7 @@ pub fn Jit(comptime I: type) type {
             /// with `brExit`, or fall through to it at the block's end).
             pub fn exit(e: *Emit, npc: u64, code: u64) void {
                 e.site = 0;
-                I.sync(e);
+                if (@hasDecl(I, "syncExit")) I.syncExit(e, code) else I.sync(e);
                 e.k64(npc);
                 e.set(I.l_npc);
                 e.k64(code);
@@ -3070,11 +3081,12 @@ pub fn Jit(comptime I: type) type {
             if (!@hasDecl(I, "fpStateLevel") or s >= cpu.priv.lay.npool) return;
             const p = &pool(cpu)[s];
             if (p.owner == 0 or p.fp_up == fp_no_raise or p.fp_level >= I.fpStateLevel(cpu)) return;
-            if (fpTime(cpu.icount) < p.fp_hold or cpu.priv.jit.fp_again != 0) return;
+            const again = relevelSlot(cpu);
+            if (fpTime(cpu.icount) < p.fp_hold or again.* != 0) return;
             p.fp_up += 1;
             if (p.fp_up < fp_sample_limit) return;
             p.fp_up = 0;
-            cpu.priv.jit.fp_again = s + 1;
+            again.* = s + 1;
         }
 
         /// `run` starts: compile the module that `fpHandBack`, `fpSample` or

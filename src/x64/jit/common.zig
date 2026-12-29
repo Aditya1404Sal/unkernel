@@ -43,12 +43,22 @@ pub const n_tlb = 5;
 /// loopPreheader).
 pub const l_hoist: u32 = l_tlb + n_tlb;
 pub const n_hoist = 6;
-pub const l_vlo_base: u32 = l_hoist + n_hoist;
+/// Page-window addends of a self-loop (`ivPlan`), passes left in the
+/// window, and the deferred fill request (`fillExit`).
+pub const l_iv: u32 = l_hoist + n_hoist;
+pub const n_iv = 6;
+pub const l_iv_cnt: u32 = l_iv + n_iv;
+pub const l_fill: u32 = l_iv_cnt + 1;
+pub const l_fill_va: u32 = l_fill + 1;
+pub const l_vlo_base: u32 = l_fill_va + 1;
 pub const l_vhi_base: u32 = l_vlo_base + 16;
 pub const n_locals: u32 = l_vlo_base;
 pub const l_q: u32 = l_vhi_base + 16;
 pub const n_q = 8;
-pub const l_w: u32 = l_q + n_q;
+/// Preloaded v128 constants for FP level 1 (0, 2*minNormal f32x4, +Inf f32x4).
+pub const l_fpk: u32 = l_q + n_q;
+pub const n_fpk = 3;
+pub const l_w: u32 = l_fpk + n_fpk;
 pub const n_w = 8;
 pub const l_mxcsr: u32 = l_w + n_w;
 pub const n_locals_simd: u32 = l_mxcsr + 1;
