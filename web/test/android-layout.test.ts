@@ -608,7 +608,11 @@ test("stage: the start block is inside #left, the pill and the legal line outsid
 });
 
 test("overlay: the side panel over the stage ends above the bottom panel's tabs, and above the open bottom panel", () => {
-	assert.equal(benchRule('#android[data-layout="wide"][data-side="overlay"] .b-side').bottom, "calc(var(--status-h) + var(--tabs-h))");
+	const over = benchRule('#android[data-layout="wide"][data-side="overlay"] .b-side');
+	// Out of its grid area: an absolute grid item's area is its containing block, which would move it right of the rail
+	// and below the top bar by their sizes.
+	assert.deepEqual([over.position, over["grid-area"], over.top, over.left], ["absolute", "auto", "var(--top-h)", "var(--rail-w)"]);
+	assert.equal(over.bottom, "calc(var(--status-h) + var(--tabs-h))");
 	// Open, the bottom row is a third of the room between the bars (the grid's 2fr / 1fr).
 	assert.equal(benchRule('#android[data-layout="wide"][data-side="overlay"][data-bottom="open"] .b-side').bottom,
 		"calc(var(--status-h) + (100dvh - var(--top-h) - var(--status-h)) / 3)");
