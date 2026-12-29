@@ -30,7 +30,12 @@ export function PhoneName() {
 				</button>
 			</p>
 			{editing && (
-				<div className="b-name-edit">
+				// Esc on Save or Cancel cancels the edit, and the side panel's Esc skips it (the field's own stops there).
+				<div className="b-name-edit" onKeyDown={(e) => {
+					if (e.key !== "Escape") return;
+					e.preventDefault();
+					edit.cancel();
+				}}>
 					<NameInput edit={edit} className="field ph-input b-name-input" />
 					<NameNotes edit={edit} />
 					<div className="b-name-bar">

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// Keyboard order, with no DOM: a row of tabs' arrow keys (rovingStep, the bottom panel's tabs), and a grid panel's Tab
-// order by its rows (readingOrder, tabStep; the component measures the boxes).
+// Keyboard order, with no DOM: a row of tabs' arrow keys (rovingStep, the bottom panel's tabs), a menu's keys (menuKey,
+// the power key's), and a grid panel's Tab order by its rows (readingOrder, tabStep; the component measures the boxes).
 export type Box = { top: number; bottom: number; left: number };
 
 /**
@@ -46,4 +46,18 @@ export function rovingStep(at: number, n: number, key: string): number | null {
 	if (key === "ArrowRight") return at < 0 ? 0 : (at + 1) % n;
 	if (key === "ArrowLeft") return at < 0 ? n - 1 : (at + n - 1) % n;
 	return null;
+}
+
+/** What a key does in an open menu: the focus moves to item `to`, the focused item is chosen, or the menu closes. */
+export type MenuKey = { to: number } | "choose" | "close" | null;
+/**
+ * A key in an open menu of `n` items, the focus on item `at` (-1: none, the focus on its key): Down and Up move and
+ * wrap, Home and End go to the ends; Enter or Space chooses the focused item; Esc or Tab closes it; null: nothing.
+ */
+export function menuKey(at: number, n: number, key: string): MenuKey {
+	if (key === "Escape" || key === "Tab") return "close";
+	if (key === "Enter" || key === " ") return at < 0 ? null : "choose";
+	const along = key === "ArrowDown" ? "ArrowRight" : key === "ArrowUp" ? "ArrowLeft" : key === "Home" || key === "End" ? key : null;
+	const to = along === null ? null : rovingStep(at, n, along);
+	return to === null ? null : { to };
 }

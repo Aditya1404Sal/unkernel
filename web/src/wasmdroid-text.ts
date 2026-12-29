@@ -1116,7 +1116,11 @@ export const AI_MARKS = { linkOn: "link on", needs: "needs you", connecting: "co
 export const agentTileLabel = (mark: string | null) => (mark ? `${AI_LABEL}, AI ${mark}` : AI_LABEL);
 /** Off's name (#row-off), its aria-label too: below 640 px the button is its icon. */
 export const OFF_LABEL = "Off";
-/** Advanced's Turn off (#row-off): the same stop as Stop. */
+/** The key pill's power key (#row-power) and its menu: Lock screen, Restart Android (RESTART_LABEL), Turn off. */
+export const POWER_LABEL = "Power";
+export const LOCK_SCREEN_LABEL = "Lock screen";
+export const LOCK_SCREEN_NOTE = "Turns Android's screen off; Power, a touch or a key on the screen wakes it";
+/** The power menu's Turn off (#row-off): the same stop as Stop. */
 export const TURN_OFF_LABEL = "Turn off";
 export const TURN_OFF_NOTE = "Turns Android off and ends this session; reload the page to start it again";
 export const AI_MODE = "Let an AI use this phone";

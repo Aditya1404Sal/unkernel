@@ -124,10 +124,10 @@
 // output's state and stats. window.android (state, marks, facts, taps) is what the page saw, for a check driving it.
 // The page's UI (android-main.tsx, components/android/) is React, fed through the store of android-ui.ts: the status
 // lines, the toasts, what runs, the card of a visit that cannot run, the saved files, the CPU question. This module
-// takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-apk, #row-off, #apkfile,
-// #start, #retry, #copy-link, #save, #row-save, #row-download, #sync, #stop, #cpus, #load-file and #loadfile, the
-// welcome card's #continue-saved, #start-new and #delete-saved, the update and gone cards' #continue-old, #start-latest
-// and #delete-gone, and the downloads' #saved-download, #room-download and
+// takes the elements it drives by id (#fb, #log, #android, #row-back, #row-home, #row-apps, #row-power, #power-lock,
+// #row-apk, #row-off, #apkfile, #start, #retry, #copy-link, #save, #row-save, #row-download, #sync, #stop, #cpus,
+// #load-file and #loadfile, the welcome card's #continue-saved, #start-new and #delete-saved, the update and gone
+// cards' #continue-old, #start-latest and #delete-gone, and the downloads' #saved-download, #room-download and
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
 // .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
 // with their cards, so a click on the page is matched to them. The terminal's panel mounts its terminal in #term-host
@@ -164,7 +164,7 @@ import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
-import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents, screenPoint } from "./android-input.ts";
+import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents, screenLock, screenPoint } from "./android-input.ts";
 import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
@@ -183,7 +183,7 @@ import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
-	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
+	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -1799,7 +1799,7 @@ function cannotRun(kind: "no-webgl2" | "unserved", text: string) {
 }
 
 /** The buttons that need a machine. */
-const NEEDS_MACHINE = ["row-back", "row-home", "row-apps", "row-apk", "row-off", "sync", "stop"];
+const NEEDS_MACHINE = ["row-back", "row-home", "row-apps", "row-power", "row-apk", "row-off", "sync", "stop"];
 
 /** The screen of the visit's size: the display the machine is made with, the painter's and the canvas's size. */
 function useScreen(res: Res) {
@@ -3956,9 +3956,10 @@ const touch = new TouchScreen({
 // Ctrl and the wheel, and a trackpad's pinch, stay the browser's zoom. While a Save runs, no press, right click, wheel
 // step, key or Back and Home button reaches Android. No pointer lock: the visitor's pointer stays theirs.
 // Keyboard: while the canvas has focus (a press on the screen gives it). Whatever is held is released when the
-// window loses focus or the tab is hidden.
+// window loses focus or the tab is hidden. After Lock screen, a press or a key on the screen wakes it first.
 function inputs(vm: KernelHandle) {
 	inputVm = vm;
+	const display = screenLock((k) => void vm.exec("input", ["keyevent", k]).catch(() => {}));
 	/** The pointer whose press holds the finger. */
 	let active: number | null = null;
 	// 0..1 across the canvas's picture at the size it is drawn (its content box: the border left out).
@@ -3976,6 +3977,7 @@ function inputs(vm: KernelHandle) {
 	canvas.addEventListener("pointerdown", (e) => {
 		canvas.focus();
 		if (touch.saving) return;
+		display.wake();
 		if (e.pointerType === "mouse" && e.button === 2) {
 			agent.personInput("nav");
 			startProbe();
@@ -4019,7 +4021,10 @@ function inputs(vm: KernelHandle) {
 			if (!down && code !== KEY_CAPSLOCK) held.key(code, false);
 			return;
 		}
-		if (down) agent.personInput("key");
+		if (down) {
+			agent.personInput("key");
+			display.wake();
+		}
 		for (const [c, d] of keyEvents(code, down, e.getModifierState("CapsLock"), keys)) held.key(c, d);
 	};
 	document.addEventListener("keydown", onKey(true));
@@ -4044,6 +4049,11 @@ function inputs(vm: KernelHandle) {
 	$("row-back").onclick = nav(() => keyTap(KEY_BACK));
 	$("row-home").onclick = nav(() => keyTap(KEY_HOMEPAGE));
 	$("row-apps").onclick = nav(() => void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}));
+	// Power wakes a screen Lock screen turned off, else opens or closes its menu (PowerKey.tsx).
+	$("row-power").onclick = nav(() => {
+		if (!display.wake()) uiPower(!androidUi.get().bench.power);
+	});
+	$("power-lock").onclick = nav(display.lock);
 	// Off and Stop wait for a save that runs: the machine's end would cut the save short. The terminal's session ends
 	// with the machine at once (machineEnded: no END_SH to wait for), so Off is never held by it.
 	const stop = () => {

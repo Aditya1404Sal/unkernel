@@ -762,7 +762,7 @@ test("android.ts wires the session: the person's input points, the APK hook, eve
 	assert.match(src, /e\.button === 2\) \{\n\t\t\tagent\.personInput\("nav"\);\n\t\t\tstartProbe\(\);\n\t\t\ttouch\.input\(\{ kind: "context"/);
 	assert.match(src, /agent\.personInput\("touch"\);\n\t\tactive = e\.pointerId;/);
 	assert.match(src, /if \(!touch\.saving && px !== 0\) agent\.personInput\("touch"\);\n\t\ttouch\.input\(\{ kind: "wheel"/);
-	assert.match(src, /if \(down\) agent\.personInput\("key"\);\n\t\tfor \(const \[c, d\] of keyEvents/);
+	assert.match(src, /if \(down\) \{\n\t\t\tagent\.personInput\("key"\);\n\t\t\tdisplay\.wake\(\);\n\t\t\}\n\t\tfor \(const \[c, d\] of keyEvents/);
 	assert.match(src, /agent\.personInput\("nav"\);\n\t\tpress\(\);/);
 	for (const id of ["row-back", "row-home", "row-apps"]) assert.match(src, new RegExp(`\\$\\("${id}"\\)\\.onclick = nav\\(`), id);
 	assert.match(src, /onTake: \(\) => agent\.personInput\("file"\),/);

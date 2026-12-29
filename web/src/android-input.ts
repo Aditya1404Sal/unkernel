@@ -6,7 +6,7 @@
 // click is Back; the wheel is a wheel step, which the page sends as a short swipe at the pointer (wheelSwipe): a step
 // of the relative mouse's wheel (REL_WHEEL) scrolls too, but Android then shows its mouse pointer and scrolls what is
 // under that pointer, not under the visitor's. touchActions() and wheelSwipe() are the rules, and TouchScreen the finger
-// that follows them, without a DOM; android.ts feeds it the screen's Pointer Events.
+// that follows them, without a DOM; android.ts feeds it the screen's Pointer Events. screenLock(): Lock screen's wake.
 
 /** A pointer event on the screen; x and y are 0..1 from its left and top edges (outside it while captured). */
 export interface TouchInput {
@@ -230,4 +230,26 @@ export class ScreenKeys {
 	blur(): void {
 		for (const c of [...this.#down]) this.key(c, false);
 	}
+}
+
+/** A key event the page asks Android for (`input keyevent`): the screen off, or on again. */
+export type ScreenKey = "KEYCODE_SLEEP" | "KEYCODE_WAKEUP";
+/**
+ * The power key's Lock screen (lock: Android's screen goes off) and the wake after it: while the screen is off, the
+ * next press on the power key, a touch or a key on the screen sends the wake first (wake: true then, once).
+ */
+export function screenLock(send: (key: ScreenKey) => void) {
+	let off = false;
+	return {
+		lock: () => {
+			off = true;
+			send("KEYCODE_SLEEP");
+		},
+		wake: (): boolean => {
+			if (!off) return false;
+			off = false;
+			send("KEYCODE_WAKEUP");
+			return true;
+		},
+	};
 }

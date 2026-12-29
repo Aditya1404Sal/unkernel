@@ -2759,11 +2759,12 @@ once and runs in their order: `src/android-main.tsx` renders the page
 runs, so every element exists when that module takes it by id;
 `src/android-ui.ts` is the page's store, which `src/android.ts` feeds
 (the status lines at most once a frame; `web/test/android-ui.test.ts`).
-React renders `#row-back`, `#row-home`, `#row-apps`, `#row-apk`,
-`#row-off`, `#save`, `#sync`, `#stop` and
+React renders `#row-back`, `#row-home`, `#row-apps`, `#row-power`,
+`#row-apk`, `#row-off`, `#save`, `#sync`, `#stop` and
 `#cpus` once (`#cpus` disabled and `#save` hidden at first) and never
 writes their `disabled`, `hidden` or value again: `src/android.ts`
-does.
+does. An element `src/android.ts` wires with `.onclick` has no React
+`onClick`: React sets the `onclick` of an element that has one.
 `src/android.ts` is the page's machine (its
 header lists the URL parameters); `src/android-manifest.ts` holds its
 rules without a DOM
@@ -2855,9 +2856,17 @@ panel's rows, tiles and settings with their components.
     GPU or the phone cannot run it, a sentence in the outline's place. Under
     the phone the key pill (Back `#row-back`, Home `#row-home`, Apps
     `#row-apps`: a press takes no focus, so a focused screen keeps Esc as
-    Back and typing; its room is kept before Start, so the phone does not
-    move) and the legal line. An APK dragged over the page (`#android`'s
-    `drop` class) outlines the stage.
+    Back and typing; then a divider and Power `#row-power`, `PowerKey.tsx`;
+    its room is kept before Start, so the phone does not move) and the legal
+    line. A press on Power counts as the person's own, as Back does, and
+    opens its menu above it (`#power-menu`, mounted always and hidden while
+    closed): Lock screen `#power-lock` (`input keyevent KEYCODE_SLEEP`;
+    while the screen is off, the next press on Power, a touch or a key on
+    the screen first sends `KEYCODE_WAKEUP`, and that press of Power opens
+    no menu), Restart Android `#power-restart` (`#restart`'s question) and
+    Turn off `#row-off` (Off's stop, as in v12). Down and Up move, Enter
+    chooses, Esc closes it and the focus goes back to Power. An APK dragged
+    over the page (`#android`'s `drop` class) outlines the stage.
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
     `#tab-logcat`, Crashes `#tab-crashes` (its count), Terminal `#row-term`,
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
@@ -2942,10 +2951,10 @@ panel's rows, tiles and settings with their components.
     Full screen `#row-full`, Restart Android `#restart` (it asks first:
     `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`
     or Esc), Advanced `#advanced` (closed at first: Save snapshot `#save`,
-    Sync disk `#sync`, Stop `#stop`, Delete download `#delete-download`
-    with its question and Turn off `#row-off`, each a row with its icon and
-    what it does), Other phones (the same list) and New phone in a new tab
-    `#new-tab-phone`. Open here's reload opens Phones once the phone runs
+    Sync disk `#sync`, Stop `#stop` and Delete download `#delete-download`
+    with its question, each a row with its icon and what it does; Turn off
+    is the power key's), Other phones (the same list) and New phone in a new
+    tab `#new-tab-phone`. Open here's reload opens Phones once the phone runs
     (on a wide page; never a sheet in the phone layout), its toast then.
   - Files (`FilesPanel.tsx`): Add files `#files-add` (its input
     `#filesinput`, which the portal's tap opens too) and the phone's

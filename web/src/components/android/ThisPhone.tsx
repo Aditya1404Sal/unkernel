@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // This phone (the Phones panel while Android runs): its card (name, facts, save state, Save, Download, Share), the cards
-// those open, Full screen, Restart, then Advanced; every id android.ts takes stays. NewTabFoot: the panel's foot.
+// those open, Full screen, Restart, then Advanced (Turn off is the power key's). NewTabFoot: the panel's foot.
 import type { ReactNode } from "react";
-import { androidUi, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, askRestart, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { uptimeText } from "../../android-view.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, DOWNLOAD_TIP, FULL_SCREEN_LABEL, NEW_TAB_NOTE, NEW_TAB_PHONE, NO_STORAGE, RESTART_LABEL, RUNNING_ENDED,
-	RUNNING_STARTING, SAVE_LABEL, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, TURN_OFF_LABEL, TURN_OFF_NOTE, canDelete,
+	RUNNING_STARTING, SAVE_LABEL, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, canDelete,
 	deleteAsk, deleteDownloadNote, restartNote, savedAgo, thisAndroid, thisSetup,
 } from "../../wasmdroid-text.ts";
-import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, PowerIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
+import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import { PhoneName } from "./PhoneName.tsx";
 import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
@@ -55,7 +55,7 @@ export function ThisPhone() {
 			<SaveCard />
 			<div className="b-links">
 				<button id="row-full" type="button" className="b-link" onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={14} />{FULL_SCREEN_LABEL}</button>
-				<button id="restart" type="button" className="b-link" title={note} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={14} />{RESTART_LABEL}</button>
+				<button id="restart" type="button" className="b-link" title={note} onClick={askRestart}><RebootIcon size={14} />{RESTART_LABEL}</button>
 				<p className="b-note">{note}</p>
 			</div>
 			<p className="b-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
@@ -133,7 +133,6 @@ function Advanced() {
 					<AdvancedRow id="delete-download" icon={<TrashIcon size={16} />} name={DELETE_DOWNLOAD_LABEL} note={deleteDownloadNote(kept!.bytes)} danger
 						onClick={() => androidUi.set({ confirmDelete: "settings", noStorage: false })} />
 				))}
-				<AdvancedRow id="row-off" icon={<PowerIcon size={16} />} name={TURN_OFF_LABEL} note={TURN_OFF_NOTE} />
 			</div>
 		</>
 	);

@@ -64,7 +64,7 @@ import {
 } from "../src/android-ui.ts";
 
 /** The workbench as the store makes it: nothing open, the bottom panel closed on Logcat. */
-const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null };
+const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false };
 const resetBench = () => {
 	setTermApi(null);
 	androidUi.set({ bench: BENCH_START, layout: "stack", column: 0, runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });

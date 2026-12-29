@@ -3,11 +3,11 @@
 // The android page's UI state: one store (store.ts createStore) that android.ts feeds through the setters below and
 // the page's components (components/android/) read with useAndroidUi. android.ts keeps its own records (state,
 // marks, facts: window.android) and the DOM properties it sets by id (.disabled of #row-back, #row-home, #row-apps,
-// #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of #row-save,
-// #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at first) and never
-// writes those properties again, so a render never undoes a write of android.ts. Save my phone (#row-save) is the
-// store's: shown with canSave, disabled once the session ended, aria-disabled while a save runs (its focus stays;
-// android.ts ignores its clicks then). A share's cards (share, receive)
+// #row-power, #row-apk, #row-off, #sync and #stop, .hidden of #save; #cpus's options, value and disabled; .onclick of
+// #row-save, #row-download and #row-share): React renders those elements once (#cpus disabled and #save hidden at
+// first) and never writes those properties again, so a render never undoes a write of android.ts. Save my phone
+// (#row-save) is the store's: shown with canSave, disabled once the session ended, aria-disabled while a save runs
+// (its focus stays; android.ts ignores its clicks then). A share's cards (share, receive)
 // and its questions are android.ts's to set, and their buttons its to wire; a share that sends holds a reload
 // (reloadWith: SHARE_HOLDS).
 // The browser's saved phone (savedPhone), Recent's card (welcome) and the update or gone card (oldSave) are
@@ -28,12 +28,12 @@
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
 // has claimed it (tab-phone.ts); the number comes first (uiPhoneNumber), and names the tab's start mark.
-// What the workbench has open is one record, bench (uiPanel, uiBottom): the side panel, one at a time (Phones, Files,
-// Debug, AI, Internet, Settings; More in the phone layout), and the bottom panel's tab; the openers of v12's parts
-// (uiPhonesOpen, uiDebugOpen, uiAgentPanel, uiFiles, showTerm, openMore) and their views (phonesShown, debugShown,
-// agentShown, filesShown, termShown) read and write it. The saved-phones drawer's rows (uiPhones) and its actions
-// (setPhonesApi) are android.ts's, which PhonesDrawer.tsx calls through phonesApi. The AI panel reaches the AI's session
-// and the link through agentApi and agentLinkApi, as termApi.
+// What the workbench has open is one record, bench (uiPanel, uiBottom, uiPower): the side panel, one at a time (Phones,
+// Files, Debug, AI, Internet, Settings; More in the phone layout), the bottom panel's tab and the power key's menu (its
+// items: powerItems); the openers of v12's parts (uiPhonesOpen, uiDebugOpen, uiAgentPanel, uiFiles, showTerm, openMore)
+// and their views (phonesShown, debugShown, agentShown, filesShown, termShown) read and write it. The saved-phones
+// drawer's rows (uiPhones) and its actions (setPhonesApi) are android.ts's, which PhonesDrawer.tsx calls through
+// phonesApi. The AI panel reaches the AI's session and the link through agentApi and agentLinkApi, as termApi.
 import { useSyncExternalStore } from "react";
 import type { AgentLink, LinkRow, LinkUi } from "./agent-link.ts";
 import type { AgentNet } from "./agent-net.ts";
@@ -63,7 +63,8 @@ import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
 import { relayDown, relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
-	AFTER_SWITCH, AI_MARKS, LINK_ROWS, MB, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices, savedRow, savingRow, switchingTitle,
+	AFTER_SWITCH, AI_MARKS, LINK_ROWS, LOCK_SCREEN_LABEL, MB, RESTART_LABEL, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, TURN_OFF_LABEL, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices,
+	savedRow, savingRow, switchingTitle,
 	type FilesTab, type Kept, type ResChoice,
 } from "./wasmdroid-text.ts";
 import { resOf, type Circle, type Res, type Variant } from "./wasmdroid-visit.ts";
@@ -231,7 +232,8 @@ export type NoticeId = "relay-down" | "android-error" | "fresh" | "saved" | "las
 /**
  * What the workbench has open, its one record: the side panel (null: none), the bottom panel's tab and whether it is
  * open, how the side panel meets the stage (chooseBench), whether the bell holds the notices (their stack hidden), the
- * notices closed until their cause comes again, and the command list or the shortcuts list over the page.
+ * notices closed until their cause comes again, the command list or the shortcuts list over the page, and the power
+ * key's menu (PowerKey.tsx).
  */
 export interface BenchUi {
 	panel: BenchPanel | null;
@@ -241,6 +243,7 @@ export interface BenchUi {
 	bell: boolean;
 	closed: readonly NoticeId[];
 	palette: "commands" | "keys" | null;
+	power: boolean;
 }
 
 export interface AndroidUi {
@@ -434,7 +437,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
-	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -994,6 +997,28 @@ export function uiBottomToggle(t: BottomTab) {
 }
 /** Opens the command list or the shortcuts list (null: neither). */
 export const uiPalette = (palette: BenchUi["palette"]) => androidUi.set((s) => ({ bench: { ...s.bench, palette } }));
+/** Opens or closes the power key's menu (android.ts: a press on the key; PowerKey.tsx: a pick, Esc, a press outside). */
+export const uiPower = (power: boolean) => androidUi.set((s) => (s.bench.power === power ? {} : { bench: { ...s.bench, power } }));
+/** An item of the power key's menu: its name and whether it takes a press now. */
+export interface PowerItem {
+	id: "lock" | "restart" | "off";
+	label: string;
+	enabled: boolean;
+}
+const powerMenu = (lock: boolean): readonly PowerItem[] => [
+	{ id: "lock", label: LOCK_SCREEN_LABEL, enabled: lock },
+	{ id: "restart", label: RESTART_LABEL, enabled: true },
+	{ id: "off", label: TURN_OFF_LABEL, enabled: true },
+];
+/** One list per state, so a selector of it keeps its reference. */
+const POWER_MENUS = [powerMenu(false), powerMenu(true)] as const;
+/**
+ * The power key's menu, in order. Lock screen needs a phone that takes keys (touchable, not ended, no save running);
+ * Restart Android asks first (askRestart); Turn off is always on here: its disabled is android.ts's (NEEDS_MACHINE).
+ */
+export const powerItems = (s: AndroidUi): readonly PowerItem[] => POWER_MENUS[s.runningSince !== null && !s.ended && !s.saving ? 1 : 0];
+/** Restart Android (This phone's #restart, the power menu's #power-restart): its question first (RestartQuestion.tsx). */
+export const askRestart = () => androidUi.set({ restartAsk: {} });
 /** The status bar's bell: hides the notices' stack behind it, or shows it again. */
 export const uiBell = () => androidUi.set((s) => ({ bench: { ...s.bench, bell: !s.bench.bell } }));
 /** Closes notice `id` until its cause comes again. */

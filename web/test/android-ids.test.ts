@@ -114,7 +114,7 @@ test("About and What's new give the focus back to their opener on close, else to
 	assert.equal(component("BrandRow.tsx").match(/openedBy\(e\.currentTarget\);/g)?.length, 2);
 });
 
-test("Settings' Help and This phone's Advanced are today's controls; Advanced keeps its ids, Turn off its last row", () => {
+test("Settings' Help and This phone's Advanced are today's controls; Advanced keeps its ids, Turn off is the power key's", () => {
 	const settings = component("SettingsPanel.tsx");
 	const at = settings.indexOf('<nav className="cc-links" aria-label="Help">');
 	const nav = settings.slice(at, settings.indexOf("</nav>", at));
@@ -124,9 +124,8 @@ test("Settings' Help and This phone's Advanced are today's controls; Advanced ke
 	assert.ok(!settings.includes("delete-download") && !settings.includes("row-off"), "This phone's, not Settings'");
 	const phone = component("ThisPhone.tsx");
 	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
-	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download", "row-off"]);
+	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download"]);
 	assert.match(adv, /<AdvancedRow id="save"[^\n]*\bhidden\b/);
-	assert.match(adv, /<AdvancedRow id="row-off" icon=\{<PowerIcon size=\{16\} \/>\} name=\{TURN_OFF_LABEL\} note=\{TURN_OFF_NOTE\} \/>/);
 	// Advanced is folded at first and hidden, never unmounted, while folded.
 	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
 	// Each row is the button: its name and its note (the button's description) inside it.
@@ -973,7 +972,7 @@ function idWhy(id: string): string | null {
 /** The ids android.ts and the other modules take by id, and the frame's hosts and tabs. */
 const TAKEN_BY_ID = [
 	"fb", "log", "row-apk", "apkfile", "android", "loadfile", "load-file", "cpus", "start", "ts", "retry", "copy-link", "copy-link-text", "boot-fresh", "download-again",
-	"term-host", "row-back", "row-home", "row-apps", "row-off", "sync", "stop", "save", "row-save", "row-download", "android-report-open", "filesinput",
+	"term-host", "row-back", "row-home", "row-apps", "row-power", "power-lock", "row-off", "sync", "stop", "save", "row-save", "row-download", "android-report-open", "filesinput",
 	"rail-phones", "row-files", "row-debug", "row-ai", "rail-net", "settings",
 	"phones-panel", "files-panel", "debug-panel", "ai-panel", "net-panel", "android-settings",
 	"tab-logcat", "tab-crashes", "row-term", "tab-steps", "tab-transfers",
@@ -1009,6 +1008,16 @@ export function Uses() { return <Shell><Host on={false}><p id="fake-in-host" /><
 		assert.equal(mountedWhy(card), null, card);
 		for (const id of ids) assert.equal(idAttrs(id).length, 1, id);
 	}
+});
+
+test("ids: #row-power, #power-menu, #power-lock, #power-restart, #row-off rendered once from the first paint", () => {
+	// The menu and its items are on the page while it is closed (hidden): android.ts wires them once, at the machine's start.
+	for (const id of ["row-power", "power-menu", "power-lock", "power-restart", "row-off"]) {
+		assert.equal(idWhy(id), null, id);
+		assert.deepEqual(idAttrs(id).map(([f]) => f), ["PowerKey.tsx"], id);
+	}
+	assert.equal(mountedWhy("PowerKey"), null);
+	assert.deepEqual(elementsNamed("PowerKey").map(([f]) => f), ["Stage.tsx"]);
 });
 
 test("names: the rail is Panels, the side panel its own name; the top bar's links are About, Source, What's new", () => {
@@ -1091,7 +1100,7 @@ test("phones: before Start the panel shows the receive card first, then Recent, 
 	assert.match(panel, /<div className="b-group b-landing-only" hidden=\{!landing\}>/);
 });
 
-test("this phone: the card shows the name (editable), Android, Setup, Running, the save state, Save, Download, Share; Full screen and Restart; Advanced folded with Save snapshot, Sync disk, Stop, Delete download and Turn off; Other phones; New phone in a new tab", () => {
+test("this phone: the card shows the name (editable), Android, Setup, Running, the save state, Save, Download, Share; Full screen and Restart; Advanced folded with Save snapshot, Sync disk, Stop and Delete download; Other phones; New phone in a new tab", () => {
 	const phone = component("ThisPhone.tsx");
 	const card = phone.slice(phone.indexOf('<section className="b-card b-this" aria-label={THIS_PHONE}>'), phone.indexOf("</section>", phone.indexOf('<section className="b-card b-this"')));
 	assert.ok(card.length > 0, "This phone's card");
@@ -1107,17 +1116,17 @@ test("this phone: the card shows the name (editable), Android, Setup, Running, t
 	assert.match(name, /<p id="phone-name" className="b-phone-name" hidden=\{editing\}>/);
 	assert.match(name, /<NameInput edit=\{edit\} className="field ph-input b-name-input" \/>/);
 	assert.match(name, /useNameEdit\(tab\?\.name \?\? "", tab\?\.v \?\? DEFAULT_ANDROID, taken, renameTabPhone,/);
-	// Full screen and Restart under the card; then Advanced, folded, its rows in order with Turn off last.
+	// Full screen and Restart under the card; then Advanced, folded, its rows in order (Turn off is the power key's).
 	ordered(phone, ["</section>", 'id="row-full"', 'id="restart"', "<Advanced />"]);
 	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
-	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download", "row-off"]);
-	for (const n of ['name="Save snapshot"', 'name="Sync disk"', 'name="Stop"', "name={DELETE_DOWNLOAD_LABEL}", "name={TURN_OFF_LABEL}"]) assert.ok(adv.includes(n), n);
+	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download"]);
+	for (const n of ['name="Save snapshot"', 'name="Sync disk"', 'name="Stop"', "name={DELETE_DOWNLOAD_LABEL}"]) assert.ok(adv.includes(n), n);
 	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
 	// Then Other phones and, at the foot, New phone in a new tab.
 	ordered(component("PhonesPanel.tsx"), ["<ThisPhone />", "<PhonesDrawer />", "<NewTabFoot hidden={landing} />"]);
 	assert.match(phone, /<a id="new-tab-phone" className="b-btn small" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	// Rendered once from the first paint (hidden while they do not apply).
-	for (const id of ["row-save", "row-download", "row-full", "restart", "advanced", "android-advanced", "save", "sync", "stop", "row-off", "new-tab-phone"]) assert.equal(idWhy(id), null, id);
+	for (const id of ["row-save", "row-download", "row-full", "restart", "advanced", "android-advanced", "save", "sync", "stop", "new-tab-phone"]) assert.equal(idWhy(id), null, id);
 });
 
 test("this phone: the name card, the card after a save and the share sender's card open inside the panel", () => {
@@ -1149,6 +1158,15 @@ test("names: This phone's name and a drawer row's Rename are one edit (useNameEd
 		for (const own of ["nameProblem(", "NAME_RULE_TEXT", "setErr(", 'className="ph-rule"', "<input "]) assert.ok(!src.includes(own), `${f} has its own ${own}`);
 	}
 	assert.match(row, /const edit = useNameEdit\(row\.name, row\.key\.v, names, \(n\) => phonesApi\(\)\?\.rename\(row\.key, n\) \?\? Promise\.resolve\(null\), \(\) => end\(renameBtn\)\);/);
+});
+
+test("this phone: Esc on the name edit's Save or Cancel cancels the edit, not the panel", () => {
+	// The field's Esc stops at the field; the buttons' Esc reaches the edit's box, which cancels it and marks the key
+	// taken, so the side panel's Esc (which skips a taken one) leaves Phones open.
+	const name = component("PhoneName.tsx");
+	assert.match(name, /<div className="b-name-edit" onKeyDown=\{\(e\) => \{\n\t+if \(e\.key !== "Escape"\) return;\n\t+e\.preventDefault\(\);\n\t+edit\.cancel\(\);\n\t+\}\}>/);
+	ordered(name, ['<div className="b-name-edit"', "<NameInput ", ">{SAVE_LABEL}</button>", ">{CANCEL_LABEL}</button>"]);
+	assert.match(component("SidePanel.tsx"), /if \(e\.key !== "Escape" \|\| e\.defaultPrevented\) return;/);
 });
 
 test("phones: the panel's foot is Load from file · about 400 MB once, before Start only, its ids rendered once", () => {
