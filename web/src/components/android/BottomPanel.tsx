@@ -9,7 +9,7 @@ import {
 	agentOf, agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
 	useAndroidUi, type BottomTab,
 } from "../../android-ui.ts";
-import { AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
+import { AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { TermPanel } from "./TermPanel.tsx";
@@ -58,13 +58,13 @@ const clockOf = (at: number) => {
 	return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 };
 
-/** The AI's steps, newest first: the newest tinted, the person's own acts in green. */
+/** The AI's steps, newest first: the newest marked new when the AI made it (its step, or asking to connect). */
 function Steps() {
 	const steps = useAndroidUi((s) => agentOf(s).steps);
 	if (steps.length === 0) return <p className="b-mono b-empty">{AI_NO_STEPS}</p>;
 	return (
 		<ol className="b-steps" reversed>
-			{steps.map((s, i) => <li key={s.id} data-by={s.by} data-new={i === 0 || undefined}><time>{clockOf(s.at)}</time><span>{s.text}</span></li>)}
+			{steps.map((s, i) => <li key={s.id} data-by={s.by} data-new={(i === 0 && (s.by === "ai" || s.text === LINK_ROWS.asked)) || undefined}><time>{clockOf(s.at)}</time><span>{s.text}</span></li>)}
 		</ol>
 	);
 }

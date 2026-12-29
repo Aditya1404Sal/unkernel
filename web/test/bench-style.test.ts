@@ -100,10 +100,21 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 const SIGNALS: Record<string, string[]> = {
 	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
 	"--ok-text": ['#android .b-steps li[data-by="person"]'],
-	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", '#android .b-steps li[data-new]:not([data-by="person"])'],
+	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]"],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]'],
 };
+
+test("touch: the AI link's Copy and fold titles keep their target size", () => {
+	const media = /@media \(pointer: coarse\) \{([\s\S]*?)\n\}/.exec(bench)?.[1] ?? "";
+	const coarse = rules(media);
+	/** A selector's ids and classes (with attributes and pseudo-classes), as one number. */
+	const weight = (sel: string) => (sel.match(/#[\w-]+/g)?.length ?? 0) * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0) * 10;
+	const copy = coarse.find((r) => r.sel.includes(".ai-link .b-btn"));
+	assert.equal(copy?.decls.height, "var(--hit)");
+	assert.ok(weight(copy.sel) > weight("#android .b-btn.small"), `${copy.sel} out-ranks the small button`);
+	assert.equal(coarse.find((r) => r.sel === "#android .ai-fold > summary")?.decls["min-height"], "var(--hit)");
+});
 
 test("signals: one colour per meaning", () => {
 	const sheets: Array<[string, Rule[]]> = [["bench.css", all], ["android.css", rules(strip(text("src/android.css")))]];

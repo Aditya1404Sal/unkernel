@@ -59,7 +59,7 @@ import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, s
 import {
 	agentCopy, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
-import { AI_LINK_NOTE, AI_MARKS, AI_NET, AI_SEES_TEXT, agentTileLabel } from "../src/wasmdroid-text.ts";
+import { AI_LINK_NOTE, AI_MARKS, AI_NET, AI_SEES_TEXT, LINK_ROWS, SESSION_ROWS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import {
 	crashTabShown, filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
@@ -1709,15 +1709,26 @@ test("ai: Copy puts the whole link on the clipboard and the page shows only its 
 test("steps: the newest step is tinted, the person's acts are green, text is plain", async (t) => {
 	t.after(resetAgent);
 	bigRun();
+	/** The rows drawn: who made each, whether it is tinted, what it holds. */
+	const rows = async () => [...(await drawn("BottomPanel")).matchAll(/<li ([^>]*)>(.*?)<\/li>/g)].map((r) => ({ by: /data-by="(\w+)"/.exec(r[1]!)?.[1], tinted: r[1]!.includes("data-new"), html: r[2]! }));
+	const tints = async () => (await rows()).map((r) => r.tinted);
 	uiAgentStep(0, "You accepted", "person");
 	uiAgentStep(0, 'Tap "<b>made-up</b>"', "ai");
-	const html = await drawn("BottomPanel");
-	const rows = [...html.matchAll(/<li ([^>]*)>(.*?)<\/li>/g)];
-	assert.deepEqual(rows.map((r) => [/data-by="(\w+)"/.exec(r[1]!)?.[1], r[1]!.includes("data-new")]), [["ai", true], ["person", false]]);
-	assert.match(rows[0]![2]!, /^<time>\d\d:\d\d:\d\d<\/time><span>Tap &quot;&lt;b&gt;made-up&lt;\/b&gt;&quot;<\/span>$/);
-	assert.match(rows[1]![2]!, /<span>You accepted<\/span>$/);
+	const got = await rows();
+	assert.deepEqual(got.map((r) => [r.by, r.tinted]), [["ai", true], ["person", false]], "the AI's newest step is tinted");
+	assert.match(got[0]!.html, /^<time>\d\d:\d\d:\d\d<\/time><span>Tap &quot;&lt;b&gt;made-up&lt;\/b&gt;&quot;<\/span>$/);
+	assert.match(got[1]!.html, /<span>You accepted<\/span>$/);
+	// Blue means the AI: a newest row of the person's, or of a link that failed, has no tint.
+	uiAgentStep(0, SESSION_ROWS.stopped, "person");
+	assert.deepEqual(await tints(), [false, false, false], "a person's newest row");
+	for (const failed of [LINK_ROWS.dropped, LINK_ROWS.noPath]) {
+		uiAgentStep(0, failed, "link");
+		assert.ok((await tints()).every((x) => !x), failed);
+	}
+	uiAgentStep(0, LINK_ROWS.asked, "link");
+	assert.deepEqual((await tints()).slice(0, 2), [true, false], "the AI asking to connect");
 	const css = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
-	assert.match(css, /\n#android \.b-steps li\[data-new\] \{[^}]*var\(--ai\)/);
+	assert.match(css, /\n#android \.b-steps li\[data-new\] \{ color: var\(--ai\); background: [^}]*var\(--ai\)/);
 	assert.match(css, /\n#android \.b-steps li\[data-by="person"\] \{[^}]*var\(--ok-text\)/);
 });
 

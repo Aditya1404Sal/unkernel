@@ -377,15 +377,14 @@
 /* Logcat's column: its log box (.dbg-log, flex 1 1 0) takes the pane's height, so it scrolls itself to the newest line. */
 #android .b-pane[data-pane="logcat"] { display: flex; flex-direction: column; gap: 10px; }
 #android .b-empty { color: var(--dim); }
-/* The AI's steps: the time and the step in mono, newest first; the newest on a soft blue (its words blue, unless the
-   person's), the person's own acts in green. */
+/* The AI's steps: the time and the step in mono, newest first; the newest on a soft blue when the AI made it, the
+   person's own acts in green. */
 #android .b-steps { margin: -3px -12px; padding: 0; list-style: none; font: 400 11.5px/1.75 var(--font-mono); color: var(--muted); }
 #android .b-steps li { display: flex; gap: 10px; padding: 0 12px; }
 #android .b-steps time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 #android .b-steps span { min-width: 0; overflow-wrap: anywhere; }
 #android .b-steps li[data-by="person"] { color: var(--ok-text); }
-#android .b-steps li[data-new] { background: color-mix(in srgb, var(--ai) 9%, transparent); }
-#android .b-steps li[data-new]:not([data-by="person"]) { color: var(--ai); }
+#android .b-steps li[data-new] { color: var(--ai); background: color-mix(in srgb, var(--ai) 9%, transparent); }
 #android[data-layout="stack"] .b-pane {
 	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;
 	border-top: 1px solid var(--line); background: var(--panel);
@@ -435,6 +434,11 @@
 :root[data-theme="dark"] #android .b-btn.primary {
 	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
 	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6);
+}
+/* Touch: the AI panel's Copy and fold titles (AgentPanel.tsx). */
+@media (pointer: coarse) {
+	#android .ai-link .b-btn.small { height: var(--hit); }
+	#android .ai-fold > summary { min-height: var(--hit); }
 }
 
 /* Start: the large primary, its Enter key cap at the right end. */

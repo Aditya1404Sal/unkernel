@@ -1063,7 +1063,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 /* Touch: 40 px for the panel's buttons and the relay line's. */
 .dbg-status .dbg-recheck { position: relative; }
 .dbg-status .dbg-recheck::before { content: ""; position: absolute; inset: -11px -8px; }
-@media (pointer: coarse) { :is(.ai-link .b-btn, .ai-pane .btn, .ai-pane .relay-os button) { height: var(--hit); } }
+@media (pointer: coarse) { :is(.ai-pane .btn, .ai-pane .relay-os button) { height: var(--hit); } }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
 .android-details .alert-msg { text-align: left; }
