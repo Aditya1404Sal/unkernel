@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// A saved phone's name: the made-up ones, the rule a name follows, and names kept apart within a version.
+// A saved phone's name: the made-up ones, the rule a name follows, names kept apart within a version, and a name
+// field's Save (nameSaver).
 
 import type { AndroidVersion } from "./android-versions.ts";
 import { nameTaken } from "./wasmdroid-text.ts";
@@ -27,6 +28,28 @@ export function nameProblem(value: string, v: AndroidVersion, taken: readonly st
 	const name = value.trim();
 	if (!NAME_OK.test(name)) return { rule: true };
 	return isTaken(name, taken) ? { taken: nameTaken(v) } : { name };
+}
+
+/** What a name field's Save did: closed it (the same name, or renamed), sent it back to the field, said why not, or nothing. */
+export type NameSaved = { kind: "end" } | { kind: "field" } | { kind: "why"; why: string } | { kind: "busy" };
+/**
+ * A name field's Save (This phone's name, a drawer row's Rename): `problem` (nameProblem of the field) against the
+ * `current` name; `rename` renames, or says why not. One at a time: another Save while one runs does nothing.
+ */
+export function nameSaver() {
+	let busy = false;
+	return async (problem: ReturnType<typeof nameProblem>, current: string, rename: (name: string) => Promise<string | null>): Promise<NameSaved> => {
+		if (busy) return { kind: "busy" };
+		if (!("name" in problem)) return { kind: "field" };
+		if (problem.name === current) return { kind: "end" };
+		busy = true;
+		try {
+			const why = await rename(problem.name);
+			return why ? { kind: "why", why } : { kind: "end" };
+		} finally {
+			busy = false;
+		}
+	};
 }
 
 /** A file's or a share's name: trimmed and within the rule, else null. */

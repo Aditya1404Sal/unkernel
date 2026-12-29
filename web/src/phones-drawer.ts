@@ -145,15 +145,17 @@ export function openTarget(
 /** The list is open: as folded or opened by hand (`toggled`), else open while it has rows. */
 export const foldOpen = (toggled: boolean | null, rows: number): boolean => toggled ?? rows > 0;
 /**
- * When the tab's phone was last saved (ms; the status bar's and This phone's savedAgo): its row's save, or this tab's
- * newer save card's; null while it is not saved, or no time of its save is known yet.
+ * When the tab's phone was last saved (ms; the status bar's and This phone's savedAgo): its row's save, the browser's
+ * saved phone when it is this one (the list not read yet), or this tab's newer save card's; "unknown" while it is saved
+ * and no time of its save is known; null while it is not saved.
  */
-export function tabSavedAt(s: Pick<AndroidUi, "tab" | "phones" | "savedCard">): number | null {
+export function tabSavedAt(s: Pick<AndroidUi, "tab" | "phones" | "savedCard" | "savedPhone">): number | "unknown" | null {
 	const t = s.tab;
 	if (!t?.saved) return null;
 	const row = s.phones.groups.find((g) => g.v === t.v)?.rows.find((r) => r.key.id === t.id);
-	const times = [row?.made, s.savedCard?.made].map((m) => Date.parse(m ?? "")).filter((n) => !Number.isNaN(n));
-	return times.length ? Math.max(...times) : null;
+	const own = s.savedPhone?.id === t.id && s.savedPhone.android === t.v ? s.savedPhone.made : undefined;
+	const times = [row?.made, own, s.savedCard?.made].map((m) => Date.parse(m ?? "")).filter((n) => !Number.isNaN(n));
+	return times.length ? Math.max(...times) : "unknown";
 }
 /** The Continue card's Choose another phone: while version `v` (the card's) has two or more saved phones. */
 export const choosesAnother = (groups: readonly DrawerGroup[], v: AndroidVersion | null): boolean =>

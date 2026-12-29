@@ -38,10 +38,11 @@ export function statusRelay(use: RelayUse): string {
 	if (use.kind === "local") return "relay · this computer";
 	return "no internet";
 }
-export const STATUS_UNSAVED = "not saved";
-/** This phone's save state at `now` (ms): "not saved" without a save (`savedAt` null), else how long ago it was made. */
-export function savedAgo(now: number, savedAt: number | null): string {
+export const STATUS_SAVED = "saved", STATUS_UNSAVED = "not saved";
+/** This phone's save state at `now` (ms): "not saved" without a save (`savedAt` null), "saved" when its time is not known, else how long ago it was made. */
+export function savedAgo(now: number, savedAt: number | "unknown" | null): string {
 	if (savedAt === null) return STATUS_UNSAVED;
+	if (savedAt === "unknown") return STATUS_SAVED;
 	const s = (now - savedAt) / 1000;
 	if (s < 60) return "saved just now";
 	if (s < 3600) return `saved ${Math.floor(s / 60)} min ago`;
@@ -281,6 +282,8 @@ export const COPY_FALLBACK = "If your copy did not download, take it here:";
 export const DOWNLOAD_FIRST = "Download a copy first";
 /** Before Start: a downloaded copy (a .wasmdroid file) becomes the browser's saved phone and continues. */
 export const LOAD_FILE_LABEL = "Load from file";
+/** After Load from file at the Phones panel's foot: what a phone downloads, once. */
+export const LOAD_FILE_ONCE = "about 400 MB once";
 /** Beside the Load from file button on the landing, when nothing is saved in this browser. */
 export const LOAD_FILE_HINT = "Have a downloaded phone? Open its .wasmdroid file, or drop it on this page.";
 /** The question when the phone's screen size is switched (`size`: the switch's label, 480p to 1440p). */

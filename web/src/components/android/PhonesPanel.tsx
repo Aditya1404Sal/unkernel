@@ -5,7 +5,7 @@
 import { useAndroidUi } from "../../android-ui.ts";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
-import { CPUS_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
+import { CPUS_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, LOAD_FILE_ONCE, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { CpuSeg } from "./CpuSeg.tsx";
@@ -63,6 +63,7 @@ function LoadFile({ hidden }: { hidden: boolean }) {
 				<button id="load-file" type="button" className={asButton ? "btn btn-sm" : "cc-link"} disabled={!canLoad} aria-busy={loading || undefined} aria-describedby={asButton ? "load-file-hint" : undefined}>
 					{asButton && <UploadIcon size={16} />}{LOAD_FILE_LABEL}
 				</button>
+				<span className="b-note b-load-once">· {LOAD_FILE_ONCE}</span>
 				{asButton && <p id="load-file-hint" className="android-load-hint">{LOAD_FILE_HINT}</p>}
 			</div>
 			<input id="loadfile" type="file" accept={FILE_EXT} hidden />

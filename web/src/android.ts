@@ -2329,7 +2329,7 @@ async function main() {
 		if (newest && isSaved(newest.saved)) {
 			// The deleted page offers no Continue (Download again reloads), so `mine` and `slower` are the next load's.
 			const m = newest.saved.manifest;
-			uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: false, slower: null });
+			uiSavedPhone({ id: newest.key.id, made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: false, slower: null });
 			facts.saved = { made: m.made, bytes: m.bytes, release: m.release, offered: false };
 		}
 		if (out.kind === "deleted") {
@@ -2467,7 +2467,7 @@ async function main() {
 	if (saved) {
 		const m = saved.manifest, offers = !other && (how === "card" || how === "continue");
 		cardKey = entry!.key;
-		uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
+		uiSavedPhone({ id: entry!.key.id, made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: !other, slower: coresNote(m.cpus, cpuWish.cores) });
 		const savedRecord: Record<string, unknown> = { made: m.made, bytes: m.bytes, release: m.release, offered: offers, ...(other ? { other: other.message } : {}) };
 		facts.saved = savedRecord;
 		// Its release may run it: the store keeps its set until the card is answered (a new phone here ends that too).
@@ -3377,7 +3377,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 					status("save", `saved in this browser in ${said(m)}`);
 					uiSavedCard({ bytes: m.bytes, made: m.made });
 					// The browser's saved phone is this one now (Restart's note and Delete name it).
-					uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: null });
+					uiSavedPhone({ id: tabKey.id, made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: null });
 					uiUnreadable(null);
 					if (kind === "download") download = async () => { await downloadSaved(m.made); };
 					if (sf) share = () => phone.withLock(() => sendSaved(m.made, sf), holds);
@@ -3542,7 +3542,7 @@ function offerSaved(r: Saved, gpu?: Promise<GpuCheck | null>) {
 	uiOldSave(null);
 	uiUnreadable(null);
 	offeredGpu = gpu ?? checkGpuAgainst(glUrl!, m.gpuSaved).catch(() => null);
-	uiSavedPhone({ made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
+	uiSavedPhone({ id: tabKey.id, made: m.made, bytes: m.bytes, cpus: m.cpus, memoryMiB: m.memoryMiB, width: m.display.width, height: m.display.height, android: version, mine: true, slower: coresNote(m.cpus, cpuWish.cores) });
 	uiWelcome({ note: null });
 }
 /** A loaded or received phone (`r`, the tab's now) offered on the welcome card with its GPU check, and on the landing continued at once (true). */

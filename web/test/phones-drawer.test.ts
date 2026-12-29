@@ -19,7 +19,7 @@ import {
 	type DrawerRow,
 } from "../src/phones-drawer.ts";
 import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
-import { AGENT_PHONE_LINE, OPEN_LEGACY_TIP, OTHER_PHONES_LABEL, PHONES_LABEL, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
+import { AGENT_PHONE_LINE, OPEN_LEGACY_TIP, OTHER_PHONES_LABEL, PHONES_LABEL, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere, savedAgo } from "../src/wasmdroid-text.ts";
 import { fakeLocks, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
@@ -400,18 +400,24 @@ test("drawer: every row action of v12 (Open, Open in a new tab, Rename, Download
 	assert.deepEqual([openTarget(r(""), saved, "this", true), openTarget(r("", "16"), saved, "this", true)], ["start", "new-tab"]);
 });
 
-test("status: the save state is this phone's last save: its row's time, or a newer save card's; never another phone's", () => {
+test("status: the save state is this phone's last save: its row's time, its saved phone's or a newer save card's; never another phone's; \"unknown\" only when no time is known", () => {
 	const tab = { n: 1, v: "17" as const, id: A, name: "x", saved: true };
 	const rowOf = (id: string, made: string | null): DrawerRow =>
 		({ key: { v: "17", id }, name: id, made, bytes: null, setup: "", apps: null, run: "", unreadable: null, release: "this", href: null, known: true });
 	const groups = [{ v: "17" as const, rows: [rowOf(B, "2026-12-29T11:00:00Z"), rowOf(A, "2026-12-29T09:30:00Z")] }];
-	const at = (s: Partial<Parameters<typeof tabSavedAt>[0]>) => tabSavedAt({ tab, phones: { groups, toast: null }, savedCard: null, ...s });
+	const savedOf = (id: string, made: string) => ({ id, made, bytes: 1, cpus: 4, memoryMiB: 2048, width: 1080, height: 1920, android: "17" as const, mine: true, slower: null });
+	const at = (s: Partial<Parameters<typeof tabSavedAt>[0]>) => tabSavedAt({ tab, phones: { groups, toast: null }, savedCard: null, savedPhone: null, ...s });
 	assert.equal(at({}), Date.parse("2026-12-29T09:30:00Z"), "a continued phone: the age of its save");
 	assert.equal(at({ savedCard: { bytes: 1, made: "2026-12-29T10:15:00Z" } }), Date.parse("2026-12-29T10:15:00Z"), "a save of this tab before the rows are listed again");
+	// The list not read yet (or not readable): the saved phone the tab continued, when it is this one.
+	const none = { groups: [], toast: null };
+	assert.equal(at({ phones: none, savedPhone: savedOf(A, "2026-12-29T09:30:00Z") }), Date.parse("2026-12-29T09:30:00Z"));
+	assert.equal(at({ phones: none, savedPhone: savedOf(B, "2026-12-29T11:00:00Z") }), "unknown", "another phone's save is not this one's");
+	assert.equal(at({ phones: none }), "unknown", "saved, its time not known: never \"not saved\"");
 	assert.equal(at({ tab: { ...tab, saved: false } }), null, "not saved");
 	assert.equal(at({ tab: null }), null);
-	assert.equal(at({ phones: { groups: [], toast: null } }), null, "no time known yet: not saved, never a bare saved");
-	assert.equal(at({ tab: { ...tab, v: "16" } }), null, "the same id of another version is another phone");
+	assert.equal(at({ tab: { ...tab, v: "16" } }), "unknown", "the same id of another version is another phone");
+	assert.deepEqual([savedAgo(0, null), savedAgo(0, "unknown"), savedAgo(60_000, 0)], ["not saved", "saved", "saved 1 min ago"]);
 });
 
 test("drawer: Saved phones is folded while there are none, open with phones unless folded by hand", () => {

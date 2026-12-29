@@ -5,7 +5,7 @@
 //   node --test web/test/phone-names.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NAME_WORDS_A, NAME_WORDS_B, NAME_MAX, cleanName, madeUpName, nameForFile, nameProblem, sameName, uniqueName } from "../src/phone-names.ts";
+import { NAME_WORDS_A, NAME_WORDS_B, NAME_MAX, cleanName, madeUpName, nameForFile, nameProblem, nameSaver, sameName, uniqueName } from "../src/phone-names.ts";
 import { nameTaken } from "../src/wasmdroid-text.ts";
 
 const fixed = (a: number, b: number, n: number) => (x: Uint32Array<ArrayBuffer>) => {
@@ -86,4 +86,28 @@ test("cleanName: a non-string, an empty or a rule-breaking name is null", () => 
 
 test("nameForFile: \"game host\" is game-host", () => {
 	assert.equal(nameForFile("game host"), "game-host");
+});
+
+test("nameSaver: one Save at a time; the same name ends, a broken or taken name goes back to the field, a refusal is said", async () => {
+	const asked: string[] = [];
+	const save = nameSaver();
+	const rename = async (n: string) => (asked.push(n), null);
+	assert.deepEqual(await save(nameProblem("river", "17", []), "river", rename), { kind: "end" }, "the same name: nothing to rename");
+	assert.deepEqual(await save(nameProblem("bad/name", "17", []), "river", rename), { kind: "field" }, "the rule");
+	assert.deepEqual(await save(nameProblem("Lake", "17", ["lake"]), "river", rename), { kind: "field" }, "taken");
+	assert.deepEqual(asked, []);
+	assert.deepEqual(await save(nameProblem(" lake ", "17", []), "river", rename), { kind: "end" });
+	assert.deepEqual(asked, ["lake"], "the trimmed name");
+	assert.deepEqual(await save(nameProblem("lake", "17", []), "river", async () => "the other tab said no"), { kind: "why", why: "the other tab said no" });
+	// While a rename runs, another Save does nothing; once it ends, the next one runs.
+	let done!: (why: string | null) => void;
+	const first = save(nameProblem("pond", "17", []), "river", () => new Promise((r) => { done = r; }));
+	assert.deepEqual(await save(nameProblem("pond", "17", []), "river", rename), { kind: "busy" });
+	done(null);
+	assert.deepEqual(await first, { kind: "end" });
+	assert.deepEqual(await save(nameProblem("pond", "17", []), "river", rename), { kind: "end" });
+	assert.deepEqual(asked, ["lake", "pond"]);
+	// A rename that throws frees the next Save.
+	await assert.rejects(save(nameProblem("brook", "17", []), "river", async () => { throw new Error("x"); }));
+	assert.deepEqual(await save(nameProblem("brook", "17", []), "river", rename), { kind: "end" });
 });

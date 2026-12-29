@@ -10,7 +10,7 @@ import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, DOWNLOAD_TIP, FULL_SCREEN_LABEL, NEW_TAB_NOTE, NEW_TAB_PHONE, NO_STORAGE, RESTART_LABEL, RUNNING_ENDED,
-	RUNNING_STARTING, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, TURN_OFF_LABEL, TURN_OFF_NOTE, canDelete,
+	RUNNING_STARTING, SAVE_LABEL, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, TURN_OFF_LABEL, TURN_OFF_NOTE, canDelete,
 	deleteAsk, deleteDownloadNote, restartNote, savedAgo, thisAndroid, thisSetup,
 } from "../../wasmdroid-text.ts";
 import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, PowerIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
@@ -40,9 +40,9 @@ export function ThisPhone() {
 				<PhoneName />
 				<Facts />
 				<div className="b-row3" hidden={!canSave}>
-					<button id="row-save" type="button" className="b-btn primary" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}
-						aria-expanded={naming}>
-						{saving && <Starfield value={saveProgress} />}<DiskIcon size={14} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
+					<button id="row-save" type="button" className="b-btn primary" aria-label={SAVE_PHONE_LABEL} data-help={SAVE_PHONE_TIP}
+						disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-expanded={naming}>
+						{saving && <Starfield value={saveProgress} />}<DiskIcon size={14} />{save ? <StarLabel label={save} /> : SAVE_LABEL}</button>
 					<button id="row-download" type="button" className="b-btn" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={14} />{DOWNLOAD_LABEL}</button>
 					{!LOCAL_RUN && (
 						<button id="row-share" type="button" className="b-btn" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}

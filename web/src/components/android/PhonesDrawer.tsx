@@ -12,17 +12,17 @@
 // phone.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { answerOpenAsk, phonesApi, phonesShown, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
-import { nameProblem } from "../../phone-names.ts";
 import { drawerSum, exactTime, foldOpen, openTarget, openTip, rowSaved, type DrawerRow } from "../../phones-drawer.ts";
 import { LEGACY } from "../../saved-phones.ts";
 import { openHref } from "../../tab-phone.ts";
 import {
-	AGENT_PHONE_LINE, CANCEL_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
+	AGENT_PHONE_LINE, CANCEL_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, OPEN_LABEL, OPEN_RELEASE_TIP,
 	OTHER_PHONES_LABEL, PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
 	KIND_LITE, START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
 import { BotIcon, CheckIcon, ChevronIcon } from "../icons.tsx";
+import { NameInput, NameNotes, saveOff, useNameEdit } from "./NameEdit.tsx";
 
 /** How long Download's "Downloaded" look stays. */
 const DONE_MS = 1400;
@@ -32,10 +32,7 @@ const TICK_MS = 30_000;
 type Mode = "edit" | "ask";
 const rowKey = (r: DrawerRow) => `${r.key.v}/${r.key.id}`;
 /** Focuses `el` once React has drawn the row's new mode (a part shown only in it). */
-const focusSoon = (el: RefObject<HTMLElement | null>, select = false) => requestAnimationFrame(() => {
-	el.current?.focus({ preventScroll: true });
-	if (select && el.current instanceof HTMLInputElement) el.current.select();
-});
+const focusSoon = (el: RefObject<HTMLElement | null>) => requestAnimationFrame(() => el.current?.focus({ preventScroll: true }));
 
 /** Follows `href` in a new tab of its own browsing context group, as the rows' Open links do. */
 function follow(href: string) {
@@ -107,34 +104,18 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 	row: DrawerRow; tab: TabPhone | null; landing: boolean; now: Date; names: readonly string[]; mode: Mode | null; setMode: (m: Mode | null) => void;
 	toDrawer: () => void;
 }) {
-	const renameBtn = useRef<HTMLButtonElement>(null), delBtn = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null), no = useRef<HTMLButtonElement>(null);
-	const [value, setValue] = useState(row.name);
-	const [err, setErr] = useState<string | null>(null);
+	const renameBtn = useRef<HTMLButtonElement>(null), delBtn = useRef<HTMLButtonElement>(null), no = useRef<HTMLButtonElement>(null);
 	const [busy, setBusy] = useState(false);
 	const [done, setDone] = useState(false);
-	const problem = nameProblem(value, row.key.v, names);
 	const end = (to: RefObject<HTMLButtonElement | null>) => {
 		setMode(null);
 		focusSoon(to);
 	};
+	// Rename: the name a field in place (NameEdit.tsx, as This phone's name).
+	const edit = useNameEdit(row.name, row.key.v, names, (n) => phonesApi()?.rename(row.key, n) ?? Promise.resolve(null), () => end(renameBtn));
 	const rename = () => {
-		setValue(row.name);
-		setErr(null);
+		edit.begin();
 		setMode("edit");
-		focusSoon(input, true);
-	};
-	const save = async () => {
-		if (busy) return;
-		if (!("name" in problem)) return input.current?.focus();
-		if (problem.name === row.name) return end(renameBtn);
-		setBusy(true);
-		const why = await (phonesApi()?.rename(row.key, problem.name) ?? Promise.resolve(null));
-		setBusy(false);
-		if (why) {
-			setErr(why);
-			return input.current?.focus();
-		}
-		end(renameBtn);
 	};
 	// A row's "Another tab" may be old (that tab closed): the locks are read again before it is said.
 	const runsNow = () => phonesApi()?.runs(row.key) ?? Promise.resolve(row.run);
@@ -198,19 +179,10 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 			<div className="ph-top">
 				<span className="ph-name">{row.name}</span>
 				{row.lite && <span className="ph-tag">{KIND_LITE}</span>}
-				<input ref={input} className="field ph-input" type="text" value={value} aria-label="Name" autoComplete="off" spellCheck={false}
-					aria-invalid={!("name" in problem) || !!err || undefined} onChange={(e) => { setValue(e.target.value); setErr(null); }}
-					onKeyDown={(e) => {
-						if (e.key !== "Enter") return;
-						e.preventDefault();
-						void save();
-					}} />
+				<NameInput edit={edit} className="field ph-input" />
 				<span className="ph-chip" data-run={row.run} hidden={!row.run}><i aria-hidden="true" /><span className="ph-chip-text">{row.run ? RUN_CHIPS[row.run] : ""}</span></span>
 			</div>
-			<div className="ph-edit">
-				<p className="ph-rule" data-bad={"rule" in problem || undefined}>{NAME_RULE_TEXT}</p>
-				<p className="ph-err" aria-live="polite">{err ?? ("taken" in problem ? problem.taken : "")}</p>
-			</div>
+			<div className="ph-edit"><NameNotes edit={edit} /></div>
 			{row.by === "agent" && <p className="ph-by"><BotIcon size={14} />{AGENT_PHONE_LINE}</p>}
 			<div className="ph-when">
 				{made ? <time dateTime={row.made!} title={exactTime(made)}>{rowSaved(made, now)}</time> : <span />}
@@ -235,7 +207,7 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 					data-help={row.run === "other" ? DELETE_OTHER_TIP : undefined} onClick={() => void ask()}>{DELETE_LABEL}</button>
 			</div>
 			<div className="ph-editbar">
-				<button type="button" className="btn btn-sm btn-primary ph-save" aria-disabled={!("name" in problem) || busy || undefined} onClick={() => void save()}>{SAVE_LABEL}</button>
+				<button type="button" className="btn btn-sm btn-primary ph-save" aria-disabled={saveOff(edit) || undefined} onClick={() => void edit.save()}>{SAVE_LABEL}</button>
 				<button type="button" className="btn btn-sm ph-cancel" onClick={() => end(renameBtn)}>{CANCEL_LABEL}</button>
 				<span className="android-pop-note">{RENAME_KEYS}</span>
 			</div>

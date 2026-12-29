@@ -643,9 +643,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-namecard { display: flex; flex-direction: column; gap: 4px; }
 .cc-words { font: 600 20px/1.3 var(--font-mono); letter-spacing: .02em; }
 .cc-savecard-actions { display: flex; gap: 8px; margin-top: 4px; }
-/* The receive card's actions wrap (ShareCards.tsx); Recent's Delete save is quiet at the end of its row (SaveCards.tsx). */
+/* The receive card's actions wrap (ShareCards.tsx). */
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
-.android-welcome-delete { margin-left: auto; }
 .android-welcome-choose { align-self: flex-start; }
 .android-welcome-note { color: var(--color-fg); }
 /* The links (Will my app work?, Details, Report a problem, Advanced): one row of tiles, an icon over a label (two lines at

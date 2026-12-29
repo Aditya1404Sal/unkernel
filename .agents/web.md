@@ -2881,7 +2881,9 @@ panel's rows, tiles and settings with their components.
     phone turns touchable, null again when the machine ends or the start
     fails), `#status-relay` (the relay; a press opens Internet),
     `#status-save` ("saved 1 min ago" with a green LED, `savedAgo()` of this
-    tab's phone's last save, `tabSavedAt()`, or "not saved"; while the
+    tab's phone's last save, `tabSavedAt()`: its row, the saved phone it
+    continued or its newer save; "saved" when that time is not known yet;
+    "not saved" only without a save; while the
     session can save; a press opens Phones, then is Save my phone's, and it
     is aria-disabled while a save runs), `#status-bell` (hides the notices) and
     `#status-keys` (hidden for now).
@@ -2916,9 +2918,9 @@ panel's rows, tiles and settings with their components.
   coarse pointer the rows and buttons are touch-sized (`--hit`, 40 px).
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
     then Recent (the saved phone's row `#welcome`: its name, its facts,
-    `recentFacts()`, and Continue `#continue-saved`, then Start a new phone
-    `#start-new`, Delete save and Choose another phone; or the update, gone
-    or unreadable card), New phone (the version list `AndroidSwitch.tsx`:
+    `recentFacts()`, Continue `#continue-saved` and Delete save
+    `#delete-saved`; then Start a new phone `#start-new` and Choose another
+    phone; or the update, gone or unreadable card), New phone (the version list `AndroidSwitch.tsx`:
     `#android-15` to `#android-17` and 17 L `#kind-lite`, each with its
     LineageOS and memory, `phoneItem()`, the number in Jersey 10; a pick of
     the page's own phone sets the stage to Start Android N,
@@ -2928,11 +2930,14 @@ panel's rows, tiles and settings with their components.
     `CpuSeg.tsx`, a view of Settings' `#cpus` that sets it and fires its
     change, `pickCpus()`, and Download, `downloadRow`), Saved phones
     (`PhonesDrawer.tsx`, `#phones-drawer`, folded while there are none) and
-    Load from file (`#load-file`, its input `#loadfile`). While Android
+    Load from file (`#load-file`, its input `#loadfile`) with "about 400
+    MB once" (`LOAD_FILE_ONCE`). While Android
     runs, This phone (`ThisPhone.tsx`): its card (the name `#phone-name`,
-    which its pen edits in place, `renameTabPhone()`; Android, Setup and
-    Running; the save's age with its LED; Save my phone `#row-save`,
-    Download `#row-download` and Share `#row-share`, not on a local build),
+    which its pen edits in place, `renameTabPhone()`, with the drawer's
+    Rename's own edit, `NameEdit.tsx`; Android, Setup and Running; the
+    save's age with its LED; Save `#row-save`, named Save my phone, across
+    the card, then Download `#row-download` and Share `#row-share`, not on
+    a local build),
     the save and share cards under it (`SaveCards.tsx`, `ShareCards.tsx`),
     Full screen `#row-full`, Restart Android `#restart` (it asks first:
     `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`

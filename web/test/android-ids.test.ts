@@ -1105,9 +1105,8 @@ test("this phone: the card shows the name (editable), Android, Setup, Running, t
 	// The name edits in place: a field in its place, the rule and why not under it (renameTabPhone).
 	const name = component("PhoneName.tsx");
 	assert.match(name, /<p id="phone-name" className="b-phone-name" hidden=\{editing\}>/);
-	assert.match(name, /<input ref=\{input\} className="field ph-input b-name-input" type="text" value=\{value\} aria-label=\{NAME_LABEL\}/);
-	assert.match(name, /const why = await renameTabPhone\(problem\.name\);/);
-	assert.match(name, /nameProblem\(value, tab\.v, taken\)/);
+	assert.match(name, /<NameInput edit=\{edit\} className="field ph-input b-name-input" \/>/);
+	assert.match(name, /useNameEdit\(tab\?\.name \?\? "", tab\?\.v \?\? DEFAULT_ANDROID, taken, renameTabPhone,/);
 	// Full screen and Restart under the card; then Advanced, folded, its rows in order with Turn off last.
 	ordered(phone, ["</section>", 'id="row-full"', 'id="restart"', "<Advanced />"]);
 	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
@@ -1137,4 +1136,36 @@ test("this phone: the name card, the card after a save and the share sender's ca
 	// What opens one opens Phones: Save from the status bar first; a share once someone opened its link (android.ts).
 	assert.match(component("StatusBar.tsx"), /flushSync\(\(\) => uiPanel\("phones"\)\);/);
 	assert.match(page(), /if \(st\.stage === "joined" && androidUi\.get\(\)\.share\?\.stage !== "joined"\) \{\n\t+uiToast\(\{ msg: SHARE_JOINED, stay: true \}\);\n\t+uiPhonesOpen\(true\);/);
+});
+
+test("names: This phone's name and a drawer row's Rename are one edit (useNameEdit, NameInput, NameNotes), with no copy of their own", () => {
+	const edit = component("NameEdit.tsx");
+	assert.match(edit, /export function useNameEdit\(name: string, v: AndroidVersion, taken: readonly string\[\], rename: \(name: string\) => Promise<string \| null>, end: \(\) => void\): NameEdit \{/);
+	assert.match(edit, /const \[saver\] = useState\(nameSaver\);/);
+	assert.match(edit, /else if \(e\.key === "Escape"\) \{\n\t+e\.preventDefault\(\);\n\t+e\.stopPropagation\(\);\n\t+edit\.cancel\(\);/);
+	const drawer = component("PhonesDrawer.tsx"), row = drawer.slice(drawer.indexOf("function Row("), drawer.indexOf("export function PhonesToast("));
+	for (const [f, src] of [["PhoneName.tsx", component("PhoneName.tsx")], ["PhonesDrawer.tsx Row", row]] as const) {
+		for (const part of ["useNameEdit(", "<NameInput edit={edit} ", "<NameNotes edit={edit} />", "saveOff(edit)"]) assert.ok(src.includes(part), `${f}: ${part}`);
+		for (const own of ["nameProblem(", "NAME_RULE_TEXT", "setErr(", 'className="ph-rule"', "<input "]) assert.ok(!src.includes(own), `${f} has its own ${own}`);
+	}
+	assert.match(row, /const edit = useNameEdit\(row\.name, row\.key\.v, names, \(n\) => phonesApi\(\)\?\.rename\(row\.key, n\) \?\? Promise\.resolve\(null\), \(\) => end\(renameBtn\)\);/);
+});
+
+test("phones: the panel's foot is Load from file · about 400 MB once, before Start only, its ids rendered once", () => {
+	const panel = component("PhonesPanel.tsx"), load = fnBody(panel, "function LoadFile(");
+	ordered(load, ['<button id="load-file"', '<span className="b-note b-load-once">· {LOAD_FILE_ONCE}</span>', '<input id="loadfile"']);
+	assert.match(panel, /<LoadFile hidden=\{!landing\} \/>/);
+	assert.match(load, /<div className="b-panel-foot android-save-slot" hidden=\{hidden\}>/);
+	for (const id of ["load-file", "loadfile"]) {
+		assert.equal(literalIds.filter((x) => x === id).length, 1, id);
+		assert.equal(idWhy(id), null, id);
+	}
+});
+
+test("phones: Recent's Delete save is in its row, after Continue", () => {
+	const welcome = fnBody(component("SaveCards.tsx"), "export function WelcomeCard(");
+	const at = welcome.indexOf('<div className="b-rec">'), row = welcome.slice(at, welcome.indexOf("</div>", at));
+	ordered(row, ['<span className="b-rec-name">{name}</span>', '<button id="continue-saved"', '<button id="delete-saved"']);
+	assert.match(row, /<button id="delete-saved" type="button" className="b-rec-del" aria-label=\{DELETE_SAVE_LABEL\} data-help=\{DELETE_SAVE_LABEL\}><TrashIcon size=\{14\} \/><\/button>/);
+	assert.equal(literalIds.filter((x) => x === "delete-saved").length, 1);
 });

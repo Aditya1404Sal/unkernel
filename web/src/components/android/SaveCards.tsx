@@ -8,11 +8,12 @@
 // next save, and once that copy is made, its link (#copy-file), should the browser have held its download back;
 // android.ts wires the downloads.
 // Before Start, under Recent at the top of the Phones panel (PhonesPanel.tsx), the saved phone this page continues
-// (#welcome): its name, its facts in mono (Android, when, size, CPUs, screen) and Continue (#continue-saved), the cores
-// line when this computer has fewer cores than its CPUs, why the last Continue failed, then Start a new phone
-// (#start-new), both waiting for the stage's Start, and Delete save (#delete-saved), which asks first (#delete-save-ask,
-// android-ui.ts askDeleteSave). android.ts wires the three. While its version has two or more saved phones, Choose
-// another phone (#choose-phone) takes the focus to the saved phones (PhonesDrawer.tsx), whose Start this one starts it.
+// (#welcome): a row of its name, its facts in mono (Android, when, size, CPUs, screen), Continue (#continue-saved) and
+// Delete save (#delete-saved, which asks first: #delete-save-ask, android-ui.ts askDeleteSave); the cores line when this
+// computer has fewer cores than its CPUs, why the last Continue failed, then Start a new phone (#start-new); Continue
+// and Start a new phone wait for the stage's Start. android.ts wires the three. While its version has two or more saved
+// phones, Choose another phone (#choose-phone) takes the focus to the saved phones (PhonesDrawer.tsx), whose Start this
+// one starts it.
 // In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
 // and the save's release, or on an older page whose save is on the newest release that it is newer; Continue on it,
 // #continue-old, primary, and Start a new phone on the latest, #start-latest, which on the latest's own page waits for
@@ -30,7 +31,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { Alert } from "../Dialog.tsx";
-import { NewNameIcon, PhonesIcon } from "../icons.tsx";
+import { NewNameIcon, PhonesIcon, TrashIcon } from "../icons.tsx";
 
 /**
  * Save my phone's card (its own row of the wide grid, above the saved card's): the phone's name in a field, selected;
@@ -136,12 +137,12 @@ export function WelcomeCard() {
 					<span className="b-rec-m">{recentFacts(saved.android, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, LOCAL_RUN ? saved.memoryMiB : undefined)}</span>
 				</span>
 				<button id="continue-saved" type="button" className="b-btn small" disabled={!ready}>{CONTINUE_LABEL}</button>
+				<button id="delete-saved" type="button" className="b-rec-del" aria-label={DELETE_SAVE_LABEL} data-help={DELETE_SAVE_LABEL}><TrashIcon size={14} /></button>
 			</div>
 			{saved.slower && <p className="b-note">{saved.slower}</p>}
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
 			<span className="b-rec-links">
 				<button id="start-new" type="button" className="cc-link" disabled={!ready}>{START_NEW_LABEL}</button>
-				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>
 			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-controls="phones-drawer"
 				onClick={() => document.getElementById("phones-drawer")?.focus()}>{CHOOSE_PHONE}</button>}

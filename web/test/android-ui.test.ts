@@ -49,7 +49,7 @@ import {
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
 import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent, uiAgentStep, type AgentPanelUi } from "../src/android-ui.ts";
 import { lanShown, uiLan } from "../src/android-ui.ts";
-import { NEW_PICK_KEY, phonesAtPhone, pickCpus, pickNewPhone, stageContinues, takeNewPick, uiCpus } from "../src/android-ui.ts";
+import { NEW_PICK_KEY, phonesAtPhone, pickCpus, pickNewPhone, renameTabPhone, stageContinues, takeNewPick, uiCpus } from "../src/android-ui.ts";
 import { KIND_KEY } from "../src/wasmdroid-kind.ts";
 import { startLabel } from "../src/wasmdroid-text.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, sideOpen, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
@@ -1853,7 +1853,7 @@ test("bench: closed notices come back when their cause comes again", (t) => {
 });
 
 // The Phones panel: New phone's pick, the stage's Continue, Save from the status bar, the CPUs control, Open here's reload.
-const SAVED_17 = { made: "2026-12-29T10:00:00Z", bytes: 1.2e9, cpus: 4, memoryMiB: 2048, width: 1080, height: 1920, android: "17" as const, mine: true, slower: null };
+const SAVED_17 = { id: "0123456789abcdef", made: "2026-12-29T10:00:00Z", bytes: 1.2e9, cpus: 4, memoryMiB: 2048, width: 1080, height: 1920, android: "17" as const, mine: true, slower: null };
 const TAB_17 = { n: 1, v: "17" as const, id: "0123456789abcdef", name: "Your phone", saved: true };
 const part = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
 const androidTs = () => readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
@@ -2004,4 +2004,31 @@ test("phones: an Open here reload opens Phones once the phone runs, never a shee
 	const page = androidTs();
 	assert.match(page, /const d = takeDrawerFlag\(sessionStorage\);\n\tif \(d\) phonesAtPhone\(d\.toast\);/);
 	assert.ok(!/takeDrawerFlag\(sessionStorage\);\n\tif \(d\) \{\n\t\tuiPhonesOpen\(true\)/.test(page));
+});
+
+test("renameTabPhone: a saved phone's name goes through phonesApi's rename, an unsaved one's into the tab; no api: renamed", async (t) => {
+	t.after(() => {
+		setPhonesApi(null);
+		androidUi.set({ tab: null });
+	});
+	const asked: Array<[string, string, string]> = [];
+	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async () => {}, download: async () => null, remove: async () => null, start: async () => null,
+		rename: async (k, name) => (asked.push([k.v, k.id, name]), name === "taken" ? "refused" : null) };
+	setPhonesApi(api);
+	androidUi.set({ tab: TAB_17 });
+	assert.equal(await renameTabPhone("lake"), null);
+	assert.deepEqual(asked, [["17", TAB_17.id, "lake"]]);
+	assert.equal(androidUi.get().tab?.name, TAB_17.name, "the drawer's rename names the tab (android.ts), not this call");
+	assert.equal(await renameTabPhone("taken"), "refused");
+	// Unsaved: the tab's name, which its first save takes; the api is not asked.
+	androidUi.set({ tab: { ...TAB_17, saved: false } });
+	assert.equal(await renameTabPhone("pond"), null);
+	assert.equal(androidUi.get().tab?.name, "pond");
+	assert.equal(asked.length, 2);
+	// No api yet (a saved phone): nothing to refuse it.
+	setPhonesApi(null);
+	androidUi.set({ tab: TAB_17 });
+	assert.equal(await renameTabPhone("brook"), null);
+	androidUi.set({ tab: null });
+	assert.equal(await renameTabPhone("brook"), null, "no tab phone");
 });

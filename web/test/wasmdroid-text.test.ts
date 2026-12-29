@@ -5,7 +5,7 @@
 //
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
-import { lanLine, savedAgo } from "../src/wasmdroid-text.ts";
+import { LOAD_FILE_ONCE, lanLine, savedAgo } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
 	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
@@ -1609,4 +1609,9 @@ test("status: savedAgo's texts", () => {
 	assert.equal(ago(3 * 86400 + 7200), "saved 3 d ago");
 	// A clock that went back since the save: just now, never a negative age.
 	assert.equal(savedAgo(now, now + 5000), "saved just now");
+	assert.equal(savedAgo(0, "unknown"), "saved", "saved, its time not known");
+});
+
+test("phones: the panel's foot is \"Load from file · about 400 MB once\"", () => {
+	assert.equal(`${LOAD_FILE_LABEL} · ${LOAD_FILE_ONCE}`, "Load from file · about 400 MB once");
 });

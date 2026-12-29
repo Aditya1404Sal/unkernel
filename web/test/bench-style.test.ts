@@ -220,3 +220,19 @@ test("phones: New phone's Screen and CPUs rows keep the label clear of their swi
 	assert.deepEqual(decls('#android .b-vitem[aria-checked="true"]'), { "border-color": "var(--ink)", "box-shadow": "0 0 0 1px var(--ink)" });
 	assert.match(decls("#android .b-vitem-n").font ?? "", /"kw-wordmark"/);
 });
+
+test("this phone: Save has the card's full width (its progress label too), Download and Share half each; the words are Save, Download, Share", () => {
+	assert.equal(decls("#android .b-row3")["grid-template-columns"], "repeat(2, minmax(0, 1fr))");
+	assert.equal(decls("#android .b-row3 > :first-child")["grid-column"], "1 / -1");
+	const phone = text("src/components/android/ThisPhone.tsx");
+	const save = /<button id="row-save" [^>]*>/.exec(phone)?.[0] ?? "";
+	assert.ok(save.includes("aria-label={SAVE_PHONE_LABEL}"), "Save my phone stays its name");
+	assert.match(phone, /\{save \? <StarLabel label=\{save\} \/> : SAVE_LABEL\}<\/button>/);
+	assert.ok(phone.indexOf('id="row-save"') < phone.indexOf('id="row-download"') && phone.indexOf('id="row-download"') < phone.indexOf('id="row-share"'));
+});
+
+test("phones: the saved phones' list keeps its height in the scrolling panel, so the panel's foot never lies over its rows", () => {
+	// The panel's body scrolls (a flex column); v12's drawer (.ph) may shrink to nothing in it (min-height: 0).
+	assert.equal(decls("#android .b-panel-body")["overflow-y"], "auto");
+	assert.equal(decls("#android .b-panel .ph").flex, "none");
+});
