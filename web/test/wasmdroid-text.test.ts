@@ -8,11 +8,11 @@ import test from "node:test";
 import { LOAD_FILE_ONCE, lanLine, savedAgo } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
-	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
-	AI_STEPS, OPEN_TEXT, SESSION_ROWS, agentRelayLine, linkHint, linkLine, needsYou, otherLine, setupLines,
+	AI_NET_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
+	OPEN_TEXT, SESSION_ROWS, agentRelayLine, linkHint, linkLine, needsYou, otherLine, setupLines,
 } from "../src/wasmdroid-text.ts";
 import {
-	AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BY_HAND, AI_FIRST_TIME, AI_FOLD_ABOUT, AI_FOLD_LINK, AI_GUIDE, AI_LINK_WHO, AI_NEEDS_COMPUTER, AI_PASTE_EXAMPLE, AI_SETUP_NOTE, AI_SET_UP,
+	AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BY_HAND, AI_FIRST_TIME, AI_FOLD_SEES, AI_FOLD_SETUP, AI_GUIDE, AI_LINK_WHO, AI_NEEDS_COMPUTER, AI_PASTE_EXAMPLE, AI_SETUP_NOTE, AI_SET_UP,
 	AI_STEP_ACCEPT, AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, linkPathNote, linkTitle,
 } from "../src/wasmdroid-text.ts";
 import type { LinkUi } from "../src/agent-link.ts";
@@ -1440,7 +1440,7 @@ const hintText = (l: LinkUi) => linkHint(l)?.map((p) => (typeof p === "string" ?
 
 test("agent panel: the steps' words are the design's", () => {
 	assert.deepEqual([AI_MODE_NOTE, AI_LINK_WHO, AI_GUIDE, AI_STEP_SETUP, AI_FIRST_TIME, AI_SETUP_NOTE, AI_BY_HAND, AI_SET_UP, AI_NEEDS_COMPUTER,
-		AI_STEP_COPY, AI_STEP_PASTE, AI_PASTE_EXAMPLE, AI_STEP_ACCEPT, AI_ACCEPT_NOTE, AI_FOLD_ABOUT, AI_OWN_PHONES, AI_FOLD_LINK, AI_ASK_CHECK], [
+		AI_STEP_COPY, AI_STEP_PASTE, AI_PASTE_EXAMPLE, AI_STEP_ACCEPT, AI_ACCEPT_NOTE, AI_FOLD_SETUP, AI_OWN_PHONES, AI_FOLD_SEES, AI_ASK_CHECK], [
 		"Turn this on to get a link for your AI. You accept each AI before it sees anything.",
 		"You get a link. Paste it into your AI agent, or send it to someone whose AI should use this phone. You accept each AI before it sees anything.",
 		"The steps to connect an AI", "Your AI sets itself up", "First time only",
@@ -1450,24 +1450,23 @@ test("agent panel: the steps' words are the design's", () => {
 		"Copy the link", "Paste it into your AI's chat, with what it should do.",
 		"For example: \u201cUse this phone: <the link>. Add my 3 pm call to a calendar.\u201d",
 		"Press Accept on the phone when your AI asks.", "Accept only if its two words are the ones your AI tells you.",
-		"Who can use the link, what the AI sees, the phone's internet", "Let your AI open its own phones (an AI on this computer)",
-		"The link, what the AI sees, the phone's internet", "Same words in your AI's chat? Press Accept on the phone.",
+		"Set up your agent", "Let your AI open its own phones (an AI on this computer)",
+		"What your agent sees", "Same words in your AI's chat? Press Accept on the phone.",
 	]);
 });
 
-test("agent panel: the four steps in their order, the layouts, and the set-up fold", () => {
+test("agent panel: the four steps in their order and the set-up folds", () => {
 	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
 	const at = (s: string) => panel.indexOf(s);
 	for (const c of ["AI_STEP_SETUP", "AI_STEP_COPY", "AI_STEP_PASTE", "AI_STEP_ACCEPT"]) assert.ok(at(`{${c}}`) > 0, c);
 	assert.ok(at("{AI_STEP_SETUP}") < at("{AI_STEP_COPY}") && at("{AI_STEP_COPY}") < at("{AI_STEP_PASTE}") && at("{AI_STEP_PASTE}") < at("{AI_STEP_ACCEPT}"));
-	assert.match(panel, /aiLayout\(link\)/);
 	assert.match(panel, /firstOpen\(link, /);
 	assert.match(panel, /\{AI_SET_UP\}/);
 	assert.match(panel, /aria-describedby=\{!on \? "ai-mode-note" : undefined\}/, "the note describes the switch only while it shows");
 	assert.match(panel, /\{!on && <p className="android-pop-note" id="ai-mode-note">/, "the note shows only while the switch is off");
-	assert.match(panel, /\{layout === "off" && <OwnPhones os=\{os\} \/>\}/, "the own-phones fold shows in the off layout too");
+	assert.match(panel, /<OwnPhones os=\{os\} \/>/);
 	assert.match(panel, /panelLink\(agent\)/);
-	assert.match(panel, /old=\{link\.state === "old"\}/, "the by-hand fold starts open for an older program");
+	assert.match(panel, /old=\{link\?\.state === "old"\}/, "the by-hand fold starts open for an older program");
 	assert.match(panel, /key=\{old \? "old" : "new"\}[^\n]*open=\{old\}/, "its key restarts it with that");
 	assert.match(panel, /\{AI_STEP_SETUP\}\{" "\}<span className="ai-tag">/, "a space before the tag");
 	assert.doesNotMatch(panel, /id="ai-words"|id="ai-who"/, "the card's ids stay the card's");
@@ -1527,7 +1526,7 @@ test("agent: the relay's three states use adb's words", () => {
 });
 
 test("agent: the panel's words are the approved ones", () => {
-	assert.deepEqual([AI_LABEL, AI_MODE, AI_MODE_NOTE, AI_LINK_TIP, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_GO_ON, AI_SEES, AI_SEES_TEXT, AI_STEPS, AI_NO_STEPS, AI_NOW], [
+	assert.deepEqual([AI_LABEL, AI_MODE, AI_MODE_NOTE, AI_LINK_TIP, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_GO_ON, AI_SEES, AI_SEES_TEXT, AI_NO_STEPS], [
 		"AI", "Let an AI use this phone",
 		"Turn this on to get a link for your AI. You accept each AI before it sees anything.",
 		"The secret is hidden. Copy copies all of it.",
@@ -1535,7 +1534,7 @@ test("agent: the panel's words are the approved ones", () => {
 		"While an AI is connected, this phone's internet goes through the AI's computer. Open connections drop once when it connects and once when it leaves.",
 		"Through the AI's computer (while it is connected)", "The AI opened this phone.", "You see each step and can stop it.", "Let the AI go on", "What the AI sees",
 		"This phone's screen, its apps' text, your app's log and crashes. While it is your turn, nothing of this phone. While it is connected, its computer carries this phone's internet.",
-		"Steps", "No steps yet. They show here as the AI works.", "now",
+		"No steps yet. They show here as the AI works.",
 	]);
 	// The panel names the AI as "the AI": no "your AI's" or "your agent" outside the steps and the state line's waiting and asking words, which speak of the person's own AI.
 	for (const t of [AI_MODE, AI_LINK_NOTE, AI_NET, AI_NET_NOW, AI_OPENED, AI_OPENED_NOTE, AI_SEES, AI_SEES_TEXT, AI_NO_STEPS, linkLine(link("old"))]) assert.ok(!/your (AI's|agent)/i.test(t), t);

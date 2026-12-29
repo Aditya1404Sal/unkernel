@@ -133,7 +133,6 @@ export const HandIcon = (p: P) => (
 	</Icon>
 );
 /** An arrow up: a swipe or a scroll. */
-export const SwipeIcon = (p: P) => <Icon {...p}><path d="M12 20V4M6.5 9.5 12 4l5.5 5.5" /></Icon>;
 /** A bell: the notices (the android page's status bar). */
 export const BellIcon = (p: P) => <Icon {...p}><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></Icon>;
 /** A clock face: a wait. */

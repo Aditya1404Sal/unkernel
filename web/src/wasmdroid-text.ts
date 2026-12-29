@@ -1170,9 +1170,9 @@ export const AI_STEP_PASTE = "Paste it into your AI's chat, with what it should 
 export const AI_PASTE_EXAMPLE = "For example: \u201cUse this phone: <the link>. Add my 3 pm call to a calendar.\u201d";
 export const AI_STEP_ACCEPT = "Press Accept on the phone when your AI asks.";
 export const AI_ACCEPT_NOTE = "Accept only if its two words are the ones your AI tells you.";
-/** The folds: the about fold's name, the link's, and the question beside the words on the phone. */
-export const AI_FOLD_ABOUT = "Who can use the link, what the AI sees, the phone's internet";
-export const AI_FOLD_LINK = "The link, what the AI sees, the phone's internet";
+/** The panel's two folds, and the question beside the words on the phone. */
+export const AI_FOLD_SETUP = "Set up your agent";
+export const AI_FOLD_SEES = "What your agent sees";
 export const AI_ASK_CHECK = "Same words in your AI's chat? Press Accept on the phone.";
 /** The link's field: its start, then the hidden secret. */
 export const AI_LINK_TIP = "The secret is hidden. Copy copies all of it.";
@@ -1265,13 +1265,11 @@ export function agentRelayLine(r: AdbUi["relay"]): { text: string; tone: "ok" | 
 		case "old": return { text: ADB_RELAY_OLD, tone: "warn", again: ADB_CHECK_AGAIN };
 	}
 }
-/** What the AI sees, and its Steps. */
+/** What the AI sees, and the empty steps' line. */
 export const AI_SEES = "What the AI sees";
 export const AI_SEES_TEXT = "This phone's screen, its apps' text, your app's log and crashes. While it is your turn, nothing of this phone. While it is connected, its computer carries this phone's internet.";
-export const AI_STEPS = "Steps";
 export const AI_NO_STEPS = "No steps yet. They show here as the AI works.";
-export const AI_NOW = "now";
-/** The link's own rows in the Steps (agent-link.ts LinkRow): what the AI's program did, and the person's Accept and Refuse. */
+/** The link's own rows in the AI steps (agent-link.ts LinkRow): what the AI's program did, and the person's Accept and Refuse. */
 export const LINK_ROWS: Readonly<Record<LinkRow, string>> = {
 	asked: "An AI asked to connect", accepted: "You accepted", refused: "You refused", left: "The AI left", dropped: "The connection dropped",
 	back: "The connection is back", noPath: "The AI could not connect", old: "The AI's program is older than this page",

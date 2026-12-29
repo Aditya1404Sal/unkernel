@@ -787,7 +787,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* iOS zooms into a field under 16 px when it takes the focus. */
 @supports (-webkit-touch-callout: none) { #cpus { font-size: 16px; } }
 
-/* The side panels' Close and body (DebugPanel.tsx, AgentPanel.tsx); the body scrolls inside the panel. */
+/* The side panels' Close (SidePanel.tsx) and Debug's body (DebugPanel.tsx), which scrolls inside the panel. */
 .dbg-close { margin-left: 0; }
 .dbg-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dbg-pane { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
@@ -992,96 +992,78 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .relay-guide .relay-done { color: var(--color-ok); font-weight: 600; }
 .relay-guide .relay-more details > p + p { margin-top: -4px; }
 
-/* The AI panel (AgentPanel.tsx), after the relay guide's rules it builds on: the head (the AI, Close); on the person's
-   phone the mode's switch, then by the link's layout the four numbered steps, the link's state line (a hint and the
-   check words under it where there are any), the Steps and the notes in folds; on a phone the AI opened, its card, What
-   the AI sees and the Steps, which fill the rest of the panel on a wide page. */
-.ai-close { position: relative; margin-left: auto; }
+/* The AI panel (AgentPanel.tsx, in the side panel's body; the tokens are bench.css's): the switch, the link with Copy
+   and its note, the state line, the two folds (rules between them, flat inside), and where the internet goes at the foot.
+   On a phone the AI opened, its card and What the AI sees. */
+.ai-close { position: relative; }
 .ai-close::before { content: ""; position: absolute; inset: -6px -8px; }
-.ai-pane { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-#android[data-layout="wide"] .dbg-pane[data-pane="ai"] { height: 100%; }
-/* A 40 px target round the 36 x 20 switch; off until the human check. */
+.ai-pane { flex: 1 0 auto; display: flex; flex-direction: column; gap: 9px; }
+.ai-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 500; color: var(--ink); }
+/* A 40 px target round the 36 x 20 switch; off until the human check; on in ink, as blue and green have their own meanings. */
 .ai-switch::before { content: ""; position: absolute; inset: -11px -8px; }
+.ai-switch[aria-checked="true"] { background: var(--ink); }
+.ai-switch[aria-checked="true"]::after { background: var(--paper); }
 .ai-switch:disabled { opacity: .5; cursor: default; }
-.ai-pane > .android-pop-note { margin-top: -4px; font-size: 12px; color: var(--color-muted); }
-.ai-net { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 9px; background: var(--color-hover); font-size: 12.5px; line-height: 1.45; color: var(--color-fg); }
-.ai-net svg { flex: none; margin-top: 2px; color: var(--color-muted); }
-.ai-net[data-done] { padding: 0 2px; background: none; font-size: 12px; color: var(--color-muted); }
-.ai-opened { --tone: var(--color-accent); display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 8px; }
-.ai-opened > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.ai-opened b { font-size: 13px; font-weight: 600; }
-.ai-opened .ai-ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
+.ai-pane > .android-pop-note { margin-top: -4px; font-size: 11.5px; color: var(--dim); }
 /* The link: its start only, the secret hidden; Copy copies all of it. */
-.ai-link { display: flex; align-items: center; gap: 8px; }
-.ai-link-field { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; padding: 0 10px; overflow: hidden; font-size: 12.5px; white-space: nowrap; }
-.ai-link-field i { margin-left: 1px; font-style: normal; color: var(--color-muted); }
-.ai-line { flex-wrap: nowrap; align-items: flex-start; }
-.ai-line .dbg-status-text { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
-.ai-line b { font-weight: 600; }
-.ai-line small { font-size: 12px; line-height: 1.45; color: var(--color-muted); }
-.ai-line .cc-dot { align-self: flex-start; margin-top: 5px; }
-.dbg-status[data-state="err"] { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: color-mix(in srgb, var(--color-err) 7%, transparent); }
-.cc-dot[data-tone="accent"] { background: var(--color-accent); }
-.cc-dot[data-tone="err"] { background: var(--color-err); }
-/* The folds: the notes, the by-hand set-up (the agent's program), the AI's own phones with the relay's line. */
-.ai-fold { flex: none; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); }
-.ai-fold > summary { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; border-radius: 11px; list-style: none; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ai-link { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
+.ai-link-field { flex: 1; min-width: 0; overflow: hidden; font: 400 11px/1.4 var(--font-mono); white-space: nowrap; }
+.ai-link-field.field { height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.ai-link-field i { font-style: normal; color: var(--dim); }
+.ai-link .b-btn { flex: none; }
+.ai-line { display: flex; align-items: flex-start; gap: 9px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); font-size: 12px; }
+.ai-line .b-led { flex: none; margin: 5px 2px 0 3px; }
+.ai-line-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.ai-line b { font-weight: 500; }
+.ai-line small { font-size: 11.5px; line-height: 1.45; color: var(--dim); }
+.ai-line .ai-words { font-size: 18px; margin-top: 6px; padding: 5px 10px 6px; }
+.ai-folds { display: flex; flex-direction: column; }
+.ai-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 30px; list-style: none; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; }
 .ai-fold > summary::-webkit-details-marker { display: none; }
-.ai-fold > summary:hover { background: var(--color-hover); }
-.ai-fold > summary svg { flex: none; color: var(--color-muted); }
+.ai-fold > summary:hover { background: var(--sub-2); }
+.ai-fold > summary svg { flex: none; color: var(--dim); }
 .ai-fold-chev { margin-left: auto; transition: transform .15s; }
 .ai-fold[open] > summary .ai-fold-chev { transform: rotate(90deg); }
-.ai-fold-body { padding: 0 12px 12px; }
+/* The panel's two: a rule above each, the chevron before the title. */
+.ai-fold-top { border-top: 1px solid var(--line-soft); }
+.ai-fold-top > summary { gap: 6px; }
+.ai-fold-top > summary .ai-fold-chev { order: -1; margin-left: 0; }
+.ai-fold-body { padding: 0 0 8px; }
 .ai-fold-body > * + * { margin-top: 8px; }
-.relay-steps .ai-fold { border: 0; background: none; }
-.relay-steps .ai-fold > summary { min-height: 32px; padding: 0; }
+.relay-steps .ai-fold > summary { min-height: 32px; }
 .relay-steps .ai-fold-body { padding: 0 0 4px; }
-.ai-tag { white-space: nowrap; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--color-accent); border-radius: 6px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--color-accent); }
+.ai-tag { white-space: nowrap; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--dim); }
 .ai-pane .relay-guide .relay-steps { margin-top: 2px; }
-.ai-line .ai-words { font-size: 18px; margin-top: 6px; padding: 5px 10px 6px; }
 .ai-fold-body .relay-os { margin-top: 2px; }
 .ai-pane .relay-steps { gap: 14px; }
 .ai-pane .relay-steps h3 { font-weight: 600; }
 .ai-pane .relay-steps li:last-child h3 { margin-bottom: 0; }
-.ai-pane .relay-small { color: var(--color-muted); line-height: 1.45; }
-.ai-pane .relay-small code { font: 11.5px var(--font-mono); color: var(--color-fg); }
+.ai-pane .relay-small { color: var(--muted); line-height: 1.45; }
+.ai-pane .relay-small code { font: 11.5px var(--font-mono); color: var(--ink); }
 .ai-pane .relay-cmd { background: var(--color-bg); }
 .ai-pane .ai-client { margin: 14px 0 0; font-size: 12.5px; font-weight: 600; }
-.ai-pane .ai-sub { margin: 6px 0 0; padding-left: 18px; list-style: decimal; font-size: 12px; line-height: 1.45; color: var(--color-muted); }
+.ai-pane .ai-sub { margin: 6px 0 0; padding-left: 18px; list-style: decimal; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .ai-pane .ai-sub > li + li { margin-top: 6px; }
-.ai-pane .ai-sub code { font: 11.5px var(--font-mono); color: var(--color-fg); }
-.ai-pane .ai-sub .relay-cmd { margin-top: 6px; color: var(--color-fg); }
-.ai-pane .relay-cmd code { font-family: var(--font-mono); color: var(--color-fg); overflow-wrap: anywhere; }
+.ai-pane .ai-sub code { font: 11.5px var(--font-mono); color: var(--ink); }
+.ai-pane .ai-sub .relay-cmd { margin-top: 6px; color: var(--ink); }
+.ai-pane .relay-cmd code { font-family: var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
 .ai-relay { margin: 0; flex-wrap: nowrap; align-items: flex-start; }
 .ai-relay .dbg-status-text { flex: 1; min-width: 0; }
 .ai-relay .cc-dot { margin-top: 5px; }
 .ai-relay .dbg-recheck { flex: none; }
-/* What the AI sees, and the Steps: newest first, the person's rows and the link's in their own tones, the AI's newest
-   marked now while it drives. */
-.ai-sees h3.cc-group, .ai-stepbox h3.cc-group { margin: 4px 0 5px; }
-.ai-sees p { font-size: 12.5px; line-height: 1.5; color: var(--color-muted); }
-.ai-stepbox { flex: 1 0 auto; display: flex; flex-direction: column; }
-.ai-stepbox h3 span { letter-spacing: 0; color: var(--color-muted); }
-.ai-none { padding: 14px 12px; border: 1px dashed var(--color-line-strong); border-radius: 10px; font-size: 12.5px; color: var(--color-muted); }
-.ai-steps { border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
-.ai-steps li { display: grid; grid-template-columns: max-content 16px minmax(0, 1fr) auto; align-items: baseline; gap: 9px; padding: 7px 12px; font-size: 13px; line-height: 1.35; color: var(--color-fg); }
-.ai-steps li + li { border-top: 1px solid var(--color-line); }
-.ai-steps time { font: 11.5px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-faint); }
-.ai-steps svg { align-self: start; margin-top: 1px; color: var(--color-muted); }
-.ai-steps span { overflow-wrap: anywhere; }
-.ai-steps li[data-by="person"] { background: color-mix(in srgb, var(--color-ink) 5%, transparent); color: var(--color-muted); }
-.ai-steps li[data-by="person"] time { color: var(--color-muted); }
-.ai-steps li[data-by="person"] svg { color: var(--color-ok); }
-.ai-steps li[data-by="link"] { color: var(--color-muted); }
-.ai-steps li[data-by="link"] svg { color: var(--color-accent); }
-.ai-steps li[data-now] { font-weight: 600; box-shadow: inset 3px 0 0 var(--color-accent); }
-.ai-steps li[data-now]:first-child { border-radius: 10px 10px 0 0; }
-.ai-steps li[data-now] svg { color: var(--color-accent); }
-.ai-steps em { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent); border-radius: 999px; font: 600 10.5px/15px var(--font-sans); font-style: normal; color: var(--color-accent); }
+.ai-net { margin-top: auto; }
+.ai-net svg { display: inline; margin: -2px 6px 0 0; vertical-align: middle; }
+/* A phone the AI opened: its card, and What the AI sees. */
+.ai-opened { --tone: var(--color-accent); display: flex; align-items: center; gap: 10px; min-height: 48px; padding-block: 8px; }
+.ai-opened > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-opened b { font-size: 13px; font-weight: 600; }
+.ai-opened .ai-ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--tone); box-shadow: inset 0 0 0 1.5px var(--tone); }
+.ai-sees h3 { margin: 4px 0 5px; }
+.ai-sees p { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 /* Touch: 40 px for the panel's buttons and the relay line's. */
 .dbg-status .dbg-recheck { position: relative; }
 .dbg-status .dbg-recheck::before { content: ""; position: absolute; inset: -11px -8px; }
-@media (pointer: coarse) { :is(.ai-link-field, .ai-pane .btn, .ai-pane .relay-os button) { height: var(--hit); } }
+@media (pointer: coarse) { :is(.ai-link .b-btn, .ai-pane .btn, .ai-pane .relay-os button) { height: var(--hit); } }
 .android-details { text-align: left; }
 .android-details .alert-title { margin-top: 0; }
 .android-details .alert-msg { text-align: left; }

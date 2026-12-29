@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The workbench's look after android.css: the tokens per theme, the frame, the type, the controls and the wordmark. */
-/* One meaning per signal colour: --ok running or done, --ai the AI acts, --err crashes and errors, --warn warnings. */
+/* One meaning per signal colour: --ok running or done (--ok-text also the person's own acts), --ai the AI acts, --err crashes and errors, --warn warnings. */
 #android {
 	--paper: #ffffff;
 	--panel: #ffffff;
@@ -19,6 +19,7 @@
 	--sub-2: #f4f4f5;
 	--bezel: #111111;
 	--ok: #22c55e;
+	--ok-text: #16a34a;
 	--ai: #2563eb;
 	--err: #ef4444;
 	--warn: #f59e0b;
@@ -40,6 +41,7 @@
 	--sub-2: #171717;
 	--bezel: #2a2a2a;
 	--ai: #3b82f6;
+	--ok-text: #22c55e;
 	--warn-text: #f59e0b;
 }
 
@@ -375,6 +377,15 @@
 /* Logcat's column: its log box (.dbg-log, flex 1 1 0) takes the pane's height, so it scrolls itself to the newest line. */
 #android .b-pane[data-pane="logcat"] { display: flex; flex-direction: column; gap: 10px; }
 #android .b-empty { color: var(--dim); }
+/* The AI's steps: the time and the step in mono, newest first; the newest on a soft blue (its words blue, unless the
+   person's), the person's own acts in green. */
+#android .b-steps { margin: -3px -12px; padding: 0; list-style: none; font: 400 11.5px/1.75 var(--font-mono); color: var(--muted); }
+#android .b-steps li { display: flex; gap: 10px; padding: 0 12px; }
+#android .b-steps time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+#android .b-steps span { min-width: 0; overflow-wrap: anywhere; }
+#android .b-steps li[data-by="person"] { color: var(--ok-text); }
+#android .b-steps li[data-new] { background: color-mix(in srgb, var(--ai) 9%, transparent); }
+#android .b-steps li[data-new]:not([data-by="person"]) { color: var(--ai); }
 #android[data-layout="stack"] .b-pane {
 	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;
 	border-top: 1px solid var(--line); background: var(--panel);

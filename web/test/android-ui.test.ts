@@ -12,7 +12,7 @@
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
 // state (uiDebugOpen, uiCrashes and the badge, uiPhoneDebug per phone, debugOff, crashGroups), the AI state per
 // phone (uiAgent, uiAgentStep: the last steps, newest first; agentOf), the AI panel (uiAgentPanel, agentOff, the tile's
-// marks, the switch, the link's field and Copy), the saved-phones drawer's (uiPhonesOpen: it, Debug and the AI panel
+// marks, the switch, the link's field and Copy, the panel and the steps drawn), the saved-phones drawer's (uiPhonesOpen: it, Debug and the AI panel
 // take turns in the side column; its rows and toast), the workbench's one record of what is open (bench: uiPanel, uiBottom,
 // a crossing, the load, the notices' closes), with Node's mock timers for the clock (and the frame: a timer where there
 // are no frames).
@@ -35,6 +35,9 @@ import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
 import { openMore } from "../src/android-ui.ts";
 import { readdirSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadTsx } from "./load-tsx.ts";
 import { SWITCH_DROPS, chooseAndroid, pickAndroid, switchOff, uiAndroid } from "../src/android-ui.ts";
 import { apkLabel, barAria, saveLabel, uiApkBusy, uiSaveProgress } from "../src/android-ui.ts";
 import { cancelSwitch, switchFlow, switchNow, switchView, type SwitchProgress, type SwitchSeams } from "../src/android-ui.ts";
@@ -54,9 +57,9 @@ import { KIND_KEY } from "../src/wasmdroid-kind.ts";
 import { startLabel } from "../src/wasmdroid-text.ts";
 import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, sideOpen, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
-	agentCopy, aiLayout, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
+	agentCopy, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
-import { AI_MARKS, agentTileLabel } from "../src/wasmdroid-text.ts";
+import { AI_LINK_NOTE, AI_MARKS, AI_NET, AI_SEES_TEXT, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import {
 	crashTabShown, filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
@@ -1530,20 +1533,15 @@ test("agent: each phone number keeps its own state", (t) => {
 	assert.deepEqual([androidUi.get().agent.relay, androidUi.get().agent.phone], ["running", 1]);
 });
 
-test("ai panel: the layout per link state, and when step 1 shows open", () => {
+test("ai panel: an ended link that is still on reads waiting; when step 1 shows open", () => {
 	const l = (state: LinkUi["state"], on = true): LinkUi => ({ on, state, shown: null, words: null, who: null, path: null });
 	// An ended link that is still on takes a new AI: the panel reads it as waiting; the rest is as linkShown gives it.
 	const ag = (state: LinkUi["state"], on: boolean): AgentUi => ({ ...AGENT_NONE, link: l(state, on), linked: true });
 	assert.equal(panelLink(ag("ended", true))?.state, "waiting");
-	assert.equal(aiLayout(panelLink(ag("ended", true))), "steps");
 	assert.equal(panelLink(ag("ended", true))?.on, true);
 	assert.equal(panelLink(ag("off", false))?.state, "ended", "an off link that was on stays ended");
-	assert.equal(aiLayout(panelLink(ag("off", false))), "off");
 	for (const s of ["off", "waiting", "old", "asking", "connecting", "no_path", "connected", "lost"] as const) assert.equal(panelLink(ag(s, true))?.state, s, s);
 	assert.equal(panelLink(AGENT_NONE), null);
-	assert.equal(aiLayout(null), "off");
-	assert.deepEqual(["off", "ended", "waiting", "old", "asking", "connecting", "no_path", "connected", "lost"].map((s) => aiLayout(l(s as LinkUi["state"]))),
-		["off", "off", "steps", "steps", "asking", "asking", "asking", "connected", "connected"]);
 	assert.equal(firstOpen(l("waiting"), false), true);
 	assert.equal(firstOpen(l("waiting"), true), false);
 	assert.equal(firstOpen(l("old"), true), true, "the older program's hint sends the person to step 1");
@@ -1609,7 +1607,7 @@ test("agent: the link field shows only its start, and Copy asks the link for the
 	setAgentLinkApi(fakeLink(asked, { copy: async () => { throw new Error("refused"); } }));
 	assert.equal(await agentCopy(), false);
 	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
-	assert.match(panel, /<span className="field ai-link-field" id="ai-link"[^>]*>\{field\}<i/, "the field shows linkField's start");
+	assert.match(panel, /<span className="field ai-link-field" id="ai-link"[^>]*>\{field\.replace\([^\n]*\)\}<i/, "the field shows linkField's start");
 	assert.match(panel, /id="ai-copy"[^>]*onClick=\{copy\}/);
 	assert.match(panel, /const copy = \(\) => void agentCopy\(\)/);
 });
@@ -1653,6 +1651,98 @@ test("tile: the marks of each state", () => {
 	const rail = readFileSync(new URL("../src/components/android/Rail.tsx", import.meta.url), "utf8");
 	assert.match(rail, /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\)\);/);
 	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{dot && <i className="b-rail-dot" data-tone=\{dot\} aria-hidden="true" \/>\}/);
+});
+
+/** A part of the frame drawn from the store, as the page's first paint does. */
+async function drawn(file: string, name = file): Promise<string> {
+	const m = await loadTsx(new URL(`../src/components/android/${file}.tsx`, import.meta.url));
+	return renderToStaticMarkup(createElement(m[name] as () => null));
+}
+/** A made-up secret: the page shows none of it. */
+const TOKEN = "Zz9yXw8vUt7sRq6pOn5mLk";
+const bigRun = () => androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", debug: DEBUG_START, agent: AGENT_START });
+
+test("ai: the panel holds the switch, the masked link, Copy, the state line, the internet line and two folds; the steps are not in it", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	uiAgentLink(0, linkUi("waiting", { shown: `${LINK_START}${TOKEN.slice(0, 4)}` }), "own");
+	uiAgentStep(0, "made-up step here", "ai");
+	const html = await drawn("AgentPanel");
+	const order = ['role="switch" aria-checked="true"', 'id="ai-link"', 'id="ai-copy"', AI_LINK_NOTE.slice(0, 20), 'role="status"', "Set up your agent", "What your agent sees", "goes through the AI&#x27;s computer"];
+	const at = order.map((x) => html.indexOf(x));
+	assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!)), `${at}`);
+	assert.match(html, />wasmdroid\.dev\/ai#ai=<i [^>]*>••••••••<\/i></);
+	assert.ok(!html.includes(TOKEN.slice(0, 4)) && !html.includes("https://wasmdroid.dev/ai"), "the link's start only, no scheme");
+	assert.equal(html.match(/<details class="ai-fold ai-fold-top"(?! open)[^>]*>/g)?.length, 2, "two folds, both closed");
+	assert.ok(html.includes("Waiting for your AI"));
+	assert.equal(html.split("The link ends when you turn this off").length, 2, "said once");
+	assert.ok(html.includes(AI_SEES_TEXT.slice(0, 20).replace(/'/g, "&#x27;")));
+	assert.ok(!html.includes("made-up step here") && !html.includes("b-steps"), "the steps are the bottom panel's");
+	assert.ok(!html.includes("dbg-body"), "Debug's body rule does not reach this panel");
+	// Off: the switch and its note, the folds and the internet line; no link and no state line.
+	androidUi.set({ agent: AGENT_START });
+	const off = await drawn("AgentPanel");
+	assert.ok(!off.includes('id="ai-link"') && !off.includes('id="ai-copy"') && !off.includes('class="ai-line"'));
+	assert.match(off, /role="switch" aria-checked="false"[^>]*disabled=""/);
+	assert.equal(off.match(/ai-fold-top/g)?.length, 2);
+	assert.ok(off.includes(AI_NET.slice(0, 30)));
+	// The old program's hint points at the set-up: that fold starts open.
+	uiAgentLink(0, linkUi("old"), "own");
+	assert.match(await drawn("AgentPanel"), /<details class="ai-fold ai-fold-top" open="">/);
+});
+
+test("ai: Copy puts the whole link on the clipboard and the page shows only its start", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	const clipboard: string[] = [];
+	setAgentLinkApi(fakeLink([], { copy: async () => void clipboard.push(`${LINK_START}${TOKEN}`) }));
+	uiAgentLink(0, linkUi("waiting", { shown: `${LINK_START}${TOKEN.slice(0, 4)}` }), "own");
+	assert.equal(await agentCopy(), true);
+	assert.deepEqual(clipboard, [`${LINK_START}${TOKEN}`]);
+	const html = await drawn("AgentPanel");
+	assert.ok(!html.includes(TOKEN.slice(0, 4)));
+	assert.ok(html.includes(">wasmdroid.dev/ai#ai=<i"));
+	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
+	assert.match(panel, /id="ai-copy"[^>]*onClick=\{copy\}/);
+});
+
+test("steps: the newest step is tinted, the person's acts are green, text is plain", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	uiAgentStep(0, "You accepted", "person");
+	uiAgentStep(0, 'Tap "<b>made-up</b>"', "ai");
+	const html = await drawn("BottomPanel");
+	const rows = [...html.matchAll(/<li ([^>]*)>(.*?)<\/li>/g)];
+	assert.deepEqual(rows.map((r) => [/data-by="(\w+)"/.exec(r[1]!)?.[1], r[1]!.includes("data-new")]), [["ai", true], ["person", false]]);
+	assert.match(rows[0]![2]!, /^<time>\d\d:\d\d:\d\d<\/time><span>Tap &quot;&lt;b&gt;made-up&lt;\/b&gt;&quot;<\/span>$/);
+	assert.match(rows[1]![2]!, /<span>You accepted<\/span>$/);
+	const css = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
+	assert.match(css, /\n#android \.b-steps li\[data-new\] \{[^}]*var\(--ai\)/);
+	assert.match(css, /\n#android \.b-steps li\[data-by="person"\] \{[^}]*var\(--ok-text\)/);
+});
+
+test("rail: the AI dot only while an AI is connected", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	const dot = async () => /<i class="b-rail-dot" data-tone="(\w+)"/.exec(await drawn("Rail"))?.[1] ?? null;
+	const set = async (a: Partial<AgentUi>) => (androidUi.set({ agent: { ...AGENT_START, phones: { 0: { ...AGENT_NONE, ...a } } } }), await dot());
+	assert.equal(await set({}), null, "off");
+	assert.equal(await set({ link: linkUi("waiting") }), null, "link on");
+	assert.equal(await set({ state: "accepted", link: linkUi("connected") }), "ai");
+	assert.equal(await set({ state: "driving", link: linkUi("connected") }), "ai");
+	assert.equal(await set({ state: "paused", link: linkUi("connected") }), null, "paused");
+	assert.equal(await set({ state: "person", link: linkUi("connected") }), null, "your turn");
+	assert.equal(await set({ state: "asking", link: linkUi("connected") }), "warn");
+	assert.equal(await set({ state: "driving", link: linkUi("lost") }), "warn");
+});
+
+test("ai: on a phone an AI opened the panel shows that phone's card", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	uiAgent(0, () => ({ by: "agent", state: "stopped" }));
+	const html = await drawn("AgentPanel");
+	assert.ok(html.includes("The AI opened this phone.") && html.includes("Let the AI go on") && html.includes("What the AI sees"));
+	assert.ok(!html.includes('role="switch"') && !html.includes('id="ai-link"'), "no switch or link there");
 });
 
 test("bench: opening a panel closes the open one; a press on the open one closes it", (t) => {

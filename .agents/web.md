@@ -2878,7 +2878,8 @@ panel's rows, tiles and settings with their components.
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
     Left, Right, Home and End move along the tabs that are on (`rovingStep`)
     and show the reached one while the panel is open; a press on the shown
-    tab closes the panel. Each tab has its pane (`#pane-logcat`,
+    tab closes the panel. AI steps lists the AI's steps newest first, the
+    newest tinted and the person's own acts green. Each tab has its pane (`#pane-logcat`,
     `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
     the terminal's pane keeps its size and only hides. Debug's readers run
     while Debug, Logcat or Crashes shows and Android runs (`debugReading`),
@@ -2994,7 +2995,9 @@ panel's rows, tiles and settings with their components.
     status file) and Details `#android-details`. The relay guide opened
     from adb opens Internet with the guide; its Close comes back to Debug
     with the focus on the link that opened it (`relayBack`).
-  - AI (`AgentPanel.tsx`): the mode, the link and the set-up.
+  - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy,
+    the link's state line, the folds Set up your agent and What your agent
+    sees, and where the internet goes; a phone the AI opened shows its card.
   - Internet (`NetPanel.tsx`): `RelayRow.tsx` (`.cc-relay`): `#relay`, a
     radiogroup of two tiles (`role="radio"` buttons stretched over their
     tile: arrows move, Space or Enter choose), wasmdroid's relay

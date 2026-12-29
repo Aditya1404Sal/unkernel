@@ -1160,19 +1160,9 @@ export function panelLink(a: AgentUi): LinkUi | null {
 	const l = linkShown(a);
 	return l && l.on && l.state === "ended" ? { ...l, state: "waiting" } : l;
 }
-/** The panel's layout for a link: off (the switch alone), the steps (waiting), the ask (asking, connecting, no path) or the connected state. */
-export type AiLayout = "off" | "steps" | "asking" | "connected";
-export function aiLayout(link: LinkUi | null): AiLayout {
-	switch (link?.state) {
-		case "waiting": case "old": return "steps";
-		case "asking": case "connecting": case "no_path": return "asking";
-		case "connected": case "lost": return "connected";
-		default: return "off";
-	}
-}
 /** Step 1 shows open: no AI has connected yet, or the AI's program is older and step 1 is where to fix it. */
 export const firstOpen = (link: LinkUi | null, setUp: boolean): boolean => !setUp || link?.state === "old";
-/** The link field's text while the mode is on: the link up to its `#ai=`, nothing of the secret (the field's … stands for it). */
+/** The link field's text while the mode is on: the link up to its `#ai=`, nothing of the secret (the field's dots stand for it). */
 export function linkField(l: LinkUi | null): string | null {
 	const at = l?.on && l.shown ? l.shown.indexOf("#ai=") : -1;
 	return at < 0 ? null : l!.shown!.slice(0, at + 4);

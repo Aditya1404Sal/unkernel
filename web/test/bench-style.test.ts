@@ -37,7 +37,7 @@ const LIGHT: Record<string, string> = {
 	"--line": "#e5e5e5", "--line-soft": "#f0f0f0",
 	"--ink": "#171717", "--muted": "#525252", "--dim": "#737373", "--faint": "#a3a3a3",
 	"--sub": "#fafafa", "--sub-2": "#f4f4f5", "--bezel": "#111111",
-	"--ok": "#22c55e", "--ai": "#2563eb", "--err": "#ef4444", "--warn": "#f59e0b", "--warn-text": "#b45309",
+	"--ok": "#22c55e", "--ok-text": "#16a34a", "--ai": "#2563eb", "--err": "#ef4444", "--warn": "#f59e0b", "--warn-text": "#b45309",
 };
 const DARK: Record<string, string> = {
 	...LIGHT,
@@ -46,7 +46,7 @@ const DARK: Record<string, string> = {
 	"--line": "#262626", "--line-soft": "#1c1c1c",
 	"--ink": "#ededed", "--muted": "#a3a3a3", "--dim": "#737373", "--faint": "#5a5a5a",
 	"--sub": "#171717", "--sub-2": "#171717", "--bezel": "#2a2a2a",
-	"--ai": "#3b82f6", "--warn-text": "#f59e0b",
+	"--ai": "#3b82f6", "--ok-text": "#22c55e", "--warn-text": "#f59e0b",
 };
 
 test("tokens: light and dark values are the design's", () => {
@@ -99,7 +99,8 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 // The one rule each signal token may paint in; a later part that shows a signal adds its rule here.
 const SIGNALS: Record<string, string[]> = {
 	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
-	"--ai": ["#android .b-led.ai", "#android .b-rail-dot"],
+	"--ok-text": ['#android .b-steps li[data-by="person"]'],
+	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", '#android .b-steps li[data-new]:not([data-by="person"])'],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]'],
 };
@@ -111,10 +112,10 @@ test("signals: one colour per meaning", () => {
 			for (const r of list.filter((r) => Object.values(r.decls).some((v) => v.includes(`var(${token})`))))
 				assert.ok(allowed.includes(r.sel), `${file}: ${r.sel} paints with ${token}`);
 		for (const sel of allowed)
-			assert.ok(sheets.some(([, list]) => list.some((r) => r.sel === sel && Object.values(r.decls).includes(`var(${token})`))), `${sel} shows ${token}`);
+			assert.ok(sheets.some(([, list]) => list.some((r) => r.sel === sel && Object.values(r.decls).some((v) => v.includes(`var(${token})`)))), `${sel} shows ${token}`);
 	}
 	// The signals' colours are written only in the token rules: no rule paints with them by value.
-	const signal = ["--ok", "--ai", "--err", "--warn", "--warn-text"].flatMap((k) => [LIGHT[k], DARK[k]]) as string[];
+	const signal = ["--ok", "--ok-text", "--ai", "--err", "--warn", "--warn-text"].flatMap((k) => [LIGHT[k], DARK[k]]) as string[];
 	for (const r of all.filter((r) => r.sel !== LIGHT_SCOPE && r.sel !== DARK_SCOPE))
 		for (const v of Object.values(r.decls)) assert.ok(!signal.some((hex) => v.toLowerCase().includes(hex)), `${r.sel}: ${v}`);
 	// The LED: 7 px with a 3 px soft ring of its own colour; without a meaning it is off (faint).

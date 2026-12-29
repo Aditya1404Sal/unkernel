@@ -6,11 +6,10 @@ import type { KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";
 import {
-	agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
+	agentOf, agentOff, androidUi, bottomShown, debugOff, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom, uiBottomToggle,
 	useAndroidUi, type BottomTab,
 } from "../../android-ui.ts";
-import { BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
-import { Steps } from "./AgentPanel.tsx";
+import { AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, TERM_LABEL, TERM_TIP, TRANSFERS_NONE, crashTabLabel } from "../../wasmdroid-text.ts";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { TermPanel } from "./TermPanel.tsx";
@@ -49,6 +48,24 @@ function Tab({ id, t, controls, off, rover, label, help, count }: {
 			disabled={off} tabIndex={rover ? 0 : -1} data-tab={t} onClick={t === "terminal" ? toggleTerm : () => uiBottomToggle(t)}>
 			{BOTTOM_TABS[t]}{!!count && <span className="b-tab-n" aria-hidden="true">{count}</span>}
 		</button>
+	);
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+/** A step's time of day, to the second. */
+const clockOf = (at: number) => {
+	const d = new Date(at);
+	return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+};
+
+/** The AI's steps, newest first: the newest tinted, the person's own acts in green. */
+function Steps() {
+	const steps = useAndroidUi((s) => agentOf(s).steps);
+	if (steps.length === 0) return <p className="b-mono b-empty">{AI_NO_STEPS}</p>;
+	return (
+		<ol className="b-steps" reversed>
+			{steps.map((s, i) => <li key={s.id} data-by={s.by} data-new={i === 0 || undefined}><time>{clockOf(s.at)}</time><span>{s.text}</span></li>)}
+		</ol>
 	);
 }
 
