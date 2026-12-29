@@ -2873,8 +2873,8 @@ panel's rows, tiles and settings with their components.
     no menu; every save sends that wake first and waits for it, so no save
     keeps a screen Lock screen turned off), Restart Android
     `#power-restart` (`#restart`'s question) and Turn off `#row-off` (Off's
-    stop, as in v12). Down and Up move, Enter chooses, Esc closes it and the
-    focus goes back to Power. An APK dragged over the page (`#android`'s
+    stop, as in v12). Down and Up move, Enter chooses, Esc or Tab closes it
+    and the focus goes back to Power. An APK dragged over the page (`#android`'s
     `drop` class) outlines the stage.
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
     `#tab-logcat`, Crashes `#tab-crashes` (Debug's red count), Terminal `#row-term`,
@@ -3258,8 +3258,8 @@ panel's rows, tiles and settings with their components.
   popovers (14 px corners), bottom sheets (16 px top corners) and cards are
   panels, not controls.
 - **Page-stage decisions** (2026-12-09: page-stage redesign): the save cards
-  (Save my phone and Download), Continue my phone (the welcome card), Load
-  from file (in the Phones panel) and the two cue cards are the save
+  (Save my phone and Download), Continue (Phones' Recent `#welcome`,
+  `#continue-saved`), Load from file (in the Phones panel) and the two cue cards are the save
   feature's (android.ts, SaveCards.tsx, wasmdroid-file.ts); the
   Auto/Dark/Light radio group is Settings' Theme; Restart
   `#restart` is one of This phone's tiles, not a button beside Off.
@@ -3632,8 +3632,10 @@ panel's rows, tiles and settings with their components.
   3 s for it (`OPEN_WAIT_MS`). The Files tree reads the six folders'
   counts and sizes with one command (`listFolders`, `FOLDERS_SH`: it
   prints only sizes, so no file name can change what the page reads) and
-  the room (`freeBytes`) when the panel opens, on Refresh and after a
-  transfer; an open folder's files come from one more command
+  the room (`freeBytes`) when the panel opens, on Refresh, and while it
+  shows after files went into the phone (whatever the transfer's end, once
+  one landed) or a Get or Get as .zip failed (a Get or a zip that saved,
+  or a cancelled zip, reads nothing again); an open folder's files come from one more command
   (`listShared`: up to 3 subfolders deep, no dot files, the newest 500; a
   subfolder find cannot read is left out and logged; the counts follow
   the same rule). Get saves one file, Get as .zip a folder's files as a
@@ -3668,7 +3670,7 @@ panel's rows, tiles and settings with their components.
   failure and a refusal); `window.android.files` lists the runs. Files
   that went in stay only if the phone is saved (`FILES_KEEP`, toasted
   once, not over the `files room` toast).
-- **Save** (Save snapshot in Settings > Advanced; a fresh boot's
+- **Save** (Save snapshot in This phone's Advanced, in Phones; a fresh boot's
   session, from the home screen on, once the
   look service has the look of the night mode the page asked for in
   place: `NightMode.saveWaits()`, which the status line `save` names
@@ -3931,7 +3933,7 @@ is saved into, and a checkout without them boots fresh (the set's JSON is a 404)
 On a local run, `?memory=2048`, `?memory=3072` or `?memory=4096` chooses the MiB for a new Full
 phone, ahead of `KW_WASMDROID_MEMORY_MIB` (the same choices, default 2048). New phone in a new tab
 keeps the URL choice. A larger Full phone skips the 2048 MiB set and boots fresh. A restore takes
-the snapshot's own size, shown on the welcome card. All three sizes can run side by side. Lite stays at
+the snapshot's own size, shown in Phones' Recent row. All three sizes can run side by side. Lite stays at
 1536 MiB. Hosted builds reject the build setting and ignore the URL choice.
 
 A build with `KW_WASMDROID_LOCAL` unset or `0` is the live page, `1` is a local run, and any other value (including an empty one) stops the build. A build with `KW_WASMDROID_LOCAL=1` is a local run (`LOCAL_RUN`, `scripts/local-build.ts`): the person's own computer runs the relay, so the phone's internet goes through their own connection. A malformed `KW_WISP` entry stops the build with the `KW_WISP` message. The Will my app work? list (`apkDoesNot(LOCAL_RUN)`) leaves out Aurora's anonymous login on a local run, where it works; the live list is unchanged. The build fails unless `KW_WISP` names only relays on this computer (one leading `/`, or `ws://` on a loopback host, `isLoopbackHost`) and fails with `KW_WASMDROID_TEST=1`. A local run posts `LOCAL_SESSION_TOKEN` (the always-passing test key's token) in place of the human check, and gets no daily-limit hint (`limitHintFor`, `limitHintIn`); `localRelayHost` names the relay's host for the page's words.
@@ -4152,7 +4154,7 @@ browser's saved phone (`askToReplace`, also a share's rule: no question for
 no save or the same save, its phoneId and made), and writes it into the
 other slot.
 
-Continue (`continuePhone`, the welcome card's Continue my phone, the
+Continue (`continuePhone`, Recent's Continue `#continue-saved` in Phones, the
 Start ring's Continue): the manifest checks, the GPU check against the
 save's `gpuSaved` (a failed set check does not stop a save whose own facts
 fit), the head gunzipped to exactly its `rawSize`, a memory of the page's
@@ -4361,7 +4363,7 @@ at once), with no download of the set beside it, as one saved-phone
 task, the way a file loads: its build (`saveBuildMismatch`) and
 `fitsHere` (CPUs, screen, memory, this device's GPU) checked, the replace
 question (`askToReplace`), the parts into the other slot (`beginSave`).
-While it runs the welcome, update, gone and unreadable cards and Load
+While it runs Recent (`#welcome`), the update, gone and unreadable cards and Load
 from file wait, Start waits, and nothing presses Start by itself.
 `startPhone` (`wasmdroid-start.ts`) awaits the receive's end
 (`shareEnd`) before any visit: the phone it wrote is continued at once;
@@ -4421,7 +4423,7 @@ or lose one); the sets stay at
 `/v10/` keeps reading: a phone saved on v10 continues there). A release is one phone build per version (`releaseBuilds`,
 `pageBuilds`; a save's version is the one whose build it is,
 `versionOfImage`) and one memory, and stays runnable: a
-saved phone of another build or memory (`saveChoice`: the welcome card and
+saved phone of another build or memory (`saveChoice`: Phones' Recent and
 Load from file compare both, `saveBuildMismatch` then `memoryRefusal`) gets
 the update card when a kept release of its build and memory runs it (Continue on it opens that release's page with Next
 `continue`, which continues it at once) or the gone card when none does,
@@ -4479,7 +4481,7 @@ deleted circle and stops before the store and the human check. When another
 tab holds the lock or the removal fails, the flag is set again so Retry (a
 reload) tries again. `start` starts a new phone at once (as `?start=1` does
 without a saved phone); `restart` does the same without a saved phone and
-shows the welcome card with one; `continue` continues the saved phone at once
+shows Phones' Recent with one; `continue` continues the saved phone at once
 (Continue on another release's page).
 
 ### Several phones, the Debug panel, adb and the LAN
