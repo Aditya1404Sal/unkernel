@@ -45,6 +45,8 @@ export const PortalIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="12" rx="5.
 export const PauseIcon = (p: P) => <Icon {...p}><path d="M9 5v14M15 5v14" /></Icon>;
 /** A circular arrow. */
 export const RebootIcon = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4.5h-4.5" /></Icon>;
+/** Read again: the circular arrow. */
+export const RefreshIcon = (p: P) => <RebootIcon {...p} />;
 /** A power symbol: a broken ring with a stroke through the gap. */
 export const PowerIcon = (p: P) => <Icon {...p}><path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></Icon>;
 export const PlayIcon = (p: P) => <Icon {...p}><path d="M7 4.5v15L19.5 12 7 4.5Z" /></Icon>;
@@ -105,6 +107,10 @@ export const TrashIcon = (p: P) => <Icon {...p}><path d="M4.5 7h15M9.5 7V4.5h5V7
 export const PenIcon = (p: P) => <Icon {...p}><path d="M4 20h4L19 9l-4-4L4 16Z" /></Icon>;
 export const PhoneIcon = (p: P) => <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></Icon>;
 export const FolderIcon = (p: P) => <Icon {...p}><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /></Icon>;
+/** A sheet with its corner folded: a file. */
+export const FileIcon = (p: P) => <Icon {...p}><path d="M6 3h8l4 4v14H6ZM14 3v4h4" /></Icon>;
+/** A sheet with a zipper down its middle: a .zip. */
+export const ZipIcon = (p: P) => <Icon {...p}><path d="M6 3h12v18H6Z" /><path d="M12 3v2M12 7v2M12 11v2M11 15h2v3h-2Z" /></Icon>;
 export const GlobeIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="3.8" ry="9" /><path d="M3 12h18" /></Icon>;
 export const HeartIcon = (p: P) => <Icon {...p}><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z" /></Icon>;
 /** Two phones, one behind the other: the saved phones. */

@@ -457,8 +457,8 @@ const apk = apkInstall({
 	saveFile: (f) => void loadSaveFile(f),
 	dataBlocks: filesDataBlocks,
 	installed: (pkg) => debug.installed(pkg),
-	// A drop on the files portal, or any other file than an app, goes to the files flow (see `files` below).
-	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal"),
+	// A drop on the files portal or Files' drop area, or any other file than an app, goes to the files flow (`files` below).
+	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal, #files-drop"),
 	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
 	// The person's APK is their input: a driving AI pauses before it installs.
 	onTake: () => agent.personInput("file"),

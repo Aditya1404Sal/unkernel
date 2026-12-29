@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The files portal's transfers, one at a time in either direction: files from the page into the phone's Download
-// folder (take), one listed file or a tab's files as a .zip out to the computer (save, saveAll), a tab's list (list),
-// and the HUD's tap (openDownloads). The guest side is android-files.ts; this module checks before any byte
+// folder (take), one listed file or a folder's files as a .zip out to the computer (save, saveAll), the Files tree's
+// reads (refresh: the six folders' counts and the room, and the open folder's files; list: a folder opened), and the
+// HUD's tap (openDownloads). The guest side is android-files.ts; this module checks before any byte
 // (a machine, busy(), a transfer that runs, the phone's room less FILES_MARGIN, the save limit), drives the portal's
 // move and the HUD in the page store (android-ui.ts: portal, hud, files*) on MOVE's times, and writes the status lines
 // `files`, `files room` and `files index` (landed files Android did not list; android-view.ts toastFor turns them into
@@ -19,11 +20,11 @@
 // Every transfer is recorded in `runs` (times on the page clock, performance.now()).
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { freeBytes, saveRoomAfter } from "./android-apk.ts";
-import { Cancelled, FILES_MARGIN, TooBigToRead, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
+import { Cancelled, FILES_MARGIN, TooBigToRead, indexing, listFolders, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile } from "./android-files.ts";
 import { DATA_RAW_MAX } from "./android-manifest.ts";
 import { androidUi, filesShown, uiFiles, uiHud, uiPortal, type FilesApi, type HudUi, type PortalUi, type Toast } from "./android-ui.ts";
 import {
-	FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
+	FILES_EMPTY, FILES_IDLE, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_UNREAD, FOLDER_REFUSED, filesFailed, filesNoRoom, filesNotListed, hudText,
 	saveFailed, saveRoomLost, sendingTile, tooBigText, type FilesTab, type HudFor,
 } from "./wasmdroid-text.ts";
 import { storedZip, type ZipInput } from "./zip-write.ts";
@@ -56,6 +57,7 @@ export interface FilesRun {
 export type FilesGuest = {
 	sendFile: typeof sendFile;
 	listShared: typeof listShared;
+	listFolders: typeof listFolders;
 	readShared: typeof readShared;
 	openDownloads: typeof openDownloads;
 	freeBytes: typeof freeBytes;
@@ -111,7 +113,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	indexing(): string | undefined;
 	runs: FilesRun[];
 } {
-	const g: FilesGuest = { sendFile, listShared, readShared, openDownloads, freeBytes, indexing, ...o.guest };
+	const g: FilesGuest = { sendFile, listShared, listFolders, readShared, openDownloads, freeBytes, indexing, ...o.guest };
 	const now = o.now ?? (() => performance.now());
 	const runs: FilesRun[] = [];
 	let vm: KernelHandle | undefined;
@@ -125,6 +127,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 	/** Releases the last Save's download: the page holds one Save's bytes at a time. */
 	let lastDownload: (() => void) | void;
 	let listSeq = 0;
+	let foldersSeq = 0;
 	/** A tap's Download opens (taps meanwhile do nothing). */
 	let opening = false;
 	let hudId = 0;
@@ -217,10 +220,9 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		unlisted.push({ name: path.slice(path.lastIndexOf("/") + 1), why });
 	};
 
-	/** Reads the open tab again after files landed, keeping its shown list until the answer. */
+	/** Reads the open Files panel again after files landed or a Save failed, keeping what it shows until the answers. */
 	const reread = () => {
-		const s = androidUi.get();
-		if (filesShown(s)) void read(s.filesTab, true);
+		if (filesShown(androidUi.get())) refresh();
 	};
 
 	async function sendIn(files: readonly File[], r: FilesRun) {
@@ -426,17 +428,25 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		}));
 	}
 
-	function saveAll() {
+	function saveAll(tab: FilesTab) {
 		const s = androidUi.get(), l = s.filesList;
-		if (!l || l.state !== "ok" || l.tab !== s.filesTab || !l.files.length) return;
-		const files = l.files, name = `phone-${l.tab}.zip`;
-		const r: FilesRun = { dir: "out", via: "zip", files: files.map((f) => f.rel), landed: [], bytes: 0, result: "running", at: now() };
+		// The open folder's shown list, else the folder is listed as the read's first step.
+		const shown = l?.state === "ok" && l.tab === tab && s.filesTab === tab ? l.files : null;
+		if (shown?.length === 0) return;
+		const name = `phone-${tab}.zip`;
+		const r: FilesRun = { dir: "out", via: "zip", files: shown?.map((f) => f.rel) ?? [], landed: [], bytes: 0, result: "running", at: now() };
 		runs.push(r);
-		const listed = files.reduce((t, f) => t + f.size, 0);
-		const why = refusal() ?? (listed > SAVE_MAX ? tooBigText(listed) : undefined);
+		const sum = (fs: readonly SharedFile[]) => fs.reduce((t, f) => t + f.size, 0);
+		const why = refusal() ?? (shown && sum(shown) > SAVE_MAX ? tooBigText(sum(shown)) : undefined);
 		if (why) return notSaved(r, why);
 		const v = vm!;
 		void sendOut(r, name, async () => {
+			const files = shown ?? (await g.listShared(v, tab)).files;
+			if (!shown) {
+				r.files = files.map((f) => f.rel);
+				if (!files.length) throw new Error(FILES_EMPTY);
+				if (sum(files) > SAVE_MAX) throw new TooBig(sum(files));
+			}
 			const entries: ZipInput[] = [];
 			let got = 0;
 			for (const f of files) {
@@ -456,25 +466,53 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		});
 	}
 
-	/** Reads `tab`'s list (quiet: the shown list stays until the answer); only the newest request, still on its tab, is kept. */
+	/**
+	 * Opens `tab` and reads its list (quiet: a shown list of `tab` stays until the answer); only the newest request, still
+	 * on its folder, is kept.
+	 */
 	async function read(tab: FilesTab, quiet: boolean) {
 		const seq = ++listSeq;
-		if (!quiet) uiFiles({ filesTab: tab, filesList: { tab, state: "reading" } });
+		const l = androidUi.get().filesList;
+		const loud = !quiet || l?.tab !== tab || l.state !== "ok";
+		if (loud) uiFiles({ filesTab: tab, filesList: { tab, state: "reading" } });
 		const keep = () => seq === listSeq && androidUi.get().filesTab === tab;
 		const v = vm;
 		// No machine, a save of the phone that runs (no new input then) or an ended session: no guest call; a quiet read
 		// keeps the shown list.
 		const why = !v ? neverWhy ?? FILES_NOT_READY : o.busy();
 		if (!v || why) {
-			if (!quiet && keep()) uiFiles({ filesList: { tab, state: "error", why: why! } });
+			if (loud && keep()) uiFiles({ filesList: { tab, state: "error", why: why! } });
 			return;
 		}
-		const [l, free] = await Promise.allSettled([g.listShared(v, tab), g.freeBytes(v)]);
+		const x = await g.listShared(v, tab).then((value) => ({ value }), (e: unknown) => ({ why: said(e) }));
 		if (!keep()) return;
-		if (l.status === "rejected") return uiFiles({ filesList: { tab, state: "error", why: said(l.reason) } });
-		if (l.value.skipped) o.log(`[files] list ${tab}: ${l.value.skipped}`);
+		if ("why" in x) return uiFiles({ filesList: { tab, state: "error", why: x.why } });
+		if (x.value.skipped) o.log(`[files] list ${tab}: ${x.value.skipped}`);
+		uiFiles({ filesList: { tab, state: "ok", files: x.value.files, more: x.value.more, guestNow: x.value.guestNow, at: Date.now() } });
+	}
+
+	/** Reads the six folders' counts and the room (a shown tree stays until the answer); only the newest answer is kept. */
+	async function readFolders() {
+		const seq = ++foldersSeq;
+		const shown = androidUi.get().filesFolders?.state === "ok";
+		const v = vm, why = !v ? neverWhy ?? FILES_NOT_READY : o.busy();
+		if (!v || why) {
+			if (!shown) uiFiles({ filesFolders: { state: "error", why: why! } });
+			return;
+		}
+		if (!shown) uiFiles({ filesFolders: { state: "reading" } });
+		const [l, free] = await Promise.allSettled([g.listFolders(v), g.freeBytes(v)]);
+		if (seq !== foldersSeq) return;
+		if (l.status === "rejected") return uiFiles({ filesFolders: { state: "error", why: said(l.reason) } });
 		const room = free.status === "fulfilled" ? Math.max(0, free.value - FILES_MARGIN) : null;
-		uiFiles({ filesList: { tab, state: "ok", files: l.value.files, more: l.value.more, room, guestNow: l.value.guestNow, at: Date.now() } });
+		uiFiles({ filesFolders: { state: "ok", folders: l.value, room } });
+	}
+
+	/** The Files panel opened, or Refresh: the six folders and the open folder's files, each with one guest command. */
+	function refresh() {
+		void readFolders();
+		const tab = androidUi.get().filesTab;
+		if (tab) void read(tab, true);
 	}
 
 	return {
@@ -484,6 +522,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 			if (current?.stop && current.run.result === "running") current.stop.abort();
 		},
 		list: (tab) => void read(tab, false),
+		refresh,
 		save,
 		saveAll,
 		openDownloads() {

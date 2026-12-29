@@ -727,7 +727,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });
 
-import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_LEAD, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText } from "../src/wasmdroid-text.ts";
+import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText } from "../src/wasmdroid-text.ts";
 
 test("files: the files portal's copy, word for word", () => {
 	assert.deepEqual(hudText({ kind: "in", names: ["trip-notes.pdf"] }), { title: "◇ TRANSFER COMPLETE ◇", line: "trip-notes.pdf → DOWNLOADS", tap: true, tone: "ok" });
@@ -741,7 +741,6 @@ test("files: the files portal's copy, word for word", () => {
 	assert.equal(filesNoRoom(2.1e9, 3.4e9), "The phone has room for 2.1 GB. These files need 3.4 GB.");
 	assert.equal(FOLDER_REFUSED, "Folders cannot go in yet. Send the files inside it.");
 	assert.equal(tooBigText(1.5e9), "Too big to save from the page: 1.5 GB. One save can be up to 1 GB.");
-	assert.equal(FILES_LEAD, "The phone's shared folders. Save puts a file in your computer's downloads.");
 	assert.equal(FILES_KEEP, "Files you add stay only if you save your phone.");
 	assert.equal(roomFree(2.1e9), "Room in the phone: 2.1 GB free");
 	assert.equal(olderNotListed(1), "1 older file is not listed.");

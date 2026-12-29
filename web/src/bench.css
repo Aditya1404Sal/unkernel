@@ -212,6 +212,45 @@
 #android .b-panel .ph-row { background: var(--paper); }
 #android .b-panel .ph-chip[data-run="other"] { border-color: var(--line); background: var(--sub-2); color: var(--muted); }
 
+/* Files (FilesPanel.tsx): Add files and Refresh in the head; the folders as a tree, each row its fold and its line at
+   the right end, Get (or Get as .zip) over the line while the row is hovered or holds the focus; the drop area last. */
+#android .b-tools { display: flex; gap: 2px; margin: 0 4px 0 auto; }
+#android .b-tool { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--dim); cursor: pointer; }
+#android .b-tool:not(:disabled):hover { background: var(--sub-2); color: var(--ink); }
+#android .b-tool:disabled { opacity: .4; cursor: default; }
+#android .b-tree, #android .b-tree ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+#android .b-tree { margin: -4px -6px 0; }
+#android .b-tree-row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
+#android .b-tree-row:not([data-kind="group"]):is(:hover, :focus-within) { background: var(--sub-2); }
+#android :is(.b-tree-row, .b-tree-note)[data-depth="1"] { padding-left: 24px; }
+#android :is(.b-tree-row, .b-tree-note)[data-depth="2"] { padding-left: 42px; }
+#android .b-tree-row svg { flex: none; color: var(--dim); }
+#android .b-tree-fold { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; color: var(--ink); text-align: left; cursor: pointer; }
+#android .b-tree-fold:disabled, #android .b-tree-row[data-kind="group"] .b-tree-fold { cursor: default; }
+#android .b-tree-row .b-tree-chev { color: var(--faint); transition: transform .15s; }
+#android :is(.b-tree-fold[aria-expanded="true"], .b-tree-row[data-kind="group"]) .b-tree-chev { transform: rotate(90deg); }
+#android .b-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#android .b-tree-file { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+#android .b-tree-meta { overflow: hidden; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+#android .b-tree-size { flex: none; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); white-space: nowrap; }
+#android .b-tree-note { padding: 3px 6px; font-size: 11.5px; line-height: 1.45; color: var(--dim); }
+#android .b-tree-get { flex: none; }
+/* Where a pointer hovers, Get sits over the line and shows only on hover or focus (a running one stays); on touch, beside it. */
+@media (hover: hover) {
+	#android .b-tree-get { position: absolute; top: 50%; right: 4px; translate: 0 -50%; }
+	#android .b-tree-row:not(:hover, :focus-within) .b-tree-get:not([aria-busy="true"]) { opacity: 0; pointer-events: none; }
+	#android .b-tree-row:is(:hover, :focus-within) .b-tree-size:has(+ .b-tree-get) { visibility: hidden; }
+}
+#android .b-files-notes { display: flex; flex-direction: column; gap: 4px; }
+#android .b-files-drop {
+	display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: auto; padding: 12px 10px;
+	border: 1px dashed var(--line); border-radius: 10px; background: var(--sub); font-size: 12px; color: var(--dim); text-align: center;
+}
+#android .b-files-drop b { font-weight: 500; color: var(--ink); }
+#android .b-files-choose { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+#android .b-files-choose:not(:disabled):hover { color: var(--ink); }
+#android .b-files-choose:disabled { opacity: .5; cursor: default; }
+
 /* The stage: the dot grid; the phone (#left) takes what the padding, the key pill and the legal line leave, so the
    screen is chooseBench's size. Before Start the screen is the chosen phone's hatched outline. */
 #android .b-stage {

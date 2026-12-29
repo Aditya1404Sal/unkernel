@@ -1,73 +1,116 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Files panel's body (#files-panel, SidePanel.tsx): Add files (#files-add, which clicks #filesinput, the picker the
-// files portal opens too; files chosen go in, filesPicked), then the Get files list. FilesList is the phone's shared
-// folders: the tabs, one row per file (badge, name, its sub-path, size and age, Save), the room left and Save all (.zip).
+// The Files panel (#files-panel, SidePanel.tsx): the phone's shared folders as a tree (FilesTree), the room left, the
+// drop area (#files-drop) and the picker (#filesinput); its head's tools (FilesTools) are Add files and Refresh.
 import type { ChangeEvent } from "react";
-import { relParts, type SharedFile } from "../../android-files.ts";
-import { filesApi, filesOff, filesPicked, uiFiles, useAndroidUi, type FilesListUi } from "../../android-ui.ts";
+import { relParts, type FolderCount, type SharedFile } from "../../android-files.ts";
+import { androidUi, filesApi, filesOff, filesPicked, uiFiles, useAndroidUi, type FilesListUi, type FoldersUi } from "../../android-ui.ts";
 import {
-	ADD_BOX_NOTE, ADD_FILES_LABEL, FILES_EMPTY, FILES_KEEP, FILES_LEAD, FILES_READING, FILES_TABS, GET_FILES_HEAD,
-	SAVE_ALL_LABEL, SAVE_LABEL, SAVING_LABEL, fileAge, fileBadge, fileSizeText, filesListFailed, olderNotListed, roomFree, type FileTone,
+	ADD_FILES_LABEL, DCIM_LABEL, FILES_DROP, FILES_EMPTY, FILES_KEEP, FILES_READING, FILES_TABS, FILES_TREE_LABEL, GET_LABEL, GET_ZIP_LABEL, GETTING_LABEL,
+	REFRESH_LABEL, fileAge, fileSizeText, filesListFailed, folderLine, getFileLabel, getFolderLabel, olderNotListed, roomFree, type FilesTab,
 } from "../../wasmdroid-text.ts";
+import { ChevronIcon, DownloadIcon, FileIcon, FolderIcon, RefreshIcon, UploadIcon, ZipIcon } from "../icons.tsx";
 
-/** The badge's colour per kind of file. */
-const TONES: Record<FileTone, string> = { doc: "#fde68a", image: "#bfdbfe", audio: "#bbf7d0", video: "#fbcfe8", app: "#e9d5ff", other: "#e4e4e7" };
 const transfers = (s: { portal: { kind: string } }) => s.portal.kind === "in" || s.portal.kind === "out";
-
+type Listed = Extract<FilesListUi, { state: "ok" }>;
 /** A listed file's age: its mtime on the guest's clock, dated by when the guest listed. */
-const ageOf = (f: SharedFile, l: Extract<FilesListUi, { state: "ok" }>) => fileAge(new Date(l.at - (l.guestNow - f.mtime) * 1000), new Date(l.at));
+const ageOf = (f: SharedFile, l: Listed) => fileAge(new Date(l.at - (l.guestNow - f.mtime) * 1000), new Date(l.at));
 
-export function FilesList() {
-	const tab = useAndroidUi((s) => s.filesTab);
-	const list = useAndroidUi((s) => s.filesList);
-	const saving = useAndroidUi((s) => s.filesSaving);
-	const busy = useAndroidUi(transfers);
-	// No phone, an ended session or a save of the phone: nothing to read or save (the flow refuses it too).
+/** Add files: the picker at once. */
+export const chooseFiles = () => document.getElementById("filesinput")?.click();
+/** A folder pressed: the open one closes; another opens in its place and is read. */
+export function toggleFolder(tab: FilesTab) {
+	if (androidUi.get().filesTab === tab) uiFiles({ filesTab: null });
+	else filesApi()?.list(tab);
+}
+
+/** The head's tools, before its Close: Add files and Refresh. */
+export function FilesTools() {
 	const off = useAndroidUi(filesOff);
-	const shown = list && list.tab === tab ? list : null;
-	const ok = shown?.state === "ok" ? shown : null;
-	const pick = (t: (typeof FILES_TABS)[number]) => {
-		uiFiles({ filesTab: t });
-		filesApi()?.list(t);
-	};
 	return (
-		<div className="files-list">
-			<p className="files-lead">{FILES_LEAD}</p>
-			<div role="tablist" className="files-tabs">
-				{FILES_TABS.map((t) => (
-					<button key={t} id={`files-tab-${t}`} type="button" role="tab" aria-selected={t === tab} disabled={off} className="files-tab" onClick={() => pick(t)}>{t}</button>
-				))}
+		<span className="b-tools">
+			<button id="files-add" type="button" className="b-tool" aria-label={ADD_FILES_LABEL} data-help={ADD_FILES_LABEL} disabled={off} onClick={chooseFiles}>
+				<UploadIcon size={14} stroke={1.8} />
+			</button>
+			<button type="button" className="b-tool" aria-label={REFRESH_LABEL} data-help={REFRESH_LABEL} disabled={off} onClick={() => filesApi()?.refresh()}>
+				<RefreshIcon size={14} stroke={1.8} />
+			</button>
+		</span>
+	);
+}
+
+type TreeProps = { folders: FoldersUi | null; open: FilesTab | null; list: FilesListUi | null; saving: string | null; busy: boolean; off: boolean };
+
+/** A file of the open folder: its name, then its sub-path, size and age; Get on hover or focus. */
+function FileRow({ f, list, depth, p }: { f: SharedFile; list: Listed; depth: number; p: TreeProps }) {
+	const { name, sub } = relParts(f.rel);
+	const getting = p.saving === f.path;
+	return (
+		<li>
+			<div className="b-tree-row" data-kind="file" data-depth={depth}>
+				<FileIcon size={14} stroke={1.8} />
+				<span className="b-tree-file">
+					<span className="b-tree-name">{name}</span>
+					<span className="b-tree-meta">{[sub, fileSizeText(f.size), ageOf(f, list)].filter(Boolean).join(" · ")}</span>
+				</span>
+				<button type="button" className="b-btn small b-tree-get" aria-label={getFileLabel(name)} aria-busy={getting || undefined} disabled={p.off || p.busy}
+					onClick={() => filesApi()?.save(f)}><DownloadIcon size={12} stroke={1.8} />{getting ? GETTING_LABEL : GET_LABEL}</button>
 			</div>
-			<div role="tabpanel" aria-labelledby={`files-tab-${tab}`} className="files-rows">
-				{!shown || shown.state === "reading" ? <p className="files-note">{FILES_READING}</p>
-					: shown.state === "error" ? <p className="files-note" role="alert">{filesListFailed(shown.why)}</p>
-					: shown.files.length === 0 ? <p className="files-note">{FILES_EMPTY}</p>
-					: shown.files.map((f) => {
-						const { name, sub } = relParts(f.rel);
-						const b = fileBadge(name);
-						return (
-							<div key={f.path} className="files-row">
-								<span className="files-badge" aria-hidden="true" style={{ background: TONES[b.tone] }}>{b.text}</span>
-								<span className="files-info">
-									<span className="files-name">{name}</span>
-									{sub && <span className="files-sub">{sub}</span>}
-									<span className="files-meta">{fileSizeText(f.size)} · {ageOf(f, shown)}</span>
-								</span>
-								<button type="button" className="btn btn-sm files-save" disabled={busy || off} aria-busy={saving === f.path || undefined}
-									onClick={() => filesApi()?.save(f)}>{saving === f.path ? SAVING_LABEL : SAVE_LABEL}</button>
-							</div>
-						);
-					})}
+		</li>
+	);
+}
+
+/** The open folder's files, or its state: reading, why it could not be read, or empty. */
+function FolderFiles({ list, depth, p }: { list: FilesListUi | null; depth: number; p: TreeProps }) {
+	const note = (text: string, alert = false) => <li className="b-tree-note" data-depth={depth}><span role={alert ? "alert" : undefined}>{text}</span></li>;
+	return (
+		<ul>
+			{!list || list.state === "reading" ? note(FILES_READING)
+				: list.state === "error" ? note(filesListFailed(list.why), true)
+				: list.files.length === 0 ? note(FILES_EMPTY)
+				: list.files.map((f) => <FileRow key={f.path} f={f} list={list} depth={depth} p={p} />)}
+			{list?.state === "ok" && list.more > 0 && note(olderNotListed(list.more))}
+		</ul>
+	);
+}
+
+/** A folder: it opens and closes in place, with its count and size; Get as .zip on hover or focus, if it holds files. */
+function Folder({ c, depth, p }: { c: FolderCount; depth: number; p: TreeProps }) {
+	const open = p.open === c.tab;
+	return (
+		<li>
+			<div className="b-tree-row" data-kind="folder" data-tab={c.tab} data-depth={depth || undefined}>
+				<button type="button" className="b-tree-fold" aria-expanded={open} disabled={p.off} onClick={() => toggleFolder(c.tab)}>
+					<ChevronIcon size={12} className="b-tree-chev" /><FolderIcon size={14} stroke={1.8} /><span className="b-tree-name">{c.tab}</span>
+				</button>
+				<span className="b-tree-size">{folderLine(c)}</span>
+				{c.count > 0 && (
+					<button type="button" className="b-btn small b-tree-get" aria-label={getFolderLabel(c.tab)} disabled={p.off || p.busy}
+						onClick={() => filesApi()?.saveAll(c.tab)}><ZipIcon size={12} stroke={1.8} />{GET_ZIP_LABEL}</button>
+				)}
 			</div>
-			{ok && ok.more > 0 && <p className="files-note">{olderNotListed(ok.more)}</p>}
-			{ok && ok.room !== null && <p className="files-note">{roomFree(ok.room)}</p>}
-			<p className="files-note files-keep">{FILES_KEEP}</p>
-			<div className="files-foot">
-				<button id="files-save-all" type="button" className="btn btn-sm btn-primary" disabled={!ok || ok.files.length === 0 || busy || off}
-					onClick={() => filesApi()?.saveAll()}>{SAVE_ALL_LABEL}</button>
-			</div>
-		</div>
+			{open && <FolderFiles list={p.list?.tab === c.tab ? p.list : null} depth={depth + 1} p={p} />}
+		</li>
+	);
+}
+
+/** The six folders in FILES_TABS' order, Camera under DCIM, the open one's files under it. */
+export function FilesTree(p: TreeProps) {
+	const f = p.folders;
+	if (!f || f.state === "reading") return <p className="b-note">{FILES_READING}</p>;
+	if (f.state === "error") return <p className="b-note" role="alert">{filesListFailed(f.why)}</p>;
+	const count = (tab: FilesTab) => f.folders.find((c) => c.tab === tab) ?? { tab, count: 0, bytes: 0 };
+	return (
+		<ul className="b-tree" aria-label={FILES_TREE_LABEL}>
+			{FILES_TABS.map((tab) => tab !== "Camera" ? <Folder key={tab} c={count(tab)} depth={0} p={p} /> : (
+				<li key={tab}>
+					<div className="b-tree-row" data-kind="group">
+						<span className="b-tree-fold"><ChevronIcon size={12} className="b-tree-chev" /><FolderIcon size={14} stroke={1.8} /><span className="b-tree-name">{DCIM_LABEL}</span></span>
+					</div>
+					<ul><Folder c={count(tab)} depth={1} p={p} /></ul>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -79,15 +122,26 @@ const picked = (e: ChangeEvent<HTMLInputElement>) => {
 };
 
 export function FilesPanel() {
+	const folders = useAndroidUi((s) => s.filesFolders);
+	const open = useAndroidUi((s) => s.filesTab);
+	const list = useAndroidUi((s) => s.filesList);
+	const saving = useAndroidUi((s) => s.filesSaving);
+	const busy = useAndroidUi(transfers);
+	// No phone, an ended session or a save of the phone: nothing to read or save (the flow refuses it too).
+	const off = useAndroidUi(filesOff);
+	const room = folders?.state === "ok" ? folders.room : null;
 	return (
 		<>
-			<button id="files-add" type="button" className="files-addbox" onClick={() => document.getElementById("filesinput")?.click()}>
-				<span className="files-addlabel"><span aria-hidden="true">◉ </span>{ADD_FILES_LABEL}</span>
-				<span className="files-addnote">{ADD_BOX_NOTE}</span>
-			</button>
+			<FilesTree folders={folders} open={open} list={list} saving={saving} busy={busy} off={off} />
+			<div className="b-files-notes">
+				{room !== null && <p className="b-note">{roomFree(room)}</p>}
+				<p className="b-note">{FILES_KEEP}</p>
+			</div>
+			<div id="files-drop" className="b-files-drop">
+				<b>{FILES_DROP[0]}</b>
+				<span>{FILES_DROP[1]}<button type="button" className="b-files-choose" disabled={off} onClick={chooseFiles}>{FILES_DROP[2]}</button></span>
+			</div>
 			<input id="filesinput" type="file" multiple hidden onChange={picked} />
-			<h3 className="files-subhead">{GET_FILES_HEAD}</h3>
-			<FilesList />
 		</>
 	);
 }

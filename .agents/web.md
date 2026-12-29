@@ -2780,10 +2780,12 @@ terminal, the only module that imports wterm (`@wterm/dom`), loaded with
 `import()` (its import guard in `web/test/android-term.test.ts`);
 `src/android-apk.ts`
 the APK install (`web/test/android-apk.test.ts`); `src/android-files.ts`
-the guest side of the files portal (send, list, read, index; `web/test/android-files.test.ts`),
+the guest side of the files portal (send, the folders' counts, list, read, index;
+`web/test/android-files.test.ts`, which, with `web/test/android-ids.test.ts`, draws the Files
+panel's tree with React's server renderer, the component loaded by `web/test/load-tsx.ts`),
 `src/android-drop.ts` the drop's routing (`web/test/android-drop.test.ts`),
 `src/files-flow.ts` its transfers (`web/test/files-flow.test.ts`) and
-`src/zip-write.ts` the stored zip of Get files (`web/test/zip-write.test.ts`);
+`src/zip-write.ts` the stored zip of Get as .zip (`web/test/zip-write.test.ts`);
 `src/android-cpus.ts`
 the CPUs selector and the status line of a per-CPU memory failure
 (`web/test/android-cpus.test.ts`); `src/android-theme.ts` the page's
@@ -2958,9 +2960,18 @@ panel's rows, tiles and settings with their components.
     is the power key's), Other phones (the same list) and New phone in a new
     tab `#new-tab-phone`. Open here's reload opens Phones once the phone runs
     (on a wide page; never a sheet in the phone layout), its toast then.
-  - Files (`FilesPanel.tsx`): Add files `#files-add` (its input
-    `#filesinput`, which the portal's tap opens too) and the phone's
-    folders.
+  - Files (`FilesPanel.tsx`): its head has Add files `#files-add` (it
+    opens the picker `#filesinput` at once; the portal's tap opens it
+    too) and Refresh before Close. The phone's shared folders are a tree:
+    Download, DCIM with Camera under it, Pictures, Documents, Music and
+    Movies, each with its count and size (`folderLine`: "3 files · 12.4
+    MB", or "empty"). A folder opens in place, one at a time, its files
+    under it (the name, then the sub-path, size and age). A hover or the
+    focus on a row shows Get on a file and Get as .zip on a folder that
+    holds files over its size (always shown where nothing hovers; an
+    empty folder has none). The room left and the
+    keep note are under the tree; the drop area `#files-drop` ("Drop
+    files here · They go to Download · or choose files") is at the foot.
   - Debug (`DebugPanel.tsx`): the Device and adb panes; at its foot the
     status file's link and Details `#android-details`.
   - AI (`AgentPanel.tsx`): the mode, the link and the set-up.
@@ -3510,11 +3521,12 @@ panel's rows, tiles and settings with their components.
   extension it has no type for (pinned in `wasmdroid-text.test.ts`).
 - **Files** (`src/files-flow.ts`, the guest side `src/android-files.ts`):
   the portal `#files-portal` beside the phone (`FilesPortal.tsx`) takes
-  files into the phone's Download folder, and Get files saves the phone's
-  files to the computer. A drop on the phone sends its app files to the
+  files into the phone's Download folder, and the Files panel's Get and
+  Get as .zip save the phone's files to the computer. A drop on the phone sends its app files to the
   APK install and the others to the flow (`splitDrop`, `android-drop.ts`;
-  a folder is refused, `FOLDER_REFUSED`); a drop on the portal sends all
-  of them, and so does the picker (`#filesinput`). A file drag opens the
+  a folder is refused, `FOLDER_REFUSED`); a drop on the portal or on Files' drop area
+  (`#files-drop`) sends all of them, and so does the picker
+  (`#filesinput`). A file drag opens the
   portal while the phone runs on a wide page and no save runs
   (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
   as a fallback). A file goes in as `File.stream()`, piped and counted,
@@ -3533,14 +3545,20 @@ panel's rows, tiles and settings with their components.
   phone (Save my phone, a share's, Save snapshot) is refused
   (`indexing()`, `FILES_INDEXING`), so a saved phone never keeps a file
   the Files app and Gallery do not show; the HUD's tap waits at most
-  3 s for it (`OPEN_WAIT_MS`). Get files lists a tab (Download, Camera,
-  Pictures, Documents, Music, Movies; up to 3 subfolders deep, no dot
-  files, the newest 500; a subfolder find cannot read is left out and
-  logged) and Save saves one file, Save all a stored zip (no zip64; at
-  most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries): the listed
-  sizes are checked first and the read stops once it passes the cap (a
-  file that grew since the list), and a path that is no plain file now is
-  refused before any read. A Save's Blob URL lives until the next Save
+  3 s for it (`OPEN_WAIT_MS`). The Files tree reads the six folders'
+  counts and sizes with one command (`listFolders`, `FOLDERS_SH`: it
+  prints only sizes, so no file name can change what the page reads) and
+  the room (`freeBytes`) when the panel opens, on Refresh and after a
+  transfer; an open folder's files come from one more command
+  (`listShared`: up to 3 subfolders deep, no dot files, the newest 500; a
+  subfolder find cannot read is left out and logged; the counts follow
+  the same rule). Get saves one file, Get as .zip a folder's files as a
+  stored zip (the open folder's list, else the folder listed first; no
+  zip64; at most `SAVE_MAX`, 1 GiB, and fewer than 0xFFFF entries): the
+  listed sizes are checked first and the read stops once it passes the
+  cap (a file that grew since the list), and a path that is no plain
+  file now is refused before any read. A file's path is one argument of
+  `test` and `cat`, never part of a script. A Save's Blob URL lives until the next Save
   starts. The phone's room is checked first (`freeBytes` less
   `FILES_MARGIN`, 256 MiB), and the data disk's Save limit
   (`saveRoomAfter` over `DATA_RAW_MAX`) sets the status line `files room`
@@ -3551,9 +3569,9 @@ panel's rows, tiles and settings with their components.
   on the sending portal cancels (`FILES_CANCEL_HINT`); a file whose last
   byte went before the cancel still lands and is counted. One transfer
   runs at a time, in either direction (`transferring()`): it holds back a
-  Save, Save all, Save my phone, a share and a change of CPUs, and is
-  refused while a Save runs and after the session ended; Files' tabs and
-  Save buttons are off then too (`filesOff`). The status line `files`
+  Get, Get as .zip, Save my phone, a share and a change of CPUs, and is
+  refused while a Save runs and after the session ended; Files' tree,
+  Get, Get as .zip, Add files and Refresh are off then too (`filesOff`). The status line `files`
   carries its progress and end (toasts only for a failure, a Save's
   failure and a refusal); `window.android.files` lists the runs. Files
   that went in stay only if the phone is saved (`FILES_KEEP`, toasted

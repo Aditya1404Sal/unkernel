@@ -366,13 +366,13 @@ test("shareRuns: true while a share saves, waits, shows words or sends; false on
 	uiShare(null);
 });
 
-test("the files fields: the portal closed, no HUD, Files shut on Download with no list, no tile label, no Save running, no files API", () => {
+test("the files fields: the portal closed, no HUD, Files shut with Download open in it, no list or folders read, no tile label, no Save running, no files API", () => {
 	const s = androidUi.get();
 	assert.deepEqual(
-		[s.portal, s.hud, filesShown(s), s.filesTab, s.filesList, s.filesTile, s.filesSaving, filesApi()],
-		[{ kind: "closed" }, null, false, "Download", null, null, null, null],
+		[s.portal, s.hud, filesShown(s), s.filesTab, s.filesList, s.filesFolders, s.filesTile, s.filesSaving, filesApi()],
+		[{ kind: "closed" }, null, false, "Download", null, null, null, null, null],
 	);
-	const api: FilesApi = { take() {}, cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} };
+	const api: FilesApi = { take() {}, cancel() {}, list() {}, refresh() {}, save() {}, saveAll() {}, openDownloads() {} };
 	setFilesApi(api);
 	assert.equal(filesApi(), api);
 });
@@ -389,7 +389,7 @@ test("filesOff: Files' controls (the tiles, the tabs, Save and Save all) are off
 test("filesPicked: the chosen files go in; the stacked page's Files sheet closes, the wide page's Get files panel stays", () => {
 	const took: Array<[string[], number, string]> = [];
 	const was = filesApi();
-	setFilesApi({ take: (fs, folders, via) => void took.push([fs.map((f) => f.name), folders, via]), cancel() {}, list() {}, save() {}, saveAll() {}, openDownloads() {} });
+	setFilesApi({ take: (fs, folders, via) => void took.push([fs.map((f) => f.name), folders, via]), cancel() {}, list() {}, refresh() {}, save() {}, saveAll() {}, openDownloads() {} });
 	try {
 		const S = { w: 1080, h: 1920 };
 		setLayout({ w: 1440, h: 900 }, S);

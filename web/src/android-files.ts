@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The files portal's guest side: a file from the page into the phone's Download folder (sendFile), the files of one of
-// the shared folders (listShared), one of them read out (readShared), and Download opened on the phone
-// (openDownloads), through the guest's tty server (vm.spawn, vm.exec). Every call that opens a shared file runs as
-// FILES_USER (shell) through Android's FUSE view (SHARED_ROOT); root runs only the passwd step, INDEX and am, which
-// open no path an app can change. What a running phone showed:
+// The files portal's guest side: a file from the page into the phone's Download folder (sendFile), the six shared
+// folders' counts (listFolders), the files of one of them (listShared), one of them read out (readShared), and
+// Download opened on the phone (openDownloads), through the guest's tty server (vm.spawn, vm.exec). Every call that
+// opens a shared file runs as FILES_USER (shell) through Android's FUSE view (SHARED_ROOT); root runs only the passwd
+// step, INDEX and am, which open no path an app can change. What a running phone showed:
 //   - A write as shell through /storage/emulated/0 lands as Android's own download does: owner 10082 (MediaProvider),
 //     group 1023 (media_rw), the label media_rw_data_file with MediaProvider's categories; the mode is 0660 (FUSE
 //     makes every create so). It is as fast as root's write to /data/media: about 61 MB/s, bound by the page's pipe.
@@ -27,7 +27,7 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { cleanup, IDLE_MS, Idle, idleWatch, pipeCounted, readText, TooLong } from "./android-apk.ts";
 import { guestName, NotAFile, readPaths } from "./upload.ts";
-import { FILE_CHANGED, FILE_GONE, filesIdle, filesShort, filesTaken, filesUnread, filesUserFailed, type FilesTab } from "./wasmdroid-text.ts";
+import { FILE_CHANGED, FILE_GONE, FILES_TABS, filesIdle, filesShort, filesTaken, filesUnread, filesUserFailed, foldersShort, type FilesTab } from "./wasmdroid-text.ts";
 
 /** The user every shared-file call runs as: shell. Never root. */
 export const FILES_USER = 2000;
@@ -108,6 +108,18 @@ printf '%s' "$N"`;
 export const LIST_SH = `date +%s || exit
 [ -d "$1" ] || exit 0
 exec find "$1" -mindepth 1 -maxdepth 4 -name '.*' -prune -o -type f -printf '%s %T@ %P\\0'`;
+
+/**
+ * The folders script, as FILES_USER: `sh -c FOLDERS_SH sh DIR…`. For each DIR the line `/`, then one line per file of
+ * LIST_SH's (to 3 subfolders deep, dot names left out) with its size only: no name is printed. A missing DIR has none.
+ */
+export const FOLDERS_SH = `s=0
+for d; do
+	echo /
+	[ -d "$d" ] || continue
+	find "$d" -mindepth 1 -maxdepth 4 -name '.*' -prune -o -type f -printf '%s\\n' || s=1
+done
+exit $s`;
 
 /**
  * INDEX, as root: `sh -c INDEX_SH sh PATH`. MediaProvider scans PATH (a file, or a folder and all under it) as itself.
@@ -335,34 +347,65 @@ export async function sendFile(v: KernelHandle, file: File, o: SendOptions): Pro
 	}
 }
 
+/** A shared folder's files to 3 subfolders deep, as the tree shows them: how many, and their bytes. */
+export interface FolderCount {
+	readonly tab: FilesTab;
+	readonly count: number;
+	readonly bytes: number;
+}
+
+/** A list script (`sh -c script sh ARG…` as FILES_USER, under LIST_MS) and its stderr's lines. */
+async function listRun(v: KernelHandle, script: string, args: readonly string[]): Promise<{ x: ExecResult; said: string[] }> {
+	await ensureFilesUser(v);
+	const signal = AbortSignal.timeout(LIST_MS);
+	try {
+		const x = await v.exec(SH, ["-c", script, "sh", ...args], { user: FILES_USER, signal });
+		return { x, said: x.stderr.split("\n").map((l) => l.trim()).filter(Boolean) };
+	} catch (e) {
+		if (signal.aborted) throw new Error(filesIdle(LIST_MS));
+		throw e;
+	}
+}
+/** find's words that `dir` went between the test and find (through FUSE, "Invalid argument"). */
+const goneLine = (dir: string, l: string) => [`find: ${dir}: `, `find: '${dir}': `].some((h) => l.startsWith(h)) && /(No such file or directory|Invalid argument)$/.test(l);
+/** find's words about a subfolder of `dir` that went while it ran, or that it cannot read: the rest stands. */
+const underLine = (dir: string, l: string) => [`find: ${dir}/`, `find: '${dir}/`].some((h) => l.startsWith(h));
+
+/**
+ * The six folders' counts (FOLDERS_SH as FILES_USER), in FILES_TABS' order: one guest command for all six. A missing
+ * folder is empty; a subfolder find could not read leaves out its files, as listShared does.
+ */
+export async function listFolders(v: KernelHandle): Promise<readonly FolderCount[]> {
+	const dirs = FILES_TABS.map((t) => `${SHARED_ROOT}/${TAB_DIR[t]}`);
+	const { x, said } = await listRun(v, FOLDERS_SH, dirs);
+	if (x.exitCode !== 0 && (!said.length || !said.every((l) => dirs.some((d) => goneLine(d, l) || underLine(d, l))))) throw new Error(said.join("; ") || `exit ${x.exitCode}`);
+	const out: Array<{ count: number; bytes: number }> = [];
+	for (const line of x.stdout.split("\n")) {
+		if (line === "/") out.push({ count: 0, bytes: 0 });
+		else if (/^\d+$/.test(line) && out.length) {
+			out.at(-1)!.count++;
+			out.at(-1)!.bytes += Number(line);
+		}
+	}
+	if (out.length !== dirs.length) throw new Error(said.join("; ") || foldersShort(out.length, dirs.length));
+	return FILES_TABS.map((tab, i) => ({ tab, ...out[i]! }));
+}
+
 /**
  * The files of `tab`'s folder (LIST_SH as FILES_USER), newest first. A missing folder is an empty list; subfolders find
  * could not read are left out and named in `skipped`.
  */
 export async function listShared(v: KernelHandle, tab: FilesTab): Promise<SharedList> {
 	const dir = `${SHARED_ROOT}/${TAB_DIR[tab]}`;
-	await ensureFilesUser(v);
-	const signal = AbortSignal.timeout(LIST_MS);
-	let x: ExecResult;
-	try {
-		x = await v.exec(SH, ["-c", LIST_SH, "sh", dir], { user: FILES_USER, signal });
-	} catch (e) {
-		if (signal.aborted) throw new Error(filesIdle(LIST_MS));
-		throw e;
-	}
-	const said = x.stderr.split("\n").map((l) => l.trim()).filter(Boolean);
+	const { x, said } = await listRun(v, LIST_SH, [dir]);
 	const failed = () => new Error(said.join("; ") || `exit ${x.exitCode}`);
 	const nl = x.stdout.indexOf("\n");
 	const guestNow = nl > 0 ? Number(x.stdout.slice(0, nl)) : NaN;
 	if (!Number.isFinite(guestNow)) throw failed();
-	// The folder went between the test and find: through FUSE that is "Invalid argument".
-	const gone = (l: string) => [`find: ${dir}: `, `find: '${dir}': `].some((h) => l.startsWith(h)) && /(No such file or directory|Invalid argument)$/.test(l);
-	// A subfolder that went while find ran, or one it cannot read: the rest of the list stands.
-	const under = (l: string) => [`find: ${dir}/`, `find: '${dir}/`].some((h) => l.startsWith(h));
 	let skipped: string | undefined;
 	if (x.exitCode !== 0) {
-		if (said.length && said.every(gone)) return { files: [], more: 0, guestNow };
-		if (!said.length || !said.every(under)) throw failed();
+		if (said.length && said.every((l) => goneLine(dir, l))) return { files: [], more: 0, guestNow };
+		if (!said.length || !said.every((l) => underLine(dir, l))) throw failed();
 		skipped = said.join("; ");
 	}
 	const all: SharedFile[] = [];

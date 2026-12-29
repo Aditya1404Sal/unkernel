@@ -13,11 +13,11 @@ import { BotIcon, BugIcon, FolderIcon, GlobeIcon, PhonesIcon, SettingsIcon } fro
 /** A rail panel: a side panel but More (the phone layout's name for Settings). */
 export type RailPanel = Exclude<BenchPanel, "more">;
 
-/** Files: opens or closes its panel; opening reads the open tab. */
+/** Files: opens or closes its panel; opening reads the six folders and the open one, as Refresh does. */
 const toggleFiles = () => {
-	const s = androidUi.get(), open = filesShown(s);
+	const open = filesShown(androidUi.get());
 	uiFiles({ filesOpen: !open });
-	if (!open) filesApi()?.list(s.filesTab);
+	if (!open) filesApi()?.refresh();
 };
 const PRESS: Record<RailPanel, () => void> = {
 	phones: () => uiPanelToggle("phones"),

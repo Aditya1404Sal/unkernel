@@ -11,8 +11,16 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { parseSync } from "vite";
-import { ABOUT_SECTIONS, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS, thisAndroid, thisSetup } from "../src/wasmdroid-text.ts";
+import type { SharedFile } from "../src/android-files.ts";
+import { androidUi, filesApi, setFilesApi, uiFiles, type FilesApi, type FoldersUi } from "../src/android-ui.ts";
+import {
+	ABOUT_SECTIONS, FILES_DROP, FILES_EMPTY, FILES_READING, GET_LABEL, GET_ZIP_LABEL, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS,
+	thisAndroid, thisSetup, type FilesTab,
+} from "../src/wasmdroid-text.ts";
+import { loadTsx } from "./load-tsx.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const read = (dir: string, ok: (name: string) => boolean): string[] =>
@@ -47,8 +55,8 @@ test("every id the scripts and tests take is rendered", () => {
 	assert.deepEqual(missing, [], `taken: ${[...taken].sort().join(" ")}\nrendered: ${[...rendered].sort().join(" ")} ${prefixes.join("* ")}*`);
 });
 
-test("the prefixed ids are files-tab-, res-, look- and relay-os-", () => {
-	assert.deepEqual([...new Set(prefixes)].sort(), ["files-tab-", "look-", "relay-os-", "res-"]);
+test("the prefixed ids are res-, look- and relay-os-", () => {
+	assert.deepEqual([...new Set(prefixes)].sort(), ["look-", "relay-os-", "res-"]);
 });
 
 test("the wired ids are each rendered exactly once", () => {
@@ -285,18 +293,139 @@ test("delete branch: a saved phone that stays is told to the page; deleteStored 
 	assert.ok(!every.some((s) => s.includes("KEPT" + "_KEYS")), "the old key list is gone");
 });
 
-test("Files' controls follow filesOff: the rail's Files, the tabs, Save and Save all; a pick goes through filesPicked; Esc on the open portal gives the focus to the rail's Files", () => {
-	const rail = component("Rail.tsx"), panel = component("FilesPanel.tsx"), portal = component("FilesPortal.tsx");
+// The Files panel's tree (FilesPanel.tsx FilesTree), drawn with React's server renderer from the store's shapes.
+const FILES_PANEL = new URL("../src/components/android/FilesPanel.tsx", import.meta.url);
+const D = "/storage/emulated/0/Download";
+const treeFiles: SharedFile[] = [
+	{ path: `${D}/notes.txt`, rel: "notes.txt", size: 2048, mtime: 1796923000 },
+	{ path: `${D}/Screenshots/shot.png`, rel: "Screenshots/shot.png", size: 412_000, mtime: 1796922000 },
+];
+const treeFolders: FoldersUi = {
+	state: "ok", room: 2.1e9,
+	folders: [["Download", 2, 414_048], ["Camera", 0, 0], ["Pictures", 4, 2.1e6], ["Documents", 0, 0], ["Music", 0, 0], ["Movies", 1, 48e6]]
+		.map(([tab, count, bytes]) => ({ tab: tab as FilesTab, count: count as number, bytes: bytes as number })),
+};
+async function tree(o: Record<string, unknown> = {}): Promise<string> {
+	const { FilesTree } = await loadTsx(FILES_PANEL);
+	return renderToStaticMarkup(createElement(FilesTree as (p: Record<string, unknown>) => null, {
+		folders: treeFolders, open: "Download", list: { tab: "Download", state: "ok", files: treeFiles, more: 0, guestNow: 1796923100, at: 0 },
+		saving: null, busy: false, off: false, ...o,
+	}));
+}
+type Btn = { cls: string; text: string; disabled: boolean };
+/** The tree's rows: each one's kind (folder, file or group), its folder and its buttons. */
+const treeRows = (html: string) => [...html.matchAll(/<div class="b-tree-row"([^>]*)>([\s\S]*?)<\/div>/g)].map((m) => ({
+	kind: /data-kind="(\w+)"/.exec(m[1]!)?.[1], tab: /data-tab="(\w+)"/.exec(m[1]!)?.[1],
+	buttons: [...m[2]!.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map((b): Btn => ({
+		cls: /class="([^"]*)"/.exec(b[1]!)?.[1] ?? "", text: b[2]!.replace(/<[^>]+>/g, ""), disabled: /\bdisabled=""/.test(b[1]!),
+	})),
+}));
+const gets = (r: { buttons: Btn[] }) => r.buttons.filter((b) => b.cls.includes("b-tree-get"));
+const folds = (r: { buttons: Btn[] }) => r.buttons.filter((b) => b.cls.includes("b-tree-fold"));
+
+test("files: a hover or focus on a file shows Get, on a folder Get as .zip", async () => {
+	const rows = treeRows(await tree());
+	// The six folders in the tree's order, Camera under DCIM (a row of its own, with no Get); Download open with its files.
+	assert.deepEqual(rows.map((r) => r.tab ?? r.kind), ["Download", "file", "file", "group", "Camera", "Pictures", "Documents", "Music", "Movies"]);
+	// Get as .zip on each folder that holds files; an empty one has none.
+	for (const r of rows.filter((r) => r.kind === "folder")) {
+		const holds: boolean = treeFolders.state === "ok" && treeFolders.folders.find((f) => f.tab === r.tab)!.count > 0;
+		assert.deepEqual(gets(r).map((b) => b.text), holds ? [GET_ZIP_LABEL] : [], r.tab);
+	}
+	for (const r of rows.filter((r) => r.kind === "file")) assert.deepEqual(gets(r).map((b) => b.text), [GET_LABEL]);
+	assert.deepEqual(rows.find((r) => r.kind === "group")!.buttons, [], "DCIM has no Get of its own");
+	// Hidden while the row is not hovered and holds no focus, never out of the tab order: Tab reaches a Get and shows it.
+	const css = readFileSync(`${web}src/bench.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	// Only where a pointer hovers (on touch each Get shows beside the line); a running Get stays shown.
+	const hover = /@media \(hover: hover\) \{([^@]*)\n\}/.exec(css)?.[1] ?? "";
+	assert.match(hover, /#android \.b-tree-row:not\(:hover, :focus-within\) \.b-tree-get:not\(\[aria-busy="true"\]\) \{ opacity: 0; pointer-events: none; \}/);
+	assert.ok(!/\.b-tree-get[^{]*\{[^}]*opacity: 0/.test(css.replace(hover, "")), "hidden nowhere else");
+	assert.ok(!/\.b-tree-get(:not\(\[[^\]]*\]\))?\s*\{[^}]*(display: none|visibility: hidden)/.test(css), "never out of the tab order");
+	assert.equal(GET_LABEL, "Get");
+	assert.equal(GET_ZIP_LABEL, "Get as .zip");
+});
+
+test("files: Add files opens the picker at once", async () => {
+	const { chooseFiles } = await loadTsx(FILES_PANEL);
+	const clicked: string[] = [];
+	const g = globalThis as { document?: unknown };
+	g.document = { getElementById: (id: string) => ({ click: () => clicked.push(id) }) };
+	try {
+		(chooseFiles as () => void)();
+	} finally {
+		delete g.document;
+	}
+	assert.deepEqual(clicked, ["filesinput"]);
+	assert.equal(androidUi.get().portal.kind, "closed", "no portal between the press and the picker");
+	// Add files is a tool in the panel's head; the drop area's "choose files" is the same press.
+	const panel = component("FilesPanel.tsx");
+	assert.match(panel, /<button id="files-add" [^>]*onClick=\{chooseFiles\}>/);
+	assert.match(panel, /<button type="button" className="b-files-choose"[^>]*onClick=\{chooseFiles\}>\{FILES_DROP\[2\]\}<\/button>/);
+	assert.match(component("SidePanel.tsx"), /<Panel id="files-panel" back="row-files" p="files" name=\{RAIL_NAMES\.files\} tools=\{<FilesTools \/>\}><FilesPanel \/><\/Panel>/);
+	assert.deepEqual(FILES_DROP, ["Drop files here", "They go to Download · or ", "choose files"]);
+	// No press opens the idle portal any more (a file drag still does).
+	for (const f of componentFiles) assert.ok(!component(f).includes("openPortal("), f);
+	assert.ok(!readFileSync(`${web}src/android.ts`, "utf8").includes('openPortal("tile"'));
+});
+
+test("files: the panel's controls follow filesOff as today", async () => {
+	// Off (no phone runs, the session ended, or a save runs): every control in the tree is off.
+	const off = treeRows(await tree({ off: true })).flatMap((r) => r.buttons);
+	assert.equal(off.length, 11, "6 folds, 3 Get as .zip (the folders that hold files), 2 Get");
+	assert.ok(off.every((b) => b.disabled));
+	// On: every folder opens and closes, each file's Get works, and Get as .zip on each folder that holds files.
+	const on = treeRows(await tree());
+	assert.ok(on.flatMap(folds).every((b) => !b.disabled));
+	assert.ok(on.filter((r) => r.kind === "file").flatMap(gets).every((b) => !b.disabled));
+	assert.deepEqual(on.filter((r) => r.kind === "folder" && gets(r).length).map((r) => r.tab), ["Download", "Pictures", "Movies"]);
+	assert.ok(on.flatMap(gets).every((b) => !b.disabled));
+	// While a transfer runs, the Gets wait; the folders still open.
+	const busy = treeRows(await tree({ busy: true }));
+	assert.ok(busy.flatMap(gets).every((b) => b.disabled) && busy.flatMap(folds).every((b) => !b.disabled));
+	// The panel gives the tree filesOff; the head's tools and "choose files" follow it too; the rail's Files as before.
+	const panel = component("FilesPanel.tsx"), rail = component("Rail.tsx"), portal = component("FilesPortal.tsx");
+	assert.equal([...panel.matchAll(/const off = useAndroidUi\(filesOff\);/g)].length, 2, "FilesTools and FilesPanel");
+	assert.match(panel, /<FilesTree [^>]*\boff=\{off\}/);
+	assert.match(panel, /<button id="files-add" [^>]*disabled=\{off\}/);
+	assert.match(panel, /aria-label=\{REFRESH_LABEL\}[^>]*disabled=\{off\}/);
+	assert.match(panel, /className="b-files-choose" disabled=\{off\}/);
 	assert.match(rail, /<Item id="row-files" p="files" controls="files-panel"[^\n]*off=\{filesIsOff\}/);
 	assert.match(rail, /filesIsOff = useAndroidUi\(filesOff\)/);
+	// Opening Files reads the folders and the open folder, as Refresh does.
+	assert.match(rail, /if \(!open\) filesApi\(\)\?\.refresh\(\);/);
+	// A pick goes through filesPicked; Esc on the open portal gives the focus to the rail's Files.
 	assert.match(panel, /<input id="filesinput" type="file" multiple hidden onChange=\{picked\} \/>/);
 	assert.match(panel, /filesPicked\(files\)/);
-	assert.ok(!panel.includes("uiFiles({ filesOpen: false });\n\tif (files.length)"), "the pick does not close the panel itself");
-	assert.match(panel, /const off = useAndroidUi\(filesOff\);/);
-	assert.match(panel, /id=\{`files-tab-\$\{t\}`\}[^>]*disabled=\{off\}/);
-	assert.match(panel, /className="btn btn-sm files-save" disabled=\{busy \|\| off\}/);
-	assert.match(panel, /id="files-save-all"[^>]*disabled=\{!ok \|\| ok\.files\.length === 0 \|\| busy \|\| off\}/);
 	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
+});
+
+test("files: a folder opens in place, one at a time: opening one reads its files, the open one closes", async () => {
+	const { toggleFolder } = await loadTsx(FILES_PANEL);
+	const was = filesApi(), listed: string[] = [];
+	setFilesApi({ ...(was ?? ({} as FilesApi)), list: (t) => void listed.push(t) });
+	try {
+		uiFiles({ filesTab: null });
+		(toggleFolder as (t: FilesTab) => void)("Pictures");
+		assert.deepEqual(listed, ["Pictures"]);
+		uiFiles({ filesTab: "Pictures" });
+		(toggleFolder as (t: FilesTab) => void)("Pictures");
+		assert.equal(androidUi.get().filesTab, null, "the open folder closes; nothing is read");
+		assert.deepEqual(listed, ["Pictures"]);
+	} finally {
+		if (was) setFilesApi(was);
+		uiFiles({ filesTab: "Download" });
+	}
+	// Its files: name, the sub-path, size and age; while reading, the words; an empty folder says so.
+	const rows = treeRows(await tree());
+	assert.equal(rows.filter((r) => r.kind === "file").length, 2);
+	const reading = await tree({ list: { tab: "Download", state: "reading" } });
+	assert.ok(reading.includes(FILES_READING.replace("'", "&#x27;")));
+	const empty = await tree({ list: { tab: "Download", state: "ok", files: [], more: 0, guestNow: 1, at: 0 } });
+	assert.ok(empty.includes(FILES_EMPTY));
+	assert.ok((await tree()).includes("Screenshots · 412 KB · "), "the sub-path, the size and the age under the name");
+	// The six folders' counts: "N files · size", or "empty".
+	assert.ok((await tree()).includes(`<span class="b-tree-size">2 files · 414 KB</span>`));
+	assert.ok((await tree()).includes(`<span class="b-tree-size">empty</span>`));
 });
 
 test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alone there, as in the Get files panel", () => {
@@ -310,13 +439,18 @@ test("Esc in the terminal's panel is the shell's: the portal's Esc leaves it alo
 	assert.match(readFileSync(`${web}src/android.css`, "utf8"), /#term-panel:focus \{ outline: none; \}/);
 });
 
-test("the rail's Files, the picker, the Files panel and Add files are rendered once", () => {
-	for (const id of ["row-files", "filesinput", "files-panel", "files-add", "files-save-all"])
+test("the rail's Files, the picker, the Files panel, Add files and the drop area are rendered once", () => {
+	for (const id of ["row-files", "filesinput", "files-panel", "files-add", "files-drop"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+	for (const id of ["filesinput", "files-add", "files-drop"]) assert.equal(idWhy(id), null, id);
 	const panel = component("FilesPanel.tsx");
-	assert.match(panel, /<button id="files-add" type="button" className="files-addbox" onClick=\{\(\) => document\.getElementById\("filesinput"\)\?\.click\(\)\}>/);
 	assert.ok(!/id="filesinput"[^>]*accept=/.test(panel));
 	assert.ok(!literalIds.includes("files-sheet"), "one Files panel in both layouts");
+	assert.ok(!literalIds.includes("files-save-all"), "Get as .zip is each folder's");
+	assert.equal(hostWhy("Panel", "SidePanel.tsx"), null);
+	assert.match(component("SidePanel.tsx"), /<div className="b-panel-head">\n\t+<h2>\{name\}<\/h2>\n\t+\{tools\}\n\t+<button type="button" className=\{`b-btn small b-panel-close/);
+	// A drop on the area goes to Download, as one on the portal (an app too: the area says so).
+	assert.match(readFileSync(`${web}src/android.ts`, "utf8"), /onPortal: \(t\) => t instanceof Element && !!t\.closest\("#files-portal, #files-drop"\),/);
 });
 
 test("the rail's Debug, the side panel and the Debug panel are each rendered once; the side panel sits between the rail and the stage", () => {

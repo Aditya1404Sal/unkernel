@@ -44,7 +44,7 @@ import type { DrawerGroup } from "./phones-drawer.ts";
 import type { PhoneKey } from "./saved-phones.ts";
 import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
-import type { SharedFile } from "./android-files.ts";
+import type { FolderCount, SharedFile } from "./android-files.ts";
 import { COLUMN_W, chooseBench, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
@@ -129,26 +129,32 @@ export type PortalUi =
 /** The message after a transfer: hudText's words, on the phone's screen or over the stage, its step, and an id for each new one. */
 export type HudUi = { title: string; line: string; tap: boolean; tone: "ok" | "warn"; where: "phone" | "stage"; step: "open" | "show" | "end"; id: number };
 /**
- * One tab's files: being read, the answer (newest first; `more`: older files left out; `room`: the bytes files can
- * still take, the phone's free room less FILES_MARGIN, null when unknown; `guestNow`: the guest's clock in seconds;
- * `at`: Date.now() of the answer), or why it could not be read.
+ * One folder's files: being read, the answer (newest first; `more`: older files left out; `guestNow`: the guest's
+ * clock in seconds; `at`: Date.now() of the answer), or why it could not be read.
  */
 export type FilesListUi =
 	| { tab: FilesTab; state: "reading" }
-	| { tab: FilesTab; state: "ok"; files: readonly SharedFile[]; more: number; room: number | null; guestNow: number; at: number }
+	| { tab: FilesTab; state: "ok"; files: readonly SharedFile[]; more: number; guestNow: number; at: number }
 	| { tab: FilesTab; state: "error"; why: string };
+/**
+ * The tree's six folders: being read, their counts and the room (the bytes files can still take, the phone's free room
+ * less FILES_MARGIN, null when unknown), or why they could not be read.
+ */
+export type FoldersUi = { state: "reading" } | { state: "ok"; folders: readonly FolderCount[]; room: number | null } | { state: "error"; why: string };
 /** What the files portal's controls call (files-flow.ts filesFlow; android.ts sets it with setFilesApi). */
 export interface FilesApi {
 	/** Files into the phone's Download folder (`folders`: folders dropped with them, refused). */
 	take(files: readonly File[], folders: number, via: "drop" | "portal" | "pick"): void;
 	/** Ends the files going in; the ones landed stay. */
 	cancel(): void;
-	/** Reads a tab's files into filesList. */
+	/** Opens a folder in the tree and reads its files into filesList. */
 	list(tab: FilesTab): void;
+	/** Reads the six folders' counts and the room into filesFolders, and the open folder's files again. */
+	refresh(): void;
 	/** Saves one listed file to the computer. */
 	save(f: SharedFile): void;
-	/** Saves the open tab's listed files as one .zip. */
-	saveAll(): void;
+	/** Saves a folder's files as one .zip: the open folder's list, else the folder listed first. */
+	saveAll(tab: FilesTab): void;
 	/** The HUD's tap: Download opens on the phone, then the HUD goes. */
 	openDownloads(): void;
 }
@@ -380,9 +386,11 @@ export interface AndroidUi {
 	/** The files portal (PortalUi) and the message after a transfer (HudUi), else null. */
 	portal: PortalUi;
 	hud: HudUi | null;
-	/** Files' tab and its list (null: not read yet); filesShown says whether the panel is open. */
-	filesTab: FilesTab;
+	/** The tree's open folder (null: none) and its list (null: not read yet); filesShown says whether the panel is open. */
+	filesTab: FilesTab | null;
 	filesList: FilesListUi | null;
+	/** The tree's six folders (null: not read yet). */
+	filesFolders: FoldersUi | null;
 	/** Add files' label while files go in ("Sending 42%"), else null. */
 	filesTile: string | null;
 	/** The path a Save reads now (Save all: each in turn), else null. */
@@ -441,7 +449,7 @@ export const androidUi = createStore<AndroidUi>({
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
-	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
+	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
@@ -847,7 +855,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
 export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
 /** The Files fields; `filesOpen` opens the Files panel (uiPanel: one at a time) or closes it. */
-export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" | "filesList" | "filesTile" | "filesSaving"> & { filesOpen: boolean }>) {
+export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" | "filesList" | "filesFolders" | "filesTile" | "filesSaving"> & { filesOpen: boolean }>) {
 	androidUi.set((s) => ({ ...f, ...(filesOpen === undefined ? {} : filesOpen ? panelPatch(s, "files") : panelClosed(s, "files")) }));
 }
 /**
@@ -874,7 +882,7 @@ export const setFilesApi = (api: FilesApi) => {
 };
 /** The files portal's controller, once android.ts made it. */
 export const filesApi = () => files;
-/** Files' controls (the tiles, the tabs, Save and Save all) are off: no phone runs, the session ended, or a save runs. */
+/** Files' controls (the rail's Files, the tree, Get and Get as .zip, Add files, Refresh) are off: no phone runs, the session ended, or a save runs. */
 export const filesOff = (s: AndroidUi) => s.runningSince === null || s.ended || s.saving;
 /** Files chosen with the portal's picker go in; a stacked page's Files sheet closes (the wide page's panel stays). */
 export function filesPicked(chosen: readonly File[]) {

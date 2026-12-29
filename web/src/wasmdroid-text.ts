@@ -786,7 +786,6 @@ export const fileSizeText = (bytes: number) =>
 export const filesNoRoom = (free: number, need: number) => `The phone has room for ${fileSizeText(free)}. These files need ${fileSizeText(need)}.`;
 export const FOLDER_REFUSED = "Folders cannot go in yet. Send the files inside it.";
 export const tooBigText = (bytes: number) => `Too big to save from the page: ${fileSizeText(bytes)}. One save can be up to 1 GB.`;
-export const FILES_LEAD = "The phone's shared folders. Save puts a file in your computer's downloads.";
 export const FILES_KEEP = "Files you add stay only if you save your phone.";
 export const roomFree = (free: number) => `Room in the phone: ${fileSizeText(free)} free`;
 export const olderNotListed = (k: number) => (k === 1 ? "1 older file is not listed." : `${k} older files are not listed.`);
@@ -795,9 +794,22 @@ export const FILES_EMPTY = "No files here yet.";
 export const filesListFailed = (why: string) => `Could not read the phone's files: ${why}`;
 export const SAVE_LABEL = "Save";
 export const SAVING_LABEL = "Saving…";
-export const SAVE_ALL_LABEL = "Save all (.zip)";
-export const ADD_BOX_NOTE = "Choose files to send into the phone";
-export const GET_FILES_HEAD = "GET FILES";
+// The Files panel's tree: the six folders (Camera under DCIM), each with its count and size, files under an open one.
+export const FILES_TREE_LABEL = "The phone's folders";
+export const DCIM_LABEL = "DCIM";
+/** A folder's line in the tree: its files and their size, or "empty". */
+export const folderLine = (f: { count: number; bytes: number }) => (f.count === 0 ? "empty" : `${f.count} ${f.count === 1 ? "file" : "files"} · ${fileSizeText(f.bytes)}`);
+export const GET_LABEL = "Get";
+export const GET_ZIP_LABEL = "Get as .zip";
+export const GETTING_LABEL = "Getting…";
+/** Get's and Get as .zip's names, with the file's or the folder's. */
+export const getFileLabel = (name: string) => `${GET_LABEL} ${name}`;
+export const getFolderLabel = (name: string) => `Get ${name} as .zip`;
+export const REFRESH_LABEL = "Refresh";
+/** The drop area at the panel's foot: its title, then its line, whose last part chooses files. */
+export const FILES_DROP = ["Drop files here", "They go to Download · or ", "choose files"] as const;
+/** The guest listed fewer folders than it was asked for. */
+export const foldersShort = (n: number, of: number) => `the phone listed ${n} of ${of} folders`;
 export const FILES_RUN = "a file transfer runs; try again when it is done";
 /** Why a save of the phone waits after files went in: Android's index has not taken them yet (they would stay hidden in the saved phone). */
 export const FILES_INDEXING = "Android is still listing the files you added; try again in a few seconds";

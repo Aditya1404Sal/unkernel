@@ -4,7 +4,7 @@
 // sendFile the test feeds (onBytes) and ends (lands or fails), Node's mock timers for setTimeout and Date (the flow's
 // clock is Date.now here), and the page store's portal, HUD and Add files label recorded by a subscriber. They cover
 // the in flow (the room check, the save-limit line, the move's steps and times, cancel, failure, refusals, reduced
-// motion), the out flow (Save, Save all), the list and the HUD's tap.
+// motion), the out flow (Get, Get as .zip), the tree's reads (refresh, list) and the HUD's tap.
 //
 //   node --test web/test/files-flow.test.ts
 import test, { type TestContext } from "node:test";
@@ -12,13 +12,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
-import { Cancelled, FILES_MARGIN, TooBigToRead, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
+import { Cancelled, FILES_MARGIN, TooBigToRead, type FolderCount, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
 import {
-	FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread, saveFailed,
-	saveRoomLost, tooBigText, type FilesTab,
+	FILES_EMPTY, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_TABS, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread,
+	saveFailed, saveRoomLost, tooBigText, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { zipDirectory, zipEntryStream } from "../src/zip-read.ts";
 
@@ -59,6 +59,8 @@ function fakeGuest() {
 		heldReads: false,
 		readsWaiting: [] as Array<() => void>,
 		lists: [] as Array<{ tab: FilesTab; answer(l: SharedList | Error): void }>,
+		/** Held reads of the six folders, answered by the test. */
+		folders: [] as Array<{ answer(f: readonly FolderCount[] | Error): void }>,
 		openWaits: null as Promise<void> | null,
 		/** An abort leaves a send running, as sendFile does once the last byte went: it lands or fails as the test says. */
 		lateAbort: false,
@@ -91,6 +93,9 @@ function fakeGuest() {
 		listShared: (_v: KernelHandle, tab: FilesTab) => new Promise<SharedList>((resolve, reject) => {
 			g.lists.push({ tab, answer: (l) => (l instanceof Error ? reject(l) : resolve(l)) });
 		}),
+		listFolders: () => new Promise<readonly FolderCount[]>((resolve, reject) => {
+			g.folders.push({ answer: (f) => (f instanceof Error ? reject(f) : resolve(f)) });
+		}),
 		openDownloads: async () => {
 			if (g.openWaits) await g.openWaits;
 			g.opened++;
@@ -105,7 +110,7 @@ const CLOSED: PortalUi = { kind: "closed" };
 /** A flow on a fresh store, with mock timers from t = 0, its options recorded. */
 function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy?: () => string | undefined; ready?: boolean } = {}) {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null }));
+	androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null }));
 	const g = fakeGuest();
 	const status: Record<string, string> = {};
 	const lines: Array<[string, string | null]> = [];
@@ -126,7 +131,7 @@ function harness(t: TestContext, opt: { blocks?: number; reduced?: boolean; busy
 	});
 	t.after(() => {
 		off();
-		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null }));
+		androidUi.set((s) => ({ portal: CLOSED, hud: null, bench: { ...s.bench, panel: null }, filesTab: "Download", filesList: null, filesFolders: null, filesTile: null, filesSaving: null }));
 	});
 	const o: FilesOptions = {
 		status: (k, v) => {
@@ -503,8 +508,8 @@ test("transferring() covers both directions: a Save while files go in, and files
 	await flush();
 	h.f.take([file("b.txt", 1)], 0, "drop");
 	assert.equal(h.status.files, `refused: ${FILES_RUN}`);
-	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [f], more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [f], more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Download");
 	assert.equal(h.status.files, `not saved: ${FILES_RUN}`);
 	assert.equal(h.g.reads.length, 1, "Save all read nothing");
 	h.g.readsWaiting.shift()!();
@@ -599,12 +604,13 @@ test("in: a transfer that set the 'files room' line toasts no FILES_KEEP (it wou
 
 test("in: an open Files list is read again once a file landed, its shown list kept until the answer", async (t) => {
 	const h = harness(t);
-	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [], more: 0, room: 1, guestNow: 1, at: 1 } });
+	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [], more: 0, guestNow: 1, at: 1 } });
 	h.f.take([file("a.bin", 10)], 0, "drop");
 	await flush();
 	assert.equal(h.g.lists.length, 0);
 	await sendAll(h.g.sends[0]!);
 	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Download"]);
+	assert.equal(h.g.folders.length, 1, "and the six folders' counts");
 	assert.equal(androidUi.get().filesList?.state, "ok", "no 'reading' flash");
 	const a: SharedFile = { path: "/storage/emulated/0/Download/a.bin", rel: "a.bin", size: 10, mtime: 5 };
 	h.g.lists[0]!.answer({ files: [a], more: 0, guestNow: 6 });
@@ -616,7 +622,7 @@ test("in: an open Files list is read again once a file landed, its shown list ke
 	h.f.take([file("b.bin", 10)], 0, "drop");
 	await flush();
 	await sendAll(h.g.sends[1]!);
-	assert.equal(h.g.lists.length, 1);
+	assert.deepEqual([h.g.lists.length, h.g.folders.length], [1, 1]);
 });
 
 test("in: reduced motion: no suck and no beam steps; the HUD at the last byte plus 200 ms", async (t) => {
@@ -697,8 +703,8 @@ test("out: Save all zips the tab's files as phone-Pictures.zip with their sub-pa
 	];
 	h.g.blobs.set(files[0]!.path, new Blob([new Uint8Array(10).fill(1)]));
 	h.g.blobs.set(files[1]!.path, new Blob(["png"]));
-	uiFiles({ filesTab: "Pictures", filesList: { tab: "Pictures", state: "ok", files, more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesTab: "Pictures", filesList: { tab: "Pictures", state: "ok", files, more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Pictures");
 	assert.deepEqual(androidUi.get().portal, { kind: "out", step: "read", name: "phone-Pictures.zip" });
 	await flush();
 	assert.deepEqual(h.g.reads, files.map((f) => f.path), "each read in turn");
@@ -723,8 +729,8 @@ test("out: Save all zips the tab's files as phone-Pictures.zip with their sub-pa
 		{ path: `${P}/x.mp4`, rel: "x.mp4", size: 700e6, mtime: 1 },
 		{ path: `${P}/y.mp4`, rel: "y.mp4", size: 500e6, mtime: 1 },
 	];
-	uiFiles({ filesList: { tab: "Pictures", state: "ok", files: many, more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesList: { tab: "Pictures", state: "ok", files: many, more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Pictures");
 	assert.equal(h.status.files, "not saved: Too big to save from the page: 1.2 GB. One save can be up to 1 GB.");
 	await flush();
 	assert.equal(h.g.reads.length, 2, "no read");
@@ -739,8 +745,8 @@ test("out: Save all stops at a file it cannot read and says which; files that gr
 		{ path: `${D}/b.txt`, rel: "b.txt", size: 1, mtime: 1 },
 	];
 	h.g.blobs.set(files[0]!.path, new Blob(["a"]));
-	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Download");
 	await flush();
 	assert.equal(h.status.files, `not saved: ${saveFailed("phone-Download.zip", `b.txt: cat: ${D}/b.txt: No such file or directory`)}`);
 	assert.deepEqual(h.downloads, []);
@@ -749,7 +755,7 @@ test("out: Save all stops at a file it cannot read and says which; files that gr
 	const huge = { size: SAVE_MAX } as Blob;
 	h.g.blobs.set(files[0]!.path, huge);
 	h.g.blobs.set(files[1]!.path, new Blob(["b"]));
-	h.f.saveAll();
+	h.f.saveAll("Download");
 	await flush();
 	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 1)}`);
 	assert.deepEqual(h.downloads, []);
@@ -772,8 +778,8 @@ test("out: a read is capped while it runs: Save reads at most SAVE_MAX, Save all
 	];
 	h.g.blobs.set(files[0]!.path, new Blob([new Uint8Array(10)]));
 	h.g.blobs.set(files[1]!.path, new TooBigToRead(SAVE_MAX - 10 + 1));
-	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files, more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Download");
 	await flush();
 	assert.deepEqual(h.g.maxes.slice(1), [SAVE_MAX, SAVE_MAX - 10]);
 	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 1)}`);
@@ -784,14 +790,14 @@ test("out: a failed Save or Save all reads the open tab again, so the next press
 	const h = harness(t);
 	const D = "/storage/emulated/0/Download";
 	const gone: SharedFile = { path: `${D}/gone.jpg`, rel: "gone.jpg", size: 10, mtime: 1 };
-	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [gone], more: 0, room: null, guestNow: 0, at: 0 } });
+	uiFiles({ filesOpen: true, filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [gone], more: 0, guestNow: 0, at: 0 } });
 	h.f.save(gone);
 	await flush();
 	assert.match(h.status.files!, /^not saved: /);
 	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Download"]);
 	assert.equal(androidUi.get().filesList?.state, "ok", "the shown list stays until the answer");
 	h.tick(MOVE.closeMs);
-	h.f.saveAll();
+	h.f.saveAll("Download");
 	await flush();
 	assert.match(h.status.files!, /^not saved: /);
 	assert.equal(h.g.lists.length, 2);
@@ -822,8 +828,8 @@ test("out: a Save's download is released when the next Save or Save all starts r
 	await flush();
 	h.tick(MOVE.flyMs + MOVE.closeMs);
 	h.g.heldReads = false;
-	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [a], more: 0, room: null, guestNow: 0, at: 0 } });
-	h.f.saveAll();
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [a], more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Download");
 	assert.deepEqual(h.released, ["a.mp4", "b.mp4"]);
 	await flush();
 	h.tick(MOVE.flyMs + MOVE.closeMs);
@@ -850,7 +856,7 @@ test("list: a tab switched while its list loads: the late answer is dropped; the
 	t.mock.timers.setTime(5000);
 	h.g.lists[1]!.answer(one("p.png"));
 	await flush();
-	assert.deepEqual(androidUi.get().filesList, { tab: "Pictures", state: "ok", files: one("p.png").files, more: 2, room: 64 * GiB - FILES_MARGIN, guestNow: 100, at: 5000 });
+	assert.deepEqual(androidUi.get().filesList, { tab: "Pictures", state: "ok", files: one("p.png").files, more: 2, guestNow: 100, at: 5000 });
 	h.g.lists[0]!.answer(one("late.pdf"));
 	await flush();
 	assert.equal(listed().files[0]!.rel, "p.png", "Download's late answer is dropped");
@@ -862,20 +868,12 @@ test("list: a tab switched while its list loads: the late answer is dropped; the
 	h.g.lists[2]!.answer(one("old.png"));
 	await flush();
 	assert.equal(listed().files[0]!.rel, "new.png");
-	// A failed list says why; a failed room is null.
+	// A failed list says why; a list reads no room (the tree's read does).
 	h.f.list("Music");
 	h.g.lists[4]!.answer(new Error("find: Permission denied"));
 	await flush();
 	assert.deepEqual(androidUi.get().filesList, { tab: "Music", state: "error", why: "find: Permission denied" });
-	h.g.guest.freeBytes = async () => {
-		throw new Error("df: gone");
-	};
-	const h2 = filesFlow({ status() {}, log() {}, toast() {}, busy: () => undefined, dataBlocks: () => undefined, download() {}, reduced: () => false, guest: h.g.guest, now: () => Date.now() });
-	h2.ready(VM);
-	h2.list("Movies");
-	h.g.lists[5]!.answer({ files: [], more: 0, guestNow: 1 });
-	await flush();
-	assert.equal(listed().room, null);
+	assert.equal(h.g.frees, 0);
 	// Before the machine: why it cannot list.
 	const h3 = filesFlow({ status() {}, log() {}, toast() {}, busy: () => undefined, dataBlocks: () => undefined, download() {}, reduced: () => false, guest: h.g.guest });
 	h3.list("Download");
@@ -890,6 +888,100 @@ test("list: find's words about subfolders it could not read are logged; the list
 	await flush();
 	assert.equal(androidUi.get().filesList?.state, "ok");
 	assert.deepEqual(h.logs, ["[files] list Music: find: /storage/emulated/0/Music/x: Permission denied"]);
+});
+
+/** The six folders' counts, in the tree's order (each file 10 bytes). */
+const sixFolders = (...c: number[]): FolderCount[] => FILES_TABS.map((tab, i) => ({ tab, count: c[i] ?? 0, bytes: (c[i] ?? 0) * 10 }));
+
+test("refresh: one read of the six folders and the room, and the open folder's files again; the shown tree and list stay until the answers", async (t) => {
+	const h = harness(t);
+	h.f.refresh();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "reading" });
+	assert.equal(h.g.folders.length, 1);
+	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Download"], "the open folder");
+	assert.deepEqual(androidUi.get().filesList, { tab: "Download", state: "reading" }, "nothing of it shown yet");
+	h.g.folders[0]!.answer(sixFolders(2, 0, 4));
+	h.g.lists[0]!.answer({ files: [], more: 0, guestNow: 1 });
+	await flush();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "ok", folders: sixFolders(2, 0, 4), room: 64 * GiB - FILES_MARGIN });
+	assert.equal(h.g.frees, 1);
+	// Refresh: the shown tree and list stay until the new answers; the newest answer wins.
+	const tree = androidUi.get().filesFolders, list = androidUi.get().filesList;
+	h.f.refresh();
+	h.f.refresh();
+	assert.equal(androidUi.get().filesFolders, tree);
+	assert.equal(androidUi.get().filesList, list);
+	h.g.folders[2]!.answer(sixFolders(3));
+	await flush();
+	h.g.folders[1]!.answer(sixFolders(9));
+	await flush();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "ok", folders: sixFolders(3), room: 64 * GiB - FILES_MARGIN });
+	// No folder open: only the six folders are read.
+	uiFiles({ filesTab: null });
+	const lists = h.g.lists.length;
+	h.f.refresh();
+	assert.equal(h.g.lists.length, lists);
+	// A failed read says why.
+	h.g.folders.at(-1)!.answer(new Error("sh: find: not found"));
+	await flush();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "error", why: "sh: find: not found" });
+	// A failed room is null.
+	const h2 = filesFlow({ status() {}, log() {}, toast() {}, busy: () => undefined, dataBlocks: () => undefined, download() {}, reduced: () => false, now: () => Date.now(),
+		guest: { ...h.g.guest, freeBytes: async () => { throw new Error("df: gone"); } } });
+	h2.ready(VM);
+	h2.refresh();
+	h.g.folders.at(-1)!.answer(sixFolders(1));
+	await flush();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "ok", folders: sixFolders(1), room: null });
+});
+
+test("refresh: before the machine, or while busy(), no guest call: why, unless a tree is shown (it stays)", async (t) => {
+	let busy: string | undefined;
+	const h = harness(t, { ready: false, busy: () => busy });
+	uiFiles({ filesTab: null });
+	h.f.refresh();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "error", why: FILES_NOT_READY });
+	h.f.ready(VM);
+	busy = "a Save runs, and no new input reaches Android while it does; try again if the session goes on";
+	h.f.refresh();
+	assert.deepEqual(androidUi.get().filesFolders, { state: "error", why: busy });
+	const shown = { state: "ok" as const, folders: sixFolders(1), room: 5 };
+	uiFiles({ filesFolders: shown });
+	h.f.refresh();
+	await flush();
+	assert.equal(androidUi.get().filesFolders, shown);
+	assert.deepEqual([h.g.folders.length, h.g.lists.length, h.g.frees], [0, 0, 0]);
+});
+
+test("out: Get as .zip on a folder that is not open lists it first, then zips it; over 1 GiB listed is refused before a read; an empty one is not saved", async (t) => {
+	const h = harness(t);
+	const M = "/storage/emulated/0/Music";
+	const files: SharedFile[] = [{ path: `${M}/a.mp3`, rel: "a.mp3", size: 3, mtime: 1 }, { path: `${M}/Live/b.mp3`, rel: "Live/b.mp3", size: 2, mtime: 1 }];
+	for (const f of files) h.g.blobs.set(f.path, new Blob([new Uint8Array(f.size)]));
+	uiFiles({ filesTab: "Download", filesList: { tab: "Download", state: "ok", files: [], more: 0, guestNow: 0, at: 0 } });
+	h.f.saveAll("Music");
+	assert.deepEqual(androidUi.get().portal, { kind: "out", step: "read", name: "phone-Music.zip" });
+	assert.deepEqual(h.g.lists.map((l) => l.tab), ["Music"], "listed first");
+	h.g.lists[0]!.answer({ files, more: 0, guestNow: 1 });
+	await flush();
+	assert.deepEqual(h.g.reads, files.map((f) => f.path));
+	assert.deepEqual((await zipDirectory(h.downloads[0]!.blob)).map((e) => [e.name, e.size]), [["a.mp3", 3], ["Live/b.mp3", 2]]);
+	assert.deepEqual([h.f.runs[0]!.via, h.f.runs[0]!.files, h.downloads[0]!.name], ["zip", ["a.mp3", "Live/b.mp3"], "phone-Music.zip"]);
+	assert.deepEqual([androidUi.get().filesTab, androidUi.get().filesList?.tab], ["Download", "Download"], "the open folder and its list stay");
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	// Listed over 1 GiB: refused before any file is read.
+	h.f.saveAll("Movies");
+	h.g.lists[1]!.answer({ files: [{ path: "/storage/emulated/0/Movies/x.mkv", rel: "x.mkv", size: SAVE_MAX + 1, mtime: 1 }], more: 0, guestNow: 1 });
+	await flush();
+	assert.equal(h.status.files, `not saved: ${tooBigText(SAVE_MAX + 1)}`);
+	assert.equal(h.g.reads.length, 2, "nothing read");
+	h.tick(MOVE.closeMs);
+	// Nothing in it now: not saved, and it says so.
+	h.f.saveAll("Documents");
+	h.g.lists[2]!.answer({ files: [], more: 0, guestNow: 1 });
+	await flush();
+	assert.equal(h.status.files, `not saved: ${saveFailed("phone-Documents.zip", FILES_EMPTY)}`);
+	assert.equal(h.downloads.length, 1);
 });
 
 test("openDownloads: a tap on the HUD opens Download (after the pending INDEX), then the HUD goes", async (t) => {
@@ -936,7 +1028,7 @@ test("list and the HUD's tap ask busy(): no guest call while a save of the phone
 	assert.equal(h.g.opened, 0);
 	assert.equal(h.status.files, `refused: ${busy}`);
 	// A failed Save's quiet re-read while busy: nothing runs and the shown list stays.
-	const shown = { tab: "Download" as const, state: "ok" as const, files: [], more: 0, room: 1, guestNow: 1, at: 1 };
+	const shown = { tab: "Download" as const, state: "ok" as const, files: [], more: 0, guestNow: 1, at: 1 };
 	uiFiles({ filesOpen: true, filesTab: "Download", filesList: shown });
 	busy = undefined;
 	h.f.save({ path: "/storage/emulated/0/Download/x", rel: "x", size: 1, mtime: 1 });

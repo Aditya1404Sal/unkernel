@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the files portal's guest side (src/android-files.ts) without a kernel: the names a file lands under
 // (downloadName), the in script (IN_SH) run in this machine's /bin/sh (bash in POSIX mode on a Mac) and /bin/dash
-// where there is one, the passwd step's script with its paths moved into a temp folder, and sendFile, listShared,
-// readShared and openDownloads against a fake machine that records each exec and spawn with its user.
+// where there is one, the passwd step's script with its paths moved into a temp folder, the folders script
+// (FOLDERS_SH) in /bin/sh, and sendFile, listShared, listFolders, readShared and openDownloads against a fake machine
+// that records each exec and spawn with its user.
 // What only the phone's mksh, toybox and FUSE can prove (the `true` claim under mksh, toybox's stat -c %s, the bind,
 // INDEX's zygote64 environment, find's -printf) needs a run on a phone.
 //
@@ -16,11 +17,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult, PtyEnd } from "../../js/core/tty.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
-	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, TooBigToRead, downloadName,
-	ensureFilesUser, indexed, indexing, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
+	Cancelled, FILES_MARGIN, FILES_PASSWD_SH, FILES_USER, FOLDERS_SH, IN_SH, INDEX_SH, LIST_MAX, LIST_SH, OPEN_WAIT_MS, SHARED_ROOT, TAB_DIR, TooBigToRead, downloadName,
+	ensureFilesUser, indexed, indexing, listFolders, listShared, openDownloads, readShared, relParts, sendFile, type SharedFile,
 } from "../src/android-files.ts";
-import { FILE_GONE, FILES_TABS, filesShort, filesTaken } from "../src/wasmdroid-text.ts";
+import { FILE_GONE, FILES_TABS, filesShort, filesTaken, folderLine } from "../src/wasmdroid-text.ts";
+import { loadTsx } from "./load-tsx.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const DOWNLOAD = `${SHARED_ROOT}/Download`;
@@ -769,6 +773,119 @@ test("listShared: errors about subfolders keep the files find printed and are gi
 	}
 	const n = machine({ exec: (c) => (c.args[1] === LIST_SH ? done("", 1, "sh: date: not found\n") : undefined) });
 	await assert.rejects(listShared(n.vm, "Music"), { message: "sh: date: not found" });
+});
+
+// ---- listFolders ----
+
+const GiB = 1024 ** 3;
+/** The six folders' paths, in the tree's order. */
+const DIRS = FILES_TABS.map((t) => `${SHARED_ROOT}/${TAB_DIR[t]}`);
+const counts = (...c: Array<[number, number]>) => FILES_TABS.map((tab, i) => ({ tab, count: c[i]![0], bytes: c[i]![1] }));
+
+/**
+ * A machine whose FOLDERS_SH runs in this machine's /bin/sh over `root` in SHARED_ROOT's place, with toybox's find (as
+ * FOLDERS_SH calls it) on PATH: this machine's find, which prints each file's size with stat.
+ */
+function foldersHere(root: string) {
+	const bin = mkdtempSync(join(tmpdir(), "files-bin-"));
+	const size = process.platform === "darwin" ? "-exec /usr/bin/stat -f %z {} +" : "-printf '%s\\n'";
+	writeFileSync(join(bin, "find"), `#!/bin/sh
+[ "$#" = 13 ] && [ "$2 $3 $4 $5 $6 $7 $8 $9 \${10} \${11} \${12}" = "-mindepth 1 -maxdepth 4 -name .* -prune -o -type f -printf" ] && [ "\${13}" = '%s\\n' ] || { echo "find: not FOLDERS_SH's call: $*" >&2; exit 2; }
+command -p find "$1" -mindepth 1 -maxdepth 4 -name '.*' -prune -o -type f ${size}
+`, { mode: 0o755 });
+	const m = machine({
+		exec: (c) => {
+			if (c.args[1] !== FOLDERS_SH) return undefined;
+			const r = spawnSync("/bin/sh", c.args.map((a) => a.replace(SHARED_ROOT, root)), { cwd: root, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+			return done(r.stdout, r.status ?? 1, r.stderr.replaceAll(root, SHARED_ROOT));
+		},
+	});
+	return { ...m, done: () => rmSync(bin, { recursive: true, force: true }) };
+}
+
+test("files: listFolders parses one command's output for the six folders, and a missing folder is empty", async () => {
+	// One command as FILES_USER for the six folders, in the tree's order: each folder's line `/`, then one size per file.
+	const out = "/\n12\n30\n/\n/\n5\n/\n/\n/\n7\n7\n7\n";
+	const m = machine({ exec: (c) => (c.args[1] === FOLDERS_SH ? done(out) : undefined) });
+	assert.deepEqual(await listFolders(m.vm), counts([2, 42], [0, 0], [1, 5], [0, 0], [0, 0], [3, 21]));
+	assert.deepEqual(m.execs, [passwdCall, { cmd: "/system/bin/sh", args: ["-c", FOLDERS_SH, "sh", ...DIRS], user: FILES_USER }]);
+	assert.ok(!/%[pPfhH]/.test(FOLDERS_SH), "the script prints no name: a file's name cannot change what the page reads");
+	// Sizes past 4 GiB add up in the page, not in the guest's shell.
+	const big = machine({ exec: (c) => (c.args[1] === FOLDERS_SH ? done(`/\n${3 * GiB}\n${3 * GiB}\n/\n/\n/\n/\n/\n`) : undefined) });
+	assert.deepEqual((await listFolders(big.vm))[0], { tab: "Download", count: 2, bytes: 6 * GiB });
+	// A folder that went between the test and find (FUSE says Invalid argument): empty; the others stand.
+	for (const why of ["No such file or directory", "Invalid argument"]) {
+		const gone = machine({ exec: (c) => (c.args[1] === FOLDERS_SH ? done("/\n4\n/\n/\n/\n/\n/\n", 1, `find: ${DIRS[1]}: ${why}\n`) : undefined) });
+		assert.deepEqual(await listFolders(gone.vm), counts([1, 4], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]), why);
+	}
+	// A subfolder find could not read: what it printed counts.
+	const sub = machine({ exec: (c) => (c.args[1] === FOLDERS_SH ? done("/\n/\n/\n9\n/\n/\n/\n", 1, `find: ${DIRS[2]}/Private: Permission denied\n`) : undefined) });
+	assert.deepEqual(await listFolders(sub.vm), counts([0, 0], [0, 0], [1, 9], [0, 0], [0, 0], [0, 0]));
+	// Other words, or not the six folders' lines: the guest's words.
+	for (const [o, code, err] of [["/\n/\n/\n/\n/\n/\n", 1, `find: ${SHARED_ROOT}: Permission denied`], ["", 127, "sh: find: not found"], ["/\n/\n/\n", 0, ""]] as const) {
+		const bad = machine({ exec: (c) => (c.args[1] === FOLDERS_SH ? done(o, code, err && `${err}\n`) : undefined) });
+		await assert.rejects(listFolders(bad.vm), { message: err || "the phone listed 3 of 6 folders" });
+	}
+	// The script itself, in this machine's shell: names with spaces, newlines, quotes and $ are files like any other; dot
+	// names and files past 3 subfolders are left out (as in a folder's list); a missing folder is empty.
+	const root = mkdtempSync(join(tmpdir(), "files-folders-"));
+	const put = (rel: string, n: number) => {
+		mkdirSync(join(root, rel, ".."), { recursive: true });
+		writeFileSync(join(root, rel), new Uint8Array(n));
+	};
+	try {
+		put("Download/a b.txt", 3);
+		put("Download/new\nline.txt", 4);
+		put(`Download/it's "quoted".pdf`, 5);
+		put("Download/$(touch pwned).sh", 6);
+		put("Download/sub/deep.txt", 8);
+		put("Download/1/2/3/l4.txt", 9);
+		put("Download/1/2/3/4/l5.txt", 100);
+		put("Download/.hidden", 100);
+		put("Download/.dot/in.txt", 100);
+		mkdirSync(join(root, "DCIM"));
+		mkdirSync(join(root, "Pictures"));
+		put("Documents/-rf", 2);
+		put("Movies/empty.mp4", 0);
+		const here = foldersHere(root);
+		try {
+			assert.deepEqual(await listFolders(here.vm), counts([6, 35], [0, 0], [0, 0], [1, 2], [0, 0], [1, 0]));
+			assert.ok(!existsSync(join(root, "pwned")) && !existsSync("pwned"), "no name ran");
+		} finally {
+			here.done();
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+	// The tree's line for a folder.
+	assert.equal(folderLine({ count: 0, bytes: 0 }), "empty");
+	assert.equal(folderLine({ count: 1, bytes: 2048 }), "1 file · 2 KB");
+	assert.equal(folderLine({ count: 3, bytes: 12_400_000 }), "3 files · 12.4 MB");
+});
+
+test("files: hostile file names show as plain text and are passed as one argument", async () => {
+	const NAMES = ["a b.txt", "new\nline.txt", `it's "quoted".pdf`, "$(touch pwned).sh", "`id`.txt", "<img src=x onerror=alert(1)>.png", "-rf", "--help", "a;b|c&d.txt", "x\\y.txt"];
+	let out = "1796923100\n";
+	NAMES.forEach((n, i) => (out += record(i + 1, 1796923000 + i, n)));
+	const m = machine({ exec: (c) => (c.args[1] === LIST_SH ? done(out) : undefined), cat: { bytes: enc("x") } });
+	const list = await listShared(m.vm, "Download");
+	assert.deepEqual(list.files.map((f) => f.rel).sort(), [...NAMES].sort(), "each name is one file, as it is");
+	// Get: the path is one argument of test and of cat, never part of a script.
+	for (const f of list.files) await readShared(m.vm, f);
+	const paths = list.files.map((f) => `${DOWNLOAD}/${f.rel}`);
+	assert.deepEqual(m.execs.filter((c) => c.cmd === "test").map((c) => c.args), paths.map((p) => ["-f", p]));
+	assert.deepEqual(m.spawns.map((s) => [s.cmd, s.args]), paths.map((p) => ["cat", ["--", p]]));
+	for (const c of m.execs.filter((c) => c.cmd === "/system/bin/sh")) assert.ok([LIST_SH, FILES_PASSWD_SH].includes(c.args[1]!), "every script is the page's own");
+	// The tree: each name is its row's text, escaped; no element is made from a name.
+	const { FilesTree } = await loadTsx(new URL("../src/components/android/FilesPanel.tsx", import.meta.url));
+	const html = renderToStaticMarkup(createElement(FilesTree as (p: Record<string, unknown>) => null, {
+		folders: { state: "ok", folders: counts([NAMES.length, 55], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]), room: null },
+		open: "Download", list: { tab: "Download", state: "ok", files: list.files, more: 0, guestNow: list.guestNow, at: 0 }, saving: null, busy: false, off: false,
+	}));
+	const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+	for (const n of NAMES) assert.ok(html.includes(`<span class="b-tree-name">${esc(n)}</span>`), n);
+	assert.ok(!html.includes("<img"), "no element from a name");
+	assert.ok(!readFileSync(new URL("../src/components/android/FilesPanel.tsx", import.meta.url), "utf8").includes("dangerouslySetInnerHTML"));
 });
 
 // ---- readShared ----
