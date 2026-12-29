@@ -193,6 +193,22 @@ function opfsStore(dir: FileSystemDirectoryHandle, name: string, tag?: number): 
 	};
 }
 
+/** The bytes of the files in version `v`'s store folder (its download); 0 with no folder or OPFS. Nothing is made. */
+export async function storedBytes(v: AndroidVersion, root?: FileSystemDirectoryHandle): Promise<number> {
+	if (!root && opfsBlocker()) return 0;
+	let bytes = 0;
+	try {
+		const dir = await (root ?? await navigator.storage.getDirectory()).getDirectoryHandle(VERSIONS[v].storeDir) as ListableDir;
+		for await (const name of dir.keys()) {
+			// A temporary file may go between the listing and the read.
+			bytes += await dir.getFileHandle(name).then(async (h) => (await h.getFile()).size, () => 0);
+		}
+	} catch {
+		// no folder, or one that cannot be read
+	}
+	return bytes;
+}
+
 /**
  * Version `v`'s store over its OPFS folder (under `root`, default the OPFS root; 17's is "wasmdroid"), else
  * memoryStore(); `o.tag`: the tab's number (opfsStore). The set worker keeps a switch's temporary file there too.

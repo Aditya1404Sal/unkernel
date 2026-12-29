@@ -4,9 +4,9 @@
 // sheet), Source (in a new tab, so a running phone stays) and What's new (its sheet; while the store's `news` says this
 // browser has not read the newest entry, the mascot peeks out of it with that entry's version, NewsSign.tsx, and its
 // name says so; pressing it marks that entry read).
-import { androidUi, useAndroidUi } from "../../android-ui.ts";
+import { androidUi, openNews, useAndroidUi } from "../../android-ui.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { NEWS_SEEN_KEY, markNewsSeen, newsSign } from "../../wasmdroid-news.ts";
+import { newsSign } from "../../wasmdroid-news.ts";
 import { NEWS_LABEL, WHATS_NEW } from "../../wasmdroid-text.ts";
 import { CodeIcon, InfoIcon, SparkIcon } from "../icons.tsx";
 import { NewsSign } from "./NewsSign.tsx";
@@ -25,8 +25,7 @@ export function BrandRow() {
 					<a className="android-link-tile" href={SITE.source[0].href} target="_blank" rel="noopener"><CodeIcon size={16} />Source</a>
 					<button type="button" className="android-link-tile android-news" data-news={sign ? "" : undefined} aria-label={sign?.label} onClick={(e) => {
 						openedBy(e.currentTarget);
-						androidUi.set({ sheet: "whatsnew", news: false });
-						markNewsSeen(() => localStorage.getItem(NEWS_SEEN_KEY), (k, v) => localStorage.setItem(k, v), WHATS_NEW[0]!.date);
+						openNews();
 					}}><SparkIcon size={16} />{NEWS_LABEL}{sign && <NewsSign tag={sign.tag} />}</button>
 				</span>
 			</div>

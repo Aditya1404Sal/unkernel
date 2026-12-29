@@ -443,6 +443,25 @@
 	#android #net-panel :is(.net-back, .relay-more summary) { min-height: var(--hit); }
 }
 
+/* Settings: the search, the restart line (amber), the Kind and Android switches' chosen part and Help's rows. */
+#android #android-settings .b-search { width: 100%; height: 30px; padding: 0 8px; }
+/* A row's control wraps to the end; a rule only between rows in view, as a search hides some. */
+#android #android-settings .cc-card-row { flex-wrap: wrap; border-top: 0; }
+#android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row { border-top: 1px solid var(--line); }
+#android #android-settings .cc-card-row > :is(.android-res, .android-textbtn) { margin-left: auto; }
+#android #android-settings .android-seg-item[aria-checked="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+#android #android-settings .b-warn-line { margin: 4px 0; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn-text); font-size: 11.5px; line-height: 1.45; }
+#android #android-settings .b-delete-all { margin-top: 8px; }
+#android #android-settings .b-set-list { display: flex; flex-direction: column; }
+#android #android-settings .b-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding: 0 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+#android #android-settings .b-set-row > a { display: inline-flex; align-items: center; min-height: inherit; }
+#android #android-settings div.b-set-row { justify-content: flex-start; cursor: default; }
+@media (pointer: coarse) {
+	#android #android-settings :is(.b-search, .b-set-row, .android-textbtn, select.field) { height: auto; min-height: var(--hit); }
+	#android #android-settings .android-res .android-seg-item { height: calc(var(--hit) - 6px); padding-inline: 8px; }
+}
+@supports (-webkit-touch-callout: none) { #android #android-settings .b-search { font-size: 16px; } }
+
 /* Start: the large primary, its Enter key cap at the right end. */
 #android .b-start {
 	display: inline-flex; align-items: center; justify-content: space-between; gap: 9px; min-width: 230px; height: 46px; padding: 0 15px;

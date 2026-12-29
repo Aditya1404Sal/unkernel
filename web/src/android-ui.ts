@@ -59,7 +59,7 @@ import type { GetState, SendState } from "./share.ts";
 import { createStore } from "./store.ts";
 import { reloadFor, type Next } from "./wasmdroid-delete.ts";
 import { markSetUp, setUpSeen } from "./agent-setup.ts";
-import { NEWS_SEEN_KEY, hasNews } from "./wasmdroid-news.ts";
+import { NEWS_SEEN_KEY, hasNews, markNewsSeen } from "./wasmdroid-news.ts";
 import { relayDown, relayRow, withoutWisp, type RelayAt, type RelayChoice, type RelayUse } from "./wasmdroid-relay.ts";
 import { startMarkOf } from "./wasmdroid-report.ts";
 import {
@@ -283,8 +283,8 @@ export interface AndroidUi {
 	cpusOffered: readonly number[];
 	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
 	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
-	/** Restart Android's question (RestartQuestion.tsx) while it is open: for Restart Android, or (`res`) for a change of the running phone's screen. */
-	restartAsk: { res?: Res } | null;
+	/** Restart Android's question (RestartQuestion.tsx) while it is open: for Restart Android, or for a change of the running phone's screen (`res`) or Kind (`kind`). */
+	restartAsk: { res?: Res; kind?: Variant } | null;
 	/** The session ended: a Save ended it, or the machine stopped (Off, Stop, a failure). */
 	ended: boolean;
 	/** The theme the page shows (android-theme.ts), and the visitor's choice of it (Look). */
@@ -362,6 +362,8 @@ export interface AndroidUi {
 	 * card says so and offers Delete save.
 	 */
 	unreadableSave: { release: string | null; made: string | null } | null;
+	/** The bytes each served version's download keeps in this browser, read while Settings shows (storedBytes). */
+	downloads: Partial<Record<AndroidVersion, number>>;
 	/** What the circle's Delete removes of the saved phones (deletesOf): how many, their bytes, the one's time and whether it reads; null: not counted. */
 	deletes: { count: number; bytes: number; made: string | null; readable: boolean } | null;
 	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
@@ -451,7 +453,7 @@ export const androidUi = createStore<AndroidUi>({
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
 	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
-	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
+	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
 	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null,
@@ -587,6 +589,17 @@ export function reloadWith(next: Next) {
 	}
 	if (!ok) androidUi.set({ noStorage: true });
 }
+/** The running phone's Kind change: chooseKind's, and the next load starts at once, as a screen change's does. */
+export function restartAsKind(kind: Variant): void {
+	chooseKind(kind, (href) => {
+		if (!reloadFor("start", sessionStorage, localStorage, startMarkOf(androidUi.get().debug.phone), () => location.assign(href))) androidUi.set({ noStorage: true });
+	});
+}
+/** Opens What's new and marks its newest entry read (the brand row's link, Settings' row); `also`: what closes with it. */
+export function openNews(also: (s: AndroidUi) => Partial<AndroidUi> = () => ({})) {
+	androidUi.set((s) => ({ ...also(s), sheet: "whatsnew", news: false }));
+	markNewsSeen(() => localStorage.getItem(NEWS_SEEN_KEY), (k, v) => localStorage.setItem(k, v), WHATS_NEW[0]!.date);
+}
 /** Opens or closes "Will my app work?": a failed install opens it. */
 export const uiApkPanel = (open: boolean) => androidUi.set({ apkPanel: open });
 export const uiReport = (report: ReportLinks | null) => androidUi.set({ report });
@@ -674,6 +687,7 @@ export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ c
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
 export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
 export const uiDeletes = (deletes: AndroidUi["deletes"]) => androidUi.set({ deletes });
+export const uiDownloads = (downloads: AndroidUi["downloads"]) => androidUi.set({ downloads });
 /** A share's card that still sends (not sent, not ended), and a receive that still runs (not ended). */
 const sends = (share: ShareUi | null) => !!share && share.stage !== "sent" && share.stage !== "ended";
 const arrives = (receive: ReceiveUi | null) => !!receive && receive.stage !== "ended";
@@ -690,13 +704,13 @@ export const uiAndroid = (a: Pick<AndroidUi, "android" | "versions" | "freshNote
 /** The kind of phone the tab runs (android.ts: the visit's, or a continued save's). */
 export const uiKind = (kind: Variant) => androidUi.set({ kind });
 /** The Phone row's pick (the landing's): held as a version switch is, then stored and a reload. */
-export function chooseKind(kind: Variant): boolean {
+export function chooseKind(kind: Variant, reload = (href: string) => location.assign(href)): boolean {
 	const holds = writesSaved() ? SAVE_HOLDS : shareRuns() ? SHARE_HOLDS : null;
 	if (holds) {
 		uiToast({ msg: holds, stay: true });
 		return false;
 	}
-	return pickKind(kind, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, current: androidUi.get().kind, writing: writesSaved });
+	return pickKind(kind, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload, href: location.href, current: androidUi.get().kind, writing: writesSaved });
 }
 /** sessionStorage: the next load's stage starts the phone New phone picked (pickNewPhone's reload), not the saved one. */
 export const NEW_PICK_KEY = "wasmdroid.new-pick";

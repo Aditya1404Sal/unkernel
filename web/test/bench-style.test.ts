@@ -102,7 +102,7 @@ const SIGNALS: Record<string, string[]> = {
 	"--ok-text": ['#android .b-steps li[data-by="person"]'],
 	"--ai": ["#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i"],
 	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n"],
-	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]'],
+	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
 };
 
 test("touch: the AI link's Copy and fold titles keep their target size", () => {
@@ -257,4 +257,11 @@ test("phones: the saved phones' list keeps its height in the scrolling panel, so
 	// The panel's body scrolls (a flex column); v12's drawer (.ph) may shrink to nothing in it (min-height: 0).
 	assert.equal(decls("#android .b-panel-body")["overflow-y"], "auto");
 	assert.equal(decls("#android .b-panel .ph").flex, "none");
+});
+
+test("touch: Settings' search, rows, CPUs and screen sizes keep their target size", () => {
+	const media = /@media \(pointer: coarse\) \{\n\t#android #android-settings ([\s\S]*?)\n\}/.exec(bench)?.[0] ?? "";
+	const coarse = rules(media.slice(media.indexOf("{") + 1));
+	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn, select.field)")?.decls["min-height"], "var(--hit)");
+	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .android-res .android-seg-item")?.decls.height, "calc(var(--hit) - 6px)");
 });

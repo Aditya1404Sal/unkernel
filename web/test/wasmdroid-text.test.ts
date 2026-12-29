@@ -47,7 +47,7 @@ import {
 } from "../src/wasmdroid-text.ts";
 import {
 	NET_BACK, PHONE_LABEL, RELAY_ALLOW_LOCAL, RELAY_LATER, RELAY_OURS_LINE, RELAY_OURS_TAG, RELAY_OWN_LINE, RELAY_OWN_TAG, RELAY_SERVER_LINE, RELAY_SERVER_NAME,
-	ROUTE_INTERNET, ROUTE_LABEL, ROUTE_PHONE, ROUTE_WISP, phoneRestartNote, relaySwitchTitle, statusRelay,
+	ROUTE_INTERNET, ROUTE_LABEL, ROUTE_PHONE, ROUTE_WISP, PHONE_RESTART_NOTE, relaySwitchTitle, statusRelay,
 } from "../src/wasmdroid-text.ts";
 import type { RelayUse } from "../src/wasmdroid-relay.ts";
 import { TERM_KEY_LABELS, TERM_KEY_NAMES, TERM_NEWS, TERM_NOTE, TERM_PS1, termEndText, termFailed, termPrompt } from "../src/wasmdroid-text.ts";
@@ -1005,25 +1005,27 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.ok(details.replace(/\s+/g, " ").includes("A link may name only this page's own server or one on this computer, and your private relay, chosen under Internet in the settings, wins over it."));
 });
 
-test("the settings' Phone group: Android (where more than one version is served), CPUs, Screen and Theme in one card, one note under it", () => {
+const ordered = (src: string, parts: readonly string[]) => {
+	const at = parts.map((x) => src.indexOf(x));
+	assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), parts.map((x, i) => `${x} ${at[i]}`).join(", "));
+};
+
+test("the settings' Phone group: Android (where more than one version is served), CPUs, Screen, Kind, the restart line and Theme in one card", () => {
 	assert.equal(PHONE_LABEL, "Phone");
-	assert.equal(phoneRestartNote(true), "Changing CPUs or Screen restarts Android.");
-	assert.equal(phoneRestartNote(false), "Changing CPUs restarts Android.");
+	assert.equal(PHONE_RESTART_NOTE, "Changing CPUs, Screen or Kind restarts Android. Save first to keep this phone.");
 	const src = (n: string) => readFileSync(new URL(`../src/components/android/${n}`, import.meta.url), "utf8");
 	const pop = src("SettingsPanel.tsx");
-	const at = pop.indexOf('<div className="cc-settings">');
-	const settings = pop.slice(at, pop.indexOf("</div>\n\t\t\t<DeleteAll />", at));
-	assert.match(settings, /<h3 className="cc-group">\{PHONE_LABEL\}<\/h3>\s*<div className="cc-card">/);
-	const card = settings.slice(settings.indexOf('<div className="cc-card">'), settings.indexOf('<p className="android-pop-note cc-card-note">'));
-	for (const c of ['<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", 'id="look-label"']) assert.ok(card.includes(c), c);
-	assert.equal(card.match(/className="cc-card-row"/g)?.length, 4);
+	const at = pop.indexOf("<Group title={PHONE_LABEL}");
+	const card = pop.slice(at, pop.indexOf("</Group>", at));
+	ordered(card, ["<AndroidSwitch running />", '<select id="cpus" className="field h-7 px-2" disabled />', "<ResSwitch running />", "{KIND_LABEL}", '<p className="b-warn-line"', 'id="look-label"']);
+	assert.equal(card.match(/className="cc-card-row"/g)?.length, 5);
 	assert.match(pop, /const versionRow = useAndroidUi\(\(s\) => s\.phase === "phone" && s\.versions\.length > 1\);/);
-	assert.match(settings, /<div className="cc-card">\s*\{versionRow && <div className="cc-card-row"><span>Android<\/span><AndroidSwitch running \/><\/div>\}/);
+	assert.match(pop, /const kindRow = useAndroidUi\(\(s\) => s\.phase === "phone" && hasPhoneRow\(s\.android\)\);/);
 	assert.equal(card.match(/android-pop-note/g), null, "no row has a note of its own");
 	assert.match(pop, /const screen = phase === "phone" && has1440;/);
-	assert.match(settings, /\{screen && <div className="cc-card-row"><span>Screen<\/span><ResSwitch running \/><\/div>\}/);
-	assert.match(settings, /<p className="android-pop-note cc-card-note">\{phoneRestartNote\(screen\)\}<\/p>\s*$/);
 	assert.ok(!pop.includes("A change restarts Android"));
+	// A Kind press asks Restart's question first.
+	assert.match(card, /if \(value !== kind\) androidUi\.set\(\{ restartAsk: \{ kind: value \} \}\);/);
 	// The running switch leaves its note to the card's; the landing's keeps its own: the version's, else the chosen size's.
 	const sw = src("ResSwitch.tsx");
 	assert.match(sw, /\{!running && note && <span className="android-res-note">\{note\}<\/span>\}/);

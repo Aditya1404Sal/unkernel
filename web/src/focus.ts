@@ -47,6 +47,8 @@ const el = (t: Target): Element | null => (t && typeof (t as Element).closest ==
 export const inTerminal = (t: Target): boolean => !!el(t)?.closest(TERMINALS);
 /** A field outside the terminals (a terminal's hidden input is the guest's). */
 export const isField = (t: Target): boolean => !!el(t)?.closest(FIELDS) && !inTerminal(t);
+/** A radio or a checkbox: a field to FIELDS, with no text for keys to edit. */
+export const isToggle = (t: Target): boolean => !!el(t)?.closest("input[type=radio], input[type=checkbox]");
 /** A text field with text in it, not the guest's (a terminal's input, the display's soft keyboard in #pad). */
 export const hasText = (t: Target): boolean => {
 	const f = el(t)?.closest<HTMLInputElement | HTMLTextAreaElement>("input:not([type=checkbox], [type=radio], [type=range], [type=file]), textarea");

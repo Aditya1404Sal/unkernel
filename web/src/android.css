@@ -643,9 +643,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
 .android-welcome-choose { align-self: flex-start; }
 .android-welcome-note { color: var(--color-fg); }
-/* The links (Will my app work?, Details, Report a problem, Advanced): one row of tiles, an icon over a label (two lines at
-   most), Advanced's chevron at its top right; Close (below 640 px) under them. Off, a danger-outlined button. */
-.cc-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+/* A tile (This phone's Advanced): an icon over a label, its chevron at its top right. Off, a danger-outlined button. */
 .cc-link-tile {
 	position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 6px 3px;
 	border: 1px solid var(--color-line); border-radius: 9px; background: color-mix(in srgb, var(--color-ink) 4%, transparent);
@@ -657,7 +655,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-link-tile:is(:hover, [aria-expanded="true"]) > svg:first-child { color: currentColor; }
 .cc-link-chev { position: absolute; top: 5px; right: 5px; transition: transform .15s; }
 .cc-link-tile[aria-expanded="true"] .cc-link-chev { transform: rotate(90deg); }
-.cc-links .android-pop-close { grid-column: 1 / -1; justify-self: end; min-height: 44px; padding-inline: 12px; }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
 .cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
 #row-off.cc-off { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: transparent; color: var(--color-err); }

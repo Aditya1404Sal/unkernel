@@ -70,7 +70,9 @@ test("BrandRow: the sign and the button's name follow newsSign; the button keeps
 	assert.match(src, /const sign = newsSign\(news, WHATS_NEW\[0\]!\);/);
 	assert.match(src, /aria-label=\{sign\?\.label\}/);
 	assert.match(src, /\{NEWS_LABEL\}\{sign && <NewsSign tag=\{sign\.tag\} \/>\}/);
-	assert.match(src, /sheet: "whatsnew", news: false/);
+	assert.match(src, /openedBy\(e\.currentTarget\);\s*openNews\(\);/);
+	const ui = readFileSync(new URL("../src/android-ui.ts", import.meta.url), "utf8");
+	assert.match(ui, /sheet: "whatsnew", news: false \}\)\);\s*markNewsSeen\(/);
 	assert.ok(!src.includes("android-news-dot"), "the sign replaces the dot");
 	const sign = readFileSync(new URL("../src/components/android/NewsSign.tsx", import.meta.url), "utf8");
 	assert.match(sign, /<svg className="news-sign"[^>]*aria-hidden="true"/);

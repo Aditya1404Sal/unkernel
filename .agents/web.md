@@ -2840,7 +2840,8 @@ panel's rows, tiles and settings with their components.
     not shown (the store's `bench.panel`, one at a time). Each has a head
     with its name and Close; Close, or Esc inside it, closes it and gives
     the focus back to its rail button (Esc in a field does not: a search
-    field clears, a name edit cancels; `escCloses`). Wide, it pushes the stage
+    field clears, a name edit cancels; `escCloses`, which a radio or a
+    checkbox passes). Wide, it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
@@ -3045,18 +3046,24 @@ panel's rows, tiles and settings with their components.
     tabs by their address (`runningPhones()` from the tabs' held locks, read
     while the panel shows and every 5 s; `lanPhones()` never counts this
     tab's own phone as another tab's).
-  - Settings (`SettingsPanel.tsx`, `.cc-settings`): the Phone card, a label
-    and its control at the end in each row: Android (the version switch
-    where more than one version is served; a pick asks first,
+  - Settings (`SettingsPanel.tsx`): a search over its rows
+    (`settings-search.ts` `settingsMatch`: case and accents ignored, every
+    word starts a word of the row's `SETTINGS_WORDS`; rows are hidden, never
+    unmounted, and Esc in the field clears it). Then Phone: Android (the
+    version switch where more than one version is served; a pick asks first,
     `AndroidQuestion.tsx` `#android-ask`: Save and switch
     `#android-ask-save`, Switch `#android-ask-switch`, Cancel
-    `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select), Screen
-    and Theme (Auto, Dark, Light), with one note under the card
-    (`phoneRestartNote`); This browser (Delete everything `#delete` with its
-    question and `#download-first`); Help (Will my app work?, Report a
-    problem `#android-report-open`, whose two links `src/android.ts` makes
-    at each click, and Details `#settings-details`) and the report's box
-    `#android-report`.
+    `#android-ask-cancel` or Esc), CPUs (`#cpus`, the native select), Screen,
+    Kind (17 while a phone runs; Restart's question, then `restartAsKind`),
+    the amber restart line and Theme (Auto, Dark, Light). This browser: each
+    served version's download with its size (`storedBytes`, read while the
+    panel shows; the running one's as Delete download counts it, with
+    `#settings-delete-download`, which opens This phone's Advanced and presses
+    `#delete-download`), the saved phones' total, and before Start Delete
+    everything `#delete` with its question and `#download-first`. Help: What's
+    new, Will my app work?, Report a problem `#android-report-open` (whose two
+    links `src/android.ts` makes at each click) with the report's box
+    `#android-report`, Details `#settings-details`, Legal and Licences.
 - **Terminal** (`src/android-term.ts`, `src/android-wterm.ts`,
   `BottomPanel.tsx` `#row-term`, `TermPanel.tsx`, `TermKeys.tsx`,
   `TermSheet.tsx`; the store's `term`): a root shell in the phone through
@@ -3222,7 +3229,7 @@ panel's rows, tiles and settings with their components.
   (Save my phone and Download), Continue my phone (the welcome card), Load
   from file (in the Phones panel) and the two cue cards are the save
   feature's (android.ts, SaveCards.tsx, wasmdroid-file.ts); the
-  Auto/Dark/Light radio group is Settings' Theme, under Screen; Restart
+  Auto/Dark/Light radio group is Settings' Theme; Restart
   `#restart` is one of This phone's tiles, not a button beside Off.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no

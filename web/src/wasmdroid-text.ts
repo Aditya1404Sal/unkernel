@@ -289,15 +289,46 @@ export const LOAD_FILE_HINT = "Have a downloaded phone? Open its .wasmdroid file
 /** The question when the phone's screen size is switched (`size`: the switch's label, 480p to 1440p). */
 export const screenAsk = (size: string) => `Switch to ${size}?`;
 /** The note under that question; `hasSave`: the browser holds a saved phone (readable or not), which stays. */
-export const screenNote = (size: string, hasSave: boolean) =>
-	`Android restarts from its home screen at ${size}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
+export const screenNote = (size: string, hasSave: boolean) => restartsFresh(`at ${size}`, hasSave);
+export const kindNote = (kind: string, hasSave: boolean) => restartsFresh(`as ${kind}`, hasSave);
+const restartsFresh = (how: string, hasSave: boolean) =>
+	`Android restarts from its home screen ${how}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
 /** Hover help of Save my phone (#row-save). */
 /** The switch of dark and light: its tile, and the settings row. */
 export const THEME_LABEL = "Theme";
 /** The settings' Phone group (SettingsPanel.tsx): its title, and the one note under its card. */
 export const PHONE_LABEL = "Phone";
 /** The note under the Phone card; `screen`: the card has the Screen row. */
-export const phoneRestartNote = (screen: boolean) => (screen ? "Changing CPUs or Screen restarts Android." : "Changing CPUs restarts Android.");
+export const PHONE_RESTART_NOTE = "Changing CPUs, Screen or Kind restarts Android. Save first to keep this phone.";
+/** Settings (SettingsPanel.tsx): its search, its rows and the words each row is found by (settings-search.ts). */
+export const SETTINGS_SEARCH_LABEL = "Search settings";
+export const settingsNone = (q: string) => `No setting matches “${q}”.`;
+export const KIND_LABEL = "Kind";
+export const THIS_BROWSER_LABEL = "This browser";
+export const downloadName = (v: AndroidVersion) => `Android ${v} download`;
+export const SAVED_PHONES_ROW = "Saved phones";
+export const savedTotal = (n: number, bytes: number) => (n === 0 ? "None" : `${n} · ${gbText(bytes)}`);
+export const DELETE_EVERYTHING_LABEL = "Delete everything wasmdroid keeps";
+export const APP_WORKS_LABEL = "Will my app work?";
+export const DETAILS_LABEL = "Details";
+export const SETTINGS_WORDS = {
+	android: "Android version 15 16 17",
+	cpus: "CPUs processors cores",
+	screen: "Screen size resolution 480p 720p 1080p 1440p",
+	kind: "Kind Full Lite memory",
+	theme: "Theme Auto Dark Light appearance",
+	download: "storage",
+	delete: "delete",
+	saved: `${SAVED_PHONES_ROW} storage`,
+	everything: `${DELETE_EVERYTHING_LABEL} download storage`,
+	news: "What's new changes",
+	app: `${APP_WORKS_LABEL} APK`,
+	report: "Report a problem bug",
+	details: DETAILS_LABEL,
+	legal: "Legal Licences licenses",
+} as const;
+/** The question a change of the running phone's Kind asks (RestartQuestion.tsx). */
+export const kindAsk = (kind: string) => `Switch to ${kind}?`;
 export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
@@ -1108,6 +1139,7 @@ export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
 export const memoryText = (mib: number) => `${Number((mib / 1024).toFixed(1))} GB`;
 /** Lite's word (a saved phone's tag), the note under New phone's versions for 17 and for 17 L, and the Screen row's note while Lite is on. */
 export const KIND_LITE = "Lite";
+export const KIND_FULL = "Full";
 export const KIND_NOTE_FULL = LOCAL_RUN && FULL_MEMORY_MIB
 	? `New Full phones get ${memoryText(FULL_MEMORY_MIB)}. Saved phones keep their own memory size.`
 	: "2 GB for Android. Lite gives it 1.5 GB.";

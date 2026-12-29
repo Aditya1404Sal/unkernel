@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { deleteAll, fileNameOf, memoryStore, openStore, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
+import { deleteAll, fileNameOf, memoryStore, openStore, storedBytes, type Store, type StoreItem } from "../src/wasmdroid-store.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 
 const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
@@ -291,4 +291,17 @@ test("deleteAll(\"16\") leaves wasmdroid's files", async () => {
 	assert.equal(await deleteAll("15", root, 0), 0, "15 has no folder");
 	assert.equal(await deleteAll("17", root, 0), 3);
 	assert.deepEqual([...tree.keys()], []);
+});
+
+test("storedBytes: the bytes of the files in a version's store folder, 0 with no folder, and none is made", async () => {
+	const { root, tree } = fakeOpfs();
+	assert.equal(await storedBytes("15", root), 0);
+	assert.equal(tree.size, 0);
+	const dir = await root.getDirectoryHandle("wasmdroid", { create: true });
+	for (const [name, bytes] of [["a.bin", 5], ["b.bin", 7]] as const) {
+		const out = await (await dir.getFileHandle(name, { create: true })).createWritable();
+		await out.write(new Uint8Array(bytes));
+		await out.close();
+	}
+	assert.equal(await storedBytes("17", root), 12);
 });

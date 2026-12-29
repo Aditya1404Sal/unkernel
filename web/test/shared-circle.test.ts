@@ -32,6 +32,6 @@ test("StartBlock.tsx and Settings: no Start, Delete, Download again, Boot fresh,
 		assert.match(line, /shared !== null|!shared|!ready/, `${el} is guarded by the shared phone`);
 	}
 	const settings = readFileSync(new URL("../src/components/android/SettingsPanel.tsx", import.meta.url), "utf8");
-	assert.match(settings, /const ready = useAndroidUi\(\(s\) => s\.circle\.kind === "ready" && !sharedCircle\(s\.receive\)\);/);
-	assert.match(settings, /if \(!ready \|\| !canDelete\(kept\)\) return null;/, "Delete everything");
+	assert.match(settings, /const canDeleteAll = \(s: AndroidUi\) => s\.circle\.kind === "ready" && !sharedCircle\(s\.receive\) && canDelete\(s\.kept\);/);
+	assert.match(settings, /\{deletable && <div [^>]*><DeleteAll \/><\/div>\}/, "Delete everything");
 });

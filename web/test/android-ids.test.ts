@@ -125,12 +125,12 @@ test("About and What's new give the focus back to their opener on close, else to
 
 test("Settings' Help and This phone's Advanced are today's controls; Advanced keeps its ids, Turn off is the power key's", () => {
 	const settings = component("SettingsPanel.tsx");
-	const at = settings.indexOf('<nav className="cc-links" aria-label="Help">');
+	const at = settings.indexOf('<nav className="b-set-list" aria-label="Help">');
 	const nav = settings.slice(at, settings.indexOf("</nav>", at));
-	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, "android-report-open", "settings-details"]);
-	for (const label of ["<span>Will my app work?</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>Details</span>"]) assert.ok(nav.includes(label), label);
+	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, null, "android-report-open", "settings-details"]);
+	for (const label of ["<span>{NEWS_LABEL}</span>", "<span>{APP_WORKS_LABEL}</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>{DETAILS_LABEL}</span>", "{LEGAL_LINK}", "{LICENCES_LINK}"]) assert.ok(nav.includes(label), label);
 	assert.match(nav, /aria-controls="apk-panel"/);
-	assert.ok(!settings.includes("delete-download") && !settings.includes("row-off"), "This phone's, not Settings'");
+	assert.ok(!/id="delete-download/.test(settings) && !settings.includes("row-off"), "This phone's, not Settings'");
 	const phone = component("ThisPhone.tsx");
 	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
 	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download"]);
@@ -168,11 +168,12 @@ test("New phone: the version list (every served version, 17 L with 17), the othe
 	assert.ok(at > page.indexOf("const claim = await claimPhone("), "after the tab's phone is claimed");
 });
 
-test("the screen question names the size and says whether a saved phone stays; Restart Android's own question is unchanged", () => {
+test("the screen and Kind questions name what changes and say whether a saved phone stays; Restart Android's own question is unchanged", () => {
 	const src = component("RestartQuestion.tsx");
 	for (const word of ["savedPhone", "unreadableSave"]) assert.match(src, new RegExp(word), word);
-	assert.match(src, /title=\{size \? screenAsk\(size\) : RESTART_ASK\}/);
-	assert.match(src, /msg=\{size \? screenNote\(size, hasSave\) : restartNote\(hasSave\)\}/);
+	assert.match(src, /title=\{size \? screenAsk\(size\) : kind \? kindAsk\(kind\) : RESTART_ASK\}/);
+	assert.match(src, /msg=\{size \? screenNote\(size, hasSave\) : kind \? kindNote\(kind, hasSave\) : restartNote\(hasSave\)\}/);
+	assert.match(src, /\} else if \(ask\?\.kind\) restartAsKind\(ask\.kind\);\s*else reloadWith\("restart"\);/);
 	assert.match(src, /const size = ask\?\.res \?/);
 });
 
