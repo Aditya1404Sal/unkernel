@@ -8,6 +8,7 @@
 //   node --test web/test/android-view.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { netOfLog, stageDot, stateLine, statusLines, toastFor, uptimeText } from "../src/android-view.ts";
 import { COPY_PRIVATE, FOLDER_REFUSED, SAVE_WAITS_WAKE, filesNotListed, saveRoomLost } from "../src/wasmdroid-text.ts";
 
@@ -136,9 +137,14 @@ test("stateLine: its facts in order; internet only when known; the uptime only w
 
 const DOT = { ended: false, runningSince: null, circle: { kind: "starting" }, downloadTotal: 300e6, pieces: null } as const;
 
-test("stageDot: starting shows the start bytes", () => {
+test("stageDot: starting shows the start bytes, its light neutral (amber is for warnings only)", () => {
 	assert.deepEqual(stageDot({ ...DOT, circle: { kind: "downloading", got: 120e6, total: 300e6 } }),
-		{ state: "starting", tone: "warn", fill: null, text: "Starting: getting Android (120 of 300 MB)" });
+		{ state: "starting", tone: "off", fill: null, text: "Starting: getting Android (120 of 300 MB)" });
+	assert.equal(stageDot(DOT).tone, "off");
+	assert.equal(stageDot({ ...DOT, runningSince: 5, pieces: { got: 0, total: 0, done: true } }).tone, "ok", "running: green");
+	// The status bar's light takes the tone as its class: no tone is warn now, so it never shows amber for a start.
+	const bar = readFileSync(new URL("../src/components/android/StatusBar.tsx", import.meta.url), "utf8");
+	assert.match(bar, /<i className=\{`b-led \$\{phone \? dot\.tone : ""\}`\} aria-hidden="true" \/>/);
 	assert.equal(stageDot(DOT).text, "Starting: getting Android (300 of 300 MB)", "after Start the start bytes are all here");
 	assert.equal(stageDot({ ...DOT, downloadTotal: null }).text, "Starting: getting Android", "no total known");
 });

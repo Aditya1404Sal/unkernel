@@ -1630,18 +1630,17 @@ test("tile: the marks of each state", () => {
 	];
 	for (const [what, ui, mark, tone] of rows) assert.deepEqual(agentTile(ui), { mark, tone }, what);
 	assert.deepEqual(Object.values(AI_MARKS).sort(), ["connecting", "link on", "lost", "needs you", "on", "paused", "your turn"]);
-	// The rail's name for screen readers names every mark; the dot is blue while an AI acts or connects, amber while it
-	// waits on the person or lost its link, and none for the person's turn or a link that is only on.
+	// The rail's name for screen readers names every mark. The dot: blue while an AI acts or connects; amber only while
+	// it needs the person or lost its link; none while paused, on the person's turn or with the link only on.
 	assert.deepEqual([agentTileLabel(null), agentTileLabel("needs you")], ["AI", "AI, AI needs you"]);
-	assert.deepEqual((["on", "wait", "ok", "off"] as const).map(agentDot), ["ai", "warn", null, null]);
-	const dotOf = (ui: AgentUi) => agentDot(agentTile(ui).tone);
+	const dotOf = (ui: AgentUi) => agentDot(agentTile(ui));
 	assert.deepEqual([
 		dotOf(a({ state: "driving", link: linkUi("connected") })), dotOf(a({ link: linkUi("connecting") })), dotOf(a({ state: "asking", link: linkUi("connected") })),
-		dotOf(a({ state: "driving", link: linkUi("lost") })), dotOf(a({ state: "paused", link: linkUi("connected") })), dotOf(a({ state: "person", link: linkUi("connected") })),
-		dotOf(a({ link: linkUi("waiting") })),
-	], ["ai", "ai", "warn", "warn", "warn", null, null]);
+		dotOf(a({ link: linkUi("asking") })), dotOf(a({ state: "driving", link: linkUi("lost") })), dotOf(a({ state: "paused", link: linkUi("connected") })),
+		dotOf(a({ state: "person", link: linkUi("connected") })), dotOf(a({ link: linkUi("waiting") })), dotOf(a({})),
+	], ["ai", "ai", "warn", "warn", "warn", null, null, null, null]);
 	const rail = readFileSync(new URL("../src/components/android/Rail.tsx", import.meta.url), "utf8");
-	assert.match(rail, /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\.tone\)\);/);
+	assert.match(rail, /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\)\);/);
 	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{dot && <i className="b-rail-dot" data-tone=\{dot\} aria-hidden="true" \/>\}/);
 });
 

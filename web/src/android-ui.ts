@@ -1127,8 +1127,9 @@ export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on"
 	}
 	return { mark: null, tone: "off" };
 }
-/** The rail's AI dot for the tile's tone: blue while an AI acts or connects, amber while it waits, none otherwise. */
-export const agentDot = (tone: ReturnType<typeof agentTile>["tone"]): "ai" | "warn" | null => (tone === "on" ? "ai" : tone === "wait" ? "warn" : null);
+/** The rail's AI dot: blue while an AI acts or connects; amber only while it needs the person or lost its link; else none. */
+export const agentDot = (t: ReturnType<typeof agentTile>): "ai" | "warn" | null =>
+	(t.tone === "on" ? "ai" : t.mark === AI_MARKS.needs || t.mark === AI_MARKS.lost ? "warn" : null);
 export const uiPhoneDebug = (phone: number, f: (d: PhoneDebug) => Partial<PhoneDebug>) => androidUi.set((s) => ({ debug: withPhone(s, phone, f(phoneDebugOf(s, phone))) }));
 /** The crash rows a phone keeps, newest last. */
 export const CRASH_ROWS_MAX = 200;
