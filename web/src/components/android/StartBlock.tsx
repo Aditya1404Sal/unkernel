@@ -61,7 +61,7 @@ export function StartBlock({ hide }: { hide: boolean }) {
 			<div className="b-start-foot">
 				{shared && <p className="b-start-shared">{title}</p>}
 				<button id="start" type="button" className="b-start" hidden={shared !== null || says} disabled={!ready || loading || receiving}>
-					<span className="b-start-l"><PlayIcon size={12} />{label}</span>{ready && <kbd className="b-kbd" aria-hidden="true">Enter</kbd>}
+					<span className="b-start-l"><PlayIcon size={12} /><span className="b-start-t">{label}</span></span>{ready && <kbd className="b-kbd" aria-hidden="true">Enter</kbd>}
 				</button>
 				<div id="ts" className="android-ts" />
 				{filling && <FillLine pct={pct} />}

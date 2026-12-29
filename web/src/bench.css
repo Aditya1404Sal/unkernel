@@ -117,9 +117,11 @@
 /* The side panel: one region shown (data-on), its head (the name in caps, Close), its body scrolling. */
 #android .b-side { grid-area: side; display: flex; flex-direction: column; width: var(--panel-w); min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
 #android:not([data-panel]) .b-side { display: none; }
+/* Over the stage it ends above the bottom panel's tabs (and above the open bottom panel), so they stay pressable. */
 #android[data-layout="wide"][data-side="overlay"] .b-side {
-	position: absolute; z-index: 20; top: var(--top-h); bottom: var(--status-h); left: var(--rail-w); box-shadow: 8px 0 24px rgba(0,0,0,.12);
+	position: absolute; z-index: 20; top: var(--top-h); bottom: calc(var(--status-h) + var(--tabs-h)); left: var(--rail-w); box-shadow: 8px 0 24px rgba(0,0,0,.12);
 }
+#android[data-layout="wide"][data-side="overlay"][data-bottom="open"] .b-side { bottom: calc(var(--status-h) + (100dvh - var(--top-h) - var(--status-h)) / 3); }
 #android[data-layout="stack"] .b-side {
 	position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(var(--bar-h) + var(--sb)); width: auto; max-height: min(75dvh, calc(100dvh - 120px));
 	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.18);
@@ -174,7 +176,8 @@
 #android .b-start-lead { font-size: clamp(11px, 4.4cqw, 13px); line-height: 1.45; color: var(--muted); text-wrap: balance; }
 #android .b-start-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
 #android .b-startblock .b-start { min-width: min(230px, 100%); max-width: 100%; }
-#android .b-start-l { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#android .b-start-l { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+#android .b-start-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #android .b-start-sub { color: var(--dim); text-wrap: balance; }
 #android .b-start-says { font-size: 12.5px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
 #android .b-fill { display: block; width: min(230px, 100%); height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -263,7 +266,7 @@
 	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6), 0 0 0 4px rgba(35,35,35,.05);
 }
 #android .b-kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--sub); color: var(--muted); font: 400 10.5px/1 var(--font-mono); }
-#android .b-start .b-kbd { border-color: rgba(127,127,127,.3); background: rgba(127,127,127,.18); color: inherit; }
+#android .b-start .b-kbd { flex: none; border-color: rgba(127,127,127,.3); background: rgba(127,127,127,.18); color: inherit; }
 
 /* The segmented control: its parts (role radio) in a sunken track, the chosen one raised. */
 #android .b-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--sub-2); }

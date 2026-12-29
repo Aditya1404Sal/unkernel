@@ -607,6 +607,32 @@ test("stage: the start block is inside #left, the pill and the legal line outsid
 	assert.match(css, /#android \.b-nav\[data-landing\] \{ visibility: hidden; \}/);
 });
 
+test("overlay: the side panel over the stage ends above the bottom panel's tabs, and above the open bottom panel", () => {
+	assert.equal(benchRule('#android[data-layout="wide"][data-side="overlay"] .b-side').bottom, "calc(var(--status-h) + var(--tabs-h))");
+	// Open, the bottom row is a third of the room between the bars (the grid's 2fr / 1fr).
+	assert.equal(benchRule('#android[data-layout="wide"][data-side="overlay"][data-bottom="open"] .b-side').bottom,
+		"calc(var(--status-h) + (100dvh - var(--top-h) - var(--status-h)) / 3)");
+	assert.equal(benchRule('#android[data-layout="wide"][data-bottom="open"]')["grid-template-rows"], "var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h)");
+});
+
+test("start: a long label ends in an ellipsis inside Start; the icon and the Enter cap stay whole", () => {
+	const block = tsxSrc("StartBlock.tsx");
+	assert.match(block, /<span className="b-start-l"><PlayIcon size=\{12\} \/><span className="b-start-t">\{label\}<\/span><\/span>/);
+	const l = benchRule("#android .b-start-l");
+	assert.deepEqual([l.display, l["min-width"], l["text-overflow"]], ["inline-flex", "0", undefined], "no ellipsis on a flex box");
+	const t = benchRule("#android .b-start-t");
+	assert.deepEqual([t["min-width"], t.overflow, t["text-overflow"], t["white-space"]], ["0", "hidden", "ellipsis", "nowrap"]);
+	assert.equal(benchRule("#android .b-start .b-kbd").flex, "none");
+});
+
+test("the news sign: in the wide top bar it stands on the bar's lower edge right of What's new, whole inside the window", () => {
+	const r = benchRule('#android[data-layout="wide"] .b-top .news-sign');
+	assert.deepEqual([r.left, r.right, r["margin-left"]], ["100%", "auto", "4px"]);
+	// The button is 26 px, centred in the bar: the sign's hands straddle the bar's lower edge as they do a button's top.
+	assert.equal(r.bottom, "calc((var(--top-h) - 26px) / -2 - 2.5px)");
+	assert.equal(benchRule("#android .b-top .android-link-tile").height, "26px");
+});
+
 test("start: the human check (#ts) is under Start, in its foot, rendered always", () => {
 	const block = tsxSrc("StartBlock.tsx");
 	const foot = block.indexOf('<div className="b-start-foot">');
