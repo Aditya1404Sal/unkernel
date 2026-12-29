@@ -53,7 +53,8 @@
 // "failed" (a download of the snapshot or the data disk, the SDK's checks) only after a second try, RETRY_PAUSE_MS
 // after the first if that one started a kernel worker. After a restore, a set's phone gets IDs of its own, then
 // Android is woken (its still screen made to present once, its network renewed: android-renew.ts restoreWake; a fresh
-// boot turns LineageOS's stats off instead: statsOff), and for SCREEN_CHECK_MS the renderer must refuse no command
+// boot turns LineageOS's stats off instead: statsOff; once touchable, a restore also gets Android's wake key on the
+// page's keyboard: a phone saved asleep restores asleep), and for SCREEN_CHECK_MS the renderer must refuse no command
 // and a new picture must reach the page (screenCheck); else the status line `snapshot` says so, with a link that boots
 // fresh. ?cpus=N picks the CPU count (4 or 8; else the stored choice, localStorage kw.android-cpus, else 4), at most
 // this machine's cores (navigator.hardwareConcurrency): a fresh boot runs on it, and a set's restore on its snapshot
@@ -164,7 +165,7 @@ import { agentSession, type AgentTool } from "./android-agent.ts";
 import { apkInstall } from "./android-apk.ts";
 import { SAVE_RUNS, cpusBusy, cpusSelect, percpuStatus, saveBlocker, type SaveState } from "./android-cpus.ts";
 import { NoRoom, continuePhone, gpuGl, gpuRefusal, gpuStatus, guestGles, lineageCmdline, saveGpuSnapshot, saveGuess, savePhone, scanoutPainter, type AndroidGpuFacts, type GpuSaveContext, type GpuSaveFacts } from "./android-gpu.ts";
-import { KEY_CAPSLOCK, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents, screenLock, screenPoint } from "./android-input.ts";
+import { KEY_CAPSLOCK, KEY_WAKEUP, SCREEN_KEY_MS, ScreenKeys, TouchScreen, WHEEL_PIXELS, keyEvents, screenLock, screenPoint } from "./android-input.ts";
 import { nightThenWake, wakeLookLoop } from "./android-look-loop.ts";
 import { LookPrefetch, lanesFor } from "./android-look-prefetch.ts";
 import { lookRangesFor } from "./android-look-ranges.ts";
@@ -190,7 +191,7 @@ import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
 	CPU_COUNTS, CPUS_KEY, MiB, NightMode, NotRestored, PHONE_KINDS, SCREEN_CHECK_MS, alongside, cpusChosen, cpusOffered, fetchManifest, fetchOk, firstLine, liteRefusal, lookLine, machineMiB, memoryRefusal, nightOf, notRestored, planOf,
-	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
+	receivedRefusal, restoreManifest, restoreTwice, saveBuildMismatch, saveRefusalText, savedCpus, schemeNight, execWithin, screenCheck, screenFailStatus, screenSample, servedFor, servedVersions, setNight, sha256Hex, shaMismatch,
 	runsHere, sizeMismatch, snapshotMismatch, soundOf, startOf, storedCpus, variantOf, visibleFor, visitCpus,
 	dataDiskAt, storeOf, type CpuCounts, type CpuWish, type Disk, type GpuManifestPart, type Night, type Plan, type Restore, type SaveManifest, type ScreenSample, type Served,
 } from "./android-manifest.ts";
@@ -897,6 +898,7 @@ function setPicked(set: NonNullable<Restore["set"]>, cpus: number, manifest: URL
 let bootCompleted: (() => void) | null = null;
 const onBoot: Array<() => void> = [];
 const onHome: Array<() => void> = [];
+const onTouchable: Array<() => void> = [];
 function milestone(l: string) {
 	const ev = /I (boot_progress_\w+)/.exec(l);
 	if (ev) status("android", `${ev[1]} (${secs()} s)`);
@@ -2876,6 +2878,12 @@ function running(vm: WorkerKernel, s: Served, from: Restored | undefined) {
 	if (!booted || marks.home_screen_line !== undefined) void readGles(vm, gpu);
 	else onHome.push(() => void readGles(vm, gpu));
 	if (from) {
+		// A phone saved asleep restores asleep, and a touch does not wake it: once touchable (never before it), Android's
+		// wake key on the page's keyboard, no command.
+		onTouchable.push(() => {
+			mark("wake_key");
+			keyTap(KEY_WAKEUP);
+		});
 		const start = screenSample(vm);
 		// A Save waits from now on, until the wake's tweaks have ended (or the wake ends without them).
 		tweaks.begin(WAKE_WAIT_CAP_MS);
@@ -3095,6 +3103,8 @@ function saveButton(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		const save: Record<string, unknown> = (facts.save = { outcome: "saving", facts: f });
 		mark("save_click");
 		try {
+			// A screen Lock screen turned off is woken first: the snapshot keeps the screen as it is.
+			await display.awake();
 			// The wake's tweaks end first (a snapshot never catches one halfway). The save reads the look from the guest
 			// for its manifest: a scheme change waits for its end, and every night mode command asked for ends first.
 			await waitForTweaks();
@@ -3337,6 +3347,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		let download: (() => Promise<void>) | undefined;
 		let share: (() => Promise<void | "other-tab">) | undefined;
 		try {
+			// A screen Lock screen turned off is woken first: a save keeps the screen as it is.
+			await display.awake();
 			if (kind === "copy") {
 				// The browser keeps too little: the save goes into Blobs and only the download gets it.
 				const copy = blobSave();
@@ -3863,6 +3875,7 @@ function paint(vm: WorkerKernel) {
 			setRunningSince(performance.now());
 			startMark(false);
 			status("touchable", `${secs()} s after the link was opened`);
+			for (const f of onTouchable.splice(0)) f();
 		}
 	};
 	const probed = (now: Uint8ClampedArray, what: string) => {
@@ -3947,6 +3960,8 @@ const touch = new TouchScreen({
 	finger: (down) => inputVm?.evdev?.tabletButton(BTN_LEFT, down),
 	back: () => keyTap(KEY_BACK),
 });
+/** Lock screen's state (screenLock): its keys go to the machine the screen's input goes to; a save wakes the screen first. */
+const display = screenLock((k) => inputVm && execWithin(inputVm, SCREEN_KEY_MS, "input", ["keyevent", k]));
 
 // Touch: Pointer Events on the screen go to `touch` (TouchScreen, android-input.ts). A press of the mouse's main
 // button, a finger or a pen captures its pointer, so a drag that leaves the screen goes on and its release lifts the
@@ -3959,7 +3974,6 @@ const touch = new TouchScreen({
 // window loses focus or the tab is hidden. After Lock screen, a press or a key on the screen wakes it first.
 function inputs(vm: KernelHandle) {
 	inputVm = vm;
-	const display = screenLock((k) => void vm.exec("input", ["keyevent", k]).catch(() => {}));
 	/** The pointer whose press holds the finger. */
 	let active: number | null = null;
 	// 0..1 across the canvas's picture at the size it is drawn (its content box: the border left out).

@@ -2863,10 +2863,12 @@ panel's rows, tiles and settings with their components.
     closed): Lock screen `#power-lock` (`input keyevent KEYCODE_SLEEP`;
     while the screen is off, the next press on Power, a touch or a key on
     the screen first sends `KEYCODE_WAKEUP`, and that press of Power opens
-    no menu), Restart Android `#power-restart` (`#restart`'s question) and
-    Turn off `#row-off` (Off's stop, as in v12). Down and Up move, Enter
-    chooses, Esc closes it and the focus goes back to Power. An APK dragged
-    over the page (`#android`'s `drop` class) outlines the stage.
+    no menu; every save sends that wake first and waits for it, so no save
+    keeps a screen Lock screen turned off), Restart Android
+    `#power-restart` (`#restart`'s question) and Turn off `#row-off` (Off's
+    stop, as in v12). Down and Up move, Enter chooses, Esc closes it and the
+    focus goes back to Power. An APK dragged over the page (`#android`'s
+    `drop` class) outlines the stage.
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
     `#tab-logcat`, Crashes `#tab-crashes` (its count), Terminal `#row-term`,
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
@@ -3613,7 +3615,11 @@ panel's rows, tiles and settings with their components.
   network and validates it at once); then for 5 s the renderer must
   refuse none of Android's commands and a new picture must reach the page
   (`screenCheck()`), else the status line `snapshot` says so with a link
-  that boots fresh.
+  that boots fresh. Once a restored phone is touchable, the page sends
+  Android's wake key on its own keyboard (Linux `KEY_WAKEUP`, which
+  Android makes `KEYCODE_WAKEUP`; no command, so nothing on the time to
+  touch): a phone saved asleep restores asleep, its screen check still
+  passes, and a touch would not wake it. An awake phone ignores the key.
 - **A snapshot set** (`restoreManifest()`, `snapshotSetOf()`,
   `pickSnapshot()`): `?restore=` of a manifest `{ "format":
   "unkernel-android-snapshot-set 2", "cpus": { "4": { "dark": URL,

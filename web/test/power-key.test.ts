@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { menuKey } from "../src/android-focus.ts";
-import { screenLock } from "../src/android-input.ts";
+import { KEY_WAKEUP, SCREEN_KEY_MS, screenLock } from "../src/android-input.ts";
 import { androidUi, askRestart, powerItems, uiPower } from "../src/android-ui.ts";
 import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, TURN_OFF_LABEL } from "../src/wasmdroid-text.ts";
 
@@ -109,20 +109,90 @@ test("power: a press counts as the person's act, as Back does", () => {
 	assert.match(p, /const nav = \(press: \(\) => void\) => \(\) => \{\n\t\tif \(touch\.saving\) return;\n\t\tagent\.personInput\("nav"\);\n\t\tpress\(\);/);
 });
 
-test("power: Lock screen sends KEYCODE_SLEEP; then the power key, a touch or a key on the screen first sends KEYCODE_WAKEUP", () => {
+test("power: Lock screen sends KEYCODE_SLEEP; then the power key, a touch or a key on the screen first sends KEYCODE_WAKEUP", async () => {
 	const sent: string[] = [];
-	const display = screenLock((k) => sent.push(k));
+	const display = screenLock((k) => { sent.push(k); });
 	assert.equal(display.wake(), false, "an awake screen gets no wake");
 	display.lock();
 	assert.equal(display.wake(), true);
 	assert.equal(display.wake(), false, "once");
+	await display.awake();
 	assert.deepEqual(sent, ["KEYCODE_SLEEP", "KEYCODE_WAKEUP"]);
 	const p = page();
-	assert.match(p, /const display = screenLock\(\(k\) => void vm\.exec\("input", \["keyevent", k\]\)\.catch\(\(\) => \{\}\)\);/);
+	// One screen state for the page, beside `touch`: the machine the screen's input goes to gets the keys, each within
+	// SCREEN_KEY_MS, and the saves read it too.
+	assert.equal(SCREEN_KEY_MS, 20000);
+	assert.match(p, /^const display = screenLock\(\(k\) => inputVm && execWithin\(inputVm, SCREEN_KEY_MS, "input", \["keyevent", k\]\)\);$/m);
+	assert.ok(!slice(p, "function inputs(vm: KernelHandle) {", "\n}\n").includes("screenLock("), "inputs() keeps no screen state of its own");
 	// The key wakes a screen that is off, else it opens or closes its menu; Lock screen turns it off.
 	assert.match(p, /\$\("row-power"\)\.onclick = nav\(\(\) => \{\n\t\tif \(!display\.wake\(\)\) uiPower\(!androidUi\.get\(\)\.bench\.power\);\n\t\}\);/);
 	assert.match(p, /\$\("power-lock"\)\.onclick = nav\(display\.lock\);/);
 	// A press on the screen (a finger or a right click) and a key's press wake it before they go on.
 	assert.match(p, /if \(touch\.saving\) return;\n\t\tdisplay\.wake\(\);\n\t\tif \(e\.pointerType === "mouse" && e\.button === 2\)/);
 	assert.match(p, /if \(down\) \{\n\t\t\tagent\.personInput\("key"\);\n\t\t\tdisplay\.wake\(\);\n\t\t\}\n\t\tfor \(const \[c, d\] of keyEvents/);
+});
+
+test("power: every save wakes a screen Lock screen turned off first and waits for the wake; the keys go out one after another", async () => {
+	const sent: string[] = [];
+	const ends: Array<() => void> = [];
+	const display = screenLock((k) => { sent.push(k); return new Promise<void>((r) => ends.push(r)); });
+	const tick = () => new Promise((r) => setTimeout(r, 0));
+	let woke = false;
+	await display.awake();
+	assert.deepEqual(sent, [], "an awake screen gets no key");
+	display.lock();
+	await tick();
+	assert.deepEqual(sent, ["KEYCODE_SLEEP"]);
+	const waking = display.awake().then(() => { woke = true; });
+	await tick();
+	assert.deepEqual(sent, ["KEYCODE_SLEEP"], "the wake waits for the sleep's end");
+	ends.shift()!();
+	await tick();
+	assert.deepEqual(sent, ["KEYCODE_SLEEP", "KEYCODE_WAKEUP"]);
+	assert.equal(woke, false, "awake() waits for the wake's end");
+	ends.shift()!();
+	await waking;
+	assert.equal(display.wake(), false, "the screen counts as on again");
+	// A wake already on its way (a touch's) is waited for too.
+	display.lock();
+	await tick();
+	ends.shift()!();
+	display.wake();
+	woke = false;
+	const after = display.awake().then(() => { woke = true; });
+	await tick();
+	assert.equal(woke, false, "the touch's wake still runs");
+	ends.shift()!();
+	await after;
+	assert.deepEqual(sent.slice(2), ["KEYCODE_SLEEP", "KEYCODE_WAKEUP"], "one wake, the touch's");
+	// A key that fails (no answer within its time) ends the wait too.
+	const mute = screenLock(() => Promise.reject(new Error("no answer within 20 s")));
+	mute.lock();
+	await mute.awake();
+	// android.ts: Save snapshot, and run (Save my phone and the status bar's, Download, Share, a copy, the switch's
+	// save), wake the screen once no new press can reach Android, and before the save's first wait.
+	const p = page();
+	const order = (body: string, steps: string[]) => {
+		const at = steps.map((x) => body.indexOf(x));
+		assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!)), `${steps.join(" < ")}: ${at.join(" ")}`);
+	};
+	order(slice(p, "button.onclick = async () => {", "saveGpuSnapshot("), ["touch.saving = true;", "await display.awake();", "await waitForTweaks();"]);
+	const run = slice(p, "const run = async (kind: SaveKind", "await savePhone(");
+	order(run, ["const blocked = blockedNow();", "phoneSaving = touch.saving = true;", "try {", "await display.awake();", 'if (kind === "copy") {', "await waitForTweaks();"]);
+	assert.equal(p.split("await display.awake();").length - 1, 2, "the two saves, nothing else");
+	assert.equal(p.split("await savePhone(").length - 1, 2, "run's two saves (a copy's, the browser's)");
+	assert.equal(p.split("saveGpuSnapshot(").length - 1, 1, "Save snapshot's");
+});
+
+test("power: a restored phone gets Android's wake key once touchable, on the page's keyboard with no command; a fresh boot gets none", () => {
+	assert.equal(KEY_WAKEUP, 143, "Linux's KEY_WAKEUP, which Android's Generic.kl makes KEYCODE_WAKEUP");
+	const p = page();
+	// The restore's block hooks it on the touchable mark: nothing before it, so nothing on the time to touch.
+	assert.match(p, /\tif \(from\) \{\s*onTouchable\.push\(\(\) => \{\n\t\t\tmark\("wake_key"\);\n\t\t\tkeyTap\(KEY_WAKEUP\);\n\t\t\}\);\n\t\tconst start = screenSample\(vm\);/);
+	assert.match(p, /if \(marks\.touchable === undefined && vm\.evdev\?\.tabletOpen\) \{\n\t\t\tmark\("touchable"\);[^}]*status\("touchable", [^\n]*\n\t\t\tfor \(const f of onTouchable\.splice\(0\)\) f\(\);\n\t\t\}/);
+	assert.equal(p.split("onTouchable.push(").length - 1, 1, "the restore's wake is the one hook");
+	assert.equal(p.split("keyTap(KEY_WAKEUP)").length - 1, 1);
+	// A key of the page's keyboard (kwinput's evdev), pressed and released: no `input` exec for it.
+	assert.match(p, /const keyTap = \(code: number\) => \{\n\tinputVm\?\.evdev\?\.key\(code, true\);\n\tsetTimeout\(\(\) => inputVm\?\.evdev\?\.key\(code, false\), 60\);\n\};/);
+	assert.ok(!p.includes("KEYCODE_WAKEUP"), "the page names no wake command; Lock screen's is screenLock's");
 });

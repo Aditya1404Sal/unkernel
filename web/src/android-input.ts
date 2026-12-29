@@ -6,7 +6,8 @@
 // click is Back; the wheel is a wheel step, which the page sends as a short swipe at the pointer (wheelSwipe): a step
 // of the relative mouse's wheel (REL_WHEEL) scrolls too, but Android then shows its mouse pointer and scrolls what is
 // under that pointer, not under the visitor's. touchActions() and wheelSwipe() are the rules, and TouchScreen the finger
-// that follows them, without a DOM; android.ts feeds it the screen's Pointer Events. screenLock(): Lock screen's wake.
+// that follows them, without a DOM; android.ts feeds it the screen's Pointer Events. screenLock(): Lock screen's wake,
+// which a save waits for.
 
 /** A pointer event on the screen; x and y are 0..1 from its left and top edges (outside it while captured). */
 export interface TouchInput {
@@ -195,6 +196,8 @@ export class TouchScreen {
 
 /** Linux's KEY_CAPSLOCK. */
 export const KEY_CAPSLOCK = 58;
+/** Linux's KEY_WAKEUP: Android's Generic.kl makes it KEYCODE_WAKEUP, a wake key an awake phone ignores. */
+export const KEY_WAKEUP = 143;
 
 /**
  * Android's key events for one key event of the page, in order: [Linux key code, down]. Android's Caps Lock follows the
@@ -234,22 +237,34 @@ export class ScreenKeys {
 
 /** A key event the page asks Android for (`input keyevent`): the screen off, or on again. */
 export type ScreenKey = "KEYCODE_SLEEP" | "KEYCODE_WAKEUP";
+/** The longest wait for a screen key's `input` (ms): the program takes seconds on this guest. */
+export const SCREEN_KEY_MS = 20000;
 /**
  * The power key's Lock screen (lock: Android's screen goes off) and the wake after it: while the screen is off, the
- * next press on the power key, a touch or a key on the screen sends the wake first (wake: true then, once).
+ * next press on the power key, a touch or a key on the screen sends the wake first (wake: true then, once). A save
+ * waits for awake(): that wake, and any key still on its way. The keys go out one after another.
  */
-export function screenLock(send: (key: ScreenKey) => void) {
+export function screenLock(send: (key: ScreenKey) => unknown) {
 	let off = false;
+	let last: Promise<void> = Promise.resolve();
+	const key = (k: ScreenKey) => {
+		last = last.then(() => send(k)).then(() => {}, () => {});
+	};
+	const wake = (): boolean => {
+		if (!off) return false;
+		off = false;
+		key("KEYCODE_WAKEUP");
+		return true;
+	};
 	return {
 		lock: () => {
 			off = true;
-			send("KEYCODE_SLEEP");
+			key("KEYCODE_SLEEP");
 		},
-		wake: (): boolean => {
-			if (!off) return false;
-			off = false;
-			send("KEYCODE_WAKEUP");
-			return true;
+		wake,
+		awake: async (): Promise<void> => {
+			wake();
+			await last;
 		},
 	};
 }
