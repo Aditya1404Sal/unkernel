@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
-import { ABOUT_SECTIONS, SIDE_LABEL } from "../src/wasmdroid-text.ts";
+import { ABOUT_SECTIONS, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS, thisAndroid, thisSetup } from "../src/wasmdroid-text.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const read = (dir: string, ok: (name: string) => boolean): string[] =>
@@ -57,7 +57,7 @@ test("the wired ids are each rendered exactly once", () => {
 		"welcome", "continue-saved", "start-new", "delete-saved", "delete-save-ask", "row-download", "saved-download", "room-download", "download-first", "load-file", "loadfile",
 		"update-card", "continue-old", "start-latest", "gone-card", "delete-gone", "load-release", "unreadable-card", "delete-unreadable", "open-latest", "copy-file",
 		"relay", "relay-url", "relay-use", "relay-note", "relay-refusal", "relay-restart", "relay-down", "relay-ours", "about-relay", "relay-run", "relay-link", "relay-use-mine",
-		"kind-full", "kind-lite", "relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
+		"kind-lite", "relay-label", "relay-tile-ours", "relay-tile-own", "relay-cautious", "relay-later"];
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
@@ -145,15 +145,15 @@ test("Load from file is a button with a hint when nothing is saved, a quiet link
 	assert.match(src, new RegExp(`aria-describedby=\\{${v} \\? "load-file-hint" : undefined\\}`));
 });
 
-test("New phone: Android above Screen when the page serves more than one version, Screen first for 17 alone; the other versions' saved phones under the switch", () => {
+test("New phone: the version list (every served version, 17 L with 17), the other versions' saved phones under it, then Screen and CPUs", () => {
 	const src = component("PhonesPanel.tsx");
-	assert.match(src, /const versions = useAndroidUi\(\(s\) => s\.versions\);/);
-	assert.match(src, /\{versions\.length > 1 \? <>\{androidRow\}\{kindRow\}\{screenRow\}<\/> : <>\{kindRow\}\{screenRow\}\{androidRow\}<\/>\}/);
+	ordered(fnBody(src, "function NewPhone("), ["<AndroidSwitch />", '{otherSaves.length > 0 && <p className="b-note">{otherSavesText(otherSaves)}</p>}', "<ResSwitch />", "<CpuSeg />"]);
 	// The Screen row's one note is the switch's own (ResSwitch.tsx); before Start only, as the running one is Settings'.
-	assert.match(src, /const screenRow = landing && has1440 && <div className="cc-set"><span className="cc-label">Screen<\/span><ResSwitch \/><\/div>;/);
+	assert.match(src, /const screen = useAndroidUi\(\(s\) => s\.phase === "landing" && s\.has1440\);/);
 	assert.ok(!src.includes("freshNote"));
-	assert.match(src, /<span className="cc-label">Android<\/span><AndroidSwitch \/>\{otherSaves\.length > 0 && <p className="android-pop-note">\{otherSavesText\(otherSaves\)\}<\/p>\}/);
 	assert.equal(src.split("<AndroidSwitch").length - 1, 1, "one switch in New phone");
+	// A page that serves 17 alone still lists it (and 17 L); the running switch needs two versions.
+	assert.match(component("AndroidSwitch.tsx"), /if \(!here \|\| \(running && versions\.length < 2\)\) return null;/);
 	// android.ts names the served versions only, readable saves only (pre-v11 or not), once it has read the visit's own.
 	const page = readFileSync(`${web}src/android.ts`, "utf8");
 	const at = page.indexOf("void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});");
@@ -461,7 +461,7 @@ test("#new-tab-phone and #phones-warn rendered once", () => {
 
 test("tabs: New phone in a new tab is a link of its own browsing context group whose address asks for a new phone, read once", () => {
 	const pop = readFileSync(`${web}src/components/android/ThisPhone.tsx`, "utf8");
-	assert.match(pop, /<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
+	assert.match(pop, /<a id="new-tab-phone" className="b-btn small" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	const src = page();
 	assert.ok(!src.includes("new-tab-phone") && !src.includes("openPhoneTab") && !src.includes("window.open("), "no wiring: a link works with or without a machine");
 	// Taken out of the address bar before the page reads it; Next "start" for that load only.
@@ -596,8 +596,8 @@ test("#phones-drawer and #phone-name rendered once: the saved phones in the Phon
 	for (const id of ["phones-drawer", "phone-name"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 	assert.ok(!literalIds.includes("saved-phones"), "the rail's Phones opens them");
-	// The name is a label now (the rail's Phones opens the list); the list comes after This phone.
-	assert.match(component("PhoneName.tsx"), /<p id="phone-name" className="b-phone-name"><span className="phone-name-text">\{name\}<\/span><\/p>/);
+	// The name with its pen (a field in its place while it edits); the list comes after This phone.
+	assert.match(component("PhoneName.tsx"), /<p id="phone-name" className="b-phone-name" hidden=\{editing\}>\n\t+<span className="phone-name-text">\{tab\.name\}<\/span>/);
 	const panel = component("PhonesPanel.tsx");
 	assert.ok(panel.indexOf("<ThisPhone />") < panel.indexOf("<PhonesDrawer />"), "This phone, then the other phones");
 	const phone = component("ThisPhone.tsx");
@@ -633,7 +633,7 @@ test("phones: a save reads the phone's status once right after its goesOn; the s
 	assert.match(fnBody(src, "async function receiveWhileRunning("), /=== "saved"\) \{\n\t\t\tawait setupKept;\n\t\t\treturn reloadKeepingShare\(\);/);
 });
 
-test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue) and the drawer opens again at that load", () => {
+test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue) and Phones opens again once it runs", () => {
 	const src = page();
 	const here = fnBody(src, "function openHere(");
 	const hold = here.indexOf('if (writesSaved() || shareRuns()) return reloadWith("continue");');
@@ -641,10 +641,9 @@ test("phones: Open here reloads the tab into the phone (OPEN_KEY, Next continue)
 	assert.ok(here.indexOf("openNext(k.id);") < here.lastIndexOf('reloadWith("continue");'), "the phone first, then the reload");
 	// The toast is carried across the reload, after the hold's check.
 	assert.ok(here.indexOf("drawerAtNext(sessionStorage, openedHere(") > hold);
-	assert.match(src, /const d = takeDrawerFlag\(sessionStorage\);\n\tif \(d\) \{\n\t\tuiPhonesOpen\(true\);\n\t\tif \(d\.toast\) phonesToastLater\(d\.toast\);\n\t\}/);
+	assert.match(src, /const d = takeDrawerFlag\(sessionStorage\);\n\tif \(d\) phonesAtPhone\(d\.toast\);/);
 	const drawer = component("PhonesDrawer.tsx");
 	assert.ok(!/opensHere\(/.test(drawer), "the drawer says nothing before the reload");
-	assert.match(drawer, /const later = takePhonesToastLater\(\);\n\t\tif \(later\) uiPhonesToast\(later\);/);
 	// While this tab runs a phone, Open asks first (Save and open, Open, Cancel); a save or a share holds it before.
 	const open = fnBody(src, "async function openSaved(");
 	assert.ok(open.indexOf('if (writesSaved() || shareRuns()) return reloadWith("continue");') < open.indexOf("uiOpenAsk("));
@@ -794,7 +793,10 @@ test("landing: the Continue card's Choose another phone takes the focus to the s
 	// The card and the list are in the same panel: the list's section takes the focus (tabIndex -1).
 	const panel = component("PhonesPanel.tsx");
 	assert.ok(panel.indexOf("<WelcomeCard />") < panel.indexOf("<PhonesDrawer />"));
-	assert.match(component("PhonesDrawer.tsx"), /<section id="phones-drawer" className="ph" ref=\{box\} role="region" aria-label=\{PHONES_LABEL\} tabIndex=\{-1\}/);
+	const drawer = component("PhonesDrawer.tsx");
+	assert.match(drawer, /<section id="phones-drawer" className="ph b-drawer" ref=\{box\} role="region" aria-labelledby="phones-drawer-label" tabIndex=\{-1\}/);
+	// Focused, a folded list opens.
+	assert.match(drawer, /onFocus=\{\(e\) => e\.target === e\.currentTarget && setHand\(true\)\}>/);
 });
 
 test("landing: Start this one makes the chosen phone the tab's and starts it at once; another tab's phone never starts; a stopped landing reloads into it", () => {
@@ -1061,4 +1063,78 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	assert.match(component("SettingsPanel.tsx"), /<button id="settings-details"[^\n]*openedBy\(e\.currentTarget\);/);
 	assert.match(component("NetPanel.tsx"), /<button id="net-guide"[^\n]*openedBy\(e\.currentTarget\); openRelayGuide\(\);/);
 	for (const f of componentFiles) assert.ok(!component(f).includes('getElementById("settings")'), `${f}: the fallback is the hook's`);
+});
+
+const ordered = (src: string, parts: readonly string[]) => {
+	const at = parts.map((x) => src.indexOf(x));
+	assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), parts.map((x, i) => `${x} ${at[i]}`).join(", "));
+};
+
+test("phones: before Start the panel shows the receive card first, then Recent, New phone, Saved phones (folded when none) and Load from file", () => {
+	const panel = component("PhonesPanel.tsx");
+	ordered(panel, ["<ReceiveCard />", "<WelcomeCard />", "<UpdateCard />", "<UnreadableCard />", "<NewPhone />", "<PhonesDrawer />", "<LoadFile hidden={!landing} />"]);
+	assert.deepEqual([RECENT_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, LOAD_FILE_LABEL], ["Recent", "New phone", "Saved phones", "Load from file"]);
+	// Recent: the card in the saved phone's place (welcome, update, gone or unreadable) under the Recent label.
+	const cards = component("SaveCards.tsx");
+	for (const f of ["WelcomeCard", "UpdateCard", "UnreadableCard"]) assert.ok(fnBody(cards, `export function ${f}(`).includes("{RECENT_LABEL}</h3>"), f);
+	assert.equal(fnBody(cards, "export function UpdateCard(").split("{RECENT_LABEL}</h3>").length - 1, 2, "the gone card and the update card");
+	// New phone: its label, the versions as a list, then Screen and CPUs, segmented.
+	const np = fnBody(panel, "function NewPhone(");
+	ordered(np, ["{NEW_PHONE_LABEL}</h3>", "<AndroidSwitch />", "<ResSwitch />", "<CpuSeg />"]);
+	assert.match(component("ResSwitch.tsx"), /<div role="radiogroup" aria-label="Screen size" className=\{running \? "android-seg" : "b-seg"\}>/);
+	assert.match(component("AndroidSwitch.tsx"), /<div role="radiogroup" aria-label="Android version" className=\{running \? "android-seg" : "b-vlist"\}>/);
+	// Saved phones, then Load from file at the foot.
+	assert.match(component("PhonesDrawer.tsx"), /<span id="phones-drawer-label" className="b-label">\{landing \? PHONES_LABEL : OTHER_PHONES_LABEL\}<\/span>/);
+	assert.match(panel, /<div className="b-panel-foot android-save-slot" hidden=\{hidden\}>/);
+	// Every part is on the page from the first paint: a card that does not apply returns nothing, the rest is hidden.
+	for (const c of ["ReceiveCard", "WelcomeCard", "UpdateCard", "UnreadableCard", "NewPhone", "PhonesDrawer", "LoadFile"]) assert.equal(mountedWhy(c), null, c);
+	assert.match(panel, /<div className="b-group b-landing-only" hidden=\{!landing\}>/);
+});
+
+test("this phone: the card shows the name (editable), Android, Setup, Running, the save state, Save, Download, Share; Full screen and Restart; Advanced folded with Save snapshot, Sync disk, Stop, Delete download and Turn off; Other phones; New phone in a new tab", () => {
+	const phone = component("ThisPhone.tsx");
+	const card = phone.slice(phone.indexOf('<section className="b-card b-this" aria-label={THIS_PHONE}>'), phone.indexOf("</section>", phone.indexOf('<section className="b-card b-this"')));
+	assert.ok(card.length > 0, "This phone's card");
+	ordered(card, ["<PhoneName />", "<Facts />", 'id="row-save"', 'id="row-download"', 'id="row-share"']);
+	// The facts: Android, Setup and Running, then the save state with its LED.
+	assert.deepEqual(THIS_FACTS, { android: "Android", setup: "Setup", running: "Running" });
+	const facts = fnBody(phone, "function Facts(");
+	ordered(facts, ["{THIS_FACTS.android}", "{thisAndroid(android, kind)}", "{THIS_FACTS.setup}", "{thisSetup(cpus, ran ?? res, theme)}", "{THIS_FACTS.running}", "savedAgo(Date.now(), savedAt)"]);
+	assert.deepEqual([thisAndroid("17", "full"), thisAndroid("17", "lite"), thisSetup(4, "1080", "light"), thisSetup(null, "480", "dark")],
+		["17 · LineageOS 24", "17 Lite · LineageOS 24", "4 CPUs · 1080p · Light", "480p · Dark"]);
+	// The name edits in place: a field in its place, the rule and why not under it (renameTabPhone).
+	const name = component("PhoneName.tsx");
+	assert.match(name, /<p id="phone-name" className="b-phone-name" hidden=\{editing\}>/);
+	assert.match(name, /<input ref=\{input\} className="field ph-input b-name-input" type="text" value=\{value\} aria-label=\{NAME_LABEL\}/);
+	assert.match(name, /const why = await renameTabPhone\(problem\.name\);/);
+	assert.match(name, /nameProblem\(value, tab\.v, taken\)/);
+	// Full screen and Restart under the card; then Advanced, folded, its rows in order with Turn off last.
+	ordered(phone, ["</section>", 'id="row-full"', 'id="restart"', "<Advanced />"]);
+	const adv = phone.slice(phone.indexOf('<div id="android-advanced"'), phone.indexOf("function AdvancedRow"));
+	assert.deepEqual([...adv.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]), ["android-advanced", "save", "sync", "stop", "delete-download-yes", "delete-download-no", "delete-download", "row-off"]);
+	for (const n of ['name="Save snapshot"', 'name="Sync disk"', 'name="Stop"', "name={DELETE_DOWNLOAD_LABEL}", "name={TURN_OFF_LABEL}"]) assert.ok(adv.includes(n), n);
+	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
+	// Then Other phones and, at the foot, New phone in a new tab.
+	ordered(component("PhonesPanel.tsx"), ["<ThisPhone />", "<PhonesDrawer />", "<NewTabFoot hidden={landing} />"]);
+	assert.match(phone, /<a id="new-tab-phone" className="b-btn small" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
+	// Rendered once from the first paint (hidden while they do not apply).
+	for (const id of ["row-save", "row-download", "row-full", "restart", "advanced", "android-advanced", "save", "sync", "stop", "row-off", "new-tab-phone"]) assert.equal(idWhy(id), null, id);
+});
+
+test("this phone: the name card, the card after a save and the share sender's card open inside the panel", () => {
+	const phone = component("ThisPhone.tsx");
+	// In This phone, under its card's Save, Download and Share, before the links.
+	ordered(phone, ['id="row-share"', "<SaveNameCard />", "<ShareCard />", "<SaveCard />", 'id="row-full"']);
+	for (const c of ["SaveNameCard", "SaveCard", "ShareCard"]) {
+		assert.deepEqual(elementsNamed(c).map(([f]) => f), ["ThisPhone.tsx"], c);
+		assert.equal(mountedWhy(c), null, c);
+	}
+	assert.match(component("SidePanel.tsx"), /<Panel id="phones-panel" [^>]*><PhonesPanel \/><\/Panel>/);
+	// Cards of the panel, not sheets or portals of their own.
+	const cards = component("SaveCards.tsx"), share = component("ShareCards.tsx");
+	for (const body of [fnBody(cards, "export function SaveNameCard("), fnBody(cards, "export function SaveCard("), fnBody(share, "export function ShareCard(")])
+		assert.ok(!/createPortal|<Dialog|<Alert\b/.test(body));
+	// What opens one opens Phones: Save from the status bar first; a share once someone opened its link (android.ts).
+	assert.match(component("StatusBar.tsx"), /flushSync\(\(\) => uiPanel\("phones"\)\);/);
+	assert.match(page(), /if \(st\.stage === "joined" && androidUi\.get\(\)\.share\?\.stage !== "joined"\) \{\n\t+uiToast\(\{ msg: SHARE_JOINED, stay: true \}\);\n\t+uiPhonesOpen\(true\);/);
 });

@@ -2880,8 +2880,10 @@ panel's rows, tiles and settings with their components.
     again once its connection closed, `netOfLog()`; `runningSince` when the
     phone turns touchable, null again when the machine ends or the start
     fails), `#status-relay` (the relay; a press opens Internet),
-    `#status-save` (saved or not, while the session can save; a press opens
-    Phones, then is Save my phone's), `#status-bell` (hides the notices) and
+    `#status-save` ("saved 1 min ago" with a green LED, `savedAgo()` of this
+    tab's phone's last save, `tabSavedAt()`, or "not saved"; while the
+    session can save; a press opens Phones, then is Save my phone's, and it
+    is aria-disabled while a save runs), `#status-bell` (hides the notices) and
     `#status-keys` (hidden for now).
   The notices (`Page.tsx` Notes) lie over the stage: the card of a visit
   that cannot run Android (`#android-error`: "Android did not start", no
@@ -2912,28 +2914,34 @@ panel's rows, tiles and settings with their components.
   never unmounted, `web/test/android-ids.test.ts`). Links that leave the
   page open a new tab, so a click never ends the running phone. With a
   coarse pointer the rows and buttons are touch-sized (`--hit`, 40 px).
-  - Phones (`PhonesPanel.tsx`): before Start the visit's cards (a share's
-    `#receive-card`, the welcome card `#welcome` with Continue
-    `#continue-saved`, the update and unreadable cards) and New phone, its
-    rows with uppercase mono labels: Phone (on 17 only, Full or Lite,
-    `KindSwitch.tsx`), Screen (the size switch `#res-480`, `#res-720`,
-    `#res-1080` and `#res-1440`, each with its note, `resChoices`, and the
-    version's `setNote`), Android (`ANDROID_VERSION` where 17 alone is
-    served, else the version switch `AndroidSwitch.tsx`, `#android-15` to
-    `#android-17`; a pick reloads with `?android=N`, `pickAndroid`,
-    `switchPick`) and Download (`downloadRow`: "N MB before Start" from the
-    store's `downloadTotal`, or "kept in this browser"); under them the
-    saved phones (`PhonesDrawer.tsx`, `#phones-drawer`) and Load from file
-    (`#load-file`, its input `#loadfile`). While Android runs, This phone
-    (`ThisPhone.tsx`): its name `#phone-name`, the save and share cards
-    (`SaveCards.tsx`, `ShareCards.tsx`), Save my phone `#row-save`, Download
-    `#row-download`, Share `#row-share` (not on a local build), Full screen
-    `#row-full`, Restart Android `#restart` (it asks first: `#restart-ask`,
-    Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel` or Esc),
-    Advanced `#advanced` (closed at first: Save snapshot `#save`, Sync disk
-    `#sync`, Stop `#stop`, Delete download `#delete-download` with its
-    question and Turn off `#row-off`, each a row with its icon and what it
-    does) and New phone in a new tab `#new-tab-phone`.
+  - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
+    then Recent (the saved phone's row `#welcome`: its name, its facts,
+    `recentFacts()`, and Continue `#continue-saved`, then Start a new phone
+    `#start-new`, Delete save and Choose another phone; or the update, gone
+    or unreadable card), New phone (the version list `AndroidSwitch.tsx`:
+    `#android-15` to `#android-17` and 17 L `#kind-lite`, each with its
+    LineageOS and memory, `phoneItem()`, the number in Jersey 10; a pick of
+    the page's own phone sets the stage to Start Android N,
+    `pickNewPhone()`, `stageContinues()`, and another one reloads with
+    `?android=N` or the kind, the pick kept for that load; then Screen, the
+    size switch `#res-480` to `#res-1440` with its one note, CPUs
+    `CpuSeg.tsx`, a view of Settings' `#cpus` that sets it and fires its
+    change, `pickCpus()`, and Download, `downloadRow`), Saved phones
+    (`PhonesDrawer.tsx`, `#phones-drawer`, folded while there are none) and
+    Load from file (`#load-file`, its input `#loadfile`). While Android
+    runs, This phone (`ThisPhone.tsx`): its card (the name `#phone-name`,
+    which its pen edits in place, `renameTabPhone()`; Android, Setup and
+    Running; the save's age with its LED; Save my phone `#row-save`,
+    Download `#row-download` and Share `#row-share`, not on a local build),
+    the save and share cards under it (`SaveCards.tsx`, `ShareCards.tsx`),
+    Full screen `#row-full`, Restart Android `#restart` (it asks first:
+    `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`
+    or Esc), Advanced `#advanced` (closed at first: Save snapshot `#save`,
+    Sync disk `#sync`, Stop `#stop`, Delete download `#delete-download`
+    with its question and Turn off `#row-off`, each a row with its icon and
+    what it does), Other phones (the same list) and New phone in a new tab
+    `#new-tab-phone`. Open here's reload opens Phones once the phone runs
+    (on a wide page; never a sheet in the phone layout), its toast then.
   - Files (`FilesPanel.tsx`): Add files `#files-add` (its input
     `#filesinput`, which the portal's tap opens too) and the phone's
     folders.
@@ -3805,9 +3813,9 @@ always run full) is, in this order: a new tab's (`newTabHref(path, v, { res, var
 choice `localStorage` `wasmdroid.kind` (`KIND_KEY`: "lite", else full). A continued phone (Continue, the
 drawer's Open, a loaded file, a received share, an agent's continue) runs its manifest's kind: the page's
 cards and the settings' new-tab link show the running phone's kind (`uiKind`), and the stored kind and
-screen stay the person's. On 17's landing the Phone row (`KindSwitch.tsx`, `#kind-full` and
-`#kind-lite`, `KIND_NOTE_FULL` or `KIND_NOTE_LITE` under it; above Screen, and after Android where the
-page serves more than one version) stores the pick and reloads without `lite`, `cpus` and `restore`
+screen stay the person's. On the landing New phone's 17 (`#android-17`, full) and 17 L (`#kind-lite`)
+items (`AndroidSwitch.tsx`, `KIND_NOTE_FULL` or `KIND_NOTE_LITE` in its note) store the pick and reload
+without `lite`, `cpus` and `restore`
 (`pickKind`; `start` and `fresh` stay as written, and where storage refuses a Lite pick reloads with
 `lite=1`), not while a save writes or a share runs. A lite phone is 480p and 4 CPUs (`LITE`): under Lite
 the Screen switch keeps 480p on and the other sizes off ("Lite always runs at 480p.", `LITE_SCREEN_NOTE`;

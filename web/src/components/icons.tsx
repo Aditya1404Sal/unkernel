@@ -101,6 +101,8 @@ export const StopIcon = (p: P) => <Icon {...p}><rect x="6" y="6" width="12" heig
 /** The AI's Stop: a filled square (the badge's button, its stopped row, the Steps' Stop rows). */
 export const StopFillIcon = (p: P) => <Icon {...p}><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor" /></Icon>;
 export const TrashIcon = (p: P) => <Icon {...p}><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></Icon>;
+/** A pen on its tip: rename. */
+export const PenIcon = (p: P) => <Icon {...p}><path d="M4 20h4L19 9l-4-4L4 16Z" /></Icon>;
 export const PhoneIcon = (p: P) => <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></Icon>;
 export const FolderIcon = (p: P) => <Icon {...p}><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /></Icon>;
 export const GlobeIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="3.8" ry="9" /><path d="M3 12h18" /></Icon>;

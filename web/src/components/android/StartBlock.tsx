@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The start block, in the phone's screen before Android runs: the version line, a first visit's headline, Start
 // (#start) and its states' controls under it. Every id is rendered at every state, hidden where it does not apply.
-import { useAndroidUi } from "../../android-ui.ts";
+import { stageContinues, useAndroidUi } from "../../android-ui.ts";
 import { sharedCircle } from "../../shared-circle.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { DOWNLOAD_AGAIN, HEADLINE, checkingText, circleWords, gettingReady, leadText, sharedCircleWords, startLabel, startLine } from "../../wasmdroid-text.ts";
@@ -28,7 +28,7 @@ export function StartBlock({ hide }: { hide: boolean }) {
 	const first = useAndroidUi((s) => s.savedPhone === null && s.unreadableSave === null);
 	// Start waits while a shared phone arrives: it would boot over the files being written.
 	const receiving = !!receive && receive.stage !== "ended";
-	const continues = useAndroidUi((s) => !!s.welcome && !!s.savedPhone?.mine);
+	const continues = useAndroidUi(stageContinues);
 	const shared = sharedCircle(receive);
 	const { title, sub } = shared ? sharedCircleWords(shared) : circleWords(c, new Date(), undefined, kept ?? undefined, continues);
 	const says = !shared && SAYS.has(c.kind);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The saved phones (#phones-drawer, the Phones panel's list: PhonesPanel.tsx): the totals, then every saved phone by
-// Android version, newest first (android-ui.ts phones.groups, which android.ts lists), each with where it runs, when it
+// The saved phones (#phones-drawer, the Phones panel's list: PhonesPanel.tsx): Saved phones before Start, Other phones
+// while Android runs, folded while there are none; the totals, then every saved phone by Android version, newest first
+// (android-ui.ts phones.groups, which android.ts lists), each with where it runs, when it
 // was saved (the exact time on hover), its size, its setup and apps lines, and Open, Rename (the name a field in place),
 // Download and Delete (which asks in the row); android.ts does them (phonesApi). Always rendered; listed again when the
 // panel opens and on its tick; a row another tab runs is checked against the locks again before its Open, Download or
@@ -10,18 +11,18 @@
 // once. PhonesToast: the drawer's toast at the window's foot. OpenQuestion: Open here's question while this tab runs a
 // phone.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { answerOpenAsk, phonesApi, phonesShown, takePhonesToastLater, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
+import { answerOpenAsk, phonesApi, phonesShown, uiPhonesToast, useAndroidUi, type TabPhone } from "../../android-ui.ts";
 import { nameProblem } from "../../phone-names.ts";
-import { drawerSum, exactTime, openTarget, openTip, savedAgo, type DrawerRow } from "../../phones-drawer.ts";
+import { drawerSum, exactTime, foldOpen, openTarget, openTip, rowSaved, type DrawerRow } from "../../phones-drawer.ts";
 import { LEGACY } from "../../saved-phones.ts";
 import { openHref } from "../../tab-phone.ts";
 import {
 	AGENT_PHONE_LINE, CANCEL_LABEL, DELETE_LABEL, DELETE_OTHER_TIP, DELETE_ROW_ASK, DOWNLOAD_LABEL, DOWNLOAD_OTHER_TIP, DOWNLOADED_LABEL, NAME_RULE_TEXT, OPEN_LABEL, OPEN_RELEASE_TIP,
-	PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
+	OTHER_PHONES_LABEL, PHONE_SIZE_TIP, PHONES_EMPTY, PHONES_LABEL, RENAME_KEYS, RENAME_LABEL, RUN_CHIPS, RUNS_OLDER_PAGE, RUNS_OTHER_DELETE, RUNS_OTHER_DOWNLOAD, RUNS_OTHER_OPEN, SAVE_AND_OPEN, SAVE_LABEL,
 	KIND_LITE, START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-import { BotIcon, CheckIcon } from "../icons.tsx";
+import { BotIcon, CheckIcon, ChevronIcon } from "../icons.tsx";
 
 /** How long Download's "Downloaded" look stays. */
 const DONE_MS = 1400;
@@ -53,14 +54,13 @@ export function PhonesDrawer() {
 	const box = useRef<HTMLElement>(null);
 	const [mode, setMode] = useState<{ key: string; kind: Mode } | null>(null);
 	const [now, setNow] = useState(() => new Date());
-	// Opened: listed again, the times now, and the toast Open here's reload carried (the focus stays on the rail's
-	// Phones); listed again on its tick; closed, a rename or question in a row ends.
+	// Folded or opened by hand; else open while it lists a phone.
+	const [hand, setHand] = useState<boolean | null>(null);
+	// Opened: listed again and the times now; listed again on its tick; closed, a rename or question in a row ends.
 	useEffect(() => {
 		if (!shown) return setMode(null);
 		void phonesApi()?.refresh();
 		setNow(new Date());
-		const later = takePhonesToastLater();
-		if (later) uiPhonesToast(later);
 		const t = setInterval(() => {
 			setNow(new Date());
 			void phonesApi()?.refresh();
@@ -69,22 +69,29 @@ export function PhonesDrawer() {
 	}, [shown]);
 	const rows = groups.flatMap((g) => g.rows);
 	const bytes = rows.reduce((n, r) => n + (r.bytes ?? 0), 0);
+	const open = foldOpen(hand, rows.length);
 	return (
-		<section id="phones-drawer" className="ph" ref={box} role="region" aria-label={PHONES_LABEL} tabIndex={-1} data-on={shown || undefined} inert={!shown}>
-			<h3 className="cc-group">{PHONES_LABEL}</h3>
-			{rows.length > 0 && <p className="android-pop-note ph-sum">{drawerSum(rows.length, bytes)}</p>}
-			<div className="ph-body">
-				{groups.map((g) => (
-					<section key={g.v} className="ph-group" aria-label={`Android ${g.v}`}>
-						<h3 className="cc-group">Android {g.v}</h3>
-						{g.rows.map((r) => (
-							<Row key={rowKey(r)} row={r} tab={tab} landing={landing} now={now} names={g.rows.filter((o) => o !== r).map((o) => o.name)}
-								mode={mode?.key === rowKey(r) ? mode.kind : null} setMode={(m) => setMode(m && { key: rowKey(r), kind: m })}
-								toDrawer={() => box.current?.focus({ preventScroll: true })} />
-						))}
-					</section>
-				))}
-				{rows.length === 0 && <p className="ph-empty">{PHONES_EMPTY}</p>}
+		<section id="phones-drawer" className="ph b-drawer" ref={box} role="region" aria-labelledby="phones-drawer-label" tabIndex={-1} data-on={shown || undefined} inert={!shown}
+			onFocus={(e) => e.target === e.currentTarget && setHand(true)}>
+			<button type="button" className="b-fold" aria-expanded={open} aria-controls="phones-drawer-body" onClick={() => setHand(!open)}>
+				<ChevronIcon size={11} className="b-fold-chev" /><span id="phones-drawer-label" className="b-label">{landing ? PHONES_LABEL : OTHER_PHONES_LABEL}</span>
+				{rows.length > 0 && <span className="b-fold-n">{rows.length}</span>}
+			</button>
+			<div id="phones-drawer-body" className="b-drawer-body" hidden={!open}>
+				{rows.length > 0 && <p className="b-note ph-sum">{drawerSum(rows.length, bytes)}</p>}
+				<div className="ph-body">
+					{groups.map((g) => (
+						<section key={g.v} className="ph-group" aria-label={`Android ${g.v}`}>
+							<h3 className="cc-group">Android {g.v}</h3>
+							{g.rows.map((r) => (
+								<Row key={rowKey(r)} row={r} tab={tab} landing={landing} now={now} names={g.rows.filter((o) => o !== r).map((o) => o.name)}
+									mode={mode?.key === rowKey(r) ? mode.kind : null} setMode={(m) => setMode(m && { key: rowKey(r), kind: m })}
+									toDrawer={() => box.current?.focus({ preventScroll: true })} />
+							))}
+						</section>
+					))}
+					{rows.length === 0 && <p className="ph-empty">{PHONES_EMPTY}</p>}
+				</div>
 			</div>
 		</section>
 	);
@@ -206,7 +213,7 @@ function Row({ row, tab, landing, now, names, mode, setMode, toDrawer }: {
 			</div>
 			{row.by === "agent" && <p className="ph-by"><BotIcon size={14} />{AGENT_PHONE_LINE}</p>}
 			<div className="ph-when">
-				{made ? <time dateTime={row.made!} title={exactTime(made)}>{savedAgo(made, now)}</time> : <span />}
+				{made ? <time dateTime={row.made!} title={exactTime(made)}>{rowSaved(made, now)}</time> : <span />}
 				{row.bytes !== null && <span className="ph-size" title={PHONE_SIZE_TIP}>{gbText(row.bytes)}</span>}
 			</div>
 			<p className="ph-setup" data-unknown={!row.known || undefined}>{row.setup}</p>

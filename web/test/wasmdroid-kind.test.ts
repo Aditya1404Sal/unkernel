@@ -10,11 +10,11 @@ import { KIND_KEY, hasPhoneRow, kindCpus, pickKind, resPress, sizeOff, storedKin
 import { savedCpus } from "../src/android-manifest.ts";
 import { saveManifest } from "./save-manifest.ts";
 import { visitKind } from "../src/wasmdroid-visit.ts";
-import { KIND_FULL, KIND_LABEL, KIND_LITE, KIND_NOTE_FULL, KIND_NOTE_LITE, LITE_SCREEN_NOTE } from "../src/wasmdroid-text.ts";
+import { KIND_LITE, KIND_NOTE_FULL, KIND_NOTE_LITE, LITE_SCREEN_NOTE } from "../src/wasmdroid-text.ts";
 
 test("kind: only Android 17 has a Phone row, Full or Lite; Lite fixes 480p and 4 CPUs and shows the other sizes off with \"Lite always runs at 480p.\"", async () => {
 	assert.deepEqual((["15", "16", "17"] as const).map(hasPhoneRow), [false, false, true]);
-	assert.deepEqual([KIND_LABEL, KIND_FULL, KIND_LITE], ["Phone", "Full", "Lite"]);
+	assert.equal(KIND_LITE, "Lite");
 	assert.equal(LITE_SCREEN_NOTE, "Lite always runs at 480p.");
 	// The sizes off: every size but 480p while Lite is on; none while Full is.
 	assert.deepEqual((["480", "720", "1080", "1440"] as const).map((r) => sizeOff("lite", r)), [false, true, true, true]);
@@ -84,10 +84,11 @@ test("kind: without storage a Lite pick reloads with lite=1, so the reload runs 
 	assert.deepEqual(loads, ["/v12/?wisp=0&start=0&android=17&lite=1", "/v12/?wisp=0&start=0&android=17"]);
 });
 
-test("kind: the Phone row is KindSwitch.tsx, ids kind-full and kind-lite, with the kind's note", async () => {
+test("kind: Lite is New phone's 17 L item (#kind-lite) in the version list, 17 the full phone, with the kind's note", async () => {
 	const { readFileSync } = await import("node:fs");
-	const src = readFileSync(new URL("../src/components/android/KindSwitch.tsx", import.meta.url), "utf8");
-	for (const s of ['id="kind-full"', 'id="kind-lite"', 'aria-label="Phone"', "KIND_NOTE_FULL", "KIND_NOTE_LITE", "hasPhoneRow"]) assert.ok(src.includes(s), s);
+	const src = readFileSync(new URL("../src/components/android/AndroidSwitch.tsx", import.meta.url), "utf8");
+	for (const s of ['<Item id="kind-lite" v="17" kind="lite"', '<Item id="android-17" v="17" kind="full"', "KIND_NOTE_FULL", "KIND_NOTE_LITE", "hasPhoneRow"]) assert.ok(src.includes(s), s);
+	assert.ok(!src.includes('id="kind-full"'), "17 is the full phone's item");
 	assert.equal(KIND_NOTE_FULL, "2 GB for Android. Lite gives it 1.5 GB.");
 	assert.equal(KIND_NOTE_LITE, "1.5 GB, Android's low-memory mode. Big apps close sooner in the background.");
 });

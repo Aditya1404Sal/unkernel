@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// This phone (the Phones panel while Android runs): its name, the save and share cards, Save, Download, Share, Full
-// screen, Restart, then Advanced (snapshot, Sync, Stop, Delete download, Turn off); every id android.ts takes stays.
+// This phone (the Phones panel while Android runs): its card (name, facts, save state, Save, Download, Share), the cards
+// those open, Full screen, Restart, then Advanced; every id android.ts takes stays. NewTabFoot: the panel's foot.
 import type { ReactNode } from "react";
 import { androidUi, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
+import { uptimeText } from "../../android-view.ts";
+import { tabSavedAt } from "../../phones-drawer.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
 import {
-	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, DOWNLOAD_TIP, FULL_SCREEN_LABEL, NEW_TAB_NOTE, NEW_TAB_PHONE, NO_STORAGE, RESTART_LABEL, SAVE_PHONE_LABEL,
-	SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, TURN_OFF_LABEL, TURN_OFF_NOTE, canDelete, deleteAsk, deleteDownloadNote, restartNote,
+	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, DOWNLOAD_TIP, FULL_SCREEN_LABEL, NEW_TAB_NOTE, NEW_TAB_PHONE, NO_STORAGE, RESTART_LABEL, RUNNING_ENDED,
+	RUNNING_STARTING, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, TURN_OFF_LABEL, TURN_OFF_NOTE, canDelete,
+	deleteAsk, deleteDownloadNote, restartNote, savedAgo, thisAndroid, thisSetup,
 } from "../../wasmdroid-text.ts";
 import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, PowerIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import { PhoneName } from "./PhoneName.tsx";
 import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
 import { StarLabel, Starfield } from "./Starfield.tsx";
+import { useEachSecond } from "./StatusBar.tsx";
 
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
 const saveWaits = (line: string | undefined) => /^waits: (.*?) \(the status line /.exec(line ?? "")?.[1] ?? null;
@@ -28,40 +32,74 @@ export function ThisPhone() {
 	const save = saveLabel(saving, saveProgress);
 	const ended = useAndroidUi((s) => s.ended);
 	const note = useAndroidUi((s) => restartNote(!!s.savedPhone || !!s.unreadableSave));
-	const android = useAndroidUi((s) => s.android);
-	// A new tab's phone is of this tab's chosen size and kind.
-	const res = useAndroidUi((s) => s.res);
-	const kind = useAndroidUi((s) => s.kind);
 	const noStorage = useAndroidUi((s) => s.noStorage);
 	const confirm = useAndroidUi((s) => s.confirmDelete === "settings");
 	return (
 		<>
-			<PhoneName />
+			<section className="b-card b-this" aria-label={THIS_PHONE}>
+				<PhoneName />
+				<Facts />
+				<div className="b-row3" hidden={!canSave}>
+					<button id="row-save" type="button" className="b-btn primary" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}
+						aria-expanded={naming}>
+						{saving && <Starfield value={saveProgress} />}<DiskIcon size={14} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
+					<button id="row-download" type="button" className="b-btn" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={14} />{DOWNLOAD_LABEL}</button>
+					{!LOCAL_RUN && (
+						<button id="row-share" type="button" className="b-btn" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
+							disabled={ended}><ShareIcon size={14} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
+					)}
+				</div>
+			</section>
 			<SaveNameCard />
 			<ShareCard />
 			<SaveCard />
-			<div className="cc-save" hidden={!canSave}>
-				<button id="row-save" type="button" className="btn btn-sm btn-primary android-key cc-tile" data-help={SAVE_PHONE_TIP} disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined}
-					aria-expanded={naming}>
-					{saving && <Starfield value={saveProgress} />}<DiskIcon size={16} />{save ? <StarLabel label={save} /> : SAVE_PHONE_LABEL}</button>
-				<button id="row-download" type="button" className="btn btn-sm android-key cc-tile" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={16} />{DOWNLOAD_LABEL}</button>
-				{!LOCAL_RUN && (
-					<button id="row-share" type="button" className="btn btn-sm android-key cc-tile" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}
-						disabled={ended}><ShareIcon size={16} /><span className="cc-tile-name">{SHARE_LABEL}<span className="cc-beta" aria-hidden="true">{SHARE_BETA_LABEL}</span></span></button>
-				)}
+			<div className="b-links">
+				<button id="row-full" type="button" className="b-link" onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={14} />{FULL_SCREEN_LABEL}</button>
+				<button id="restart" type="button" className="b-link" title={note} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={14} />{RESTART_LABEL}</button>
+				<p className="b-note">{note}</p>
 			</div>
-			<div className="b-row-links">
-				<button id="row-full" type="button" className="btn btn-sm android-key cc-tile" onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={16} />{FULL_SCREEN_LABEL}</button>
-				<button id="restart" type="button" className="btn btn-sm android-key cc-tile" title={note} onClick={() => androidUi.set({ restartAsk: {} })}><RebootIcon size={16} />{RESTART_LABEL}</button>
-				<p className="android-pop-note">{note}</p>
-			</div>
-			<p className="android-pop-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
+			<p className="b-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
 			<Advanced />
-			<div className="cc-newtab">
-				<a id="new-tab-phone" className="btn btn-sm android-key cc-tile" href={newTabHref(location.pathname, android, { res, variant: kind, memoryMiB: MEMORY_OVERRIDE })} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
-				<p className="android-pop-note">{NEW_TAB_NOTE}</p>
-			</div>
 		</>
+	);
+}
+
+/** The card's facts (each second: the uptime, the save's age), then the save state with its LED. */
+function Facts() {
+	const phone = useAndroidUi((s) => s.phase === "phone");
+	const android = useAndroidUi((s) => s.android);
+	const kind = useAndroidUi((s) => s.kind);
+	const cpus = useAndroidUi((s) => s.cpus);
+	const ran = useAndroidUi((s) => s.ran);
+	const res = useAndroidUi((s) => s.res);
+	const theme = useAndroidUi((s) => s.theme);
+	const ended = useAndroidUi((s) => s.ended);
+	const since = useAndroidUi((s) => s.runningSince);
+	const savedAt = useAndroidUi(tabSavedAt);
+	useEachSecond(phone);
+	const running = ended ? RUNNING_ENDED : since === null ? RUNNING_STARTING : uptimeText(performance.now() - since);
+	return (
+		<>
+			<dl className="b-kv">
+				<dt>{THIS_FACTS.android}</dt><dd>{thisAndroid(android, kind)}</dd>
+				<dt>{THIS_FACTS.setup}</dt><dd>{thisSetup(cpus, ran ?? res, theme)}</dd>
+				<dt>{THIS_FACTS.running}</dt><dd>{running}</dd>
+			</dl>
+			<p className="b-saved b-mono"><i className={`b-led${savedAt === null ? "" : " ok"}`} aria-hidden="true" />{savedAgo(Date.now(), savedAt)}</p>
+		</>
+	);
+}
+
+/** The panel's foot while Android runs: a phone of this tab's chosen version, size and kind in a new tab. */
+export function NewTabFoot({ hidden }: { hidden: boolean }) {
+	const android = useAndroidUi((s) => s.android);
+	const res = useAndroidUi((s) => s.res);
+	const kind = useAndroidUi((s) => s.kind);
+	return (
+		<div className="b-panel-foot" hidden={hidden}>
+			<a id="new-tab-phone" className="b-btn small" href={newTabHref(location.pathname, android, { res, variant: kind, memoryMiB: MEMORY_OVERRIDE })} target="_blank" rel="noopener">{NEW_TAB_PHONE}</a>
+			<p className="b-note">{NEW_TAB_NOTE}</p>
+		</div>
 	);
 }
 

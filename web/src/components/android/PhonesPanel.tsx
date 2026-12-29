@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The Phones panel: before Start the visit's cards and New phone, while Android runs This phone (ThisPhone.tsx); under
-// both the saved phones and Load from file (#load-file, #loadfile: hidden while Android runs, never unmounted).
+// The Phones panel: before Start a share that arrives, Recent, New phone, Saved phones and Load from file; while Android
+// runs This phone, Other phones and New phone in a new tab. Every part mounted from the first paint, hidden otherwise.
 import { useAndroidUi } from "../../android-ui.ts";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
-import { hasPhoneRow } from "../../wasmdroid-kind.ts";
-import { KIND_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
+import { CPUS_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { UploadIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
-import { KindSwitch } from "./KindSwitch.tsx";
+import { CpuSeg } from "./CpuSeg.tsx";
 import { PhonesDrawer } from "./PhonesDrawer.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { UnreadableCard, UpdateCard, WelcomeCard } from "./SaveCards.tsx";
 import { ReceiveCard } from "./ShareCards.tsx";
-import { ThisPhone } from "./ThisPhone.tsx";
+import { NewTabFoot, ThisPhone } from "./ThisPhone.tsx";
 
 export function PhonesPanel() {
 	const landing = useAndroidUi((s) => s.phase === "landing");
@@ -26,30 +25,28 @@ export function PhonesPanel() {
 			</div>
 			<div className="b-group b-phone-only" hidden={landing}><ThisPhone /></div>
 			<PhonesDrawer />
+			<NewTabFoot hidden={landing} />
 			<LoadFile hidden={!landing} />
 		</>
 	);
 }
 
-/** What Start runs: one row each, a label and its switch (the running phone's are in Settings: one mounted at a time, so their ids stay unique). */
+/** What Start runs: the version list, then Screen and CPUs (the running phone's are in Settings), and its download. */
 function NewPhone() {
-	const landing = useAndroidUi((s) => s.phase === "landing");
-	const has1440 = useAndroidUi((s) => s.has1440);
+	// Before Start only: Settings' Screen switch has the same ids while a phone runs.
+	const screen = useAndroidUi((s) => s.phase === "landing" && s.has1440);
 	const download = useAndroidUi((s) => downloadRow(s.downloadTotal, s.kept));
-	const android = useAndroidUi((s) => s.android);
-	const versions = useAndroidUi((s) => s.versions);
 	const otherSaves = useAndroidUi((s) => s.otherSaves);
-	const screenRow = landing && has1440 && <div className="cc-set"><span className="cc-label">Screen</span><ResSwitch /></div>;
-	const kindRow = landing && hasPhoneRow(android) && <div className="cc-set"><span className="cc-label">{KIND_LABEL}</span><KindSwitch /></div>;
-	const androidRow = (
-		<div className="cc-set"><span className="cc-label">Android</span><AndroidSwitch />{otherSaves.length > 0 && <p className="android-pop-note">{otherSavesText(otherSaves)}</p>}</div>
-	);
 	return (
-		<section className="b-newphone android-col-rows" aria-label="New phone">
-			<h3 className="b-label">New phone</h3>
-			{/* With more than one version the version comes first: it decides which screens have a set. */}
-			{versions.length > 1 ? <>{androidRow}{kindRow}{screenRow}</> : <>{kindRow}{screenRow}{androidRow}</>}
-			{download && <div className="cc-set"><span className="cc-label">Download</span><span className="android-row-value">{download}</span></div>}
+		<section className="b-sec b-newphone" aria-labelledby="new-phone-label">
+			<h3 id="new-phone-label" className="b-label">{NEW_PHONE_LABEL}</h3>
+			<AndroidSwitch />
+			{otherSaves.length > 0 && <p className="b-note">{otherSavesText(otherSaves)}</p>}
+			<div className="b-opts">
+				{screen && <div className="b-opt"><span className="b-opt-k">{SCREEN_LABEL}</span><ResSwitch /></div>}
+				<div className="b-opt"><span className="b-opt-k">{CPUS_LABEL}</span><CpuSeg /></div>
+				{download && <div className="b-opt"><span className="b-opt-k">Download</span><span className="b-mono b-opt-v">{download}</span></div>}
+			</div>
 		</section>
 	);
 }

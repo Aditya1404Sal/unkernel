@@ -376,38 +376,13 @@ test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its cli
 	assert.match(source("components/android/ThisPhone.tsx"), /<Starfield value=\{saveProgress\} \/>/);
 });
 
-// The starlight: a component's source, and a word's contrast on style.css's --color-ok (dark, light) under brightness `k`.
+// A component's source.
 const tsx = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
-const GREEN = { dark: "#45d483", light: "#107d32" };
-function contrast(a: string, b: string, k = 1): number {
-	const lum = (hex: string) => {
-		const [r, g, b] = [1, 3, 5].map((i) => {
-			const c = Math.min(255, parseInt(hex.slice(i, i + 2), 16) * k) / 255;
-			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-		});
-		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-	};
-	const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-	return (hi! + 0.05) / (lo! + 0.05);
-}
-const brightness = (filter: string | undefined) => Number(/^brightness\(([\d.]+)\)/.exec(filter ?? "")?.[1]);
 
-test("starlight: Continue my phone is a starfield button", () => {
-	const btn = decls("#continue-saved");
-	assert.match(btn.background ?? "", /^linear-gradient\(180deg, var\(--color-ok\) 0 45%, /);
-	assert.equal(btn.overflow, "hidden");
-	// Dark words on the dark look's green, white on the light look's; the hovers keep them readable.
-	assert.equal(btn.color, "#04130a");
-	assert.equal(decls(':root[data-theme="light"] #continue-saved').color, "#fff");
-	assert.equal(brightness(decls("#continue-saved:hover").filter), 1.08);
-	const lightHover = brightness(decls(':root[data-theme="light"] #continue-saved:hover').filter);
-	assert.ok(contrast(GREEN.light, "#ffffff", lightHover) >= 4.5);
-	assert.equal(decls("#continue-saved > span")["z-index"], "1");
-	// Disabled until the circle's Start: .btn:disabled's dim (style.css) applies, the stars stand still.
-	assert.equal(btn.opacity, undefined);
-	assert.equal(decls(":disabled > .cc-sky .cc-star, :disabled > .cc-sky .cc-star::before").animation, "none");
-	assert.match(tsx("SaveCards.tsx"),
-		/<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled=\{!ready\}><StarSky sky="button" \/><span>\{CONTINUE_LABEL\}<\/span><\/button>/);
+test("Recent's Continue is the bench's small button: green means a running phone, never a button's decoration", () => {
+	assert.ok(!css.includes("#continue-saved"), "no rule of its own in android.css");
+	assert.match(tsx("SaveCards.tsx"), /<button id="continue-saved" type="button" className="b-btn small" disabled=\{!ready\}>\{CONTINUE_LABEL\}<\/button>/);
+	assert.ok(!tsx("SaveCards.tsx").includes("StarSky"));
 });
 
 test("starlight: reduced motion stops the stars, keeps the fills and lets the turning ring breathe", () => {

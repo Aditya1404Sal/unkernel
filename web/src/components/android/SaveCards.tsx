@@ -7,13 +7,12 @@
 // (#save-room) with Download a copy (#room-download: the same save made into a file, not into the browser), until the
 // next save, and once that copy is made, its link (#copy-file), should the browser have held its download back;
 // android.ts wires the downloads.
-// Before Start, at the top of the Phones panel (PhonesPanel.tsx), the welcome card of a visit that finds a saved phone this page
-// continues (#welcome): its facts in mono (when, size, Android, CPUs, screen), the cores line when this computer has
-// fewer cores than its CPUs, why the last Continue failed, the question, and Continue my phone (#continue-saved, primary,
-// in starlight green) and Start a new phone (#start-new), which wait for the circle's Start as its ring does, and Delete save
-// (#delete-saved, quiet), which asks first (#delete-save-ask, android-ui.ts askDeleteSave). android.ts wires the three.
-// While its version has two or more saved phones, Choose another phone (#choose-phone) takes the focus to the saved
-// phones under the card (PhonesDrawer.tsx), whose Start this one starts another phone than the newest.
+// Before Start, under Recent at the top of the Phones panel (PhonesPanel.tsx), the saved phone this page continues
+// (#welcome): its name, its facts in mono (Android, when, size, CPUs, screen) and Continue (#continue-saved), the cores
+// line when this computer has fewer cores than its CPUs, why the last Continue failed, then Start a new phone
+// (#start-new), both waiting for the stage's Start, and Delete save (#delete-saved), which asks first (#delete-save-ask,
+// android-ui.ts askDeleteSave). android.ts wires the three. While its version has two or more saved phones, Choose
+// another phone (#choose-phone) takes the focus to the saved phones (PhonesDrawer.tsx), whose Start this one starts it.
 // In its place, for a saved phone of another build, the update card (#update-card: the latest release's change lines
 // and the save's release, or on an older page whose save is on the newest release that it is newer; Continue on it,
 // #continue-old, primary, and Start a new phone on the latest, #start-latest, which on the latest's own page waits for
@@ -26,13 +25,12 @@ import { answerDeleteSave, answerSaveName, newSaveName, saveNameOk, typeSaveName
 import { choosesAnother } from "../../phones-drawer.ts";
 import {
 	CANCEL_LABEL, CHOOSE_PHONE, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
-	SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueOn, goneLine, newerLine, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn, unreadableLine,
-	updateLine, welcomeFacts,
+	RECENT_LABEL, SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, continueOn, goneLine, newerLine, recentFacts, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn,
+	unreadableLine, updateLine,
 } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
 import { Alert } from "../Dialog.tsx";
-import { NewNameIcon } from "../icons.tsx";
-import { StarSky } from "./Starfield.tsx";
+import { NewNameIcon, PhonesIcon } from "../icons.tsx";
 
 /**
  * Save my phone's card (its own row of the wide grid, above the saved card's): the phone's name in a field, selected;
@@ -129,15 +127,20 @@ export function WelcomeCard() {
 	const choosing = useAndroidUi((s) => choosesAnother(s.phones.groups, s.savedPhone?.android ?? null));
 	if (!saved?.mine || !welcome) return null;
 	return (
-		<section id="welcome" aria-labelledby="welcome-title" className="android-note cc-savecard android-welcome">
-			<h2 id="welcome-title" className="android-note-title">{WELCOME_TITLE}</h2>
-			<p className="cc-facts">{welcomeFacts(name, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, saved.android, LOCAL_RUN ? saved.memoryMiB : undefined)}</p>
-			{saved.slower && <p>{saved.slower}</p>}
+		<section id="welcome" aria-labelledby="welcome-title" className="b-sec">
+			<h3 id="welcome-title" className="b-label">{RECENT_LABEL}</h3>
+			<div className="b-rec">
+				<PhonesIcon size={15} />
+				<span className="b-rec-t">
+					<span className="b-rec-name">{name}</span>
+					<span className="b-rec-m">{recentFacts(saved.android, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, LOCAL_RUN ? saved.memoryMiB : undefined)}</span>
+				</span>
+				<button id="continue-saved" type="button" className="b-btn small" disabled={!ready}>{CONTINUE_LABEL}</button>
+			</div>
+			{saved.slower && <p className="b-note">{saved.slower}</p>}
 			{welcome.note && <p role="alert" className="android-welcome-note">{welcome.note}</p>}
-			<p>{WELCOME_ASK}</p>
-			<span className="cc-savecard-actions">
-				<button id="continue-saved" type="button" className="btn btn-sm btn-primary" disabled={!ready}><StarSky sky="button" /><span>{CONTINUE_LABEL}</span></button>
-				<button id="start-new" type="button" className="btn btn-sm" disabled={!ready}>{START_NEW_LABEL}</button>
+			<span className="b-rec-links">
+				<button id="start-new" type="button" className="cc-link" disabled={!ready}>{START_NEW_LABEL}</button>
 				<button id="delete-saved" type="button" className="cc-link android-welcome-delete">{DELETE_SAVE_LABEL}</button>
 			</span>
 			{choosing && <button id="choose-phone" type="button" className="cc-link android-welcome-choose" aria-controls="phones-drawer"
@@ -153,7 +156,8 @@ export function UpdateCard() {
 	const c = old.choice;
 	if (c.kind === "gone") {
 		return (
-			<section id="gone-card" role="status" className="android-note cc-savecard android-welcome">
+			<section id="gone-card" role="status" className="b-sec">
+				<h3 className="b-label">{RECENT_LABEL}</h3>
 				<p>{goneLine(c.old)}</p>
 				{old.note && <p role="alert" className="android-welcome-note">{old.note}</p>}
 				<span className="cc-savecard-actions"><button id="delete-gone" type="button" className="btn btn-sm">{DELETE_SAVE_LABEL}</button></span>
@@ -161,7 +165,8 @@ export function UpdateCard() {
 		);
 	}
 	return (
-		<section id="update-card" role="status" className="android-note cc-savecard android-welcome">
+		<section id="update-card" role="status" className="b-sec">
+			<h3 className="b-label">{RECENT_LABEL}</h3>
 			<p>{c.old.id === c.latest.id ? newerLine(c.old.id) : updateLine(c.latest.id, c.latest.changes, c.old.id)}</p>
 			<span className="cc-savecard-actions">
 				<button id="continue-old" type="button" className="btn btn-sm btn-primary">{continueOn(c.old.id)}</button>
@@ -175,7 +180,8 @@ export function UnreadableCard() {
 	const u = useAndroidUi((s) => (s.phase === "landing" && !s.savedPhone ? s.unreadableSave : null));
 	if (!u) return null;
 	return (
-		<section id="unreadable-card" role="status" className="android-note cc-savecard android-welcome">
+		<section id="unreadable-card" role="status" className="b-sec">
+			<h3 className="b-label">{RECENT_LABEL}</h3>
 			<p>{unreadableLine(u.release)}</p>
 			<span className="cc-savecard-actions">
 				{location.pathname !== "/" && <a id="open-latest" className="btn btn-sm" href="/">{OPEN_LATEST}</a>}

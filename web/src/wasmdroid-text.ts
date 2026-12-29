@@ -10,7 +10,7 @@ import { FRESH_BOOT_MIN, VERSIONS, type AndroidVersion, type VersionFacts } from
 import type { SharedCircle } from "./shared-circle.ts";
 import type { EndWhy, Side } from "./share-signal.ts";
 import type { RelayUse } from "./wasmdroid-relay.ts";
-import { RES_ORDER, defaultRestore, type Circle, type Res } from "./wasmdroid-visit.ts";
+import { LITE, RES_ORDER, defaultRestore, type Circle, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { FULL_MEMORY_MIB, LOCAL_RUN } from "./wasmdroid.ts";
 
 export const HEADLINE = "Android, running entirely in your browser.";
@@ -29,7 +29,7 @@ export const TRANSFERS_NONE = "No transfers yet. Files you add or get show here.
 export const startLine = (v: AndroidVersion, w: number, h: number) => `Android ${v} · LineageOS ${VERSIONS[v].lineage} · ${w} × ${h}`;
 export const startLabel = (v: AndroidVersion, continues: boolean, name: string) => (continues ? `Continue ${name}`.trim() : `Start Android ${v}`);
 export const gettingReady = (v: AndroidVersion, got: number, total: number) => `Getting Android ${v} ready ${MB(got)}/${MB(total)} MB`;
-/** The status bar: its box before a phone runs, the relay fact, Save's two states, the bell's name. */
+/** The status bar: its box before a phone runs, the relay fact, the save state (savedAgo), the bell's name. */
 export const NO_PHONE_YET = "no phone yet";
 export const statusAndroid = (v: AndroidVersion) => `Android ${v}`;
 export function statusRelay(use: RelayUse): string {
@@ -38,10 +38,29 @@ export function statusRelay(use: RelayUse): string {
 	if (use.kind === "local") return "relay · this computer";
 	return "no internet";
 }
-export const STATUS_SAVED = "saved", STATUS_UNSAVED = "not saved";
+export const STATUS_UNSAVED = "not saved";
+/** This phone's save state at `now` (ms): "not saved" without a save (`savedAt` null), else how long ago it was made. */
+export function savedAgo(now: number, savedAt: number | null): string {
+	if (savedAt === null) return STATUS_UNSAVED;
+	const s = (now - savedAt) / 1000;
+	if (s < 60) return "saved just now";
+	if (s < 3600) return `saved ${Math.floor(s / 60)} min ago`;
+	if (s < 86400) return `saved ${Math.floor(s / 3600)} h ago`;
+	return `saved ${Math.floor(s / 86400)} d ago`;
+}
+/** The Phones panel's parts: Recent, New phone (its Screen row is SCREEN_LABEL), the saved phones once Android runs, This phone's facts. */
+export const RECENT_LABEL = "Recent", NEW_PHONE_LABEL = "New phone", OTHER_PHONES_LABEL = "Other phones", CPUS_LABEL = "CPUs";
+export const THIS_FACTS = { android: "Android", setup: "Setup", running: "Running" } as const;
+export const RUNNING_STARTING = "starting", RUNNING_ENDED = "ended";
+/** New phone's item for Android `v` of `kind` (`mib`: its memory): its number (Jersey 10), its words and its memory. */
+export const phoneItem = (v: AndroidVersion, kind: Variant, mib: number) =>
+	kind === "lite" ? { n: `${v} L`, words: `Lite · ${LITE.res}p`, size: memoryText(mib) } : { n: v, words: `LineageOS ${VERSIONS[v].lineage}`, size: memoryText(mib) };
+/** This phone's Android fact: "17 · LineageOS 24", "17 Lite · LineageOS 24". */
+export const thisAndroid = (v: AndroidVersion, kind: Variant) => `${v}${kind === "lite" ? " Lite" : ""} · LineageOS ${VERSIONS[v].lineage}`;
+/** This phone's setup: its CPUs (when known), the screen it runs at and the page's theme ("4 CPUs · 1080p · Light"). */
+export const thisSetup = (cpus: number | null, res: Res, theme: "dark" | "light") =>
+	[cpus ? cpusText(cpus) : "", `${res}p`, theme === "dark" ? "Dark" : "Light"].filter(Boolean).join(" · ");
 export const BELL_LABEL = "Notices";
-/** The Android row of the landing's column when the page serves 17 alone. */
-export const ANDROID_VERSION = "17 · LineageOS 24";
 /** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
 export const versionNote = (f: Pick<VersionFacts, "lineage" | "patch" | "signIn">) =>
 	`LineageOS ${f.lineage} · security patches from ${f.patch}${f.signIn ? "" : " · Google sign-in does not work on this version"}`;
@@ -303,13 +322,10 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 	return `on ${date} ${at}`;
 }
 
-/** The welcome card (SaveCards.tsx WelcomeCard): a visit that finds a saved phone this page continues. */
-export const WELCOME_TITLE = "Welcome back. Your phone is saved in this browser.";
-/** The welcome card's facts: the phone's name, when it was saved (savedWhen), its size, its Android version, its CPUs, memory (local runs) and screen. */
-export const welcomeFacts = (name: string, when: string, bytes: number, cpus: number, width: number, height: number, android: AndroidVersion, memoryMiB?: number) =>
-	`${name} · ${when} · ${sizeText(bytes)} · Android ${android} · ${cpus} CPUs${memoryMiB ? ` · ${memoryText(memoryMiB)} RAM` : ""} · ${width}x${height}`;
-export const WELCOME_ASK = "Continue where you left off?";
-export const CONTINUE_LABEL = "Continue my phone";
+/** Recent's row (SaveCards.tsx WelcomeCard), a saved phone this page continues: under its name, its Android version, when it was saved (savedWhen), its size, CPUs, memory (local runs) and screen. */
+export const recentFacts = (android: AndroidVersion, when: string, bytes: number, cpus: number, width: number, height: number, memoryMiB?: number) =>
+	`Android ${android} · ${when} · ${sizeText(bytes)} · ${cpus} CPUs${memoryMiB ? ` · ${memoryText(memoryMiB)} RAM` : ""} · ${width}x${height}`;
+export const CONTINUE_LABEL = "Continue";
 export const START_NEW_LABEL = "Start a new phone";
 export const DELETE_SAVE_LABEL = "Delete save";
 /** The Start ring's word when a press continues the saved phone. */
@@ -1033,8 +1049,8 @@ export const SAVED_AGO_WORDS = { now: "just now", min: (n: number) => (n === 1 ?
 export const RUN_CHIPS = { this: "This tab", other: "Another tab" } as const;
 /** A phone's memory in words: 2048 MiB "2 GB", 1536 MiB "1.5 GB". */
 export const memoryText = (mib: number) => `${Number((mib / 1024).toFixed(1))} GB`;
-/** The Phone row (KindSwitch.tsx): its label, its two choices and the note under the chosen one; the Screen row's note while Lite is on. */
-export const KIND_LABEL = "Phone", KIND_FULL = "Full", KIND_LITE = "Lite";
+/** Lite's word (a saved phone's tag), the note under New phone's versions for 17 and for 17 L, and the Screen row's note while Lite is on. */
+export const KIND_LITE = "Lite";
 export const KIND_NOTE_FULL = LOCAL_RUN && FULL_MEMORY_MIB
 	? `New Full phones get ${memoryText(FULL_MEMORY_MIB)}. Saved phones keep their own memory size.`
 	: "2 GB for Android. Lite gives it 1.5 GB.";

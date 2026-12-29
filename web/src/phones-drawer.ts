@@ -8,7 +8,7 @@
 
 import { LANGUAGES, SCREENS, ZONES } from "./android-device.ts";
 import { variantOf } from "./android-manifest.ts";
-import type { AppRef, DeviceUi, ScreenPick } from "./android-ui.ts";
+import type { AndroidUi, AppRef, DeviceUi, ScreenPick } from "./android-ui.ts";
 import { ANDROID_VERSIONS, type AndroidVersion } from "./android-versions.ts";
 import { phonesMessage, whileFree, type PhonesMessage } from "./phone-locks.ts";
 import { isSaved, isUnreadable } from "./saved-phone.ts";
@@ -65,8 +65,8 @@ export function drawerGroups(entries: readonly PhoneEntry[], runs: (k: PhoneKey)
 /** The totals line: how many phones and their size. */
 export const drawerSum = (phones: number, bytes: number): string => phonesSum(phones, bytes);
 
-/** "Saved just now", "Saved 2 minutes ago", else "Saved " and savedWhen's words without "on ". */
-export function savedAgo(made: Date, now: Date, tz?: string): string {
+/** A row's "Saved just now", "Saved 2 minutes ago", else "Saved " and savedWhen's words without "on ". */
+export function rowSaved(made: Date, now: Date, tz?: string): string {
 	return `Saved ${timeAgo(made, now, SAVED_AGO_WORDS, tz).replace(/^on /, "")}`;
 }
 
@@ -141,6 +141,19 @@ export function openTarget(
 	if (row.key.id === LEGACY) return "none";
 	if (tab.v !== row.key.v) return "new-tab";
 	return landing ? "start" : tab.saved ? "here" : "new-tab";
+}
+/** The list is open: as folded or opened by hand (`toggled`), else open while it has rows. */
+export const foldOpen = (toggled: boolean | null, rows: number): boolean => toggled ?? rows > 0;
+/**
+ * When the tab's phone was last saved (ms; the status bar's and This phone's savedAgo): its row's save, or this tab's
+ * newer save card's; null while it is not saved, or no time of its save is known yet.
+ */
+export function tabSavedAt(s: Pick<AndroidUi, "tab" | "phones" | "savedCard">): number | null {
+	const t = s.tab;
+	if (!t?.saved) return null;
+	const row = s.phones.groups.find((g) => g.v === t.v)?.rows.find((r) => r.key.id === t.id);
+	const times = [row?.made, s.savedCard?.made].map((m) => Date.parse(m ?? "")).filter((n) => !Number.isNaN(n));
+	return times.length ? Math.max(...times) : null;
 }
 /** The Continue card's Choose another phone: while version `v` (the card's) has two or more saved phones. */
 export const choosesAnother = (groups: readonly DrawerGroup[], v: AndroidVersion | null): boolean =>

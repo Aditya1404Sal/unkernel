@@ -183,7 +183,7 @@ import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	closePortal, openPortal, setFilesApi, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
-	SWITCH_DROPS, phonesShown, phonesToastLater, reloadWith, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
+	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { filesFlow } from "./files-flow.ts";
@@ -234,14 +234,15 @@ const agentTake = takeAgentOpen(globalThis);
 
 // New phone in a new tab's address (newTabHref): a new phone at once, read here once and taken out of the address bar.
 const newTab = takeNewTab(globalThis);
-// Open here's reload opens the drawer again (drawerAtNext), with its toast for the drawer's first showing.
+// Open here's reload opens Phones again once the phone runs (drawerAtNext), with its toast then.
 try {
 	const d = takeDrawerFlag(sessionStorage);
-	if (d) {
-		uiPhonesOpen(true);
-		if (d.toast) phonesToastLater(d.toast);
-	}
+	if (d) phonesAtPhone(d.toast);
 } catch { /* no session storage: the drawer stays closed */ }
+// A version picked in New phone reloads here: the stage starts a new phone of it.
+try {
+	if (takeNewPick(sessionStorage)) uiNewPick(true);
+} catch { /* no session storage: the stage offers the saved phone */ }
 const q = new URLSearchParams(location.search);
 /** A tab an AI agent's relay opened (agent=1, which its reload keeps): it starts only the agent's phone. */
 const agentTab = q.get("agent") === "1";
@@ -664,7 +665,7 @@ const cpusFill = cpusSelect({
 /** The session's CPU count and the counts the selector offers (facts.cpus): a fresh boot's, or the restored link's. */
 function cpusShown(c: CpuCounts) {
 	facts.cpus = c;
-	uiCpus(c.cpus);
+	uiCpus(c.cpus, c.offered);
 	cpusFill(c.offered, c.cpus);
 }
 
@@ -2076,8 +2077,8 @@ const armStart = () => {
 	startChoice = new Promise((resolve) => { choose = resolve; });
 };
 armStart();
-/** The Start ring continues the saved phone while the welcome card offers it. */
-const ringContinues = () => !!androidUi.get().welcome && !!offered;
+/** The Start ring continues the saved phone while Recent offers it and no New phone pick took the stage. */
+const ringContinues = () => !!androidUi.get().welcome && !!offered && !androidUi.get().newPick;
 // The start block's buttons (StartBlock.tsx renders them when they apply; Delete's Download a copy first), the welcome card's and
 // the save cards' (SaveCards.tsx: the downloads), and the panel's Report a problem, whose links are made at the click
 // (this moment's time and window), unless a failure's card already holds its own.

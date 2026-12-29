@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The screen size switch, upwards: "480p · 720p · 1080p · 1440p" (the store's `sizes`, resChoices), #res-480 to
-// #res-1440 set the store's `res` (android.ts reacts: it stops the download and starts the other). Before Start one
-// note beside it: the version's (setNote: what is saved and what boots fresh, where a size never has a set), else the
-// chosen size's own. Shown only where the site serves 1440p (has1440). Once Android runs, a change asks Restart
-// Android's question (RestartQuestion.tsx), whose Restart starts a new phone at the new size; the settings' Phone card
-// says so in its one note (SettingsPanel.tsx), so the switch has no note then.
+// The screen size switch (#res-480 to #res-1440, the store's `sizes`): New phone's, segmented with the sizes' numbers and
+// one note (the version's, else the size's); Settings' while a phone runs (`running`), whose change asks Restart first.
 import { androidUi, setRes, useAndroidUi } from "../../android-ui.ts";
 import { resPress, sizeOff } from "../../wasmdroid-kind.ts";
 import { LITE_SCREEN_NOTE } from "../../wasmdroid-text.ts";
@@ -22,11 +18,13 @@ export function ResSwitch({ running }: { running?: boolean }) {
 	const note = kind === "lite" ? LITE_SCREEN_NOTE : own;
 	if (!has1440) return null;
 	return (
-		<div className="android-res">
-			<div role="radiogroup" aria-label="Screen size" className="android-seg">
+		<div className={running ? "android-res" : "b-res"}>
+			<div role="radiogroup" aria-label="Screen size" className={running ? "android-seg" : "b-seg"}>
 				{sizes.map(({ res: value, label }) => (
-					<button key={value} id={`res-${value}`} type="button" role="radio" aria-checked={res === value} className="android-seg-item" disabled={sizeOff(kind, value)}
-						onClick={() => { const pick = resPress(kind, value); if (pick) (!running ? setRes(pick) : pick !== res && androidUi.set({ restartAsk: { res: pick } })); }}>{label}</button>
+					<button key={value} id={`res-${value}`} type="button" role="radio" aria-checked={res === value} className={running ? "android-seg-item" : undefined} disabled={sizeOff(kind, value)}
+						aria-label={running ? undefined : label} onClick={() => { const pick = resPress(kind, value); if (pick) (!running ? setRes(pick) : pick !== res && androidUi.set({ restartAsk: { res: pick } })); }}>
+						{running ? label : value}
+					</button>
 				))}
 			</div>
 			{!running && note && <span className="android-res-note">{note}</span>}

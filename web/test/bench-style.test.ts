@@ -202,3 +202,21 @@ test("icons: the rail passes 1.8", () => {
 	assert.deepEqual(icons.map((m) => m[1]), ["PhonesIcon", "FolderIcon", "BugIcon", "BotIcon", "GlobeIcon", "SettingsIcon"]);
 	for (const m of icons) assert.match(m[2]!, /\bstroke=\{1\.8\}/, m[1]);
 });
+
+test("phones: New phone's Screen and CPUs rows keep the label clear of their switch in the 280 px panel; the versions are a list, their numbers in Jersey 10", () => {
+	// A row is the label, then the switch at the end; one that does not fit wraps under it, never over the label.
+	const opt = decls("#android .b-opt");
+	assert.deepEqual([opt.display, opt["flex-wrap"], opt["justify-content"]], ["flex", "wrap", "space-between"]);
+	assert.match(opt.gap ?? "", /\d+px \d+px/);
+	assert.equal(decls("#android .b-opt-k").flex, "none");
+	// The switches are the bench's segmented control (no v12 seg rule widens their items here).
+	assert.equal(decls("#android .b-seg").background, "var(--sub-2)");
+	const panel = text("src/components/android/PhonesPanel.tsx");
+	for (const [label, sw] of [["SCREEN_LABEL", "<ResSwitch />"], ["CPUS_LABEL", "<CpuSeg />"]])
+		assert.ok(panel.includes(`<div className="b-opt"><span className="b-opt-k">{${label}}</span>${sw}`), label);
+	// The version list: a raised item per phone, the chosen one edged in ink; its number in the wordmark's face.
+	const item = decls("#android .b-vitem");
+	assert.equal(item.border, "1px solid var(--line)");
+	assert.deepEqual(decls('#android .b-vitem[aria-checked="true"]'), { "border-color": "var(--ink)", "box-shadow": "0 0 0 1px var(--ink)" });
+	assert.match(decls("#android .b-vitem-n").font ?? "", /"kw-wordmark"/);
+});

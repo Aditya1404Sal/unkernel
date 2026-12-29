@@ -10,8 +10,9 @@
 // android.ts ignores its clicks then). A share's cards (share, receive)
 // and its questions are android.ts's to set, and their buttons its to wire; a share that sends holds a reload
 // (reloadWith: SHARE_HOLDS).
-// The browser's saved phone (savedPhone), the welcome card (welcome) and the update or gone card (oldSave) are
-// android.ts's to set; their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
+// The browser's saved phone (savedPhone), Recent's card (welcome) and the update or gone card (oldSave) are
+// android.ts's to set; New phone's pick (pickNewPhone, newPick) makes the stage start a new phone instead
+// (stageContinues); their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
 // #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
 // The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer; the portal's idle open and
@@ -21,7 +22,8 @@
 // The visit's Android version and the versions the page serves (android, versions) are android.ts's to set (uiAndroid);
 // the switch (AndroidSwitch.tsx) picks another through chooseAndroid, its question (androidAsk) first while a phone
 // runs, and a pick reloads the page on that version (pickAndroid). The question's Save and switch is android.ts's to wire;
-// its dialog (switchProgress) is switchFlow's.
+// its dialog (switchProgress) is switchFlow's. The CPU count and the counts #cpus offers (cpus, cpusOffered) are
+// android.ts's (uiCpus); New phone's CPUs (CpuSeg.tsx) picks through #cpus (pickCpus).
 // The Debug panel's state (debug) is per phone, keyed by the tab's phone number (debug.phone); its sessions write it
 // (uiCrashes, uiPhoneDebug), and the panes reach the session (android-debug.ts) through debugApi, as termApi.
 // The tab's phone (tab: its number, version, id, name and whether it is saved) is android.ts's to set (uiTab), once it
@@ -50,7 +52,7 @@ import type { TermApi } from "./android-term.ts";
 import type { Shown, ThemePref, watchTheme } from "./android-theme.ts";
 import { CPUS_KEY, storedCount } from "./android-manifest.ts";
 import { madeUpName, nameProblem } from "./phone-names.ts";
-import { pickKind } from "./wasmdroid-kind.ts";
+import { KIND_KEY, hasPhoneRow, pickKind } from "./wasmdroid-kind.ts";
 import { ANDROID_KEY, DEFAULT_ANDROID, switchPick, type AndroidVersion } from "./android-versions.ts";
 import { releaseHref, type Release, type SaveChoice } from "./releases.ts";
 import type { GetState, SendState } from "./share.ts";
@@ -266,8 +268,9 @@ export interface AndroidUi {
 	fresh: { why: string; href: string } | null;
 	/** What runs (a fresh boot, a restore, nothing), in a sentence. */
 	what: string;
-	/** The session's CPU count, once known. */
+	/** The session's CPU count, once known, and the counts #cpus offers (New phone's CPUs draws them: CpuSeg.tsx). */
 	cpus: number | null;
+	cpusOffered: readonly number[];
 	/** The CPU question (askCpus) while it is open: the count asked for, its text, and its answer. */
 	cpuAsk: { n: number; text: string; resolve: (ok: boolean) => void } | null;
 	/** Restart Android's question (RestartQuestion.tsx) while it is open: for Restart Android, or (`res`) for a change of the running phone's screen. */
@@ -409,6 +412,8 @@ export interface AndroidUi {
 	phones: { groups: readonly DrawerGroup[]; toast: string | null };
 	/** Open here's question while this tab runs a phone (OpenQuestion, PhonesDrawer.tsx): the phone to open, its words. */
 	openAsk: { key: PhoneKey; title: string; note: string } | null;
+	/** New phone was picked on the landing (pickNewPhone): the stage starts a new phone, not the saved one (stageContinues). */
+	newPick: boolean;
 }
 
 /** The tab's phone: its number n (adb port, LAN address), version, saved-phone id (never shown), name and whether it is saved. */
@@ -427,7 +432,7 @@ export type SwitchProgress = {
 
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: false, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
-	what: "", cpus: null, cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
+	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
 	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, welcome: null, oldSave: null, deleteSaveAsk: null,
@@ -436,7 +441,7 @@ export const androidUi = createStore<AndroidUi>({
 	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesList: null, filesTile: null, filesSaving: null,
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { tab: "crashes", phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
-	phones: { groups: [], toast: null }, openAsk: null,
+	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
 });
 
 /** A field of the page's UI state; the component re-renders when it changes. */
@@ -567,7 +572,14 @@ export const uiError = (title: string, msg: string) => androidUi.set({ error: { 
 export const uiFresh = (why: string, href: string) => androidUi.set({ fresh: { why, href } });
 export const uiSaved = (files: AndroidUi["saved"]) => androidUi.set({ saved: files });
 export const uiEnded = () => androidUi.set({ ended: true });
-export const uiCpus = (n: number) => androidUi.set({ cpus: n });
+export const uiCpus = (n: number, offered: readonly number[]) => androidUi.set({ cpus: n, cpusOffered: offered });
+/** New phone's CPUs pick (CpuSeg.tsx): #cpus takes the count and fires its change, which android-cpus.ts answers. */
+export function pickCpus(n: 4 | 8): void {
+	const select = document.getElementById("cpus") as HTMLSelectElement | null;
+	if (!select || select.disabled || select.value === String(n) || !Array.from(select.options, (o) => o.value).includes(String(n))) return;
+	select.value = String(n);
+	select.dispatchEvent(new Event("change", { bubbles: true }));
+}
 export const uiApkBusy = (busy: boolean, label: string, progress: number | null = null) => androidUi.set({ apkBusy: busy ? { label, progress } : null });
 export const uiCanSave = (canSave: boolean) => androidUi.set({ canSave });
 export const uiSaving = (saving: boolean) => androidUi.set({ saving, saveProgress: saving ? 0 : null });
@@ -660,6 +672,41 @@ export function chooseKind(kind: Variant): boolean {
 	}
 	return pickKind(kind, { local: { setItem: (k, x) => localStorage.setItem(k, x) }, reload: (href) => location.assign(href), href: location.href, current: androidUi.get().kind, writing: writesSaved });
 }
+/** sessionStorage: the next load's stage starts the phone New phone picked (pickNewPhone's reload), not the saved one. */
+export const NEW_PICK_KEY = "wasmdroid.new-pick";
+/**
+ * New phone's pick of Android `v` as `kind` (the landing's list): this visit's own sets the stage to Start, #start-new's
+ * choice (newPick); another reloads on it (chooseKind, switchAndroid; 17's kind stored first), the pick kept for that load.
+ */
+export function pickNewPhone(v: AndroidVersion, kind: Variant): void {
+	const s = androidUi.get(), k: Variant = hasPhoneRow(v) ? kind : "full";
+	if (v === s.android && k === s.kind) return androidUi.set({ newPick: true });
+	const holds = writesSaved() ? SAVE_HOLDS : shareRuns() ? SHARE_HOLDS : null;
+	if (holds) return uiToast({ msg: holds, stay: true });
+	try {
+		sessionStorage.setItem(NEW_PICK_KEY, "1");
+	} catch { /* no session storage: the reload's stage offers its saved phone first */ }
+	if (v === s.android) return void chooseKind(k);
+	if (hasPhoneRow(v)) {
+		try {
+			localStorage.setItem(KIND_KEY, k);
+		} catch { /* not kept: the stored kind runs */ }
+	}
+	switchAndroid(v);
+}
+/** Whether this load's stage starts New phone's pick (NEW_PICK_KEY, read once). */
+export function takeNewPick(store: Pick<Storage, "getItem" | "removeItem">): boolean {
+	try {
+		const on = store.getItem(NEW_PICK_KEY) !== null;
+		store.removeItem(NEW_PICK_KEY);
+		return on;
+	} catch {
+		return false;
+	}
+}
+export const uiNewPick = (newPick: boolean) => androidUi.set({ newPick });
+/** The stage's Start continues the saved phone (Continue <name>): its card offers it and New phone was not picked. */
+export const stageContinues = (s: AndroidUi) => !!s.welcome && !!s.savedPhone?.mine && !s.newPick;
 /** The other served versions' saved phones (android.ts, once it has read them). */
 export const uiOtherSaves = (otherSaves: readonly AndroidVersion[]) => androidUi.set({ otherSaves });
 /** The Android switch is off while a share is pending (shareRuns) or one arrives. */
@@ -987,13 +1034,22 @@ export function uiPhonesToast(toast: string) {
 	clearTimeout(phonesToastTimer);
 	phonesToastTimer = setTimeout(() => androidUi.set((s) => (s.phones.toast === toast ? { phones: { ...s.phones, toast: null } } : {})), PHONES_TOAST_MS);
 }
-/** A toast for the drawer's next showing (Open here's, carried across its reload), taken once (takePhonesToastLater). */
-let toastLater: string | null = null;
-export const phonesToastLater = (toast: string) => void (toastLater = toast);
-export function takePhonesToastLater(): string | null {
-	const t = toastLater;
-	toastLater = null;
-	return t;
+/**
+ * Open here's reload (phones-drawer.ts takeDrawerFlag): once its phone runs, Phones opens on a wide page (the phone
+ * layout keeps the phone in view: no sheet) and the drawer's toast says what happened. Once.
+ */
+export function phonesAtPhone(toast: string | null) {
+	let done = false;
+	const atPhone = () => {
+		if (done || androidUi.get().phase !== "phone") return;
+		// Before the sets below: their listeners run at once, this one too.
+		done = true;
+		off();
+		if (androidUi.get().layout === "wide") uiPhonesOpen(true);
+		if (toast) uiPhonesToast(toast);
+	};
+	const off = androidUi.subscribe(atPhone);
+	atPhone();
 }
 /** The drawer's actions (android.ts makes them): a string is why it was refused, shown in the row or as the toast. */
 export interface PhonesApi {
@@ -1022,6 +1078,16 @@ export function answerOpenAsk(choice: "save" | "open" | null) {
 	if (choice) void phonesApiNow?.openHere(ask.key, choice === "save");
 }
 export const setPhonesApi = (api: PhonesApi | null) => void (phonesApiNow = api);
+/** This phone's name, edited in place: a saved phone's renamed as the drawer renames it, an unsaved one's in the tab (its save takes it). */
+export async function renameTabPhone(name: string): Promise<string | null> {
+	const tab = androidUi.get().tab;
+	if (!tab) return null;
+	if (!tab.saved) {
+		uiTabName(name);
+		return null;
+	}
+	return (await phonesApiNow?.rename({ v: tab.v, id: tab.id }, name)) ?? null;
+}
 export const phonesApi = () => phonesApiNow;
 /** Shows a tab; the Crashes tab clears the badge while the panel shows. */
 export function uiDebugTab(tab: DebugTab) {

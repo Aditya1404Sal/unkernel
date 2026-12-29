@@ -131,8 +131,80 @@
 #android .b-group { display: flex; flex-direction: column; gap: 12px; }
 #android .b-panel-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 #android .b-panel .ph { padding: 0; background: none; }
-#android .b-phone-name { font: 600 13px/1.3 var(--font-mono); }
 #android .b-row-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* The Phones panel (PhonesPanel.tsx): sections under a mono label; notes small and dim; its cards on the paper. */
+#android .b-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#android .b-sec .cc-savecard-actions { flex-wrap: wrap; align-items: center; margin-top: 0; }
+#android .b-note { font-size: 11.5px; line-height: 1.45; color: var(--dim); }
+#android .b-side .android-note { border-color: var(--line); background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05); }
+/* Recent: the saved phone's row (its name over its facts in mono) with Continue at its end, then its links. */
+#android .b-rec {
+	display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px;
+	background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05);
+}
+#android .b-rec > svg { flex: none; color: var(--muted); }
+#android .b-rec-t { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+#android .b-rec-name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+#android .b-rec-m { font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); }
+#android .b-rec .b-btn { flex: none; }
+#android .b-rec-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+#android .b-rec-links .cc-link:disabled { opacity: .5; cursor: default; }
+/* New phone: a raised item per phone (its number in the wordmark's face, its words, its memory), the chosen one edged
+   in ink; then a row per option, the label at the left and its switch at the right end, wrapping under the label. */
+#android .b-vlist { display: flex; flex-direction: column; gap: 5px; }
+#android .b-vitem {
+	display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 6px 10px;
+	border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); text-align: left; cursor: pointer;
+}
+#android .b-vitem:not(:disabled):hover { background: var(--sub); }
+#android .b-vitem[aria-checked="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+#android .b-vitem:disabled { opacity: .5; cursor: default; }
+#android .b-vitem-n { font: 400 20px/1 "kw-wordmark", var(--font-mono); white-space: nowrap; }
+#android .b-vitem-w { min-width: 0; overflow: hidden; font-size: 12px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+#android .b-vitem-t { font: 400 11px/1.4 var(--font-mono); color: var(--dim); }
+#android .b-opts { display: flex; flex-direction: column; }
+#android .b-opt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+#android .b-opt-k { flex: none; font-size: 12px; }
+#android .b-opt-v { color: var(--muted); }
+#android .b-res { display: contents; }
+#android .b-opt .android-res-note { flex-basis: 100%; font-size: 11px; line-height: 1.4; color: var(--dim); }
+#android .b-seg > [aria-checked]:disabled { opacity: .45; cursor: default; }
+
+/* This phone: its card (the name with its pen, the facts, the save state, Save, Download and Share), then its links. */
+#android .b-card {
+	display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+	background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05);
+}
+#android .b-phone-name { display: flex; align-items: center; gap: 6px; min-width: 0; font: 600 13px/1.3 var(--font-mono); }
+#android .b-phone-name .phone-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#android .b-pen { display: inline-flex; flex: none; padding: 3px; border-radius: 5px; color: var(--faint); cursor: pointer; }
+#android .b-pen:hover { background: var(--sub-2); color: var(--ink); }
+#android .b-name-edit { display: flex; flex-direction: column; gap: 4px; }
+#android .b-name-input { flex: none; width: 100%; height: 28px; }
+#android .b-name-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; }
+#android .b-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12px; }
+#android .b-kv dt { color: var(--dim); }
+#android .b-kv dd { margin: 0; font: 400 11.5px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+#android .b-saved { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+#android .b-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#android .b-row3 .b-btn { position: relative; min-width: 0; height: 32px; padding: 0 6px; gap: 5px; overflow: hidden; }
+#android .b-links { display: flex; flex-direction: column; align-items: flex-start; }
+#android .b-link { display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
+#android .b-link > svg { color: var(--dim); }
+#android .b-link:hover { color: var(--ink); }
+
+/* Saved phones and Other phones: a fold (its label, the count), the rows under it; the panel's body scrolls them. */
+#android .b-drawer { gap: 8px; }
+#android .b-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 0; text-align: left; cursor: pointer; }
+#android .b-fold-chev { flex: none; color: var(--dim); transition: transform .15s; }
+#android .b-fold[aria-expanded="true"] .b-fold-chev { transform: rotate(90deg); }
+#android .b-fold-n { margin-left: auto; font: 400 11px/1 var(--font-mono); color: var(--dim); }
+#android .b-drawer-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+#android .b-panel .ph-sum { margin: 0; }
+#android .b-panel .ph-body { overflow: visible; }
+#android .b-panel .ph-row { background: var(--paper); }
+#android .b-panel .ph-chip[data-run="other"] { border-color: var(--line); background: var(--sub-2); color: var(--muted); }
 
 /* The stage: the dot grid; the phone (#left) takes what the padding, the key pill and the legal line leave, so the
    screen is chooseBench's size. Before Start the screen is the chosen phone's hatched outline. */

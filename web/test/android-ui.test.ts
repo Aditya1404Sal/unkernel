@@ -49,7 +49,10 @@ import {
 import { uiDeletes, uiPhoneNumber, uiTab } from "../src/android-ui.ts";
 import { AGENT_NONE, AGENT_STEPS_MAX, REASON_CHARS, STEP_CHARS, agentOf, uiAgent, uiAgentStep, type AgentPanelUi } from "../src/android-ui.ts";
 import { lanShown, uiLan } from "../src/android-ui.ts";
-import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, phonesToastLater, setPhonesApi, sideOpen, takePhonesToastLater, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
+import { NEW_PICK_KEY, phonesAtPhone, pickCpus, pickNewPhone, stageContinues, takeNewPick, uiCpus } from "../src/android-ui.ts";
+import { KIND_KEY } from "../src/wasmdroid-kind.ts";
+import { startLabel } from "../src/wasmdroid-text.ts";
+import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, sideOpen, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
 	agentCopy, aiLayout, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
@@ -1346,11 +1349,6 @@ test("phones: the rows, the drawer's toast for a while, and its actions' session
 	const api: PhonesApi = { refresh: async () => {}, runs: async () => "", open: async () => {}, openHere: async () => {}, rename: async () => null, download: async () => null, remove: async () => null, start: async () => null };
 	setPhonesApi(api);
 	assert.equal(phonesApi(), api);
-	// A toast for the drawer's next showing (Open here's, carried across the reload), taken once.
-	assert.equal(takePhonesToastLater(), null);
-	phonesToastLater("Opened in this tab. x stays saved.");
-	assert.equal(takePhonesToastLater(), "Opened in this tab. x stays saved.");
-	assert.equal(takePhonesToastLater(), null);
 });
 
 test("phones: Open here's question: Save and open saves, then opens; Open opens; Cancel keeps the phone", (t) => {
@@ -1644,23 +1642,6 @@ test("tile: the marks of each state", () => {
 	assert.match(rail, /label=\{agentTileLabel\(mark\)\}\n\t+mark=\{dot && <i className="b-rail-dot" data-tone=\{dot\} aria-hidden="true" \/>\}/);
 });
 
-test("status bar: Saved / Not saved opens Phones before it presses Save, so the name card is in a shown panel", (t) => {
-	t.after(resetBench);
-	const part = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
-	const bar = part("StatusBar.tsx");
-	assert.match(bar, /function saveFromStatus\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tdocument\.getElementById\("row-save"\)\?\.click\(\);\n\}/);
-	assert.match(bar, /<button id="status-save" [^>]*onClick=\{saveFromStatus\}>/);
-	// The first save's name card is This phone's, in the Phones panel.
-	assert.match(part("ThisPhone.tsx"), /<SaveNameCard \/>/);
-	assert.match(part("PhonesPanel.tsx"), /<ThisPhone \/>/);
-	assert.match(part("SidePanel.tsx"), /<Panel id="phones-panel" [^>]*>\s*<PhonesPanel \/>/);
-	// From any open panel, Phones takes its place.
-	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
-	uiPanel("debug");
-	uiPanel("phones");
-	assert.equal(panelOf(), "phones");
-});
-
 test("bench: opening a panel closes the open one; a press on the open one closes it", (t) => {
 	t.after(resetBench);
 	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
@@ -1869,4 +1850,158 @@ test("bench: closed notices come back when their cause comes again", (t) => {
 	assert.deepEqual([androidUi.get().bench.bell, closed()], [true, ["phones-warn"]]);
 	uiBell();
 	assert.equal(androidUi.get().bench.bell, false);
+});
+
+// The Phones panel: New phone's pick, the stage's Continue, Save from the status bar, the CPUs control, Open here's reload.
+const SAVED_17 = { made: "2026-12-29T10:00:00Z", bytes: 1.2e9, cpus: 4, memoryMiB: 2048, width: 1080, height: 1920, android: "17" as const, mine: true, slower: null };
+const TAB_17 = { n: 1, v: "17" as const, id: "0123456789abcdef", name: "Your phone", saved: true };
+const part = (f: string) => readFileSync(new URL(`../src/components/android/${f}`, import.meta.url), "utf8");
+const androidTs = () => readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+/** A landing on 17 that offers its saved phone. */
+const offering = () => androidUi.set({ phase: "landing", welcome: { note: null }, savedPhone: SAVED_17, tab: TAB_17, newPick: false, kind: "full", saving: false, share: null, receive: null, toast: null });
+const landingReset = () => {
+	uiAndroid({ android: "17", versions: ["17"], freshNote: null, kind: "full" });
+	androidUi.set({ phase: "landing", welcome: null, savedPhone: null, tab: null, newPick: false, saving: false, share: null, toast: null });
+};
+
+test("phones: a version pick sets the stage to Start Android N (#start-new's choice)", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const session = new Map<string, string>(), local: string[] = [], went: string[] = [];
+	stubGlobal(t, "sessionStorage", { setItem: (k: string, v: string) => void session.set(k, v), getItem: (k: string) => session.get(k) ?? null, removeItem: (k: string) => void session.delete(k) });
+	stubGlobal(t, "localStorage", { setItem: (k: string, v: string) => void local.push(`${k}=${v}`), getItem: () => null });
+	stubGlobal(t, "location", { href: "https://wasmdroid.dev/?wisp=0", assign: (h: string) => void went.push(h) });
+	t.after(landingReset);
+	uiAndroid({ android: "17", versions: ALL, freshNote: null, kind: "full" });
+	offering();
+	assert.equal(stageContinues(androidUi.get()), true, "the saved phone first");
+	// The version this page runs: the stage starts a new phone of it, nothing reloads.
+	pickNewPhone("17", "full");
+	assert.equal(stageContinues(androidUi.get()), false);
+	assert.equal(startLabel("17", stageContinues(androidUi.get()), "Your phone"), "Start Android 17");
+	assert.deepEqual([went, local, [...session.keys()]], [[], [], []]);
+	// Another version reloads on it, and its load's stage starts New phone too, even where it keeps a saved phone.
+	offering();
+	pickNewPhone("16", "full");
+	assert.equal(went.length, 1);
+	assert.equal(new URL(went[0]!, "https://wasmdroid.dev/").searchParams.get("android"), "16");
+	assert.equal(takeNewPick(sessionStorage), true);
+	assert.equal(takeNewPick(sessionStorage), false, "read once");
+	// 17 L on 17 is the kind's reload; 17 from 15 stores the full kind before the switch.
+	pickNewPhone("17", "lite");
+	assert.ok(local.includes(`${KIND_KEY}=lite`) && session.has(NEW_PICK_KEY));
+	assert.equal(went.length, 2);
+	session.clear();
+	uiAndroid({ android: "15", versions: ALL, freshNote: null, kind: "full" });
+	pickNewPhone("17", "full");
+	assert.ok(local.includes(`${KIND_KEY}=full`) && local.indexOf(`${KIND_KEY}=full`) < local.indexOf(`${ANDROID_KEY}=17`), local.join(" "));
+	assert.equal(new URL(went[2]!, "https://wasmdroid.dev/").searchParams.get("android"), "17");
+	// A save that writes holds a pick of another version: nothing reloads and no pick is kept.
+	session.clear();
+	androidUi.set({ saving: true });
+	pickNewPhone("16", "full");
+	assert.deepEqual([went.length, session.size, androidUi.get().toast], [3, 0, { msg: SAVE_HOLDS, stay: true }]);
+	// The stage reads it, and Start then makes #start-new's choice; the load takes a kept pick.
+	assert.match(part("StartBlock.tsx"), /const continues = useAndroidUi\(stageContinues\);/);
+	const page = androidTs();
+	assert.match(page, /const ringContinues = \(\) => !!androidUi\.get\(\)\.welcome && !!offered && !androidUi\.get\(\)\.newPick;/);
+	assert.match(page, /else if \(t\?\.closest\("#start"\)\) choose\(ringContinues\(\) \? "continue" : "new"\);\n\telse if \(t\?\.closest\("#continue-saved"\)\) choose\("continue"\);\n\telse if \(t\?\.closest\("#start-new"\)\) choose\("new"\);/);
+	assert.match(page, /if \(takeNewPick\(sessionStorage\)\) uiNewPick\(true\);/);
+	// Each item of the list picks through pickNewPhone; it shows checked once picked, none while the stage continues.
+	const list = part("AndroidSwitch.tsx");
+	assert.match(list, /onClick=\{\(\) => \(running \? chooseAndroid\(v\) : pickNewPhone\(v, kind\)\)\}/);
+	assert.match(list, /const picked = useAndroidUi\(\(s\) => \(running \? s\.android === v : s\.android === v && s\.kind === kind && !stageContinues\(s\)\)\);/);
+});
+
+test("phones: Continue <name> on the stage for a saved phone", (t) => {
+	t.after(landingReset);
+	offering();
+	assert.equal(stageContinues(androidUi.get()), true);
+	assert.equal(startLabel("17", true, "Your phone"), "Continue Your phone");
+	// Only a saved phone this page continues, while its card offers it.
+	androidUi.set({ savedPhone: { ...SAVED_17, mine: false } });
+	assert.equal(stageContinues(androidUi.get()), false, "another build's save: the update card's");
+	androidUi.set({ savedPhone: SAVED_17, welcome: null });
+	assert.equal(stageContinues(androidUi.get()), false, "no card offers it");
+	// The stage's label is it; Recent's Continue (#continue-saved) continues the same phone.
+	const block = part("StartBlock.tsx");
+	assert.match(block, /: startLabel\(android, continues, name\);/);
+	assert.match(part("SaveCards.tsx"), /<button id="continue-saved" type="button" className="b-btn small" disabled=\{!ready\}>\{CONTINUE_LABEL\}<\/button>/);
+});
+
+test("status: #status-save runs Save my phone, and is disabled while Save is", (t) => {
+	t.after(resetBench);
+	const bar = part("StatusBar.tsx");
+	// Phones opens first, so the first save's name card is in a shown panel; then #row-save's own action.
+	assert.match(bar, /function saveFromStatus\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tdocument\.getElementById\("row-save"\)\?\.click\(\);\n\}/);
+	const tag = (src: string, id: string) => new RegExp(`<button id="${id}" [^>]*>`).exec(src)?.[0] ?? "";
+	const save = tag(part("ThisPhone.tsx"), "row-save"), status = tag(bar, "status-save");
+	for (const a of ["disabled={ended}", "aria-disabled={saving || undefined}"]) {
+		assert.ok(save.includes(a), `#row-save ${a}`);
+		assert.ok(status.includes(a), `#status-save ${a}`);
+	}
+	assert.match(status, /onClick=\{saveFromStatus\}/);
+	assert.match(bar, /const saving = useAndroidUi\(\(s\) => s\.saving\);/);
+	// Its words: how long ago this phone was saved (savedAgo), the LED green while it is.
+	assert.match(bar, /const savedAt = useAndroidUi\(tabSavedAt\);/);
+	assert.match(bar, /<i className=\{`b-led\$\{savedAt === null \? "" : " ok"\}`\} aria-hidden="true" \/>\{savedAgo\(Date\.now\(\), savedAt\)\}/);
+	// From any open panel, Phones takes its place.
+	androidUi.set({ ...RUNNING, phase: "phone", layout: "wide", bench: BENCH_START });
+	uiPanel("debug");
+	uiPanel("phones");
+	assert.equal(panelOf(), "phones");
+});
+
+test("cpus: the segmented control sets #cpus and fires its change", (t) => {
+	const select = Object.assign(new EventTarget(), { value: "4", disabled: false, options: [{ value: "4" }, { value: "8" }] });
+	const seen: string[] = [];
+	select.addEventListener("change", (e) => void seen.push(`${select.value} ${e.bubbles}`));
+	stubGlobal(t, "document", { getElementById: (id: string) => (id === "cpus" ? select : null) });
+	t.after(() => androidUi.set({ cpus: null, cpusOffered: [] }));
+	pickCpus(8);
+	assert.deepEqual(seen, ["8 true"], "the value set, then a change as a pick of the select fires");
+	pickCpus(8);
+	assert.deepEqual(seen, ["8 true"], "the count it shows already: no change");
+	// A count the select does not offer, or a select that is off, stays as it is.
+	Object.assign(select, { value: "4", options: [{ value: "4" }] });
+	pickCpus(8);
+	Object.assign(select, { options: [{ value: "4" }, { value: "8" }], disabled: true });
+	pickCpus(8);
+	assert.deepEqual([seen, select.value], [["8 true"], "4"]);
+	// The store has the count and the counts offered (android.ts's cpusShown); the control draws them.
+	uiCpus(4, [4, 8]);
+	assert.deepEqual([androidUi.get().cpus, androidUi.get().cpusOffered], [4, [4, 8]]);
+	assert.match(androidTs(), /\tuiCpus\(c\.cpus, c\.offered\);\n\tcpusFill\(c\.offered, c\.cpus\);/);
+	const seg = part("CpuSeg.tsx");
+	assert.match(seg, /<button key=\{n\} type="button" role="radio" aria-checked=\{cpus === n\} disabled=\{offered\.length < 2 \|\| !offered\.includes\(n\)\} onClick=\{\(\) => pickCpus\(n\)\}>\{n\}<\/button>/);
+	assert.match(seg, /\(\[4, 8\] as const\)\.map/);
+	assert.match(part("PhonesPanel.tsx"), /<CpuSeg \/>/);
+});
+
+test("phones: an Open here reload opens Phones once the phone runs, never a sheet at the load, and its toast shows then", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	t.after(() => {
+		resetBench();
+		androidUi.set({ phones: { ...androidUi.get().phones, toast: null } });
+	});
+	const toast = () => androidUi.get().phones.toast;
+	// Wide: Phones is open from the load or not; the phone's start opens it with the toast.
+	androidUi.set({ phase: "landing", layout: "wide", bench: BENCH_START, phones: { ...androidUi.get().phones, toast: null } });
+	phonesAtPhone("Opened in this tab. x stays saved.");
+	assert.deepEqual([panelOf(), toast()], [null, null], "nothing before the phone runs");
+	setPhase("phone");
+	assert.deepEqual([panelOf(), toast()], ["phones", "Opened in this tab. x stays saved."]);
+	// Once: a later start opens nothing.
+	uiPanel(null);
+	setPhase("landing");
+	setPhase("phone");
+	assert.equal(panelOf(), null);
+	// The phone layout: no sheet over the phone, the toast alone.
+	androidUi.set({ phase: "landing", layout: "stack", bench: BENCH_START, phones: { ...androidUi.get().phones, toast: null } });
+	phonesAtPhone("Opened in this tab. y stays saved.");
+	setPhase("phone");
+	assert.deepEqual([panelOf(), toast()], [null, "Opened in this tab. y stays saved."]);
+	// android.ts hands the load's flag to it, and opens no panel of its own at the load.
+	const page = androidTs();
+	assert.match(page, /const d = takeDrawerFlag\(sessionStorage\);\n\tif \(d\) phonesAtPhone\(d\.toast\);/);
+	assert.ok(!/takeDrawerFlag\(sessionStorage\);\n\tif \(d\) \{\n\t\tuiPhonesOpen\(true\)/.test(page));
 });

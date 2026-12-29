@@ -15,11 +15,11 @@ import { lockOf } from "../src/android-versions.ts";
 import { PHONE_DEBUG_NONE, type AppRef, type DeviceUi } from "../src/android-ui.ts";
 import { savedLock, type PhonesMessage } from "../src/phone-locks.ts";
 import {
-	DRAWER_KEY, askRename, appsLine, choosesAnother, drawerAtNext, drawerGroups, drawerSum, exactTime, openTarget, openTip, renamePhone, runsOf, savedAgo, setupLine, setupOf, takeDrawerFlag,
+	DRAWER_KEY, askRename, appsLine, choosesAnother, drawerAtNext, drawerGroups, drawerSum, exactTime, foldOpen, openTarget, openTip, renamePhone, rowSaved, runsOf, setupLine, setupOf, tabSavedAt, takeDrawerFlag,
 	type DrawerRow,
 } from "../src/phones-drawer.ts";
 import { LEGACY, readInfo, writeInfo, type PhoneEntry, type PhoneKey, type PhoneSetup } from "../src/saved-phones.ts";
-import { AGENT_PHONE_LINE, OPEN_LEGACY_TIP, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
+import { AGENT_PHONE_LINE, OPEN_LEGACY_TIP, OTHER_PHONES_LABEL, PHONES_LABEL, RENAME_NO_ANSWER, RUNS_OLDER_PAGE, fileAge, openAskNote, openAskTitle, openedHere } from "../src/wasmdroid-text.ts";
 import { fakeLocks, hold, settle } from "./fake-locks.ts";
 import { fakeOpfs } from "./fake-opfs.ts";
 import { saveManifest } from "./save-manifest.ts";
@@ -71,8 +71,8 @@ test('drawerSum: "1 phone, 0.9 GB on this computer. Newest first." and "5 phones
 	assert.equal(drawerSum(5, 6.6e9), "5 phones, 6.6 GB on this computer. Newest first.");
 });
 
-test("savedAgo: just now, 2 minutes, today, yesterday, a date, and a date of another year with its year", () => {
-	const now = new Date("2026-12-17T16:54:00Z"), at = (iso: string) => savedAgo(new Date(iso), now, "UTC");
+test("rowSaved: just now, 2 minutes, today, yesterday, a date, and a date of another year with its year", () => {
+	const now = new Date("2026-12-17T16:54:00Z"), at = (iso: string) => rowSaved(new Date(iso), now, "UTC");
 	assert.equal(at("2026-12-17T16:53:30Z"), "Saved just now");
 	assert.equal(at("2026-12-17T16:53:00Z"), "Saved 1 minute ago");
 	assert.equal(at("2026-12-17T16:52:00Z"), "Saved 2 minutes ago");
@@ -372,4 +372,52 @@ test("askRename: asks on the phones channel and waits for that tab's renamed ans
 	t.mock.timers.tick(3000);
 	assert.equal(await late, false);
 	assert.equal(here!.ls.size, 0);
+});
+
+test("drawer: every row action of v12 (Open, Open in a new tab, Rename, Download, Delete) is in Saved phones and Other phones", () => {
+	const src = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
+	// One list in the Phones panel: Saved phones before Start, Other phones once Android runs; one Row for both.
+	assert.deepEqual([PHONES_LABEL, OTHER_PHONES_LABEL], ["Saved phones", "Other phones"]);
+	assert.match(src, /\{landing \? PHONES_LABEL : OTHER_PHONES_LABEL\}/);
+	assert.equal(src.split("<Row ").length - 1, 1, "the same row in both");
+	const row = src.slice(src.indexOf("function Row("), src.indexOf("export function PhonesToast("));
+	// Open: here, Start this one before Start, another tab's (its lock read again) and another release's page; Open in a
+	// new tab: a link to a tab of its own.
+	for (const t of ["here", "start", "new-tab", "release", "toast", "none"]) assert.ok(row.includes(`target === "${t}"`), t);
+	assert.match(row, /\{target === "new-tab" && <a className="btn btn-sm ph-open" href=\{openHref\(location\.pathname, row\.key\.v, row\.key\.id\)\} target="_blank" rel="noopener">\{OPEN_LABEL\}<\/a>\}/);
+	// Rename (the name a field in place), Download and Delete (its question in the row) on every row.
+	for (const [cls, label] of [["ph-rename", "RENAME_LABEL"], ["ph-dl", "DOWNLOAD_LABEL"], ["ph-del", "DELETE_LABEL"]] as const)
+		assert.match(row, new RegExp(`className="cc-link ${cls}"[\\s\\S]*?\\b${label}\\}`), cls);
+	assert.match(row, /className="ph-ask" role="group" aria-label=\{DELETE_LABEL\}/);
+	assert.match(row, /className="field ph-input"/);
+	// What Open does per row, for a running page (Other phones) and the landing (Saved phones).
+	const r = (run: DrawerRow["run"], v: "17" | "16" = "17"): DrawerRow =>
+		({ key: { v, id: A }, name: "x", made: null, bytes: null, setup: "", apps: null, run, unreadable: null, release: "this", href: null, known: true });
+	const saved = { v: "17" as const, saved: true };
+	assert.deepEqual(
+		[openTarget(r(""), saved, "this"), openTarget(r("", "16"), saved, "this"), openTarget(r(""), saved, "other"), openTarget(r("other"), saved, "this")],
+		["here", "new-tab", "release", "toast"]);
+	assert.deepEqual([openTarget(r(""), saved, "this", true), openTarget(r("", "16"), saved, "this", true)], ["start", "new-tab"]);
+});
+
+test("status: the save state is this phone's last save: its row's time, or a newer save card's; never another phone's", () => {
+	const tab = { n: 1, v: "17" as const, id: A, name: "x", saved: true };
+	const rowOf = (id: string, made: string | null): DrawerRow =>
+		({ key: { v: "17", id }, name: id, made, bytes: null, setup: "", apps: null, run: "", unreadable: null, release: "this", href: null, known: true });
+	const groups = [{ v: "17" as const, rows: [rowOf(B, "2026-12-29T11:00:00Z"), rowOf(A, "2026-12-29T09:30:00Z")] }];
+	const at = (s: Partial<Parameters<typeof tabSavedAt>[0]>) => tabSavedAt({ tab, phones: { groups, toast: null }, savedCard: null, ...s });
+	assert.equal(at({}), Date.parse("2026-12-29T09:30:00Z"), "a continued phone: the age of its save");
+	assert.equal(at({ savedCard: { bytes: 1, made: "2026-12-29T10:15:00Z" } }), Date.parse("2026-12-29T10:15:00Z"), "a save of this tab before the rows are listed again");
+	assert.equal(at({ tab: { ...tab, saved: false } }), null, "not saved");
+	assert.equal(at({ tab: null }), null);
+	assert.equal(at({ phones: { groups: [], toast: null } }), null, "no time known yet: not saved, never a bare saved");
+	assert.equal(at({ tab: { ...tab, v: "16" } }), null, "the same id of another version is another phone");
+});
+
+test("drawer: Saved phones is folded while there are none, open with phones unless folded by hand", () => {
+	assert.deepEqual([foldOpen(null, 0), foldOpen(null, 2), foldOpen(false, 2), foldOpen(true, 0)], [false, true, false, true]);
+	const src = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
+	assert.match(src, /const open = foldOpen\(hand, rows\.length\);/);
+	assert.match(src, /<button type="button" className="b-fold" aria-expanded=\{open\} aria-controls="phones-drawer-body" onClick=\{\(\) => setHand\(!open\)\}>/);
+	assert.match(src, /<div id="phones-drawer-body" className="b-drawer-body" hidden=\{!open\}>/);
 });

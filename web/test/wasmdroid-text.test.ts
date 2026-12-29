@@ -5,7 +5,7 @@
 //
 //   node --test web/test/wasmdroid-text.test.ts
 import test from "node:test";
-import { lanLine } from "../src/wasmdroid-text.ts";
+import { lanLine, savedAgo } from "../src/wasmdroid-text.ts";
 import {
 	ABOUT_AI, RELAY_AI, RELAY_AI_TITLE, ADB_CHECKING, ADB_CHECK_AGAIN, ADB_RELAY_NONE, ADB_RELAY_OLD, ADB_RELAY_RUNNING, AI_BROWSER, AI_GO_ON, AI_LABEL, AI_LINK_NOTE, AI_LINK_TIP, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NET,
 	AI_NET_NOW, AI_NOW, AI_NO_STEPS, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART, AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OTHER, AI_OWN_NOTE, AI_OWN_PHONES, AI_SEES, AI_SEES_TEXT,
@@ -20,12 +20,12 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { ANDROID_VERSION, APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, WEBGL2_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, WEBGL2_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phoneStays, roomLine, savedStay, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
-	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, WELCOME_ASK, WELCOME_TITLE, continueFailed,
-	BAD_MEMORY, fullBootNote, memoryHint, deleteSavedLine, deleteSavesLine, welcomeFacts,
+	CONTINUE_LABEL, DELETED_SAVE_KEPT, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, OTHER_TAB_SAVED, START_NEW_LABEL, continueFailed,
+	BAD_MEMORY, fullBootNote, memoryHint, deleteSavedLine, deleteSavesLine, recentFacts, thisAndroid,
 } from "../src/wasmdroid-text.ts";
 
 import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
@@ -245,11 +245,9 @@ test("circleWords: with a saved phone to continue, the ring reads Continue", () 
 	assert.equal(circleWords({ kind: "ready" }, now, undefined, { bytes: 570e6 }, false).title, "Start");
 });
 
-test("the welcome card's, the delete confirms' and the other tab's words are the copy's", () => {
-	assert.equal(WELCOME_TITLE, "Welcome back. Your phone is saved in this browser.");
-	assert.equal(welcomeFacts("hallowing-woods-23", "today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "hallowing-woods-23 · today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
-	assert.equal(WELCOME_ASK, "Continue where you left off?");
-	assert.equal(CONTINUE_LABEL, "Continue my phone");
+test("Recent's, the delete confirms' and the other tab's words are the copy's", () => {
+	assert.equal(recentFacts("17", "today 14:02", 1_234_000_000, 4, 1080, 1920), "Android 17 · today 14:02 · 1.2 GB · 4 CPUs · 1080x1920");
+	assert.equal(CONTINUE_LABEL, "Continue");
 	assert.equal(START_NEW_LABEL, "Start a new phone");
 	assert.equal(DELETE_SAVE_LABEL, "Delete save");
 	assert.equal(`${DELETE_SAVE_ASK} ${DELETE_SAVE_NOTE}`, "Delete your saved phone? This cannot be undone.");
@@ -260,7 +258,7 @@ test("the welcome card's, the delete confirms' and the other tab's words are the
 });
 
 test("the local landing and Delete explain memory choices, and allocation failures suggest the smaller size", () => {
-	assert.match(welcomeFacts("river", "today 14:02", 400_000_000, 4, 1080, 1920, "17", 4096), /400 MB · Android 17 · 4 CPUs · 4 GB RAM · 1080x1920/);
+	assert.equal(recentFacts("17", "today 14:02", 400_000_000, 4, 1080, 1920, 4096), "Android 17 · today 14:02 · 400 MB · 4 CPUs · 4 GB RAM · 1080x1920");
 	assert.match(BAD_MEMORY, /memory=2048.*memory=3072.*memory=4096/);
 	assert.match(memoryHint(4096), /4096 MiB.*\?memory=2048.*new phone/);
 	assert.match(memoryHint(4096, true), /4096 MiB.*stays saved.*\?memory=2048.*new phone/);
@@ -293,9 +291,9 @@ test("canDelete: only a download kept in storage", () => {
 	assert.equal(canDelete(undefined), false);
 });
 
-test("the requirements carry no download size; the Android row names its version", () => {
+test("the requirements carry no download size; This phone's Android fact names its version", () => {
 	assert.doesNotMatch(REQS, /GB|MB/);
-	assert.equal(ANDROID_VERSION, "17 · LineageOS 24");
+	assert.equal(thisAndroid("17", "full"), "17 · LineageOS 24");
 });
 
 test("downloadRow: files kept in storage say so; else (none yet, or memory only) the visit's size once known, else nothing", () => {
@@ -1214,9 +1212,9 @@ test("the About sheet's Aurora note says unofficial and links Legal", () => {
 	assert.ok(src.includes("href={SITE.legal}"));
 });
 
-test("welcomeFacts names the version", () => {
-	assert.equal(welcomeFacts("quiet-river-07", "today 14:02", 1_234_000_000, 4, 1440, 2560, "16"), "quiet-river-07 · today 14:02 · 1.2 GB · Android 16 · 4 CPUs · 1440x2560");
-	assert.match(welcomeFacts("quiet-river-07", "yesterday 09:00", 1, 4, 1440, 2560, "15"), / · Android 15 · /);
+test("recentFacts names the version first", () => {
+	assert.equal(recentFacts("16", "today 14:02", 1_234_000_000, 4, 1440, 2560), "Android 16 · today 14:02 · 1.2 GB · 4 CPUs · 1440x2560");
+	assert.match(recentFacts("15", "yesterday 09:00", 1, 4, 1440, 2560), /^Android 15 · /);
 });
 
 test("the note of each version", () => {
@@ -1238,7 +1236,6 @@ test("LEAD and HOW name the version", () => {
 	// 17's are the words of the page before the switch.
 	assert.equal(leadText("17"), "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
 	assert.deepEqual(howSteps("17"), ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
-	assert.equal(ANDROID_VERSION, "17 · LineageOS 24");
 });
 
 test("the Screen note, with and without minutes, at 4 and 8 CPUs", () => {
@@ -1370,10 +1367,6 @@ test("the Save card's texts and savedAs are the copy's", () => {
 test("tabTitle: hallowing-woods-23 · Android 17", () => {
 	assert.equal(tabTitle("hallowing-woods-23", "17"), "hallowing-woods-23 · Android 17");
 	assert.equal(tabTitle("game host", "15"), "game host · Android 15");
-});
-
-test("welcomeFacts: the name first", () => {
-	assert.equal(welcomeFacts("game host", "today 14:02", 1_234_000_000, 4, 1080, 1920, "17"), "game host · today 14:02 · 1.2 GB · Android 17 · 4 CPUs · 1080x1920");
 });
 
 test("lanLine: On the LAN as the tab's address", () => {
@@ -1601,4 +1594,19 @@ test("texts: the Phone row's notes, the memory words and the AI cards' Android l
 	assert.equal(t.cardAndroid("17"), "Android 17");
 	assert.equal(t.cardAndroid("17", true), "Android 17 Lite");
 	assert.equal(t.cardAndroid("16", true), "Android 16", "only 17 has a lite phone");
+});
+
+test("status: savedAgo's texts", () => {
+	const now = Date.parse("2026-12-29T12:00:00Z"), ago = (s: number) => savedAgo(now, now - s * 1000);
+	assert.equal(savedAgo(now, null), "not saved");
+	assert.equal(ago(0), "saved just now");
+	assert.equal(ago(59), "saved just now");
+	assert.equal(ago(60), "saved 1 min ago");
+	assert.equal(ago(5 * 60 + 30), "saved 5 min ago");
+	assert.equal(ago(59 * 60 + 59), "saved 59 min ago");
+	assert.equal(ago(2 * 3600), "saved 2 h ago");
+	assert.equal(ago(23 * 3600 + 59 * 60), "saved 23 h ago");
+	assert.equal(ago(3 * 86400 + 7200), "saved 3 d ago");
+	// A clock that went back since the save: just now, never a negative age.
+	assert.equal(savedAgo(now, now + 5000), "saved just now");
 });
