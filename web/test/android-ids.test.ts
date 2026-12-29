@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Guard: every element id the android page's scripts and tests take is rendered by a component, and the
-// ids the restore check needs are rendered exactly once; #cpus stays a native select and #fb the one canvas. Reads the
-// sources as text (Node cannot load .tsx).
+// ids the restore check needs are rendered exactly once; #cpus stays a native select and #fb the one canvas; no
+// element android.ts gives a property handler has a React onClick or onChange. Reads the sources as text (Node cannot
+// load .tsx).
 //
 //   node --test web/test/android-ids.test.ts
 import test from "node:test";
@@ -1018,6 +1019,69 @@ test("ids: #row-power, #power-menu, #power-lock, #power-restart, #row-off render
 	}
 	assert.equal(mountedWhy("PowerKey"), null);
 	assert.deepEqual(elementsNamed("PowerKey").map(([f]) => f), ["Stage.tsx"]);
+});
+
+/** The ids android.ts gives a handler by property: `$("…").onclick = …` and the like, or through a const it took them into. */
+function propertyHandled(src: string): string[] {
+	const out = new Set(all([src], /\$(?:<[^>]+>)?\("([\w-]+)"\)\.on[a-z]+ = /g));
+	const taken = new Map<string, string[]>();
+	for (const m of src.matchAll(/\bconst (\w+) = \$(?:<[^>]+>)?\("([\w-]+)"\);/g)) taken.set(m[1]!, [...(taken.get(m[1]!) ?? []), m[2]!]);
+	for (const v of all([src], /\b(\w+)\.on[a-z]+ = /g)) for (const id of taken.get(v) ?? []) out.add(id);
+	return [...out].sort();
+}
+/** The React props that clash with a property handler: React sets the onclick of an element with an onClick (react-dom 19 setProp). */
+const REACT_HANDLERS = ["onClick", "onChange"];
+const jsxAttrs = (el: Node) => (el.attributes as Node[]).filter((a) => a.type === "JSXAttribute");
+const attrName = (a: Node) => (a.name as Node).name as string;
+/** In component `c`, the element it renders with id={id}: the props its React handlers come from, or why it has another. */
+function idElementProps(c: string): string[] | string {
+	for (const f of componentFiles) {
+		const { parents } = ast(f);
+		const nodes = [...parents.keys()];
+		const def = nodes.find((n) => (n.type === "FunctionDeclaration" && (n.id as Node | null)?.name === c)
+			|| (n.type === "VariableDeclarator" && (n.id as Node).name === c && FUNCTIONS.has((n.init as Node | null)?.type ?? "")));
+		if (!def) continue;
+		const fn = def.type === "FunctionDeclaration" ? def : (def.init as Node);
+		const body = fn.body as Node, param = (fn.params as Node[])[0];
+		const props = param?.type === "ObjectPattern" ? (param.properties as Node[]).map((p) => (p.key as Node | undefined)?.name as string) : [];
+		const ids = nodes.filter((n) => n.type === "JSXAttribute" && attrName(n) === "id" && n.start >= body.start && n.end <= body.end
+			&& ((n.value as Node | null)?.expression as Node | undefined)?.name === "id");
+		if (ids.length !== 1) return `<${c}> renders id={id} ${ids.length} times`;
+		const from: string[] = [];
+		for (const a of jsxAttrs(parents.get(ids[0]!)!).filter((a) => REACT_HANDLERS.includes(attrName(a)))) {
+			const e = (a.value as Node | null)?.expression as Node | undefined;
+			if (e?.type !== "Identifier" || !props.includes(e.name as string)) return `<${c}>'s element with the id has an ${attrName(a)} of its own`;
+			from.push(e.name as string);
+		}
+		return from;
+	}
+	return `<${c}> is defined in no component file`;
+}
+/** Why an element that renders id `id` has a React onClick or onChange, or a component is passed the prop of one (null: none). */
+function reactHandlerWhy(id: string): string | null {
+	const at = idAttrs(id);
+	if (at.length === 0) return `#${id} is rendered nowhere`;
+	for (const [f, attr] of at) {
+		const el = ast(f).parents.get(attr)!, tag = (el.name as Node).name as string, given = jsxAttrs(el).map(attrName);
+		const own = given.filter((n) => REACT_HANDLERS.includes(n));
+		if (own.length) return `#${id} in ${f}: <${tag}> has ${own.join(", ")}`;
+		if (!/^[A-Z]/.test(tag)) continue;
+		const props = idElementProps(tag);
+		if (typeof props === "string") return `#${id} in ${f}: ${props}`;
+		const passed = given.filter((n) => props.includes(n));
+		if (passed.length) return `#${id} in ${f}: <${tag}> is passed ${passed.join(", ")}, its element's handler`;
+	}
+	return null;
+}
+
+test("ids: no element android.ts gives a property handler (onclick, onchange and the like) has a React onClick or onChange", () => {
+	// React sets the onclick of an element with an onClick, which would undo android.ts's; a component (AdvancedRow,
+	// PowerItem) passes the prop it is given on, so none is passed at the call site of such an id.
+	const handled = propertyHandled(readFileSync(`${web}src/android.ts`, "utf8"));
+	for (const id of ["row-power", "power-lock", "row-off", "row-save", "sync", "save"]) assert.ok(handled.includes(id), `${id} in ${handled.join(" ")}`);
+	assert.deepEqual(handled.map(reactHandlerWhy).filter(Boolean), []);
+	assert.deepEqual(idElementProps("AdvancedRow"), ["onClick"]);
+	assert.deepEqual(idElementProps("PowerItem"), ["onPick"]);
 });
 
 test("names: the rail is Panels, the side panel its own name; the top bar's links are About, Source, What's new", () => {

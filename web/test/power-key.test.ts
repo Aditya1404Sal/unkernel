@@ -99,11 +99,7 @@ test("power: #row-off is rendered once, in the power menu, and This phone's Adva
 	assert.match(page(), /\$\("row-off"\)\.onclick = stop;/);
 	assert.match(page(), /const NEEDS_MACHINE = \[[^\]]*"row-off"/);
 	for (const patch of [{}, { ended: true }, { runningSince: null }, { saving: true }]) assert.equal(powerItems({ ...running(), ...patch }).find((i) => i.id === "off")?.enabled, true);
-	// And no React onClick on the items android.ts wires: React sets the onclick of a button that has one (react-dom 19
-	// setProp), which would undo android.ts's. Only Restart, which android.ts leaves alone, has one.
-	assert.match(part("PowerKey.tsx"), /className="b-menu-item" title=\{note\} disabled=\{!item\.enabled \|\| undefined\} onClick=\{onPick\}>/);
-	assert.deepEqual([...menu().matchAll(/<PowerItem id="([\w-]+)"[^\n]*onPick=/g)].map((m) => m[1]), ["power-restart"]);
-	assert.ok(!/<button ref=\{keyRef\} id="row-power"[^>]*onClick/.test(part("PowerKey.tsx")), "the key's press is android.ts's");
+	// No React onClick on the items android.ts wires: android-ids.test.ts checks every id android.ts gives a handler.
 });
 
 test("power: a press counts as the person's act, as Back does", () => {
