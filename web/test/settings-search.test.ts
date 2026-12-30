@@ -101,6 +101,10 @@ test("settings: Delete download shows only on the version this tab runs", (t) =>
 	const row = (v: string) => new RegExp(`data-row="download-${v}"[\\s\\S]*?</div>`).exec(html)?.[0] ?? "";
 	assert.ok(row("17").includes('id="settings-delete-download"') && row("17").includes("Android 17 download") && row("17").includes("412 MB"), "this tab's: what Delete download says");
 	assert.ok(row("15").includes("388 MB") && !row("15").includes("<button"));
+	// A trash icon at the row's end, its name for screen readers and the pointer's tip.
+	assert.match(row("17"), /<button id="settings-delete-download" type="button" class="b-btn small b-set-trash" aria-label="Delete download" title="Delete download"><svg [^>]*>[\s\S]*?<\/svg><\/button>/);
+	// The search field has its magnifier before it, in one box.
+	assert.match(html, /<span class="b-search-box"><svg [^>]*>[\s\S]*?<\/svg><input type="search" class="field b-search"/);
 	assert.ok(!html.includes('id="delete-download"'), "This phone's Advanced keeps the id");
 	androidUi.set(LANDS);
 	assert.ok(!draw().includes("settings-delete-download"), "no phone runs");

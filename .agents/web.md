@@ -2989,12 +2989,14 @@ panel's rows, tiles and settings with their components.
     when the Crashes tab shows, and no crash opens the panel by itself.
     Logcat (`LogPane.tsx`): the live line with its app, the filter, Pause
     and Clear over the picked app's lines. Crashes (`CrashesPane.tsx`): the
-    picked app's crashes listed at the left (each one's exception, signal or
-    "Not responding" over its app and time), the other apps' under one fold
+    picked app's crashes listed at the left (each one's exception, its root
+    cause, the last "Caused by:", where it has one; a signal or "Not
+    responding" over its app and time; `crashTitle`), the other apps' under one fold
     "Other apps · N", every crash while no app is picked; the open one's
     text at the right (stacked, the list over the text), its exception
     line red and the app's own frames (`ownLine`: Java frames in its
-    package, native ones in its installed code) on a soft yellow, with Copy
+    package, native ones in its installed code) on a soft yellow, the first
+    of them scrolled into view as it opens (`showFirstOwn`), with Copy
     and Download full log. Each showing opens the newest listed, and while
     the tab shows the open one stays (a newer crash joins the list, not its
     place); Down and Up move along the list. In the phone layout the tab row
@@ -3188,8 +3190,10 @@ panel's rows, tiles and settings with their components.
     open to show Camera (`filesDcimOpen`; closing it closes an open
     Camera); its Get as .zip is Camera's. A hover or the focus on a row
     shows Get on a file and Get as .zip on a folder that holds files over
-    its size (always shown where nothing hovers; an empty folder has
-    none); a running one stays shown, reading "Getting…" (`aria-busy`,
+    its size (a file's name then ends before it; the row has a hairline
+    ring; always shown where nothing hovers, and with a coarse pointer
+    Get as .zip is its icon, its name for screen readers; an empty folder
+    has none); a running one stays shown, reading "Getting…" (`aria-busy`,
     `filesZip`). The room left and the
     keep note are under the tree; the drop area `#files-drop` ("Drop
     files here · They go to Download · or choose files") is at the foot.
@@ -3260,8 +3264,8 @@ panel's rows, tiles and settings with their components.
     `lanPhones()` never counts this tab's own phone as another tab's, and
     until the tab holds its number, `numbered`, every running one is
     another tab's).
-  - Settings (`SettingsPanel.tsx`): a search over its rows
-    (`settings-search.ts` `settingsMatch`: case and accents ignored, every
+  - Settings (`SettingsPanel.tsx`): a search over its rows (a magnifier
+    in the field, its text in the sans; `settings-search.ts` `settingsMatch`: case and accents ignored, every
     word starts a word of the row's `SETTINGS_WORDS`; rows are hidden, never
     unmounted, and Esc in the field clears it). Then Phone: Android (the
     version switch where more than one version is served; a pick asks first,
@@ -3277,7 +3281,8 @@ panel's rows, tiles and settings with their components.
     This browser: each
     served version's download with its size (`storedBytes`, read while the
     panel shows; the running one's as Delete download counts it, with
-    `#settings-delete-download`, which opens This phone's Advanced and presses
+    `#settings-delete-download`, a trash icon named Delete download at the
+    row's end, which opens This phone's Advanced and presses
     `#delete-download`), the saved phones' total, and before Start Delete
     everything `#delete` with its question and `#download-first`. Help:
     Keyboard shortcuts (with its key, ⌘/ or Ctrl+/; it opens the shortcuts

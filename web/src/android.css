@@ -410,8 +410,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
 .android-fresh:hover { filter: brightness(1.1); }
 .android-circle-words { font-size: clamp(12px, 5cqw, 14px); line-height: 1.45; color: #cfd6de; text-wrap: balance; }
-.android-textbtn { background: none; border: 0; padding: 2px 4px; font-size: 12px; color: #9aa4b2; text-decoration: underline; cursor: pointer; }
-.android-textbtn:hover { color: #e8eaed; }
+.android-textbtn { background: none; border: 0; padding: 2px 4px; font-size: 12px; color: var(--color-muted); text-decoration: underline; cursor: pointer; }
+.android-textbtn:hover { color: var(--color-fg); }
 .android-delete { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; font-size: 12px; color: #cfd6de; }
 .android-ts:empty { display: none; }
 .android-copytext { width: 100%; max-width: 32ch; padding: 6px 8px; border: 1px solid #3a424c; border-radius: 6px; background: #12161b; color: #e8eaed; font-size: 12px; text-align: center; }

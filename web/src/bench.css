@@ -279,7 +279,7 @@
 #android .b-tree, #android .b-tree ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 #android .b-tree { margin: -4px -6px 0; }
 #android .b-tree-row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
-#android .b-tree-row:is(:hover, :focus-within) { background: var(--sub-2); }
+#android .b-tree-row:is(:hover, :focus-within) { background: var(--sub-2); box-shadow: inset 0 0 0 1px var(--line); }
 #android :is(.b-tree-row, .b-tree-note)[data-depth="1"] { padding-left: 24px; }
 #android :is(.b-tree-row, .b-tree-note)[data-depth="2"] { padding-left: 42px; }
 #android .b-tree-row svg { flex: none; color: var(--dim); }
@@ -298,6 +298,8 @@
 	#android .b-tree-get { position: absolute; top: 50%; right: 4px; translate: 0 -50%; }
 	#android .b-tree-row:not(:hover, :focus-within) .b-tree-get:not([aria-busy="true"]) { opacity: 0; pointer-events: none; }
 	#android .b-tree-row:is(:hover, :focus-within) .b-tree-size:has(+ .b-tree-get) { visibility: hidden; }
+	/* A file's name ends before Get, not under it. */
+	#android .b-tree-row:is(:hover, :focus-within) > .b-tree-file:has(+ .b-tree-get) { padding-right: 56px; }
 }
 #android .b-files-notes { display: flex; flex-direction: column; gap: 4px; }
 #android .b-files-drop {
@@ -624,6 +626,9 @@
 	#android .b-side .b-seg > * { min-width: var(--hit); justify-content: center; }
 	#android .b-tools > .b-tool { width: var(--hit); height: var(--hit); }
 	#android .b-tree .b-tree-row { min-height: var(--hit); padding-block: 0; }
+	/* Get as .zip beside a folder is its icon (its name for screen readers), so the folder's name keeps the room. */
+	#android .b-tree-row:not([data-kind="file"]) > .b-tree-get { width: var(--hit); padding: 0; justify-content: center; }
+	#android .b-tree-row:not([data-kind="file"]) .b-tree-get-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	#android .b-tree-row > .b-tree-fold { align-self: stretch; }
 	#android .b-files-drop .b-files-choose { display: inline-flex; align-items: center; min-height: var(--hit); padding-inline: 4px; }
 	#android :is(.b-rec > .b-rec-del, .b-phone-name > .b-pen) { align-items: center; justify-content: center; min-width: var(--hit); min-height: var(--hit); }
@@ -692,11 +697,16 @@
 }
 
 /* Settings: the search, the restart line (amber) and Help's rows. */
-#android #android-settings .b-search { width: 100%; height: 30px; padding: 0 8px; }
+/* The search: a magnifier in the field, its text in the sans like the rows'. */
+#android #android-settings .b-search-box { position: relative; display: block; }
+#android #android-settings .b-search-box > svg { position: absolute; top: 50%; left: 9px; translate: 0 -50%; color: var(--dim); pointer-events: none; }
+#android #android-settings .b-search { width: 100%; height: 30px; padding: 0 8px 0 28px; font: 400 12px/1 var(--font-sans); }
 /* A row's control wraps to the end; a rule only between rows in view, as a search hides some. */
 #android #android-settings .cc-card-row { flex-wrap: wrap; border-top: 0; }
 #android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row { border-top: 1px solid var(--line); }
-#android #android-settings .cc-card-row > :is(.android-res, .android-textbtn) { margin-left: auto; }
+#android #android-settings .cc-card-row > :is(.android-res, .android-textbtn, .b-set-trash) { margin-left: auto; }
+/* Delete download: a trash icon at its row's end (its name for screen readers and the pointer's tip). */
+#android #android-settings .b-set-trash { width: 26px; padding: 0; justify-content: center; color: var(--muted); }
 #android #android-settings .b-warn-line { margin: 4px 0; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn-text); font-size: 11.5px; line-height: 1.45; }
 #android #android-settings .b-delete-all { margin-top: 8px; }
 #android #android-settings .b-set-list { display: flex; flex-direction: column; }
@@ -705,6 +715,7 @@
 #android #android-settings div.b-set-row { justify-content: flex-start; cursor: default; }
 @media (pointer: coarse) {
 	#android #android-settings :is(.b-search, .b-set-row, .android-textbtn) { height: auto; min-height: var(--hit); }
+	#android #android-settings .b-set-trash { width: var(--hit); }
 	#android #android-settings .b-seg > * { height: calc(var(--hit) - 4px); padding-inline: 8px; }
 }
 @supports (-webkit-touch-callout: none) { #android #android-settings .b-search { font-size: 16px; } }

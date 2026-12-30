@@ -351,6 +351,9 @@ test("files: a hover or focus on a file shows Get, on a folder Get as .zip", asy
 	const hover = /@media \(hover: hover\) \{([^@]*)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(hover, /#android \.b-tree-row:not\(:hover, :focus-within\) \.b-tree-get:not\(\[aria-busy="true"\]\) \{ opacity: 0; pointer-events: none; \}/);
 	assert.ok(!/\.b-tree-get[^{]*\{[^}]*opacity: 0/.test(css.replace(hover, "")), "hidden nowhere else");
+	// Shown over the line, a file's name ends before it; the row under the pointer has the line's inset ring.
+	assert.match(hover, /#android \.b-tree-row:is\(:hover, :focus-within\) > \.b-tree-file:has\(\+ \.b-tree-get\) \{ padding-right: 56px; \}/);
+	assert.match(css, /\n#android \.b-tree-row:is\(:hover, :focus-within\) \{ background: var\(--sub-2\); box-shadow: inset 0 0 0 1px var\(--line\); \}/);
 	assert.ok(!/\.b-tree-get(:not\(\[[^\]]*\]\))?\s*\{[^}]*(display: none|visibility: hidden)/.test(css), "never out of the tab order");
 	assert.equal(GET_LABEL, "Get");
 	assert.equal(GET_ZIP_LABEL, "Get as .zip");

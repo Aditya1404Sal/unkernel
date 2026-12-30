@@ -92,7 +92,7 @@ function FolderRow({ kind, name, c, zip, open, fold, depth, p }: RowProps) {
 			<span className="b-tree-size">{folderLine(c)}</span>
 			{c.count > 0 && (
 				<button type="button" className="b-btn small b-tree-get" aria-label={getFolderLabel(name)} aria-busy={zipping || undefined} disabled={p.off || p.busy}
-					onClick={() => filesApi()?.saveAll(zip)}><ZipIcon size={12} stroke={1.8} />{zipping ? GETTING_LABEL : GET_ZIP_LABEL}</button>
+					onClick={() => filesApi()?.saveAll(zip)}><ZipIcon size={12} stroke={1.8} /><span className="b-tree-get-t">{zipping ? GETTING_LABEL : GET_ZIP_LABEL}</span></button>
 			)}
 		</div>
 	);

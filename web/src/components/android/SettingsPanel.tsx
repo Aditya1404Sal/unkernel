@@ -21,7 +21,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import type { Variant } from "../../wasmdroid-visit.ts";
 import { SITE } from "../../wasmdroid.ts";
-import { ChevronIcon } from "../icons.tsx";
+import { ChevronIcon, SearchIcon, TrashIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { CpuSeg } from "./CpuSeg.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
@@ -122,8 +122,9 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 	const nothing = !phoneGroup && !browserGroup && !helpGroup;
 	return (
 		<>
-			<input type="search" className="field b-search" aria-label={SETTINGS_SEARCH_LABEL} placeholder={SETTINGS_SEARCH_LABEL} value={q}
-				onChange={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => searchKey(e, q, () => setQ(""))} />
+			<span className="b-search-box"><SearchIcon size={13} />
+				<input type="search" className="field b-search" aria-label={SETTINGS_SEARCH_LABEL} placeholder={SETTINGS_SEARCH_LABEL} value={q}
+					onChange={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => searchKey(e, q, () => setQ(""))} /></span>
 			<p className="android-pop-note" role="status" hidden={!nothing}>{nothing && settingsNone(q)}</p>
 			<Group title={PHONE_LABEL} hidden={!phoneGroup}>
 				<div className="cc-card">
@@ -168,7 +169,8 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 						<div key={d.v} className="cc-card-row" data-row={`download-${d.v}`} hidden={!download(d)}>
 							<span>{downloadName(d.v)}</span>
 							<span className="b-mono">{sizeText(d.bytes)}</span>
-							{d.here && <button id="settings-delete-download" type="button" className="android-textbtn" onClick={deleteDownload}>{DELETE_DOWNLOAD_LABEL}</button>}
+							{d.here && <button id="settings-delete-download" type="button" className="b-btn small b-set-trash" aria-label={DELETE_DOWNLOAD_LABEL} title={DELETE_DOWNLOAD_LABEL}
+								onClick={deleteDownload}><TrashIcon size={13} /></button>}
 						</div>
 					))}
 					<div className="cc-card-row" data-row="saved" hidden={!show.saved}><span>{SAVED_PHONES_ROW}</span><span className="b-mono">{savedTotal(saved.length, saved.reduce((n, r) => n + (r.bytes ?? 0), 0))}</span></div>

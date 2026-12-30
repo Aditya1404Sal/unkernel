@@ -1662,6 +1662,12 @@ test("crashes: a crash's name in the list, the tab's name, the empty list's line
 	assert.equal(title("crash", "java.lang.Throwable"), "Throwable");
 	assert.equal(title("crash", "dev.debug.check.Main$BadStateException: no state"), "Main$BadStateException");
 	for (const head of ["FATAL EXCEPTION: main", "dev.debug.check.Main$Boom: thrown", ""]) assert.equal(title("crash", head), "Crash", head);
+	// With the text: the root cause, the last "Caused by:" (as "Unable to start activity" wraps the app's own exception).
+	const wrapped = ["java.lang.RuntimeException: Unable to start activity ComponentInfo{dev.debug.check/dev.debug.check.Main}", "\tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4000)",
+		"Caused by: java.lang.IllegalStateException: wrapped", "\tat dev.debug.check.Main.a(Main.java:3)", "  Caused by: java.lang.NullPointerException: Attempt to read", "\tat dev.debug.check.Main.b(Main.java:9)"].join("\n");
+	assert.equal(crashTitle({ kind: "crash", head: wrapped.split("\n")[0]!, text: wrapped }), "NullPointerException");
+	assert.equal(crashTitle({ kind: "crash", head: "java.lang.IllegalStateException: x", text: "java.lang.IllegalStateException: x\n\tat a.B.c(B.java:1)" }), "IllegalStateException", "no cause: the head");
+	assert.equal(crashTitle({ kind: "native", head: "signal 6 (SIGABRT)", text: "Caused by: java.lang.Error" }), "Native crash · SIGABRT", "a native crash keeps its signal");
 	// A native crash: its signal, if the head names one; a phone that does not respond: its kind.
 	assert.equal(title("native", "Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0"), "Native crash · SIGSEGV");
 	assert.equal(title("native", "signal 6 (SIGABRT), code -1 (SI_QUEUE)"), "Native crash · SIGABRT");

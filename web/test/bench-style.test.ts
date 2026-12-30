@@ -329,6 +329,11 @@ test("touch: Settings' search, rows and segmented controls keep their target siz
 	const media = /@media \(pointer: coarse\) \{\n\t#android #android-settings ([\s\S]*?)\n\}/.exec(bench)?.[0] ?? "";
 	const coarse = rules(media.slice(media.indexOf("{") + 1));
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn)")?.decls["min-height"], "var(--hit)");
+	// Delete download's icon button: var(--hit) high (the side panel's small buttons') and as wide.
+	const trash = inPanel("android-settings", "div.cc-settings", "div.cc-card", "div.cc-card-row", "button#settings-delete-download.b-btn.small.b-set-trash");
+	for (const prop of ["height", "width"]) touchSized(trash, prop);
+	// The search's text is the sans, as the rows' (the page's fields are mono).
+	assert.equal(winner(inPanel("android-settings", "span.b-search-box", "input.field.b-search[type=search]"), "font")?.decls.font, "400 12px/1 var(--font-sans)");
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .b-seg > *")?.decls.height, "calc(var(--hit) - 4px)");
 });
 
@@ -382,6 +387,11 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	touchSized(row(), "min-height");
 	assert.equal(placed.find((r) => r.coarse && r.sel === "#android .b-tree-row > .b-tree-fold")?.decls["align-self"], "stretch", "a folder's fold is its row's height");
 	touchSized(row("button.b-btn.small.b-tree-get"), "height");
+	// Beside a folder, Get as .zip is its icon, a touch target square, its words for screen readers only.
+	const folder = inPanel("files-panel", "ul.b-tree", "li", "div.b-tree-row[data-kind=folder]", "button.b-btn.small.b-tree-get");
+	touchSized(folder, "width");
+	assert.equal(winner(fakeAt("html", "div#android", "aside#android-side.b-side", "section#files-panel.b-panel", "div.b-panel-body", "ul.b-tree", "li", "div.b-tree-row[data-kind=folder]", "button.b-btn.small.b-tree-get", "span.b-tree-get-t"), "clip-path")?.decls["clip-path"], "inset(50%)");
+	assert.equal(winner(inPanel("files-panel", "ul.b-tree", "li", "div.b-tree-row[data-kind=file]", "button.b-btn.small.b-tree-get", "span.b-tree-get-t"), "clip-path"), null, "a file's Get keeps its word");
 	touchSized(inPanel("files-panel", "div#files-drop.b-files-drop", "span", "button.b-files-choose"), "min-height");
 	// Phones before Start: Recent's Continue and Delete (an icon), the version list, New phone's switches, the drawer's fold.
 	const rec = (...parts: string[]) => inPanel("phones-panel", "section#welcome.b-sec", "div.b-rec", ...parts);

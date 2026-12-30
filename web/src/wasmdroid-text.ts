@@ -686,10 +686,13 @@ export const otherAppsLine = (n: number) => `Other apps · ${n}`;
 export const NO_CRASHES = "No crashes.";
 export const noCrashesOf = (a: { pkg: string; label: string | null }) => `No crashes of ${a.label ?? a.pkg}.`;
 export const CRASH_KINDS: Record<CrashKind, string> = { crash: "Crash", native: "Native crash", anr: "Not responding" };
-/** A crash's name in the list: a Java crash's exception class, a native crash's signal, else its kind. */
-export function crashTitle(r: Pick<CrashRow, "kind" | "head">): string {
-	// The head's first word, as java.lang.NullPointerException: its last name, if it names a throwable.
-	if (r.kind === "crash") return /(?:^|\.)([\w$]*(?:Exception|Error|Throwable))$/.exec(r.head.trim().split(/[:\s]/, 1)[0]!.slice(0, 200))?.[1] ?? CRASH_KINDS.crash;
+/** A crash's name in the list: a Java crash's root cause (its last "Caused by:", else its head), a native crash's signal, else its kind. */
+export function crashTitle(r: Pick<CrashRow, "kind" | "head"> & { text?: string }): string {
+	// The line's first word, as java.lang.NullPointerException: its last name, if it names a throwable.
+	if (r.kind === "crash") {
+		const cause = [...(r.text ?? "").matchAll(/^[ \t]*Caused by: ([^:\s]{1,200})/gm)].at(-1)?.[1];
+		return /(?:^|\.)([\w$]*(?:Exception|Error|Throwable))$/.exec(cause ?? r.head.trim().split(/[:\s]/, 1)[0]!.slice(0, 200))?.[1] ?? CRASH_KINDS.crash;
+	}
 	if (r.kind === "native") {
 		const sig = /\b(SIG[A-Z]+)\b/.exec(r.head)?.[1];
 		return sig ? `${CRASH_KINDS.native} · ${sig}` : CRASH_KINDS.native;

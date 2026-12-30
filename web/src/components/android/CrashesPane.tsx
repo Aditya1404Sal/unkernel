@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The bottom panel's Crashes tab (BottomPanel.tsx): the picked app's crashes at the left (the other apps' under one folded
 // row), the open one's text at the right with the app's own lines marked, Copy and Download full log.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { rovingStep } from "../../android-focus.ts";
 import { NATIVE_FRAME, ownLine } from "../../android-logcat.ts";
 import { crashGroups, crashTabShown, debugApi, phoneDebugOf, useAndroidUi, type AppRef, type CrashRow } from "../../android-ui.ts";
@@ -102,8 +102,17 @@ const Crash = memo(function Crash({ row, open, onSel }: { row: CrashRow; open: b
 	);
 });
 
-/** The full text, a line each: the head in the kind's colour, frames indented, the app's own (ownLine) marked. */
+/** Scrolls trace box `b` so its first own frame shows, two lines under the top, if it lies below the box's view. */
+export function showFirstOwn(b: HTMLElement): void {
+	const own = b.querySelector<HTMLElement>(".dbg-own");
+	if (!own) return;
+	const top = own.getBoundingClientRect().top - b.getBoundingClientRect().top;
+	if (top + own.offsetHeight > b.clientHeight) b.scrollTop += top - 2 * own.offsetHeight;
+}
+
+/** The full text, a line each: the head in the kind's colour, frames indented, the app's own (ownLine) marked; opened, it shows the first own frame. */
 function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | null> }) {
+	useLayoutEffect(() => { if (box.current) showFirstOwn(box.current); }, [row.id, box]);
 	const lines = row.text.split("\n");
 	const headAt = row.head ? lines.findIndex((l) => l.includes(row.head)) : -1;
 	return (

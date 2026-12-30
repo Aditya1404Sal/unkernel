@@ -392,6 +392,17 @@ test("crashes: the app's own lines are marked", async () => {
 	assert.equal(ownLine(`\tat ${pkg}.A.b(A.java:1)`, pkg), true);
 	assert.equal(ownLine(`\tat ${pkg}er.A.b(A.java:1)`, pkg), false);
 	assert.equal(ownLine(`Process: ${pkg}, PID: 1`, pkg), false);
+	// Opened, the text shows its first own frame (two lines under its top) when it lies below the box's view; else it stays.
+	if (!parts.has("CrashesPane")) parts.set("CrashesPane", loadTsx(new URL("../src/components/android/CrashesPane.tsx", import.meta.url)));
+	const { showFirstOwn } = await parts.get("CrashesPane")! as unknown as { showFirstOwn: (b: unknown) => void };
+	const box = (ownTop: number | null) => ({ scrollTop: 0, clientHeight: 200, getBoundingClientRect: () => ({ top: 100 }),
+		querySelector: () => (ownTop === null ? null : { offsetHeight: 16, getBoundingClientRect: () => ({ top: 100 + ownTop }) }) });
+	for (const [ownTop, want] of [[320, 288], [150, 0], [190, 158], [null, 0]] as const) {
+		const b = box(ownTop);
+		showFirstOwn(b);
+		assert.equal(b.scrollTop, want, `own frame at ${ownTop}`);
+	}
+	assert.match(readFileSync(new URL("../src/components/android/CrashesPane.tsx", import.meta.url), "utf8"), /useLayoutEffect\(\(\) => \{ if \(box\.current\) showFirstOwn\(box\.current\); \}, \[row\.id, box\]\);/);
 	// The mark is the soft yellow, in both themes.
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	assert.match(bench, /\n#android \.dbg-own \{[^}]*background: #fffbeb;/);
