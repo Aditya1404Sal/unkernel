@@ -3089,7 +3089,8 @@ panel's rows, tiles and settings with their components.
   (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
   the key pill; `--legal-h` with the stage's padding, its own height on a
   stacked page, not drawn there while a sheet shows; More's foot has it
-  too): `LEGAL_FOOT` (the not-affiliated sentence, word for word as
+  too, `SidePanel.tsx`, drawn in the phone layout only; with a coarse
+  pointer each link's press area is 40 px high and at least as wide): `LEGAL_FOOT` (the not-affiliated sentence, word for word as
   approved; the README has it too) and the links Legal (`SITE.legal`),
   Licences (`SITE.licenses`) and the contact. The Legal page is
   `web/public/legal.html`: static (no script, no outside resource),
@@ -3111,10 +3112,14 @@ panel's rows, tiles and settings with their components.
   40 px; an icon button as wide), and so are the power menu's items; the
   key pill's keys keep their size and the pill its height (chooseBench's
   `NAV_H`): a key's press area is 40 px high, past its own edges. The
-  status bar keeps its 24 px too (`--status-h`, chooseBench's `STATUS_H`):
-  its controls (`#status-box`, `#status-relay`, `#status-save`,
-  `#status-bell`, `#status-keys`) each have a press area 40 px high from
-  the window's foot, reaching 16 px over the bar's top.
+  status bar is 40 px high (`--status-h` is `var(--hit)` there; Page.tsx
+  reads it and chooseBench takes it in place of `STATUS_H`'s 24 px, so the
+  phone gives up that room), its controls (`#status-box`, `#status-relay`,
+  `#status-save`, `#status-bell`, `#status-keys`) fill its height and no
+  press area reaches past it, so none lies over a bottom tab, the rail's
+  Settings or a pane's foot. The screen size switch's items
+  (`.android-res`, Device's and Settings' Screen) are 34 px high, the switch
+  40 px with its track's padding and border.
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
     then Recent (the saved phone's row `#welcome`: its name, its facts,
     `recentFacts()`, Continue `#continue-saved` and Delete save

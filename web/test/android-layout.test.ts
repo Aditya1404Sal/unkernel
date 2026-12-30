@@ -101,6 +101,19 @@ test("bench: the rule's table of windows", () => {
 	assert.deepEqual([phone.h, phone.w], [stackH, (stackH * 9) / 16]);
 });
 
+test("bench: a coarse pointer's status bar (var(--hit), 40 px) takes its room from the phone; Page.tsx measures it", () => {
+	const at = (w: number, h: number, statusH?: number) => chooseBench({ w, h }, S, { panel: true, bottomOpen: false, ...(statusH === undefined ? {} : { statusH }) });
+	// 1180 x 820, a tablet: 820 less 44 + 40 (the bars), 32, 2 x 24, 44 and 28 is 584, 16 px under the 24 px bar's 600.
+	assert.deepEqual([at(1180, 820).phone.h, at(1180, 820, STATUS_H).phone.h, at(1180, 820, 40).phone.h], [600, 600, 584]);
+	assert.equal(at(1440, 900, 40).phone.h, 664);
+	// The side panel's choice counts it too: beside the panel 656 px are left at 1000 px. At 1000 x 1310 the 24 px bar's
+	// tall phone (1090 px, 613 wide) and 48 px do not fit there, the 40 px bar's (1074 px, 604 wide) do; at 1320 neither.
+	assert.deepEqual([at(1000, 1310).side, at(1000, 1310, 40).side], ["overlay", "push"]);
+	assert.deepEqual([at(1000, 1320).side, at(1000, 1320, 40).side], ["overlay", "overlay"]);
+	// Page.tsx: each measure reads the bar's height from #android's --status-h (bench.css: var(--hit) on a coarse pointer).
+	assert.match(tsxSrc("Page.tsx"), /getPropertyValue\("--status-h"\)/);
+});
+
 test("nativeSize: a screen's native size in CSS px is its device pixels over the device pixel ratio", () => {
 	assert.deepEqual(nativeSize({ w: 1080, h: 1920 }, 2), { w: 540, h: 960 });
 	assert.deepEqual(nativeSize({ w: 1440, h: 2560 }, 1), { w: 1440, h: 2560 });
@@ -171,7 +184,9 @@ test("bench: android.css and bench.css draw with the rule's numbers", () => {
 	const want: Record<string, number> = {
 		"--rail-w": RAIL_W, "--panel-w": PANEL_W, "--top-h": TOP_H, "--status-h": STATUS_H, "--tabs-h": TABS_H, "--nav-h": NAV_H, "--legal-h": LEGAL_H, "--stage-pad": STAGE_PAD,
 	};
-	for (const [k, v] of Object.entries(want)) assert.equal(wide[k], `${v}px`, k);
+	// (A coarse pointer's block gives --status-h the touch height after it; see the coarse pointer's test.)
+	for (const [k, v] of Object.entries(want)) if (k !== "--status-h") assert.equal(wide[k], `${v}px`, k);
+	assert.match(bench, new RegExp(`\\n#android\\[data-layout="wide"\\] \\{\\n\\t[^}]*--status-h: ${STATUS_H}px;`));
 	// android.css names none of them: bench.css is where they are drawn.
 	for (const k of Object.keys(want)) assert.ok(!css.includes(`${k}:`), k);
 	// The rules the frame draws with: the grid (the rail, the side panel, the stage; the bars; the bottom panel a third of
@@ -215,7 +230,9 @@ test("the legal line: at the stage's foot in the room under the pill, small and 
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	assert.match(bench, /\n#android \.b-stage \.android-legal \{ flex: none; height: calc\(var\(--legal-h\) \+ var\(--stage-pad\)\); margin: 0; padding: 2px 0 0; overflow: hidden; font-size: 10px;/);
 	assert.match(bench, /\n#android \.b-stage \.android-legal p \{ margin: 0 0 2px; text-wrap: balance; \}/);
-	assert.match(bench, /\n#android\[data-layout="stack"\] \.b-stage \.android-legal \{ height: auto;/, "in the phone layout under the phone, as long as it needs");
+	assert.match(bench, /\n#android\[data-layout="stack"\] \.b-stage \.android-legal \{ height: auto; padding-bottom: 8px; \}/, "in the phone layout under the phone, as long as it needs");
+	// There a link's 40 px press area reaches up from the line's foot (its 8 px padding), as the stage clips below it.
+	assert.match(bench, /\n@media \(pointer: coarse\) \{ #android\[data-layout="stack"\] \.b-stage \.android-legal nav a::before \{ inset: auto 0 -8px; height: var\(--hit\); \} \}/);
 });
 test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
 	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });
@@ -1286,10 +1303,15 @@ test("more: What's new, Legal and Licences once each in the phone layout (Help's
 });
 
 test("touch: the sheets' switches and text links have press areas of 40 px", () => {
-	// The adb switch (36 x 20, AdbPane.tsx), as the AI's switch has its own: its ::before reaches 40 x 40 (::after is the knob).
-	assert.match(css, /\n\.dbg-switch::before \{ content: ""; position: absolute; inset: -10px -2px; \}\n/);
+	// The adb switch (36 x 20, AdbPane.tsx), as the AI's switch has its own: on touch its ::before reaches 40 x 40 (::after
+	// is the knob); a mouse presses the switch itself.
+	assert.match(css, /\n@media \(pointer: coarse\) \{ #android \.dbg-switch::before \{ content: ""; position: absolute; inset: -10px -2px; \} \}\n/);
+	assert.ok(!/\n\.dbg-switch::before/.test(css), "no press area past the switch for a mouse");
 	// A text link in a sentence (Debug's adb steps, About's relay line): under a coarse pointer a press area var(--hit) high.
-	assert.match(css, /@media \(pointer: coarse\) \{\n\t\.android-sheet-link \{ position: relative; \}\n\t\.android-sheet-link::before \{ content: ""; position: absolute; inset: calc\(\(100% - var\(--hit\)\) \/ 2\) 0; \}\n\}/);
+	assert.match(css, /@media \(pointer: coarse\) \{\n\t#android \.android-sheet-link \{ position: relative; \}\n\t#android \.android-sheet-link::before \{ content: ""; position: absolute; inset: calc\(\(100% - var\(--hit\)\) \/ 2\) 0; \}\n\}/);
+	// The legal links (under the phone, at More's foot, About's licences): on touch each is a touch target wide and its
+	// press area var(--hit) high, the line keeping its height.
+	assert.match(css, /@media \(pointer: coarse\) \{\n\t#android \.android-legal nav a \{ position: relative; display: inline-flex; justify-content: center; min-width: var\(--hit\); \}\n\t#android \.android-legal nav a::before \{ content: ""; position: absolute; inset: calc\(\(100% - var\(--hit\)\) \/ 2\) 0; \}\n\}/);
 });
 
 test("focus: in the phone layout a list or a sheet whose opener went gives the focus to the tab bar's More", async (t) => {

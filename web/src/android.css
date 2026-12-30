@@ -378,6 +378,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-legal p { margin: 0 0 6px; }
 .android-legal nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .android-legal a { color: var(--color-muted); text-decoration: underline; }
+/* Touch: each link a touch target's width, its press area var(--hit) high (the line keeps its height). */
+@media (pointer: coarse) {
+	#android .android-legal nav a { position: relative; display: inline-flex; justify-content: center; min-width: var(--hit); }
+	#android .android-legal nav a::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+}
 /* The screen size switch: in the column's rows, and in the panel's Screen row once the phone runs. */
 .android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
 .android-res .android-seg-item { height: 24px; font-size: 12px; }
@@ -459,8 +464,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-relay-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .android-sheet-link { background: none; border: 0; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
 @media (pointer: coarse) {
-	.android-sheet-link { position: relative; }
-	.android-sheet-link::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+	#android .android-sheet-link { position: relative; }
+	#android .android-sheet-link::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
 }
 /* Share's Beta badge, for now: a quiet, opaque pill in the accent (its text darker in light, lighter in dark), on the
    label's line, in both layouts (Share clips its own overflow, bench.css .b-row3 .b-btn). */
@@ -611,8 +616,8 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
 	box-shadow: 0 1px 3px rgb(0 0 0 / 35%); transition: translate .15s;
 }
-/* Its press area 40 x 40 (::after is the knob). */
-.dbg-switch::before { content: ""; position: absolute; inset: -10px -2px; }
+/* On touch its press area is 40 x 40 (::after is the knob). */
+@media (pointer: coarse) { #android .dbg-switch::before { content: ""; position: absolute; inset: -10px -2px; } }
 .dbg-switch[aria-checked="true"] { background: var(--color-ok); }
 .dbg-switch[aria-checked="true"]::after { translate: 16px 0; }
 .dbg-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }

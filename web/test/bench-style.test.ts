@@ -349,22 +349,20 @@ const STATUS_CONTROLS = [
 	statusBar("span.b-status-end", "button#status-bell.b-status-item"), statusBar("span.b-status-end", "button#status-keys.b-status-item"),
 ];
 
-test("touch: each status bar control's press area is var(--hit) high, upwards from the window's foot; the status bar does not clip it", () => {
-	for (const el of STATUS_CONTROLS) {
-		touchSized(el, "height", "before");
-		const area = (prop: string) => winner(el, prop, "before");
-		assert.deepEqual(["content", "position", "inset"].map((p) => area(p)?.coarse && area(p)!.decls[p]), ['""', "absolute", "auto 0 0"], el.id);
-		const own = winner(el, "position");
-		assert.ok(own?.coarse && own.decls.position === "relative", `${el.id}: the area is the control's`);
-	}
-	assert.ok(placed.some((r) => r.coarse && reach(r, statusBar()) && r.decls.overflow === "visible"), "the bar lets them out");
-});
-
-test("touch: the status bar keeps its 24 px (android-layout.ts counts on it)", () => {
+test("touch: the status bar is var(--hit) high on a coarse pointer and its controls fill it; no press area reaches past it", () => {
+	// The bar's height is --status-h, which android-layout.ts counts (Page.tsx reads it): a touch target's height.
 	const page = fakeAt("html", "div#android[data-layout=wide]");
-	const coarse = (el: FakeEl, prop: string) => placed.filter((r) => r.coarse && prop in r.decls && !/^(from|to|\d)/.test(r.sel) && reach(r, el)).map((r) => r.sel);
-	assert.deepEqual(coarse(page, "--status-h"), []);
-	for (const el of [statusBar(), ...STATUS_CONTROLS]) for (const prop of ["height", "min-height"]) assert.deepEqual(coarse(el, prop), [], `${el.id || "the bar"}: ${prop}`);
+	const h = winner(page, "--status-h");
+	assert.ok(h?.coarse && h.decls["--status-h"] === "var(--hit)", `${h?.sel} { --status-h: ${h?.decls["--status-h"]} } wins`);
+	assert.equal(decls("#android .b-status").height, "var(--status-h)");
+	for (const el of STATUS_CONTROLS) {
+		assert.equal(winner(el, "height")?.decls.height, "100%", `${el.id}: the bar's height`);
+	}
+	// No area of its own past the bar: over the bottom tabs, the rail's Settings or a pane's foot.
+	assert.deepEqual(placed.filter((r) => /::before/.test(r.sel) && /\.b-status|#status-/.test(r.sel)).map((r) => r.sel), [], "no ::before on the status bar's controls");
+	assert.equal(winner(statusBar(), "overflow")?.decls.overflow, "hidden", "the bar clips what is in it");
+	// The bell is as wide as high.
+	touchSized(STATUS_CONTROLS[3]!, "min-width");
 });
 
 test("touch: the Transfers tab's Cancel keeps its target size", () => {
@@ -400,7 +398,7 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	touchSized(inPanel("phones-panel", "div.b-panel-foot", "a#new-tab-phone.b-btn.small"), "height");
 	// Debug: the app picker, Device's segmented parts (as wide as high), the foot's buttons.
 	touchSized(inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "select.field.h-7.px-2.dbg-pick"), "height");
-	const seg = inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "div.dbg-pane[data-pane=device]", "div.cc-card-row", "div.android-seg", "button.android-seg-item");
+	const seg = inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "div.dbg-pane[data-pane=device]", "div.cc-card-row", "div.android-res", "div.android-seg", "button.android-seg-item");
 	for (const prop of ["height", "min-width"]) touchSized(seg, prop);
 	touchSized(inPanel("debug-panel", "div.b-panel-foot.dbg-foot", "button.b-btn.small.dbg-statusfile"), "height");
 	// Settings' segmented parts: as wide as high.

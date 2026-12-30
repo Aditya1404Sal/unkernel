@@ -531,9 +531,9 @@ let dropped: BenchPanel | null = null;
  * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press); the crossing back
  * opens that panel again while the bottom tab's sheet still shows, no panel is open there, and the panel is on.
  */
-export function setLayout(win: Size, screen: Size) {
+export function setLayout(win: Size, screen: Size, statusH?: number) {
 	const now = androidUi.get(), b = now.bench;
-	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen });
+	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen, statusH });
 	const load = !measured;
 	measured = true;
 	const crossed = now.layout !== layout;

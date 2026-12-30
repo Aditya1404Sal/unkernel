@@ -391,6 +391,8 @@
 #android .b-stage .android-legal p { margin: 0 0 2px; text-wrap: balance; }
 #android .b-stage .android-legal nav { justify-content: center; }
 #android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
+/* Touch: under the phone the links' press areas reach up from the line's foot (the stage clips below it). */
+@media (pointer: coarse) { #android[data-layout="stack"] .b-stage .android-legal nav a::before { inset: auto 0 -8px; height: var(--hit); } }
 /* Not drawn while a sheet shows in the phone layout (More's foot has it), so the phone keeps that room. */
 #android[data-layout="stack"][data-sheet] .b-stage .android-legal { display: none; }
 /* The drop targets (DropTargets.tsx) over the stage while a file drag is over the page: one or two side by side, dashed
@@ -546,12 +548,10 @@
 #android .b-bell-n { font-variant-numeric: tabular-nums; }
 /* The toast is placed in the stage's row, so it starts under the top bar however tall that is. */
 #android .toast { position: absolute; grid-area: stage; top: 8px; }
-/* Touch: the notices' controls and the status bar's. The status bar keeps its height; each control's press area reaches
-   up past it from the window's foot. */
+/* Touch: the notices' controls and the status bar's. The status bar is a touch target's height (android-layout.ts counts
+   --status-h), its controls fill it, so none reaches over the bottom tabs, the rail or a pane's foot. */
 @media (pointer: coarse) {
-	#android .b-status { overflow: visible; }
-	#android .b-status :is(.b-status-box, .b-status-item) { position: relative; }
-	#android .b-status :is(.b-status-box, .b-status-item)::before { content: ""; position: absolute; inset: auto 0 0; height: var(--hit); }
+	#android[data-layout="wide"] { --status-h: var(--hit); }
 	#android #status-bell { justify-content: center; min-width: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }
@@ -619,6 +619,7 @@
 	#android .b-opt .b-seg > * { height: calc(var(--hit) - 4px); }
 	#android .b-drawer > .b-fold { min-height: var(--hit); }
 	#android .dbg-pane[data-pane="device"] .android-seg-item { min-width: var(--hit); justify-content: center; }
+	#android .android-res .android-seg-item { height: calc(var(--hit) - 6px); }
 	#android .b-menu > .b-menu-item { height: var(--hit); }
 	#android .b-nav .b-nav-key { position: relative; }
 	#android .b-nav .b-nav-key::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }

@@ -11,7 +11,8 @@ export const WIDE_MIN_W = 900, WIDE_MIN_H = 560;
 /**
  * The workbench (bench.css): the rail, the side panel, the top bar, the status bar, the bottom panel's tab row; under the
  * phone its keys and the legal line; the stage's padding. Open, the bottom panel takes a third of the height between the
- * top bar and the status bar.
+ * top bar and the status bar. On a coarse pointer the status bar is a touch target's height (--status-h: var(--hit)):
+ * chooseBench takes the bar's height the page measures (statusH).
  */
 export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32, NAV_H = 44, LEGAL_H = 28, STAGE_PAD = 24;
 
@@ -48,13 +49,13 @@ export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone:
  * over the stage's left edge: the panel never takes from the phone, and a tab that opens never moves the stage aside.
  * The phone layout draws the phone its stage holds with no sheet open (an open sheet takes from the stage's height).
  */
-export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean }): Bench {
+export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean; statusH?: number }): Bench {
 	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
 	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) {
 		const room = { w: win.w - 2 * STACK_PAD, h: win.h - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H };
 		return { layout: "stack", side: "overlay", phone: of(phoneHeight(room, screen)) };
 	}
-	const between = win.h - TOP_H - STATUS_H;
+	const between = win.h - TOP_H - (o.statusH ?? STATUS_H);
 	const room = (open: boolean) => (open ? (between * 2) / 3 : between - TABS_H) - 2 * STAGE_PAD - NAV_H - LEGAL_H;
 	const tall = of(Math.max(0, Math.min(screen.h, room(false))));
 	const side = win.w - RAIL_W - PANEL_W > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
