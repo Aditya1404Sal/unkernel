@@ -402,7 +402,26 @@ test("crashes: the app's own lines are marked", async () => {
 		showFirstOwn(b);
 		assert.equal(b.scrollTop, want, `own frame at ${ownTop}`);
 	}
-	assert.match(readFileSync(new URL("../src/components/android/CrashesPane.tsx", import.meta.url), "utf8"), /useLayoutEffect\(\(\) => \{ if \(box\.current\) showFirstOwn\(box\.current\); \}, \[row\.id, box\]\);/);
+	// The pane is hidden until its tab shows (no height): the box scrolls once it has one (a ResizeObserver), once only.
+	const { showFirstOwnOnce } = await parts.get("CrashesPane")! as unknown as { showFirstOwnOnce: (b: unknown) => () => void };
+	const was = globalThis.ResizeObserver;
+	let resized: (() => void) | null = null, stops = 0;
+	globalThis.ResizeObserver = class { constructor(cb: () => void) { resized = cb; } observe() {} unobserve() {} disconnect() { stops++; } } as unknown as typeof ResizeObserver;
+	try {
+		const hidden = { ...box(320), clientHeight: 0 };
+		showFirstOwnOnce(hidden);
+		assert.equal(hidden.scrollTop, 0, "hidden: not yet");
+		hidden.clientHeight = 200;
+		resized!();
+		assert.deepEqual([hidden.scrollTop, stops], [288, 1], "shown: its first own frame, and the wait ends");
+		resized = null;
+		const shown = box(320);
+		showFirstOwnOnce(shown);
+		assert.deepEqual([shown.scrollTop, resized], [288, null], "shown at once: no wait");
+	} finally {
+		globalThis.ResizeObserver = was;
+	}
+	assert.match(readFileSync(new URL("../src/components/android/CrashesPane.tsx", import.meta.url), "utf8"), /useLayoutEffect\(\(\) => \(box\.current \? showFirstOwnOnce\(box\.current\) : undefined\), \[row\.id, box\]\);/);
 	// The mark is the soft yellow, in both themes.
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	assert.match(bench, /\n#android \.dbg-own \{[^}]*background: #fffbeb;/);

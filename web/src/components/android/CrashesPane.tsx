@@ -109,10 +109,24 @@ export function showFirstOwn(b: HTMLElement): void {
 	const top = own.getBoundingClientRect().top - b.getBoundingClientRect().top;
 	if (top + own.offsetHeight > b.clientHeight) b.scrollTop += top - 2 * own.offsetHeight;
 }
+/** showFirstOwn once box `b` has a height: now, or when its hidden pane shows; the function it returns ends the wait. */
+export function showFirstOwnOnce(b: HTMLElement): () => void {
+	if (b.clientHeight > 0) {
+		showFirstOwn(b);
+		return () => {};
+	}
+	const ro = new ResizeObserver(() => {
+		if (b.clientHeight === 0) return;
+		ro.disconnect();
+		showFirstOwn(b);
+	});
+	ro.observe(b);
+	return () => ro.disconnect();
+}
 
 /** The full text, a line each: the head in the kind's colour, frames indented, the app's own (ownLine) marked; opened, it shows the first own frame. */
 function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | null> }) {
-	useLayoutEffect(() => { if (box.current) showFirstOwn(box.current); }, [row.id, box]);
+	useLayoutEffect(() => (box.current ? showFirstOwnOnce(box.current) : undefined), [row.id, box]);
 	const lines = row.text.split("\n");
 	const headAt = row.head ? lines.findIndex((l) => l.includes(row.head)) : -1;
 	return (
