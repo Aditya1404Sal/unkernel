@@ -1686,6 +1686,13 @@ test("ai: the panel holds the switch, the masked link, Copy, the state line, the
 	assert.match(html, />wasmdroid\.dev\/ai#ai=<i [^>]*>••••••••<\/i></);
 	assert.ok(!html.includes(TOKEN.slice(0, 4)) && !html.includes("https://wasmdroid.dev/ai"), "the link's start only, no scheme");
 	assert.equal(html.match(/<details class="ai-fold ai-fold-top"(?! open)[^>]*>/g)?.length, 2, "two folds, both closed");
+	// Copy has its icon before its word; the internet line its globe, the line's subject.
+	assert.match(html, /<button id="ai-copy" type="button" class="b-btn small"><svg [^>]*>[\s\S]*?<\/svg>Copy<\/button>/);
+	assert.match(html, /<p class="b-note ai-net"><svg [^>]*>[\s\S]*?<\/svg>[^<]+<\/p>/);
+	// Every fold's chevron leads its title, nested folds' too.
+	const aiCss = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+	assert.match(aiCss, /\n\.ai-fold-chev \{ order: -1; transition: transform \.15s; \}/);
+	assert.ok(!/ai-fold-top > summary \.ai-fold-chev/.test(aiCss), "one rule for both");
 	assert.ok(html.includes("Waiting for your AI"));
 	assert.equal(html.split("The link ends when you turn this off").length, 2, "said once");
 	assert.ok(html.includes(AI_SEES_TEXT.slice(0, 20).replace(/'/g, "&#x27;")));
@@ -1768,11 +1775,13 @@ test("ai: Copy, pressed, asks the link to copy itself and says Copied, or why no
 	const press = async (field: ReturnType<typeof runHooks>) => {
 		(byId(field.render(), "ai-copy").props.onClick as () => void)();
 		await new Promise((r) => setImmediate(r));
-		return byId(field.render(), "ai-copy").props.children;
+		return said(byId(field.render(), "ai-copy"));
 	};
+	// Its words after its icon (a copy icon, then a check once copied).
+	const said = (b: { props: { children?: unknown } }) => [b.props.children].flat().at(-1);
 	const field = runHooks(LinkField as (p: { link: typeof link }) => null, { link });
 	t.after(() => field.unmount());
-	assert.equal(byId(field.render(), "ai-copy").props.children, COPY_LABEL);
+	assert.equal(said(byId(field.render(), "ai-copy")), COPY_LABEL);
 	assert.equal(await press(field), COPIED_LABEL);
 	assert.deepEqual(asked, ["copy"]);
 	// A clipboard that refuses: a toast says so, and Copy stays.

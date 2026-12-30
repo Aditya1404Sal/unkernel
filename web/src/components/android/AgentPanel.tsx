@@ -18,7 +18,7 @@ import {
 	otherLine, relayNote, setupLines, type HintPart, type LinkWait, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
-import { BotIcon, CheckIcon, ChevronIcon, GlobeIcon, PhonesIcon, SlidersIcon } from "../icons.tsx";
+import { BotIcon, CheckIcon, ChevronIcon, CopyIcon, GlobeIcon, PhonesIcon, SlidersIcon } from "../icons.tsx";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd, startOs } from "./RelaySheet.tsx";
 
@@ -97,17 +97,17 @@ export function LinkField({ link }: { link: LinkUi }) {
 		<>
 			<div className="ai-link">
 				<span className="ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field.replace(/^https?:\/\//, "")}<i aria-label={AI_LINK_HIDDEN}>••••••••</i></span>
-				<button id="ai-copy" type="button" className="b-btn small" onClick={copy}>{copied ? COPIED_LABEL : COPY_LABEL}</button>
+				<button id="ai-copy" type="button" className="b-btn small" onClick={copy}>{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}{copied ? COPIED_LABEL : COPY_LABEL}</button>
 			</div>
 			<p className="b-note">{AI_LINK_NOTE}</p>
 		</>
 	);
 }
 
-/** Where the phone's internet goes, at the panel's foot. */
+/** Where the phone's internet goes, at the panel's foot, after the globe (the line's subject). */
 function Net() {
 	const program = useAndroidUi((s) => agentOf(s).net === "program");
-	return <p className="b-note ai-net">{program ? AI_NET_NOW : AI_NET}</p>;
+	return <p className="b-note ai-net"><GlobeIcon size={14} />{program ? AI_NET_NOW : AI_NET}</p>;
 }
 
 function Sees() {

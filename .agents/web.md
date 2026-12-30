@@ -2928,7 +2928,8 @@ panel's rows, tiles and settings with their components.
     the phone layout the accept card is a sheet instead, `.ai-sheet` in
     `#android`, the one sheet while it shows, `data-accept`)
     and its tap mark on the screen (`TapMark`: each AI tap's place for
-    `TAP_MARK_MS`, from `onTap`), the files portal; Full screen shows `#left`
+    `TAP_MARK_MS`, from `onTap`; a still dot under reduced motion; the
+    strip's focus rings are the ink, its blue only the AI's), the files portal; Full screen shows `#left`
     alone), the phone as large as the room allows at the screen's ratio, at
     most its native size. Before Start the start block (`StartBlock.tsx`) is
     in the screen, over the chosen phone's hatched outline: the version
@@ -3199,9 +3200,11 @@ panel's rows, tiles and settings with their components.
     adb opens Internet at the guide (`openGuideFrom()`, guide-focus.ts),
     whose back link comes back to Debug with the focus on that link
     (`relayBack`).
-  - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy,
-    the link's state line, the folds Set up your agent and What your agent
-    sees, and where the internet goes; a phone the AI opened shows its card.
+  - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy
+    (its copy icon, a check once copied), the link's state line, the folds
+    Set up your agent and What your agent sees (every fold's chevron before
+    its title, nested ones' too), and where the internet goes, after a
+    globe; a phone the AI opened shows its card.
   - Internet (`NetPanel.tsx`): at its top `#net-back`, "Back to Debug" or
     "Back to About" while the relay guide was opened from Debug's adb link
     or About's (`openRelayGuide()` with `relayBack`; it stays at the panel's

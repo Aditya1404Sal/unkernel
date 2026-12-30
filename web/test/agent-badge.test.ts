@@ -218,6 +218,9 @@ test("badge: a pill of 12 px text with a 7 px LED, and Stop a small dark pill, l
 	const stop = rule(".ai-pill .ai-stop");
 	assert.deepEqual([stop.background, stop.color], ["#18181b", "#fff"]);
 	assert.deepEqual([rule(':root[data-theme="dark"] .ai-pill .ai-stop').background, rule(':root[data-theme="dark"] .ai-pill .ai-stop').color], ["linear-gradient(#fafafa,#e5e5e5)", "#0a0a0a"]);
+	// A hover shows on both themes' Stop: the light one lighter, the dark one greyer.
+	assert.equal(rule(".ai-pill .ai-stop:hover").background, "#3f3f46");
+	assert.equal(rule(':root[data-theme="dark"] .ai-pill .ai-stop:hover').background, "#d4d4d8");
 	// Drawn: a pill (no card, no dialog), the LED bench.css's 7 px .b-led, Stop the last button wherever it shows.
 	let stops = 0;
 	for (const [name, a] of PILLS) {
@@ -248,15 +251,16 @@ test("badge: blue is the only tone; no amber, green or red ring", async () => {
 		const leds = [...(await drawn(a)).matchAll(/<i class="b-led( [a-z]+)?"/g)].map((m) => m[1]?.trim() ?? "off");
 		assert.deepEqual(leds, b.led ? [b.led] : [], `${name}: ${leds}`);
 	}
-	// The strip's rules paint no state in a colour: no tone, no warning, success or error colour, no coloured ring; the
-	// accent only for the focus; the AI's blue only for the ring round the phone and the tap mark.
+	// The strip's rules paint no state in a colour: no tone, no warning, success or error colour, no coloured ring; no
+	// accent (its focus rings are the ink); the AI's blue only for the ring round the phone and the tap mark.
 	const strip = /\.ai-(top|float|bar|pill|card|say|text|turn|acts|act|stop|go|x|which|kind|reason|who|own|words|note|btns|tap)\b|#left\[data-(ring|dim)\]/;
 	const mine = RULES.filter((r) => strip.test(r.sel));
 	assert.ok(mine.length > 30, String(mine.length));
 	for (const r of mine) {
 		const v = Object.values(r.decls).join(";");
 		assert.ok(!/var\(--(color-warn|color-ok|color-err|warn|warn-text|ok|ok-text|err|tone)\)|--tone:/.test(v), `${r.sel}: ${v}`);
-		if (v.includes("var(--color-accent)")) assert.ok(/:focus-visible$/.test(r.sel), `${r.sel}: the accent only rings the focus`);
+		assert.ok(!v.includes("var(--color-accent)"), `${r.sel}: no second blue`);
+		if (/:focus-visible$/.test(r.sel)) assert.match(r.decls.outline ?? "", /^2px solid var\(--ink\)$/, `${r.sel}: the focus ring is the ink`);
 		if (v.includes("var(--ai)")) assert.ok(/\.ai-tap$|data-ring/.test(r.sel), `${r.sel}: blue only for the ring and the tap`);
 		if (/\.ai-(pill|card)$/.test(r.sel) && r.decls["box-shadow"]) assert.ok(!/var\(/.test(r.decls["box-shadow"]), `${r.sel}: a shadow, no coloured ring`);
 	}
@@ -303,8 +307,9 @@ test("card: the hand-over card has Stop as a third button", async () => {
 	assert.ok(buttons.every((x) => has(x.cls, "b-btn")));
 	assert.ok(has(buttons[2]!.cls, "ai-stop"));
 	assert.match(html, /<div class="ai-btns ai-btns3">/);
-	assert.equal(rule(".ai-btns3").display, "flex");
-	assert.equal(rule(".ai-btns3 > .b-btn").flex, "1 0 auto");
+	// Its two choices share the row evenly, Stop as wide as its word (the grid is .ai-btns's).
+	assert.equal(rule(".ai-btns3")["grid-template-columns"], "minmax(0, 1fr) minmax(0, 1fr) auto");
+	assert.equal(rule(".ai-btns").display, "grid");
 	// Its kind a neutral chip (mono 10.5 px, the line's border), the reason in the AI's own words.
 	assert.match(html, /<p class="ai-kind"><svg [^>]*>[\s\S]*?<\/svg>Password<\/p>/);
 	const kind = rule(".ai-kind");
@@ -391,7 +396,8 @@ test("tap: a tap of the AI draws one mark at its place for 600 ms", async (t) =>
 	assert.equal(tap.animation, "ai-tap .6s ease-out both");
 	const still = CSS.indexOf("@media (prefers-reduced-motion: reduce) {", CSS.indexOf(".ai-tap {"));
 	assert.ok(still > 0);
-	assert.equal(rulesOf(CSS.slice(still, CSS.indexOf("\n}", still) + 2)).find((r) => r.sel === ".ai-tap")?.decls.animation, "none");
+	const dot = rulesOf(CSS.slice(still, CSS.indexOf("\n}", still) + 2)).find((r) => r.sel === ".ai-tap")?.decls ?? {};
+	assert.deepEqual([dot.width, dot.height, dot.border, dot.background, dot.animation], ["10px", "10px", "0", "var(--ai)", "none"], "a still dot");
 	// Phone.tsx draws it on the screen, inside #left (so full screen shows it too).
 	const phoneSrc = src("Phone.tsx");
 	const screen = phoneSrc.slice(phoneSrc.indexOf('<div className="android-screen">'), phoneSrc.indexOf("<AgentBadge />"));
