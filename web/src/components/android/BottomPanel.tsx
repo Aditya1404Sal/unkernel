@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";
 import { transferLine, transferPct, transfersRunning } from "../../android-transfers.ts";
 import {
-	agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, phoneDebugOf, termOff, uiBottom, uiBottomToggle, useAndroidUi, TABBAR_OF_TAB, type BottomTab,
+	agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, phoneDebugOf, termOff, uiBottom, uiBottomToggle, useAndroidUi, TAB_IDS, TABBAR_OF_TAB, type BottomTab,
 } from "../../android-ui.ts";
 import { showTab, toggleTerm } from "../../commands.ts";
 import {
@@ -26,7 +26,6 @@ import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
 
 const TAB_ORDER: readonly BottomTab[] = ["logcat", "crashes", "terminal", "steps", "transfers"];
-const TAB_IDS: Record<BottomTab, string> = { logcat: "tab-logcat", crashes: "tab-crashes", terminal: "row-term", steps: "tab-steps", transfers: "tab-transfers" };
 
 /**
  * A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel; `rover`: the one Tab reaches;

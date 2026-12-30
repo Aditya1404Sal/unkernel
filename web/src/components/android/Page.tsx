@@ -32,6 +32,7 @@ import { Rail } from "./Rail.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
+import { useCrossingFocus } from "./sheet-focus.ts";
 import { Shortcuts } from "./Shortcuts.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { Stage } from "./Stage.tsx";
@@ -49,6 +50,7 @@ export function Page() {
 	const ended = useAndroidUi((s) => s.ended);
 	const accept = useAndroidUi(acceptSheet);
 	const page = useRef<HTMLDivElement>(null);
+	useCrossingFocus(layout);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
 	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,
 	// then on each resize; a new screen size, a side panel or the bottom panel that opens or closes measure again.

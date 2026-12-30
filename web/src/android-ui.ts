@@ -1056,6 +1056,8 @@ export const TABBAR_IDS: Readonly<Record<TabBarItem, string>> = { phones: "tabba
 /** The item each side panel's sheet opens from, and each bottom tab's: Logcat and Crashes from Debug, the terminal from More, the steps from AI, Transfers from Files. */
 export const TABBAR_OF_PANEL: Readonly<Record<Exclude<BenchPanel, "more">, TabBarItem>> = { phones: "phones", files: "files", debug: "debug", ai: "ai", net: "more", settings: "more" };
 export const TABBAR_OF_TAB: Readonly<Record<BottomTab, TabBarItem>> = { logcat: "debug", crashes: "debug", terminal: "more", steps: "ai", transfers: "files" };
+/** Each bottom tab's button in the wide page's tab row (BottomPanel.tsx). */
+export const TAB_IDS: Readonly<Record<BottomTab, string>> = { logcat: "tab-logcat", crashes: "tab-crashes", terminal: "row-term", steps: "tab-steps", transfers: "tab-transfers" };
 /** The item whose sheet shows: the open bottom tab's, else the side panel's (panelShown); null: no sheet. */
 export function tabBarShown(s: AndroidUi): TabBarItem | null {
 	if (s.bench.bottomOpen) return TABBAR_OF_TAB[s.bench.bottom];

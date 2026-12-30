@@ -2832,8 +2832,15 @@ panel's rows, tiles and settings with their components.
   side panel on a wide page and the sheet again back on a phone, More is
   Settings on a wide page and More again; a wide page with both a panel and
   a bottom tab open shows only the bottom tab's sheet in the phone layout
-  (`setLayout`). `bench.css` draws with `src/android-layout.ts`'s numbers
-  (the test reads both). The parts:
+  (`setLayout`). After a crossing a focus the new layout does not draw goes
+  to its twin there (`crossingFocus` in sheet-focus.ts, from Page.tsx's
+  `useCrossingFocus`): a rail button and its tab bar item, a bottom tab and
+  its sheet's item (and back to the tab while its pane shows), the status
+  bar's save and notice count and the chip's, a sheet head's tab and its
+  bottom tab, a More row and Settings; in a panel the crossing closed, the
+  shown sheet's Close, else its item; else the stage (`#android-stage`).
+  `bench.css` draws with `src/android-layout.ts`'s numbers (the test reads
+  both). The parts:
   - The top bar (`TopBar.tsx`, `.b-top`): the brand row (`BrandRow.tsx`: the
     wordmark, `Wordmark.tsx`, the mascot then "wasmdroid" as one word in
     Jersey 10, `kw-wordmark`, "wasm" in ink and "droid" in the mascot's

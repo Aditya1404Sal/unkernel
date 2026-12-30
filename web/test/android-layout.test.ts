@@ -1163,6 +1163,76 @@ test("focus: in the phone layout a list or a sheet whose opener went gives the f
 	assert.deepEqual(focused, ["Help's row"]);
 });
 
+test("focus: after a crossing the focus goes from a control the new layout does not draw to its twin, else to the stage", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const { crossingFocus, useCrossingFocus } = await import("../src/components/android/sheet-focus.ts");
+	const { runHooks } = await import("./run-hooks.ts");
+	const focused: string[] = [];
+	class El {
+		id: string; shown: boolean; up: string[]; tab: string | null; isConnected = true;
+		constructor(id: string, shown: boolean, up: string[] = [], tab: string | null = null) { this.id = id; this.shown = shown; this.up = up; this.tab = tab; }
+		getClientRects() { return this.shown ? [{}] : []; }
+		focus() { focused.push(this.id); }
+		getAttribute(n: string) { return n === "data-tab" ? this.tab : null; }
+		// The parts it is in (a selector each); itself stands for the part it is in.
+		closest(sel: string) { return sel.split(",").some((x) => this.up.includes(x.trim())) ? this : null; }
+	}
+	stubGlobal(t, "HTMLElement", El);
+	const bench = (o: object) => ui.androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false, ...o } }));
+	const to = (layout: "wide" | "stack", el: El) => { ui.androidUi.set({ layout }); return crossingFocus(el as unknown as Element, ui.androidUi.get()); };
+	// A rail button and its tab bar item, both ways (Internet and Settings are More's; More is Settings on a wide page).
+	for (const [rail, item] of [["rail-phones", "phones"], ["row-files", "files"], ["row-debug", "debug"], ["row-ai", "ai"]] as const) {
+		assert.deepEqual(to("stack", new El(rail, false)), [`#tabbar-${item}`], rail);
+		assert.deepEqual(to("wide", new El(`tabbar-${item}`, false)), [`#${rail}`], item);
+	}
+	assert.deepEqual([to("stack", new El("rail-net", false)), to("stack", new El("settings", false)), to("wide", new El("tabbar-more", false))], [["#tabbar-more"], ["#tabbar-more"], ["#settings"]]);
+	// A bottom tab and the item of its sheet; back to the bottom tab while its pane shows.
+	for (const [tab, id, item] of [["logcat", "tab-logcat", "debug"], ["crashes", "tab-crashes", "debug"], ["steps", "tab-steps", "ai"], ["transfers", "tab-transfers", "files"], ["terminal", "row-term", "more"]] as const) {
+		bench({ bottom: tab, bottomOpen: true });
+		assert.deepEqual(to("stack", new El(id, false)), [`#tabbar-${item}`], tab);
+		assert.equal(to("wide", new El(`tabbar-${item}`, false))[0], `#${id}`, `${tab} open`);
+	}
+	bench({});
+	// The status bar's save and count and the chip's.
+	for (const [a, b] of [["status-save", "chip-save"], ["status-bell", "chip-bell"]]) {
+		assert.deepEqual(to("stack", new El(a!, false)), [`#${b}`]);
+		assert.deepEqual(to("wide", new El(b!, false)), [`#${a}`]);
+	}
+	// A sheet head's Logcat, Crashes or Transfers: the wide page's bottom tab of that name; a More row: Settings.
+	for (const [tab, id] of [["logcat", "tab-logcat"], ["crashes", "tab-crashes"], ["transfers", "tab-transfers"]]) assert.deepEqual(to("wide", new El("", false, [".b-sheet-tab", "#android-side"], tab!)), [`#${id}`]);
+	assert.deepEqual(to("wide", new El("", false, [".b-more", "#android-side"])), ["#settings"]);
+	// A control in a panel the crossing closed: the shown sheet's Close, else its item.
+	bench({ bottom: "logcat", bottomOpen: true });
+	assert.deepEqual(to("stack", new El("", false, ["#android-side"])), ["#android-bottom .b-sheet-close", "#android-side .b-panel[data-on] .b-panel-close", "#tabbar-debug"]);
+	assert.deepEqual(to("stack", new El("", false)), [], "nothing of its own: the stage");
+	bench({});
+	// The hook: once per crossing, only for a focus that no longer shows; the first part that shows, else the stage.
+	const parts = new Map<string, El>([["#tabbar-debug", new El("tabbar-debug", true)], ["#android-stage", new El("android-stage", true)]]);
+	const doc = { body: { id: "body" }, activeElement: null as unknown, querySelector: (sel: string) => parts.get(sel) ?? null, getElementById: () => null };
+	stubGlobal(t, "document", doc);
+	let layout: "wide" | "stack" = "wide";
+	const run = runHooks(() => { useCrossingFocus(layout); return null; }, {});
+	run.render();
+	doc.activeElement = new El("row-debug", false);
+	run.render();
+	assert.deepEqual(focused, [], "no crossing, no move");
+	layout = "stack";
+	ui.androidUi.set({ layout });
+	run.render();
+	assert.deepEqual(focused, ["tabbar-debug"]);
+	for (const [active, want] of [[new El("nothing-of-its-own", false), ["android-stage"]], [new El("row-debug", true), []], [doc.body, []]] as const) {
+		focused.length = 0;
+		doc.activeElement = active;
+		layout = layout === "stack" ? "wide" : "stack";
+		ui.androidUi.set({ layout });
+		run.render();
+		assert.deepEqual(focused, want, String((active as { id: string }).id));
+	}
+	run.unmount();
+	// One place: the page, keyed on the layout.
+	assert.match(tsxSrc("Page.tsx"), /\n\tuseCrossingFocus\(layout\);\n/);
+});
+
 test("this phone: Share's Beta badge stays on its label's line in the phone layout, inside Share (not cut by it)", () => {
 	// Save, Download and Share clip their own overflow (bench.css .b-row3 .b-btn): a badge out on the button's corner is cut.
 	assert.equal(benchRule("#android .b-row3 .b-btn").overflow, "hidden");
