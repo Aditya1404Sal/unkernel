@@ -317,11 +317,12 @@
 #android .b-nav-key { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 999px; font: 500 12px/1 var(--font-sans); color: var(--muted); cursor: pointer; }
 #android .b-nav-key:not(:disabled):hover { background: var(--sub-2); color: var(--ink); }
 #android .b-nav-key:disabled { opacity: .38; cursor: default; }
-/* The power key after a divider at the pill's end; its menu (PowerKey.tsx) opens above it, right-aligned. */
+/* The power key after a divider at the pill's end; its menu (PowerKey.tsx) opens above it, right-aligned, over the
+   notices, the drop targets and the toast (the one just opened is on top). */
 #android .b-nav-div { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--line); }
 #android .b-power { position: relative; display: flex; }
 #android .b-menu {
-	position: absolute; z-index: 5; right: -4px; bottom: calc(100% + 10px); display: flex; flex-direction: column; min-width: 172px; padding: 4px;
+	position: absolute; z-index: calc(var(--z-toast) + 1); right: -4px; bottom: calc(100% + 10px); display: flex; flex-direction: column; min-width: 172px; padding: 4px;
 	border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 24px rgba(23,33,58,.14), 0 1px 2px rgba(23,33,58,.06);
 }
 :root[data-theme="dark"] #android .b-menu { box-shadow: 0 8px 24px rgba(0,0,0,.55); }

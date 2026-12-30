@@ -2868,7 +2868,8 @@ panel's rows, tiles and settings with their components.
     its room is kept before Start, so the phone does not move) and the legal
     line. A press on Power counts as the person's own, as Back does, and
     opens its menu above it (`#power-menu`, mounted always and hidden while
-    closed): Lock screen `#power-lock` (`input keyevent KEYCODE_SLEEP`;
+    closed; drawn over the notices, the drop targets and the toast):
+    Lock screen `#power-lock` (`input keyevent KEYCODE_SLEEP`;
     while the screen is off, the next press on Power, a touch or a key on
     the screen first sends `KEYCODE_WAKEUP`, and that press of Power opens
     no menu; every save sends that wake first and waits for it, so no save

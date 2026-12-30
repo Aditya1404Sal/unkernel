@@ -434,6 +434,56 @@ test("touch: the command list's field and rows and the shortcuts list's rows are
 	for (const r of own) for (const [k, v] of Object.entries(r.decls)) if (/color|background|border/.test(k)) assert.ok(!/#[0-9a-f]{3,8}\b|rgb/i.test(v), `${r.sel} { ${k}: ${v} }`);
 });
 
+test("layers: the open power menu is over the notices, the drop targets and the toast, all in #android's stacking context", () => {
+	const style = strip(text("src/style.css"));
+	const token = (name: string) => Number(new RegExp(`\\n\\s*${name}: (-?\\d+);`).exec(style)?.[1]);
+	/** A z-index value: a number, var(--z-…) from style.css's tokens, or calc() of one and a number. */
+	const z = (v: string): number => {
+		const c = /^calc\((.+) ([+-]) (\d+)\)$/.exec(v);
+		if (c) return z(c[1]!) + (c[2] === "+" ? 1 : -1) * Number(c[3]);
+		const t = /^var\((--z-[\w-]+)\)$/.exec(v);
+		return t ? token(t[1]!) : Number(v);
+	};
+	const android = ["html", "body", "div#root", "div#android[data-layout=wide][data-phase=phone]"];
+	const stage = [...android, "div#android-stage.b-stage"];
+	const at = (...parts: string[]) => fakeAt(...parts);
+	const menu = at(...stage, "nav.b-nav", "div.b-power", "div#power-menu.b-menu[role=menu]");
+	/** winner(), past the rules fake-element cannot read (:has, :hover, :fullscreen): each must not name `el` in its last part. */
+	const winnerOf = (el: FakeEl, prop: string) => {
+		const set = placed.flatMap((r) => {
+			if (!(prop in r.decls) || /^(from|to|\d)/.test(r.sel)) return [];
+			try {
+				const w = reach(r, el);
+				return w ? [{ w, r }] : [];
+			} catch {
+				const last = r.sel.split(/,(?![^()]*\))/).map((x) => x.trim().split(/\s+|>/).filter(Boolean).at(-1) ?? "");
+				const names = last.some((x) => (el.id && x.includes(`#${el.id}`)) || el.classes.some((c) => new RegExp(`\\.${c}(?![\\w-])`).test(x)));
+				assert.ok(!names, `${r.sel} may set ${prop} on ${el.id || el.classes.join(".")}`);
+				return [];
+			}
+		});
+		return set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null)?.r ?? null;
+	};
+	const layerOf = (el: FakeEl) => {
+		const w = winnerOf(el, "z-index");
+		assert.ok(w && !w.coarse, `${el.classes.join(".")}: its z-index`);
+		return z(w.decls["z-index"]!);
+	};
+	// The toast's layer is style.css's (its rule nests), and the android page's sheets leave it.
+	const toast = at(...android, "div#toast.toast[data-show]");
+	assert.equal(winnerOf(toast, "z-index"), null);
+	assert.match(/\n\t\.toast \{([^{}]*)/.exec(style)?.[1] ?? "", /\bz-index: var\(--z-toast\);/);
+	const under = { notices: layerOf(at(...stage, "div.b-notices")), drops: layerOf(at(...stage, "div.b-drops")), toast: token("--z-toast") };
+	for (const [name, n] of Object.entries(under)) assert.ok(layerOf(menu) > n, `the menu (${layerOf(menu)}) over ${name} (${n})`);
+	// Nothing between them and #android (position: fixed, a stacking context) makes a stacking context of its own.
+	const makers = ["z-index", "transform", "translate", "scale", "rotate", "filter", "backdrop-filter", "opacity", "isolation", "contain", "container-type", "will-change", "mix-blend-mode", "clip-path", "mask", "perspective"];
+	for (const parts of [stage, [...stage, "nav.b-nav"], [...stage, "nav.b-nav", "div.b-power"]]) {
+		const el = at(...parts);
+		for (const prop of makers) assert.equal(winnerOf(el, prop), null, `${parts.at(-1)}: ${prop}`);
+	}
+	assert.equal(winnerOf(at(...android), "position")?.decls.position, "fixed");
+});
+
 test("touch: the specificity the touch checks use", () => {
 	assert.deepEqual(specificity("#android #net-panel :is(.b-btn, .btn, .relay-os button, .field)"), [2, 1, 1]);
 	assert.deepEqual(specificity("#android .b-side :is(.b-btn.small, .btn-sm, .field)"), [1, 3, 0]);
