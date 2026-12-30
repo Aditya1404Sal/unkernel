@@ -123,36 +123,16 @@ export const PhonesIcon = (p: P) => <Icon {...p}><rect x="8.5" y="2.5" width="11
 export const BotIcon = (p: P) => (
 	<Icon {...p}><rect x="4.5" y="8" width="15" height="11.5" rx="3" /><path d="M12 8V5M9.3 12.8v1.7M14.7 12.8v1.7M1.8 12.5v3M22.2 12.5v3" /><circle cx="12" cy="3.6" r="1.2" /></Icon>
 );
-/** Two chain links: the AI link's own steps. */
-export const LinkIcon = (p: P) => (
-	<Icon {...p}><path d="M9.5 14.5l5-5" /><path d="M11 6.6l1.7-1.7a4 4 0 0 1 5.7 5.7l-1.7 1.7" /><path d="M13 17.4l-1.7 1.7a4 4 0 0 1-5.7-5.7l1.7-1.7" /></Icon>
-);
-/** A head and shoulders: the person's steps. */
-export const PersonIcon = (p: P) => <Icon {...p}><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></Icon>;
-/** A raised hand: the AI needs the person. */
-export const HandIcon = (p: P) => (
-	<Icon {...p}>
-		<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" />
-		<path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
-	</Icon>
-);
-/** An arrow up: a swipe or a scroll. */
 /** A bell: the notices (the android page's status bar). */
 export const BellIcon = (p: P) => <Icon {...p}><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></Icon>;
-/** A clock face: a wait. */
-export const ClockIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></Icon>;
 /** A broken chain: the AI's connection dropped. */
 export const UnlinkIcon = (p: P) => (
 	<Icon {...p}><path d="M11 6.6l1.7-1.7a4 4 0 0 1 5.7 5.7l-1.7 1.7" /><path d="M13 17.4l-1.7 1.7a4 4 0 0 1-5.7-5.7l1.7-1.7" /><path d="M3.5 3.5l2.5 2.5M20.5 20.5 18 18M8.5 3v2M3 8.5h2" /></Icon>
 );
-/** Two arrows, one each way: the AI connecting. */
-export const SwapIcon = (p: P) => <Icon {...p}><path d="M4 8h14M14.5 4.5 18 8l-3.5 3.5" /><path d="M20 16H6M9.5 12.5 6 16l3.5 3.5" /></Icon>;
 /** An eye struck through: the AI sees nothing during the person's turn. */
 export const EyeOffIcon = (p: P) => (
 	<Icon {...p}><path d="M3.5 3.5l17 17M10.7 6.1A9.7 9.7 0 0 1 12 6c5.6 0 9 6 9 6a16 16 0 0 1-2.5 3.1M6.3 7.7A16 16 0 0 0 3 12s3.4 6 9 6a9.2 9.2 0 0 0 3.7-.8M9.9 10a3 3 0 0 0 4.1 4.1" /></Icon>
 );
-/** A map pin: an internet address. */
-export const PlaceIcon = (p: P) => <Icon {...p}><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></Icon>;
 /** The kinds of the AI's ask: a lock (a password), a hash (a code), a card (a payment), a ticked box (a captcha), three dots (anything else). */
 export const LockIcon = (p: P) => <Icon {...p}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></Icon>;
 export const HashIcon = (p: P) => <Icon {...p}><path d="M5 9h14M5 15h14M10 4.5 8 19.5M16 4.5l-2 15" /></Icon>;

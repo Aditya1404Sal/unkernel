@@ -1709,6 +1709,23 @@ test("ai: the panel holds the switch, the masked link, Copy, the state line, the
 	assert.match(await drawn("AgentPanel"), /<details class="ai-fold ai-fold-top" open="">/);
 });
 
+test("ai: the panel's state LED is the link's red for no path and amber for an older program, else the rail's dot", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	const led = async () => /<div class="ai-line" role="status"><span class="(b-led[^"]*)"/.exec(await drawn("AgentPanel"))?.[1] ?? null;
+	// The link's own error and warning: the person sees that it failed.
+	uiAgentLink(0, linkUi("no_path"), "own");
+	assert.equal(await led(), "b-led err", "no path");
+	uiAgentLink(0, linkUi("old"), "own");
+	assert.equal(await led(), "b-led warn", "an older program");
+	// Every other state: the rail's dot (agentDot), blue while the AI is connected, none while it waits for one.
+	uiAgentLink(0, linkUi("connected"), "own");
+	assert.equal(agentDot(agentTile(agentOf(androidUi.get()))), "ai");
+	assert.equal(await led(), "b-led ai", "connected");
+	uiAgentLink(0, linkUi("waiting"), "own");
+	assert.equal(await led(), "b-led", "waiting");
+});
+
 test("ai: Copy, pressed, asks the link to copy itself and says Copied, or why not; the page shows only the link's start", async (t) => {
 	t.after(resetAgent);
 	bigRun();

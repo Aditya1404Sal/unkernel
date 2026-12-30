@@ -266,9 +266,8 @@ test("badge: blue is the only tone; no amber, green or red ring", async () => {
 	// The rail's dot, the AI panel's state line and the cards' heads take the same map (Rail.tsx, AgentPanel.tsx).
 	assert.match(src("Rail.tsx"), /const dot = useAndroidUi\(\(s\) => agentDot\(agentTile\(agentOf\(s\)\)\)\);/);
 	assert.match(src("AgentPanel.tsx"), /const dot = agentDot\(agentTile\(agent\)\);/);
-	// The panel's LED is that dot in every link state: no path and an older program get no colour of their own.
-	assert.match(src("AgentPanel.tsx"), /<span className=\{dot \? `b-led \$\{dot\}` : "b-led"\} aria-hidden="true" \/>/);
-	assert.doesNotMatch(src("AgentPanel.tsx"), /const tone =|"err"/);
+	// The panel's LED is that dot except the link's own error and warning (android-ui.test.ts draws each).
+	assert.match(src("AgentPanel.tsx"), /const tone = link\.state === "no_path" \? "err" : link\.state === "old" \? "warn" : dot;/);
 });
 
 test("card: the accept card is its own 300 px card, the check words in Jersey 10 at 32 px with a dashed border, Accept primary and Refuse", async () => {
