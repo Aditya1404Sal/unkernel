@@ -339,6 +339,9 @@ test("touch: the notices' buttons, links and Close, and the bell's width", () =>
 	touchSized(note("android-error", "div.b-notice-body", "span.android-report", "a.btn.btn-sm"), "height");
 	touchSized(note("saved", "div.b-notice-body", "ul.android-note-files", "li", "a"), "min-height");
 	touchSized(note("last-stopped", "div.b-notice-body", "span.android-report", "a"), "min-height");
+	// #fresh's link in its sentence: its press area var(--hit) high (the line keeps its height).
+	touchSized(note("fresh", "div.b-notice-body", "p", "a"), "inset", "before");
+	assert.equal(winner(note("fresh", "div.b-notice-body", "p", "a"), "position")?.decls.position, "relative");
 	touchSized(fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item"), "min-width");
 });
 
@@ -520,6 +523,21 @@ test("tabs: press areas at least 40 × 40 px at 390 px", () => {
 	touchSized(pane("button.b-btn.small.b-panel-close.b-sheet-close"), "height");
 	// The grab's strip, over the head, is the drag's too (its height is the head's to count).
 	assert.ok(!placed.some((r) => r.coarse && "height" in r.decls && reach(r, stack("aside#android-side.b-side.b-sheet", "div.b-grab"))), "the grab keeps its strip");
+});
+
+test("top bar: the chip's words end in an ellipsis inside it; on touch the count's press area meets neither the chip nor \"?\"", () => {
+	const words = decls("#android .b-chip-t");
+	assert.deepEqual([words["min-width"], words.overflow, words["text-overflow"], words["white-space"]], ["0", "hidden", "ellipsis", "nowrap"]);
+	assert.match(text("src/components/android/TopBar.tsx"), /<span className="b-chip-t">\{text\}<\/span><\/button>/);
+	const top = (...parts: string[]) => fakeAt("html", "div#android[data-layout=stack]", "header.b-top", "div.b-top-end", ...parts);
+	// On a coarse pointer the save lets its press area out of its box (so its own words clip themselves).
+	assert.equal(winner(top("span.b-chip", "button#chip-save.b-chip-save"), "overflow")?.decls.overflow, "visible");
+	// The count's area reaches (var(--hit) less its 20 px) / 2 = 10 px past each side: the gaps round it are 10 px.
+	for (const el of [top("span.b-chip"), top()]) {
+		const g = winner(el, "gap");
+		assert.ok(g?.coarse && g.decls.gap === "10px", `${g?.sel} { gap: ${g?.decls.gap} } wins`);
+	}
+	assert.equal(decls("#android .b-chip-n")["min-width"], "20px");
 });
 
 test("touch: the specificity the touch checks use", () => {

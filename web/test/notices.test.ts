@@ -193,23 +193,50 @@ test("bell: a notice whose cause comes after a press shows; the ones open at the
 	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [true, false, true, true]);
 });
 
+test("bell: a press while any notice shows holds every open one; pressed while the stack shows, the chip's count too", async (t) => {
+	t.after(reset);
+	reset();
+	const StatusBar = await component("StatusBar"), TopBar = await component("TopBar"), Notices = await component("Notices");
+	const bar = runHooks(StatusBar, {}), top = runHooks(TopBar, {}), stack = runHooks(Notices, {});
+	t.after(() => (bar.unmount(), top.unmount(), stack.unmount()));
+	const ring = () => (byId(bar.render(), "status-bell").props.onClick as () => void)();
+	const pressed = () => [byId(bar.render(), "status-bell").props["aria-pressed"], byId(top.render(), "chip-bell").props["aria-pressed"]];
+	const hidden = () => find(stack.render(), (e) => e.props.className === "b-notices").props.hidden;
+	const open = (id: NoticeId) => find(stack.render(), (e) => e.props.id === id).props.open;
+	uiPhonesWarn("These phones outgrow this computer");
+	ring();
+	assert.deepEqual([pressed(), hidden()], [[false, false], true]);
+	// A newer one shows while the first stays behind the bell: the stack shows, so the bell is pressed.
+	uiError("Android did not start", "made-up reason");
+	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [[true, true], false, true, false]);
+	// A press then hides all, not the held one too.
+	ring();
+	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [[false, false], true, false, false]);
+	ring();
+	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [[true, true], false, true, true]);
+});
+
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const rule = (sel: string) => new RegExp(`\\n${sel.replace(/[.[\]()]/g, "\\$&")} \\{([^}]*)\\}`).exec(read("bench.css"))?.[1] ?? "";
 
-test("notices: the wide layout's stack is at the stage's bottom right", () => {
+test("notices: the wide layout's stack is at the stage's bottom right, over the key pill and the legal line", () => {
 	assert.match(read("components/android/Stage.tsx"), /<Notices \/>/);
 	assert.ok(!read("components/android/Page.tsx").includes("<Notes"));
-	for (const d of ["position: absolute;", "right: 12px;", "bottom: 12px;"]) assert.ok(rule("#android .b-notices").includes(d), d);
+	const wide = rule("#android .b-notices");
+	for (const d of ["position: absolute;", "right: 12px;", "bottom: calc(var(--nav-h) + var(--legal-h) + var(--stage-pad));",
+		"max-height: calc(100% - 12px - var(--nav-h) - var(--legal-h) - var(--stage-pad));"]) assert.ok(wide.includes(d), d);
+	// While a file drag shows the drop targets, a notice lets the drag through to the target under it.
+	assert.ok(rule("#android .b-stage:has(> .b-drops) .b-notice").includes("pointer-events: none;"));
 });
 
 test("notices: the stacked layout's stack is in the flow before the phone and Start, never over the stage", () => {
 	const stacked = rule('#android[data-layout="stack"] .b-notices');
 	// In the flow: no position of its own, so its offsets do nothing; a bounded height leaves the phone its room, half the
 	// stage, so a card shows whole over an open sheet too (the stage is then the window less the sheet's half).
-	for (const d of ["position: static;", "flex: none;", "max-height: 50%;"]) assert.ok(stacked.includes(d), d);
-	assert.ok(!/\border:/.test(stacked), "the flow's order is the document's");
+	for (const d of ["position: static;", "order: -1;", "flex: none;", "max-height: 50%;"]) assert.ok(stacked.includes(d), d);
+	// Drawn first (order -1) but after the phone in the document, so Tab reaches the AI's Stop before the notices.
 	const stage = read("components/android/Stage.tsx");
-	assert.ok(stage.indexOf("<Notices />") >= 0 && stage.indexOf("<Notices />") < stage.indexOf("<Phone />"), "before the phone");
+	assert.ok(stage.indexOf("<Notices />") > stage.indexOf("<Phone />") && stage.indexOf("<Notices />") < stage.indexOf('<nav className="b-nav"'), "after the phone, before the keys");
 	// Start is the phone's part (StartBlock.tsx, in its screen), so what comes before the phone comes before Start.
 	assert.match(read("components/android/Phone.tsx"), /<StartBlock\b/);
 });
@@ -217,4 +244,6 @@ test("notices: the stacked layout's stack is in the flow before the phone and St
 test("notices: the toast is below the top bar", () => {
 	// Placed in the stage's row, which starts where the top bar ends.
 	for (const d of ["position: absolute;", "grid-area: stage;", "top: 8px;"]) assert.ok(rule("#android .toast").includes(d), d);
+	// While the AI's strip has its band over the phone, under it (the band is 56 px from #left's top), clear of Stop.
+	assert.ok(rule("#android:has(#left[data-band]:not(:fullscreen)) .toast").includes("top: calc(var(--stage-pad) + 64px);"));
 });

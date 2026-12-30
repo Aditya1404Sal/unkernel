@@ -1094,7 +1094,7 @@ test("chip: its three texts, and a press saves while a phone runs", async (t) =>
 	const bar = runHooks(TopBar, {});
 	t.after(() => bar.unmount());
 	const chip = () => byId(bar.render(), "chip-save");
-	const words = () => (chip().props.children as unknown[]).filter((c) => typeof c === "string").join("");
+	const words = () => (chip().props.children as Array<{ props?: { className?: string; children?: unknown } }>).filter((c) => c?.props?.className === "b-chip-t").map((c) => String(c.props!.children)).join("");
 	assert.deepEqual([words(), chip().props.disabled], ["no phone yet", true], "no phone: nothing to save");
 	let saves = 0;
 	pageAction("save", () => void saves++);

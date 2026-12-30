@@ -2874,7 +2874,9 @@ panel's rows, tiles and settings with their components.
     field focused), disabled without a phone or a save, aria-disabled while
     a save runs;
     beside it `#chip-bell`, the count of the open notices, the phone
-    layout's bell (a press holds them behind it or shows them, `uiBell`).
+    layout's bell (pressed while any shows; a press holds them behind it or
+    shows them, `uiBell`). The chip's words end in an ellipsis inside it
+    (`.b-chip-t`), so at 360 px they never spill over its count.
   - The rail (`Rail.tsx`, `#android-rail`, named "Panels"): Phones
     `#rail-phones`, Files `#row-files`, Debug `#row-debug` (a red count of
     the crashes not seen in the Crashes tab yet; that tab shows the same
@@ -3019,15 +3021,20 @@ panel's rows, tiles and settings with their components.
     opens, then `#row-save`'s own press, or with the Save card open the
     card's own Save (`answerSaveName`); it
     is aria-disabled while a save runs), `#status-bell` (the count of the
-    notices open; a press holds the open ones behind it, or shows those it
-    holds: `uiBell`, `heldOf`) and
+    notices open; pressed, `aria-pressed`, while any of them shows; a press
+    then holds every open one behind it, else shows those it holds:
+    `uiBell`, `heldOf`, `stackShows`) and
     `#status-keys` ("⌘K every action", Ctrl+K off Apple devices; a press
     opens the command list).
   The notices (`Notices.tsx`) are cards in the stage: in the wide layout
-  stacked at its bottom right, over it; in the phone layout in the flow
-  above the phone (at most half the stage, so a card shows whole over an
-  open sheet too: the phone takes the rest of
-  `#left`'s box). They are the card of a visit that cannot run Android
+  stacked at its bottom right, over it and above the key pill and the
+  legal line; in the phone layout in the flow above the phone (at most half
+  the stage, so a card shows whole over an open sheet too: the phone takes
+  the rest of `#left`'s box; their height, `--notes-h`, is kept out of a
+  sheet's room). In the document they come after the phone, so Tab
+  reaches the AI's Stop first. While a file drag shows the drop targets a
+  drag over a card reaches the target under it. The toast is at the
+  stage's top right, under the AI strip's band while it shows. They are the card of a visit that cannot run Android
   (`#android-error`: "Android did not start", no WebGL2, no Android to
   serve, or a page that did not load), `#fresh` (a restore whose screen
   failed its check, with the link that boots fresh), `#saved` (a Save's

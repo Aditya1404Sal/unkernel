@@ -8,7 +8,7 @@ import { statusAi } from "../../agent-badge.ts";
 import { relayUseOf, uiPalette, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
 import { modKey, runCommand } from "../../commands.ts";
-import { heldOf, noticesOf, uiBell } from "../../notices.ts";
+import { noticesOf, stackShows, uiBell } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { EVERY_ACTION, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { useEachSecond } from "../../hooks.ts";
@@ -34,7 +34,7 @@ export function StatusBar() {
 	const canSave = useAndroidUi((s) => s.canSave);
 	const saving = useAndroidUi((s) => s.saving);
 	const savedAt = useAndroidUi(tabSavedAt);
-	const bell = useAndroidUi((s) => heldOf(s).length > 0);
+	const shows = useAndroidUi(stackShows);
 	const notices = useAndroidUi((s) => noticesOf(s).length);
 	const ai = statusAi(useBadge().b);
 	// The uptime and the save's age move on.
@@ -52,7 +52,7 @@ export function StatusBar() {
 			<span className="b-status-end">
 				<button id="status-save" type="button" className="b-status-item" hidden={!phone || !canSave} disabled={ended} aria-disabled={saving || undefined}
 					onClick={saveFromStatus}><i className={`b-led${savedAt === null ? "" : " ok"}`} aria-hidden="true" />{savedAgo(Date.now(), savedAt)}</button>
-				<button id="status-bell" type="button" className="b-status-item" aria-label={bellLabel(notices)} aria-pressed={!bell} onClick={uiBell}>
+				<button id="status-bell" type="button" className="b-status-item" aria-label={bellLabel(notices)} aria-pressed={shows} onClick={uiBell}>
 					<BellIcon size={13} stroke={1.8} />{notices > 0 && <span className="b-bell-n">{notices}</span>}
 				</button>
 				<button id="status-keys" type="button" className="b-status-item" onClick={(e) => { openedBy(e.currentTarget); uiPalette("commands"); }}><kbd className="b-kbd">{modKey("K")}</kbd> {EVERY_ACTION}</button>

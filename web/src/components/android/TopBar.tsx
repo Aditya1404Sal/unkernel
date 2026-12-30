@@ -7,7 +7,7 @@
 // "17 · saved", "AI link on"), a press saving it as Save my phone does, and beside it the notices' count, the bell.
 import { agentDot, agentOf, agentTile, apkLabel, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { runCommand } from "../../commands.ts";
-import { heldOf, noticesOf, uiBell } from "../../notices.ts";
+import { noticesOf, stackShows, uiBell } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { INSTALL_APK_TIP, bellLabel, chipSaveLabel, chipText } from "../../wasmdroid-text.ts";
 import { PlusIcon } from "../icons.tsx";
@@ -28,7 +28,7 @@ export function TopBar() {
 	const saved = useAndroidUi((s) => tabSavedAt(s) !== null);
 	const mark = useAndroidUi((s) => agentTile(agentOf(s)).mark);
 	const dot = useAndroidUi((s) => agentDot(agentTile(agentOf(s))));
-	const notices = useAndroidUi((s) => noticesOf(s).length), held = useAndroidUi((s) => heldOf(s).length > 0);
+	const notices = useAndroidUi((s) => noticesOf(s).length), shows = useAndroidUi(stackShows);
 	const text = chipText({ running, android, lite, saved, ai: running && mark !== null });
 	const off = !running || !canSave || ended;
 	// Blue only while an AI acts, amber while it needs the person or lost its link (agentDot); else the phone's light.
@@ -39,8 +39,8 @@ export function TopBar() {
 			<div className="b-top-end">
 				<span className="b-chip">
 					<button id="chip-save" type="button" className="b-chip-save" aria-label={off ? undefined : chipSaveLabel(text)} disabled={off} aria-disabled={saving || undefined}
-						onClick={saveFromChip}><i className={`b-led ${led}`} aria-hidden="true" />{text}</button>
-					<button id="chip-bell" type="button" className="b-chip-n" aria-label={bellLabel(notices)} aria-pressed={!held} hidden={notices === 0} onClick={uiBell}>{notices}</button>
+						onClick={saveFromChip}><i className={`b-led ${led}`} aria-hidden="true" /><span className="b-chip-t">{text}</span></button>
+					<button id="chip-bell" type="button" className="b-chip-n" aria-label={bellLabel(notices)} aria-pressed={shows} hidden={notices === 0} onClick={uiBell}>{notices}</button>
 				</span>
 				<button type="button" className="b-btn small cc-apk-q" aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
 					hidden={!running} onClick={() => uiApkPanel(!apkPanel)}>?</button>

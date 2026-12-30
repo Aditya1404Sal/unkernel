@@ -106,6 +106,8 @@
 	background: var(--paper); color: var(--muted); font: 500 10px/1 var(--font-mono); white-space: nowrap; cursor: pointer;
 }
 #android .b-chip-save:disabled { cursor: default; }
+/* Its words cut with an ellipsis on a narrow bar (the button lets its press area out on touch). */
+#android .b-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #android .b-chip-n {
 	min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--ink); color: var(--paper);
 	font: 600 10px/20px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer;
@@ -528,15 +530,17 @@
 /* The notices (Notices.tsx): cards stacked at the stage's bottom right; the stack takes presses on its cards only. The
    tone is the icon's colour alone. In the phone layout they stand in the flow above the phone, so never over Start. */
 #android .b-notices {
-	position: absolute; z-index: 30; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px;
-	width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; overscroll-behavior: contain; pointer-events: none;
+	position: absolute; z-index: 30; right: 12px; bottom: calc(var(--nav-h) + var(--legal-h) + var(--stage-pad)); display: flex; flex-direction: column; gap: 8px;
+	width: min(380px, calc(100% - 24px)); max-height: calc(100% - 12px - var(--nav-h) - var(--legal-h) - var(--stage-pad)); overflow-y: auto; overscroll-behavior: contain; pointer-events: none;
 }
+/* While a file drag shows the drop targets, a drag over a notice reaches the target under it. */
+#android .b-stage:has(> .b-drops) .b-notice { pointer-events: none; }
 #android .b-notice {
 	flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 9px; padding: 9px 8px 10px 11px;
 	border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 24px rgba(23,33,58,.14), 0 1px 2px rgba(23,33,58,.06);
 	font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: auto;
 }
-#android[data-layout="stack"] .b-notices { position: static; flex: none; align-self: center; gap: 0; width: min(100%, 560px); max-height: 50%; }
+#android[data-layout="stack"] .b-notices { position: static; order: -1; flex: none; align-self: center; gap: 0; width: min(100%, 560px); max-height: 50%; }
 #android[data-layout="stack"] .b-notice { margin-bottom: 8px; }
 :root[data-theme="dark"] #android .b-notice { box-shadow: 0 8px 24px rgba(0,0,0,.55); }
 #android .b-notice-icon { display: flex; margin-top: 1px; color: var(--dim); }
@@ -548,6 +552,8 @@
 #android .b-notice-close { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--dim); cursor: pointer; }
 #android .b-notice-close:hover { background: var(--sub-2); color: var(--ink); }
 #android .b-bell-n { font-variant-numeric: tabular-nums; }
+/* Under the AI strip's band while it shows, so the toast never covers its Stop. */
+#android:has(#left[data-band]:not(:fullscreen)) .toast { top: calc(var(--stage-pad) + 64px); }
 /* The toast is placed in the stage's row, so it starts under the top bar however tall that is. */
 #android .toast { position: absolute; grid-area: stage; top: 8px; }
 /* Touch: the notices' controls and the status bar's. The status bar is a touch target's height (android-layout.ts counts
@@ -557,6 +563,8 @@
 	#android #status-bell { justify-content: center; min-width: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }
+	#android #fresh .b-notice-body p > a { position: relative; }
+	#android #fresh .b-notice-body p > a::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
 	#android .b-notice-close { width: var(--hit); height: var(--hit); }
 }
 
@@ -662,6 +670,8 @@
 	#android .b-chip > :is(.b-chip-save, .b-chip-n) { position: relative; overflow: visible; }
 	#android .b-chip > .b-chip-save::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
 	#android .b-chip > .b-chip-n::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) min(0px, calc((100% - var(--hit)) / 2)); }
+	/* The count's area reaches 10 px past its sides: the gaps round it, so it meets neither the save nor "?". */
+	#android[data-layout="stack"] .b-chip, #android[data-layout="stack"] .b-top-end { gap: 10px; }
 	#android .b-top-end > :is(.cc-apk-q, #row-apk) { height: var(--hit); min-width: var(--hit); }
 	#android .b-bottom .b-sheet-head { height: calc(var(--hit) + 4px); }
 	#android .b-bottom :is(.b-sheet-close, .b-sheet-tab) { height: var(--hit); }

@@ -26,12 +26,14 @@ export const noticesOf = (s: AndroidUi, low: string | null = lowMemoryNow()): re
 
 /** The open notices the bell holds behind it, each until its cause comes again. */
 export const heldOf = (s: AndroidUi): readonly NoticeId[] => noticesOf(s).filter((n) => s.bench.bell.includes(n.id)).map((n) => n.id);
+/** Some open notice shows (is not behind the bell): the bell is pressed. */
+export const stackShows = (s: AndroidUi): boolean => noticesOf(s).length > heldOf(s).length;
 /**
- * The bell (the status bar's; in the phone layout the top chip's count): holds the open notices behind it, or shows those
- * it holds. One whose cause comes later is not held (android-ui.ts forgets a hold once its notice's cause changes), so it
- * shows with the others still behind.
+ * The bell (the status bar's; in the phone layout the top chip's count): while any notice shows, holds every open one
+ * behind it; else shows those it holds. One whose cause comes later is not held (android-ui.ts forgets a hold once its
+ * notice's cause changes), so it shows with the others still behind, and the next press holds them all.
  */
 export const uiBell = () => androidUi.set((s) => {
 	const open = noticesOf(s).map((n) => n.id);
-	return { bench: { ...s.bench, bell: open.some((id) => s.bench.bell.includes(id)) ? [] : open } };
+	return { bench: { ...s.bench, bell: stackShows(s) ? open : [] } };
 });
