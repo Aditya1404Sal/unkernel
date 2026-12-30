@@ -36,16 +36,16 @@ const LIGHT: Record<string, string> = {
 	"--paper": "#ffffff", "--panel": "#ffffff", "--rail": "#fafafa",
 	"--stage": "#f6f8fb", "--stage-dots": "radial-gradient(circle,#c4cfe0 .8px,transparent 1.1px) 0 0/9px 9px",
 	"--line": "#e5e5e5", "--line-soft": "#f0f0f0",
-	"--ink": "#171717", "--muted": "#525252", "--dim": "#737373", "--faint": "#a3a3a3",
+	"--ink": "#171717", "--muted": "#525252", "--dim": "#6b6b6b", "--faint": "#a3a3a3",
 	"--sub": "#fafafa", "--sub-2": "#f4f4f5", "--bezel": "#111111",
-	"--ok": "#22c55e", "--ok-text": "#16a34a", "--ai": "#2563eb", "--err": "#ef4444", "--warn": "#f59e0b", "--warn-text": "#b45309",
+	"--ok": "#22c55e", "--ok-text": "#15803d", "--ai": "#2563eb", "--err": "#ef4444", "--warn": "#f59e0b", "--warn-text": "#b45309",
 };
 const DARK: Record<string, string> = {
 	...LIGHT,
 	"--paper": "#0a0a0a", "--panel": "#0f0f0f", "--rail": "#0c0c0c",
 	"--stage": "#0d0d0d", "--stage-dots": "radial-gradient(circle,#262a30 .8px,transparent 1.1px) 0 0/9px 9px",
 	"--line": "#262626", "--line-soft": "#1c1c1c",
-	"--ink": "#ededed", "--muted": "#a3a3a3", "--dim": "#737373", "--faint": "#5a5a5a",
+	"--ink": "#ededed", "--muted": "#a3a3a3", "--dim": "#8f8f8f", "--faint": "#5a5a5a",
 	"--sub": "#171717", "--sub-2": "#171717", "--bezel": "#2a2a2a",
 	"--ai": "#3b82f6", "--ok-text": "#22c55e", "--warn-text": "#f59e0b",
 };
@@ -56,6 +56,47 @@ test("tokens: light and dark values are the design's", () => {
 	// The dark rule sits on the same element, so what it does not name stays light's.
 	assert.deepEqual({ ...light, ...dark }, DARK);
 	assert.ok(Object.keys(dark).every((k) => k in LIGHT), "the dark rule names only light's tokens");
+});
+
+/** WCAG's contrast ratio of two #rrggbb colours. */
+function contrast(a: string, b: string): number {
+	const lum = (hex: string) => {
+		const [r, g, b2] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b2!;
+	};
+	const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+	return (hi! + 0.05) / (lo! + 0.05);
+}
+
+test("contrast: every text token is at least 4.5:1 on every background, in both themes; --faint is never a text's colour", () => {
+	for (const [name, t] of [["light", LIGHT], ["dark", DARK]] as const) {
+		for (const fg of ["--ink", "--muted", "--dim", "--ok-text", "--warn-text", "--ai"]) {
+			for (const bg of ["--paper", "--panel", "--rail", "--stage", "--sub", "--sub-2"]) {
+				const r = contrast(t[fg]!, t[bg]!);
+				assert.ok(r >= 4.5, `${name}: ${fg} ${t[fg]} on ${bg} ${t[bg]}: ${r.toFixed(2)}`);
+			}
+		}
+	}
+	// --faint is for icons (the pen, the tree's chevron), the LED's off dot, the check words' hidden separator and a
+	// disabled command's name, never for words to read.
+	const texts = [...SHEETS].flatMap(([, css]) => rules(css)).filter((r) => r.decls.color === "var(--faint)").map((r) => r.sel);
+	for (const sel of texts) assert.match(sel, /b-pen|b-tree-chev|aria-disabled|\.ai-words i|\.b-led$/, `${sel}: --faint as a text's colour`);
+});
+
+test("look: the dark hatch has two colours; the power menu's items are the text's size in the ink; the command list's focus is not its hover", () => {
+	// Before Start: light's stripes are its two subs; dark's two subs are one colour, so its second stripe is the inner line's.
+	assert.equal(decls('#android[data-phase="landing"] .android-frame').background, "repeating-linear-gradient(-45deg, var(--sub-2) 0 6px, var(--sub) 6px 12px)");
+	const hatch = decls(':root[data-theme="dark"] #android[data-phase="landing"] .android-frame').background ?? "";
+	const [a, b] = [...hatch.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!);
+	assert.ok(a && b && DARK[a] !== DARK[b], `${hatch}: two colours`);
+	// The menu's items: 12.5 px in the ink, the icon dim.
+	assert.match(decls("#android .b-menu-item").font ?? "", /^500 12\.5px\/1 /);
+	assert.equal(decls("#android .b-menu-item").color, "var(--ink)");
+	// A resting pointer and the keyboard's row each show apart: the focus adds an ink bar the hover has not.
+	const hover = decls("#android .b-cmd:hover"), focus = decls("#android .b-cmd:focus-visible");
+	assert.notEqual(hover.background, focus.background);
+	assert.equal(focus["box-shadow"], "inset 2px 0 0 var(--ink)");
+	assert.ok(!all.some((r) => /\.b-cmd:is\(:hover, :focus-visible\)/.test(r.sel)), "no shared rule");
 });
 
 test("buttons: normal, primary and Start shadows and radii are the design's; the dark primary is white", () => {

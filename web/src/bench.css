@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The workbench's look after android.css: the tokens per theme, the frame, the type, the controls and the wordmark. */
 /* One meaning per signal colour: --ok running or done (--ok-text also the person's own acts), --ai the AI acts, --err crashes and errors, --warn warnings. */
+/* --dim and light's --ok-text are a step darker than the design's, so text in them keeps 4.5:1 on every background. */
 #android {
 	--paper: #ffffff;
 	--panel: #ffffff;
@@ -13,13 +14,13 @@
 	--line-soft: #f0f0f0;
 	--ink: #171717;
 	--muted: #525252;
-	--dim: #737373;
+	--dim: #6b6b6b;
 	--faint: #a3a3a3;
 	--sub: #fafafa;
 	--sub-2: #f4f4f5;
 	--bezel: #111111;
 	--ok: #22c55e;
-	--ok-text: #16a34a;
+	--ok-text: #15803d;
 	--ai: #2563eb;
 	--err: #ef4444;
 	--warn: #f59e0b;
@@ -35,7 +36,7 @@
 	--line-soft: #1c1c1c;
 	--ink: #ededed;
 	--muted: #a3a3a3;
-	--dim: #737373;
+	--dim: #8f8f8f;
 	--faint: #5a5a5a;
 	--sub: #171717;
 	--sub-2: #171717;
@@ -66,6 +67,8 @@
 	display: grid; grid-template-columns: var(--rail-w) auto minmax(0, 1fr);
 	grid-template-rows: var(--top-h) minmax(0, 1fr) var(--tabs-h) var(--status-h);
 	grid-template-areas: "top top top" "rail side stage" "rail side bottom" "status status status"; overflow: hidden;
+	/* Clear of a tablet's notch and home bar, as the phone layout is. */
+	padding: var(--st) var(--sr) var(--sb) var(--sl);
 }
 #android[data-layout="wide"][data-bottom="open"] { grid-template-rows: var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h); }
 #android[data-layout="stack"] {
@@ -369,6 +372,8 @@
 #android #left[data-band]:not(:fullscreen) .ai-top { top: 0; left: 8px; right: 8px; }
 #android .android-frame { background: var(--bezel); }
 #android[data-phase="landing"] .android-frame { background: repeating-linear-gradient(-45deg, var(--sub-2) 0 6px, var(--sub) 6px 12px); box-shadow: inset 0 0 0 1px var(--line); }
+/* Dark's two subs are one colour: the hatch takes the inner line's for its second stripe. */
+:root[data-theme="dark"] #android[data-phase="landing"] .android-frame { background: repeating-linear-gradient(-45deg, var(--line-soft) 0 6px, var(--sub) 6px 12px); }
 #android[data-phase="landing"] .android-screen { background: none; }
 #android[data-phase="landing"] #fb { visibility: hidden; }
 #android .b-nav {
@@ -390,14 +395,14 @@
 :root[data-theme="dark"] #android .b-menu { box-shadow: 0 8px 24px rgba(0,0,0,.55); }
 #android .b-menu-item {
 	display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 8px;
-	font: 500 12px/1 var(--font-sans); color: var(--muted); text-align: left; white-space: nowrap; cursor: pointer;
+	font: 500 12.5px/1 var(--font-sans); color: var(--ink); text-align: left; white-space: nowrap; cursor: pointer;
 }
 #android .b-menu-item > svg { flex: none; color: var(--dim); }
 #android .b-menu-item:not(:disabled):is(:hover, :focus-visible) { outline: none; background: var(--sub-2); color: var(--ink); }
 #android .b-menu-item:not(:disabled):is(:hover, :focus-visible) > svg { color: currentColor; }
 #android .b-menu-item:disabled { opacity: .4; cursor: default; }
 /* The legal line in the room under the pill (the stage's bottom padding with it): small, dim, centred. */
-#android .b-stage .android-legal { flex: none; height: calc(var(--legal-h) + var(--stage-pad)); margin: 0; padding: 2px 0 0; overflow: hidden; font-size: 10px; line-height: 1.3; text-align: center; color: var(--faint); }
+#android .b-stage .android-legal { flex: none; height: calc(var(--legal-h) + var(--stage-pad)); margin: 0; padding: 2px 0 0; overflow: hidden; font-size: 10px; line-height: 1.3; text-align: center; color: var(--dim); }
 #android .b-stage .android-legal p { margin: 0 0 2px; text-wrap: balance; }
 #android .b-stage .android-legal nav { justify-content: center; }
 #android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
@@ -477,7 +482,7 @@
    person's own acts in green. */
 #android .b-steps { margin: -3px -12px; padding: 0; list-style: none; font: 400 11.5px/1.75 var(--font-mono); color: var(--muted); }
 #android .b-steps li { display: flex; gap: 10px; padding: 0 12px; }
-#android .b-steps time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+#android .b-steps time { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 #android .b-steps span { min-width: 0; overflow-wrap: anywhere; }
 #android .b-steps li[data-by="person"] { color: var(--ok-text); }
 #android .b-steps li[data-new] { color: var(--ai); background: color-mix(in srgb, var(--ai) 9%, transparent); }
@@ -656,7 +661,7 @@
 /* What's new's news tag: the newest version, a quiet chip. */
 #android .b-more-new { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; font: 500 10.5px/1.4 var(--font-mono); color: var(--ink); }
 #android .b-more-row:disabled { opacity: .5; cursor: default; }
-#android .b-side .android-legal { flex: none; margin: 0; padding-top: 4px; font-size: 10px; line-height: 1.4; text-align: center; color: var(--faint); }
+#android .b-side .android-legal { flex: none; margin: 0; padding-top: 4px; font-size: 10px; line-height: 1.4; text-align: center; color: var(--dim); }
 #android .b-side .android-legal nav { justify-content: center; }
 /* Always in the panel (no mount by layout); a wide page has the stage's line only. */
 #android[data-layout="wide"] .b-side .android-legal { display: none; }
@@ -743,7 +748,8 @@
 #android .b-cmds .b-search { width: 100%; height: 34px; padding: 0 10px; }
 #android .b-cmd-list { max-height: min(420px, calc(100dvh - 160px)); margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
 #android .b-cmd { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-#android .b-cmd:is(:hover, :focus-visible) { outline: none; background: var(--sub-2); }
+#android .b-cmd:hover { background: var(--sub); }
+#android .b-cmd:focus-visible { outline: none; background: var(--sub-2); box-shadow: inset 2px 0 0 var(--ink); }
 #android .b-cmd[aria-disabled] { cursor: default; }
 #android .b-cmd[aria-disabled] > .b-cmd-name { color: var(--faint); }
 #android .b-cmd-name { flex: none; }

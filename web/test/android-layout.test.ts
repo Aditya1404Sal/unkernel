@@ -801,6 +801,9 @@ test("sheets: each panel opens as a sheet and the phone stays in view", async (t
 	const grid = benchRule('#android[data-layout="stack"]');
 	assert.equal(grid["grid-template-rows"], "var(--top-h) minmax(0, 1fr) auto calc(var(--bar-h) + var(--sb))");
 	assert.equal(grid["grid-template-areas"], '"top" "stage" "sheet" "tabbar"');
+	// Both layouts keep clear of the safe area: the phone layout's tab bar takes the bottom inset, the wide page pads it.
+	assert.equal(grid.padding, "var(--st) var(--sr) 0 var(--sl)");
+	assert.equal(benchRule('#android[data-layout="wide"]').padding, "var(--st) var(--sr) var(--sb) var(--sl)");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-rail').display, "none");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-status').display, "none");
 	assert.equal(benchRule("#android .b-tabbar").display, "none", "not on a wide page");

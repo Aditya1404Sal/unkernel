@@ -2804,7 +2804,8 @@ their rule in `src/android-view.ts`, and the short labels of the
 panel's rows, tiles and settings with their components.
 
 - **Layout** (`Page.tsx`; `src/bench.css`, loaded after `src/android.css`):
-  one DOM tree on a grid over the window (`#android`, fixed to it).
+  one DOM tree on a grid over the window (`#android`, fixed to it, both
+  layouts padded clear of the safe areas).
   `#android`'s `data-layout` is `setLayout()`'s (`src/android-ui.ts`:
   `chooseBench()` of `src/android-layout.ts`, for the window, `#android`'s
   border box and the screen's native size in CSS px, `nativeSize()`;
@@ -2932,7 +2933,8 @@ panel's rows, tiles and settings with their components.
     strip's focus rings are the ink, its blue only the AI's), the files portal; Full screen shows `#left`
     alone), the phone as large as the room allows at the screen's ratio, at
     most its native size. Before Start the start block (`StartBlock.tsx`) is
-    in the screen, over the chosen phone's hatched outline: the version
+    in the screen, over the chosen phone's hatched outline (two greys in
+    both themes): the version
     line, a first visit's headline and lead (`leadText`), Start `#start`
     with its Enter cap (Enter presses it: The page's keys below) and its
     states (Checking, Getting Android N ready
@@ -3102,8 +3104,10 @@ panel's rows, tiles and settings with their components.
   Enter, ⌘S, ⌘K and ⌘/ with the platform's modifier, and that Android does
   not get the page's three; Close, Esc or ⌘/ closes it. In either list the
   page's other two shortcuts close it and run (`listKey`: the lists are
-  dialogs, whose keys the document never sees). With a coarse pointer the
-  field and the rows are touch-sized (`--hit`).
+  dialogs, whose keys the document never sees). The row the keys reach is
+  marked apart from the one under a resting pointer (an ink bar at its
+  left). With a coarse pointer the field and the rows are touch-sized
+  (`--hit`).
 - **The legal footer and the Legal page**: `LegalFoot.tsx`
   (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
   the key pill; `--legal-h` with the stage's padding, its own height on a
@@ -3450,7 +3454,11 @@ panel's rows, tiles and settings with their components.
   Settings' Theme changes it. Android's night mode and the snapshot a
   set restores follow the theme the page shows (Night mode and A
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
-  snapshot, and the page keeps its own theme.
+  snapshot, and the page keeps its own theme. The workbench's tokens
+  (`bench.css`, per theme) keep every text colour at 4.5:1 or more on every
+  background of both themes (`--dim` and light's `--ok-text` a step darker
+  than the design's for it); `--faint` colours no words
+  (`web/test/bench-style.test.ts`).
 - **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
   (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;
   `.btn-primary` for the one main action, a danger style for Off) or a
