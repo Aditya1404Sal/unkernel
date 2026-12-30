@@ -6,77 +6,29 @@
    #android's data-layout. Below 640 px (the end of this file) the phone is edge to edge and the sheets run along the
    bottom edge. Only this page loads this file: its ids are the page's own. */
 [hidden] { display: none !important; }
-/* The stage's padding and the --files-* times (files-flow.ts's MOVE: the files portal's move); android-layout.test.ts
-   checks them. */
+/* The --files-* times (files-flow.ts's MOVE: the files portal's move). */
 #android {
-	--gutter: 16px; --gap: 24px; --stage-pt: 54px; --stage-py: 20px; --stage-px: clamp(40px, 5vw, 88px);
 	--files-open: 600ms; --files-suck: 600ms; --files-beam: 900ms; --files-close: 400ms; --files-hud-open: 350ms; --files-hud-end: 450ms;
 	--files-fly: 900ms; --files-fade: 200ms;
 	position: fixed; inset: 0; background: var(--color-bg); color: var(--color-fg);
 }
 
-/* The stage: pale green on the light page, deep green on the dark one, each with a 1 px inset edge; it clips the frame's
-   shadow. An APK over the page (android-apk.ts toggles #android's `drop`) outlines it. Full screen shows the phone alone
-   on black (#android #left:fullscreen outranks the dark rule). The files portal and its move are placed in it. */
-#left {
-	grid-area: stage; position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; overflow: clip;
-	padding: var(--stage-pt) var(--stage-px) var(--stage-py); border-radius: 12px;
-	background: radial-gradient(130% 100% at 50% 0%, #eef7f1 0%, #d9eadf 70%); box-shadow: inset 0 0 0 1px #cfe3d6;
-}
-:root[data-theme="dark"] #left {
-	background: radial-gradient(130% 100% at 50% 0%, #0f3d27 0%, #05140d 70%); box-shadow: inset 0 0 0 1px #12301f;
-}
-#android #left:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
+/* The stage's phone (bench.css draws the stage round it). Full screen shows it alone on black. The files portal and its
+   move are placed in it. */
+#left { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; }
+#android #left:fullscreen { background: #000; }
 #android #left:fullscreen .android-frame { margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 /* The badge's strip that comes or goes (the mode on or off; data-strip-moving, Phone.tsx) eases the stage's top. */
 #android[data-layout="wide"] #left[data-strip-moving]:not(:fullscreen) { transition: padding .24s cubic-bezier(0, 0, .2, 1); }
 
-/* The phone's state (StageDot.tsx, gone; the status bar draws its dot): the state line's dot (.cc-dot and its tones) at 15 px, pulsing while Android starts;
-   while the rest of Android comes in, a green ring of its size that fills (stroke-dasharray). At the stage's top left on
-   a small glass disc; while a narrow phone runs edge to edge, at the slim row's left end instead (the 640 px block), no
-   taller than its buttons. Full screen shows the phone alone. */
-.stage-dot { display: grid; place-items: center; flex: none; border-radius: 50%; cursor: default; }
-.stage-dot-corner {
-	position: absolute; z-index: 2; top: 14px; left: 14px; width: 34px; height: 34px;
-	background: color-mix(in srgb, var(--color-bg) 55%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent), 0 4px 14px rgb(0 0 0 / 22%);
-}
-.stage-dot-row { display: none; align-self: center; width: 24px; height: 24px; }
-.stage-dot:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
-.stage-dot > * { grid-area: 1 / 1; }
-.stage-dot .cc-dot { width: 15px; height: 15px; transition: transform .35s cubic-bezier(.3, 1.5, .5, 1), background-color .2s; }
-.stage-ring { display: block; width: 16px; height: 16px; overflow: visible; transition: opacity .25s; }
-.stage-ring-track { fill: none; stroke: color-mix(in srgb, var(--color-ok) 26%, transparent); stroke-width: 2.6; }
-.stage-ring-arc { fill: none; stroke: var(--color-ok); stroke-width: 2.6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 10px 10px; }
-.stage-dot:not([data-state="filling"]) .stage-ring { opacity: 0; }
-.stage-dot[data-state="filling"] .cc-dot { transform: scale(0); }
-.stage-dot[data-state="starting"] .cc-dot { animation: stage-dot-breathe 1.8s ease-in-out infinite; }
-@keyframes stage-dot-breathe { 50% { opacity: .45; scale: .8; } }
-@media (prefers-reduced-motion: reduce) { .stage-dot[data-state="starting"] .cc-dot { animation: none; } }
-#android #left:fullscreen .stage-dot-corner { display: none; }
-
 .phone-name-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* The AI's strip (AgentBadge.tsx, android-layout.ts badgeBand): in the stage's top edge with the phone's name. #left's
-   data-band says where: beside the name on a stage of 928 px or more (the strip centred on the phone in the name's
-   band, the name on its left), or under it, where the stage's top padding grows once at the mode on and stays until off
-   (104 px wide, 96 px stacked), so the phone does not move between states. Full screen: beside the phone on a wide
-   window, on black, else over its top edge. */
-#left[data-band="under"] { --stage-pt: 104px; }
-#android[data-layout="stack"] #left[data-band="under"] { --stage-pt: 96px; }
+/* The AI's strip (AgentBadge.tsx): in the stage's top edge; while the stage keeps it (#left's data-band, Phone.tsx),
+   bench.css gives the stage's top its room. Full screen: beside the phone on a wide window, on black, else over its top
+   edge. */
 .ai-top { position: absolute; z-index: 3; top: 12px; left: 8px; right: 8px; display: flex; justify-content: center; pointer-events: none; }
 .ai-top > * { pointer-events: auto; }
-/* The strip and the float hold the pill (as wide as its words, at most theirs) and the cards. */
-.ai-top, .ai-float { container-type: inline-size; }
-/* A stacked page whose stage scrolled away: the strip at the window's top (AgentBadge.tsx, android-layout.ts FLOAT_*), out
-   of #left (its size containment holds a fixed child), until the mark at its place on the stage is back in view. */
-.ai-mark { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
-.ai-float { position: fixed; z-index: 45; top: max(6px, var(--st)); left: 8px; right: 8px; max-width: 440px; margin-inline: auto; display: flex; justify-content: center; }
 #android[data-layout="stack"] .ai-top { top: 8px; }
-/* Under the name label (12 + 32 + 6 px; stacked 8 + 30 + 6), its own rule winning over these in full screen. */
-:where(#android[data-phase="phone"]) #left[data-band="under"] .ai-top { top: 50px; }
-:where(#android[data-layout="stack"][data-phase="phone"]) #left[data-band="under"] .ai-top { top: 44px; }
-#left[data-band="beside"] .ai-top { top: 6px; left: calc(50% - 220px); right: calc(50% - 220px); }
 #android #left:fullscreen .ai-top { top: 12px; left: 8px; right: 8px; }
 @media (min-aspect-ratio: 1/1) {
 	#android #left:fullscreen .ai-top { top: 20px; left: calc(50% + 50cqh * var(--pw) / var(--ph) + 20px); right: 20px; justify-content: flex-start; }
@@ -375,9 +327,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#files-hud[data-step="end"], #files-hud-stage[data-step="end"] { animation: files-fade-out var(--files-fade) both !important; }
 }
 
-/* The landing's words (the Phones panel before Start, PhonesPanel.tsx), left-aligned: the brand row, the headline and the lead; hairlines; the rows
-   (Screen, Android, Download: uppercase mono labels, mono values); the line of how it works; the requirements and the credits. */
-.android-col-landing { display: flex; flex-direction: column; gap: 16px; }
 /* The brand row (BrandRow.tsx): the wordmark (Wordmark.tsx, drawn by bench.css), under it three tiles (an icon over a
    label), How it works under them. */
 .android-landing-nav { container-type: inline-size; }
@@ -395,9 +344,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 /* What's new while there is news: a green edge and icon, the sign over it. */
 .android-link-tile[data-news] { border-color: color-mix(in srgb, var(--color-ok) 55%, transparent); color: var(--color-fg); }
 .android-link-tile[data-news] > svg:first-child { color: var(--color-ok); }
-.android-how-link { justify-self: start; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-muted); }
-.android-how-link:hover { color: var(--color-fg); }
-@media (pointer: coarse) { .android-how-link { min-height: var(--hit); } }
 /* The sign (NewsSign.tsx): out of the flow (no layout shift), its hands on the edge. With motion the head rises once in
    pixel steps, the hands grab, the bubble pops, then it winks and every 7 s blinks and winks; without, still and winking. */
 .news-sign { position: absolute; z-index: 1; right: 3px; bottom: calc(100% - 3px); overflow: visible; pointer-events: none; }
@@ -418,15 +364,12 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 @keyframes news-eyes-open { 0% { opacity: 0; } 10% { opacity: 1; } 60% { opacity: 0; } 63% { opacity: 1; } 100% { opacity: 1; } }
 @keyframes news-eyes-wink { 0% { opacity: 1; } 10% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes news-eyes-blink { 0% { opacity: 0; } 60% { opacity: 1; } 63% { opacity: 0; } 100% { opacity: 0; } }
-.android-headline { margin-top: 20px; font-size: clamp(28px, 2.6vw, 34px); font-weight: 600; letter-spacing: -.5px; line-height: 1.12; text-wrap: balance; }
-.android-lead { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--color-muted); }
 /* The save slot under the lead: Load from file (a button with its hint, or quiet) and why a file was not loaded. */
 .android-save-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 10px; font-size: 12.5px; }
 .android-load-row { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .android-load-hint { flex: 1 1 14em; min-width: 0; text-wrap: balance; color: var(--color-muted); }
 @media (pointer: coarse) { .android-save-slot .btn { height: var(--hit); padding-inline: var(--hit-pad); } }
 .android-save-slot .cc-link:disabled { opacity: .5; cursor: default; }
-.android-col-rule { border: 0; border-top: 1px solid var(--color-line); }
 .android-how { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--color-muted); }
 .android-how span { padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; }
 .android-how i { color: var(--color-faint); font-style: normal; }
@@ -435,7 +378,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-legal p { margin: 0 0 6px; }
 .android-legal nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .android-legal a { color: var(--color-muted); text-decoration: underline; }
-.android-foot { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-faint); }
 /* The screen size switch: in the column's rows, and in the panel's Screen row once the phone runs. */
 .android-res { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--color-muted); }
 .android-res .android-seg-item { height: 24px; font-size: 12px; }
@@ -453,77 +395,13 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-note-files span { color: var(--color-faint); font-variant-numeric: tabular-nums; }
 .android-note-hint { margin-top: 4px; font-size: 11.5px; color: var(--color-faint); }
 
-/* The circle in the screen (Circle.tsx, gone; StartBlock.tsx replaces it): a ring filled to --p percent (about 78 to 120 px on any phone) with a starfield
-   arc, the green Start button (a disc of stars), the words under it. The screen is dark in both looks, so its buttons
-   take the dark look's tokens. */
+/* A phone the AI opened that ended (Phone.tsx): its words in the screen's place. The screen is dark in both looks, so
+   the parts in it take the dark look's tokens. */
 .android-circle {
 	position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
 	padding: 16px; text-align: center; background: #0b0d10; color: #e8eaed;
 	color-scheme: dark; --color-fg: #ededed; --color-ink: #fff; --color-muted: #a1a1a1; --color-accent: #52a8ff;
 }
-.android-ring {
-	flex: none; display: grid; place-items: center; width: min(52cqw, 120px); aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0;
-	background: #1f2933; position: relative; isolation: isolate;
-	font: 600 clamp(13px, 7cqw, 20px) var(--font-sans); color: #86efac;
-}
-.android-ring::before { content: ""; position: absolute; inset: 8%; border-radius: 50%; background: #0b0d10; }
-.android-ring > span { position: relative; z-index: 1; }
-/* The Start disc (mockup v10.1 item 1 A): the starfield's green, full where the word sits; dark words on the dark look's
-   green (10:1), white on the light look's (5.25:1), whose hover brightens less (1.06 keeps 4.5:1). */
-.android-ring[data-tone="ok"] {
-	--disc-rim: inset 0 0 0 1px color-mix(in srgb, var(--color-ok) 50%, #fff), inset 0 0 14px color-mix(in srgb, #fff 14%, transparent);
-	overflow: hidden; cursor: pointer; color: #04130a;
-	background: radial-gradient(circle at 50% 44%, var(--color-ok) 0 46%, color-mix(in srgb, var(--color-ok) 80%, #000) 100%);
-	box-shadow: var(--disc-rim), 0 0 16px 1px color-mix(in srgb, var(--color-ok) 40%, transparent);
-	animation: android-disc-glow 3.2s ease-in-out infinite;
-}
-:root[data-theme="light"] .android-ring[data-tone="ok"] { color: #fff; }
-.android-ring[data-tone="ok"]::before { content: none; }
-.android-ring[data-tone="ok"] > span { text-shadow: 0 0 6px color-mix(in srgb, var(--color-ok) 70%, #fff); }
-:root[data-theme="light"] .android-ring[data-tone="ok"] > span { text-shadow: 0 1px 3px color-mix(in srgb, var(--color-ok) 40%, #000); }
-.android-ring[data-tone="ok"]:hover { filter: brightness(1.1) drop-shadow(0 0 8px color-mix(in srgb, var(--color-ok) 50%, transparent)); }
-:root[data-theme="light"] .android-ring[data-tone="ok"]:hover { filter: brightness(1.06) drop-shadow(0 0 8px color-mix(in srgb, var(--color-ok) 60%, transparent)); }
-.android-ring[data-tone="ok"]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-/* A disabled Start (a file loading, a shared phone arriving) keeps today's look; its glow and stars stand still. */
-.android-ring[data-tone="ok"]:disabled { animation: none; }
-/* White stars on the dark look's bright green get a thin deep-green edge, so they read. */
-:root[data-theme="dark"] .android-ring > .cc-sky { filter: drop-shadow(0 0 1px color-mix(in srgb, var(--color-ok) 30%, #000)); }
-@keyframes android-disc-glow { 50% { box-shadow: var(--disc-rim), 0 0 26px 4px color-mix(in srgb, var(--color-ok) 55%, transparent); } }
-.android-ring[data-tone="off"] { background: #3a424c; color: #9aa4b2; }
-/* The ring's arc (Circle.tsx StarArc, gone with it) in layers kept to the ring's band: the fill, its stars and a
-   glowing edge. Turning (data-spin): a 30% arc with a fading tail turns, the ring's words stay upright. */
-.cc-ring, .cc-ring i:not(.cc-star) { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
-.cc-ring-band {
-	-webkit-mask: radial-gradient(circle closest-side, transparent 83.6%, #000 84.4%); mask: radial-gradient(circle closest-side, transparent 83.6%, #000 84.4%);
-}
-.cc-ring-glow { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-ok) 60%, transparent)); }
-.cc-ring-arc { background: conic-gradient(color-mix(in srgb, var(--color-ok) 40%, #1f2933) 0, var(--color-ok) calc(var(--p) * 1%), transparent 0); }
-.cc-ring-lit { -webkit-mask: conic-gradient(#000 calc(var(--p) * 1%), transparent 0); mask: conic-gradient(#000 calc(var(--p) * 1%), transparent 0); }
-.cc-ring .cc-sky { animation: android-turn 40s linear infinite; }
-.cc-ring .cc-star { animation: none; }
-.cc-ring-edge { rotate: calc(var(--p) * 3.6deg); }
-.cc-ring-edge::before {
-	content: ""; position: absolute; left: 50%; top: -1px; width: 2.5px; height: calc(8% + 2px); translate: -50% 0; border-radius: 2px;
-	background: color-mix(in srgb, var(--color-ok) 55%, #fff); box-shadow: 0 0 8px 2px color-mix(in srgb, var(--color-ok) 70%, transparent);
-	animation: cc-star-pulse 1.4s ease-in-out infinite;
-}
-.android-ring[data-spin] > .cc-ring { --p: 30; animation: android-turn 1.2s linear infinite; }
-.android-ring[data-spin] .cc-ring-arc {
-	background: conic-gradient(transparent 0, color-mix(in srgb, var(--color-ok) 30%, transparent) 4%, var(--color-ok) calc(var(--p) * 1%), transparent 0);
-}
-.android-ring[data-spin] .cc-ring-lit {
-	-webkit-mask: conic-gradient(transparent 0, #000 12%, #000 calc(var(--p) * 1%), transparent 0); mask: conic-gradient(transparent 0, #000 12%, #000 calc(var(--p) * 1%), transparent 0);
-}
-.android-ring[data-spin] .cc-sky { animation: none; }
-@keyframes android-turn { to { rotate: 1turn; } }
-@keyframes cc-ring-breathe { 50% { opacity: .4; } }
-/* Reduced motion: the stars stand still (the starfield's rule) and the fills stay; the turning arc stops and breathes
-   slowly instead, so the work still shows (!important outranks style.css's global `animation: none !important`). */
-@media (prefers-reduced-motion: reduce) {
-	.android-ring[data-tone="ok"], .cc-ring .cc-sky, .cc-ring-edge::before { animation: none; }
-	.android-ring[data-spin] > .cc-ring { animation: cc-ring-breathe 2.6s ease-in-out infinite !important; }
-}
-.android-circle-sub { font-size: clamp(10px, 4.4cqw, 12px); line-height: 1.4; color: #9aa4b2; }
 .android-fresh { margin-top: 10px; background: #d32f2f; border-color: transparent; color: #fff; font-weight: 600; }
 .android-fresh:hover { filter: brightness(1.1); }
 .android-circle-words { font-size: clamp(12px, 5cqw, 14px); line-height: 1.45; color: #cfd6de; text-wrap: balance; }
@@ -536,13 +414,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-report { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 10px; font-size: 12px; }
 .android-report a:not(.btn) { color: inherit; text-decoration: underline; }
 
-/* The state line: the facts in mono. The state's dot in its colour (.cc-dot) is the stage's corner dot's. */
-.cc-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12.5px; }
+/* A state's dot, in its tone's colour. */
 .cc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-off); }
 .cc-dot[data-tone="ok"] { background: var(--color-ok); }
 .cc-dot[data-tone="warn"] { background: var(--color-warn); }
 .cc-facts { font: 11.5px/1.4 var(--font-mono); color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.cc-rule { margin: 0; border: 0; border-top: 1px solid var(--color-line); }
 /* The settings (SettingsPanel.tsx and NetPanel.tsx .cc-settings): a group's title, small mono caps; the Phone card, its rows a label
    and the control at the end with a hairline between, its note under it. */
 .cc-settings { display: flex; flex-direction: column; }
@@ -552,7 +428,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-card-row + .cc-card-row { border-top: 1px solid var(--color-line); }
 .cc-card-row select { max-width: 100%; }
 .cc-card-row .android-seg { font-family: var(--font-mono); }
-.cc-card-note { margin-top: 6px; }
 /* Internet (RelayRow.tsx; the tokens are bench.css's): the choices as cards, the chosen one edged in ink; each card's radio
    (the dot, the name, the tag) stretches over it (::after), the address field above that; its line in mono under it.
    Then the pending banner (the warning tint) and the note. */
@@ -617,8 +492,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-link-tile[aria-expanded="true"] .cc-link-chev { transform: rotate(90deg); }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
 .cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
-#row-off.cc-off { border-color: color-mix(in srgb, var(--color-err) 45%, transparent); background: transparent; color: var(--color-err); }
-#row-off.cc-off:not(:disabled):hover { background: color-mix(in srgb, var(--color-err) 10%, transparent); }
 .cc-report .android-report { justify-content: flex-start; margin: 2px 0 6px; }
 /* Advanced: its actions as rows in one card, an icon, the name and what it does; Delete download in red, its question
    in its place. */
@@ -639,66 +512,19 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-adv-row[data-danger] .cc-adv-icon { background: color-mix(in srgb, var(--color-err) 10%, transparent); }
 .cc-adv-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px; }
 .android-pop-note { font: 11.5px/1.45 var(--font-sans); color: var(--color-faint); }
-#cpus { font-size: 12.5px; }
 
-/* The keys: a button that needs a machine, on a visit that has none (android.ts disables it), and after the session
-   ended, dim (Sync disk and Stop in Advanced too: they stay enabled). */
-.android-key { gap: 6px; }
-.android-key:disabled { opacity: .38; cursor: default; }
+/* After the session ended the keys dim (Sync disk and Stop in Advanced too: they stay enabled). */
 #android[data-ended] :is(#row-back, #row-home, #row-apps, #row-apk, #row-files, #row-term, #row-debug, #sync, #stop) { opacity: .38; }
-/* Save my phone while busy (aria-busy): the starfield under the icon and the label, the tile not dimmed and without
+/* Save my phone while busy (aria-busy): the green fill line along its foot (bench.css), the tile not dimmed and without
    its primary white or black. */
-#android #row-save { position: relative; isolation: isolate; }
-#android #row-save > .cc-starfield { z-index: -1; }
 #android #row-save[aria-busy="true"] {
 	border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); background: color-mix(in srgb, var(--color-ok) 7%, var(--color-bg));
-	color: var(--color-fg); opacity: 1; cursor: default; text-shadow: 0 1px 2px color-mix(in srgb, var(--color-bg) 85%, transparent);
+	color: var(--color-fg); opacity: 1; cursor: default;
 }
-.cc-starlabel { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.cc-busylabel { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .cc-pct { font: 600 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
-/* The starfield (Starfield.tsx): a fill to --p (0 to 100) with its stars clipped to it (each <i> drifts, its ::before
-   twinkles) and a glowing leading edge; data-wait: lit across, the edge sweeping; data-done: full and still. */
-.cc-starfield { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; animation: cc-star-in .3s ease-out both; }
-.cc-starfill {
-	position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 1%); transition: width .25s linear;
-	background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 8%, transparent), color-mix(in srgb, var(--color-ok) 34%, transparent));
-}
-:root[data-theme="light"] .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 12%, transparent), color-mix(in srgb, var(--color-ok) 36%, transparent)); }
-.cc-stars { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--p) * 1%) 0 0); transition: clip-path .25s linear; }
-:root[data-theme="light"] .cc-stars { filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--color-ok) 90%, transparent)); }
-.cc-star { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); animation: cc-star-drift var(--dt) linear var(--dd) infinite; }
-.cc-star::before {
-	content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: .85;
-	background: radial-gradient(circle, #fff 0 28%, color-mix(in srgb, var(--color-ok) 50%, #fff) 44%, transparent 70%);
-	animation: cc-star-twinkle var(--t) ease-in-out var(--d) infinite;
-}
-.cc-star-sp { filter: drop-shadow(0 0 2px var(--color-ok)); }
-.cc-star-sp::before { border-radius: 0; background: #fff; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
-.cc-staredge {
-	position: absolute; top: 0; bottom: 0; left: calc(var(--p) * 1%); width: 2px; translate: -1px 0; transition: left .25s linear;
-	background: color-mix(in srgb, var(--color-ok) 55%, #fff); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--color-ok) 70%, transparent);
-	animation: cc-star-pulse 1.4s ease-in-out infinite;
-}
-.cc-starfield[data-wait] .cc-staredge { animation: cc-star-sweep 1.8s ease-in-out infinite; }
-.cc-starfield[data-done] .cc-staredge { opacity: 0; }
-.cc-starfield[data-done] .cc-star, .cc-starfield[data-done] .cc-star::before { animation: none; }
-/* StarSky's stars (Starfield.tsx) over the Start disc, Continue my phone and the ring's arc: decoration under the words;
-   a disabled button's stand still. */
-.cc-sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
-:disabled > .cc-sky .cc-star, :disabled > .cc-sky .cc-star::before { animation: none; }
-@keyframes cc-star-in { from { opacity: 0; } }
-@keyframes cc-star-twinkle { 0%, 100% { opacity: .2; scale: .5; } 50% { opacity: 1; scale: 1; } }
-@keyframes cc-star-drift { 0% { translate: -10px 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: 22px 0; opacity: 0; } }
-@keyframes cc-star-pulse { 50% { opacity: .5; } }
-@keyframes cc-star-sweep { from { left: 0%; } to { left: 100%; } }
-/* Reduced motion: the stars stand still and the fill stays; a field with no number has no edge to sweep. */
-@media (prefers-reduced-motion: reduce) {
-	.cc-starfill, .cc-stars, .cc-staredge { transition: none; }
-	.cc-star, .cc-star::before, .cc-staredge { animation: none; }
-	.cc-starfield[data-wait] .cc-staredge { display: none; }
-}
-/* Save and switch's dialog (AndroidQuestion.tsx, mockup v10.1 item 3 A): two rows, each its words and figure over a
-   10 px starfield bar with a stronger fill than the tiles'; a done row's bar is full green, its stars still. */
+/* Save and switch's dialog (AndroidQuestion.tsx): two rows, each its words and figure over a 10 px bar (bench.css
+   .b-fill in it); a done row's bar is full green. */
 .android-switch-rows { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; text-align: left; }
 .android-switch-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--color-fg); }
 .android-switch-fig { flex: none; font: 11.5px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-muted); white-space: nowrap; }
@@ -707,11 +533,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	position: relative; height: 10px; margin-top: 7px; border-radius: 5px;
 	background: color-mix(in srgb, var(--color-ok) 12%, color-mix(in srgb, var(--color-ink) 7%, transparent));
 }
-.android-switch-bar .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 40%, transparent), var(--color-ok)); }
-:root[data-theme="light"] .android-switch-bar .cc-starfill { background: linear-gradient(90deg, color-mix(in srgb, var(--color-ok) 45%, transparent), var(--color-ok)); }
-.android-switch-bar .cc-starfield[data-done] .cc-starfill { background: var(--color-ok); }
-/* Close, below 640 px only (the end of this block), at the links' end. */
-.android-pop-close { display: none; margin-left: auto; }
 /* "Will my app work?": over the slim row; on a wide page in the panel, under the tiles. */
 .android-apk-panel {
 	position: absolute; z-index: var(--z-menu); bottom: calc(100% + 4px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 4px;
@@ -995,7 +816,6 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 /* The link: its start only, the secret hidden; Copy copies all of it. */
 .ai-link { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
 .ai-link-field { flex: 1; min-width: 0; overflow: hidden; font: 400 11px/1.4 var(--font-mono); white-space: nowrap; }
-.ai-link-field.field { height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
 .ai-link-field i { font-style: normal; color: var(--dim); }
 .ai-link .b-btn { flex: none; }
 .ai-line { display: flex; align-items: flex-start; gap: 9px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); font-size: 12px; }
@@ -1193,7 +1013,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .android-help-tip[data-side="bottom"]::after { top: -5px; }
 @media (prefers-reduced-motion: reduce) { .android-help-tip { transition: none; } }
 
-/* Every scroll bar on this page (the column, the sheets, the settings, the terminal): a thin rounded thumb inside the
+/* Every scroll bar on this page (the panels, the sheets, the terminal): a thin rounded thumb inside the
    box with no track, brighter while the pointer is over the box. Firefox has no thumb styling: a thin bar there. */
 :root { --sb-thumb: rgb(255 255 255 / 14%); --sb-thumb-over: rgb(255 255 255 / 26%); --sb-thumb-held: rgb(255 255 255 / 40%); }
 :root[data-theme="light"] { --sb-thumb: rgb(0 0 0 / 14%); --sb-thumb-over: rgb(0 0 0 / 26%); --sb-thumb-held: rgb(0 0 0 / 40%); }
@@ -1220,29 +1040,12 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .ph-savecard .cc-savecard-actions { margin-top: 6px; }
 .ph-saved { color: var(--color-ok); }
 
-/* Saved phones (.cc-phones): a full-width row with the count; no part draws it since the workbench frame. */
-.cc-phones {
-	display: flex; flex: none; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 10px 0 12px; border: 1px solid var(--color-line);
-	border-radius: 10px; background: var(--color-surface); color: var(--color-fg); font: 500 12.5px/1 var(--font-sans); cursor: pointer;
-}
-.cc-phones:hover { background: var(--color-hover); }
-.cc-phones:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.cc-phones[aria-expanded="true"] { border-color: color-mix(in srgb, var(--color-fg) 45%, transparent); background: color-mix(in srgb, var(--color-ink) 14%, transparent); }
-.cc-phones > svg:first-child { color: var(--color-muted); }
-.cc-phones-n { margin-left: auto; font: 500 11.5px var(--font-mono); color: var(--color-faint); font-variant-numeric: tabular-nums; }
-.cc-phones > svg:last-child { color: var(--color-faint); }
-
-/* The saved-phones drawer (PhonesDrawer.tsx) in the side column: a head (the title and Close), one line of totals, then
-   the phones by Android version, newest first. Wide, the list scrolls in the column; stacked, the page scrolls. */
-.ph { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 14px; background: var(--color-bg); color: var(--color-fg); font-size: 13px; }
+/* The saved phones (PhonesDrawer.tsx), in the Phones panel, whose body scrolls them: one line of totals, then the phones
+   by Android version, newest first. */
+.ph { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--color-fg); font-size: 13px; }
 .ph:focus { outline: none; }
-.ph-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.ph-head h2 { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
-.ph-head h2 svg { color: var(--color-muted); }
 .ph-close { margin-left: auto; }
-.ph-sum { margin-top: -6px; }
-.ph-body { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; margin: 0 -3px; padding: 3px 3px 12px; overflow-y: auto; overscroll-behavior: contain; }
-#android[data-layout="stack"] .ph-body { overflow: visible; }
+.ph-body { display: flex; flex-direction: column; gap: 14px; margin: 0 -3px; padding: 3px 3px 12px; }
 .ph-group { display: flex; flex-direction: column; gap: 8px; }
 .ph-group > .cc-group { margin: 0; }
 .ph-empty { padding: 16px 2px; font-size: 12.5px; color: var(--color-muted); }

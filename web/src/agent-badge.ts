@@ -3,7 +3,7 @@
 // What the badge over the stage shows (AgentBadge.tsx) for a phone's AI state: its row, its LED, its buttons (Stop
 // always the last), the hand-over card or the accept card, the ring and the dim; whether the stage keeps the badge's
 // strip; whether the accept card is the phone layout's sheet; the status bar's AI part; the tab's title; where a card's
-// keys and the focus go; and how long a tap's mark shows. Pure, no DOM.
+// keys and the focus go; and how long a tap's mark shows. No DOM (tapMarker alone holds a timer).
 import { whoOf } from "./agent-wire.ts";
 import { plain } from "./android-agent.ts";
 import { REASON_CHARS, STEP_CHARS, agentDot, agentOf, agentTile, shareArrives, type AgentUi, type AndroidUi, type AskKind } from "./android-ui.ts";
@@ -199,9 +199,6 @@ export function focusAfter(b: BadgeButton): "phone" | "switch" | "badge" {
 			return "badge";
 	}
 }
-
-/** On a stacked page, outside full screen, the badge floats at the window's top while its place on the stage is above the view. */
-export const badgeFloats = (o: { stack: boolean; full: boolean; above: boolean }): boolean => o.stack && !o.full && o.above;
 
 /**
  * Show the switch in full screen: full screen ends first, as the panel is outside the stage (`d`: the document), which

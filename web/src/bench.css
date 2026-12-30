@@ -185,9 +185,6 @@
 #android .b-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 16px; overflow-y: auto; overscroll-behavior: contain; }
 #android .b-group { display: flex; flex-direction: column; gap: 12px; }
 #android .b-panel-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
-/* The saved phones' list keeps its height: the panel's body scrolls it (v12's .ph may shrink to nothing). */
-#android .b-panel .ph { flex: none; padding: 0; background: none; }
-#android .b-row-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* The Phones panel (PhonesPanel.tsx): sections under a mono label; notes small and dim; its cards on the paper. */
 #android .b-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -262,8 +259,6 @@
 #android .b-fold[aria-expanded="true"] .b-fold-chev { transform: rotate(90deg); }
 #android .b-fold-n { margin-left: auto; font: 400 11px/1 var(--font-mono); color: var(--dim); }
 #android .b-drawer-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-#android .b-panel .ph-sum { margin: 0; }
-#android .b-panel .ph-body { overflow: visible; }
 #android .b-panel .ph-row { background: var(--paper); }
 #android .b-panel .ph-chip[data-run="other"] { border-color: var(--line); background: var(--sub-2); color: var(--muted); }
 
@@ -359,7 +354,7 @@
 	grid-area: stage; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
 	padding: var(--stage-pad) var(--stage-pad) 0; background: var(--stage-dots), var(--stage); overflow: hidden;
 }
-#android #left { grid-area: auto; flex: 1 1 0; min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+#android #left { flex: 1 1 0; }
 #android #left[data-band]:not(:fullscreen) { padding-top: 56px; }
 #android #left[data-band]:not(:fullscreen) .ai-top { top: 0; left: 8px; right: 8px; }
 #android .android-frame { background: var(--bezel); }
@@ -438,6 +433,12 @@
 #android .b-start-says { font-size: 12.5px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
 #android .b-fill { display: block; width: min(230px, 100%); height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 #android .b-fill > i { display: block; width: calc(var(--p) * 1%); height: 100%; background: var(--ok); transition: width .2s linear; }
+/* A share with no number yet: a part sweeps the track; under reduced motion the track is lit, dim. */
+#android .b-fill[data-wait] > i { width: 40%; animation: b-fill-wait 1.8s ease-in-out infinite; }
+@keyframes b-fill-wait { from { translate: -100% 0; } to { translate: 250% 0; } }
+@media (prefers-reduced-motion: reduce) { #android .b-fill[data-wait] > i { width: 100%; opacity: .4; } }
+/* Save and switch's bars (AndroidQuestion.tsx), on the dialog's own track. */
+#android .android-switch-bar .b-fill { width: 100%; height: 10px; border-radius: 5px; background: none; }
 
 /* The bottom panel: the tab row (caps, the shown one underlined), the panes under it at a third of the room between the
    bars, cut off while it is closed; the terminal's pane keeps its size and only hides. */
@@ -578,6 +579,7 @@
 /* Install APK while it installs: still the primary (not dimmed), its green fill line along the foot. */
 #android #row-apk { position: relative; }
 #android #row-apk[aria-busy="true"] { opacity: 1; cursor: default; }
+#android #row-save .b-fill { position: absolute; left: 8px; right: 8px; bottom: 3px; width: auto; height: 2px; }
 #android #row-apk .b-fill { position: absolute; left: 8px; right: 8px; bottom: 3px; width: auto; height: 2px; background: rgba(255,255,255,.2); }
 :root[data-theme="dark"] #android #row-apk .b-fill { background: rgba(0,0,0,.14); }
 :root[data-theme="dark"] #android .b-btn {

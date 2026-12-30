@@ -687,7 +687,7 @@ test("C1: Settings' Delete everything question counts every saved phone it remov
 	// Counted at the claim, and again when Delete asks.
 	const main = fnBody(src, "async function main(");
 	assert.ok(main.indexOf("void countDeletes();") > main.indexOf("const claim = await claimPhone("));
-	assert.match(src, /androidUi\.subscribe\(\(\) => \{\n\tconst ask = androidUi\.get\(\)\.confirmDelete === "circle";\n\tif \(ask && !asking\) void countDeletes\(\);\n\tasking = ask;\n\}\);/);
+	assert.match(src, /androidUi\.subscribe\(\(\) => \{\n\tconst ask = androidUi\.get\(\)\.confirmDelete === "everything";\n\tif \(ask && !asking\) void countDeletes\(\);\n\tasking = ask;\n\}\);/);
 });
 
 test("C2: Download a copy first downloads the phone the question names, read under that phone's own lock", () => {
@@ -1366,8 +1366,9 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	assert.match(hook, /\[opener\.current, \.\.\.fallbacks\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
 	for (const f of ["AboutSheet.tsx", "WhatsNewSheet.tsx", "DetailsSheet.tsx"]) assert.match(component(f), /useFocusBack\(open\);/, f);
 	// The relay guide is Internet's: Debug's adb link and About's open it there, and its back link gives the focus back to them.
-	assert.match(hook, /export function openGuideFrom\(el: HTMLElement\): void \{\n\tguideFrom = el;[\s\S]*?flushSync\(openRelayGuide\);[\s\S]*?getElementById\("net-back"\)/);
-	assert.match(hook, /export function backFromGuide\(\): void \{[\s\S]*?flushSync\(relayGuideBack\);[\s\S]*?if \(shows\(el\)\) el\.focus\(\);/);
+	const guide = readFileSync(`${web}src/components/android/guide-focus.ts`, "utf8");
+	assert.match(guide, /export function openGuideFrom\(el: HTMLElement\): void \{\n\tguideFrom = el;[\s\S]*?flushSync\(openRelayGuide\);[\s\S]*?getElementById\("net-back"\)/);
+	assert.match(guide, /export function backFromGuide\(\): void \{[\s\S]*?flushSync\(relayGuideBack\);[\s\S]*?if \(shows\(el\)\) el\.focus\(\);/);
 	for (const f of ["AdbPane.tsx", "AboutSheet.tsx"]) assert.equal(component(f).match(/onClick=\{\(e\) => openGuideFrom\(e\.currentTarget\)\}/g)?.length, 1, f);
 	assert.match(component("NetPanel.tsx"), /<button id="net-back" type="button" className="net-back" hidden=\{!back\} onClick=\{backFromGuide\}>/);
 	// Both Details openers say they opened it: Debug's (#android-details) and Settings' (#settings-details).

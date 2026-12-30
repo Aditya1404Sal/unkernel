@@ -117,7 +117,7 @@ test("settings: Delete everything's question names the saved phones it deletes",
 	assert.ok(draw().includes(`>${DELETE_EVERYTHING_LABEL}</button>`));
 	assert.equal(DELETE_EVERYTHING_LABEL, "Delete everything wasmdroid keeps");
 	const deletes = { count: 2, bytes: 1.1e9, made: null, readable: true };
-	androidUi.set({ confirmDelete: "circle" });
+	androidUi.set({ confirmDelete: "everything" });
 	uiDeletes(deletes);
 	const html = draw();
 	assert.ok(html.includes(`${deleteAsk(412e6)} ${deleteSavesLine(deletes, "17", new Date())}`));

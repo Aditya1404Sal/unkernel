@@ -4,12 +4,12 @@
 // the page's dialog: Save and switch (#android-ask-save, android.ts's: Save my phone, then the switch once saved),
 // Switch (#android-ask-switch: the switch at once) and Cancel (#android-ask-cancel) or Esc, which keep the phone.
 // Then Save and switch's own dialog (#android-switching, the store's switchProgress): the save's row and the row of the
-// picked version's early download, each with a starfield bar, and Cancel or Esc (cancelSwitch); once the phone is saved
+// picked version's early download, each with a fill bar, and Cancel or Esc (cancelSwitch); once the phone is saved
 // while the download still runs, Switch now (#android-switching-now, switchNow) beside Cancel.
 import { androidUi, cancelSwitch, switchAndroid, switchNow, switchView, useAndroidUi, type SwitchRow } from "../../android-ui.ts";
 import { CANCEL_LABEL, SAVE_AND_SWITCH, SWITCH_LABEL, SWITCH_NOTE, SWITCH_NOW, switchAsk, switchingNote } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-import { Starfield } from "./Starfield.tsx";
+import { FillLine } from "./FillLine.tsx";
 
 export function AndroidQuestion() {
 	const ask = useAndroidUi((s) => s.androidAsk);
@@ -53,12 +53,12 @@ function AndroidSwitching() {
 	);
 }
 
-/** A row: its words and figure over its bar (a progressbar named by its words); a done row's bar is full green with still stars, one that did not run is empty. */
+/** A row: its words and figure over its bar (a progressbar named by its words); a done row's bar is full green, one that did not run is empty. */
 function Row({ id, row }: { id: string; row: SwitchRow }) {
 	return (
 		<div id={id} className="android-switch-row" data-done={row.bar?.done || undefined}>
 			<div className="android-switch-line"><span>{row.name}</span><span className="android-switch-fig">{row.fig}</span></div>
-			<div className="android-switch-bar">{row.bar && <Starfield value={row.bar.value} done={row.bar.done} label={row.name} />}</div>
+			<div className="android-switch-bar">{row.bar && <FillLine pct={row.bar.value === null ? null : row.bar.value * 100} done={row.bar.done} label={row.name} />}</div>
 		</div>
 	);
 }

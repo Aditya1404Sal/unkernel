@@ -646,7 +646,7 @@ test("term: a crossing ends only the other layout's shell", async (t) => {
 	const was = androidUi.get();
 	t.after(() => {
 		setTermApi(null);
-		androidUi.set({ term: TERM_NONE, layout: was.layout, column: was.column, bench: was.bench, phase: was.phase, runningSince: was.runningSince });
+		androidUi.set({ term: TERM_NONE, layout: was.layout, bench: was.bench, phase: was.phase, runningSince: was.runningSince });
 	});
 	const h = harness({ ui: uiTerm });
 	setTermApi(h.api);

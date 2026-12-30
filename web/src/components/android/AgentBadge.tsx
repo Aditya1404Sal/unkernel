@@ -6,18 +6,16 @@
 // same place. A question is a card of its own in the pill's place: the hand-over card (AgentAsk.tsx) and the accept
 // card (AgentAccept.tsx), which start outside the phone's screen, take the focus (not a button: Enter on the card
 // chooses nothing) and give it to the phone after a choice. The pill's words open the AI panel, except in full screen
-// and before the phone runs. The steps are read politely, a card at once. On a stacked page whose stage scrolled away
-// it floats at the window's top (.ai-float in #android), so Stop never scrolls away. In the phone layout the accept
+// and before the phone runs. The steps are read politely, a card at once. In the phone layout the accept
 // card is a sheet (.ai-sheet in #android, the page's grid: Sheet.tsx) over the tab bar. TapMark marks each tap of the
 // AI on the screen.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { onTap } from "../../agent-act.ts";
 import {
-	badgeFloats, badgeOf, badgeStrip, cardDescribedBy, cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus, tapMarker, type Badge, type BadgeButton,
+	badgeOf, badgeStrip, cardDescribedBy, cardKey, cardLeaves, cardTakesFocus, focusAfter, leaveFull, panelFocus, tapMarker, type Badge, type BadgeButton,
 	type TapMarkAt,
 } from "../../agent-badge.ts";
-import { FLOAT_TOP } from "../../android-layout.ts";
 import { agentApi, agentLinkApi, agentOf, agentStop, shareArrives, uiAgentPanel, useAndroidUi } from "../../android-ui.ts";
 import { AI_GO_ON, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_SHOW_SWITCH, BADGE_STOP, BADGE_TIP } from "../../wasmdroid-text.ts";
 import { CloseIcon, EyeOffIcon, StopFillIcon } from "../icons.tsx";
@@ -86,39 +84,18 @@ export function AgentBadge() {
 	const full = useFull();
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const bar = useRef<HTMLElement>(null);
-	const mark = useRef<HTMLElement>(null);
 	const was = useRef<Badge["card"]>(null);
-	// The float: #android while the badge's place on a stacked page's stage is above the view (a mark there, watched
-	// against the window's top less FLOAT_TOP), else null; the focus in the badge goes with it (moved: where it was).
-	const [floatIn, setFloatIn] = useState<HTMLElement | null>(null);
-	const floatNow = useRef<HTMLElement | null>(null);
+	// The focus in the badge goes with it as it moves between the stage and its sheet (moved: where it was).
 	const moved = useRef<number | null>(null);
-	const shown = b !== null;
 	// The phone layout's accept card is a sheet in #android, decided as it draws (no frame in two places at once).
 	const sheet = stack && !full && b?.card === "accept";
 	const sheetHost = sheet ? document.getElementById("android") : null;
-	const where = sheetHost ? "sheet" : floatIn ? "float" : "top";
+	const where = sheetHost ? "sheet" : "top";
 	const whereWas = useRef(where);
 	if (whereWas.current !== where) {
 		moved.current = focusAt(bar.current);
 		whereWas.current = where;
 	}
-	useEffect(() => {
-		const place = (to: HTMLElement | null) => {
-			if (to === floatNow.current) return;
-			moved.current = focusAt(bar.current);
-			floatNow.current = to;
-			setFloatIn(to);
-		};
-		const el = mark.current;
-		if (!el || !stack || full) return place(null);
-		const host = el.closest<HTMLElement>("#android");
-		const io = new IntersectionObserver(([e]) => {
-			if (e) place(badgeFloats({ stack, full, above: !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? FLOAT_TOP) }) ? host : null);
-		}, { rootMargin: `-${FLOAT_TOP}px 0px 0px 0px` });
-		io.observe(el);
-		return () => io.disconnect();
-	}, [stack, full, shown]);
 	useLayoutEffect(() => {
 		const at = moved.current;
 		moved.current = null;
@@ -182,8 +159,7 @@ export function AgentBadge() {
 	);
 	return (
 		<>
-			<div className="ai-top"><i className="ai-mark" ref={mark} aria-hidden="true" />{where === "top" && section}</div>
-			{floatIn && where === "float" && createPortal(<div className="ai-float">{section}</div>, floatIn)}
+			<div className="ai-top">{where === "top" && section}</div>
 			{sheetHost && createPortal(<div className="ai-sheet b-sheet"><SheetGrab />{section}</div>, sheetHost)}
 		</>
 	);

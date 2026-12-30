@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import type { EndWhy, Side } from "../src/share-signal.ts";
 import { CLOSE_LABEL, COPY_LINK_LABEL, LINK_COPIED, NEWS_LABEL, NEWS_LEAD, NEWS_NEW_LABEL, NEWS_TITLE, RECEIVE_COMPARE, RECEIVE_JOINING, RECEIVE_NO_SAVE, RECEIVE_OTHER_TAB, RECEIVE_RUNNING_ASK, RECEIVE_RUNNING_NOTE, RECEIVE_TITLE, SEND_LABEL, SHARE_ABOUT, SHARE_ASK, SHARE_COMPARE, SHARE_HOLDS, SHARE_JOINED, SHARE_LABEL, SHARE_LINK_NOTE, SHARE_OK, SHARE_RUNS, SHARE_SAVED_CHANGED, SHARE_SAVING, SHARE_TIP, SHARE_TITLE, SHARE_VIA_DIRECT, SHARE_WARNING, WHATS_NEW, checkWordsText, durText, receiveNoRoom, receiveProgress, shareEndText, shareLeft, shareProgress, shareSentText } from "../src/wasmdroid-text.ts";
-import { APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, FOOT, GMAIL_LABEL, GPU_TEXT, WEBGL2_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
+import { APK_DOES_NOT, apkDoesNot, INTERNET_TEXT, APK_WORKS, BRAVE_TEXT, GMAIL_LABEL, GPU_TEXT, WEBGL2_TEXT, REPORT_LABEL, HEADLINE, howSteps, INAPP_TEXT, leadText, PHONES_TEXT, REQS, circleWords, DELETED_TEXT, canDelete, deleteAsk, deleteDownloadNote, deletedDownload, deletedText, downloadRow, otherSavesText } from "../src/wasmdroid-text.ts";
 import { CANCEL_LABEL, NOT_NOW, PHONES_FULL, SAVED_TITLE, SAVE_PHONE_LABEL, phoneStays, roomLine, savedStay, savedFacts, savedWhen, sizeText } from "../src/wasmdroid-text.ts";
 import { COPY_PRIVATE, DOWNLOAD_ASK, DOWNLOAD_COPY, DOWNLOAD_FIRST, DOWNLOAD_LABEL, LOAD_FILE_LABEL, LOAD_NOT_NOW, LOAD_NOT_READY, LOAD_RUNS, NO_SAVED_PHONE, SAVED_CHANGED, fileRefused } from "../src/wasmdroid-text.ts";
 import {
@@ -116,7 +116,6 @@ test("the constant copy is the design's, with Android 17", () => {
 	assert.equal(leadText("17"), "A real Android 17 phone, booted inside this tab. No app to install, no server running it: Linux compiled to WebAssembly runs it on your own device.");
 	assert.deepEqual(howSteps("17"), ["Your browser", "Linux in WebAssembly", "Android 17", "your screen"]);
 	assert.equal(REQS, "Chrome or Edge on a computer, or Chrome on an Android phone");
-	assert.equal(FOOT, "built on unkernel · open source");
 	assert.equal(PHONES_TEXT, "wasmdroid does not run on iPhone or iPad yet. Open wasmdroid.dev on a computer, or in Chrome on an Android phone.");
 	assert.deepEqual(APK_WORKS, [
 		"Single .apk files built for 64-bit ARM phones (arm64-v8a), or apps with no native code, such as most open-source apps from F-Droid.",
@@ -729,7 +728,7 @@ test("android.ts wires Share and the receive: the sessions, the questions, the s
 	assert.ok(src.includes('shareEndText("send", r.why, r.note, joined)'));
 });
 
-import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileBadge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText, zipCut } from "../src/wasmdroid-text.ts";
+import { FILES_ABOUT, FILES_ENDED, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FOLDER_REFUSED, fileAge, fileSizeText, filesFailed, filesNoRoom, hudText, olderNotListed, portalSending, roomFree, saveFailed, sendingTile, tooBigText, zipCut } from "../src/wasmdroid-text.ts";
 
 test("files: the files portal's copy, word for word", () => {
 	assert.deepEqual(hudText({ kind: "in", names: ["trip-notes.pdf"] }), { title: "◇ TRANSFER COMPLETE ◇", line: "trip-notes.pdf → DOWNLOADS", tap: true, tone: "ok" });
@@ -761,7 +760,7 @@ test("files: failures and the refusals' words", () => {
 	assert.equal(FILES_ABOUT.length, 3);
 	// About's Files: dropped on Add to Download over the phone, or Add files in Files (the portal no longer takes files).
 	assert.equal(FILES_ABOUT[0], "Add files sends files from your computer into the phone's Download folder, where its apps find them: drag them onto the phone and drop them on Add to Download, or press Add files in Files.");
-	assert.match(FILES_ABOUT[1]!, /^Get files lists /);
+	assert.match(FILES_ABOUT[1]!, /^Files lists /);
 	assert.equal(FILES_ABOUT[2], FILES_KEEP);
 });
 test("fileSizeText: B, KB, MB with one decimal, GB with one decimal", () => {
@@ -776,15 +775,6 @@ test("fileAge: just now, minutes, today's time, then savedWhen's words", () => {
 	assert.equal(ago(3 * 3600), "today 11:02");
 	assert.equal(ago(24 * 3600), "yesterday 14:02");
 	assert.equal(ago(5 * 86400), "on 5 Dec 14:02");
-});
-test("fileBadge: the extension up to 4 letters, and its kind", () => {
-	assert.deepEqual(fileBadge("trip-notes.pdf"), { text: "PDF", tone: "doc" });
-	assert.deepEqual(fileBadge("photo.JPEG"), { text: "JPEG", tone: "image" });
-	assert.deepEqual(fileBadge("song.mp3"), { text: "MP3", tone: "audio" });
-	assert.deepEqual(fileBadge("holiday.mp4"), { text: "MP4", tone: "video" });
-	assert.deepEqual(fileBadge("org.fdroid.fdroid.apk"), { text: "APK", tone: "app" });
-	assert.deepEqual(fileBadge("README"), { text: "FILE", tone: "other" });
-	assert.deepEqual(fileBadge("notes.markdown"), { text: "FILE", tone: "other" });
 });
 test("saveRoomLost: the files' words, and no Remove sentence", () => {
 	assert.equal(saveRoomLost(1.3e9, 1.2e9, false, "these files"), "After these files, this phone can no longer be saved: its new data would be about 1.3 GB, and a save holds at most 1.2 GB.");

@@ -40,8 +40,6 @@ export const DiskIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="5.5" rx="8" 
 export const DownloadIcon = (p: P) => <Icon {...p}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></Icon>;
 /** An arrow up from a line: an upload (Download's arrow, mirrored). */
 export const UploadIcon = (p: P) => <Icon {...p}><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14" /></Icon>;
-/** A portal: a tilted ring around a dot (the android page's Add files and Files). */
-export const PortalIcon = (p: P) => <Icon {...p}><ellipse cx="12" cy="12" rx="5.5" ry="9" transform="rotate(30 12 12)" /><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none" /></Icon>;
 export const PauseIcon = (p: P) => <Icon {...p}><path d="M9 5v14M15 5v14" /></Icon>;
 /** A circular arrow. */
 export const RebootIcon = (p: P) => <Icon {...p}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4.5h-4.5" /></Icon>;
@@ -50,6 +48,7 @@ export const RefreshIcon = (p: P) => <RebootIcon {...p} />;
 /** A power symbol: a broken ring with a stroke through the gap. */
 export const PowerIcon = (p: P) => <Icon {...p}><path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></Icon>;
 export const PlayIcon = (p: P) => <Icon {...p}><path d="M7 4.5v15L19.5 12 7 4.5Z" /></Icon>;
+/** A triangle with a mark: errors in the desktop's trays, a warning on the android page (its errors are ErrorIcon). */
 export const ErrIcon = (p: P) => <Icon {...p}><path d="M12 3.5 2.5 20h19L12 3.5Z" /><path d="M12 10v4.5M12 17.5h0" /></Icon>;
 /** A monitor on a stand: the guest's display. */
 export const DisplayIcon = (p: P) => <Icon {...p}><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></Icon>;
@@ -57,10 +56,6 @@ export const DisplayIcon = (p: P) => <Icon {...p}><rect x="3" y="4" width="18" h
 export const DesktopIcon = (p: P) => <Icon {...p}><rect x="3" y="7" width="13" height="11" rx="1.5" /><path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h10A1.5 1.5 0 0 1 21 5.5v8a1.5 1.5 0 0 1-1.5 1.5H16" /></Icon>;
 /** A picture (hills and a sun in a frame): the wallpaper, Settings' Desktop. */
 export const WallpaperIcon = (p: P) => <Icon {...p}><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="m3.5 17 5-5.5 4 4 2.5-2.5 5.5 5.5" /><circle cx="15.5" cy="9" r="1.5" /></Icon>;
-/** A sun: the light theme. */
-export const SunIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></Icon>;
-/** A moon: the dark theme. */
-export const MoonIcon = (p: P) => <Icon {...p}><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></Icon>;
 /** A prompt: the console and the terminal windows. */
 export const PromptIcon = (p: P) => <Icon {...p}><path d="m5 7 5 5-5 5M12.5 17H19" /></Icon>;
 /** A bug: its head, its body with a seam, six legs (wasmdroid's Debug panel). */
@@ -94,10 +89,6 @@ export const ChevronIcon = (p: P) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Ico
 export const CodeIcon = (p: P) => <Icon {...p}><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" /></Icon>;
 export const InfoIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.01" /></Icon>;
 export const SparkIcon = (p: P) => <Icon {...p}><path d="M10.5 4 12.3 9.2 17.5 11l-5.2 1.8-1.8 5.2-1.8-5.2L3.5 11l5.2-1.8Z" /><path d="M18.5 3v4M16.5 5h4" /></Icon>;
-export const ArrowDownIcon = (p: P) => <Icon {...p}><path d="M12 4.5v15M6.5 14l5.5 5.5 5.5-5.5" /></Icon>;
-export const HelpIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8M12 17.2v.01" /></Icon>;
-export const ListIcon = (p: P) => <Icon {...p}><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" /></Icon>;
-export const FlagIcon = (p: P) => <Icon {...p}><path d="M5.5 21V4.5h12l-2.5 4.25 2.5 4.25h-12" /></Icon>;
 export const SlidersIcon = (p: P) => <Icon {...p}><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></Icon>;
 export const StopIcon = (p: P) => <Icon {...p}><rect x="6" y="6" width="12" height="12" rx="1.5" /></Icon>;
 /** The AI's Stop: a filled square (the badge's button, its stopped row, the Steps' Stop rows). */

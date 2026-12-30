@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The agent's actions on the phone after Playwright's: taps at an element's centre, fill, type, keys, swipes and
-// scrolls through the page's touch device and keyboard, with the waits before and after each. Pure: phone and clock
-// come in, and each tap's place goes out to onTap's listeners (the page's tap mark).
+// scrolls through the page's touch device and keyboard, with the waits before and after each. No DOM: phone and clock
+// come in, and each tap's place goes out to onTap's listeners (the page's tap mark), the module's one state.
 import { domCodeToLinux } from "../../js/core/input.ts";
 import type { AgentClock } from "./agent-clock.ts";
 import { AgentError } from "./agent-error.ts";

@@ -34,7 +34,7 @@ import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
 import type { TermApi } from "../src/android-term.ts";
 import { TERM_NONE, hideTerm, setTermApi, showTerm, termOff, termStartNeeded, uiTerm } from "../src/android-ui.ts";
-import { openMore } from "../src/android-ui.ts";
+import { openMore, panelShown } from "../src/android-ui.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -58,12 +58,18 @@ import { lanShown, uiLan } from "../src/android-ui.ts";
 import { NEW_PICK_KEY, phonesAtPhone, pickCpus, pickNewPhone, renameTabPhone, stageContinues, takeNewPick, uiCpus } from "../src/android-ui.ts";
 import { KIND_KEY } from "../src/wasmdroid-kind.ts";
 import { startLabel } from "../src/wasmdroid-text.ts";
-import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, sideOpen, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
+import { PHONES_TOAST_MS, answerOpenAsk, phonesApi, phonesShown, setPhonesApi, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, type PhonesApi } from "../src/android-ui.ts";
 import {
-	agentCopy, agentDot, agentOff, agentShown, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
+	agentCopy, agentDot, agentOff, agentSwitch, agentTile, linkField, linkShown, setAgentApi, setAgentLinkApi, uiAgentHuman, uiAgentLink, uiAgentPanel, firstOpen, panelLink, uiAgentRelay, type AgentUi,
 } from "../src/android-ui.ts";
 import { AI_LINK_NOTE, AI_MARKS, AI_NET, AI_SEES_TEXT, LINK_ROWS, SESSION_ROWS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
+
+/** A side panel shows. */
+const sideOpen = (s: AndroidUi) => panelShown(s) !== null;
+/** The AI panel shows. */
+const agentShown = (s: AndroidUi) => s.bench.panel === "ai" && !agentOff(s);
+
 import {
 	crashTabShown, filesShown, noticeCause, termShown, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
 	type BenchUi, type NoticeId,
@@ -73,7 +79,7 @@ import {
 const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false };
 const resetBench = () => {
 	setTermApi(null);
-	androidUi.set({ bench: BENCH_START, layout: "stack", column: 0, runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });
+	androidUi.set({ bench: BENCH_START, layout: "stack", runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });
 };
 const panelOf = () => androidUi.get().bench.panel;
 
@@ -213,9 +219,9 @@ test("the landing's state: circle, resolution and phase; has1440 is false until 
 test("setLayout: the layout rule's choice in the store; a call with the same choice notifies no one", (t) => {
 	t.after(resetBench);
 	const S = { w: 1080, h: 1920 };
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], ["stack", 0, "overlay"], "stacked until the page is measured");
+	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side], ["stack", "overlay"], "stacked until the page is measured");
 	setLayout({ w: 1440, h: 900 }, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], ["wide", 420, "push"]);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side], ["wide", "push"]);
 	let calls = 0;
 	const off = androidUi.subscribe(() => calls++);
 	setLayout({ w: 1440, h: 900 }, S);
@@ -224,7 +230,7 @@ test("setLayout: the layout rule's choice in the store; a call with the same cho
 	setLayout({ w: 1000, h: 1400 }, S);
 	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side, calls], ["wide", "overlay", 1], "a tall, narrow window: the side panel lays over");
 	setLayout({ w: 880, h: 800 }, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column], ["stack", 0]);
+	assert.deepEqual(androidUi.get().layout, "stack");
 	assert.equal(calls, 2);
 	setLayout({ w: 880, h: 800 }, S);
 	assert.equal(calls, 2);
@@ -1169,14 +1175,14 @@ test("setLayout: the Debug panel open or closed, a wide window stays wide with t
 	const S = { w: 1080, h: 1920 }, win = { w: 1024, h: 768 };
 	androidUi.set({ ...RUNNING, debug: DEBUG_START });
 	setLayout(win, S);
-	const wide = [androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side];
-	assert.deepEqual(wide, ["wide", 420, "push"]);
+	const wide = [androidUi.get().layout, androidUi.get().bench.side];
+	assert.deepEqual(wide, ["wide", "push"]);
 	uiDebugOpen(true);
 	setLayout(win, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], wide, "the panel beside the phone");
+	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side], wide, "the panel beside the phone");
 	uiDebugOpen(false);
 	setLayout(win, S);
-	assert.deepEqual([androidUi.get().layout, androidUi.get().column, androidUi.get().bench.side], wide);
+	assert.deepEqual([androidUi.get().layout, androidUi.get().bench.side], wide);
 });
 
 test("crashGroups: your app's rows first, then other apps, newest first in each", () => {
@@ -1613,7 +1619,7 @@ test("agent: the link field shows only its start, and Copy asks the link for the
 	setAgentLinkApi(fakeLink(asked, { copy: async () => { throw new Error("refused"); } }));
 	assert.equal(await agentCopy(), false);
 	const panel = readFileSync(new URL("../src/components/android/AgentPanel.tsx", import.meta.url), "utf8");
-	assert.match(panel, /<span className="field ai-link-field" id="ai-link"[^>]*>\{field\.replace\([^\n]*\)\}<i/, "the field shows linkField's start");
+	assert.match(panel, /<span className="ai-link-field" id="ai-link"[^>]*>\{field\.replace\([^\n]*\)\}<i/, "the field shows linkField's start");
 	assert.match(panel, /id="ai-copy"[^>]*onClick=\{copy\}/);
 	assert.match(panel, /const copy = \(\) => void agentCopy\(\)/);
 });

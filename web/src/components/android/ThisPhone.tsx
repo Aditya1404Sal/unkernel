@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { androidUi, askRestart, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { uptimeText } from "../../android-view.ts";
 import { toggleFullScreen } from "../../commands.ts";
+import { useEachSecond } from "../../hooks.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
@@ -16,10 +17,9 @@ import {
 } from "../../wasmdroid-text.ts";
 import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import { PhoneName } from "./PhoneName.tsx";
+import { BusyWords, FillLine } from "./FillLine.tsx";
 import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
 import { ShareCard } from "./ShareCards.tsx";
-import { StarLabel, Starfield } from "./Starfield.tsx";
-import { useEachSecond } from "./StatusBar.tsx";
 
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
 const saveWaits = (line: string | undefined) => /^waits: (.*?) \(the status line /.exec(line ?? "")?.[1] ?? null;
@@ -42,7 +42,7 @@ export function ThisPhone() {
 				<div className="b-row3" hidden={!canSave}>
 					<button id="row-save" type="button" className="b-btn primary" aria-label={SAVE_PHONE_LABEL} data-help={SAVE_PHONE_TIP}
 						disabled={ended} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-expanded={naming}>
-						{saving && <Starfield value={saveProgress} />}<DiskIcon size={14} />{save ? <StarLabel label={save} /> : SAVE_LABEL}</button>
+						{saving && <FillLine pct={saveProgress === null ? null : saveProgress * 100} />}<DiskIcon size={14} />{save ? <BusyWords label={save} /> : SAVE_LABEL}</button>
 					<button id="row-download" type="button" className="b-btn" data-help={DOWNLOAD_TIP} disabled={ended} aria-busy={saving || undefined}><DownloadIcon size={14} />{DOWNLOAD_LABEL}</button>
 					{!LOCAL_RUN && (
 						<button id="row-share" type="button" className="b-btn" data-help={`${SHARE_BETA_HINT} ${SHARE_TIP}`} aria-description={SHARE_BETA_HINT}

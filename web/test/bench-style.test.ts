@@ -161,24 +161,22 @@ test("touch: the AI link's Copy and fold titles keep their target size", () => {
 });
 
 test("touch: the strip's pill keeps its size, its buttons' press areas reach var(--hit); the cards' buttons are var(--hit) high", () => {
-	// On the stage (#left in the stage) and in the float (#android's own, on a stacked page whose stage scrolled away).
+	// On the stage (#left in the stage).
 	const strip = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "main#left", "div.ai-top", ...parts);
-	const float = (...parts: string[]) => fakeAt("html", "div#android[data-layout=stack]", "div.ai-float", ...parts);
 	const acts = ["button.ai-act.ai-stop", "button.ai-act.ai-go", "button.ai-act.ai-x", "button.ai-act"];
-	for (const at of [strip, float]) {
-		for (const act of acts) {
-			const btn = at("section.ai-bar.ai-pill", "span.ai-acts", act);
-			const area = placed.filter((r) => r.coarse && reach(r, btn, "before"));
-			assert.equal(area.length, 1, act);
-			assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position], ['""', "absolute"], act);
-			assert.match(area[0]!.decls.inset ?? "", /^calc\(\(100% - var\(--hit\)\) \/ 2\)/, act);
-			assert.ok(placed.some((r) => r.coarse && reach(r, btn) && r.decls.position === "relative"), `${act}: the area is the button's`);
-		}
-		assert.ok(!placed.some((r) => r.coarse && ["height", "min-height"].some((p) => p in r.decls) && reach(r, at("section.ai-bar.ai-pill"))), "the pill keeps its height");
-		touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.primary.ai-choice"), "height");
-		touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.ai-choice"), "height");
-		touchSized(at("section.ai-bar.ai-card", "div.ai-btns.ai-btns3", "button.b-btn.ai-stop"), "height");
+	const at = strip;
+	for (const act of acts) {
+		const btn = at("section.ai-bar.ai-pill", "span.ai-acts", act);
+		const area = placed.filter((r) => r.coarse && reach(r, btn, "before"));
+		assert.equal(area.length, 1, act);
+		assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position], ['""', "absolute"], act);
+		assert.match(area[0]!.decls.inset ?? "", /^calc\(\(100% - var\(--hit\)\) \/ 2\)/, act);
+		assert.ok(placed.some((r) => r.coarse && reach(r, btn) && r.decls.position === "relative"), `${act}: the area is the button's`);
 	}
+	assert.ok(!placed.some((r) => r.coarse && ["height", "min-height"].some((p) => p in r.decls) && reach(r, at("section.ai-bar.ai-pill"))), "the pill keeps its height");
+	touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.primary.ai-choice"), "height");
+	touchSized(at("section.ai-bar.ai-card", "div.ai-btns", "button.b-btn.ai-choice"), "height");
+	touchSized(at("section.ai-bar.ai-card", "div.ai-btns.ai-btns3", "button.b-btn.ai-stop"), "height");
 	// The pill's words open the AI panel: their press area too.
 	const say = strip("section.ai-bar.ai-pill", "button.ai-say");
 	assert.equal(placed.filter((r) => r.coarse && reach(r, say, "before")).length, 1, "the words' press area");
@@ -316,14 +314,15 @@ test("this phone: Save has the card's full width (its progress label too), Downl
 	const phone = text("src/components/android/ThisPhone.tsx");
 	const save = /<button id="row-save" [^>]*>/.exec(phone)?.[0] ?? "";
 	assert.ok(save.includes("aria-label={SAVE_PHONE_LABEL}"), "Save my phone stays its name");
-	assert.match(phone, /\{save \? <StarLabel label=\{save\} \/> : SAVE_LABEL\}<\/button>/);
+	assert.match(phone, /\{save \? <BusyWords label=\{save\} \/> : SAVE_LABEL\}<\/button>/);
 	assert.ok(phone.indexOf('id="row-save"') < phone.indexOf('id="row-download"') && phone.indexOf('id="row-download"') < phone.indexOf('id="row-share"'));
 });
 
 test("phones: the saved phones' list keeps its height in the scrolling panel, so the panel's foot never lies over its rows", () => {
-	// The panel's body scrolls (a flex column); v12's drawer (.ph) may shrink to nothing in it (min-height: 0).
+	// The panel's body scrolls (a flex column), and nothing lets the list (.ph) shrink to nothing in it.
 	assert.equal(decls("#android .b-panel-body")["overflow-y"], "auto");
-	assert.equal(decls("#android .b-panel .ph").flex, "none");
+	const android = text("src/android.css");
+	assert.ok(!/\n\.ph \{[^}]*min-height/.test(android), "no min-height: 0 on the list");
 });
 
 test("touch: Settings' search, rows and segmented controls keep their target size", () => {

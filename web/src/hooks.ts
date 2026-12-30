@@ -16,6 +16,16 @@
 //   move, wmfx.ts per effect) does not query the media each time.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
+/** Renders again each second while `on`. */
+export function useEachSecond(on: boolean) {
+	const [, tick] = useReducer((n: number) => n + 1, 0);
+	useEffect(() => {
+		if (!on) return;
+		const t = setInterval(tick, 1000);
+		return () => clearInterval(t);
+	}, [on]);
+}
+
 /** Inside the element of a ref, or a test of the press's target. */
 type Inside = RefObject<Element | null> | ((target: EventTarget | null) => boolean);
 

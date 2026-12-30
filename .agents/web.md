@@ -2795,7 +2795,7 @@ theme, unkernel.dev's `kw.theme` (`web/test/android-theme.test.ts`);
 (`web/test/android-look-loop.test.ts`);
 `src/android-idle.ts` the idle phone's tweaks (`web/test/android-idle.test.ts`);
 `src/android-view.ts` what the page shows for its status lines: an
-event's toast, the lines as text, and the running panel's state line
+event's toast, the lines as text, and the status bar's facts
 and its internet (`stateLine()`, `uptimeText()`, `netOfLog()`;
 `web/test/android-view.test.ts`). The page's sentences are in
 `src/wasmdroid-text.ts` (`downloadRow` included); the state line's
@@ -2842,7 +2842,7 @@ panel's rows, tiles and settings with their components.
   Settings on a wide page and More again; a wide page with both a panel and
   a bottom tab open shows only the bottom tab's sheet in the phone layout
   (`setLayout`), and the crossing back opens that panel again while the
-  bottom tab's sheet still shows, no panel was opened there and the panel
+  bottom tab's sheet still shows, no panel is open there and the panel
   is on (`railOn`). After a crossing a focus the new layout does not draw goes
   to its twin there (`crossingFocus` in sheet-focus.ts, from Page.tsx's
   `useCrossingFocus`): a rail button and its tab bar item, a bottom tab and
@@ -3141,8 +3141,9 @@ panel's rows, tiles and settings with their components.
     which its pen edits in place, `renameTabPhone()`, with the drawer's
     Rename's own edit, `NameEdit.tsx`; Android, Setup and Running; the
     save's age with its LED; Save `#row-save`, named Save my phone, across
-    the card, then Download `#row-download` and Share `#row-share`, not on
-    a local build),
+    the card, while a save runs its step and a green fill line of its share
+    along its foot (`FillLine.tsx`), then Download `#row-download` and Share
+    `#row-share`, not on a local build),
     the save and share cards under it (`SaveCards.tsx`, `ShareCards.tsx`),
     Full screen `#row-full`, Restart Android `#restart` (it asks first:
     `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`
@@ -3238,7 +3239,9 @@ panel's rows, tiles and settings with their components.
     version switch where more than one version is served; a pick asks first,
     `AndroidQuestion.tsx` `#android-ask`: Save and switch
     `#android-ask-save`, Switch `#android-ask-switch`, Cancel
-    `#android-ask-cancel` or Esc), CPUs (`CpuSeg.tsx`'s 4 | 8, a view of
+    `#android-ask-cancel` or Esc; Save and switch's own dialog
+    `#android-switching` has a progress bar for the save and one for the
+    picked version's download, `FillLine.tsx`), CPUs (`CpuSeg.tsx`'s 4 | 8, a view of
     the hidden native select `#cpus`), Screen,
     Kind (17 while a phone runs; Restart's question, then `restartAsKind`),
     the amber restart line (only while a phone runs) and Theme (Auto, Dark,
@@ -3335,7 +3338,7 @@ panel's rows, tiles and settings with their components.
   running. Advanced's Save snapshot, which does not set the store's
   `saving`, ends the shell with Off's note and, in the same task, takes
   the terminal's machine away (`machineEnded`, while `END_SH` runs), so
-  neither the tile nor New shell starts one from its hook on; a refused
+  neither the tab nor New shell starts one from its hook on; a refused
   one gives it back (`ready`). A shell that exits on its own gets `END_SH` too before its end
   shows (a `cmd &`, then `exit`, leaves no job into a later save), and a
   save meanwhile waits for it. A session that ended with no `END_SH`
@@ -3428,7 +3431,7 @@ panel's rows, tiles and settings with their components.
   `#continue-saved`), Load from file (in the Phones panel) and the two cue cards are the save
   feature's (android.ts, SaveCards.tsx, wasmdroid-file.ts); the
   Auto/Dark/Light radio group is Settings' Theme; Restart
-  `#restart` is one of This phone's tiles, not a button beside Off.
+  `#restart` is one of This phone's links, under its card.
 - **What the tools read**: `window.android` (`state`, the status lines;
   `marks`, `facts`, `taps`, `apk`, `files`, `term`, the terminal's sessions with no
   typed or printed text, `error`) and `globalThis.vm`; `#fb`, a
@@ -4067,6 +4070,10 @@ panel's rows, tiles and settings with their components.
 
 ### The wasmdroid build
 
+Below, "the circle" is the visit's state before Android runs (the store's
+`circle`, its words `circleWords()`), which the start block draws in the
+phone's screen (`StartBlock.tsx`).
+
 `src/wasmdroid.ts` holds wasmdroid.dev's rules for the android page. A
 visit with no `?restore=` restores its Android version's set of the chosen
 screen size at the visit's CPU count (`defaultRestore`, `VERSIONS[v].set`:
@@ -4263,7 +4270,7 @@ status line `snapshot` and on the "Android did not start" card.
 
 A local run starts its session without the human check: `sessionTokens(LOCAL_RUN, ...)` hands out `LOCAL_SESSION_TOKEN` for the first session and every renewal, and never makes the Turnstile widget (the circle says `checkingText`, "Getting ready…"; the failure paths keep their words). About's internet paragraph is `internetLines(relayUseOf(s))` (a local build's names the relay's host, `localRelayHost`), and Share is not rendered (`#row-share` and `SHARE_ABOUT` only when `!LOCAL_RUN`; android.ts wires the button only then).
 
-Save my phone (`android-gpu.ts` `savePhone`, the tiles `#row-save` and
+Save my phone (`android-gpu.ts` `savePhone`, the buttons `#row-save` and
 `#row-download`; only at the home screen, `saveBlocker`): the look Android
 is in (`readScheme`), `quietForSnapshot()`, then `vm.snapshot({ inPlace,
 commit, hold, dropCaches })`. The commit exports the data disk. The hold
@@ -4487,8 +4494,8 @@ pages then end gone).
 Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
 wires their buttons by id, the components give ids and no handlers; Esc
 on the running-phone question is its Dialog's Cancel). The
-tile `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) is the third in
-`.cc-save` (three columns on a wide page). Before the save card, the
+button `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) stands beside
+Download under Save (`.b-row3`). Before the save card, the
 sender's card `#share-card` (store `share`: saving; waiting with the link
 in `#share-link`, `#share-copy` and the time left, redrawn each second;
 joined, with Cancel; the two words in `.cc-words` with `#share-send`,
@@ -4513,11 +4520,11 @@ not pressed, and on the sender's side a receiver's "this browser" is
 
 While a share is received, the phone's screen shows the shared phone, not
 the circle's own state (`src/shared-circle.ts` `sharedCircle`, words
-`sharedCircleWords`): joining and the words turn the ring with `Shared
-phone` in it, and receiving fills it with the share's bytes. Start,
-Delete, Download again, Boot fresh, Retry and the report links are not
+`sharedCircleWords`): joining and the words are written in Start's
+place under `Shared phone`, and receiving draws a green fill line of the
+share's bytes. Start, Delete, Download again, Boot fresh, Retry and the report links are not
 drawn meanwhile. When the share ends, with its phone or without, the
-circle's own state is back (with the phone in: its download ring while
+circle's own state is back (with the phone in: the download's fill line while
 the page's own download runs, then the phone starts).
 
 The page's wiring of a share (`src/android.ts`). Share asks first
@@ -4533,8 +4540,8 @@ stored files) until the share ends. The tab so keeps the saved-phone
 queue, and with it the phone's lock, for the whole share, also when the
 machine ends first: Off is never held by a share. A save that does not
 end saved takes the card away, its refusal shown as Save's. Someone
-opening the link gives the toast `SHARE_JOINED` and opens the popover on
-a stacked page; the card's buttons are matched by id (Send, Cancel, Copy
+opening the link gives the toast `SHARE_JOINED` and opens the Phones
+panel; the card's buttons are matched by id (Send, Cancel, Copy
 link: `LINK_COPIED`, or the link selected in its field; Download a copy
 after no-path; Close). While a share sends, Save and Share are refused,
 Delete save and Load from file refuse at once (`SHARE_RUNS`), a change of

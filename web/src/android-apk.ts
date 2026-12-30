@@ -745,7 +745,8 @@ export function apkInstall(o: Options) {
 		// Add to Download: every file goes in. Install the app: the drop's files go to the install path, as a pick's do.
 		// Outside a target, today's default: the app files to the install path (a saved phone's file to its load), the rest in.
 		const route = routeDrop(target, files);
-		const { app, other } = route === "download" ? { app: [], other: files } : target === "install" ? { app: files, other: [] } : splitDrop(items);
+		const { app, other } = route === "download" || route === "refuse" ? { app: [], other: files }
+			: route === "install" && target !== "install" ? splitDrop(items) : { app: files, other: [] };
 		if (app.length) take(app, "drop");
 		if (other.length || folders) o.files(other, folders, target !== null);
 	});

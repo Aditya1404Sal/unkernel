@@ -17,7 +17,8 @@ import MASCOT_URL from "../../assets/wasmdroid-mascot.svg?url";
 import { ABOUT_AI, ABOUT_JUMP_LABEL, ABOUT_SECTIONS, FILES_ABOUT, LEGAL_LINK, RELAY_CAUTIOUS, RELAY_HOWTO_LINK, REQS, SHARE_ABOUT, aboutText, howSteps, internetLines } from "../../wasmdroid-text.ts";
 import { AlertButton, Dialog } from "../Dialog.tsx";
 import { CpuIcon, FolderIcon, GlobeIcon, GridIcon, HeartIcon, PhoneIcon, PlusIcon } from "../icons.tsx";
-import { openGuideFrom, useFocusBack } from "./sheet-focus.ts";
+import { openGuideFrom } from "./guide-focus.ts";
+import { useFocusBack } from "./sheet-focus.ts";
 
 /** The image's apps (guest/distro/android/pins.sh): name, package, licence, and what else to say. */
 const APPS: Array<[name: string, pkg: string, licence: string, note?: string]> = [
@@ -79,9 +80,9 @@ export function AboutSheet() {
 							<li>The screen works as a touchscreen: press, drag and release with the mouse, a finger or a pen to tap, swipe and long press.</li>
 							<li>A right click is Back. The mouse wheel scrolls.</li>
 							<li>Keys type once you have pressed the screen.</li>
-							<li>Back, Home, Apps, Install APK and the settings sit beside the phone. On a narrow window they sit under it, and More holds the settings.</li>
+							<li>Back, Home, Apps and the power key sit under the phone, Install APK in the top bar. The rail on the left opens Phones, Files, Debug, AI, Internet and Settings; on a narrow window a tab bar at the bottom takes its place, and More holds Internet, Terminal and the settings.</li>
 							<li>Sound plays once you tap, click or press a key on the page.</li>
-							<li>Theme switches between dark and light; the settings also have Auto, which follows your computer. Android takes the same theme.</li>
+							<li>Theme, in the settings, is Auto, Dark or Light; Auto follows your computer. Android takes the same theme.</li>
 						</ul>
 					</Section>
 					<Section k="apps">
@@ -121,7 +122,7 @@ export function AboutSheet() {
 						<ul>
 							<li>{REQS}.</li>
 							<li>A browser with WebGL2: Android draws with your computer's graphics chip through it. Without WebGL2 the page says so and starts nothing.</li>
-							<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs in the settings; Android then restarts from its home screen.</li>
+							<li>Android runs on 4 CPUs, or on 8 if your computer has at least 8 cores. Pick the count under CPUs before Start or in the settings; a running Android then restarts from its home screen.</li>
 						</ul>
 					</Section>
 					<Section k="credits">
@@ -137,7 +138,7 @@ export function AboutSheet() {
 						</ul>
 					</Section>
 				</div>
-				<p className="about-end">Details, beside the phone's settings, shows what runs, its status and its log.</p>
+				<p className="about-end">Details, in the settings and in Debug, shows what runs, its status and its log.</p>
 			</div>
 			<div className="alert-actions sheet-foot"><AlertButton kind="primary" onClick={close}>Close</AlertButton></div>
 		</Dialog>

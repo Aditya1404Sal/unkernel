@@ -10,7 +10,7 @@
 //     its bolt, the landing and the ripple (beam); the close. A click cancels (filesApi().cancel()).
 //   - out: the file flies out (fly), then the close; a click does nothing.
 // Esc on the document cancels files going in; not while the phone's screen (#fb: Esc is Android's Back there), a
-// dialog or a field has the focus, nor from inside the Get files panel (#files-panel), nor one another handler took
+// dialog or a field has the focus, nor from inside the Files panel (#files-panel), nor one another handler took
 // (defaultPrevented), nor while More's popover or the Files sheet is open.
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { PORTAL_SIZE, portalPlace } from "../../android-layout.ts";
@@ -43,7 +43,7 @@ function useStage(): Stage | null {
 	return stage;
 }
 
-/** Esc belongs to something else: the screen (Android's Back), a dialog or a field, the Get files panel, the terminal's panel (Esc is the shell's), More's popover or the Files sheet. */
+/** Esc belongs to something else: the screen (Android's Back), a dialog or a field, the Files panel, the terminal's panel (Esc is the shell's), More's popover or the Files sheet. */
 function escElsewhere(e: KeyboardEvent): boolean {
 	if (e.defaultPrevented) return true;
 	const focus = document.activeElement;

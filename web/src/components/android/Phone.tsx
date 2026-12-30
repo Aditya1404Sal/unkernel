@@ -8,16 +8,14 @@
 // #left is what Full screen shows, so the parts that show in it are its own: the files portal and its move
 // (FilesPortal.tsx), the HUD after a Save (#files-hud-stage) and the HUD's live region (#files-live); on the screen, the
 // HUD after files went in (#files-hud; FilesHud.tsx) and the AI's tap mark (TapMark); the AI's strip (AgentBadge.tsx):
-// from the mode on until off (always on a phone the AI opened) the stage keeps its strip (data-band, android-layout.ts
-// badgeBand); a 2 px ring round the phone while the AI drives (data-ring); the screen dimmed under the hand-over card
+// from the mode on until off (always on a phone the AI opened) the stage keeps its strip (data-band); a 2 px ring round the phone while the AI drives (data-ring); the screen dimmed under the hand-over card
 // (data-dim). When the AI closed the phone, or its program is gone, its words take the screen's place.
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
 // visit that cannot run Android hides it (the card with why is a notice, Notices.tsx). A press on the phone takes a
 // toast away (uiPhonePress).
 import { useEffect, useState, type CSSProperties } from "react";
-import { badgeBand, nativeSize } from "../../android-layout.ts";
+import { nativeSize } from "../../android-layout.ts";
 import { agentOf, uiPhonePress, useAndroidUi } from "../../android-ui.ts";
-import { useSize } from "../../hooks.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { AgentBadge, TapMark, useBadge } from "./AgentBadge.tsx";
 import { FilesHud, FilesLive } from "./FilesHud.tsx";
@@ -32,8 +30,6 @@ export function Phone() {
 	const res = useAndroidUi((s) => s.ran ?? s.res);
 	const phase = useAndroidUi((s) => s.phase);
 	const { width, height } = RES[res];
-	const [left, setLeft] = useState<HTMLElement | null>(null);
-	const stageW = useSize(left).w;
 	const { b, strip } = useBadge();
 	// The strip that comes or goes (the mode on or off) eases the stage's top on a wide page, not a resize or full screen.
 	const [stripMoving, setStripMoving] = useState(false);
@@ -52,7 +48,7 @@ export function Phone() {
 	// Device pixels are what "native" means: a 1080-wide phone is 540 CSS px wide on a 2x screen, and so is a 480-wide one.
 	const size = { "--pw": width, "--ph": height, "--native": `${nativeSize({ w: width, h: height }, devicePixelRatio).w}px` } as CSSProperties;
 	return (
-		<main id="left" ref={setLeft} aria-label="Android" style={size} data-band={badgeBand(stageW, strip) ?? undefined} data-ring={b?.ring || undefined} data-dim={b?.dim || undefined}
+		<main id="left" aria-label="Android" style={size} data-band={strip || undefined} data-ring={b?.ring || undefined} data-dim={b?.dim || undefined}
 			data-strip-moving={stripMoving || undefined}>
 			<div className="android-frame" onPointerDown={uiPhonePress}>
 				<div className="android-screen">

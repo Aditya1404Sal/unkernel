@@ -2149,7 +2149,7 @@ async function countDeletes() {
 // Counted again when Delete asks: another tab may have started or ended a phone, or a file or share added one.
 let asking = false;
 androidUi.subscribe(() => {
-	const ask = androidUi.get().confirmDelete === "circle";
+	const ask = androidUi.get().confirmDelete === "everything";
 	if (ask && !asking) void countDeletes();
 	asking = ask;
 });

@@ -15,8 +15,8 @@ import { badgeStrip } from "../src/agent-badge.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { AGENT_NONE, type AgentUi } from "../src/android-ui.ts";
 import {
-	BADGE_BESIDE, BADGE_PAD_STACK, BADGE_PAD_TOP, badgeBand, stageTop, BAR_H, GAP, GUTTER, RUN_PAD_TOP, STACK_LEGAL_H, STACK_PAD, STAGE_PAD_TOP, STAGE_PAD_Y, nativeSize,
-	phoneHeight, portalPlace, stagePadX,
+	BAR_H, STACK_LEGAL_H, STACK_PAD, nativeSize,
+	phoneHeight, portalPlace,
 	LEGAL_H, NAV_H, PANEL_W, RAIL_W, STAGE_PAD, STATUS_H, TABS_H, TOP_H, WIDE_MIN_H, WIDE_MIN_W, chooseBench,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -150,11 +150,6 @@ function decls(sel: string, from = 0): Record<string, string> {
 
 test("android.css draws with the rule's numbers", () => {
 	const page = decls("#android");
-	assert.equal(page["--gutter"], `${GUTTER}px`);
-	assert.equal(page["--gap"], `${GAP}px`);
-	assert.equal(page["--stage-py"], `${STAGE_PAD_Y}px`);
-	assert.equal(page["--stage-px"], "clamp(40px, 5vw, 88px)");
-	assert.deepEqual([stagePadX(0), stagePadX(1000), stagePadX(1e5)], [40, 50, 88]);
 	// #android is fixed to the window: its box is the window the rule takes.
 	assert.deepEqual([page.position, page.inset], ["fixed", "0"]);
 	// The old stacked page's rules are gone: the phone layout keeps its bezel in the stage's padding (bench.css).
@@ -193,7 +188,8 @@ test("bench: android.css and bench.css draw with the rule's numbers", () => {
 	assert.deepEqual([ruleOf("#android .b-nav").height, ruleOf("#android .b-nav")["margin-block"]], ["calc(var(--nav-h) - 10px)", "5px"]);
 	assert.equal(ruleOf("#android .b-stage .android-legal").height, "calc(var(--legal-h) + var(--stage-pad))", "the stage's bottom padding with it");
 	const left = ruleOf("#android #left");
-	assert.deepEqual([left.flex, left.padding, left["min-height"]], ["1 1 0", "0", "0"]);
+	assert.equal(left.flex, "1 1 0");
+	assert.equal(decls("#left")["min-height"], "0");
 	// android.css: the phone the stage's room holds at the screen's ratio, never above its native size (phoneHeight's
 	// three bounds, nativeSize's cap as --native).
 	assert.equal(decls(".android-frame").width, "min(100cqw, calc(100cqh * var(--pw) / var(--ph)), var(--native))");
@@ -365,19 +361,12 @@ test("the terminal follows the page's theme: the dark palette by default, the li
 	assert.match(css, /@supports \(-webkit-touch-callout: none\) \{ #term-panel textarea \{ font-size: 16px !important; \} \}/);
 });
 
-test("the starfield: a --color-ok fill, its stars still under reduced motion, and a busy Save my phone not dimmed; a busy Install APK fills a green line", () => {
-	assert.match(decls(".cc-starfill").background ?? "", /var\(--color-ok\)/);
-	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-starfill {"));
-	assert.ok(at > 0, "the starfield's reduced-motion block");
-	assert.equal(decls(".cc-star, .cc-star::before, .cc-staredge", at).animation, "none", "the stars stop");
-	const block = css.slice(at, css.indexOf("\n}", at));
-	assert.ok(!/\.cc-starfill[^{]*\{[^}]*(width|display|opacity)/.test(block), "the fill stays");
-	// Over .android-key:disabled's dim and .btn-primary's white or black while it saves.
+test("a busy Save my phone is not dimmed, and it and a busy Install APK fill a green line", () => {
+	// Over the primary button's white or black while it saves.
 	const busy = decls('#android #row-save[aria-busy="true"]');
 	assert.equal(busy.opacity, "1");
 	assert.match(busy.background ?? "", /var\(--color-ok\)/);
 	assert.equal(busy.color, "var(--color-fg)");
-	assert.ok(!css.includes("#row-apk, #row-save"), "Install APK has no starfield's look");
 	// Install APK stays the primary while it installs (disabled, not dimmed), with the green fill line along its foot.
 	const apk = benchRule('#android #row-apk[aria-busy="true"]');
 	assert.deepEqual([apk.opacity, apk.cursor], ["1", "default"]);
@@ -388,21 +377,29 @@ test("the starfield: a --color-ok fill, its stars still under reduced motion, an
 	assert.match(source("TopBar.tsx"), /id="row-apk"[^>]*aria-busy=\{apkBusy \? true : undefined\}/);
 	// The line shows while it is busy: its bytes sent, kept full while Android installs (apkBusy.sent).
 	assert.match(source("TopBar.tsx"), /\{apkBusy && <FillLine pct=\{apkBusy\.sent \* 100\} \/>\}/);
-	assert.ok(!source("TopBar.tsx").includes("<Starfield"), "no starfield on Install APK");
+	assert.equal(benchRule("#android #row-save .b-fill").position, "absolute");
+	assert.match(source("ThisPhone.tsx"), /\{saving && <FillLine pct=/);
 	assert.match(source("ThisPhone.tsx"), /id="row-save"[^>]*disabled=\{ended\} aria-disabled=\{saving \|\| undefined\} aria-busy=\{saving \|\| undefined\}/);
 });
 
-test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its clicks ignored); the dialog's starfields are progressbars, the stars hidden", () => {
+test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its clicks ignored); the dialog's bars are progressbars", async () => {
 	const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 	assert.doesNotMatch(source("components/android/ThisPhone.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\}/, "not disabled while saving");
 	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = pageAction\("save", \(\) => \{\n\t\tconst tab = androidUi\.get\(\)\.tab;\n\t\tif \(androidUi\.get\(\)\.saving \|\| !tab\) return;/);
-	const star = source("components/android/Starfield.tsx");
-	assert.match(star, /const aria = label === undefined \? \{ "aria-hidden": true \} : barAria\(label, value, done\);/);
-	assert.match(star, /<span className="cc-starfield" \{\.\.\.aria\}/);
-	for (const part of ["cc-starfill", "cc-stars", "cc-staredge"]) assert.match(star, new RegExp(`<span className="${part}" aria-hidden="true"`), part);
-	assert.match(source("components/android/AndroidQuestion.tsx"), /<Starfield value=\{row\.bar\.value\} done=\{row\.bar\.done\} label=\{row\.name\} \/>/);
-	// A busy tile's starfield stays hidden: the tile's words give the share.
-	assert.match(source("components/android/ThisPhone.tsx"), /<Starfield value=\{saveProgress\} \/>/);
+	assert.match(source("components/android/AndroidQuestion.tsx"), /<FillLine pct=\{row\.bar\.value === null \? null : row\.bar\.value \* 100\} done=\{row\.bar\.done\} label=\{row\.name\} \/>/);
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const { FillLine } = await loadTsx(new URL("../src/components/android/FillLine.tsx", import.meta.url)) as {
+		FillLine: (p: { pct: number | null; label?: string; done?: boolean }) => null;
+	};
+	const draw = (p: { pct: number | null; label?: string; done?: boolean }) => renderToStaticMarkup(createElement(FillLine, p));
+	// With a label: a progressbar with its share, none while it has no number, 100 once done.
+	assert.match(draw({ pct: 60, label: "Save" }), /role="progressbar" aria-label="Save" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"[^>]*--p:60/);
+	assert.match(draw({ pct: null, label: "Save" }), /role="progressbar"(?![^>]*aria-valuenow)[^>]*data-wait="true"/);
+	assert.match(draw({ pct: null, label: "Save", done: true }), /aria-valuenow="100"[^>]*--p:100/);
+	// Without one (a busy button's, whose words give the share) it is hidden from screen readers.
+	assert.match(draw({ pct: 60 }), /^<span class="b-fill" aria-hidden="true" style="--p:60"><i><\/i><\/span>$/);
 });
 
 // A component's source.
@@ -411,23 +408,6 @@ const tsx = (name: string) => readFileSync(new URL(`../src/components/android/${
 test("Recent's Continue is the bench's small button: green means a running phone, never a button's decoration", () => {
 	assert.ok(!css.includes("#continue-saved"), "no rule of its own in android.css");
 	assert.match(tsx("SaveCards.tsx"), /<button id="continue-saved" type="button" className="b-btn small" disabled=\{!ready\}>\{CONTINUE_LABEL\}<\/button>/);
-	assert.ok(!tsx("SaveCards.tsx").includes("StarSky"));
-});
-
-test("starlight: reduced motion stops the stars, keeps the fills and lets the turning ring breathe", () => {
-	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-ring-arc {"));
-	assert.ok(at > 0, "the circle's reduced-motion block");
-	assert.equal(decls('.android-ring[data-tone="ok"], .cc-ring .cc-sky, .cc-ring-edge::before', at).animation, "none");
-	// Every star stops by the starfield's rule.
-	const stars = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf(".cc-starfill {"));
-	assert.equal(decls(".cc-star, .cc-star::before, .cc-staredge", stars).animation, "none");
-	const block = css.slice(at, css.indexOf("\n}", at));
-	assert.ok(!/\b(background|mask|display|opacity|filter|--p)\s*:/.test(block), "the fills stay");
-	// style.css stops every animation with !important; the breathing outranks it with its own and a class.
-	const style = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
-	assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{ \*, \*::before, \*::after, ::backdrop \{ animation: none !important;/);
-	assert.equal(decls(".android-ring[data-spin] > .cc-ring", at).animation, "cc-ring-breathe 2.6s ease-in-out infinite !important");
-	assert.match(css, /\n@keyframes cc-ring-breathe \{ 50% \{ opacity: \.4; \} \}/);
 });
 
 const tsxSrc = (name: string) => readFileSync(new URL(`../src/components/android/${name}`, import.meta.url), "utf8");
@@ -524,33 +504,22 @@ test("layout: the stage keeps its place from the mode on to off", () => {
 		{ link: l("ended") }, { state: "stopped", link: l("off"), linked: true },
 	];
 	const o = { hidden: false, viewer: false };
-	const top = (layout: "wide" | "stack", stageW: number, a: Partial<AgentUi>) => stageTop(layout, "phone", badgeBand(stageW, badgeStrip({ ...AGENT_NONE, ...a }, o)));
-	// 1440 x 900: the stage beside the column (940 px: the badge beside the name), with the side column open (508 px:
-	// under it), and stacked at 390 px.
-	const stages: Array<["wide" | "stack", number, number, number]> = [
-		["wide", 940, STAGE_PAD_TOP, STAGE_PAD_TOP], ["wide", 508, STAGE_PAD_TOP, BADGE_PAD_TOP], ["stack", 390, RUN_PAD_TOP, BADGE_PAD_STACK],
-	];
-	for (const [layout, w, off, kept] of stages) {
-		assert.equal(top(layout, w, {}), off, `${layout} ${w}: before the mode on`);
-		for (const a of walk) assert.equal(top(layout, w, a), kept, `${layout} ${w}: ${a.state ?? "off"} ${a.link?.state}`);
-		assert.equal(top(layout, w, { link: l("off"), linked: true }), off, `${layout} ${w}: after the mode off`);
-	}
-	assert.deepEqual([badgeBand(BADGE_BESIDE, true), badgeBand(BADGE_BESIDE - 1, true), badgeBand(2000, false)], ["beside", "under", null]);
-	assert.deepEqual([BADGE_BESIDE, BADGE_PAD_TOP, BADGE_PAD_STACK], [928, 104, 96]);
+	const strip = (a: Partial<AgentUi>) => badgeStrip({ ...AGENT_NONE, ...a }, o);
+	assert.equal(strip({}), false, "before the mode on");
+	for (const a of walk) assert.equal(strip(a), true, `${a.state ?? "off"} ${a.link?.state}`);
+	assert.equal(strip({ link: l("off"), linked: true }), false, "after the mode off");
 	// A phone the AI opened keeps it always, also before its AI connects.
-	assert.equal(top("stack", 390, { by: "agent" }), BADGE_PAD_STACK);
-	// android.css draws the strip, and Phone.tsx sets the band on #left from its own width.
-	assert.equal(decls('#left[data-band="under"]')["--stage-pt"], `${BADGE_PAD_TOP}px`);
-	assert.equal(decls('#android[data-layout="stack"] #left[data-band="under"]')["--stage-pt"], `${BADGE_PAD_STACK}px`);
-	assert.equal(stageTop("stack", "landing", null), STAGE_PAD_Y);
-	assert.match(tsxSrc("Phone.tsx"), /data-band=\{badgeBand\(stageW, strip\) \?\? undefined\}/);
+	assert.equal(strip({ by: "agent" }), true);
+	// Phone.tsx marks #left while the strip stays, and bench.css then gives the stage's top its room.
+	assert.match(tsxSrc("Phone.tsx"), /data-band=\{strip \|\| undefined\}/);
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
+	assert.match(bench, /\n#android #left\[data-band\]:not\(:fullscreen\) \{ padding-top: 56px; \}/);
 });
 
 test("layout: at 390 px an 80-character step takes two lines and Stop stays in view", () => {
-	// At 390 px the stage is edge to edge, the strip 8 px in from each side; the strip (or the float) is the container,
-	// the pill as wide as its words up to the whole strip.
+	// At 390 px the stage is edge to edge, the strip 8 px in from each side; the pill is as wide as its words up to the
+	// whole strip.
 	assert.deepEqual([decls(".ai-top").left, decls(".ai-top").right], ["8px", "8px"]);
-	assert.equal(decls(".ai-top, .ai-float")["container-type"], "inline-size");
 	assert.equal(decls(".ai-pill")["max-width"], "100%");
 	assert.ok(!("container-type" in decls(".ai-bar")), "the pill is no container: its width is its words'");
 	// The words wrap; Stop keeps its width, on the pill's own right end.

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // What the android page shows for its status lines (the `state` record of android.ts, window.android.state), without
 // a DOM: the toast an event gives (toastFor); the Details text (statusLines). The rules read the values android.ts and
-// android-apk.ts write, so a change of those texts changes these. And the running panel's state line (stateLine,
+// android-apk.ts write, so a change of those texts changes these. And the status bar's facts (stateLine,
 // uptimeText) and the stage's corner dot (stageDot), from the store's fields (android-ui.ts), and its internet from the
 // Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";

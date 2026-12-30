@@ -144,7 +144,6 @@ export const AFTER_SWITCH = "after the switch";
 /** About's first line (AboutSheet.tsx), for the visit's version. */
 export const aboutText = (v: AndroidVersion) =>
 	`LineageOS ${VERSIONS[v].lineage} (Android ${v}) on a real Linux kernel compiled to WebAssembly. It runs here, in this browser tab.`;
-export const FOOT = "built on unkernel · open source";
 /** The footer on every page: who wasmdroid is not. */
 export const LEGAL_FOOT = "wasmdroid is an independent open-source project. It is not affiliated with, endorsed or sponsored by Google LLC, the LineageOS project or microG. Android and Google Play are trademarks of Google LLC.";
 export const LEGAL_LINK = "Legal";
@@ -275,8 +274,10 @@ export const downloadRow = (total: number | null, kept: Kept | null): string | n
 export const clock = (d: Date, tz?: string) =>
 	new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(d);
 
-/** Save my phone (the running panel's primary tile) and what it shows (SaveCards.tsx). */
+/** Save my phone (This phone's first button) and what it shows (SaveCards.tsx). */
 export const SAVE_PHONE_LABEL = "Save my phone";
+/** Hover help of Save my phone (#row-save). */
+export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** The card after a save: its title, its facts (savedFacts) and its button. */
 export const SAVED_TITLE = "Saved in this browser";
 export const NOT_NOW = "Not now";
@@ -290,7 +291,7 @@ export const roomLine = (free: number, need: number) =>
 /** Why a receiver refuses a shared phone before any part: too little room (`free`, `need`: bytes; the refusal's note). */
 export const receiveNoRoom = (free: number, need: number) => `this browser keeps too little for it (${sizeText(free)} free, ${sizeText(need)} needed)`;
 
-/** The running panel's second save tile (a save, then its download), the saved card's question and button, and the line under them. */
+/** This phone's Download (a save, then its download), the saved card's question and button, and the line under them. */
 export const DOWNLOAD_LABEL = "Download";
 export const DOWNLOAD_ASK = "Download a copy?";
 export const DOWNLOAD_COPY = "Download a copy";
@@ -309,10 +310,10 @@ export const LOAD_FILE_HINT = "Have a downloaded phone? Open its .wasmdroid file
 export const screenAsk = (size: string) => `Switch to ${size}?`;
 /** The note under that question; `hasSave`: the browser holds a saved phone (readable or not), which stays. */
 export const screenNote = (size: string, hasSave: boolean) => restartsFresh(`at ${size}`, hasSave);
+/** The note under the Kind question (kindAsk). */
 export const kindNote = (kind: string, hasSave: boolean) => restartsFresh(`as ${kind}`, hasSave);
 const restartsFresh = (how: string, hasSave: boolean) =>
 	`Android restarts from its home screen ${how}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
-/** Hover help of Save my phone (#row-save). */
 /** The switch of dark and light: its tile, and the settings row. */
 export const THEME_LABEL = "Theme";
 /** The settings' Phone group (SettingsPanel.tsx): its title, and the one note under its card. */
@@ -369,7 +370,6 @@ export const SETTINGS_WORDS = {
 } as const;
 /** The question a change of the running phone's Kind asks (RestartQuestion.tsx). */
 export const kindAsk = (kind: string) => `Switch to ${kind}?`;
-export const SAVE_PHONE_TIP = "Saves this phone in this browser, with its apps and files. Next time you open wasmdroid, Continue picks up here.";
 /** Hover help of Download (#row-download). */
 export const DOWNLOAD_TIP = "Saves this phone, then downloads it as a .wasmdroid file. Open it later with Load from file, here or in another browser. It holds your logins: keep it private.";
 /** Hover help of Install APK (#row-apk). */
@@ -832,10 +832,6 @@ export const saveRoomLost = (bytes: number, most: number, removable = true, afte
 
 // The files portal: files in and out of the phone (Download, Camera, Pictures, Documents, Music, Movies).
 export const ADD_FILES_LABEL = "Add files";
-export const GET_FILES_LABEL = "Get files";
-export const FILES_LABEL = "Files";
-export const ADD_FILES_TIP = "Puts files from your computer in the phone's Download folder, where its apps find them. Drop them on the portal, or click it to choose.";
-export const GET_FILES_TIP = "Lists the files in the phone's shared folders, and saves one, or a folder's files as one .zip, to your computer.";
 export const FILES_TABS = ["Download", "Camera", "Pictures", "Documents", "Music", "Movies"] as const;
 export type FilesTab = (typeof FILES_TABS)[number];
 /** The drop targets over the stage while a file is dragged over the page (DropTargets.tsx). */
@@ -944,27 +940,10 @@ export function timeAgo(made: Date, now: Date, words: { now: string; min: (n: nu
 /** How long ago a file was made: "just now", "N min ago", then savedWhen's words. */
 export const fileAge = (made: Date, now: Date, tz?: string): string => timeAgo(made, now, { now: "just now", min: (n) => `${n} min ago` }, tz);
 
-export type FileTone = "doc" | "image" | "audio" | "video" | "app" | "other";
-const FILE_KINDS: Record<Exclude<FileTone, "other">, readonly string[]> = {
-	doc: ["pdf", "doc", "docx", "odt", "txt", "md", "rtf", "csv", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub"],
-	image: ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg"],
-	audio: ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"],
-	video: ["mp4", "mkv", "webm", "mov", "3gp", "avi"],
-	app: ["apk", "apks", "xapk", "apkm"],
-};
-/** A file's badge: its extension (up to 4 letters or digits) and its kind; FILE for none or a longer one. */
-export function fileBadge(name: string): { text: string; tone: FileTone } {
-	const dot = name.lastIndexOf(".");
-	const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-	if (!/^[a-z0-9]{1,4}$/.test(ext)) return { text: "FILE", tone: "other" };
-	for (const [tone, exts] of Object.entries(FILE_KINDS)) if (exts.includes(ext)) return { text: ext.toUpperCase(), tone: tone as FileTone };
-	return { text: ext.toUpperCase(), tone: "other" };
-}
-
 /** About's "Your files". */
 export const FILES_ABOUT: readonly string[] = [
 	"Add files sends files from your computer into the phone's Download folder, where its apps find them: drag them onto the phone and drop them on Add to Download, or press Add files in Files.",
-	"Get files lists the files in the phone's shared folders and saves one, or a folder's files as one .zip, to your computer.",
+	"Files lists the files in the phone's shared folders: Get saves one file to your computer, and Get as .zip a folder's files.",
 	FILES_KEEP,
 ];
 

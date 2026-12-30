@@ -210,11 +210,13 @@ export function crashFeed(now: () => number): { push(chunk: string): CrashRow[];
 	};
 }
 
+/** A native frame's line in a crash's text. */
+export const NATIVE_FRAME = /^#\d+ pc /;
 /** A line of a crash's text is `pkg`'s own: a Java frame in its package, or a native frame in its installed code (/data/app/…/pkg-…/). */
 export function ownLine(line: string, pkg: string): boolean {
 	const t = line.trim();
 	if (t.startsWith("at ")) return t.startsWith(`at ${pkg}.`);
-	return /^#\d+ pc /.test(t) && t.includes(`/${pkg}-`);
+	return NATIVE_FRAME.test(t) && t.includes(`/${pkg}-`);
 }
 
 const AM_ANR = /^\[(\d+),(\d+),([^,]+),([^,]*),(.*)\]$/;

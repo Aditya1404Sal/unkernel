@@ -12,7 +12,7 @@ import {
 } from "../../wasmdroid-text.ts";
 import { RelayLine } from "./RelayLine.tsx";
 import { Cmd } from "./RelaySheet.tsx";
-import { openGuideFrom } from "./sheet-focus.ts";
+import { openGuideFrom } from "./guide-focus.ts";
 
 export function AdbPane() {
 	const adb = useAndroidUi((s) => phoneDebugOf(s).adb);

@@ -201,7 +201,7 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 /** Delete everything's button, or its question in its place. */
 function DeleteAll() {
 	const kept = useAndroidUi((s) => s.kept);
-	const confirm = useAndroidUi((s) => s.confirmDelete === "circle");
+	const confirm = useAndroidUi((s) => s.confirmDelete === "everything");
 	const noStorage = useAndroidUi((s) => s.noStorage);
 	const deletes = useAndroidUi((s) => s.deletes);
 	const android = useAndroidUi((s) => s.android);
@@ -213,6 +213,6 @@ function DeleteAll() {
 			<button id="delete-no" type="button" className="btn btn-sm" onClick={() => androidUi.set({ confirmDelete: null, noStorage: false })}>{CANCEL_LABEL}</button>
 		</span>
 	) : (
-		<button id="delete" type="button" className="android-textbtn" onClick={() => androidUi.set({ confirmDelete: "circle", noStorage: false })}>{DELETE_EVERYTHING_LABEL}</button>
+		<button id="delete" type="button" className="android-textbtn" onClick={() => androidUi.set({ confirmDelete: "everything", noStorage: false })}>{DELETE_EVERYTHING_LABEL}</button>
 	);
 }

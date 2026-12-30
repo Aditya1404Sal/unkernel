@@ -14,7 +14,7 @@ import { LAN_NONE, LAN_OTHER, LAN_THIS, NET_BACK, ROUTE_INTERNET, ROUTE_LABEL, R
 import { BackIcon, BotIcon, GlobeIcon, LaptopIcon, PhoneIcon, ServerIcon, UnlinkIcon } from "../icons.tsx";
 import { RelayRow } from "./RelayRow.tsx";
 import { RelayMore } from "./RelaySheet.tsx";
-import { backFromGuide } from "./sheet-focus.ts";
+import { backFromGuide } from "./guide-focus.ts";
 
 /** How often the open panel reads the other tabs' phones again. */
 const LAN_READ_MS = 5000;

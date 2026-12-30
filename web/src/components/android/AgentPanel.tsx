@@ -96,7 +96,7 @@ export function LinkField({ link }: { link: LinkUi }) {
 	return (
 		<>
 			<div className="ai-link">
-				<span className="field ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field.replace(/^https?:\/\//, "")}<i aria-label={AI_LINK_HIDDEN}>••••••••</i></span>
+				<span className="ai-link-field" id="ai-link" title={AI_LINK_TIP}>{field.replace(/^https?:\/\//, "")}<i aria-label={AI_LINK_HIDDEN}>••••••••</i></span>
 				<button id="ai-copy" type="button" className="b-btn small" onClick={copy}>{copied ? COPIED_LABEL : COPY_LABEL}</button>
 			</div>
 			<p className="b-note">{AI_LINK_NOTE}</p>

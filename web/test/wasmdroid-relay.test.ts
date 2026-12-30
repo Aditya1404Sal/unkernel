@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Which Wisp relay the phone's internet goes through, and how a typed one is checked, kept and hidden
-// (src/wasmdroid-relay.ts), and android.ts's use of it (read as text).
+// (src/wasmdroid-relay.ts), android.ts's use of it (read as text), and the Internet panel that shows it: its cards, the
+// route line, the relay guide and its back link, the local network.
 //
 //   node --test web/test/wasmdroid-relay.test.ts
 import test from "node:test";
@@ -682,7 +683,7 @@ function guidePage(t: { after: (f: () => void) => void }, ids: string[]) {
 test("net: the guide opened from Debug's adb link shows with a back link, which goes back to Debug with the focus on the link; from the rail, no back link", async (t) => {
 	// The adb pane's link, About's, the back link, the guide and Your relay's radio.
 	const { els, focused } = guidePage(t, ["adb-link", "about-link", "net-back", "relay-guide", "relay-tile-own"]);
-	const { openGuideFrom, backFromGuide } = await import("../src/components/android/sheet-focus.ts");
+	const { openGuideFrom, backFromGuide } = await import("../src/components/android/guide-focus.ts");
 	resetNet();
 	androidUi.set({ ...RUNS });
 	uiRelay({ kind: "ours" }, OURS, AT);
@@ -731,7 +732,7 @@ test("net: the guide opened from Debug's adb link shows with a back link, which 
 test("net: on a local build, the adb link opens Internet with Your relay's steps in view and the back link", async (t) => {
 	// A local build has no cards: no radio, the steps are the guide's own.
 	const { els, focused, scrolled } = guidePage(t, ["adb-link", "net-back", "relay-guide"]);
-	const { openGuideFrom, backFromGuide } = await import("../src/components/android/sheet-focus.ts");
+	const { openGuideFrom, backFromGuide } = await import("../src/components/android/guide-focus.ts");
 	resetNet();
 	androidUi.set({ ...RUNS });
 	uiRelay({ kind: "local", host: "127.0.0.1:8479" }, OURS, { ...AT, local: true });
@@ -789,7 +790,7 @@ test("net: on a local build Use my relay leaves Your relay's steps open; with th
 
 test("net: the status bar's relay opens Internet, and Internet opened again ends the guide's way back", async (t) => {
 	const { els } = guidePage(t, ["about-link", "net-back", "relay-guide", "relay-tile-own"]);
-	const { openGuideFrom } = await import("../src/components/android/sheet-focus.ts");
+	const { openGuideFrom } = await import("../src/components/android/guide-focus.ts");
 	resetNet();
 	androidUi.set({ ...RUNS, sheet: "about", aboutAt: null });
 	uiRelay({ kind: "ours" }, OURS, AT);

@@ -4,7 +4,7 @@
 // row), the open one's text at the right with the app's own lines marked, Copy and Download full log.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { rovingStep } from "../../android-focus.ts";
-import { ownLine } from "../../android-logcat.ts";
+import { NATIVE_FRAME, ownLine } from "../../android-logcat.ts";
 import { crashGroups, crashTabShown, debugApi, phoneDebugOf, useAndroidUi, type AppRef, type CrashRow } from "../../android-ui.ts";
 import {
 	BOTTOM_TABS, COPIED_LABEL, COPY_LABEL, DOWNLOADED_LABEL, DOWNLOAD_LOG_EXT, DOWNLOAD_LOG_LABEL, NO_CRASHES, crashTitle, noCrashesOf, otherAppsLine,
@@ -111,7 +111,7 @@ function Trace({ row, box }: { row: CrashRow; box: RefObject<HTMLDivElement | nu
 			{lines.map((line, i) => {
 				if (i === headAt) return <div key={i} className={row.kind === "anr" ? "dbg-anr" : "dbg-ex"}>{line}</div>;
 				const t = line.trim();
-				if (t.startsWith("at ") || /^#\d+ pc /.test(t)) return <div key={i} className={ownLine(t, row.pkg) ? "dbg-own" : "dbg-at"}>{t}</div>;
+				if (t.startsWith("at ") || NATIVE_FRAME.test(t)) return <div key={i} className={ownLine(t, row.pkg) ? "dbg-own" : "dbg-at"}>{t}</div>;
 				return <div key={i} className="dbg-tl">{line || " "}</div>;
 			})}
 		</div>

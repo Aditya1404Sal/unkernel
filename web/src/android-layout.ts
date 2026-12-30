@@ -3,7 +3,7 @@
 // The rule that picks the android page's layout (chooseBench): the workbench ("wide": the rail, the side panel, the
 // stage with the phone, the bottom panel, the top and status bars) or the phone layout ("stack"), and the phone's size.
 // All sizes are CSS px; pure functions, no DOM. android.css and bench.css draw with these numbers (android-layout.test.ts
-// reads them). And where the files portal sits on the stage (portalPlace), and the AI badge's strip (badgeBand, stageTop).
+// reads them). And where the files portal sits on the stage (portalPlace).
 export type Size = { w: number; h: number };
 
 /** Wide from WIDE_MIN_W x WIDE_MIN_H; narrower or shorter, the phone layout. */
@@ -22,30 +22,6 @@ export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32,
  * bar, the legal line not drawn, and the phone shrinks to the stage it leaves, so it stays in view above it (sheetMax).
  */
 export const BAR_H = 56, STACK_PAD = 8, STACK_LEGAL_H = 64;
-/** Wide: the old column's width and its gaps, gutters and the stage's top and bottom padding (android.css). */
-export const COLUMN_W = 420, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20;
-/**
- * The stage's top padding, where the phone's name label sits: wide, in both phases (nothing jumps at Start); a stacked
- * page while the phone runs. A stacked page before Start has no label (STAGE_PAD_Y).
- */
-export const STAGE_PAD_TOP = 54, RUN_PAD_TOP = 46;
-/**
- * The AI's badge (AgentBadge.tsx) in the stage's top edge: beside the name label on a stage of BADGE_BESIDE px or more
- * (in the label's band), else under it, where the stage's top padding grows to BADGE_PAD_TOP (BADGE_PAD_STACK stacked).
- * The strip is kept while the badge may show (agent-badge.ts badgeStrip), so the phone does not move between its states.
- */
-export const BADGE_BESIDE = 928, BADGE_PAD_TOP = 104, BADGE_PAD_STACK = 96;
-export type BadgeBand = "beside" | "under";
-/** Where the badge goes on a stage `stageW` px wide (Phone.tsx's data-band); null without the strip. */
-export const badgeBand = (stageW: number, strip: boolean): BadgeBand | null => (!strip ? null : stageW >= BADGE_BESIDE ? "beside" : "under");
-/** The stage's top padding (android.css's --stage-pt): the name label's band, or the badge's strip under it. */
-export function stageTop(layout: "wide" | "stack", phase: "landing" | "phone", band: BadgeBand | null): number {
-	if (band === "under") return layout === "wide" ? BADGE_PAD_TOP : BADGE_PAD_STACK;
-	return layout === "wide" ? STAGE_PAD_TOP : phase === "phone" ? RUN_PAD_TOP : STAGE_PAD_Y;
-}
-/** The badge's float on a stacked page whose stage scrolled away (AgentBadge.tsx, android.css .ai-float): at the window's top, its sides, its width at most. */
-export const FLOAT_TOP = 6, FLOAT_SIDE = 8, FLOAT_MAX = 440;
-
 /** The width in device pixels a screen narrower than it is drawn up to (smoothly): 1080p's, so every size fills the same space. */
 export const NATIVE_FLOOR = 1080;
 
@@ -55,10 +31,6 @@ export function nativeSize(px: Size, dpr: number | undefined): Size {
 	const d = typeof dpr === "number" && Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
 	const up = px.w > 0 && px.w < NATIVE_FLOOR ? NATIVE_FLOOR / px.w : 1;
 	return { w: (px.w * up) / d, h: (px.h * up) / d };
-}
-
-export function stagePadX(winW: number): number {
-	return Math.min(88, Math.max(40, 0.05 * winW));
 }
 
 // The largest rectangle of the screen's ratio that fits the stage, never above the screen's own height.
