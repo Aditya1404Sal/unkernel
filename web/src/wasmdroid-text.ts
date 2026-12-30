@@ -404,6 +404,9 @@ export function savedWhen(made: Date, now: Date, tz?: string): string {
 /** Recent's row (SaveCards.tsx WelcomeCard), a saved phone this page continues: under its name, its Android version, when it was saved (savedWhen), its size, CPUs, memory (local runs) and screen. */
 export const recentFacts = (android: AndroidVersion, when: string, bytes: number, cpus: number, width: number, height: number, memoryMiB?: number) =>
 	`Android ${android} · ${when} · ${sizeText(bytes)} · ${cpus} CPUs${memoryMiB ? ` · ${memoryText(memoryMiB)} RAM` : ""} · ${width}x${height}`;
+/** A " · " list that breaks only after a dot: each fact's spaces and the space before its dot do not break (a line with
+ * no dot is left as it is). */
+export const wrapAtDots = (line: string) => (line.includes(" · ") ? line.replace(/(?<!·) /g, "\u00a0") : line);
 export const CONTINUE_LABEL = "Continue";
 export const START_NEW_LABEL = "Start a new phone";
 export const DELETE_SAVE_LABEL = "Delete save";

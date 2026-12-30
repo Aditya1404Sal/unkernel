@@ -26,7 +26,7 @@ import { answerDeleteSave, answerSaveName, newSaveName, saveNameOk, typeSaveName
 import { choosesAnother } from "../../phones-drawer.ts";
 import {
 	CANCEL_LABEL, CHOOSE_PHONE, CONTINUE_LABEL, COPY_FALLBACK, COPY_PRIVATE, DELETE_SAVE_ASK, DELETE_SAVE_LABEL, DELETE_SAVE_NOTE, DOWNLOAD_ASK, DOWNLOAD_COPY, NAME_LABEL, NAME_RULE_TEXT, NEW_NAME, NOT_NOW, OPEN_LATEST,
-	RECENT_LABEL, SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, continueOn, goneLine, newerLine, recentFacts, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn,
+	RECENT_LABEL, SAVE_CARD_NOTE, SAVE_CARD_TITLE, SAVE_LABEL, SAVED_TITLE, START_NEW_LABEL, continueOn, goneLine, newerLine, recentFacts, roomLine, savedAs, savedFacts, savedWhen, sizeText, startNewOn, wrapAtDots,
 	unreadableLine, updateLine,
 } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN } from "../../wasmdroid.ts";
@@ -137,7 +137,7 @@ export function WelcomeCard() {
 				<PhonesIcon size={15} />
 				<span className="b-rec-t">
 					<span className="b-rec-name">{name}</span>
-					<span className="b-rec-m">{recentFacts(saved.android, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, LOCAL_RUN ? saved.memoryMiB : undefined)}</span>
+					<span className="b-rec-m">{wrapAtDots(recentFacts(saved.android, savedWhen(new Date(saved.made), new Date()), saved.bytes, saved.cpus, saved.width, saved.height, LOCAL_RUN ? saved.memoryMiB : undefined))}</span>
 				</span>
 				<button id="continue-saved" type="button" className="b-btn small" disabled={!ready}>{CONTINUE_LABEL}</button>
 				<button id="delete-saved" type="button" className="b-rec-del" aria-label={DELETE_SAVE_LABEL} data-help={DELETE_SAVE_LABEL}><TrashIcon size={14} /></button>

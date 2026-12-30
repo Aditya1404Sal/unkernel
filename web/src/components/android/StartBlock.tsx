@@ -5,7 +5,7 @@
 import { stageContinues, useAndroidUi } from "../../android-ui.ts";
 import { sharedCircle } from "../../shared-circle.ts";
 import { RES } from "../../wasmdroid-visit.ts";
-import { DOWNLOAD_AGAIN, HEADLINE, checkingText, circleWords, gettingReady, leadText, sharedCircleWords, startLabel, startLine } from "../../wasmdroid-text.ts";
+import { DOWNLOAD_AGAIN, HEADLINE, checkingText, circleWords, gettingReady, leadText, sharedCircleWords, startLabel, startLine, wrapAtDots } from "../../wasmdroid-text.ts";
 import { LOCAL_RUN, TEST_SITE } from "../../wasmdroid.ts";
 import { PlayIcon } from "../icons.tsx";
 import { FillLine } from "./FillLine.tsx";
@@ -53,7 +53,7 @@ export function StartBlock({ hide }: { hide: boolean }) {
 	const line = shared ? sub || title : says ? title : c.kind === "downloading" || ready ? sub : "";
 	return (
 		<div className="b-startblock" data-kind={c.kind} data-says={says || undefined} hidden={hide || c.kind === "running"}>
-			<p className="b-mono b-start-line">{startLine(android, width, height)}</p>
+			<p className="b-mono b-start-line">{wrapAtDots(startLine(android, width, height))}</p>
 			{first && !says && <div className="b-start-head"><h1 className="b-start-headline">{HEADLINE}</h1><p className="b-start-lead">{leadText(android)}</p></div>}
 			<div className="b-start-foot">
 				{shared && <p className="b-start-shared">{title}</p>}
@@ -62,7 +62,7 @@ export function StartBlock({ hide }: { hide: boolean }) {
 				</button>
 				<div id="ts" className="android-ts" />
 				{filling && <FillLine pct={pct} />}
-				<p role="status" className={says ? "b-start-says" : "b-mono b-start-sub"}>{line}</p>
+				<p role="status" className={says ? "b-start-says" : "b-mono b-start-sub"}>{says || shared ? line : wrapAtDots(line)}</p>
 				<button id="download-again" type="button" className="b-btn small" hidden={shared !== null || c.kind !== "deleted"} onClick={() => location.reload()}>{DOWNLOAD_AGAIN}</button>
 				<button id="boot-fresh" type="button" className="b-btn small android-fresh" hidden={!ready || !TEST_SITE}>Boot fresh</button>
 				<button id="copy-link" type="button" className="b-btn small" hidden={!onPhone}>Copy link</button>

@@ -2935,7 +2935,8 @@ panel's rows, tiles and settings with their components.
     most its native size. Before Start the start block (`StartBlock.tsx`) is
     in the screen, over the chosen phone's hatched outline (two greys in
     both themes): the version
-    line, a first visit's headline and lead (`leadText`), Start `#start`
+    line (breaking only after a dot, `wrapAtDots`, as the download's line
+    under Start), a first visit's headline and lead (`leadText`), Start `#start`
     with its Enter cap (Enter presses it: The page's keys below) and its
     states (Checking, Getting Android N ready
     with a green fill line, Starting), under it the human check `#ts`
@@ -3153,9 +3154,9 @@ panel's rows, tiles and settings with their components.
   `.android-res`, 34 px in a 40 px switch); each item's press area takes
   the rim, so it is the track's 40 px.
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
-    then Recent (the saved phone's row `#welcome`: its name, its facts,
-    `recentFacts()`, Continue `#continue-saved` and Delete save
-    `#delete-saved`; then Start a new phone `#start-new` and Choose another
+    then Recent (the saved phone's row `#welcome`: its name, Continue
+    `#continue-saved` and Delete save `#delete-saved`, its facts under them
+    across the row, `recentFacts()`, breaking only after a dot; then Start a new phone `#start-new` and Choose another
     phone; or the update, gone or unreadable card), New phone (the version list `AndroidSwitch.tsx`:
     `#android-15` to `#android-17` and 17 L `#kind-lite`, each with its
     LineageOS and memory, `phoneItem()`, the number in Jersey 10; a pick of

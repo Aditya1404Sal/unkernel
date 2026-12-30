@@ -112,6 +112,24 @@ test("contrast: white words on a signal's fill, and words on a tinted line, keep
 	assert.match(text("src/android.css"), /\n\.dbg-ext \{[^}]*color: var\(--dim\);/);
 });
 
+test("look: Recent's facts run across the row under its name and buttons; a list of facts breaks only after a dot", async () => {
+	// The row is a grid: the icon, the name, Continue and Delete on the first line; the facts on the second, to the row's end.
+	const row = decls("#android .b-rec");
+	assert.deepEqual([row.display, row["grid-template-columns"]], ["grid", "auto minmax(0, 1fr) auto auto"]);
+	assert.equal(decls("#android .b-rec-t").display, "contents");
+	assert.deepEqual([decls("#android .b-rec-m")["grid-column"], decls("#android .b-rec-m")["grid-row"]], ["2 / -1", "2"]);
+	// Each fact keeps its words together and its dot at its end ("Android 17 ·"), so no line starts with "·".
+	const { wrapAtDots } = await import("../src/wasmdroid-text.ts") as { wrapAtDots?: (line: string) => string };
+	assert.equal(typeof wrapAtDots, "function");
+	assert.equal(wrapAtDots!("Android 17 · today 14:02 · 1.2 GB"), "Android\u00a017\u00a0· today\u00a014:02\u00a0· 1.2\u00a0GB");
+	assert.equal(wrapAtDots!("Kept in your browser for your next visit (384 MB)"), "Kept in your browser for your next visit (384 MB)", "a sentence breaks as before");
+	assert.match(text("src/components/android/SaveCards.tsx"), /<span className="b-rec-m">\{wrapAtDots\(recentFacts\(/);
+	// The start block's version line and its mono line under Start (the download's "Getting your phone · 182 of 384 MB").
+	const start = text("src/components/android/StartBlock.tsx");
+	assert.match(start, /<p className="b-mono b-start-line">\{wrapAtDots\(startLine\(android, width, height\)\)\}<\/p>/);
+	assert.match(start, /className=\{says \? "b-start-says" : "b-mono b-start-sub"\}>\{says \|\| shared \? line : wrapAtDots\(line\)\}<\/p>/);
+});
+
 test("look: Settings' groups are the panel's own rows, as the mockup: no card, a soft line between rows in view", () => {
 	const card = decls("#android #android-settings .cc-card");
 	assert.deepEqual([card.padding, card.border, card.background], ["0", "0", "none"]);

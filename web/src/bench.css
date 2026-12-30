@@ -206,15 +206,16 @@
 #android .b-note { font-size: 11.5px; line-height: 1.45; color: var(--dim); }
 #android .b-load-once { white-space: nowrap; }
 #android .b-side .android-note { border-color: var(--line); background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05); }
-/* Recent: the saved phone's row (its name over its facts in mono) with Continue at its end, then its links. */
+/* Recent: the saved phone's row: its name with Continue and Delete at its end, its facts in mono under them across the
+   row (two lines, not four, in the side panel), then its links. */
 #android .b-rec {
-	display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px;
-	background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05);
+	display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 1px 9px; padding: 7px 9px;
+	border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: 0 1px 2px rgba(23,33,58,.05);
 }
-#android .b-rec > svg { flex: none; color: var(--muted); }
-#android .b-rec-t { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
-#android .b-rec-name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-#android .b-rec-m { font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); }
+#android .b-rec > svg { grid-row: 1 / span 2; color: var(--muted); }
+#android .b-rec-t { display: contents; }
+#android .b-rec-name { grid-column: 2; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+#android .b-rec-m { grid-column: 2 / -1; grid-row: 2; font: 400 10.5px/1.4 var(--font-mono); color: var(--dim); }
 #android .b-rec .b-btn { flex: none; }
 #android .b-rec-del { display: inline-flex; flex: none; padding: 4px; border-radius: 6px; color: var(--dim); cursor: pointer; }
 #android .b-rec-del:hover { background: var(--sub-2); color: var(--ink); }
