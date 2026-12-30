@@ -19,7 +19,7 @@ export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32,
  * The phone layout (bench.css): the top bar (TOP_H), the stage with its padding (STACK_PAD) round the phone, the key pill
  * (NAV_H) and the legal line under it (at most STACK_LEGAL_H at 360 px and up), then the tab bar (BAR_H, above the
  * window's safe area). An open sheet (a panel, a bottom tab, the AI's accept card) lies between the stage and the tab
- * bar, and the phone shrinks to the stage it leaves, so it stays in view above it.
+ * bar, the legal line not drawn, and the phone shrinks to the stage it leaves, so it stays in view above it (sheetMax).
  */
 export const BAR_H = 56, STACK_PAD = 8, STACK_LEGAL_H = 64;
 /** Wide: the old column's width and its gaps, gutters and the stage's top and bottom padding (android.css). */
@@ -88,6 +88,21 @@ export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottom
 	const side = win.w - RAIL_W - PANEL_W > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
 	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? PANEL_W : 0);
 	return { layout: "wide", side, phone: of(phoneHeight({ w: stageW - 2 * STAGE_PAD, h: room(o.bottomOpen) }, screen)) };
+}
+
+/**
+ * An open sheet in the phone layout (bench.css --sheet-max): at most half the window, less where the phone would get
+ * under PHONE_MIN_H, never under SHEET_MIN_H (on a window too short for both the phone gets the rest). The room for
+ * the phone and the sheet is the window less the top bar, the tab bar, the stage's padding and the key pill (bench.css
+ * takes the safe areas off too).
+ */
+export const SHEET_MIN_H = 160, PHONE_MIN_H = 120;
+export const sheetRoom = (h: number): number => h - TOP_H - BAR_H - STACK_PAD - NAV_H;
+export const sheetMax = (h: number): number => Math.max(SHEET_MIN_H, Math.min(sheetRoom(h) - PHONE_MIN_H, h / 2));
+/** The phone a full sheet leaves in window `win` (`screen`: nativeSize's), at the screen's ratio. */
+export function sheetPhone(win: Size, screen: Size): Size {
+	const h = phoneHeight({ w: win.w - 2 * STACK_PAD, h: Math.max(0, sheetRoom(win.h) - sheetMax(win.h)) }, screen);
+	return { w: (h * screen.w) / screen.h, h };
 }
 
 /** The files portal's full width (its height is 150 at this width), and the room right of the phone it needs. */

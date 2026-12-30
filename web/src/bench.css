@@ -49,8 +49,12 @@
 #android[data-layout="wide"] {
 	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
-/* The phone layout's sizes (chooseBench's STACK_PAD and BAR_H): the tab bar for the rail, a sheet at most half the window. */
-#android[data-layout="stack"] { --top-h: 44px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px; --sheet-max: 50dvh; }
+/* The phone layout's sizes (chooseBench's STACK_PAD and BAR_H): the tab bar for the rail; a sheet at most half the
+   window, less on a short one so the phone keeps 120 px, never under 160 px (android-layout.ts sheetMax). */
+#android[data-layout="stack"] {
+	--top-h: 44px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px;
+	--sheet-max: clamp(160px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - 120px), 50dvh);
+}
 
 /* The frame. Wide: the top bar over the rail, the side panel (280 px while one shows: it pushes the stage, or lies over
    its left edge, data-side), the stage over the bottom panel's tab row (a third of the room between the bars once the
@@ -391,6 +395,8 @@
 #android .b-stage .android-legal p { margin: 0 0 2px; text-wrap: balance; }
 #android .b-stage .android-legal nav { justify-content: center; }
 #android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
+/* Not drawn while a sheet shows in the phone layout (More's foot has it), so the phone keeps that room. */
+#android[data-layout="stack"][data-sheet] .b-stage .android-legal { display: none; }
 /* The drop targets (DropTargets.tsx) over the stage while a file drag is over the page: one or two side by side, dashed
    in a neutral line; the one under the pointer solid, filled as a primary control. They hold still. Over the phone and
    its parts, under the side panel that lies over the stage and under the notices. */

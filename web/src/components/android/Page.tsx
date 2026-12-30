@@ -7,16 +7,16 @@
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and
 // data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. In the
 // phone layout the tab bar (TabBar.tsx) takes the rail's place and the panels are sheets; data-accept: the AI's accept
-// card is the one sheet (AgentBadge.tsx). The notices are the stage's (Notices.tsx). The toast and the
-// drawer's; the questions of a CPU change, of Restart Android, of a switch of the Android version (AndroidQuestion.tsx),
-// of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); the sheets, About
-// (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log:
-// always mounted, as android.ts writes it from its load on); and the two lists over the page, the command list
-// (CommandList.tsx, ⌘K) and the shortcuts list (Shortcuts.tsx, ⌘/).
+// card is the one sheet (AgentBadge.tsx); data-sheet: a sheet shows (the legal line under the phone gives way). The
+// notices are the stage's (Notices.tsx). The toast and the drawer's; the questions of a CPU change, of Restart Android,
+// of a switch of the Android version (AndroidQuestion.tsx), of the drawer's Open here (PhonesDrawer.tsx OpenQuestion)
+// and of Delete save (SaveCards.tsx); the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details
+// (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on);
+// and the two lists over the page, the command list (CommandList.tsx, ⌘K) and the shortcuts list (Shortcuts.tsx, ⌘/).
 import { useLayoutEffect, useRef } from "react";
 import { acceptSheet } from "../../agent-badge.ts";
 import { nativeSize } from "../../android-layout.ts";
-import { panelShown, setLayout, useAndroidUi } from "../../android-ui.ts";
+import { panelShown, setLayout, sheetShows, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
@@ -49,6 +49,7 @@ export function Page() {
 	const bottomOpen = useAndroidUi((s) => s.bench.bottomOpen);
 	const ended = useAndroidUi((s) => s.ended);
 	const accept = useAndroidUi(acceptSheet);
+	const sheet = useAndroidUi((s) => sheetShows(s, acceptSheet(s)));
 	const page = useRef<HTMLDivElement>(null);
 	useCrossingFocus(layout);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
@@ -66,7 +67,8 @@ export function Page() {
 	}, [res, open, bottomOpen]);
 	return (
 		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-panel={panel ?? undefined} data-side={open ? side : undefined}
-			data-bottom={bottomOpen ? "open" : undefined} data-ended={ended || undefined} data-accept={accept || undefined}>
+			data-bottom={bottomOpen ? "open" : undefined} data-ended={ended || undefined} data-accept={accept || undefined}
+			data-sheet={sheet || undefined}>
 			<TopBar />
 			<Rail />
 			<SidePanel />

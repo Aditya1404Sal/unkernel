@@ -815,7 +815,7 @@ test("sheets: each panel opens as a sheet and the phone stays in view", async (t
 	// (#left takes what the pill and the legal line leave; the frame is sized by #left's box, never covered by the sheet).
 	const sheet = benchRule('#android[data-layout="stack"] .b-side');
 	assert.deepEqual([sheet["grid-area"], sheet["align-self"], sheet["max-height"], sheet.position], ["sheet", "end", "var(--sheet-max)", "relative"]);
-	assert.equal(benchRule('#android[data-layout="stack"]')["--sheet-max"], "50dvh");
+	assert.match(benchRule('#android[data-layout="stack"]')["--sheet-max"]!, /^clamp\(/, "half the window at most, less on a short one (below)");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-bottom')["grid-area"], "sheet");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-bottom')["align-self"], "end");
 	assert.equal(benchRule("#android #left").flex, "1 1 0");
@@ -852,6 +852,54 @@ test("sheets: each panel opens as a sheet and the phone stays in view", async (t
 	assert.equal(benchRule('#android[data-layout="stack"]')["--bar-h"], `${BAR_H}px`);
 	assert.equal(benchRule('#android[data-layout="stack"]')["--stage-pad"], `${STACK_PAD}px`);
 	assert.equal(benchRule('#android[data-layout="stack"]')["--top-h"], `${TOP_H}px`);
+});
+
+test("sheets: on a short window an open sheet leaves the phone its floor, and the legal line is not drawn while one shows", async (t) => {
+	const L = await import("../src/android-layout.ts");
+	assert.deepEqual([L.SHEET_MIN_H, L.PHONE_MIN_H], [160, 120]);
+	// The room for the phone and a sheet: the window less the top bar, the tab bar, the stage's padding and the key pill.
+	assert.equal(L.sheetRoom(844), 844 - TOP_H - BAR_H - STACK_PAD - NAV_H);
+	// A full sheet and the phone it leaves, by window (each the phone layout): at least 120 px where the room keeps both
+	// floors, never 0 where it has more than the sheet's; at 390 x 844 more than the 218 px the phone had before.
+	const table: Array<[w: number, h: number, sheet: number, phone: number]> = [[844, 390, 160, 78], [360, 640, 320, 168], [390, 844, 422, 270], [1280, 500, 228, 120]];
+	for (const [w, h, sheet, phoneH] of table) {
+		assert.equal(chooseBench({ w, h }, S, { panel: true, bottomOpen: false }).layout, "stack", `${w}x${h}`);
+		const room = L.sheetRoom(h), phone = L.sheetPhone({ w, h }, S);
+		assert.deepEqual([L.sheetMax(h), phone.h], [sheet, phoneH], `${w}x${h}`);
+		if (room - L.SHEET_MIN_H >= L.PHONE_MIN_H) assert.ok(phone.h >= L.PHONE_MIN_H, `${w}x${h}`);
+		if (room > L.SHEET_MIN_H) assert.ok(phone.h > 0, `${w}x${h}`);
+		assert.ok(Math.abs(phone.w / phone.h - 9 / 16) < 1e-12);
+	}
+	assert.ok(L.sheetPhone({ w: 390, h: 844 }, S).h > 218);
+	// Every phone-layout window: the sheet from 160 px up to half the window (160 where half is less), the phone at least
+	// 120 px whenever the window holds both floors, and below that the sheet keeps 160 px.
+	for (let w = 320; w <= 2400; w += 20) {
+		for (let h = 300; h <= 1600; h += 10) {
+			if (chooseBench({ w, h }, S, { panel: true, bottomOpen: false }).layout !== "stack") continue;
+			const m = L.sheetMax(h), room = L.sheetRoom(h);
+			assert.ok(m >= L.SHEET_MIN_H && m <= Math.max(L.SHEET_MIN_H, h / 2), `${w}x${h}: ${m}`);
+			if (room - L.SHEET_MIN_H >= L.PHONE_MIN_H) assert.ok(room - m >= L.PHONE_MIN_H - 1e-9, `${w}x${h}`);
+			else assert.equal(m, L.SHEET_MIN_H, `${w}x${h}`);
+		}
+	}
+	// bench.css caps the sheet with the same numbers (the safe areas too).
+	const stack = benchRule('#android[data-layout="stack"]');
+	assert.equal(stack["--sheet-max"], `clamp(${L.SHEET_MIN_H}px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - ${L.PHONE_MIN_H}px), 50dvh)`);
+	assert.deepEqual([stack["--top-h"], stack["--bar-h"], stack["--stage-pad"], stack["--nav-h"]], [`${TOP_H}px`, `${BAR_H}px`, `${STACK_PAD}px`, `${NAV_H}px`]);
+	// The legal line under the phone is not drawn while a sheet shows in the phone layout (More's foot has it): a panel's,
+	// a bottom tab's or the accept card; the line console is fixed over the keyboard, so it stays; with no sheet it stays.
+	assert.equal(benchRule('#android[data-layout="stack"][data-sheet] .b-stage .android-legal').display, "none");
+	const ui = await phoneLayout(t, true);
+	const shows = (o: object, accept = false) => {
+		ui.androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false, ...o } }));
+		return ui.sheetShows(ui.androidUi.get(), accept);
+	};
+	assert.deepEqual([shows({}), shows({ panel: "debug" }), shows({ panel: "more" }), shows({ bottom: "logcat", bottomOpen: true }), shows({ bottom: "terminal", bottomOpen: true }), shows({}, true)],
+		[false, true, true, true, false, true]);
+	ui.androidUi.set({ layout: "wide" });
+	assert.deepEqual([shows({ panel: "debug" }), shows({ bottom: "logcat", bottomOpen: true }), shows({}, true)], [false, false, false], "a wide page has no sheet");
+	assert.match(tsxSrc("Page.tsx"), /const sheet = useAndroidUi\(\(s\) => sheetShows\(s, acceptSheet\(s\)\)\);/);
+	assert.match(tsxSrc("Page.tsx"), /\sdata-sheet=\{sheet \|\| undefined\}/);
 });
 
 test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps from AI, Transfers from Files", async (t) => {

@@ -1064,6 +1064,9 @@ export function tabBarShown(s: AndroidUi): TabBarItem | null {
 	const p = panelShown(s);
 	return p && TABBAR_OF_PANEL[p];
 }
+/** A sheet shows in the phone layout: a panel's, a bottom tab's but the line console's (fixed over the keyboard), or the AI's accept card (`accept`: agent-badge.ts acceptSheet). */
+export const sheetShows = (s: AndroidUi, accept: boolean): boolean =>
+	s.layout === "stack" && (accept || panelShown(s) !== null || (s.bench.bottomOpen && s.bench.bottom !== "terminal"));
 /** Closes the phone layout's sheet, a side panel's or a bottom tab's. */
 export const uiSheetClosed = () => androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false }, relayBack: null }));
 /** Opens the command list or the shortcuts list (null: neither). */

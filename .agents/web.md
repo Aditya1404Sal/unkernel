@@ -2822,9 +2822,15 @@ panel's rows, tiles and settings with their components.
   `BAR_H`, with the window's safe bottom edge); the rail and the status bar
   are not shown. Its panels are sheets (`Sheet.tsx`, `.b-sheet`): the side
   panel, an open bottom tab and the AI's accept card, one at a time, in the
-  flow between the stage and the tab bar, at most half the window high
-  (`--sheet-max`, 50dvh; the sheet's body scrolls), so the stage keeps the
-  rest and the phone, sized by `#left`'s box, stays in view above; a sheet
+  flow between the stage and the tab bar, at most half the window high and
+  less on a short window, so the phone keeps 120 px whenever the window
+  holds that and the sheet's floor of 160 px (`--sheet-max`, `clamp()` of
+  `sheetMax()`'s numbers: the room is the window less the bars, the safe
+  areas, the stage's padding and the key pill; the sheet's body scrolls);
+  while a sheet shows the legal line under the phone is not drawn
+  (`data-sheet`, `sheetShows()`; the line console, fixed over the keyboard,
+  is no sheet here), so the stage keeps the rest and the phone, sized by
+  `#left`'s box, stays in view above; a sheet
   slides up from under the tab bar (not under reduced motion), has a grab
   handle at its top, and a drag down on the grab or its head past a
   quarter of its height (80 px at most, `dragCloses`) closes it, a shorter
@@ -3072,7 +3078,8 @@ panel's rows, tiles and settings with their components.
 - **The legal footer and the Legal page**: `LegalFoot.tsx`
   (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
   the key pill; `--legal-h` with the stage's padding, its own height on a
-  stacked page): `LEGAL_FOOT` (the not-affiliated sentence, word for word as
+  stacked page, not drawn there while a sheet shows; More's foot has it
+  too): `LEGAL_FOOT` (the not-affiliated sentence, word for word as
   approved; the README has it too) and the links Legal (`SITE.legal`),
   Licences (`SITE.licenses`) and the contact. The Legal page is
   `web/public/legal.html`: static (no script, no outside resource),
