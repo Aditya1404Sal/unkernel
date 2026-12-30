@@ -116,12 +116,14 @@ test("bench: a coarse pointer's status bar (var(--hit), 40 px) takes its room fr
 });
 
 test("bench: a coarse pointer's bottom tabs (var(--hit)) take their room from the phone; Page.tsx measures them", () => {
-	const at = (bars: { statusH?: number; tabsH?: number }, bottomOpen = false) => chooseBench({ w: 1180, h: 820 }, S, { panel: true, bottomOpen, ...bars });
+	const at = (bars: { statusH?: number; tabsH?: number; legalH?: number }, bottomOpen = false) => chooseBench({ w: 1180, h: 820 }, S, { panel: true, bottomOpen, ...bars });
 	// 1180 x 820 on a tablet: the 40 px bar and 40 px tabs leave 820 less 44 + 40 + 40, 2 x 24, 44 and 28: 576.
 	assert.deepEqual([at({ statusH: 40 }).phone.h, at({ statusH: 40, tabsH: 40 }).phone.h, at({ tabsH: TABS_H }).phone.h], [584, 576, 600]);
 	// Open, the bottom panel is a third of the room between the bars with its tab row in it: the tabs' height is in it.
 	assert.equal(at({ statusH: 40, tabsH: 40 }, true).phone.h, at({ statusH: 40 }, true).phone.h);
-	assert.match(tsxSrc("Page.tsx"), /bar\("--status-h"\), bar\("--tabs-h"\)\);/);
+	// And the legal line's touch room (31 px for 28): 3 px more off the phone.
+	assert.equal(at({ statusH: 40, tabsH: 40, legalH: 31 }).phone.h, 573);
+	assert.match(tsxSrc("Page.tsx"), /\{ statusH: bar\("--status-h"\), tabsH: bar\("--tabs-h"\), legalH: bar\("--legal-h"\) \}\);/);
 });
 
 test("nativeSize: a screen's native size in CSS px is its device pixels over the device pixel ratio", () => {
@@ -194,9 +196,10 @@ test("bench: android.css and bench.css draw with the rule's numbers", () => {
 	const want: Record<string, number> = {
 		"--rail-w": RAIL_W, "--panel-w": PANEL_W, "--top-h": TOP_H, "--status-h": STATUS_H, "--tabs-h": TABS_H, "--nav-h": NAV_H, "--legal-h": LEGAL_H, "--stage-pad": STAGE_PAD,
 	};
-	// (A coarse pointer's block gives --status-h and --tabs-h the touch height after it; see the coarse pointer's tests.)
-	for (const [k, v] of Object.entries(want)) if (k !== "--status-h" && k !== "--tabs-h") assert.equal(wide[k], `${v}px`, k);
-	for (const [k, v] of [["--status-h", STATUS_H], ["--tabs-h", TABS_H]] as const) assert.match(bench, new RegExp(`\\n#android\\[data-layout="wide"\\] \\{\\n\\t[^}]*${k}: ${v}px;`), k);
+	// (A coarse pointer's block gives --status-h, --tabs-h and --legal-h their touch room after it; see the coarse pointer's tests.)
+	const touch = ["--status-h", "--tabs-h", "--legal-h"];
+	for (const [k, v] of Object.entries(want)) if (!touch.includes(k)) assert.equal(wide[k], `${v}px`, k);
+	for (const [k, v] of [["--status-h", STATUS_H], ["--tabs-h", TABS_H], ["--legal-h", LEGAL_H]] as const) assert.match(bench, new RegExp(`\\n#android\\[data-layout="wide"\\] \\{\\n\\t[^}]*${k}: ${v}px;`), k);
 	// android.css names none of them: bench.css is where they are drawn.
 	for (const k of Object.keys(want)) assert.ok(!css.includes(`${k}:`), k);
 	// The rules the frame draws with: the grid (the rail, the side panel, the stage; the bars; the bottom panel a third of

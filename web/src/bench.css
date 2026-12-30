@@ -412,6 +412,8 @@
 #android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
 /* Touch: under the phone the links' press areas reach up from the line's foot (the stage clips below it). */
 @media (pointer: coarse) { #android[data-layout="stack"] .b-stage .android-legal nav a::before { inset: auto 0 -8px; height: var(--hit); } }
+/* Wide, the line has 3 px more room on touch, so a link's area ends 11 px under it after a sentence of one line or two. */
+@media (pointer: coarse) { #android[data-layout="wide"] .b-stage .android-legal nav a::before { inset: auto 0 -11px; height: var(--hit); } }
 /* Not drawn while a sheet shows in the phone layout (More's foot has it), so the phone keeps that room. */
 #android[data-layout="stack"][data-sheet] .b-stage .android-legal { display: none; }
 /* The drop targets (DropTargets.tsx) over the stage while a file drag is over the page: one or two side by side, dashed
@@ -576,7 +578,11 @@
 /* Touch: the notices' controls and the status bar's. The status bar is a touch target's height (android-layout.ts counts
    --status-h), its controls fill it, so none reaches over the bottom tabs, the rail or a pane's foot. */
 @media (pointer: coarse) {
-	#android[data-layout="wide"] { --status-h: var(--hit); --tabs-h: var(--hit); }
+	#android[data-layout="wide"] { --status-h: var(--hit); --tabs-h: var(--hit); --legal-h: 31px; }
+	/* The bars' top line is drawn inside them, so the tabs and the status bar's controls get the whole touch height. */
+	#android[data-layout="wide"] :is(.b-status, .b-bottom) { border-top: 0; box-shadow: inset 0 1px 0 var(--line); }
+	#android[data-layout="wide"] .b-tabs { height: var(--tabs-h); }
+	#android[data-layout="wide"] .b-pane { top: var(--tabs-h); }
 	#android #status-bell { justify-content: center; min-width: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }

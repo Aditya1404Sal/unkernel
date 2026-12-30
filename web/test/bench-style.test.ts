@@ -501,6 +501,21 @@ test("touch: a wide page's bottom tabs and top bar links, a segmented control's 
 	const t = winner(fakeAt("html", "div#android[data-layout=wide]"), "--tabs-h");
 	assert.ok(t?.coarse && t.decls["--tabs-h"] === "var(--hit)", `${t?.sel} { --tabs-h: ${t?.decls["--tabs-h"]} } wins`);
 	assert.equal(decls("#android .b-tabs").height, "calc(var(--tabs-h) - 1px)");
+	// The bars' top line is drawn inside them, so the tabs and the status bar's controls get the whole touch height.
+	const bottom = fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom");
+	const inside = placed.filter((r) => r.coarse && r.decls["border-top"] === "0" && r.decls["box-shadow"] === "inset 0 1px 0 var(--line)");
+	for (const bar of [statusBar(), bottom]) assert.ok(inside.some((r) => reach(r, bar)), `${bar.tagName}: its line inside it`);
+	const tabs = fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom", "div.b-tabs");
+	assert.ok(winner(tabs, "height")?.coarse && winner(tabs, "height")!.decls.height === "var(--tabs-h)");
+	const pane = fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom", "div#pane-logcat.b-pane");
+	assert.ok(winner(pane, "top")?.coarse && winner(pane, "top")!.decls.top === "var(--tabs-h)");
+	// The legal line has 3 px more room (chooseBench counts --legal-h), so each link's area of the touch height fits under
+	// a sentence of one line or two: it ends 11 px under the link.
+	const lh = winner(fakeAt("html", "div#android[data-layout=wide]"), "--legal-h");
+	assert.ok(lh?.coarse && lh.decls["--legal-h"] === "31px", `${lh?.sel} { --legal-h: ${lh?.decls["--legal-h"]} } wins`);
+	const legal = fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "footer.android-legal", "nav", "a");
+	const legalArea = winner(legal, "inset", "before");
+	assert.ok(legalArea?.coarse && legalArea.decls.inset === "auto 0 -11px" && legalArea.decls.height === "var(--hit)", `${legalArea?.sel}`);
 	// About, Source and What's new in the wide top bar: each keeps its 26 px (the news sign stands on it), with an area of
 	// the touch height centred on it (android.css makes the tile its area's box).
 	const link = fakeAt("html", "div#android[data-layout=wide]", "header.b-top", "div.android-brand-box", "span.android-landing-links", "button#android-about.android-link-tile");

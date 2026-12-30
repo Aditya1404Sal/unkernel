@@ -3138,10 +3138,13 @@ panel's rows, tiles and settings with their components.
   key pill's keys keep their size and the pill its height (chooseBench's
   `NAV_H`): a key's press area is 40 px high, past its own edges, and so
   is the top bar's links' (About, Source, What's new keep their 26 px). The
-  status bar and the bottom tabs' row are 40 px high (`--status-h` and
-  `--tabs-h` are `var(--hit)` there; Page.tsx reads both and chooseBench
-  takes them in place of `STATUS_H`'s 24 px and `TABS_H`'s 32 px, so the
-  phone gives up that room), the status bar's controls (`#status-box`,
+  status bar and the bottom tabs' row are 40 px high, their top line drawn
+  inside them, and the legal line under the phone has 31 px for 28
+  (`--status-h` and `--tabs-h` are `var(--hit)` there, `--legal-h` 31 px;
+  Page.tsx reads the three and chooseBench takes them in place of
+  `STATUS_H`'s 24 px, `TABS_H`'s 32 px and `LEGAL_H`'s 28 px, so the phone
+  gives up that room; a legal link's area ends 11 px under it, so it fits
+  after a sentence of one line or two), the status bar's controls (`#status-box`,
   `#status-relay`, `#status-save`, `#status-bell`, `#status-keys`) fill its
   height and no press area reaches past it, so none lies over a bottom tab,
   the rail's Settings or a pane's foot. A segmented control's items are

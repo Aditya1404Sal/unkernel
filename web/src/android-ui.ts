@@ -47,7 +47,7 @@ import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
 import type { DropUi } from "./android-drop.ts";
 import type { FolderCount, SharedFile } from "./android-files.ts";
-import { chooseBench, type Size } from "./android-layout.ts";
+import { chooseBench, type Bars, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
@@ -533,9 +533,9 @@ let dropped: BenchPanel | null = null;
  * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press); the crossing back
  * opens that panel again while the bottom tab's sheet still shows, no panel is open there, and the panel is on.
  */
-export function setLayout(win: Size, screen: Size, statusH?: number, tabsH?: number) {
+export function setLayout(win: Size, screen: Size, bars: Bars = {}) {
 	const now = androidUi.get(), b = now.bench;
-	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen, statusH, tabsH });
+	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen, ...bars });
 	const load = !measured;
 	measured = true;
 	const crossed = now.layout !== layout;
