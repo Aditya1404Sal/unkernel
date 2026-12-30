@@ -2,14 +2,17 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Where the focus goes when a sheet closes (About, What's new, Details): back to the control that opened it while that
 // still shows, else to the rail's button (`fallback`: Settings, #settings, by default), as a panel that went with the
-// click (the phone layout's sheets) took its control along; the two lists go back where the focus was, with no
-// fallback (useFocusReturn). And the relay guide's way back: opened from Debug's adb link or About's, Internet takes
-// the focus on its back link (#net-back), which gives it back to that link.
+// click (the phone layout's sheets) took its control along, and in the phone layout to the tab bar's More; the two
+// lists go back where the focus was, else only to More. And the relay guide's way back: opened from Debug's adb link
+// or About's, Internet takes the focus on its back link (#net-back), which gives it back to that link.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { openRelayGuide, relayGuideBack } from "../../android-ui.ts";
+import { openRelayGuide, relayGuideBack, TABBAR_IDS } from "../../android-ui.ts";
 
-const shows = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0;
+/** An element that is in the page and has a box (not hidden, nor in a part that does not show). */
+export const shows = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el.getClientRects().length > 0;
+/** Where the focus goes when its opener went: the rail's button `id`, else the tab bar's More, which holds Settings. */
+const fallbacks = (id: string) => [document.getElementById(id), document.getElementById(TABBAR_IDS.more)];
 
 let pressed: Element | null = null;
 /** The control a click opens a sheet from: Safari and Firefox on macOS do not focus a clicked button. */
@@ -28,14 +31,15 @@ export function useFocusBack(open: boolean, fallback = "settings"): void {
 	}, [open]);
 	// After the dialog's own effect (a child's), which closed it; a sheet it went back to (About) keeps the focus.
 	useEffect(() => {
-		if (was.current && !open && !document.querySelector("dialog[open]")) [opener.current, document.getElementById(fallback)].find(shows)?.focus();
+		if (was.current && !open && !document.querySelector("dialog[open]")) [opener.current, ...fallbacks(fallback)].find(shows)?.focus();
 		was.current = open;
 	}, [open, fallback]);
 }
 
 /**
  * A list over the page (the command list, the shortcuts list): the focus goes back where it was when it opened, the
- * phone's screen or the body included, while that still shows; no fallback (a key opens a list from anywhere).
+ * phone's screen or the body included, while that still shows; else the tab bar's More (a list opened from More's
+ * sheet, which went), and on a wide page nothing (a key opens a list from anywhere).
  */
 export function useFocusReturn(open: boolean): void {
 	const opener = useRef<Element | null>(null);
@@ -48,8 +52,10 @@ export function useFocusReturn(open: boolean): void {
 	}, [open]);
 	// After the dialog's own effect (a child's), which closed it; a dialog opened from the list keeps the focus.
 	useEffect(() => {
-		const a = opener.current;
-		if (was.current && !open && !document.querySelector("dialog[open]") && shows(a)) a.focus({ preventScroll: true });
+		if (was.current && !open && !document.querySelector("dialog[open]")) {
+			const to = shows(opener.current) ? opener.current : document.getElementById(TABBAR_IDS.more);
+			if (shows(to)) to.focus({ preventScroll: true });
+		}
 		was.current = open;
 	}, [open]);
 }

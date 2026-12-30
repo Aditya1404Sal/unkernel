@@ -3,7 +3,8 @@
 // The stage (bench.css .b-stage): the phone (#left, Phone.tsx), under it the key pill (Back, Home, Apps, a divider,
 // PowerKey.tsx; its room kept before Start) and the legal line, the notices (Notices.tsx: over its bottom right on a
 // wide page; in the phone layout first, in the flow), and over the phone the drop targets while a file drag is over the
-// page (DropTargets.tsx, out of the flow). Back, Home and Apps leave the focus as it was.
+// page (DropTargets.tsx, out of the flow). Back, Home and Apps leave the focus as it was. The stage takes the focus
+// (not by Tab) when the last notice closes where no bell shows.
 import type { MouseEvent } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, GridIcon, HomeIcon } from "../icons.tsx";
@@ -19,7 +20,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
 export function Stage() {
 	const landing = useAndroidUi((s) => s.phase === "landing");
 	return (
-		<div id="android-stage" className="b-stage">
+		<div id="android-stage" className="b-stage" tabIndex={-1}>
 			<DropTargets />
 			<Notices />
 			<Phone />

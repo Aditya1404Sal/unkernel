@@ -524,8 +524,10 @@ export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 let measured = false;
 /**
  * chooseBench's pick, set on a change. The load opens Phones on a wide page (nothing in the phone layout). A crossing
- * keeps the open panel (More turns into Settings on a wide page) and an open terminal, then tells the terminal's session
- * (layoutChanged), which ends a shell of the other layout's shape: the new layout's view shows that end and New shell.
+ * keeps the open panel (More is Settings on a wide page, and Settings More in the phone layout) and an open bottom tab,
+ * then tells the terminal's session (layoutChanged), which ends a shell of the other layout's shape: the new layout's
+ * view shows that end and New shell. The phone layout shows one sheet: a wide page's open bottom tab keeps its place
+ * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press).
  */
 export function setLayout(win: Size, screen: Size) {
 	const now = androidUi.get(), b = now.bench;
@@ -534,9 +536,10 @@ export function setLayout(win: Size, screen: Size) {
 	measured = true;
 	const crossed = now.layout !== layout;
 	if (!crossed && b.side === side && !(load && layout === "wide")) return;
-	let panel = crossed && layout === "wide" && b.panel === "more" ? "settings" : b.panel;
+	let panel = crossed && b.panel ? panelFor(b.panel, layout) : b.panel;
+	if (crossed && layout === "stack" && b.bottomOpen) panel = null;
 	if (load && layout === "wide") panel ??= "phones";
-	androidUi.set({ layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side } });
+	androidUi.set({ layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side }, ...(panel === null && b.panel !== null ? { relayBack: null } : {}) });
 	if (crossed) termApi()?.layoutChanged(layout);
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
@@ -1008,8 +1011,9 @@ export const uiPhonesOpen = (open: boolean) => (open ? uiPanel("phones") : andro
 /** Opens the AI panel, unless it is off; or closes it. */
 export const uiAgentPanel = (open: boolean) => (open ? uiPanel("ai") : androidUi.set((s) => panelClosed(s, "ai")));
 
-/** The panel `p` opens as on a page of `layout`: More is the phone layout's, a wide page has Settings in its place. */
-const panelFor = (p: BenchPanel, layout: AndroidUi["layout"]): BenchPanel => (p === "more" && layout === "wide" ? "settings" : p);
+/** The panel `p` opens as on a page of `layout`: More is the phone layout's (it holds Settings), a wide page has Settings in its place. */
+const panelFor = (p: BenchPanel, layout: AndroidUi["layout"]): BenchPanel =>
+	(p === "more" && layout === "wide" ? "settings" : p === "settings" && layout === "stack" ? "more" : p);
 /**
  * Opens side panel `p` (null: none) in place of the open one, unless it is off (Debug, AI: debugOff, agentOff). In the
  * phone layout a panel is a sheet: a bottom tab's sheet closes.
@@ -1045,6 +1049,21 @@ export function uiBottomToggle(t: BottomTab) {
 	const b = androidUi.get().bench;
 	uiBottom(t, !(b.bottomOpen && b.bottom === t));
 }
+/** The phone layout's tab bar (TabBar.tsx): Phones, Files, Debug, AI and More, which holds Internet, Settings and the terminal. */
+export type TabBarItem = "phones" | "files" | "debug" | "ai" | "more";
+/** Each item's button: in the phone layout a sheet's Close gives the focus back to it. */
+export const TABBAR_IDS: Readonly<Record<TabBarItem, string>> = { phones: "tabbar-phones", files: "tabbar-files", debug: "tabbar-debug", ai: "tabbar-ai", more: "tabbar-more" };
+/** The item each side panel's sheet opens from, and each bottom tab's: Logcat and Crashes from Debug, the terminal from More, the steps from AI, Transfers from Files. */
+export const TABBAR_OF_PANEL: Readonly<Record<Exclude<BenchPanel, "more">, TabBarItem>> = { phones: "phones", files: "files", debug: "debug", ai: "ai", net: "more", settings: "more" };
+export const TABBAR_OF_TAB: Readonly<Record<BottomTab, TabBarItem>> = { logcat: "debug", crashes: "debug", terminal: "more", steps: "ai", transfers: "files" };
+/** The item whose sheet shows: the open bottom tab's, else the side panel's (panelShown); null: no sheet. */
+export function tabBarShown(s: AndroidUi): TabBarItem | null {
+	if (s.bench.bottomOpen) return TABBAR_OF_TAB[s.bench.bottom];
+	const p = panelShown(s);
+	return p && TABBAR_OF_PANEL[p];
+}
+/** Closes the phone layout's sheet, a side panel's or a bottom tab's. */
+export const uiSheetClosed = () => androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false }, relayBack: null }));
 /** Opens the command list or the shortcuts list (null: neither). */
 export const uiPalette = (palette: BenchUi["palette"]) => androidUi.set((s) => ({ bench: { ...s.bench, palette } }));
 /** Opens or closes the power key's menu (android.ts: a press on the key; PowerKey.tsx: a pick, Esc, a press outside). */

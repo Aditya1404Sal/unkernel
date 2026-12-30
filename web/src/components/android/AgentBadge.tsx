@@ -7,8 +7,9 @@
 // card (AgentAccept.tsx), which start outside the phone's screen, take the focus (not a button: Enter on the card
 // chooses nothing) and give it to the phone after a choice. The pill's words open the AI panel, except in full screen
 // and before the phone runs. The steps are read politely, a card at once. On a stacked page whose stage scrolled away
-// it floats at the window's top (.ai-float in #android), so Stop never scrolls away. TapMark marks each tap of the AI
-// on the screen.
+// it floats at the window's top (.ai-float in #android), so Stop never scrolls away. In the phone layout the accept
+// card is a sheet (.ai-sheet in #android, the page's grid: Sheet.tsx) over the tab bar. TapMark marks each tap of the
+// AI on the screen.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { onTap } from "../../agent-act.ts";
@@ -22,6 +23,7 @@ import { AI_GO_ON, BADGE_BACK, BADGE_DISMISS, BADGE_LABEL, BADGE_RESUME, BADGE_S
 import { CloseIcon, EyeOffIcon, StopFillIcon } from "../icons.tsx";
 import { AgentAccept } from "./AgentAccept.tsx";
 import { AgentAsk } from "./AgentAsk.tsx";
+import { SheetGrab } from "./Sheet.tsx";
 
 /** The badge for the tab's phone, and whether the stage keeps its strip (Phone.tsx). */
 export function useBadge(): { b: Badge | null; strip: boolean } {
@@ -92,6 +94,15 @@ export function AgentBadge() {
 	const floatNow = useRef<HTMLElement | null>(null);
 	const moved = useRef<number | null>(null);
 	const shown = b !== null;
+	// The phone layout's accept card is a sheet in #android, decided as it draws (no frame in two places at once).
+	const sheet = stack && !full && b?.card === "accept";
+	const sheetHost = sheet ? document.getElementById("android") : null;
+	const where = sheetHost ? "sheet" : floatIn ? "float" : "top";
+	const whereWas = useRef(where);
+	if (whereWas.current !== where) {
+		moved.current = focusAt(bar.current);
+		whereWas.current = where;
+	}
 	useEffect(() => {
 		const place = (to: HTMLElement | null) => {
 			if (to === floatNow.current) return;
@@ -113,7 +124,7 @@ export function AgentBadge() {
 		moved.current = null;
 		if (at === null || !bar.current) return;
 		(at < 0 ? bar.current : bar.current.querySelectorAll<HTMLElement>("button")[at])?.focus({ preventScroll: true });
-	}, [floatIn]);
+	}, [where]);
 	// After a press that keeps the badge, the focus goes back into it (its first button, or the card).
 	const refocus = useRef(false);
 	// The focus is in a card (the card or a choice): a card that goes by itself gives it to the phone.
@@ -171,8 +182,9 @@ export function AgentBadge() {
 	);
 	return (
 		<>
-			<div className="ai-top"><i className="ai-mark" ref={mark} aria-hidden="true" />{!floatIn && section}</div>
-			{floatIn && createPortal(<div className="ai-float">{section}</div>, floatIn)}
+			<div className="ai-top"><i className="ai-mark" ref={mark} aria-hidden="true" />{where === "top" && section}</div>
+			{floatIn && where === "float" && createPortal(<div className="ai-float">{section}</div>, floatIn)}
+			{sheetHost && createPortal(<div className="ai-sheet b-sheet"><SheetGrab />{section}</div>, sheetHost)}
 		</>
 	);
 }

@@ -688,13 +688,14 @@ test("openMore opens More as More's button does: Files closes and the terminal h
 	openMore();
 	assert.deepEqual([panelOf(), termShown(androidUi.get())], ["more", false], "the terminal's sheet hides");
 	// The rail's Settings opens Settings, which is More's place in both layouts; a share's "joined" shows its card in This
-	// phone. No part of the page opens More by that name.
+	// phone. Only the tab bar's More opens More by that name.
 	const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 	const page = src("../src/android.ts"), rail = src("../src/components/android/Rail.tsx");
 	assert.match(rail, /settings: \(\) => uiPanelToggle\("settings"\),/);
 	assert.match(page, /SHARE_JOINED, stay: true \}\);\n\s*uiPhonesOpen\(true\);/);
 	const dir = new URL("../src/components/android/", import.meta.url);
 	const parts = readdirSync(dir).filter((n) => n.endsWith(".tsx")).map((n) => [n, readFileSync(new URL(n, dir), "utf8")] as const);
+	assert.match(src("../src/components/android/TabBar.tsx"), /\tmore: openMore,\n/);
 	for (const [name, s] of [...parts, ["android.ts", page] as const])
 		assert.ok(!/uiPanel(Toggle)?\("more"\)|openMore\(\)/.test(s), `${name} opens More`);
 });
@@ -1945,7 +1946,7 @@ test("bench: a crossing keeps the open panel and ends only the other layout's sh
 	const off = androidUi.subscribe(() => sets++);
 	setLayout({ w: 880, h: 800 }, S);
 	off();
-	assert.deepEqual([androidUi.get().layout, panelOf(), termShown(androidUi.get()), calls, sets], ["stack", "debug", true, ["stack"], 1], "the panel stays, and the open terminal");
+	assert.deepEqual([androidUi.get().layout, panelOf(), termShown(androidUi.get()), calls, sets], ["stack", null, true, ["stack"], 1], "one sheet: the open terminal's");
 	setLayout({ w: 1440, h: 900 }, S);
 	assert.deepEqual([androidUi.get().layout, termShown(androidUi.get()), calls], ["wide", true, ["stack", "wide"]], "back on a wide page too");
 	calls.length = 0;
@@ -1953,13 +1954,14 @@ test("bench: a crossing keeps the open panel and ends only the other layout's sh
 	hideTerm();
 	setLayout({ w: 880, h: 800 }, S);
 	assert.deepEqual(calls, ["stack"], "no crossing: no call");
-	// More turns into Settings on a wide page; Settings stays Settings back on a phone.
+	// More turns into Settings on a wide page, and back into More on a phone (it holds Settings there).
 	uiPanel("more");
+	assert.equal(panelOf(), "more");
 	setLayout({ w: 1440, h: 900 }, S);
 	assert.deepEqual([androidUi.get().layout, panelOf(), calls], ["wide", "settings", ["stack", "wide"]]);
 	setLayout({ w: 1600, h: 900 }, S);
 	setLayout({ w: 880, h: 800 }, S);
-	assert.deepEqual([panelOf(), calls], ["settings", ["stack", "wide", "stack"]]);
+	assert.deepEqual([panelOf(), calls], ["more", ["stack", "wide", "stack"]]);
 	// The bottom panel on another tab stays as it is.
 	uiBottom("logcat");
 	setLayout({ w: 1440, h: 900 }, S);

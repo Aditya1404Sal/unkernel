@@ -126,7 +126,9 @@ test("About and What's new give the focus back to their opener on close, else to
 	// Kept before the dialog takes the focus; on close the opener while it shows, then the rail's Settings (#settings).
 	assert.match(hook, /useLayoutEffect\(\(\) => \{\s*if \(!open \|\| was\.current\) return;/);
 	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void/);
-	assert.match(hook, /\[opener\.current, document\.getElementById\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
+	assert.match(hook, /\[opener\.current, \.\.\.fallbacks\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
+	// In the phone layout the rail's Settings does not show: the tab bar's More, which holds Settings, does.
+	assert.match(hook, /const fallbacks = \(id: string\) => \[document\.getElementById\(id\), document\.getElementById\(TABBAR_IDS\.more\)\];/);
 	// The opener from the click's button, as Safari and Firefox on macOS leave the focus on the page.
 	assert.match(hook, /const a = pressed \?\? document\.activeElement;/);
 	assert.equal(component("BrandRow.tsx").match(/openedBy\(e\.currentTarget\);/g)?.length, 2);
@@ -208,9 +210,8 @@ test("Share's tile has the Beta badge beside its label, out of its name, and the
 	const css = readFileSync(`${web}src/android.css`, "utf8");
 	assert.match(css, /\n\.cc-tile-name \{[^}]*white-space: nowrap/);
 	assert.match(css, /\n\.cc-beta \{[^}]*var\(--color-accent\)/);
-	// The stacked row has no width to spare (390 px fits all three tiles by 2 px): there the badge takes none.
-	assert.match(css, /\n#android\[data-layout="stack"\] #row-share \{ position: relative; \}/);
-	assert.match(css, /\n#android\[data-layout="stack"\] \.cc-beta \{[^}]*position: absolute/);
+	// The phone layout's sheet is the window's width: there too the badge stays on the label's line, inside Share.
+	assert.ok(!css.includes('#android[data-layout="stack"] .cc-beta'));
 });
 
 test("the theme switch is Settings' Theme (Auto, Dark, Light), and no visible text says Look", () => {
@@ -232,7 +233,7 @@ test("the mascot is the favicon and sits left of the wordmark, its URL from Vite
 	assert.match(mark, /import \w+ from "[^"]*wasmdroid-mascot\.svg\?url"/);
 	const img = mark.indexOf('<img src={MASCOT_URL} width={size} height={size} alt=""');
 	assert.ok(img >= 0 && img < mark.indexOf('className="wm-wasm"'));
-	assert.match(component("BrandRow.tsx"), /<Wordmark size=\{28\} \/>/);
+	assert.match(component("BrandRow.tsx"), /<Wordmark size=\{stack \? 20 : 28\} \/>/, "20 px in the phone layout's top bar");
 	const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 	assert.equal(sha(`${web}src/assets/wasmdroid-mascot.svg`), "687b118b7ed76790dd94867a2ea6101f89ffa087a93b5ad714ba0202867eb2fd");
 });
@@ -502,7 +503,7 @@ test("the rail's Files, the picker, the Files panel, Add files and the drop area
 	assert.ok(!literalIds.includes("files-sheet"), "one Files panel in both layouts");
 	assert.ok(!literalIds.includes("files-save-all"), "Get as .zip is each folder's");
 	assert.equal(hostWhy("Panel", "SidePanel.tsx"), null);
-	assert.match(component("SidePanel.tsx"), /<div className="b-panel-head">\n\t+<h2>\{name\}<\/h2>\n\t+\{tools\}\n\t+<button type="button" className=\{`b-btn small b-panel-close/);
+	assert.match(component("SidePanel.tsx"), /<div className="b-panel-head" \{\.\.\.drag\}>\n\t+<h2>\{name\}<\/h2>\n\t+\{tabs && <SheetTabs tabs=\{tabs\} \/>\}\n\t+\{tools\}\n\t+<button type="button" className=\{`b-btn small b-panel-close/);
 	// A drop on the area goes to Download, as one on Add to Download (an app too: the area says so), and lights no stage target.
 	assert.match(readFileSync(`${web}src/android.ts`, "utf8"), /\n\t\tif \(t\.closest\("#files-drop"\)\) return "files";\n/);
 });
@@ -1181,6 +1182,8 @@ const TAKEN_BY_ID = [
 	"rail-phones", "row-files", "row-debug", "row-ai", "rail-net", "settings",
 	"phones-panel", "files-panel", "debug-panel", "ai-panel", "net-panel", "android-settings",
 	"tab-logcat", "tab-crashes", "row-term", "tab-steps", "tab-transfers",
+	// The phone layout's tab bar and the top bar's chip: in the page in both layouts, shown by bench.css.
+	"tabbar-phones", "tabbar-files", "tabbar-debug", "tabbar-ai", "tabbar-more", "chip-save", "chip-bell",
 ];
 
 test("ids: every id a script takes is rendered once, outside any condition, from the first paint", () => {
@@ -1290,7 +1293,8 @@ test("ids: no element android.ts gives a property handler (onclick, onchange and
 
 test("names: the rail is Panels, the side panel its own name; the top bar's links are About, Source, What's new", () => {
 	assert.match(component("Rail.tsx"), /<nav id="android-rail" className="b-rail" aria-label="Panels">/);
-	assert.match(component("SidePanel.tsx"), /<aside id="android-side" className="b-side" aria-label=\{SIDE_LABEL\}>/);
+	assert.match(component("TabBar.tsx"), /<nav id="android-tabbar" className="b-tabbar" aria-label="Panels">/, "the phone layout's rail");
+	assert.match(component("SidePanel.tsx"), /<aside id="android-side" className="b-side b-sheet" aria-label=\{SIDE_LABEL\}>/);
 	assert.equal(SIDE_LABEL, "Side panel");
 	const brand = component("BrandRow.tsx");
 	const at = ["<InfoIcon size={16} />About", "<CodeIcon size={16} />Source", "{NEWS_LABEL}"].map((x) => brand.indexOf(x));
@@ -1342,18 +1346,24 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	const pairs = [...side.matchAll(/<Panel id="([\w-]+)" back="([\w-]+)"/g)].map((m) => [m[1], m[2]]);
 	assert.deepEqual(pairs, [["phones-panel", "rail-phones"], ["files-panel", "row-files"], ["debug-panel", "row-debug"], ["ai-panel", "row-ai"], ["net-panel", "rail-net"], ["android-settings", "settings"]]);
 	for (const [panel, back] of pairs) assert.match(rail, new RegExp(`<Item id="${back}" p="\\w+" controls="${panel}"`), back);
-	assert.match(side, /function closePanel\(back: string\) \{\n\tflushSync\(\(\) => uiPanel\(null\)\);\n\tdocument\.getElementById\(back\)\?\.focus\(\{ preventScroll: true \}\);/);
-	assert.match(side, /onClick=\{\(\) => closePanel\(back\)\}>\{CLOSE_LABEL\}/);
-	assert.match(side, /if \(!escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tclosePanel\(back\);/);
+	// In the phone layout the panel is a sheet that opens from the tab bar: its Close focuses that item (Sheet.tsx focusOpener).
+	assert.match(side, /function closePanel\(back: string, item: TabBarItem\) \{\n\tflushSync\(\(\) => uiPanel\(null\)\);\n\tfocusOpener\(back, item\);/);
+	assert.match(side, /const close = \(\) => closePanel\(back, TABBAR_OF_PANEL\[p\]\);/);
+	assert.match(side, /onClick=\{close\}>\{CLOSE_LABEL\}/);
+	assert.match(side, /if \(!escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tclose\(\);/);
+	const bar = component("TabBar.tsx");
+	for (const [item, controls] of [["phones", "phones-panel"], ["files", "files-panel"], ["debug", "debug-panel"], ["ai", "ai-panel"], ["more", "android-settings"]])
+		assert.match(bar, new RegExp(`<Item id="tabbar-${item}" t="${item}" controls="${controls}"`), item);
 	// No part of a panel focuses a control of the old frame.
 	for (const f of componentFiles) for (const id of ["phone-name", "choose-phone", "saved-phones", "android-column"]) assert.ok(!component(f).includes(`getElementById("${id}")`), `${f}: ${id}`);
-	// The terminal's Close (panel and sheet) gives it to its tab.
-	for (const f of ["TermPanel.tsx", "TermSheet.tsx"]) assert.match(component(f), /flushSync\(hideTerm\);\n\t+document\.getElementById\("row-term"\)\?\.focus\(\);/, f);
+	// The terminal's Close gives it to its tab: the panel's to the bottom panel's, the phone layout's sheet to More's.
+	assert.match(component("TermPanel.tsx"), /flushSync\(hideTerm\);\n\t+document\.getElementById\("row-term"\)\?\.focus\(\);/);
+	assert.match(component("TermSheet.tsx"), /flushSync\(hideTerm\);\n\t+document\.getElementById\(TABBAR_IDS\.more\)\?\.focus\(\);/);
 	assert.match(component("BottomPanel.tsx"), /<Tab id="row-term" t="terminal" controls="pane-terminal"/);
 	// The sheets: back to the control that opened them, else the rail's Settings.
 	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
 	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void \{/);
-	assert.match(hook, /\[opener\.current, document\.getElementById\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
+	assert.match(hook, /\[opener\.current, \.\.\.fallbacks\(fallback\)\]\.find\(shows\)\?\.focus\(\)/);
 	for (const f of ["AboutSheet.tsx", "WhatsNewSheet.tsx", "DetailsSheet.tsx"]) assert.match(component(f), /useFocusBack\(open\);/, f);
 	// The relay guide is Internet's: Debug's adb link and About's open it there, and its back link gives the focus back to them.
 	assert.match(hook, /export function openGuideFrom\(el: HTMLElement\): void \{\n\tguideFrom = el;[\s\S]*?flushSync\(openRelayGuide\);[\s\S]*?getElementById\("net-back"\)/);

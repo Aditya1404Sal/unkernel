@@ -24,11 +24,12 @@ export function lowMemoryNow(): string | null {
 export const noticesOf = (s: AndroidUi, low: string | null = lowMemoryNow()): readonly { id: NoticeId; tone: Tone }[] =>
 	TONES.filter(([id]) => !s.bench.closed.includes(id) && noticeCause(s, id) !== null && (id !== "low-memory" || low !== null)).map(([id, tone]) => ({ id, tone }));
 
-/** The open notices the bell holds behind it: on a wide page (the phone layout has no bell), each until its cause comes again. */
-export const heldOf = (s: AndroidUi): readonly NoticeId[] => (s.layout === "wide" ? noticesOf(s).filter((n) => s.bench.bell.includes(n.id)).map((n) => n.id) : []);
+/** The open notices the bell holds behind it, each until its cause comes again. */
+export const heldOf = (s: AndroidUi): readonly NoticeId[] => noticesOf(s).filter((n) => s.bench.bell.includes(n.id)).map((n) => n.id);
 /**
- * The status bar's bell: holds the open notices behind it, or shows those it holds. One whose cause comes later is not
- * held (android-ui.ts forgets a hold once its notice's cause changes), so it shows with the others still behind.
+ * The bell (the status bar's; in the phone layout the top chip's count): holds the open notices behind it, or shows those
+ * it holds. One whose cause comes later is not held (android-ui.ts forgets a hold once its notice's cause changes), so it
+ * shows with the others still behind.
  */
 export const uiBell = () => androidUi.set((s) => {
 	const open = noticesOf(s).map((n) => n.id);

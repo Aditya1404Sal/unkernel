@@ -484,6 +484,47 @@ test("layers: the open power menu is over the notices, the drop targets and the 
 	assert.equal(winnerOf(at(...android), "position")?.decls.position, "fixed");
 });
 
+test("tabs: press areas at least 40 × 40 px at 390 px", () => {
+	const stack = (...parts: string[]) => fakeAt("html", "div#android[data-layout=stack]", ...parts);
+	// The tab bar: five items across the bar (390 px less its 4 px sides), each the bar's 56 px high, on every pointer.
+	const bar = all.filter((r) => r.sel === '#android[data-layout="stack"]' && "--bar-h" in r.decls);
+	assert.equal(bar.length, 1);
+	assert.equal(bar[0]!.decls["--bar-h"], "56px");
+	assert.equal(decls('#android[data-layout="stack"] .b-tabbar').padding, "0 4px var(--sb)");
+	const item = decls("#android .b-tabbar-item");
+	assert.deepEqual([item.flex, item.height, item["min-width"]], ["1", "var(--bar-h)", "0"]);
+	assert.ok((390 - 2 * 4) / 5 >= 40 && 56 >= 40);
+	for (const id of ["tabbar-phones", "tabbar-more"]) assert.equal(winner(stack("nav#android-tabbar.b-tabbar", `button#${id}.b-tabbar-item`), "height")?.decls.height, "var(--bar-h)", id);
+	// The top bar's chip: the save and the notices' count, each a press area var(--hit) high, the count as wide.
+	for (const part of ["button#chip-save.b-chip-save", "button#chip-bell.b-chip-n"]) {
+		const el = stack("header.b-top", "div.b-top-end", "span.b-chip", part);
+		const area = placed.filter((r) => r.coarse && reach(r, el, "before"));
+		assert.equal(area.length, 1, part);
+		assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position], ['""', "absolute"], part);
+		assert.match(area[0]!.decls.inset ?? "", /^calc\(\(100% - var\(--hit\)\) \/ 2\)/, part);
+		assert.ok(placed.some((r) => r.coarse && reach(r, el) && r.decls.position === "relative"), `${part}: the area is its own`);
+	}
+	assert.match(placed.find((r) => r.coarse && reach(r, stack("header.b-top", "div.b-top-end", "span.b-chip", "button#chip-bell.b-chip-n"), "before"))!.decls.inset!,
+		/^calc\(\(100% - var\(--hit\)\) \/ 2\) min\(0px, calc\(\(100% - var\(--hit\)\) \/ 2\)\)$/, "the narrow count's area is var(--hit) wide too");
+	// The top bar's "?" and Install APK (its icon in the phone layout).
+	for (const b of ["button.b-btn.small.cc-apk-q", "button#row-apk.b-btn.small.primary"]) for (const prop of ["height", "min-width"]) touchSized(stack("header.b-top", "div.b-top-end", b), prop);
+	// A side panel's sheet: its head (the drag's, under the grab), Close and the bottom tabs it opens; More's rows; New
+	// phone's versions; Start in it is Start's own 46 px.
+	const sheet = (panel: string, ...parts: string[]) => stack("aside#android-side.b-side.b-sheet", `section#${panel}.b-panel`, ...parts);
+	touchSized(sheet("debug-panel", "div.b-panel-head"), "height");
+	touchSized(sheet("debug-panel", "div.b-panel-head", "button.b-btn.small.b-panel-close"), "height");
+	touchSized(sheet("debug-panel", "div.b-panel-head", "span.b-sheet-tabs", "button.b-btn.small.b-sheet-tab"), "height");
+	for (const row of ["button.b-more-row", "a.b-more-row"]) touchSized(sheet("android-settings", "div.b-panel-body", "nav.b-more", row), "min-height");
+	touchSized(sheet("phones-panel", "div.b-panel-body", "div.b-group", "section.b-sec.b-newphone", "div.b-vlist", "button#android-17.b-vitem"), "min-height");
+	assert.equal(decls("#android .b-start").height, "46px");
+	// A bottom tab's sheet: its head and Close.
+	const pane = (...parts: string[]) => stack("section#android-bottom.b-bottom.b-sheet", "div.b-sheet-top", "div.b-panel-head.b-sheet-head", ...parts);
+	touchSized(pane(), "height");
+	touchSized(pane("button.b-btn.small.b-panel-close.b-sheet-close"), "height");
+	// The grab's strip, over the head, is the drag's too (its height is the head's to count).
+	assert.ok(!placed.some((r) => r.coarse && "height" in r.decls && reach(r, stack("aside#android-side.b-side.b-sheet", "div.b-grab"))), "the grab keeps its strip");
+});
+
 test("touch: the specificity the touch checks use", () => {
 	assert.deepEqual(specificity("#android #net-panel :is(.b-btn, .btn, .relay-os button, .field)"), [2, 1, 1]);
 	assert.deepEqual(specificity("#android .b-side :is(.b-btn.small, .btn-sm, .field)"), [1, 3, 0]);

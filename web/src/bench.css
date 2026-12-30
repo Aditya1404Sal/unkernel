@@ -49,13 +49,13 @@
 #android[data-layout="wide"] {
 	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
-/* The phone layout: the rail is the bottom bar, the panels sheets over the stage. */
-#android[data-layout="stack"] { --tabs-h: 32px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px; }
+/* The phone layout's sizes (chooseBench's STACK_PAD and BAR_H): the tab bar for the rail, a sheet at most half the window. */
+#android[data-layout="stack"] { --top-h: 44px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px; --sheet-max: 50dvh; }
 
 /* The frame. Wide: the top bar over the rail, the side panel (280 px while one shows: it pushes the stage, or lies over
    its left edge, data-side), the stage over the bottom panel's tab row (a third of the room between the bars once the
-   bottom panel opens), and the status bar. The phone layout: the top bar, the stage, the tab row and the
-   rail as the bottom bar; its sheets (a panel, a pane) lie over the stage above the bar. */
+   bottom panel opens), and the status bar. The phone layout: the top bar, the stage, the open sheet's row (a panel, a
+   bottom tab or the AI's accept card, one at a time, in the flow: the stage keeps the rest) and the tab bar. */
 #android[data-layout="wide"] {
 	display: grid; grid-template-columns: var(--rail-w) auto minmax(0, 1fr);
 	grid-template-rows: var(--top-h) minmax(0, 1fr) var(--tabs-h) var(--status-h);
@@ -63,8 +63,8 @@
 }
 #android[data-layout="wide"][data-bottom="open"] { grid-template-rows: var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h); }
 #android[data-layout="stack"] {
-	display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) var(--tabs-h) calc(var(--bar-h) + var(--sb));
-	grid-template-areas: "top" "stage" "bottom" "rail"; padding: var(--st) var(--sr) 0 var(--sl); overflow: hidden;
+	display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) auto calc(var(--bar-h) + var(--sb));
+	grid-template-areas: "top" "stage" "sheet" "tabbar"; padding: var(--st) var(--sr) 0 var(--sl); overflow: hidden;
 }
 
 /* Type of the frame's parts: Geist 13 px, headings Geist 600 and tight. */
@@ -85,7 +85,26 @@
 #android .b-top .android-apk-panel { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; translate: none; }
 /* The news sign stands on the bar's lower edge right of What's new, so it shows whole under the window's top. */
 #android[data-layout="wide"] .b-top .news-sign { left: 100%; right: auto; bottom: calc((var(--top-h) - 26px) / -2 - 2.5px); margin-left: 4px; }
-#android[data-layout="stack"] .b-top { flex-wrap: wrap; height: auto; min-height: 44px; padding: 6px 8px; }
+/* The phone layout's top bar, one row at 390 px: the 20 px wordmark, the chip, "?" and Install APK as its icon (its
+   name kept for screen readers); About, Source and What's new are More's. */
+#android[data-layout="stack"] .b-top { gap: 8px; height: var(--top-h); padding: 0 8px; }
+#android[data-layout="stack"] .b-top .android-landing-links { display: none; }
+#android[data-layout="stack"] .b-top-end { min-width: 0; }
+#android[data-layout="stack"] #row-apk .b-apk-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The chip (TopBar.tsx), in mono: its LED and what runs (a press saves), then the notices' count, the phone layout's
+   bell: filled while the notices show, hollow while it holds them. Not on a wide page: the status bar has both. */
+#android .b-chip { display: none; }
+#android[data-layout="stack"] .b-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+#android .b-chip-save {
+	display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 999px;
+	background: var(--paper); color: var(--muted); font: 500 10px/1 var(--font-mono); white-space: nowrap; cursor: pointer;
+}
+#android .b-chip-save:disabled { cursor: default; }
+#android .b-chip-n {
+	min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--ink); color: var(--paper);
+	font: 600 10px/20px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer;
+}
+#android .b-chip-n[aria-pressed="false"] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* The rail: the panels' buttons, their names under the icons; the open one raised with a bar at its left; Settings at
    the foot. Off ones dim. Debug's red count, the AI's blue dot. */
@@ -105,12 +124,23 @@
 }
 #android .b-rail-dot { position: absolute; top: 6px; right: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--rail); }
 #android .b-rail-dot[data-tone="warn"] { background: var(--warn); }
-#android[data-layout="stack"] .b-rail {
-	flex-direction: row; justify-content: space-around; padding: 0 4px var(--sb); border-top: 1px solid var(--line); border-right: 0;
+#android[data-layout="stack"] .b-rail { display: none; }
+/* The phone layout's tab bar (TabBar.tsx) in the rail's place: five items across, each the bar's height, the open
+   sheet's lit with an ink bar on its top edge; over the sheet's row, so a sheet slides up from under it. */
+#android .b-tabbar { display: none; }
+#android[data-layout="stack"] .b-tabbar {
+	grid-area: tabbar; position: relative; z-index: 2; display: flex; padding: 0 4px var(--sb); border-top: 1px solid var(--line); background: var(--rail);
 }
-#android[data-layout="stack"] .b-rail-item { width: auto; flex: 1; }
-#android[data-layout="stack"] .b-rail-item[data-on]::before { inset: auto 12px -1px; width: auto; height: 2px; }
-#android[data-layout="stack"] .b-rail-rule { display: none; }
+#android .b-tabbar-item {
+	position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; height: var(--bar-h);
+	font: 500 10px/1.1 var(--font-sans); color: var(--muted); cursor: pointer;
+}
+#android .b-tabbar-item[data-on] { color: var(--ink); }
+#android .b-tabbar-item[data-on]::before { content: ""; position: absolute; top: -1px; left: 14px; right: 14px; height: 2px; border-radius: 1px; background: var(--ink); }
+#android .b-tabbar-item:disabled { opacity: .4; cursor: default; }
+#android .b-tabbar-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#android .b-tabbar-item > .b-rail-count { top: 5px; right: auto; left: calc(50% + 4px); }
+#android .b-tabbar-item > .b-rail-dot { top: 9px; right: auto; left: calc(50% + 7px); }
 
 /* The side panel: one region shown (data-on), its head (the name in caps, Close), its body scrolling. */
 #android .b-side { grid-area: side; display: flex; flex-direction: column; width: var(--panel-w); min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
@@ -121,10 +151,28 @@
 	position: absolute; grid-area: auto; z-index: 20; top: var(--top-h); bottom: calc(var(--status-h) + var(--tabs-h)); left: var(--rail-w); box-shadow: 8px 0 24px rgba(0,0,0,.12);
 }
 #android[data-layout="wide"][data-side="overlay"][data-bottom="open"] .b-side { bottom: calc(var(--status-h) + (100dvh - var(--top-h) - var(--status-h)) / 3); }
+/* The phone layout's sheets (Sheet.tsx): the side panel, a bottom tab and the AI's accept card, each in the row between
+   the stage and the tab bar, at most --sheet-max high (its body scrolls), so the phone stays in view above; the grab
+   handle at the top. The accept card is the one sheet while it shows (data-accept). */
 #android[data-layout="stack"] .b-side {
-	position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(var(--bar-h) + var(--sb)); width: auto; max-height: min(75dvh, calc(100dvh - 120px));
-	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.18);
+	grid-area: sheet; align-self: end; position: relative; z-index: 1; width: auto; max-height: var(--sheet-max);
+	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.12);
 }
+#android[data-layout="stack"][data-accept] .b-side { display: none; }
+#android .b-grab { display: none; }
+#android[data-layout="stack"] .b-grab { flex: none; display: flex; justify-content: center; padding: 8px 0 4px; touch-action: none; cursor: grab; }
+#android .b-grab > i { width: 34px; height: 4px; border-radius: 2px; background: var(--line); }
+#android[data-layout="stack"] .b-sheet .b-panel-head { touch-action: none; }
+/* A sheet slides up from the tab bar; under reduced motion it is there at once. */
+#android[data-layout="stack"] :is(.b-side, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: b-sheet-up .2s cubic-bezier(.2, .8, .2, 1); }
+@keyframes b-sheet-up { from { translate: 0 100%; } }
+@media (prefers-reduced-motion: reduce) {
+	#android[data-layout="stack"] :is(.b-side, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: none; }
+}
+/* The bottom tabs a panel's head opens in the phone layout (Debug: Logcat and Crashes; AI: its steps; Files: Transfers). */
+#android .b-sheet-tabs { display: flex; gap: 4px; margin: 0 6px 0 auto; }
+#android .b-sheet-tabs + .b-tools { margin-left: 0; }
+#android .b-sheet-tab .b-tab-n { margin-left: 2px; }
 #android .b-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #android .b-panel:not([data-on]) { display: none; }
 #android .b-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-soft); }
@@ -286,7 +334,7 @@
 #android .dbg-own { color: var(--ink); background: #fffbeb; }
 :root[data-theme="dark"] #android .dbg-own { background: #2a2410; }
 /* Stacked: the pane takes a fixed height, the list over the text. */
-#android[data-layout="stack"] .b-pane[data-pane="crashes"] { height: 50dvh; }
+#android[data-layout="stack"] .b-pane:is([data-pane="logcat"], [data-pane="crashes"]) { height: calc(var(--sheet-max) - 64px); }
 #android[data-layout="stack"] .dbg-crashes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
 #android[data-layout="stack"] .dbg-clist { border-right: 0; border-bottom: 1px solid var(--line-soft); }
 
@@ -295,6 +343,10 @@
 #android .dbg-live-app { flex: 1; min-width: 0; overflow: hidden; font-size: 11.5px; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
 #android .dbg-logbar .dbg-filter { flex: 0 1 200px; }
 #android .dbg-logbar .b-btn { flex: none; }
+/* In a sheet the bar wraps: the live line and its app over the filter, Pause and Clear. */
+#android[data-layout="stack"] .dbg-logbar { flex-wrap: wrap; }
+#android[data-layout="stack"] .dbg-live-app { flex-basis: calc(100% - 80px); }
+#android[data-layout="stack"] .dbg-logbar .dbg-filter { flex: 1 1 120px; }
 
 /* The stage: the dot grid; the phone (#left) takes what the padding, the key pill and the legal line leave, so the
    screen is chooseBench's size. Before Start the screen is the chosen phone's hatched outline. */
@@ -428,10 +480,18 @@
 #android .b-xfer[data-state="failed"] .b-xfer-line { color: var(--err); }
 #android .b-xfer[data-state="failed"] .b-fill > i { background: var(--err); }
 #android .b-xfer[data-state="cancelled"] .b-fill > i { background: var(--faint); }
-#android[data-layout="stack"] .b-pane {
-	position: fixed; z-index: 39; top: auto; bottom: calc(var(--bar-h) + var(--sb) + var(--tabs-h)); height: auto; max-height: 50dvh;
-	border-top: 1px solid var(--line); background: var(--panel);
+/* The phone layout: the open tab is a sheet with a head of its own (its name, Close) and no tab row (a panel's head or
+   More opens it); closed, or the terminal's (TermSheet.tsx is its sheet), it takes no room. No z-index of its own: the
+   line console (fixed, inside it) stays over the tab bar. */
+#android[data-layout="stack"] .b-bottom {
+	grid-area: sheet; align-self: end; display: flex; flex-direction: column; max-height: var(--sheet-max);
+	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.12);
 }
+#android[data-layout="stack"] .b-bottom:not([data-sheet]) { height: 0; border: 0; box-shadow: none; }
+#android[data-layout="stack"][data-accept] .b-bottom { visibility: hidden; }
+#android[data-layout="stack"] .b-tabs { display: none; }
+#android .b-sheet-top { flex: none; }
+#android[data-layout="stack"] .b-pane { position: static; height: auto; max-height: calc(var(--sheet-max) - 64px); }
 #android[data-layout="stack"] .b-pane[data-pane="terminal"] { position: static; height: 0; border: 0; }
 /* On the phone layout the wide terminal stays laid out, hidden, in a box of its own: its shell keeps its grid. */
 #android[data-layout="stack"] #term-panel { position: fixed; inset: auto 0 0; height: 40dvh; }
@@ -464,7 +524,7 @@
 	border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 24px rgba(23,33,58,.14), 0 1px 2px rgba(23,33,58,.06);
 	font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: auto;
 }
-#android[data-layout="stack"] .b-notices { position: static; flex: none; align-self: center; gap: 0; width: min(100%, 560px); max-height: 35%; }
+#android[data-layout="stack"] .b-notices { position: static; flex: none; align-self: center; gap: 0; width: min(100%, 560px); max-height: 50%; }
 #android[data-layout="stack"] .b-notice { margin-bottom: 8px; }
 :root[data-theme="dark"] #android .b-notice { box-shadow: 0 8px 24px rgba(0,0,0,.55); }
 #android .b-notice-icon { display: flex; margin-top: 1px; color: var(--dim); }
@@ -553,6 +613,45 @@
 	#android .b-menu > .b-menu-item { height: var(--hit); }
 	#android .b-nav .b-nav-key { position: relative; }
 	#android .b-nav .b-nav-key::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+}
+
+/* More (the phone layout's Settings, SidePanel.tsx): its own rows over Settings' (Internet, the terminal, About, What's
+   new, Source), then the legal line at its foot. */
+#android .b-more { flex: none; display: flex; flex-direction: column; gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--line-soft); }
+#android .b-more-row {
+	display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; background: var(--paper); color: var(--ink);
+	font: 500 13px/1.3 var(--font-sans); text-align: left; text-decoration: none; cursor: pointer;
+}
+#android .b-more-row > svg { flex: none; color: var(--dim); }
+#android .b-more-row > span { flex: 1; min-width: 0; }
+#android .b-more-row:disabled { opacity: .5; cursor: default; }
+#android .b-side .android-legal { flex: none; margin: 0; padding-top: 4px; font-size: 10px; line-height: 1.4; text-align: center; color: var(--faint); }
+#android .b-side .android-legal nav { justify-content: center; }
+/* New phone in the phone layout: the versions in a 2 x 2 grid (the number and the memory over the words), Start under
+   them and kept at the sheet's foot, the stage's own Start and headline giving way while the sheet is open. */
+#android[data-layout="stack"] .b-vlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#android[data-layout="stack"] .b-vitem { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; padding: 8px 10px; }
+#android[data-layout="stack"] .b-vitem-w { grid-column: 1 / -1; grid-row: 2; }
+#android .b-sheet-start { width: 100%; min-width: 0; margin-top: 4px; }
+#android[data-layout="stack"] .b-sheet-start { position: sticky; bottom: 8px; z-index: 1; }
+#android[data-layout="stack"][data-panel="phones"] .b-startblock :is(.b-start-head, #start) { display: none; }
+/* The AI's accept card as a sheet (AgentBadge.tsx, .ai-sheet in #android): the card's words at the sheet's width. */
+#android[data-layout="stack"] .ai-sheet {
+	grid-area: sheet; align-self: end; position: relative; z-index: 1; display: flex; flex-direction: column; max-height: var(--sheet-max); overflow-y: auto;
+	overscroll-behavior: contain; border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 16px 16px 0 0; background: var(--panel); box-shadow: 0 -8px 24px rgba(0,0,0,.18);
+}
+#android .ai-sheet > .ai-card { width: auto; padding: 4px 16px 16px; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+/* Touch: the phone layout's top bar (the chip's parts reach var(--hit) from their middle; "?" and Install APK), the
+   sheets' heads and Close, More's rows and the bottom tabs' small buttons and fields. */
+@media (pointer: coarse) {
+	#android .b-chip > :is(.b-chip-save, .b-chip-n) { position: relative; overflow: visible; }
+	#android .b-chip > .b-chip-save::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+	#android .b-chip > .b-chip-n::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) min(0px, calc((100% - var(--hit)) / 2)); }
+	#android .b-top-end > :is(.cc-apk-q, #row-apk) { height: var(--hit); min-width: var(--hit); }
+	#android .b-bottom .b-sheet-head { height: calc(var(--hit) + 4px); }
+	#android .b-bottom .b-sheet-close { height: var(--hit); }
+	#android .b-bottom .b-pane :is(.b-btn.small, .field) { height: var(--hit); }
+	#android .b-more > .b-more-row { min-height: var(--hit); }
 }
 
 /* Settings: the search, the restart line (amber) and Help's rows. */

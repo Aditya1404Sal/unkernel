@@ -41,21 +41,24 @@ import { NewNameIcon, PhonesIcon, TrashIcon } from "../icons.tsx";
 export function SaveNameCard() {
 	const f = useAndroidUi((s) => s.saveName);
 	const input = useRef<HTMLInputElement>(null);
+	const card = useRef<HTMLElement>(null);
 	const open = f !== null;
 	const was = useRef(false);
 	useEffect(() => {
 		const opened = was.current;
 		was.current = open;
 		if (open) {
-			input.current?.focus();
+			input.current?.focus({ preventScroll: true });
 			input.current?.select();
+			// The whole card in view, Save too: the phone layout's Phones sheet is half the window.
+			card.current?.scrollIntoView({ block: "nearest" });
 		} else if (opened && (document.activeElement === document.body || !document.activeElement)) {
 			document.getElementById("row-save")?.focus({ preventScroll: true });
 		}
 	}, [open]);
 	if (!f) return null;
 	return (
-		<section id="save-name" aria-labelledby="save-name-title" className="android-note cc-namecard ph-savecard">
+		<section id="save-name" ref={card} aria-labelledby="save-name-title" className="android-note cc-namecard ph-savecard">
 			<h2 id="save-name-title" className="android-note-title">{SAVE_CARD_TITLE}</h2>
 			<label className="ph-label" htmlFor="save-name-field">{NAME_LABEL}</label>
 			<div className="ph-namefield">

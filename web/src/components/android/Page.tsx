@@ -5,8 +5,9 @@
 // (Stage.tsx: the phone, Phone.tsx, its keys and the legal line), the bottom panel (BottomPanel.tsx) and the status bar
 // (StatusBar.tsx), in one DOM tree that bench.css lays out by #android's data-layout (setLayout, measured here: wide, the
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and
-// data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. The notices
-// are the stage's (Notices.tsx). The toast and the
+// data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. In the
+// phone layout the tab bar (TabBar.tsx) takes the rail's place and the panels are sheets; data-accept: the AI's accept
+// card is the one sheet (AgentBadge.tsx). The notices are the stage's (Notices.tsx). The toast and the
 // drawer's; the questions of a CPU change, of Restart Android, of a switch of the Android version (AndroidQuestion.tsx),
 // of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); the sheets, About
 // (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log:
@@ -18,6 +19,7 @@ import { panelShown, setLayout, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
+import { useBadge } from "./AgentBadge.tsx";
 import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { BottomPanel } from "./BottomPanel.tsx";
 import { CommandList } from "./CommandList.tsx";
@@ -34,6 +36,7 @@ import { Shortcuts } from "./Shortcuts.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { Stage } from "./Stage.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { TabBar } from "./TabBar.tsx";
 import { TopBar } from "./TopBar.tsx";
 
 export function Page() {
@@ -44,6 +47,8 @@ export function Page() {
 	const side = useAndroidUi((s) => s.bench.side);
 	const bottomOpen = useAndroidUi((s) => s.bench.bottomOpen);
 	const ended = useAndroidUi((s) => s.ended);
+	const { b } = useBadge();
+	const accept = layout === "stack" && b?.card === "accept";
 	const page = useRef<HTMLDivElement>(null);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
 	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,
@@ -60,13 +65,14 @@ export function Page() {
 	}, [res, open, bottomOpen]);
 	return (
 		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-panel={panel ?? undefined} data-side={open ? side : undefined}
-			data-bottom={bottomOpen ? "open" : undefined} data-ended={ended || undefined}>
+			data-bottom={bottomOpen ? "open" : undefined} data-ended={ended || undefined} data-accept={accept || undefined}>
 			<TopBar />
 			<Rail />
 			<SidePanel />
 			<Stage />
 			<BottomPanel />
 			<StatusBar />
+			<TabBar />
 			<Toast />
 			<PhonesToast />
 			<CpuQuestion />

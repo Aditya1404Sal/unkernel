@@ -2,19 +2,25 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The bottom panel (bench.css .b-bottom): Logcat, Crashes, Terminal, AI steps and Transfers, tabs the arrows move
 // along, over one pane each, all mounted; the terminal's pane keeps its size and only hides. Transfers lists this tab's
-// transfers and installs, its tab counting the running ones.
+// transfers and installs, its tab counting the running ones. In the phone layout the open tab is a sheet (Sheet.tsx)
+// with its grab and a head of its own, opened from a panel's head (SidePanel.tsx) or More; the terminal's is TermSheet.
 import type { KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";
 import { transferLine, transferPct, transfersRunning } from "../../android-transfers.ts";
-import { agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, phoneDebugOf, termOff, uiBottomToggle, useAndroidUi, type BottomTab } from "../../android-ui.ts";
+import {
+	agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, phoneDebugOf, termOff, uiBottom, uiBottomToggle, useAndroidUi, TABBAR_OF_TAB, type BottomTab,
+} from "../../android-ui.ts";
 import { showTab, toggleTerm } from "../../commands.ts";
 import {
-	AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, CANCEL_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFER_DIR, TRANSFERS_NONE, crashTabLabel, transfersTabLabel,
+	AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, CANCEL_LABEL, CLOSE_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFER_DIR, TRANSFERS_NONE, crashTabLabel, transfersTabLabel,
 } from "../../wasmdroid-text.ts";
 import { DownloadIcon, UploadIcon } from "../icons.tsx";
 import { CrashesPane } from "./CrashesPane.tsx";
 import { FillLine } from "./FillLine.tsx";
 import { LogPane } from "./LogPane.tsx";
+import { focusOpener, SheetGrab, useSheetDrag } from "./Sheet.tsx";
+import { escCloses } from "./SidePanel.tsx";
 import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
 
@@ -84,6 +90,8 @@ export function BottomPanel() {
 	const term = useAndroidUi((s) => bottomShown(s, "terminal")), steps = useAndroidUi((s) => bottomShown(s, "steps"));
 	const transfers = useAndroidUi((s) => bottomShown(s, "transfers")), running = useAndroidUi((s) => transfersRunning(s.transfers));
 	const current = useAndroidUi((s) => s.bench.bottom);
+	// The phone layout's sheet of the open tab (the terminal's is its own, TermSheet.tsx).
+	const sheet = useAndroidUi((s) => s.layout === "stack" && s.bench.bottomOpen && s.bench.bottom !== "terminal");
 	// One tab in the Tab order (the shown one, else the first that is on); the arrows, Home and End move along those on,
 	// and show the reached tab while the panel is open.
 	const offOf: Record<BottomTab, boolean> = { logcat: debugIsOff, crashes: debugIsOff, terminal: termIsOff, steps: agentIsOff, transfers: false };
@@ -98,8 +106,25 @@ export function BottomPanel() {
 		document.getElementById(TAB_IDS[t])?.focus();
 		if (androidUi.get().bench.bottomOpen) showTab(t);
 	};
+	const closeSheet = () => {
+		flushSync(() => uiBottom(current, false));
+		focusOpener(TAB_IDS[current], TABBAR_OF_TAB[current]);
+	};
+	const keysOfSheet = (e: KeyboardEvent) => {
+		if (!sheet || !escCloses(e)) return;
+		e.preventDefault();
+		closeSheet();
+	};
+	const drag = useSheetDrag(closeSheet);
 	return (
-		<section id="android-bottom" className="b-bottom" aria-label="Bottom panel">
+		<section id="android-bottom" className="b-bottom b-sheet" aria-label="Bottom panel" data-sheet={sheet || undefined} onKeyDown={keysOfSheet}>
+			<div className="b-sheet-top" hidden={!sheet}>
+				<SheetGrab onClose={closeSheet} />
+				<div className="b-panel-head b-sheet-head" {...drag}>
+					<h2>{BOTTOM_TABS[current]}</h2>
+					<button type="button" className="b-btn small b-panel-close b-sheet-close" onClick={closeSheet}>{CLOSE_LABEL}</button>
+				</div>
+			</div>
 			<div className="b-tabs" role="toolbar" aria-label={BOTTOM_TABS_LABEL} onKeyDown={keys}>
 				<Tab id="tab-logcat" t="logcat" controls="pane-logcat" off={debugIsOff} rover={rover === "logcat"} />
 				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} label={crashTabLabel(unseen)} count={unseen} />

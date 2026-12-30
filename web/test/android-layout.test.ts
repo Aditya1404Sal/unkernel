@@ -15,8 +15,8 @@ import { badgeStrip } from "../src/agent-badge.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { AGENT_NONE, type AgentUi } from "../src/android-ui.ts";
 import {
-	BADGE_BESIDE, BADGE_PAD_STACK, BADGE_PAD_TOP, badgeBand, stageTop, EDGE_PAD_Y, EDGE_ROW_H, FLOOR_ROOM, GAP, GUTTER, LANDING_PEEK, ROW_H, RUN_GUTTER, RUN_PAD_TOP, RUN_PAD_X, RUN_PAD_Y, STACK_BELOW, STAGE_FLOOR, STAGE_PAD_TOP, STAGE_PAD_Y, landingStage, nativeSize,
-	phoneHeight, portalPlace, stackedPhoneHeight, stagePadX,
+	BADGE_BESIDE, BADGE_PAD_STACK, BADGE_PAD_TOP, badgeBand, stageTop, BAR_H, GAP, GUTTER, RUN_PAD_TOP, STACK_LEGAL_H, STACK_PAD, STAGE_PAD_TOP, STAGE_PAD_Y, nativeSize,
+	phoneHeight, portalPlace, stagePadX,
 	LEGAL_H, NAV_H, PANEL_W, RAIL_W, STAGE_PAD, STATUS_H, TABS_H, TOP_H, WIDE_MIN_H, WIDE_MIN_W, chooseBench,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
@@ -94,9 +94,11 @@ test("bench: the rule's table of windows", () => {
 	}
 	// nativeSize caps the phone: a 2x screen's 960 px on a window with room for more.
 	assert.equal(at(2560, 1440, open, nativeSize(S, 2)).phone.h, 960);
-	// The phone layout draws the stacked page's phone.
+	// The phone layout draws the phone its stage holds with no sheet open: the window less the top bar, the stage's padding,
+	// the key pill, the legal line and the tab bar, at the screen's ratio.
 	const phone = at(390, 844).phone;
-	assert.deepEqual([phone.h, phone.w], [stackedPhoneHeight({ w: 390, h: 844 }, S), (stackedPhoneHeight({ w: 390, h: 844 }, S) * 9) / 16]);
+	const stackH = phoneHeight({ w: 390 - 2 * STACK_PAD, h: 844 - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H }, S);
+	assert.deepEqual([phone.h, phone.w], [stackH, (stackH * 9) / 16]);
 });
 
 test("nativeSize: a screen's native size in CSS px is its device pixels over the device pixel ratio", () => {
@@ -155,14 +157,9 @@ test("android.css draws with the rule's numbers", () => {
 	assert.deepEqual([stagePadX(0), stagePadX(1000), stagePadX(1e5)], [40, 50, 88]);
 	// #android is fixed to the window: its box is the window the rule takes.
 	assert.deepEqual([page.position, page.inset], ["fixed", "0"]);
-	// Below 640 px the running phone is edge to edge: no gutters, no bezel.
-	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
-	assert.ok(narrow > 0, "the 640 px block");
-	const edge = decls('#android[data-layout="stack"][data-phase="phone"]', narrow);
-	assert.equal(edge["--gutter"], "0px");
-	assert.equal(edge["--stage-px"], "0px");
-	assert.equal(edge["--stage-py"], `${EDGE_PAD_Y}px`);
-	assert.equal(decls('#android[data-layout="stack"][data-phase="phone"] .android-frame', narrow)["--bezel-w"], "0px");
+	// The old stacked page's rules are gone: the phone layout keeps its bezel in the stage's padding (bench.css).
+	for (const sel of ['#android[data-layout="stack"][data-phase="phone"]', '#android[data-layout="stack"][data-phase="phone"] .android-frame', '#android[data-layout="stack"] .android-legal'])
+		assert.ok(!css.includes(`\t${sel} {`) && !css.includes(`\n${sel} {`), sel);
 	// The old frame's grid is gone: bench.css lays the page out.
 	for (const sel of ['#android[data-layout="wide"]', '#android[data-layout="stack"]']) assert.ok(!css.includes(`\n${sel} {`), sel);
 	assert.ok(!/grid-template-areas/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")), "no grid areas left in android.css");
@@ -223,8 +220,6 @@ test("the legal line: at the stage's foot in the room under the pill, small and 
 	assert.match(bench, /\n#android \.b-stage \.android-legal \{ flex: none; height: calc\(var\(--legal-h\) \+ var\(--stage-pad\)\); margin: 0; padding: 2px 0 0; overflow: hidden; font-size: 10px;/);
 	assert.match(bench, /\n#android \.b-stage \.android-legal p \{ margin: 0 0 2px; text-wrap: balance; \}/);
 	assert.match(bench, /\n#android\[data-layout="stack"\] \.b-stage \.android-legal \{ height: auto;/, "in the phone layout under the phone, as long as it needs");
-	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
-	assert.equal(decls('#android[data-layout="stack"] .android-legal', narrow)["padding-inline"], "8px");
 });
 test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
 	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });
@@ -295,10 +290,9 @@ test("portal: reduced motion shows no motion", () => {
 });
 
 test("android.css: in the phone layout a Save's move plays over the Files sheet, and its portal lets taps through to the sheet", () => {
-	// The phone layout's sheets (a panel, a pane) lie under it.
-	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
-	assert.match(bench, /#android\[data-layout="stack"\] \.b-side \{\n\tposition: fixed; z-index: 40;/);
-	assert.match(bench, /#android\[data-layout="stack"\] \.b-pane \{\n\tposition: fixed; z-index: 39;/);
+	// The phone layout's sheets (a panel, a pane) lie under it: in the flow, a layer of 1 at most.
+	assert.ok(Number(benchRule('#android[data-layout="stack"] .b-side')["z-index"]) <= 1);
+	assert.equal(benchRule('#android[data-layout="stack"] .b-pane').position, "static");
 	assert.equal(decls('#android[data-layout="stack"] .files-move:has(> #files-portal[data-kind="out"])')["z-index"], "calc(var(--z-menu) + 1)");
 	assert.equal(decls('#android[data-layout="stack"] #files-portal[data-kind="out"]')["pointer-events"], "none");
 	// The move and the sheet share #android's stacking context: the stage makes none (container-type applies no layout
@@ -468,8 +462,9 @@ test("logcat: the Logcat pane is a column with the bottom panel's height, so its
 	assert.match(benchRule("#android .b-pane").height ?? "", /^calc\(/);
 	const log = decls(".dbg-log");
 	assert.deepEqual([log.flex, log["min-height"], log["overflow-y"]], ["1 1 0", "140px", "auto"]);
-	const stacked = decls('#android[data-layout="stack"] .dbg-log');
-	assert.deepEqual([stacked.flex, stacked.height], ["none", "300px"], "stacked: a fixed box in the sheet's scroll");
+	// The phone layout's sheet gives the pane a definite height too: no rule of the old stacked page fixes the box.
+	assert.ok(!css.includes('#android[data-layout="stack"] .dbg-log'));
+	assert.match(benchRule('#android[data-layout="stack"] .b-pane:is([data-pane="logcat"], [data-pane="crashes"])').height ?? "", /^calc\(/);
 	assert.ok(!css.includes('.dbg-pane[data-pane="log"]'), "no rule for the old Debug pane's log");
 	// LogPane keeps that box at its newest line.
 	const log2 = tsxSrc("LogPane.tsx");
@@ -492,7 +487,7 @@ test("debug: Device's rows fit the side panel, and the old Debug sheet's rules a
 test("crashes: stacked, the pane has a height and the list sits over the text, each scrolling itself", () => {
 	// The rules' anchor: the bottom panel's Crashes pane.
 	assert.match(tsxSrc("BottomPanel.tsx"), /<div id="pane-crashes" className="b-pane" data-pane="crashes" /);
-	assert.equal(benchRule('#android[data-layout="stack"] .b-pane[data-pane="crashes"]').height, "50dvh");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-pane:is([data-pane="logcat"], [data-pane="crashes"])').height, "calc(var(--sheet-max) - 64px)");
 	const grid = benchRule('#android[data-layout="stack"] .dbg-crashes');
 	assert.deepEqual([grid["grid-template-columns"], grid["grid-template-rows"]], ["minmax(0, 1fr)", "minmax(0, 2fr) minmax(0, 3fr)"]);
 	assert.equal(benchRule('#android[data-layout="stack"] .dbg-clist')["border-right"], "0");
@@ -501,31 +496,7 @@ test("crashes: stacked, the pane has a height and the list sits over the text, e
 	assert.equal(benchRule("#android .dbg-ctext .dbg-trace").overflow, "auto");
 });
 
-test("layout: before Start a short stacked window keeps a stage for Start, never above the running phone's room", () => {
-	// The rows: LANDING_PEEK under a tall stage; STAGE_FLOOR on a short window; FLOOR_ROOM under it on a tiny one.
-	assert.equal(landingStage(800), 800 - LANDING_PEEK);
-	assert.equal(landingStage(328), STAGE_FLOOR);
-	assert.equal(landingStage(200), 200 - FLOOR_ROOM);
-	// FLOOR_ROOM is what the running page keeps beyond the stage's own padding, so the phone before Start never outgrows it.
-	assert.equal(FLOOR_ROOM, 2 * RUN_GUTTER + RUN_PAD_TOP + RUN_PAD_Y + ROW_H - 2 * GUTTER - 2 * STAGE_PAD_Y);
-	// 640 x 360 (16 px gutters, 20 px padding) and 568 x 320 (8 px and 12 px below 640 px) stack: the phone with Start is at
-	// least the old peek's (151 px), and Start's ring at least 44 px; 844 x 390 stacks too.
-	const ring = (phone: number) => Math.min(0.52 * (phone * 9) / 16, 120);
-	for (const [w, h, gutter, pad] of [[640, 360, 16, 20], [568, 320, 8, 12]] as const) {
-		assert.equal(chooseBench({ w, h }, S, { panel: false, bottomOpen: false }).layout, "stack");
-		const phone = landingStage(h - 2 * gutter) - 2 * pad, old = h - 2 * gutter - 151 - 2 * pad;
-		assert.ok(phone >= old && ring(phone) >= 44, `${w}x${h}: ${phone} px, was ${old}`);
-	}
-	assert.equal(chooseBench({ w: 844, h: 390 }, S, { panel: false, bottomOpen: false }).layout, "stack");
-	for (let h = 0; h <= 3000; h++) assert.ok(landingStage(h - 2 * GUTTER) - 2 * STAGE_PAD_Y <= h - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H, `${h}`);
-});
-
-test("layout: the phone and what is around it fit the window's height: wide the bars, the keys and the legal line; stacked the label and the slim row", () => {
-	assert.equal(stackedPhoneHeight({ w: 390, h: 844 }, S), phoneHeight({ w: 390, h: 844 - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, S));
-	assert.equal(stackedPhoneHeight({ w: 900, h: 800 }, S), Math.max(
-		phoneHeight({ w: 900 - 2 * GUTTER - 2 * stagePadX(900), h: landingStage(800 - 2 * GUTTER) - 2 * STAGE_PAD_Y }, S),
-		phoneHeight({ w: 900 - 2 * RUN_GUTTER - 2 * RUN_PAD_X, h: 800 - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H }, S),
-	));
+test("layout: the phone and what is around it fit the window's height: wide the bars, the keys and the legal line; the phone layout's bars too", () => {
 	// Every window: the chosen phone and its stage's paddings fit the window's height.
 	for (const screen of [S, S2, nativeSize(S, 2)]) {
 		for (let w = 320; w <= 2400; w += 20) {
@@ -535,7 +506,8 @@ test("layout: the phone and what is around it fit the window's height: wide the 
 					const under = bottomOpen ? (h - TOP_H - STATUS_H) / 3 : TABS_H;
 					if (layout === "wide") assert.ok(TOP_H + 2 * STAGE_PAD + phone.h + NAV_H + LEGAL_H + under + STATUS_H <= h + 1e-9, `${w}x${h}`);
 				}
-				if (w < STACK_BELOW) assert.ok(phoneHeight({ w, h: h - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, screen) + RUN_PAD_TOP + EDGE_PAD_Y + EDGE_ROW_H <= h + 1e-9, `${w}x${h}`);
+				const { layout: l, phone: p } = chooseBench({ w, h }, screen, { panel: false, bottomOpen: false });
+				if (l === "stack") assert.ok(TOP_H + STACK_PAD + p.h + NAV_H + STACK_LEGAL_H + BAR_H <= h + 1e-9 && p.w <= w - 2 * STACK_PAD + 1e-9, `${w}x${h}`);
 			}
 		}
 	}
@@ -757,4 +729,406 @@ test("bottom: the terminal pane is hidden by visibility, never display:none or u
 	// The phone layout keeps the panel laid out off the line console's sheet: a box of its own, its height not zero.
 	const stacked = benchRule('#android[data-layout="stack"] #term-panel');
 	assert.deepEqual([stacked.position, stacked.height], ["fixed", "40dvh"]);
+});
+
+// The phone layout: the tab bar, the sheets and the chip (TabBar.tsx, Sheet.tsx, SidePanel.tsx, BottomPanel.tsx, TopBar.tsx).
+/** A global for one test (document, location: the panels read them while they draw). */
+function stubGlobal(t: { after(f: () => void): void }, name: string, value: unknown) {
+	const was = Object.getOwnPropertyDescriptor(globalThis, name);
+	Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+	t.after(() => (was ? Object.defineProperty(globalThis, name, was) : void delete (globalThis as Record<string, unknown>)[name]));
+}
+/** The store as a test found it, set back after it; and a phone layout's state to start from. */
+async function phoneLayout(t: { after(f: () => void): void }, running: boolean) {
+	const ui = await import("../src/android-ui.ts");
+	const was = ui.androidUi.get();
+	t.after(() => ui.androidUi.set(was));
+	stubGlobal(t, "document", { fullscreenElement: null, activeElement: null, getElementById: () => null, querySelector: () => null });
+	stubGlobal(t, "location", { pathname: "/", origin: "http://127.0.0.1", href: "http://127.0.0.1/", search: "", hash: "" });
+	ui.androidUi.set({
+		layout: "stack", phase: running ? "phone" : "landing", runningSince: running ? 1 : null, ended: false, saving: false, receive: null,
+		term: { ...was.term, ready: running }, bench: { ...was.bench, panel: null, bottomOpen: false, bottom: "logcat", bell: [], closed: [] },
+	});
+	return ui;
+}
+const draw = async (file: string, name: string, props: object = {}) => {
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const m = await loadTsx(new URL(`../src/components/android/${file}`, import.meta.url));
+	return renderToStaticMarkup(createElement(m[name] as (p: object) => null, props));
+};
+/** The opening tag of the element with id `id` in `html`. */
+const tagOf = (html: string, id: string) => new RegExp(`<[a-z]+ id="${id}"[^>]*>`).exec(html)?.[0] ?? "";
+/** The element with class `cls` (its first), its whole markup up to its own end tag (no nesting of the same tag). */
+const partOf = (html: string, open: RegExp, tag: string) => {
+	const m = open.exec(html);
+	if (!m) return "";
+	return html.slice(m.index, html.indexOf(`</${tag}>`, m.index) + tag.length + 3);
+};
+
+test("tabs: five tabs; More holds Internet, Settings, About, What's new and Source", async (t) => {
+	const ui = await phoneLayout(t, false);
+	const text = await import("../src/wasmdroid-text.ts");
+	const bar = await draw("TabBar.tsx", "TabBar");
+	assert.match(bar, /^<nav id="android-tabbar" class="b-tabbar" aria-label="Panels">/);
+	const items = [...bar.matchAll(/<button id="([\w-]+)" type="button" class="b-tabbar-item"([^>]*)>[\s\S]*?<span class="b-tabbar-name">([^<]+)<\/span>/g)]
+		.map((m) => [m[1], m[3], / disabled=""/.test(m[2]!)]);
+	// Phones, Files, Debug, AI, More, in the rail's order; Files, Debug and AI off before Android runs.
+	assert.deepEqual(items, [["tabbar-phones", "Phones", false], ["tabbar-files", "Files", true], ["tabbar-debug", "Debug", true], ["tabbar-ai", "AI", true], ["tabbar-more", "More", false]]);
+	assert.deepEqual(ui.TABBAR_IDS, { phones: "tabbar-phones", files: "tabbar-files", debug: "tabbar-debug", ai: "tabbar-ai", more: "tabbar-more" });
+	// More holds Internet and Settings: either one's sheet lights More, and Settings in the phone layout is More.
+	ui.uiPanel("settings");
+	assert.deepEqual([ui.androidUi.get().bench.panel, ui.panelShown(ui.androidUi.get()), ui.tabBarShown(ui.androidUi.get())], ["more", "settings", "more"]);
+	assert.match(tagOf(await draw("TabBar.tsx", "TabBar"), "tabbar-more"), /aria-expanded="true" aria-controls="android-settings" data-on="true"/);
+	ui.uiPanel("net");
+	assert.equal(ui.tabBarShown(ui.androidUi.get()), "more");
+	// The More sheet: the Settings panel (its search and rows), headed More, with Internet, the terminal, About, What's new
+	// and Source over its rows; on a wide page that panel is Settings, without them.
+	ui.uiPanel("more");
+	const side = await draw("SidePanel.tsx", "SidePanel");
+	const more = partOf(side, /<section id="android-settings"/, "section");
+	assert.match(more, /^<section id="android-settings" class="b-panel" role="region" aria-label="More" data-on="true"/);
+	assert.match(more, /<h2>More<\/h2>/);
+	const rows = partOf(more, /<nav class="b-more" aria-label="More">/, "nav");
+	assert.deepEqual([...rows.matchAll(/<(?:button|a) [^>]*class="b-more-row"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/g)].map((m) => m[1]!.replace(/&#x27;/g, "'")),
+		["Internet", "Terminal", "About", text.NEWS_LABEL, "Source"]);
+	assert.match(rows, /<a href="[^"]+" target="_blank" rel="noopener" class="b-more-row">/, "Source opens in a new tab, so the phone stays");
+	assert.ok(more.indexOf('<nav class="b-more"') < more.indexOf('class="field b-search"'), "More's own rows first, then Settings' search and rows");
+	ui.androidUi.set({ layout: "wide", bench: { ...ui.androidUi.get().bench, panel: "settings" } });
+	const wide = partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="android-settings"/, "section");
+	assert.match(wide, /<h2>Settings<\/h2>/);
+	assert.match(wide, /<nav class="b-more" aria-label="More" hidden="">/);
+});
+
+test("sheets: each panel opens as a sheet and the phone stays in view", async (t) => {
+	const ui = await phoneLayout(t, true);
+	// The phone layout's grid: the top bar, the stage, the sheet's row, the tab bar; the rail and the status bar give way.
+	const grid = benchRule('#android[data-layout="stack"]');
+	assert.equal(grid["grid-template-rows"], "var(--top-h) minmax(0, 1fr) auto calc(var(--bar-h) + var(--sb))");
+	assert.equal(grid["grid-template-areas"], '"top" "stage" "sheet" "tabbar"');
+	assert.equal(benchRule('#android[data-layout="stack"] .b-rail').display, "none");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-status').display, "none");
+	assert.equal(benchRule("#android .b-tabbar").display, "none", "not on a wide page");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-tabbar')["grid-area"], "tabbar");
+	// A sheet is in the flow under the stage, at most half the window high: the stage keeps the rest and the phone fits in it
+	// (#left takes what the pill and the legal line leave; the frame is sized by #left's box, never covered by the sheet).
+	const sheet = benchRule('#android[data-layout="stack"] .b-side');
+	assert.deepEqual([sheet["grid-area"], sheet["align-self"], sheet["max-height"], sheet.position], ["sheet", "end", "var(--sheet-max)", "relative"]);
+	assert.equal(benchRule('#android[data-layout="stack"]')["--sheet-max"], "50dvh");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-bottom')["grid-area"], "sheet");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-bottom')["align-self"], "end");
+	assert.equal(benchRule("#android #left").flex, "1 1 0");
+	assert.match(decls(".android-frame").width ?? "", /100cqh/);
+	// It slides up from the tab bar (which lies over it while it moves), and not under reduced motion.
+	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /\n#android\[data-layout="stack"\] :is\(\.b-side, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: b-sheet-up \.2s /);
+	assert.equal(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").match(/@keyframes b-sheet-up \{ from \{ translate: 0 100%; \} \}/)?.length, 1);
+	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /@media \(prefers-reduced-motion: reduce\) \{\s*#android\[data-layout="stack"\] :is\(\.b-side, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: none; \}/);
+	assert.ok(Number(benchRule('#android[data-layout="stack"] .b-tabbar')["z-index"]) > Number(sheet["z-index"]));
+	// Each panel is the side panel's own region: one sheet, its grab handle first, every panel in it (One DOM: no copy).
+	const side = await draw("SidePanel.tsx", "SidePanel");
+	assert.match(side, /^<aside id="android-side" class="b-side b-sheet" aria-label="Side panel"><div class="b-grab" aria-hidden="true"><i><\/i><\/div><section id="phones-panel"/);
+	for (const id of ["phones-panel", "files-panel", "debug-panel", "ai-panel", "net-panel", "android-settings"]) assert.equal(side.split(`id="${id}"`).length, 2, id);
+	// Each opens as the one sheet: a bottom tab's sheet closes, the stage keeps the phone.
+	for (const p of ["phones", "files", "debug", "ai", "net", "more"] as const) {
+		ui.uiBottom("logcat");
+		ui.uiPanel(p);
+		assert.deepEqual([ui.androidUi.get().bench.panel, ui.androidUi.get().bench.bottomOpen], [p, false], p);
+		assert.equal(ui.tabBarShown(ui.androidUi.get()), ui.TABBAR_OF_PANEL[p === "more" ? "settings" : p], p);
+	}
+	// A drag down on the grab (or the head) closes it past a quarter of its height, 80 px at most; a little goes back.
+	const { dragCloses } = await (await import("./load-tsx.ts")).loadTsx(new URL("../src/components/android/Sheet.tsx", import.meta.url)) as { dragCloses: (dy: number, h: number) => boolean };
+	assert.deepEqual([dragCloses(79, 400), dragCloses(80, 400), dragCloses(49, 200), dragCloses(50, 200), dragCloses(0, 0), dragCloses(-30, 400)], [false, true, false, true, false, false]);
+	// The grab is the phone layout's; Esc closes the sheet from the panel (escCloses), its Close gives the focus to its tab.
+	assert.equal(benchRule("#android .b-grab").display, "none");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-grab')["touch-action"], "none");
+	const src = tsxSrc("SidePanel.tsx");
+	assert.match(src, /function closePanel\(back: string, item: TabBarItem\) \{\n\tflushSync\(\(\) => uiPanel\(null\)\);\n\tfocusOpener\(back, item\);/);
+	assert.match(tsxSrc("Sheet.tsx"), /document\.getElementById\(androidUi\.get\(\)\.layout === "stack" \? TABBAR_IDS\[item\] : wide\)\?\.focus\(\{ preventScroll: true \}\);/);
+	// The phone stays in view: chooseBench's phone at 390 x 844 is the stage's with no sheet, at the screen's ratio.
+	const { phone } = chooseBench({ w: 390, h: 844 }, S, { panel: false, bottomOpen: false });
+	assert.equal(phone.h, Math.min((390 - 2 * STACK_PAD) * 16 / 9, 844 - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H));
+	assert.deepEqual([BAR_H, STACK_PAD], [56, 8]);
+	assert.equal(benchRule('#android[data-layout="stack"]')["--bar-h"], `${BAR_H}px`);
+	assert.equal(benchRule('#android[data-layout="stack"]')["--stage-pad"], `${STACK_PAD}px`);
+	assert.equal(benchRule('#android[data-layout="stack"]')["--top-h"], `${TOP_H}px`);
+});
+
+test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps from AI, Transfers from Files", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const { BOTTOM_TABS } = await import("../src/wasmdroid-text.ts");
+	// Each panel's head holds the bottom tabs it opens, in the phone layout only (the wide page has the tab row).
+	const side = await draw("SidePanel.tsx", "SidePanel");
+	const head = (id: string) => partOf(partOf(side, new RegExp(`<section id="${id}"`), "section"), /<div class="b-panel-head"/, "div");
+	const tabsOf = (id: string) => [...head(id).matchAll(/<button type="button" class="b-btn small b-sheet-tab" data-tab="(\w+)"[^>]*>([^<]+)/g)].map((m) => [m[1], m[2]]);
+	assert.deepEqual(tabsOf("debug-panel"), [["logcat", BOTTOM_TABS.logcat], ["crashes", BOTTOM_TABS.crashes]]);
+	assert.deepEqual(tabsOf("ai-panel"), [["steps", BOTTOM_TABS.steps]]);
+	assert.deepEqual(tabsOf("files-panel"), [["transfers", BOTTOM_TABS.transfers]]);
+	assert.deepEqual([tabsOf("phones-panel"), tabsOf("net-panel")], [[], []]);
+	assert.match(head("debug-panel"), /<span class="b-sheet-tabs">/);
+	ui.androidUi.set({ layout: "wide" });
+	assert.match(partOf(partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="debug-panel"/, "section"), /<div class="b-panel-head"/, "div"), /<span class="b-sheet-tabs" hidden="">/);
+	ui.androidUi.set({ layout: "stack" });
+	// The terminal is More's (its row, SidePanel.tsx MoreRows), as its sheet (TermSheet.tsx) with the keyboard inset.
+	assert.match(partOf(side, /<nav class="b-more"/, "nav"), /<button type="button" class="b-more-row"><svg[^]*?<\/svg><span>Terminal<\/span>/);
+	assert.match(tsxSrc("SidePanel.tsx"), /className="b-more-row" disabled=\{termIsOff\} onClick=\{toggleTerm\}>/);
+	assert.match(tsxSrc("TermSheet.tsx"), /useKeyboardInset\(open\);/);
+	// A press shows the tab's sheet in the panel's place, and lights the panel's tab.
+	for (const [tab, item] of [["logcat", "debug"], ["crashes", "debug"], ["steps", "ai"], ["transfers", "files"], ["terminal", "more"]] as const) {
+		ui.uiPanel(ui.TABBAR_OF_TAB[tab] === "more" ? "more" : ui.TABBAR_OF_TAB[tab]);
+		ui.uiBottom(tab);
+		const b = ui.androidUi.get().bench;
+		assert.deepEqual([b.panel, b.bottomOpen, b.bottom, ui.tabBarShown(ui.androidUi.get())], [null, true, tab, item], tab);
+		assert.equal(ui.TABBAR_OF_TAB[tab], item);
+		const bottom = await draw("BottomPanel.tsx", "BottomPanel");
+		assert.match(bottom, /^<section id="android-bottom" class="b-bottom b-sheet"/);
+		const top = partOf(bottom, /<div class="b-sheet-top"/, "div");
+		if (tab === "terminal") assert.match(top, /^<div class="b-sheet-top" hidden="">/, "the terminal's sheet has its own head");
+		else {
+			assert.match(bottom, /<div class="b-sheet-top"><div class="b-grab" aria-hidden="true"><i><\/i><\/div><div class="b-panel-head b-sheet-head"><h2>([^<]+)<\/h2><button type="button" class="b-btn small b-panel-close b-sheet-close">Close<\/button><\/div><\/div>/);
+			assert.equal(/<div class="b-sheet-top">[\s\S]*?<h2>([^<]+)<\/h2>/.exec(bottom)?.[1], BOTTOM_TABS[tab], tab);
+			assert.doesNotMatch(new RegExp(`<div id="pane-${tab}"[^>]*>`).exec(bottom)?.[0] ?? "", / hidden=""/, tab);
+		}
+	}
+	// The tab row is the wide page's: in the phone layout the sheets open from the panels.
+	assert.equal(benchRule('#android[data-layout="stack"] .b-tabs').display, "none");
+	// Esc in a bottom tab's sheet closes it (a field's Esc stays the field's); its Close gives the focus to its tab bar item.
+	const bottomSrc = tsxSrc("BottomPanel.tsx");
+	assert.match(bottomSrc, /const keysOfSheet = \(e: KeyboardEvent\) => \{\n\t\tif \(!sheet \|\| !escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tcloseSheet\(\);/);
+	assert.match(bottomSrc, /flushSync\(\(\) => uiBottom\(current, false\)\);\n\t\tfocusOpener\(TAB_IDS\[current\], TABBAR_OF_TAB\[current\]\);/);
+	assert.match(tsxSrc("TermSheet.tsx"), /flushSync\(hideTerm\);\n\t+document\.getElementById\(TABBAR_IDS\.more\)\?\.focus\(\);/);
+	// Its Close (a link-like button) is a press area var(--hit) high under a coarse pointer, as its buttons and field are.
+	assert.match(css, /@media \(pointer: coarse\) \{\n\t#term-input \{[^}]*\}\n\t#term-sheet \.btn \{[^}]*\}\n\t#term-sheet \.cc-link \{ min-height: var\(--hit\); padding-inline: var\(--hit-pad\); \}\n\}/);
+	// Logcat's bar wraps in a sheet: the live line and its app over the filter, Pause and Clear.
+	assert.equal(benchRule('#android[data-layout="stack"] .dbg-logbar')["flex-wrap"], "wrap");
+	assert.equal(benchRule('#android[data-layout="stack"] .dbg-live-app')["flex-basis"], "calc(100% - 80px)");
+});
+
+test("sheets: a crossing to wide shows the same panel in the side panel, and back", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const calls: string[] = [];
+	ui.setTermApi({ layoutChanged: (l: string) => void calls.push(l) } as never);
+	t.after(() => ui.setTermApi(null));
+	const at = (w: number, h: number) => ui.setLayout({ w, h }, S);
+	const now = () => { const s = ui.androidUi.get(); return [s.layout, s.bench.panel, s.bench.bottomOpen ? s.bench.bottom : null]; };
+	at(390, 844);
+	for (const p of ["phones", "files", "debug", "ai", "net"] as const) {
+		ui.uiPanel(p);
+		at(1440, 900);
+		assert.deepEqual(now(), ["wide", p, null], `${p} in the side panel`);
+		at(390, 844);
+		assert.deepEqual(now(), ["stack", p, null], `${p}'s sheet again`);
+	}
+	// More is Settings on a wide page, and More again back in the phone layout (also for Settings opened there).
+	ui.uiPanel("more");
+	at(1440, 900);
+	assert.deepEqual(now(), ["wide", "settings", null]);
+	at(390, 844);
+	assert.deepEqual(now(), ["stack", "more", null]);
+	at(1440, 900);
+	ui.uiPanel(null);
+	ui.uiPanel("settings");
+	at(390, 844);
+	assert.deepEqual(now(), ["stack", "more", null]);
+	assert.equal(ui.tabBarShown(ui.androidUi.get()), "more");
+	// A bottom tab's sheet is the bottom panel's tab on a wide page, and back.
+	for (const tab of ["logcat", "crashes", "steps", "transfers", "terminal"] as const) {
+		ui.uiBottom(tab);
+		at(1440, 900);
+		assert.deepEqual(now(), ["wide", null, tab], tab);
+		at(390, 844);
+		assert.deepEqual(now(), ["stack", null, tab], tab);
+	}
+	// A wide page with both open: one sheet in the phone layout, the bottom tab's (the side panel opened by itself at load).
+	at(1440, 900);
+	ui.uiPanel("debug");
+	ui.uiBottom("terminal");
+	assert.deepEqual(now(), ["wide", "debug", "terminal"]);
+	at(390, 844);
+	assert.deepEqual(now(), ["stack", null, "terminal"], "one sheet");
+	assert.equal(ui.tabBarShown(ui.androidUi.get()), "more");
+	at(1440, 900);
+	assert.deepEqual(now(), ["wide", null, "terminal"]);
+	assert.deepEqual(calls.slice(-3), ["wide", "stack", "wide"], "each crossing tells the terminal's session");
+});
+
+test("chip: its three texts, and a press saves while a phone runs", async (t) => {
+	const ui = await phoneLayout(t, false);
+	const text = await import("../src/wasmdroid-text.ts");
+	const { pageAction } = await import("../src/commands.ts");
+	const { runHooks, byId } = await import("./run-hooks.ts");
+	assert.deepEqual([
+		text.chipText({ running: false, android: "17", lite: false, saved: false, ai: false }),
+		text.chipText({ running: true, android: "17", lite: false, saved: true, ai: false }),
+		text.chipText({ running: true, android: "17", lite: true, saved: false, ai: false }),
+		text.chipText({ running: true, android: "16", lite: false, saved: true, ai: true }),
+	], ["no phone yet", "17 · saved", "17 L · not saved", "AI link on"]);
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { TopBar } = await loadTsx(new URL("../src/components/android/TopBar.tsx", import.meta.url)) as { TopBar: () => null };
+	const bar = runHooks(TopBar, {});
+	t.after(() => bar.unmount());
+	const chip = () => byId(bar.render(), "chip-save");
+	const words = () => (chip().props.children as unknown[]).filter((c) => typeof c === "string").join("");
+	assert.deepEqual([words(), chip().props.disabled], ["no phone yet", true], "no phone: nothing to save");
+	let saves = 0;
+	pageAction("save", () => void saves++);
+	ui.androidUi.set({ phase: "phone", runningSince: 1, android: "17", kind: "full", canSave: true, tab: { n: 1, v: "17", id: "made-up-id", name: "Maple", saved: true } });
+	assert.equal(chip().props.disabled, false);
+	assert.match(words(), /^17 · (saved|not saved)$/);
+	(chip().props.onClick as () => void)();
+	assert.deepEqual([saves, ui.androidUi.get().bench.panel], [1, "phones"], "Save my phone's command: Phones opens (This phone, its name card), then #row-save's action");
+	assert.match(tsxSrc("TopBar.tsx"), /const saveFromChip = \(\) => runCommand\("save"\);/);
+	// While a save runs it is aria-disabled (its presses do nothing: runCommand refuses), once the session ended disabled.
+	ui.androidUi.set({ saving: true });
+	assert.equal(chip().props["aria-disabled"], true);
+	(chip().props.onClick as () => void)();
+	assert.equal(saves, 1);
+	ui.androidUi.set({ saving: false, ended: true });
+	assert.equal(chip().props.disabled, true);
+	ui.androidUi.set({ ended: false });
+	// An AI's link on: "AI link on", its LED the AI's dot (blue only while it acts, amber while it waits for the person).
+	const link = { on: true, state: "waiting", shown: null, words: null, who: null, path: null };
+	ui.androidUi.set((s) => ({ agent: { ...s.agent, phones: { ...s.agent.phones, [s.agent.phone]: { ...AGENT_NONE, link } } } }) as never);
+	assert.equal(words(), "AI link on");
+	assert.doesNotMatch(String((chip().props.children as Array<{ props?: { className?: string } }>)[0]?.props?.className), /\bai\b/, "waiting for an AI: not blue");
+	ui.androidUi.set((s) => ({ agent: { ...s.agent, phones: { ...s.agent.phones, [s.agent.phone]: { ...AGENT_NONE, link: { ...link, state: "asking" } } } } }) as never);
+	assert.match(String((chip().props.children as Array<{ props?: { className?: string } }>)[0]?.props?.className), /\bwarn\b/, "its question: amber");
+	// The notices' count beside it: the bell of the phone layout (no status bar), a press shows or hides the stack.
+	const { uiPhonesWarn } = ui;
+	const count = () => byId(bar.render(), "chip-bell");
+	assert.equal(count().props.hidden, true, "no notice: no count");
+	uiPhonesWarn("made-up warning");
+	t.after(() => uiPhonesWarn(null));
+	assert.deepEqual([count().props.hidden, count().props.children, count().props["aria-pressed"]], [false, 1, true]);
+	(count().props.onClick as () => void)();
+	const { heldOf } = await import("../src/notices.ts");
+	assert.deepEqual([heldOf(ui.androidUi.get()), count().props["aria-pressed"]], [["phones-warn"], false], "held behind the count");
+	(count().props.onClick as () => void)();
+	assert.deepEqual(heldOf(ui.androidUi.get()), []);
+	// The wordmark at 20 px in the phone layout (28 on a wide page); the top bar one row that fits 390 px.
+	const html = await draw("TopBar.tsx", "TopBar");
+	assert.match(html, /<span class="wm" data-size="20">/);
+	const top = benchRule('#android[data-layout="stack"] .b-top');
+	assert.deepEqual([top.height, top["flex-wrap"]], ["var(--top-h)", undefined]);
+	assert.equal(benchRule('#android[data-layout="stack"] .b-top .android-landing-links').display, "none", "About, Source and What's new are More's");
+	assert.equal(benchRule('#android[data-layout="stack"] #row-apk .b-apk-t').position, "absolute", "Install APK is its icon (its name kept for screen readers)");
+	assert.equal(benchRule("#android .b-chip").display, "none", "the wide page has the status bar");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-chip').display, "inline-flex");
+	// The name card the press opens shows whole in the Phones sheet (half the window): its field focused, its Save in view.
+	const cards = tsxSrc("SaveCards.tsx");
+	assert.match(cards, /<section id="save-name" ref=\{card\} /);
+	assert.match(cards, /input\.current\?\.focus\(\{ preventScroll: true \}\);\n\t+input\.current\?\.select\(\);\n(?:\t+\/\/.*\n)?\t+card\.current\?\.scrollIntoView\(\{ block: "nearest" \}\);/);
+});
+
+test("legal: under the phone and at the foot of More", async (t) => {
+	const ui = await phoneLayout(t, false);
+	// Under the phone: the stage's legal line after the key pill (Stage.tsx), in both layouts.
+	const stage = tsxSrc("Stage.tsx");
+	assert.ok(stage.indexOf("<Phone />") < stage.indexOf('<nav className="b-nav"') && stage.indexOf('<nav className="b-nav"') < stage.indexOf("<LegalFoot />"));
+	// At the foot of More: the same line (LegalFoot.tsx, v12's words and links), after Settings' rows; not on a wide page.
+	ui.uiPanel("more");
+	const more = partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="android-settings"/, "section");
+	const foot = partOf(more, /<footer class="android-legal">/, "footer");
+	const { LEGAL_FOOT, LEGAL_LINK, LICENCES_LINK } = await import("../src/wasmdroid-text.ts");
+	assert.ok(foot.includes(`<p>${LEGAL_FOOT}</p>`), foot);
+	for (const w of [LEGAL_LINK, LICENCES_LINK]) assert.ok(foot.includes(`>${w}</a>`), w);
+	assert.ok(more.lastIndexOf('<footer class="android-legal">') > more.lastIndexOf('data-row="legal"'), "after Settings' rows");
+	ui.androidUi.set({ layout: "wide", bench: { ...ui.androidUi.get().bench, panel: "settings" } });
+	assert.ok(!partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="android-settings"/, "section").includes('<footer class="android-legal">'));
+});
+
+test("phones: New phone in the phone layout is a sheet with the versions as a 2 × 2 grid and Start in it", async (t) => {
+	const ui = await phoneLayout(t, false);
+	ui.androidUi.set({ versions: ["15", "16", "17"], android: "17", kind: "full", circle: { kind: "ready" } as never, savedPhone: null, unreadableSave: null, loading: false });
+	ui.uiPanel("phones");
+	const panel = await draw("PhonesPanel.tsx", "PhonesPanel");
+	// Start under the grid, as the stage's #start: the same words and the same press (runCommand's start, #start's action).
+	const start = /<button type="button" class="b-start b-sheet-start"([^>]*)>[\s\S]*?<span class="b-start-t">([^<]+)<\/span>/.exec(panel);
+	assert.ok(start, panel);
+	assert.deepEqual([/ hidden=""/.test(start![1]!), / disabled=""/.test(start![1]!), start![2]], [false, false, "Start Android 17"]);
+	assert.ok(panel.indexOf('class="b-vlist"') < panel.indexOf("b-sheet-start"), "the versions, then Start");
+	assert.match(tsxSrc("PhonesPanel.tsx"), /onClick=\{\(\) => runCommand\("start"\)\}/);
+	assert.equal(panel.split('id="start"').length, 1, "no second #start: the stage's stays the only one");
+	// A wide page, or a stage that continues the saved phone (Recent's Continue is the sheet's press then): no sheet Start.
+	ui.androidUi.set({ layout: "wide" });
+	assert.match(/<button type="button" class="b-start b-sheet-start"[^>]*>/.exec(await draw("PhonesPanel.tsx", "PhonesPanel"))?.[0] ?? "", / hidden=""/);
+	// The grid: two columns of the four phones; the stage's own Start and headline give way while the sheet is open.
+	assert.equal(benchRule('#android[data-layout="stack"] .b-vlist')["grid-template-columns"], "repeat(2, minmax(0, 1fr))");
+	assert.equal(benchRule('#android[data-layout="stack"] .b-vlist').display, "grid");
+	assert.equal(benchRule('#android[data-layout="stack"][data-panel="phones"] .b-startblock :is(.b-start-head, #start)').display, "none");
+	// Start stays at the sheet's foot while New phone shows (four phones push it under the half-window sheet's edge).
+	const sticky = benchRule('#android[data-layout="stack"] .b-sheet-start');
+	assert.deepEqual([sticky.position, sticky.bottom], ["sticky", "8px"]);
+});
+
+test("sheets: the AI's accept card is a sheet in the phone layout, out of #left and in the sheet's row", () => {
+	const badge = tsxSrc("AgentBadge.tsx");
+	// Decided as it draws: the phone layout, not full screen, the accept card; portalled into #android (the page's grid).
+	assert.match(badge, /const sheet = stack && !full && b\?\.card === "accept";/);
+	assert.match(badge, /createPortal\(<div className="ai-sheet b-sheet"><SheetGrab \/>\{section\}<\/div>, sheetHost\)/);
+	// The focus in the card goes with it when it moves (a crossing while it shows).
+	assert.match(badge, /if \(whereWas\.current !== where\) \{\n\t\tmoved\.current = focusAt\(bar\.current\);\n\t\twhereWas\.current = where;\n\t\}/);
+	const s = benchRule('#android[data-layout="stack"] .ai-sheet');
+	assert.deepEqual([s["grid-area"], s["align-self"]], ["sheet", "end"]);
+	assert.equal(benchRule("#android .ai-sheet > .ai-card").width, "auto", "the sheet's width, not the 300 px card's");
+	// It is the one sheet while it shows: the open panel's and bottom tab's give way (Page.tsx data-accept), and come back.
+	assert.match(tsxSrc("Page.tsx"), /data-accept=\{accept \|\| undefined\}/);
+	assert.equal(benchRule('#android[data-layout="stack"][data-accept] .b-side').display, "none");
+	assert.equal(benchRule('#android[data-layout="stack"][data-accept] .b-bottom').visibility, "hidden");
+	// A question has no close: its grab springs back (no onClose); Accept and Refuse are its answers.
+	assert.match(tsxSrc("Sheet.tsx"), /d\.sheet\.style\.translate = `0 \$\{close \? d\.dy : d\.dy \/ RESIST\}px`;/);
+});
+
+test("touch: the sheets' switches and text links have press areas of 40 px", () => {
+	// The adb switch (36 x 20, AdbPane.tsx), as the AI's switch has its own: its ::before reaches 40 x 40 (::after is the knob).
+	assert.match(css, /\n\.dbg-switch::before \{ content: ""; position: absolute; inset: -10px -2px; \}\n/);
+	// A text link in a sentence (Debug's adb steps, About's relay line): under a coarse pointer a press area var(--hit) high.
+	assert.match(css, /@media \(pointer: coarse\) \{\n\t\.android-sheet-link \{ position: relative; \}\n\t\.android-sheet-link::before \{ content: ""; position: absolute; inset: calc\(\(100% - var\(--hit\)\) \/ 2\) 0; \}\n\}/);
+});
+
+test("focus: in the phone layout a list or a sheet whose opener went gives the focus to the tab bar's More", async (t) => {
+	const { useFocusBack, useFocusReturn, openedBy } = await import("../src/components/android/sheet-focus.ts");
+	const { runHooks } = await import("./run-hooks.ts");
+	const focused: string[] = [];
+	class El { name: string; shown: boolean; constructor(name: string, shown: boolean) { this.name = name; this.shown = shown; } isConnected = true; getClientRects() { return this.shown ? [{}] : []; } focus() { focused.push(this.name); } closest() { return null; } }
+	// The phone layout: the rail's Settings does not show, the tab bar's More does; the Help row went with More's sheet.
+	const row = new El("Help's row", true);
+	stubGlobal(t, "HTMLElement", El);
+	stubGlobal(t, "document", {
+		activeElement: null, body: null, querySelector: () => null,
+		getElementById: (id: string) => (id === "settings" ? new El(id, false) : id === "tabbar-more" ? new El(id, true) : null),
+	});
+	for (const hook of [useFocusReturn, (open: boolean) => useFocusBack(open)]) {
+		let open = false;
+		const run = runHooks(() => { hook(open); return null; }, {});
+		run.render();
+		openedBy(row as unknown as Element);
+		open = true;
+		run.render();
+		(row as { shown: boolean }).shown = false;
+		open = false;
+		run.render();
+		run.unmount();
+		(row as { shown: boolean }).shown = true;
+	}
+	assert.deepEqual(focused, ["tabbar-more", "tabbar-more"], "the shortcuts list (useFocusReturn) and a sheet (useFocusBack)");
+	// While its opener still shows, the focus goes back to it.
+	focused.length = 0;
+	let open = false;
+	const run = runHooks(() => { useFocusReturn(open); return null; }, {});
+	run.render();
+	openedBy(row as unknown as Element);
+	open = true;
+	run.render();
+	open = false;
+	run.render();
+	assert.deepEqual(focused, ["Help's row"]);
+});
+
+test("this phone: Share's Beta badge stays on its label's line in the phone layout, inside Share (not cut by it)", () => {
+	// Save, Download and Share clip their own overflow (bench.css .b-row3 .b-btn): a badge out on the button's corner is cut.
+	assert.equal(benchRule("#android .b-row3 .b-btn").overflow, "hidden");
+	assert.ok(!css.includes('#android[data-layout="stack"] .cc-beta'), "no corner badge in the phone layout");
+	assert.ok(!css.includes('#android[data-layout="stack"] #row-share'));
+	assert.equal(decls(".cc-tile-name").display, "inline-flex");
 });

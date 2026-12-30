@@ -56,8 +56,8 @@ async function drawn(a: AgentUi): Promise<string> {
 	const was = androidUi.get();
 	const g = globalThis as { document?: unknown };
 	const doc = g.document;
-	// Its full screen check reads document.fullscreenElement once.
-	g.document = { fullscreenElement: null };
+	// Its full screen check reads document.fullscreenElement once; a server draw has no #android for the accept sheet.
+	g.document = { fullscreenElement: null, getElementById: () => null };
 	try {
 		androidUi.set({ phase: "phone", runningSince: 1, ended: false, tab: { n: 1, v: "17", id: "made-up-id", name: O.name, saved: false } });
 		uiAgent(androidUi.get().agent.phone, () => a);
@@ -537,8 +537,8 @@ test("float: on a stacked page, outside full screen, the badge leaves #left for 
 	assert.match(css, /\n\.ai-mark \{ position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; \}/);
 	const badge = src("AgentBadge.tsx");
 	// A 1 px mark at the badge's place in #left, watched against the window's top less 6 px.
-	assert.match(badge, /<div className="ai-top"><i className="ai-mark" ref=\{mark\} aria-hidden="true" \/>\{!floatIn && section\}<\/div>/);
-	assert.match(badge, /\{floatIn && createPortal\(<div className="ai-float">\{section\}<\/div>, floatIn\)\}/);
+	assert.match(badge, /<div className="ai-top"><i className="ai-mark" ref=\{mark\} aria-hidden="true" \/>\{where === "top" && section\}<\/div>/);
+	assert.match(badge, /\{floatIn && where === "float" && createPortal\(<div className="ai-float">\{section\}<\/div>, floatIn\)\}/);
 	assert.match(badge, /new IntersectionObserver\(/);
 	assert.match(badge, /rootMargin: `-\$\{FLOAT_TOP\}px 0px 0px 0px`/);
 	assert.match(badge, /badgeFloats\(\{ stack, full, above: !e\.isIntersecting && e\.boundingClientRect\.top < \(e\.rootBounds\?\.top \?\? FLOAT_TOP\) \}\)/);

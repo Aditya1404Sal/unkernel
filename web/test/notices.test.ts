@@ -98,10 +98,18 @@ test("notices: Close hides one until its cause comes again", async (t) => {
 	const Notices = await component("Notices");
 	const stack = runHooks(Notices, {});
 	t.after(() => stack.unmount());
+	// A part the focus can go to: shown or not (a hidden bell, the phone layout's status bar, has no boxes).
 	const focused: string[] = [];
-	const was = globalThis.document;
-	t.after(() => void (globalThis.document = was));
-	globalThis.document = { getElementById: (id: string) => ({ focus: () => void focused.push(id) }) } as unknown as Document;
+	class El { name: string; shown: boolean; constructor(name: string, shown = true) { this.name = name; this.shown = shown; } isConnected = true; getClientRects() { return this.shown ? [{}] : []; } focus() { focused.push(this.name); } }
+	let nextClose: El | null = new El("the next notice's Close"), hiddenBell = false;
+	const g = globalThis as { document?: unknown; HTMLElement?: unknown };
+	const was = { document: g.document, HTMLElement: g.HTMLElement };
+	t.after(() => Object.assign(g, was));
+	g.HTMLElement = El;
+	g.document = {
+		querySelector: (sel: string) => (sel === ".b-notices > .b-notice:not([hidden]) > .b-notice-close" ? nextClose : null),
+		getElementById: (id: string) => (id === "chip-bell" ? new El(id, false) : new El(id, id !== "status-bell" || !hiddenBell)),
+	};
 	/** The card `id` as the component draws it: its own component's element. */
 	const press = (id: NoticeId) => {
 		const c = find(stack.render(), (e) => e.props.id === id);
@@ -111,7 +119,16 @@ test("notices: Close hides one until its cause comes again", async (t) => {
 	const open = (id: NoticeId) => find(stack.render(), (e) => e.props.id === id).props.open;
 	press("phones-warn");
 	assert.deepEqual([open("phones-warn"), ids().includes("phones-warn"), open("fresh")], [false, false, true]);
-	assert.deepEqual(focused, ["status-bell"], "the focus goes to the bell");
+	assert.deepEqual(focused, ["the next notice's Close"], "the focus goes to the next open notice's Close");
+	// The last one: the bell; in the phone layout, where the status bar's bell does not show and the chip's count went with
+	// the last notice, the stage.
+	nextClose = null;
+	press("fresh");
+	assert.deepEqual(focused.at(-1), "status-bell");
+	hiddenBell = true;
+	press("saved");
+	assert.deepEqual(focused.at(-1), "android-stage");
+	assert.match(readFileSync(new URL("../src/components/android/Stage.tsx", import.meta.url), "utf8"), /<div id="android-stage" className="b-stage" tabIndex=\{-1\}>/, "the stage takes the focus (not by Tab)");
 	uiPhonesWarn("These phones outgrow this computer");
 	assert.equal(open("phones-warn"), false, "the same cause stays closed");
 	uiPhonesWarn(null);
@@ -135,9 +152,9 @@ test("bell: the count is the notices open; a press shows or hides the stack", as
 	assert.deepEqual([bell().props["aria-pressed"], hidden()], [true, false]);
 	(bell().props.onClick as () => void)();
 	assert.deepEqual([bell().props["aria-pressed"], hidden(), count()], [false, true, [5]]);
-	// The phone layout has no status bar, so no bell to bring the stack back: it shows there.
+	// The phone layout has no status bar: the chip's count is its bell (TopBar.tsx), so the hold stays across a crossing.
 	androidUi.set({ layout: "stack" });
-	assert.equal(hidden(), false);
+	assert.equal(hidden(), true);
 	androidUi.set({ layout: "wide" });
 	(bell().props.onClick as () => void)();
 	assert.equal(hidden(), false);
@@ -187,8 +204,9 @@ test("notices: the wide layout's stack is at the stage's bottom right", () => {
 
 test("notices: the stacked layout's stack is in the flow before the phone and Start, never over the stage", () => {
 	const stacked = rule('#android[data-layout="stack"] .b-notices');
-	// In the flow: no position of its own, so its offsets do nothing; a bounded height leaves the phone its room.
-	for (const d of ["position: static;", "flex: none;", "max-height: 35%;"]) assert.ok(stacked.includes(d), d);
+	// In the flow: no position of its own, so its offsets do nothing; a bounded height leaves the phone its room, half the
+	// stage, so a card shows whole over an open sheet too (the stage is then the window less the sheet's half).
+	for (const d of ["position: static;", "flex: none;", "max-height: 50%;"]) assert.ok(stacked.includes(d), d);
 	assert.ok(!/\border:/.test(stacked), "the flow's order is the document's");
 	const stage = read("components/android/Stage.tsx");
 	assert.ok(stage.indexOf("<Notices />") >= 0 && stage.indexOf("<Notices />") < stage.indexOf("<Phone />"), "before the phone");

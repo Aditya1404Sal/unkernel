@@ -2817,8 +2817,23 @@ panel's rows, tiles and settings with their components.
   the top bar (`--top-h`, 44 px), the work area, the bottom panel's tab row
   (`--tabs-h`, 32 px) and the status bar (`--status-h`, 24 px); an open
   bottom panel (`data-bottom="open"`) takes a third of the room between the
-  bars. `bench.css` draws with `src/android-layout.ts`'s numbers (the test
-  reads both). The parts:
+  bars. The phone layout's rows are the top bar (44 px, one row at 390 px),
+  the stage, the open sheet's row and the tab bar (`--bar-h`, 56 px,
+  `BAR_H`, with the window's safe bottom edge); the rail and the status bar
+  are not shown. Its panels are sheets (`Sheet.tsx`, `.b-sheet`): the side
+  panel, an open bottom tab and the AI's accept card, one at a time, in the
+  flow between the stage and the tab bar, at most half the window high
+  (`--sheet-max`, 50dvh; the sheet's body scrolls), so the stage keeps the
+  rest and the phone, sized by `#left`'s box, stays in view above; a sheet
+  slides up from under the tab bar (not under reduced motion), has a grab
+  handle at its top, and a drag down on the grab or its head past a
+  quarter of its height (80 px at most, `dragCloses`) closes it, a shorter
+  one springs back. A crossing keeps the open part: a panel's sheet is the
+  side panel on a wide page and the sheet again back on a phone, More is
+  Settings on a wide page and More again; a wide page with both a panel and
+  a bottom tab open shows only the bottom tab's sheet in the phone layout
+  (`setLayout`). `bench.css` draws with `src/android-layout.ts`'s numbers
+  (the test reads both). The parts:
   - The top bar (`TopBar.tsx`, `.b-top`): the brand row (`BrandRow.tsx`: the
     wordmark, `Wordmark.tsx`, the mascot then "wasmdroid" as one word in
     Jersey 10, `kw-wordmark`, "wasm" in ink and "droid" in the mascot's
@@ -2826,7 +2841,20 @@ panel's rows, tiles and settings with their components.
     sign stands on the bar's lower edge) and, once Android runs, "?" (Will
     my app work?, `#apk-panel` under it) and Install APK `#row-apk` with its
     file input `#apkfile` (while an install runs: its step and a green fill
-    line of the bytes sent along its foot).
+    line of the bytes sent along its foot). In the phone layout the wordmark
+    is 20 px, About, Source and What's new are More's, Install APK is its
+    icon (its name kept for screen readers), and the chip stands at the
+    right in the status bar's place (`.b-chip`, in mono): its LED and what
+    runs, `chipText` ("no phone yet", "17 · saved", "17 L · not saved", "AI
+    link on" while an AI's link is on; the LED is the AI's dot, blue only
+    while it acts and amber while it needs the person or lost its link, else
+    green while the phone runs); a press on `#chip-save` is Save my phone's
+    command (as `#status-save`: Phones opens, then `#row-save`'s own press;
+    its name card `#save-name` scrolls into the sheet's view whole, the
+    field focused), disabled without a phone or a save, aria-disabled while
+    a save runs;
+    beside it `#chip-bell`, the count of the open notices, the phone
+    layout's bell (a press holds them behind it or shows them, `uiBell`).
   - The rail (`Rail.tsx`, `#android-rail`, named "Panels"): Phones
     `#rail-phones`, Files `#row-files`, Debug `#row-debug` (a red count of
     the crashes not seen in the Crashes tab yet; that tab shows the same
@@ -2835,22 +2863,38 @@ panel's rows, tiles and settings with their components.
     link), Internet `#rail-net`, then Settings `#settings` at its foot. Each
     opens its panel; a press on the open one closes it. Files, Debug and AI
     are dim and off until Android runs (`filesOff`, `debugOff`, `agentOff`).
+  - The tab bar (`TabBar.tsx`, `#android-tabbar`, named "Panels"), the
+    phone layout's rail: Phones `#tabbar-phones`, Files `#tabbar-files`,
+    Debug `#tabbar-debug` (the rail's count), AI `#tabbar-ai` (the rail's
+    dot) and More `#tabbar-more`, each 56 px high and a fifth of the bar.
+    Each opens its sheet, a press on the lit one closes it; More is the
+    Settings panel headed More, with Internet, Terminal, About, What's new
+    and Source over Settings' rows and the legal line at its foot. An item
+    is lit while its sheet shows, a bottom tab's too (`tabBarShown`: Logcat
+    and Crashes Debug's, the AI's steps AI's, Transfers Files', the
+    terminal and Internet More's). Files, Debug and AI are off as on the
+    rail. Rendered on a wide page too, not shown.
   - The side panel (`SidePanel.tsx`, `#android-side`, named "Side panel"):
     every panel is mounted from the first paint (`#phones-panel`,
     `#files-panel`, `#debug-panel`, `#ai-panel`, `#net-panel`,
     `#android-settings`); the open one is `data-on`, the others inert and
     not shown (the store's `bench.panel`, one at a time). Each has a head
     with its name and Close; Close, or Esc inside it, closes it and gives
-    the focus back to its rail button (Esc in a text field does not: a
+    the focus back to its rail button, in the phone layout to its tab bar
+    item (`focusOpener`; Esc in a text field does not: a
     search field clears, a name edit cancels; `escCloses`, which a radio, a
-    checkbox or a closed select passes). Wide, it pushes the stage
+    checkbox or a closed select passes). In the phone layout a panel's head
+    also holds the bottom tabs it opens as their own sheets (Debug: Logcat
+    and Crashes; AI: AI steps; Files: Transfers). Wide, it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
     so the panel never takes from the phone.
   - The stage (`Stage.tsx`, `#android-stage`): the dot grid with `#left`
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
-    AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`)
+    AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`; in
+    the phone layout the accept card is a sheet instead, `.ai-sheet` in
+    `#android`, the one sheet while it shows, `data-accept`)
     and its tap mark on the screen (`TapMark`: each AI tap's place for
     `TAP_MARK_MS`, from `onTap`), the files portal; Full screen shows `#left`
     alone), the phone as large as the room allows at the screen's ratio, at
@@ -2917,7 +2961,11 @@ panel's rows, tiles and settings with their components.
     package, native ones in its installed code) on a soft yellow, with Copy
     and Download full log. Each showing opens the newest listed, and while
     the tab shows the open one stays (a newer crash joins the list, not its
-    place); Down and Up move along the list.
+    place); Down and Up move along the list. In the phone layout the tab row
+    is not shown: the open tab is a sheet with its own head (its name and
+    Close, which, as Esc, closes it and gives the focus to its tab bar
+    item); Logcat's bar wraps there, the live line and its app over the
+    filter, Pause and Clear.
   - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
     (the phone's light: neutral while it starts, green while it runs,
     `stageDot`; Android N, or no phone yet; a press opens Phones), the AI's
@@ -2947,7 +2995,9 @@ panel's rows, tiles and settings with their components.
     opens the command list).
   The notices (`Notices.tsx`) are cards in the stage: in the wide layout
   stacked at its bottom right, over it; in the phone layout in the flow
-  above the phone. They are the card of a visit that cannot run Android
+  above the phone (at most half the stage, so a card shows whole over an
+  open sheet too: the phone takes the rest of
+  `#left`'s box). They are the card of a visit that cannot run Android
   (`#android-error`: "Android did not start", no WebGL2, no Android to
   serve, or a page that did not load), `#fresh` (a restore whose screen
   failed its check, with the link that boots fresh), `#saved` (a Save's
@@ -2955,10 +3005,12 @@ panel's rows, tiles and settings with their components.
   last visit stopped), `#phones-warn` and `#low-memory`. Each card has
   Close, which hides it until its cause comes again; the bell's hold ends
   the same way, so a notice whose cause comes after the bell's press (a
-  failed start's card, say) shows while those it holds stay behind it. The
-  phone layout has no bell, so every open notice shows there; it is
-  interim: the rail is a bar along the bottom edge, and the side panel and
-  the bottom panel's panes are sheets over the stage.
+  failed start's card, say) shows while those it holds stay behind it. In
+  the phone layout the chip's count `#chip-bell` is the bell, and the hold
+  stays across a crossing. A Close gives the focus to the next open
+  notice's Close, else to the bell that shows (`#status-bell`, or
+  `#chip-bell`), else to the stage (`#android-stage`, which Tab does not
+  reach).
 - **The page's keys and its two lists** (`src/commands.ts`,
   `CommandList.tsx`, `Shortcuts.tsx`; `web/test/commands.test.ts`): ⌘S, ⌘K
   and ⌘/ (and Ctrl+S, Ctrl+K and Ctrl+/, on every computer) are the page's
@@ -2996,7 +3048,8 @@ panel's rows, tiles and settings with their components.
   is listed dimmed with why, in the page's words for that state where it has
   them (a save runs, the session ended, Start's own waiting words). A press
   on a row, or Enter in the field on the first match, closes the list (the
-  focus goes back where it was, `useFocusReturn`) and runs it; Down and Up
+  focus goes back where it was, `useFocusReturn`, else, as for a list
+  opened from More's sheet, to the tab bar's More) and runs it; Down and Up
   move along the field and the rows; Esc in the field clears it first, then
   closes the list, and so does ⌘K. The shortcuts list names Esc (Back),
   Enter, ⌘S, ⌘K and ⌘/ with the platform's modifier, and that Android does
@@ -3045,7 +3098,10 @@ panel's rows, tiles and settings with their components.
     `?android=N` or the kind, the pick kept for that load; then Screen, the
     size switch `#res-480` to `#res-1440` with its one note, CPUs
     `CpuSeg.tsx`, a view of Settings' `#cpus` that sets it and fires its
-    change, `pickCpus()`, and Download, `downloadRow`), Saved phones
+    change, `pickCpus()`, and Download, `downloadRow`; in the phone layout
+    the versions are a 2 x 2 grid with Start under them, the sheet's own
+    with no id, whose press is the stage's `#start` command, kept at the
+    sheet's foot while the stage's Start gives way), Saved phones
     (`PhonesDrawer.tsx`, `#phones-drawer`, folded while there are none) and
     Load from file (`#load-file`, its input `#loadfile`) with "about 400
     MB once" (`LOAD_FILE_ONCE`). While Android
@@ -3171,8 +3227,10 @@ panel's rows, tiles and settings with their components.
   `TermSheet.tsx`; the store's `term`): a root shell in the phone through
   kwtty (`vm.spawn` and `vm.exec` with `user: 0`), one session per page, in
   the shape of the layout; both shapes live in the bottom panel's Terminal
-  pane (`#pane-terminal`). Wide: a pty in `#term-panel`, drawn by wterm in
-  `#term-host` (12 px on 14 px rows, the grid fit to the pane,
+  pane (`#pane-terminal`). In the phone layout it opens from More's
+  Terminal row, and its Close gives the focus to the tab bar's More. Wide:
+  a pty in `#term-panel`, drawn by wterm in `#term-host` (12 px on 14 px
+  rows, the grid fit to the pane,
   `xterm-256color`, the colours of `style.css`'s two terminal palettes by
   the page's theme), with the key bar under it while the shell runs (Esc,
   Tab, Ctrl latched for one key, ^C, the arrows, `|`, `/`, `-`, `~`); Esc
@@ -3201,7 +3259,8 @@ panel's rows, tiles and settings with their components.
   panel and the terminal a bottom tab (`bench`), so both can show. In the
   phone layout the side panels and the bottom tabs are sheets that show one
   at a time: opening one closes the others (`uiPanel` and `uiBottom`;
-  `uiFiles`; `showTerm`); the terminal's sheet only hides, its shell runs
+  `uiFiles`; `showTerm`), and a crossing from a wide page with both open
+  keeps the bottom tab's; the terminal's sheet only hides, its shell runs
   on.
   The environment: zygote64's (`ENV_SH`: `ZYGOTE_SH` finds it, then its
   `/proc/<pid>/environ`) without `ANDROID_SOCKET_*`, `ANDROID_FILE_*`
@@ -3293,12 +3352,13 @@ panel's rows, tiles and settings with their components.
   the measurements and the memory, as below) and the console's log
   (`#log`, which stays mounted while the sheet is closed); a sheet that
   closes gives the focus back to the button that opened it, else to the
-  rail's Settings (`sheet-focus.ts`). What's new (`#whatsnew`)
-  is a sheet of `WHATS_NEW` (`src/wasmdroid-text.ts`, newest first: each
-  release adds its entry on top, with the day as ISO and its version;
-  a card per release, the newest marked NEW, and the days without a
-  version in Earlier, closed). While there is news the mascot peeks out
-  of the brand row's What's new with the newest version in a bubble
+  rail's Settings, in the phone layout the tab bar's More
+  (`sheet-focus.ts`). What's new (`#whatsnew`) is a sheet of `WHATS_NEW`
+  (`src/wasmdroid-text.ts`, newest first: each release adds its entry on
+  top, with the day as ISO and its version; a card per release, the
+  newest marked NEW, and the days without a version in Earlier, closed).
+  While there is news the mascot peeks out of the brand row's What's new
+  with the newest version in a bubble
   (`NewsSign.tsx`; the store's `news`, set at the start of `main()`)
   until this browser has opened the sheet since the newest entry:
   localStorage `wasmdroid.news-seen` holds that entry's date
@@ -4720,7 +4780,7 @@ web/test/android-bundle.test.ts web/test/share-key.test.ts
 web/test/share-signal.test.ts web/test/share-wire.test.ts
 web/test/sha256-stream.test.ts web/test/share.test.ts`. The v11 pieces have their own:
 `adb-wire`, `android-adb`, `android-debug`, `android-device`, `android-logcat`, `android-net`,
-`android-renew`, `android-side`, `android-status`, `phone-locks`, `phone-names`, `phones-budget`,
+`android-renew`, `android-status`, `phone-locks`, `phone-names`, `phones-budget`,
 `phones-drawer`, `saved-phones` and `tab-phone` (each `web/test/<name>.test.ts`; the lock tests run on
 `web/test/fake-locks.ts`).
 

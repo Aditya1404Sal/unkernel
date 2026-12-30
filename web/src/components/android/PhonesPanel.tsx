@@ -2,17 +2,20 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The Phones panel: before Start a share that arrives, Recent, New phone, Saved phones and Load from file; while Android
 // runs This phone, Other phones and New phone in a new tab. Every part mounted from the first paint, hidden otherwise.
+// In the phone layout New phone is the sheet's: the versions in a 2 x 2 grid and Start under them.
 import { useAndroidUi } from "../../android-ui.ts";
+import { runCommand } from "../../commands.ts";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
 import { CPUS_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, LOAD_FILE_ONCE, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
-import { UploadIcon } from "../icons.tsx";
+import { PlayIcon, UploadIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { CpuSeg } from "./CpuSeg.tsx";
 import { PhonesDrawer } from "./PhonesDrawer.tsx";
 import { ResSwitch } from "./ResSwitch.tsx";
 import { UnreadableCard, UpdateCard, WelcomeCard } from "./SaveCards.tsx";
 import { ReceiveCard } from "./ShareCards.tsx";
+import { useStart } from "./StartBlock.tsx";
 import { NewTabFoot, ThisPhone } from "./ThisPhone.tsx";
 
 export function PhonesPanel() {
@@ -47,7 +50,24 @@ function NewPhone() {
 				<div className="b-opt"><span className="b-opt-k">{CPUS_LABEL}</span><CpuSeg /></div>
 				{download && <div className="b-opt"><span className="b-opt-k">Download</span><span className="b-mono b-opt-v">{download}</span></div>}
 			</div>
+			<SheetStart />
 		</section>
+	);
+}
+
+/**
+ * The sheet's Start (no id: the stage's #start is the one android.ts takes): its words and its press, which the stage's
+ * own Start gives way to while the sheet is open. Not on a wide page, nor while the stage continues the saved phone
+ * (Recent's Continue is the sheet's press then) or says a sentence in Start's place.
+ */
+function SheetStart() {
+	const stack = useAndroidUi((s) => s.layout === "stack");
+	const { loading, receiving, continues, shared, says, ready, label } = useStart();
+	return (
+		<button type="button" className="b-start b-sheet-start" hidden={!stack || continues || shared !== null || says} disabled={!ready || loading || receiving}
+			onClick={() => runCommand("start")}>
+			<span className="b-start-l"><PlayIcon size={12} /><span className="b-start-t">{label}</span></span>
+		</button>
 	);
 }
 

@@ -16,19 +16,14 @@ export const WIDE_MIN_W = 900, WIDE_MIN_H = 560;
 export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32, NAV_H = 44, LEGAL_H = 28, STAGE_PAD = 24;
 
 /**
- * Wide, and a stacked page before Start: the column (Page.tsx's --col), the gap on each side of the side track (0 px
- * while closed, so 48 px between the stage and the column), the gutters, the stage's top and bottom padding; and the
- * window's height a stacked page before Start leaves under its stage, so the brand row and the headline's two lines show
- * with it (sized for the tallest brand row: its narrow form, How it works touch-sized).
+ * The phone layout (bench.css): the top bar (TOP_H), the stage with its padding (STACK_PAD) round the phone, the key pill
+ * (NAV_H) and the legal line under it (at most STACK_LEGAL_H at 360 px and up), then the tab bar (BAR_H, above the
+ * window's safe area). An open sheet (a panel, a bottom tab, the AI's accept card) lies between the stage and the tab
+ * bar, and the phone shrinks to the stage it leaves, so it stays in view above it.
  */
-export const COLUMN_W = 420, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20, LANDING_PEEK = 260;
-/**
- * A stacked page before Start keeps a stage of at least STAGE_FLOOR on a short window (Start stays pressable; the words
- * fall below the first view), but leaves FLOOR_ROOM under it, so that phone never outgrows the running one (stackedPhoneHeight).
- */
-export const STAGE_FLOOR = 220, FLOOR_ROOM = 38;
-/** The stage's height before Start on a stacked page, from the window's height inside the gutters (android.css's row). */
-export const landingStage = (room: number): number => Math.max(room - LANDING_PEEK, Math.min(room - FLOOR_ROOM, STAGE_FLOOR));
+export const BAR_H = 56, STACK_PAD = 8, STACK_LEGAL_H = 64;
+/** Wide: the old column's width and its gaps, gutters and the stage's top and bottom padding (android.css). */
+export const COLUMN_W = 420, GAP = 24, GUTTER = 16, STAGE_PAD_Y = 20;
 /**
  * The stage's top padding, where the phone's name label sits: wide, in both phases (nothing jumps at Start); a stacked
  * page while the phone runs. A stacked page before Start has no label (STAGE_PAD_Y).
@@ -48,19 +43,8 @@ export function stageTop(layout: "wide" | "stack", phase: "landing" | "phone", b
 	if (band === "under") return layout === "wide" ? BADGE_PAD_TOP : BADGE_PAD_STACK;
 	return layout === "wide" ? STAGE_PAD_TOP : phase === "phone" ? RUN_PAD_TOP : STAGE_PAD_Y;
 }
-/**
- * The badge's float on a stacked page whose stage scrolled away (AgentBadge.tsx, android.css .ai-float): at the
- * window's top, its sides, its width at most; and the room the scroll to the slim row leaves above that row for it.
- */
-export const FLOAT_TOP = 6, FLOAT_SIDE = 8, FLOAT_MAX = 440, FLOAT_ROOM = 54;
-/**
- * A stacked page while the phone runs: narrow edges, and the slim row under the stage (rounded down from the CSS's), the
- * column's only part in the first view (the legal footer hangs under it, out of the flow: android.css).
- */
-export const RUN_GUTTER = 8, RUN_PAD_Y = 12, RUN_PAD_X = 8, ROW_H = 36;
-/** Below this width the page always stacks (android.css's 640 px block), and the running phone is edge to edge: no
- *  gutters, 8 px of stage above and below it, the slim row with its own padding (6 + 10 px). */
-export const STACK_BELOW = 640, EDGE_PAD_Y = 8, EDGE_ROW_H = 40;
+/** The badge's float on a stacked page whose stage scrolled away (AgentBadge.tsx, android.css .ai-float): at the window's top, its sides, its width at most. */
+export const FLOAT_TOP = 6, FLOAT_SIDE = 8, FLOAT_MAX = 440;
 
 /** The width in device pixels a screen narrower than it is drawn up to (smoothly): 1080p's, so every size fills the same space. */
 export const NATIVE_FLOOR = 1080;
@@ -82,15 +66,6 @@ export function phoneHeight(stage: Size, screen: Size): number {
 	return Math.max(0, Math.min(screen.h, stage.h, (stage.w * screen.h) / screen.w));
 }
 
-// The larger of the two phones a stacked page draws: before Start, and while it runs (the slim row under it).
-export function stackedPhoneHeight(win: Size, screen: Size): number {
-	const before = phoneHeight({ w: win.w - 2 * GUTTER - 2 * stagePadX(win.w), h: landingStage(win.h - 2 * GUTTER) - 2 * STAGE_PAD_Y }, screen);
-	const running = win.w < STACK_BELOW
-		? phoneHeight({ w: win.w, h: win.h - RUN_PAD_TOP - EDGE_PAD_Y - EDGE_ROW_H }, screen)
-		: phoneHeight({ w: win.w - 2 * RUN_GUTTER - 2 * RUN_PAD_X, h: win.h - 2 * RUN_GUTTER - RUN_PAD_TOP - RUN_PAD_Y - ROW_H }, screen);
-	return Math.max(before, running);
-}
-
 /** The workbench's choice for a window: its layout, how the side panel meets the stage, and the phone it draws. */
 export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone: Size };
 
@@ -99,11 +74,14 @@ export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone:
  * (`panel`) and the bottom panel (`bottomOpen`) open or not. Wide, the side panel pushes the stage while the stage beside
  * it is still wider than the phone at the stage's height (the bottom panel closed) plus its two paddings, else it lays
  * over the stage's left edge: the panel never takes from the phone, and a tab that opens never moves the stage aside.
- * The phone layout draws the stacked page's phone, its sheets over it.
+ * The phone layout draws the phone its stage holds with no sheet open (an open sheet takes from the stage's height).
  */
 export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean }): Bench {
 	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
-	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) return { layout: "stack", side: "overlay", phone: of(stackedPhoneHeight(win, screen)) };
+	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) {
+		const room = { w: win.w - 2 * STACK_PAD, h: win.h - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H };
+		return { layout: "stack", side: "overlay", phone: of(phoneHeight(room, screen)) };
+	}
 	const between = win.h - TOP_H - STATUS_H;
 	const room = (open: boolean) => (open ? (between * 2) / 3 : between - TABS_H) - 2 * STAGE_PAD - NAV_H - LEGAL_H;
 	const tall = of(Math.max(0, Math.min(screen.h, room(false))));

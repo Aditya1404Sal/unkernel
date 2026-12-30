@@ -23,6 +23,9 @@ export const REQS = "Chrome or Edge on a computer, or Chrome on an Android phone
 /** The workbench's frame: the rail's names (each its panel's head too), This phone (Phones once Android runs), the bottom panel's tabs. */
 export const RAIL_NAMES = { phones: "Phones", files: "Files", debug: "Debug", ai: "AI", net: "Internet", settings: "Settings" } as const;
 export const THIS_PHONE = "This phone";
+/** The phone layout's tab bar: the rail's first four, then More (Internet, Settings, the terminal, About, What's new, Source). */
+export const MORE_LABEL = "More", SOURCE_LABEL = "Source";
+export const TABBAR_NAMES = { phones: RAIL_NAMES.phones, files: RAIL_NAMES.files, debug: RAIL_NAMES.debug, ai: RAIL_NAMES.ai, more: MORE_LABEL } as const;
 export const BOTTOM_TABS = { logcat: "Logcat", crashes: "Crashes", terminal: "Terminal", steps: "AI steps", transfers: "Transfers" } as const;
 export const TRANSFERS_NONE = "No transfers yet. Files you add or get, and apps you install, show here.";
 /** The Transfers tab's name with its count of the running ones; a row's direction; a transfer of several files' name. */
@@ -44,6 +47,15 @@ export function statusRelay(use: RelayUse): string {
 	return "no internet";
 }
 export const STATUS_SAVED = "saved", STATUS_UNSAVED = "not saved";
+/** The phone layout's top chip (it has no status bar): no phone yet; the running phone's version and its save; AI link on. */
+export const CHIP_AI = "AI link on";
+export function chipText(c: { running: boolean; android: AndroidVersion; lite: boolean; saved: boolean; ai: boolean }): string {
+	if (!c.running) return NO_PHONE_YET;
+	if (c.ai) return CHIP_AI;
+	return `${c.android}${c.lite ? " L" : ""} · ${c.saved ? STATUS_SAVED : STATUS_UNSAVED}`;
+}
+/** The chip's name while a press saves: what it does, then what it says. */
+export const chipSaveLabel = (text: string) => `${SAVE_PHONE_LABEL}: ${text}`;
 /** This phone's save state at `now` (ms): "not saved" without a save (`savedAt` null), "saved" when its time is not known, else how long ago it was made. */
 export function savedAgo(now: number, savedAt: number | "unknown" | null): string {
 	if (savedAt === null) return STATUS_UNSAVED;

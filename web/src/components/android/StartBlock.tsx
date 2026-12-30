@@ -14,18 +14,14 @@ import { ReportLinks } from "./ReportLinks.tsx";
 /** The kinds that show a sentence in the outline's place instead of Start. */
 const SAYS = new Set(["phone", "inapp", "unsupported", "resting", "gpu", "no-webgl2", "captcha-failed", "failed", "deleted"]);
 
-/** `hide`: the phone runs, or a card is in the screen's place; the block stays mounted so that #ts and #start exist. */
-export function StartBlock({ hide }: { hide: boolean }) {
+/** Start's state: the stage's #start and the New phone sheet's Start (PhonesPanel.tsx) say and do the same. */
+export function useStart() {
 	const c = useAndroidUi((s) => s.circle);
 	const kept = useAndroidUi((s) => s.kept);
-	const report = useAndroidUi((s) => s.report);
-	const copyText = useAndroidUi((s) => s.copyText);
 	const android = useAndroidUi((s) => s.android);
-	const res = useAndroidUi((s) => s.res);
 	const loading = useAndroidUi((s) => s.loading);
 	const receive = useAndroidUi((s) => s.receive);
 	const name = useAndroidUi((s) => s.tab?.name ?? "");
-	const first = useAndroidUi((s) => s.savedPhone === null && s.unreadableSave === null);
 	// Start waits while a shared phone arrives: it would boot over the files being written.
 	const receiving = !!receive && receive.stage !== "ended";
 	const continues = useAndroidUi(stageContinues);
@@ -41,6 +37,16 @@ export function StartBlock({ hide }: { hide: boolean }) {
 		? shared.kind === "receiving" && shared.total > 0 ? Math.min(100, (shared.n / shared.total) * 100) : 0
 		: c.kind === "downloading" && c.total > 0 ? Math.min(100, (c.got / c.total) * 100) : 0;
 	const filling = shared ? shared.kind === "receiving" : c.kind === "downloading";
+	return { c, android, loading, receiving, continues, shared, title, sub, says, ready, label, pct, filling };
+}
+
+/** `hide`: the phone runs, or a card is in the screen's place; the block stays mounted so that #ts and #start exist. */
+export function StartBlock({ hide }: { hide: boolean }) {
+	const { c, android, loading, receiving, shared, title, sub, says, ready, label, pct, filling } = useStart();
+	const report = useAndroidUi((s) => s.report);
+	const copyText = useAndroidUi((s) => s.copyText);
+	const res = useAndroidUi((s) => s.res);
+	const first = useAndroidUi((s) => s.savedPhone === null && s.unreadableSave === null);
 	const onPhone = !shared && (c.kind === "phone" || c.kind === "inapp");
 	const { width, height } = RES[res];
 	// Under Start: the shared phone's words, a sentence in the outline's place, or what Start keeps.

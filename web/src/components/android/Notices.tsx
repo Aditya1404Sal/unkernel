@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The notices (bench.css .b-notices), stacked at the stage's bottom right (in the phone layout at its top): each a card with its icon, words, actions and
-// Close, always mounted and hidden while it is not open (notices.ts noticesOf) or the status bar's bell holds it (heldOf).
+// Close, always mounted and hidden while it is not open (notices.ts noticesOf) or the bell holds it (heldOf: the status
+// bar's, or in the phone layout the top chip's count).
 // #fresh's words and its link are what a check reads ("This restore's screen failed its check (<why>): boot LineageOS
 // fresh"), so Close is an icon. #saved's links are the Save's files again, should the browser hold a download back.
 import type { ReactNode } from "react";
@@ -13,6 +14,7 @@ import { CLOSE_LABEL, RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, relayDown
 import { isMobile } from "../../../../js/web/memory.ts";
 import { CloseIcon, ErrIcon, ErrorIcon, InfoIcon } from "../icons.tsx";
 import { ReportLinks } from "./ReportLinks.tsx";
+import { shows } from "./sheet-focus.ts";
 
 const MOBILE = isMobile();
 
@@ -36,10 +38,14 @@ function useOurs() {
 	androidUi.set({ restartAsk: {} });
 }
 
-/** Closes the notice, then gives the focus to the bell (flushSync: the card is hidden first). */
+/**
+ * Closes the notice, then gives the focus to the next open notice's Close, else the bell that shows (the status bar's,
+ * the chip's count), else the stage (flushSync: the card is hidden first).
+ */
 function close(id: NoticeId) {
 	flushSync(() => uiNoticeClose(id));
-	document.getElementById("status-bell")?.focus({ preventScroll: true });
+	const next = document.querySelector(".b-notices > .b-notice:not([hidden]) > .b-notice-close");
+	[next, document.getElementById("status-bell"), document.getElementById("chip-bell"), document.getElementById("android-stage")].find(shows)?.focus({ preventScroll: true });
 }
 
 const ICONS: Record<Tone, ReactNode> = { info: <InfoIcon size={15} />, warn: <ErrIcon size={15} />, error: <ErrorIcon size={15} /> };
