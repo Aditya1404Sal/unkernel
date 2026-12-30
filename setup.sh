@@ -21,7 +21,7 @@
 # them, not installed.
 set -euo pipefail
 
-. "$(dirname "$0")/kernel/tools/env.sh"   # root, vendor, zig, real_bin, ...
+. "$(dirname "$0")/tools/env.sh"   # root, vendor, zig, real_bin, ...
 cd "$root"
 export PATH="$PATH:/usr/sbin:/sbin"   # e2fsprogs live in sbin on some distros
 
@@ -158,7 +158,7 @@ check() {
 	else
 		note pnpm "not found (optional, for the SDK build and the browser page: https://pnpm.io/installation)"
 	fi
-	# Optional: guest Vulkan's SPIR-V translator (vk/build.sh naga) needs
+	# Optional: guest Vulkan's SPIR-V translator (graphics/kwvk/build.sh naga) needs
 	# cargo with the wasm32-unknown-unknown target; without it the SDK has
 	# no guest Vulkan and the rest builds as usual.
 	if PATH="$PATH:$HOME/.cargo/bin" command -v cargo >/dev/null &&
@@ -206,8 +206,8 @@ echo
 echo "== kernel/build.sh all"
 "$root/kernel/build.sh" all
 echo
-echo "== vk/build.sh naga (guest Vulkan's SPIR-V translator; optional)"
-"$root/vk/build.sh" naga || echo "(skipped: no guest Vulkan in the SDK)"
+echo "== graphics/kwvk/build.sh naga (guest Vulkan's SPIR-V translator; optional)"
+"$root/graphics/kwvk/build.sh" naga || echo "(skipped: no guest Vulkan in the SDK)"
 
 echo
 echo "Done in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s. Try:"

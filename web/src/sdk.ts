@@ -59,13 +59,10 @@ export { vkShaderUrl };
 /** Our Windows programs for the launcher's Wine apps (guest/wine/programs.sh, apps/wine.ts), or null when the page's build has none. */
 export { winePrograms };
 
-const platform = webPlatform(kernelUrl, glUrl ? { module: glUrl } : undefined, vkShaderUrl ? {
-	shaderWasm: vkShaderUrl,
-	load: async () => {
-		const [host, shader] = await Promise.all([import("../../js/core/vk-host.ts"), import("../../js/core/vk-shader.ts")]);
-		return { VkRenderer: host.VkRenderer, loadVkShader: shader.loadVkShader as (wasm: never) => Promise<unknown> };
-	},
-} : undefined);
+const platform = webPlatform(kernelUrl, {
+	gl: glUrl ? { module: glUrl } : undefined,
+	vk: vkShaderUrl ? { shaderWasm: vkShaderUrl } : undefined,
+});
 
 /**
  * js/web.ts's createKernel(), with the page's kernel as the default; with
