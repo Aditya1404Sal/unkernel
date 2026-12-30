@@ -3172,7 +3172,7 @@ panel's rows, tiles and settings with their components.
     then the launcher apps; the app Logcat and Crashes show, `pickApp`),
     Device and adb, each under its label; at its foot Download status (the
     status file) and Details `#android-details`. The relay guide's link in
-    adb opens Internet at the guide (`openGuideFrom()`, sheet-focus.ts),
+    adb opens Internet at the guide (`openGuideFrom()`, guide-focus.ts),
     whose back link comes back to Debug with the focus on that link
     (`relayBack`).
   - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy,
@@ -3182,7 +3182,8 @@ panel's rows, tiles and settings with their components.
     "Back to About" while the relay guide was opened from Debug's adb link
     or About's (`openRelayGuide()` with `relayBack`; it stays at the panel's
     top; `openGuideFrom()` puts the focus on it and scrolls Your relay's card
-    under it, `backFromGuide()` gives the focus back to that link; another
+    under it, `backFromGuide()` (both in guide-focus.ts) gives the focus back
+    to that link; another
     panel or closing Internet ends it, `relayBackShown()`; none from the
     rail or `#status-relay`). Then the route line `#net-route`: the phone
     (`lanAddress()`), Wisp, the relay in use (`routeOf()`: wasmdroid's in
@@ -4349,8 +4350,8 @@ browser's saved phone (`askToReplace`, also a share's rule: no question for
 no save or the same save, its phoneId and made), and writes it into the
 other slot.
 
-Continue (`continuePhone`, Recent's Continue `#continue-saved` in Phones, the
-Start ring's Continue): the manifest checks, the GPU check against the
+Continue (`continuePhone`, Recent's Continue `#continue-saved` in Phones, or
+Start when it reads Continue): the manifest checks, the GPU check against the
 save's `gpuSaved` (a failed set check does not stop a save whose own facts
 fit), the head gunzipped to exactly its `rawSize`, a memory of the page's
 own size refused otherwise (`memoryRefusal`) before it is allocated
@@ -4502,8 +4503,8 @@ joined, with Cancel; the two words in `.cc-words` with `#share-send`,
 disabled until `ready`; sending with its progress (`SHARE_VIA_DIRECT`); sent; ended, with
 `#share-download` when `copy` is set); the save card shows nothing while
 it is there. `ShareQuestion` (`#share-ask`, danger) asks before the save
-and the link; `askShare`/`answerShare`. At the top of the landing's
-column, `ReceiveCard` (`#receive-card`, store `receive`: joining, the
+and the link; `askShare`/`answerShare`. At the top of the Phones
+panel, `ReceiveCard` (`#receive-card`, store `receive`: joining, the
 words, receiving, ended; `#receive-cancel` until it ends); the circle's
 Start waits while it runs, and `writesSaved()` holds Restart and a reload
 (SAVE_HOLDS) for it too. `ReceiveRunningQuestion` (`#receive-running`:
@@ -4661,7 +4662,7 @@ files), `wasmdroid-saved` (the pre-v11 saved phone) and `wasmdroid-phones-<v>`
 (the saved phones, below), the IndexedDB data disk
 `kwdisk:android-gpu1` (a v11 phone's `kwdisk:android-gpu1-<id>`), and the `localStorage` keys `wasmdroid.res`,
 `kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read), `wasmdroid.kind` (the Phone row's
-Full or Lite) and `wasmdroid.starting`. The circle's Delete,
+Full or Lite) and `wasmdroid.starting`. Settings' Delete everything,
 Advanced's Delete download, the panel's Restart Android (after its question),
 a CPU or screen change and the update card reload or open the page with a one-shot
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
@@ -4704,8 +4705,9 @@ running phones that outgrow this computer's cores or memory (their added GB: `PH
 A phone's name (`phone-names.ts`): made up as `<word>-<word>-<nn>` (`madeUpName`), or the person's, 1 to 40 letters
 of any script, digits, spaces, dashes and underscores, unique within a version without regard to case. It is asked at
 a save, kept in `phone.json`, and carried in the tab's title, the manifest (`name`, dropped when it is not a short
-string), a downloaded file's name and a share. The saved-phones drawer (`phones-drawer.ts`, `PhonesDrawer.tsx`; from
-More, and from the landing's Choose another phone) lists every saved phone by version, newest first: when it was
+string), a downloaded file's name and a share. The saved-phones drawer (`phones-drawer.ts`, `PhonesDrawer.tsx`; in
+the Phones panel, where Recent's Choose another phone takes the focus) lists every saved phone by version, newest
+first: when it was
 saved, its setup, apps and size, and where it runs; Open (here, after the question while this tab runs a phone, or in
 a new tab on the release that saved it), Rename (written only by the tab that runs the phone, asked over the
 BroadcastChannel `wasmdroid.phones`), Download and Delete. The rows follow the other tabs' saves, renames and deletes

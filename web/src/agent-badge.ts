@@ -11,7 +11,7 @@ import type { AndroidVersion } from "./android-versions.ts";
 import { BADGE_AI, BADGE_ROWS, BADGE_TURN_NOTE, badgeStep, tabTitle } from "./wasmdroid-text.ts";
 
 export type BadgeButton = "stop" | "resume" | "mine" | "ai" | "back" | "go_on" | "show_switch" | "dismiss" | "accept" | "refuse";
-/** The row's look (its icon and tone): one per state of the badge. */
+/** One per state of the badge: the strip's data-state; "turn" also keeps its words to two lines. */
 export type BadgeRow = "linkon" | "accept" | "connecting" | "lost" | "driving" | "connected" | "paused" | "asks" | "turn" | "stopped" | "saving" | "tabwait";
 export interface Badge {
 	row: BadgeRow;
