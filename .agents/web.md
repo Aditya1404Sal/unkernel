@@ -2931,7 +2931,8 @@ panel's rows, tiles and settings with their components.
     continued or its newer save; "saved" when that time is not known yet;
     "not saved" only without a save; while the
     session can save; a press is Save my phone's command, as ⌘S: Phones
-    opens, then `#row-save`'s own press; it
+    opens, then `#row-save`'s own press, or with the Save card open the
+    card's own Save (`answerSaveName`); it
     is aria-disabled while a save runs), `#status-bell` (the count of the
     notices open; a press hides or shows their stack) and
     `#status-keys` ("⌘K every action", Ctrl+K off Apple devices; a press
@@ -2961,7 +2962,10 @@ panel's rows, tiles and settings with their components.
   field or in a dialog Enter is not Start's). The document's `keydown`
   (`pageKeyDown`, from the load on) runs them and keeps the browser's default
   (no Save Page As); a held key runs once. ⌘S is Save my phone (as
-  `#status-save`; nothing while Save cannot run), ⌘K opens the command list
+  `#status-save`; nothing while Save cannot run); with the Save card open
+  it is the card's own Save with the typed name, as Enter in its field (a
+  name the card refuses keeps it, as Enter does), never a cancel, also
+  while the phone has the focus. ⌘K opens the command list
   (`#command-list`), ⌘/ the shortcuts list (`#shortcuts`); the lists write ⌘
   on macOS, iPadOS and iOS and Ctrl elsewhere (`core/commands.ts` `isApple`,
   `modKey`). The command list is a search field (`#command-search`,

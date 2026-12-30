@@ -11,8 +11,9 @@
 import { flushSync } from "react-dom";
 import type { ThemePref } from "./android-theme.ts";
 import {
-	agentOff, androidUi, askRestart, debugOff, filesApi, filesOff, hideTerm, openNews, pageTheme, shareArrives, showTerm, stageContinues, termApi, termOff,
-	termShapeFor, termShown, termStartNeeded, uiAgentPanel, uiBottom, uiDebugOpen, uiFiles, uiPalette, uiPanel, type AndroidUi, type BenchPanel, type BottomTab,
+	agentOff, androidUi, answerSaveName, askRestart, debugOff, filesApi, filesOff, hideTerm, openNews, pageTheme, shareArrives, showTerm, stageContinues,
+	termApi, termOff, termShapeFor, termShown, termStartNeeded, uiAgentPanel, uiBottom, uiDebugOpen, uiFiles, uiPalette, uiPanel, type AndroidUi,
+	type BenchPanel, type BottomTab,
 } from "./android-ui.ts";
 import { isApple } from "./core/commands.ts";
 import { inTerminal, isField } from "./focus.ts";
@@ -111,10 +112,14 @@ export function pageAction<F extends () => void>(a: PageAction, run: F): F {
 	return run;
 }
 
-/** Save my phone from the status bar, ⌘S or the list: Phones opens first, so its name card is in a shown panel. */
+/**
+ * Save my phone from the status bar, ⌘S or the list: Phones opens first, so its name card is in a shown panel. With
+ * that card open, the card's own Save (the typed name, as Enter in its field), never a cancel.
+ */
 function saveMyPhone() {
 	flushSync(() => uiPanel("phones"));
-	kept.save?.();
+	if (androidUi.get().saveName) answerSaveName(true);
+	else kept.save?.();
 }
 /** Files as the rail opens it: the panel, and a read of the six folders and the open one, as Refresh does. */
 export function openFiles() {

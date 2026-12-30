@@ -14,7 +14,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
 	commandsOf, keyFocus, listKey, matchCommands, modKey, pageAction, pageKey, pageKeyDown, runCommand, shortcutRows, type Command,
 } from "../src/commands.ts";
-import { AGENT_NONE, TERM_NONE, androidUi, uiTheme, type AndroidUi, type BenchUi } from "../src/android-ui.ts";
+import {
+	AGENT_NONE, TERM_NONE, androidUi, answerSaveName, openSaveName, typeSaveName, uiTheme, type AndroidUi, type BenchUi,
+} from "../src/android-ui.ts";
 import {
 	APK_RUNS, KEYS_LABEL, NOT_RUNNING, SAVE_PHONE_LABEL, SAVE_RUNNING, SESSION_ENDED, STILL_STARTING, checkingText, gettingReady,
 } from "../src/wasmdroid-text.ts";
@@ -46,6 +48,7 @@ const STAGE_BUTTON = page("div#android-stage.b-stage", "main#left", "div.b-start
 const PHONES_DRAWER = page("aside#android-side.b-side", "section#phones-panel.b-panel", "div.b-panel-body", "section#phones-drawer.ph.b-drawer[role=region]");
 const PHONES_BUTTON = page("aside#android-side.b-side", "section#phones-panel.b-panel", "div.b-panel-body", "button#continue-saved.b-btn");
 const RAIL_BUTTON = page("nav#android-rail.b-rail", "button#settings.b-rail-item");
+const NAME_FIELD = page("aside#android-side.b-side", "section#phones-panel.b-panel", "div.b-panel-body", "section#save-name.android-note", "div.ph-namefield", "input#save-name-field.field.ph-input[type=text]");
 const TERMINAL = page("section#android-bottom.b-bottom", "div#pane-terminal.b-pane", "section#term-panel", "div#term-host.wterm", "textarea");
 
 /** A keydown on `target`; `prevented` says whether the page took it from the browser. */
@@ -134,6 +137,65 @@ test("keys: ⌘S and Ctrl+S save, also while the phone has focus, and do nothing
 	androidUi.set(RUNNING);
 	pageKeyDown(keydown(FB, "s", { meta: true, repeat: true }));
 	assert.equal(n.save, 2);
+});
+
+test("keys: ⌘S with the Save card open presses its own Save with the typed name, also from the phone's screen; never a cancel", (t) => {
+	t.after(() => {
+		answerSaveName(false);
+		reset();
+	});
+	androidUi.set(RUNNING);
+	// Save my phone's press as android.ts wires it: a press while its card is open cancels the card.
+	let pressed = 0;
+	pageAction("save", () => {
+		pressed++;
+		if (now().saveName) answerSaveName(false);
+	});
+	assert.match(readFileSync(new URL("../src/android.ts", import.meta.url), "utf8"), /\.onclick = pageAction\("save", \(\) => \{\n[^]*?\tif \(androidUi\.get\(\)\.saveName\) return answerSaveName\(false\);\n/);
+	const answers: Array<string | null> = [];
+	const ask = (o: { taken?: string[]; blocked?: () => string | null } = {}) =>
+		openSaveName({ name: "Pixel", v: "17", taken: o.taken ?? [], blocked: o.blocked, answer: (x) => void answers.push(x) });
+	// In its name field, on the phone's screen (⌘ or Ctrl), from the status bar's save or the list's (runCommand).
+	const ways: ReadonlyArray<[string, () => boolean]> = [
+		["its field", () => { const e = keydown(NAME_FIELD, "s", { meta: true }); pageKeyDown(e); return e.prevented; }],
+		["the phone, ⌘S", () => { const e = keydown(FB, "s", { meta: true }); pageKeyDown(e); return e.prevented; }],
+		["the phone, Ctrl+S", () => { const e = keydown(FB, "s", { ctrl: true }); pageKeyDown(e); return e.prevented; }],
+		["runCommand", () => (runCommand("save"), true)],
+	];
+	const got = ways.map(([way, press]) => {
+		answers.length = 0;
+		ask();
+		typeSaveName("Work phone");
+		const prevented = press(), row = [way, prevented, [...answers], now().saveName, pressed];
+		answerSaveName(false);
+		pressed = 0;
+		return row;
+	});
+	assert.deepEqual(got, ways.map(([way]) => [way, true, ["Work phone"], null, 0]), "saved under the typed name; the card closed by its Save");
+	// A name the card refuses, or a save it says cannot run now: the card stays with the typed name, as Enter keeps it.
+	answers.length = 0;
+	ask({ taken: ["Home"] });
+	typeSaveName("Home");
+	pageKeyDown(keydown(FB, "s", { meta: true }));
+	assert.deepEqual([answers, now().saveName?.value, pressed], [[], "Home", 0], "a taken name");
+	answerSaveName(false);
+	answers.length = 0;
+	ask({ blocked: () => "a finger is still down" });
+	typeSaveName("Work phone");
+	pageKeyDown(keydown(FB, "s", { meta: true }));
+	assert.deepEqual([answers, now().saveName?.value, now().saveName?.refused, pressed], [[], "Work phone", "a finger is still down", 0], "a blocked save");
+	answerSaveName(false);
+	// While Save cannot run (a save runs, the session ended): nothing, and the card stays as it is.
+	for (const [why, patch] of [["saving", { saving: true }], ["ended", { ended: true }]] as const) {
+		answers.length = 0;
+		androidUi.set({ ...RUNNING, ...patch });
+		ask();
+		typeSaveName("Work phone");
+		const e = keydown(FB, "s", { meta: true });
+		pageKeyDown(e);
+		assert.deepEqual([e.prevented, answers, now().saveName?.value, pressed], [true, [], "Work phone", 0], why);
+		answerSaveName(false);
+	}
 });
 
 test("keys: ⌘K opens the command list and ⌘/ the shortcuts list, from the phone's screen too", (t) => {

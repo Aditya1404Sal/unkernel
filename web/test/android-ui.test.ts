@@ -2123,9 +2123,9 @@ test("status: #status-save runs Save my phone, and is disabled while Save is", (
 	t.after(resetBench);
 	const bar = part("StatusBar.tsx");
 	// Save my phone's command (commands.ts, as ⌘S): Phones opens first, so the first save's name card is in a shown
-	// panel; then #row-save's own action.
+	// panel; then #row-save's own action, or with that card open the card's own Save (commands.test.ts).
 	const commands = readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8");
-	assert.match(commands, /function saveMyPhone\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tkept\.save\?\.\(\);\n\}/);
+	assert.match(commands, /function saveMyPhone\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tif \(androidUi\.get\(\)\.saveName\) answerSaveName\(true\);\n\telse kept\.save\?\.\(\);\n\}/);
 	assert.match(commands, /\tsave: saveMyPhone,\n/);
 	const tag = (src: string, id: string) => new RegExp(`<button id="${id}" [^>]*>`).exec(src)?.[0] ?? "";
 	const save = tag(part("ThisPhone.tsx"), "row-save"), status = tag(bar, "status-save");
