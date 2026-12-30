@@ -2831,14 +2831,19 @@ panel's rows, tiles and settings with their components.
   (`data-sheet`, `sheetShows()`; the line console, fixed over the keyboard,
   is no sheet here), so the stage keeps the rest and the phone, sized by
   `#left`'s box, stays in view above; a sheet
-  slides up from under the tab bar (not under reduced motion), has a grab
+  slides up from under the tab bar (not under reduced motion; a bottom
+  tab's sheet slides its head, `.b-sheet-top`, with its pane), has a grab
   handle at its top, and a drag down on the grab or its head past a
   quarter of its height (80 px at most, `dragCloses`) closes it, a shorter
-  one springs back. A crossing keeps the open part: a panel's sheet is the
+  one springs back; a sheet that goes during a drag (lost capture, a
+  crossing, the accept card) keeps no offset (`settleSheets`) and closes
+  nothing. A crossing keeps the open part: a panel's sheet is the
   side panel on a wide page and the sheet again back on a phone, More is
   Settings on a wide page and More again; a wide page with both a panel and
   a bottom tab open shows only the bottom tab's sheet in the phone layout
-  (`setLayout`). After a crossing a focus the new layout does not draw goes
+  (`setLayout`), and the crossing back opens that panel again while the
+  bottom tab's sheet still shows, no panel was opened there and the panel
+  is on (`railOn`). After a crossing a focus the new layout does not draw goes
   to its twin there (`crossingFocus` in sheet-focus.ts, from Page.tsx's
   `useCrossingFocus`): a rail button and its tab bar item, a bottom tab and
   its sheet's item (and back to the tab while its pane shows), the status
@@ -2882,13 +2887,15 @@ panel's rows, tiles and settings with their components.
     dot) and More `#tabbar-more`, each 56 px high and a fifth of the bar.
     Each opens its sheet, a press on the lit one closes it; More is the
     Settings panel headed More, with Internet, Terminal, About, What's new
-    and Source over Settings' rows and the legal line at its foot. An item
+    and Source over Settings' rows and the legal line at its foot (Help's
+    What's new and Legal rows give way there). An item
     is lit while its sheet shows, a bottom tab's too (`tabBarShown`: Logcat
     and Crashes Debug's, the AI's steps AI's, Transfers Files', the
     terminal and Internet More's). While the AI's accept card is the sheet
     (`acceptSheet`, the condition of `data-accept`), AI alone is lit and a
-    press on an item does nothing, so the card stays until it is answered
-    or Stop and the sheet open before it comes back. Files, Debug and AI
+    press on an item does nothing, so a press does not put another sheet in
+    the card's place; the sheet open before it comes back once the card
+    goes. Files, Debug and AI
     are off as on the rail. Rendered on a wide page too, not shown.
   - The side panel (`SidePanel.tsx`, `#android-side`, named "Side panel"):
     every panel is mounted from the first paint (`#phones-panel`,

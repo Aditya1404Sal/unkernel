@@ -167,11 +167,12 @@
 #android[data-layout="stack"] .b-grab { flex: none; display: flex; justify-content: center; padding: 8px 0 4px; touch-action: none; cursor: grab; }
 #android .b-grab > i { width: 34px; height: 4px; border-radius: 2px; background: var(--line); }
 #android[data-layout="stack"] .b-sheet .b-panel-head { touch-action: none; }
-/* A sheet slides up from the tab bar; under reduced motion it is there at once. */
-#android[data-layout="stack"] :is(.b-side, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: b-sheet-up .2s cubic-bezier(.2, .8, .2, 1); }
+/* A sheet slides up from the tab bar; under reduced motion it is there at once. A bottom tab's sheet slides its head
+   and its pane (the section stays still for the terminal's fixed panel). */
+#android[data-layout="stack"] :is(.b-side, .b-sheet-top, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: b-sheet-up .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes b-sheet-up { from { translate: 0 100%; } }
 @media (prefers-reduced-motion: reduce) {
-	#android[data-layout="stack"] :is(.b-side, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: none; }
+	#android[data-layout="stack"] :is(.b-side, .b-sheet-top, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: none; }
 }
 /* The bottom tabs a panel's head opens in the phone layout (Debug: Logcat and Crashes; AI: its steps; Files: Transfers). */
 #android .b-sheet-tabs { display: flex; gap: 4px; margin: 0 6px 0 auto; }

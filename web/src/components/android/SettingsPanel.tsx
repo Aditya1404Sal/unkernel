@@ -96,6 +96,8 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 	const saved = phones.flatMap((g) => g.rows);
 	const deletable = useAndroidUi(canDeleteAll);
 	const downloads = useDownloads();
+	// In the phone layout More carries What's new and the legal line, so Help leaves them out.
+	const more = useAndroidUi((s) => s.layout === "stack");
 
 	const found = (words: string) => settingsMatch(q, words);
 	const show = {
@@ -107,11 +109,11 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 		theme: found(SETTINGS_WORDS.theme),
 		saved: found(SETTINGS_WORDS.saved),
 		everything: deletable && found(SETTINGS_WORDS.everything),
-		news: found(SETTINGS_WORDS.news),
+		news: !more && found(SETTINGS_WORDS.news),
 		app: found(SETTINGS_WORDS.app),
 		report: found(SETTINGS_WORDS.report),
 		details: found(SETTINGS_WORDS.details),
-		legal: found(SETTINGS_WORDS.legal),
+		legal: !more && found(SETTINGS_WORDS.legal),
 	};
 	const download = (d: { v: AndroidVersion; here: boolean }) => found(`${downloadName(d.v)} ${SETTINGS_WORDS.download}${d.here ? ` ${SETTINGS_WORDS.delete}` : ""}`);
 	const phoneGroup = show.android || show.cpus || show.screen || show.kind || show.theme;

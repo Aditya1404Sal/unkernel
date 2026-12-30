@@ -522,12 +522,15 @@ export const setHas1440 = (has1440: boolean) => androidUi.set({ has1440 });
 export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 /** The page was measured once: its first layout is the load's. */
 let measured = false;
+/** The side panel the crossing into the phone layout closed for the bottom tab's sheet; the crossing back may open it again. */
+let dropped: BenchPanel | null = null;
 /**
  * chooseBench's pick, set on a change. The load opens Phones on a wide page (nothing in the phone layout). A crossing
  * keeps the open panel (More is Settings on a wide page, and Settings More in the phone layout) and an open bottom tab,
  * then tells the terminal's session (layoutChanged), which ends a shell of the other layout's shape: the new layout's
  * view shows that end and New shell. The phone layout shows one sheet: a wide page's open bottom tab keeps its place
- * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press).
+ * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press); the crossing back
+ * opens that panel again while the bottom tab's sheet still shows, no panel opened there, and the panel is on.
  */
 export function setLayout(win: Size, screen: Size) {
 	const now = androidUi.get(), b = now.bench;
@@ -537,7 +540,10 @@ export function setLayout(win: Size, screen: Size) {
 	const crossed = now.layout !== layout;
 	if (!crossed && b.side === side && !(load && layout === "wide")) return;
 	let panel = crossed && b.panel ? panelFor(b.panel, layout) : b.panel;
-	if (crossed && layout === "stack" && b.bottomOpen) panel = null;
+	const back = crossed && layout === "wide" ? dropped : null;
+	if (crossed) dropped = null;
+	if (crossed && layout === "stack" && b.bottomOpen) [dropped, panel] = [b.panel, null];
+	if (back && panel === null && b.bottomOpen && railOn(now, back)) panel = panelFor(back, layout);
 	if (load && layout === "wide") panel ??= "phones";
 	androidUi.set({ layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side }, ...(panel === null && b.panel !== null ? { relayBack: null } : {}) });
 	if (crossed) termApi()?.layoutChanged(layout);
@@ -1011,6 +1017,8 @@ export const uiPhonesOpen = (open: boolean) => (open ? uiPanel("phones") : andro
 /** Opens the AI panel, unless it is off; or closes it. */
 export const uiAgentPanel = (open: boolean) => (open ? uiPanel("ai") : androidUi.set((s) => panelClosed(s, "ai")));
 
+/** Panel `p`'s rail button is on (Files, Debug and AI are off until Android runs: filesOff, debugOff, agentOff). */
+const railOn = (s: AndroidUi, p: BenchPanel) => !((p === "files" && filesOff(s)) || (p === "debug" && debugOff(s)) || (p === "ai" && agentOff(s)));
 /** The panel `p` opens as on a page of `layout`: More is the phone layout's (it holds Settings), a wide page has Settings in its place. */
 const panelFor = (p: BenchPanel, layout: AndroidUi["layout"]): BenchPanel =>
 	(p === "more" && layout === "wide" ? "settings" : p === "settings" && layout === "stack" ? "more" : p);

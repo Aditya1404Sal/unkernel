@@ -4,7 +4,8 @@
 // each in the flow between the stage and the tab bar, so the phone stays in view above it; it slides up from the tab
 // bar. The grab handle at its top (SheetGrab), and the head with it (useSheetDrag), follow a drag down: far enough
 // (dragCloses) and the sheet closes, else it goes back; a sheet with no close (the accept card, a question) goes back.
-// Esc closes a sheet as its host's keys say (SidePanel.tsx, BottomPanel.tsx). Wide, the grab is not drawn.
+// A sheet that goes during a drag keeps no offset (settleSheets). Esc closes a sheet as its host's keys say
+// (SidePanel.tsx, BottomPanel.tsx). Wide, the grab is not drawn.
 import { useRef, type PointerEvent } from "react";
 import { androidUi, TABBAR_IDS, type TabBarItem } from "../../android-ui.ts";
 
@@ -13,6 +14,8 @@ export const dragCloses = (dy: number, height: number): boolean => dy > 0 && dy 
 /** How far a sheet with no close follows a drag down: a quarter of the way, then it goes back. */
 const RESIST = 4;
 
+/** A sheet that no longer shows: a crossing, the accept card or another sheet took its place. */
+const gone = (el: HTMLElement) => el.getClientRects().length === 0;
 /** A press that starts on a control is the control's, not a drag. */
 const onControl = (t: EventTarget | null) => typeof (t as Element | null)?.closest === "function" && !!(t as Element).closest("button, a, input, select, textarea, label, summary");
 
@@ -27,9 +30,8 @@ export function useSheetDrag(close?: () => void) {
 		const d = drag.current;
 		if (!d || e.pointerId !== d.id) return;
 		drag.current = null;
-		delete d.sheet.dataset.drag;
 		d.sheet.style.translate = "";
-		if (done && close && dragCloses(d.dy, d.sheet.offsetHeight)) close();
+		if (done && close && !gone(d.sheet) && dragCloses(d.dy, d.sheet.offsetHeight)) close();
 	};
 	return {
 		onPointerDown(e: PointerEvent<HTMLElement>) {
@@ -42,13 +44,20 @@ export function useSheetDrag(close?: () => void) {
 		onPointerMove(e: PointerEvent<HTMLElement>) {
 			const d = drag.current;
 			if (!d || e.pointerId !== d.id) return;
+			if (gone(d.sheet)) return end(e, false);
 			d.dy = Math.max(0, e.clientY - d.y);
-			d.sheet.dataset.drag = "";
 			d.sheet.style.translate = `0 ${close ? d.dy : d.dy / RESIST}px`;
 		},
 		onPointerUp: (e: PointerEvent<HTMLElement>) => end(e, true),
 		onPointerCancel: (e: PointerEvent<HTMLElement>) => end(e, false),
+		// The sheet went from under the pointer: a cancel.
+		onLostPointerCapture: (e: PointerEvent<HTMLElement>) => end(e, false),
 	};
+}
+
+/** The offset a drag left on a sheet that went before the drag's end: cleared, so it shows again in place (Page.tsx). */
+export function settleSheets(root: ParentNode): void {
+	for (const el of root.querySelectorAll<HTMLElement>(".b-sheet")) if (el.style.translate && gone(el)) el.style.translate = "";
 }
 
 /** The grab handle at a sheet's top: a drag down closes the sheet (`onClose`), or springs back without one. */

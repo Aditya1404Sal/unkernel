@@ -820,10 +820,11 @@ test("sheets: each panel opens as a sheet and the phone stays in view", async (t
 	assert.equal(benchRule('#android[data-layout="stack"] .b-bottom')["align-self"], "end");
 	assert.equal(benchRule("#android #left").flex, "1 1 0");
 	assert.match(decls(".android-frame").width ?? "", /100cqh/);
-	// It slides up from the tab bar (which lies over it while it moves), and not under reduced motion.
-	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /\n#android\[data-layout="stack"\] :is\(\.b-side, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: b-sheet-up \.2s /);
+	// It slides up from the tab bar (which lies over it while it moves), and not under reduced motion; a bottom tab's sheet
+	// with its head (the grab, the name, the switch and Close) and its pane, the section itself still (the fixed terminal).
+	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /\n#android\[data-layout="stack"\] :is\(\.b-side, \.b-sheet-top, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: b-sheet-up \.2s /);
 	assert.equal(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").match(/@keyframes b-sheet-up \{ from \{ translate: 0 100%; \} \}/)?.length, 1);
-	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /@media \(prefers-reduced-motion: reduce\) \{\s*#android\[data-layout="stack"\] :is\(\.b-side, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: none; \}/);
+	assert.match(readFileSync(new URL("../src/bench.css", import.meta.url), "utf8"), /@media \(prefers-reduced-motion: reduce\) \{\s*#android\[data-layout="stack"\] :is\(\.b-side, \.b-sheet-top, \.b-pane:not\(\[data-pane="terminal"\]\), \.ai-sheet\) \{ animation: none; \}/);
 	assert.ok(Number(benchRule('#android[data-layout="stack"] .b-tabbar')["z-index"]) > Number(sheet["z-index"]));
 	// Each panel is the side panel's own region: one sheet, its grab handle first, every panel in it (One DOM: no copy).
 	const side = await draw("SidePanel.tsx", "SidePanel");
@@ -1050,8 +1051,26 @@ test("sheets: a crossing to wide shows the same panel in the side panel, and bac
 	assert.deepEqual(now(), ["stack", null, "terminal"], "one sheet");
 	assert.equal(ui.tabBarShown(ui.androidUi.get()), "more");
 	at(1440, 900);
-	assert.deepEqual(now(), ["wide", null, "terminal"]);
+	assert.deepEqual(now(), ["wide", "debug", "terminal"], "the crossing back brings the panel the phone layout closed");
 	assert.deepEqual(calls.slice(-3), ["wide", "stack", "wide"], "each crossing tells the terminal's session");
+	// Not once the phone layout's sheet changed (a panel opened there, or the bottom sheet closed), nor a panel now off.
+	at(390, 844);
+	ui.uiPanel("files");
+	at(1440, 900);
+	assert.deepEqual(now(), ["wide", "files", null], "the panel opened in the phone layout");
+	ui.uiPanel("debug");
+	ui.uiBottom("terminal");
+	at(390, 844);
+	ui.uiBottom("terminal", false);
+	at(1440, 900);
+	assert.deepEqual(now(), ["wide", null, null], "the sheet closed in the phone layout");
+	ui.uiPanel("debug");
+	ui.uiBottom("logcat");
+	at(390, 844);
+	ui.androidUi.set({ ended: true });
+	at(1440, 900);
+	assert.deepEqual(now(), ["wide", null, "logcat"], "Debug is off once the session ended");
+	ui.androidUi.set({ ended: false });
 });
 
 test("chip: its three texts, and a press saves while a phone runs", async (t) => {
@@ -1221,6 +1240,67 @@ test("sheets: the AI's accept card is a sheet in the phone layout, out of #left 
 	ui.androidUi.set({ layout: "wide" });
 	link("asking");
 	assert.equal(acceptSheet(ui.androidUi.get()), false, "a wide page has the card in #left's strip");
+});
+
+test("sheets: a sheet that goes during a drag keeps no offset when it shows again", async (t) => {
+	const ui = await phoneLayout(t, true);
+	assert.equal(ui.androidUi.get().layout, "stack");
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { runHooks } = await import("./run-hooks.ts");
+	type Handlers = Record<string, (e: object) => void>;
+	const { useSheetDrag, settleSheets } = await loadTsx(new URL("../src/components/android/Sheet.tsx", import.meta.url)) as { useSheetDrag: (close?: () => void) => Handlers; settleSheets: (root: object) => void };
+	let closed = 0, h: Handlers = {};
+	const run = runHooks(() => { h = useSheetDrag(() => void closed++); return null; }, {});
+	run.render();
+	t.after(() => run.unmount());
+	const sheetOf = (translate = "") => ({ shown: true, style: { translate }, dataset: {}, offsetHeight: 400, getClientRects() { return this.shown ? [{}] : []; } });
+	const sheet = sheetOf();
+	const ev = (y: number) => ({ pointerId: 1, button: 0, clientY: y, target: { closest: () => null }, currentTarget: { closest: () => sheet, setPointerCapture() {} } });
+	h.onPointerDown!(ev(100));
+	h.onPointerMove!(ev(190));
+	assert.equal(sheet.style.translate, "0 90px", "it follows the drag");
+	// Capture lost (the sheet went from under the pointer): a cancel, no offset and no close.
+	h.onLostPointerCapture!(ev(190));
+	assert.deepEqual([sheet.style.translate, closed], ["", 0]);
+	// Hidden mid-drag (a crossing, the accept card): the next move drops the drag, and the release closes nothing.
+	h.onPointerDown!(ev(100));
+	h.onPointerMove!(ev(190));
+	sheet.shown = false;
+	h.onPointerMove!(ev(260));
+	assert.equal(sheet.style.translate, "");
+	h.onPointerUp!(ev(300));
+	assert.equal(closed, 0);
+	// Hidden while the pointer holds still: the page clears the offset of a sheet that no longer shows.
+	sheet.shown = true;
+	h.onPointerDown!(ev(100));
+	h.onPointerMove!(ev(190));
+	sheet.shown = false;
+	const other = sheetOf("0 5px");
+	settleSheets({ querySelectorAll: () => [sheet, other] });
+	assert.deepEqual([sheet.style.translate, other.style.translate], ["", "0 5px"], "only a sheet that no longer shows");
+	h.onPointerUp!(ev(300));
+	assert.equal(closed, 0);
+	assert.match(tsxSrc("Page.tsx"), /\n\tuseLayoutEffect\(\(\) => settleSheets\(page\.current!\), \[layout, panel, bottomOpen, accept\]\);\n/);
+	assert.ok(!tsxSrc("Sheet.tsx").includes("dataset.drag"), "no mark nothing reads");
+	assert.equal(sheet.dataset && Object.keys(sheet.dataset).length, 0);
+});
+
+test("more: What's new, Legal and Licences once each in the phone layout (Help's rows give way to More's)", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const { NEWS_LABEL, LEGAL_LINK, LICENCES_LINK } = await import("../src/wasmdroid-text.ts");
+	const rowTag = (html: string, row: string) => new RegExp(`<[a-z]+ [^>]*data-row="${row}"[^>]*>`).exec(html)?.[0] ?? "";
+	ui.uiPanel("more");
+	const more = partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="android-settings"/, "section");
+	for (const row of ["news", "legal"]) assert.match(rowTag(more, row), / hidden=""/, `Help's ${row} row in More`);
+	// More's own: its What's new row and the legal line at its foot.
+	const news = `<span>${NEWS_LABEL.replace("'", "&#x27;")}</span>`;
+	assert.equal(more.split(news).length - 1, 2, "More's row and Help's hidden one");
+	assert.ok(partOf(more, /<nav class="b-more"/, "nav").includes(news));
+	for (const w of [LEGAL_LINK, LICENCES_LINK]) assert.ok(partOf(more, /<footer class="android-legal">/, "footer").includes(`>${w}</a>`), w);
+	// A wide page's Settings keeps Help's rows (no More rows, no foot there).
+	ui.androidUi.set((s) => ({ layout: "wide", bench: { ...s.bench, panel: "settings" } }));
+	const settings = partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="android-settings"/, "section");
+	for (const row of ["news", "legal"]) assert.doesNotMatch(rowTag(settings, row), / hidden=""/, `Help's ${row} row on a wide page`);
 });
 
 test("touch: the sheets' switches and text links have press areas of 40 px", () => {
