@@ -17,7 +17,7 @@ import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 const LINKS = { mailto: "mailto:made-up@example.com", gmail: "https://mail.google.com/made-up" };
 const FILES = [{ name: "manifest.json", url: "blob:m", mib: 0.02 }, { name: "disk.img", url: "blob:d", mib: 512 }, { name: "memory.bin", url: "blob:r", mib: 100.5 }];
 const AT = { param: null, builtIn: ["wss://wasmdroid.dev/wisp/"], pageHost: "wasmdroid.dev", open: false, local: false };
-const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false };
+const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false };
 const reset = () => androidUi.set({ bench: BENCH, layout: "wide", phase: "landing", circle: { kind: "ready" } as never, error: null, fresh: null, saved: null, lastStopped: null,
 	lastStoppedPending: false, phonesWarn: null, relay: null, net: null, report: null });
 const own = () => uiRelay({ kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true }, { kind: "own", url: "wss://relay.example.com/" }, AT);
@@ -143,6 +143,37 @@ test("bell: the count is the notices open; a press shows or hides the stack", as
 	assert.equal(hidden(), false);
 	uiSaved(null);
 	assert.deepEqual(count(), [4]);
+});
+
+test("bell: a notice whose cause comes after a press shows; the ones open at the press stay behind the bell", async (t) => {
+	t.after(reset);
+	reset();
+	const StatusBar = await component("StatusBar"), Notices = await component("Notices");
+	const bar = runHooks(StatusBar, {}), stack = runHooks(Notices, {});
+	t.after(() => (bar.unmount(), stack.unmount()));
+	const ring = () => (byId(bar.render(), "status-bell").props.onClick as () => void)();
+	const pressed = () => byId(bar.render(), "status-bell").props["aria-pressed"];
+	const hidden = () => find(stack.render(), (e) => e.props.className === "b-notices").props.hidden;
+	const open = (id: NoticeId) => find(stack.render(), (e) => e.props.id === id).props.open;
+	// A press with nothing open hides nothing: a failed start's card shows.
+	ring();
+	uiError("Android did not start", "made-up reason");
+	assert.deepEqual([hidden(), open("android-error")], [false, true], "nothing to hold at the press");
+	// Open at the press: behind the bell. A failed start after it shows the stack with its card alone.
+	androidUi.set({ error: null });
+	uiPhonesWarn("These phones outgrow this computer");
+	ring();
+	assert.deepEqual([pressed(), hidden(), open("phones-warn")], [false, true, false]);
+	uiError("Android did not start", "made-up reason");
+	assert.deepEqual([hidden(), open("android-error"), open("phones-warn")], [false, true, false], "the new one shows, the one open at the press stays behind the bell");
+	// Its cause changed: it comes again, as after Close.
+	uiPhonesWarn("These phones outgrow this computer, made-up other words");
+	assert.equal(open("phones-warn"), true);
+	// A press holds every open one; the next shows them.
+	ring();
+	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [false, true, false, false]);
+	ring();
+	assert.deepEqual([pressed(), hidden(), open("android-error"), open("phones-warn")], [true, false, true, true]);
 });
 
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");

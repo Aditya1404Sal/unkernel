@@ -28,6 +28,7 @@ import {
 } from "../src/android-ui.ts";
 import { answerSaveName, checkSaveName, newSaveName, openSaveName, saveNameOk, typeSaveName, uiSaveName, uiTabName } from "../src/android-ui.ts";
 import { adbPortShown } from "../src/android-adb.ts";
+import { noticesOf, uiBell } from "../src/notices.ts";
 import { adbConnectCommand } from "../src/wasmdroid-text.ts";
 import { OURS, relayFor, relayRow, type RelayAt, type RelayChoice, type RelayUse } from "../src/wasmdroid-relay.ts";
 import { SAVE_HOLDS, SHARE_HOLDS } from "../src/wasmdroid-text.ts";
@@ -64,12 +65,12 @@ import {
 import { AI_LINK_NOTE, AI_MARKS, AI_NET, AI_SEES_TEXT, LINK_ROWS, SESSION_ROWS, agentTileLabel } from "../src/wasmdroid-text.ts";
 import type { AgentLink, LinkUi } from "../src/agent-link.ts";
 import {
-	crashTabShown, filesShown, noticeCause, termShown, uiBell, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
+	crashTabShown, filesShown, noticeCause, termShown, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
 	type BenchUi, type NoticeId,
 } from "../src/android-ui.ts";
 
 /** The workbench as the store makes it: nothing open, the bottom panel closed on Logcat. */
-const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false };
+const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false };
 const resetBench = () => {
 	setTermApi(null);
 	androidUi.set({ bench: BENCH_START, layout: "stack", column: 0, runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });
@@ -2034,12 +2035,14 @@ test("bench: closed notices come back when their cause comes again", (t) => {
 	androidUi.set({ phase: "phone" });
 	androidUi.set({ phase: "landing" });
 	assert.equal(shows("last-stopped"), true);
-	// The bell hides the stack and shows it again; closed notices stay closed meanwhile.
+	// The bell holds the open notices and shows them again; closed notices stay closed meanwhile.
 	uiNoticeClose("phones-warn");
 	uiBell();
-	assert.deepEqual([androidUi.get().bench.bell, closed()], [true, ["phones-warn"]]);
+	const open = noticesOf(androidUi.get()).map((n) => n.id);
+	assert.ok(open.length > 0 && !open.includes("phones-warn"));
+	assert.deepEqual([androidUi.get().bench.bell, closed()], [open, ["phones-warn"]]);
 	uiBell();
-	assert.equal(androidUi.get().bench.bell, false);
+	assert.deepEqual(androidUi.get().bench.bell, []);
 });
 
 // The Phones panel: New phone's pick, the stage's Continue, Save from the status bar, the CPUs control, Open here's reload.

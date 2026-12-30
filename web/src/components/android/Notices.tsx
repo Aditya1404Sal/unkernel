@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The notices (bench.css .b-notices), stacked at the stage's bottom right (in the phone layout at its top): each a card with its icon, words, actions and
-// Close, always mounted and hidden while it is not open (notices.ts noticesOf); the status bar's bell hides the stack.
+// Close, always mounted and hidden while it is not open (notices.ts noticesOf) or the status bar's bell holds it (heldOf).
 // #fresh's words and its link are what a check reads ("This restore's screen failed its check (<why>): boot LineageOS
 // fresh"), so Close is an icon. #saved's links are the Save's files again, should the browser hold a download back.
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { androidUi, relayUseOf, uiNoticeClose, uiRelayChosen, uiToast, useAndroidUi, type NoticeId } from "../../android-ui.ts";
-import { lowMemoryNow, noticesOf, type Tone } from "../../notices.ts";
+import { heldOf, lowMemoryNow, noticesOf, type Tone } from "../../notices.ts";
 import { OURS, chooseOurRelay } from "../../wasmdroid-relay.ts";
 import { CLOSE_LABEL, RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, relayDownText } from "../../wasmdroid-text.ts";
 import { isMobile } from "../../../../js/web/memory.ts";
@@ -58,7 +58,8 @@ function Notice({ id, tone, open, alert, labelledBy, describedBy, children }: {
 
 export function Notices() {
 	const shown = useAndroidUi((s) => noticesOf(s).map((n) => n.id).join(" ")).split(" ");
-	const open = (id: NoticeId) => shown.includes(id);
+	const held = useAndroidUi((s) => heldOf(s).join(" ")).split(" ");
+	const open = (id: NoticeId) => shown.includes(id) && !held.includes(id);
 	const use = useAndroidUi(relayUseOf);
 	const error = useAndroidUi((s) => s.error);
 	const report = useAndroidUi((s) => s.report);
@@ -66,10 +67,10 @@ export function Notices() {
 	const saved = useAndroidUi((s) => s.saved);
 	const lastStopped = useAndroidUi((s) => s.lastStopped);
 	const phonesWarn = useAndroidUi((s) => s.phonesWarn);
-	// The phone layout has no status bar, so no bell to bring a hidden stack back.
-	const bell = useAndroidUi((s) => s.bench.bell && s.layout === "wide");
+	// Every open one behind the bell: the stack hides (heldOf: never in the phone layout, which has no bell).
+	const behind = useAndroidUi((s) => heldOf(s).length > 0 && heldOf(s).length === noticesOf(s).length);
 	return (
-		<div className="b-notices" hidden={bell}>
+		<div className="b-notices" hidden={behind}>
 			<Notice id="relay-down" tone="warn" open={open("relay-down")} alert>
 				{open("relay-down") && use.kind === "own" && <>
 					<p>{relayDownText(use.host, use.loopback)}</p>

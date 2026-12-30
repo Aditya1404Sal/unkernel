@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The status bar (bench.css .b-status), in mono: the phone's light and state, the AI's part (agent-badge.ts statusAi:
 // "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save: Save my
-// phone, as ⌘S, commands.ts), the bell (the notices' count; hides their stack) and "⌘K every action" (#status-keys:
+// phone, as ⌘S, commands.ts), the bell (the notices' count; holds the open ones behind it) and "⌘K every action" (#status-keys:
 // the command list; Ctrl+K off Apple devices).
 import { useEffect, useReducer } from "react";
 import { statusAi } from "../../agent-badge.ts";
-import { relayUseOf, uiBell, uiPalette, uiPanel, useAndroidUi } from "../../android-ui.ts";
+import { relayUseOf, uiPalette, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
 import { modKey, runCommand } from "../../commands.ts";
-import { noticesOf } from "../../notices.ts";
+import { heldOf, noticesOf, uiBell } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { EVERY_ACTION, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { BellIcon } from "../icons.tsx";
@@ -44,7 +44,7 @@ export function StatusBar() {
 	const canSave = useAndroidUi((s) => s.canSave);
 	const saving = useAndroidUi((s) => s.saving);
 	const savedAt = useAndroidUi(tabSavedAt);
-	const bell = useAndroidUi((s) => s.bench.bell);
+	const bell = useAndroidUi((s) => heldOf(s).length > 0);
 	const notices = useAndroidUi((s) => noticesOf(s).length);
 	const ai = statusAi(useBadge().b);
 	// The uptime and the save's age move on.

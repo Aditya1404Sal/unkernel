@@ -2934,7 +2934,8 @@ panel's rows, tiles and settings with their components.
     opens, then `#row-save`'s own press, or with the Save card open the
     card's own Save (`answerSaveName`); it
     is aria-disabled while a save runs), `#status-bell` (the count of the
-    notices open; a press hides or shows their stack) and
+    notices open; a press holds the open ones behind it, or shows those it
+    holds: `uiBell`, `heldOf`) and
     `#status-keys` ("⌘K every action", Ctrl+K off Apple devices; a press
     opens the command list).
   The notices (`Notices.tsx`) are cards in the stage: in the wide layout
@@ -2945,7 +2946,10 @@ panel's rows, tiles and settings with their components.
   failed its check, with the link that boots fresh), `#saved` (a Save's
   three files and how to restore them), `#relay-down`, `#last-stopped` (the
   last visit stopped), `#phones-warn` and `#low-memory`. Each card has
-  Close, which hides it until its cause comes again. The phone layout is
+  Close, which hides it until its cause comes again; the bell's hold ends
+  the same way, so a notice whose cause comes after the bell's press (a
+  failed start's card, say) shows while those it holds stay behind it. The
+  phone layout has no bell, so every open notice shows there; it is
   interim: the rail is a bar along the bottom edge, and the side panel and
   the bottom panel's panes are sheets over the stage.
 - **The page's keys and its two lists** (`src/commands.ts`,

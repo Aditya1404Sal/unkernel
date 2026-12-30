@@ -237,16 +237,16 @@ export type BottomTab = "logcat" | "crashes" | "terminal" | "steps" | "transfers
 export type NoticeId = "relay-down" | "android-error" | "fresh" | "saved" | "last-stopped" | "phones-warn" | "low-memory";
 /**
  * What the workbench has open, its one record: the side panel (null: none), the bottom panel's tab and whether it is
- * open, how the side panel meets the stage (chooseBench), whether the bell holds the notices (their stack hidden), the
- * notices closed until their cause comes again, the command list or the shortcuts list over the page, and the power
- * key's menu (PowerKey.tsx).
+ * open, how the side panel meets the stage (chooseBench), the notices the bell holds (hidden behind it on a wide page)
+ * and those closed, each until its cause comes again, the command list or the shortcuts list over the page, and the
+ * power key's menu (PowerKey.tsx).
  */
 export interface BenchUi {
 	panel: BenchPanel | null;
 	bottom: BottomTab;
 	bottomOpen: boolean;
 	side: "push" | "overlay";
-	bell: boolean;
+	bell: readonly NoticeId[];
 	closed: readonly NoticeId[];
 	palette: "commands" | "keys" | null;
 	power: boolean;
@@ -462,7 +462,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, relayPick: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
-	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: false, closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", column: 0, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -1069,8 +1069,6 @@ const POWER_MENUS = [powerMenu(false), powerMenu(true)] as const;
 export const powerItems = (s: AndroidUi): readonly PowerItem[] => POWER_MENUS[s.runningSince !== null && !s.ended && !s.saving ? 1 : 0];
 /** Restart Android (This phone's #restart, the power menu's #power-restart): its question first (RestartQuestion.tsx). */
 export const askRestart = () => androidUi.set({ restartAsk: {} });
-/** The status bar's bell: hides the notices' stack behind it, or shows it again. */
-export const uiBell = () => androidUi.set((s) => ({ bench: { ...s.bench, bell: !s.bench.bell } }));
 /** Closes notice `id` until its cause comes again. */
 export const uiNoticeClose = (id: NoticeId) => androidUi.set((s) => (s.bench.closed.includes(id) ? {} : { bench: { ...s.bench, closed: [...s.bench.closed, id] } }));
 /** The landing offers Start and no last-stopped notice is there, or due (the low-memory warning waits for it). */
@@ -1089,14 +1087,15 @@ const CAUSES: Record<NoticeId, (s: AndroidUi) => unknown> = {
 /** What notice `id` is about now (null: nothing): a new value is the cause coming again. */
 export const noticeCause = (s: AndroidUi, id: NoticeId): unknown => CAUSES[id](s);
 const NOTICE_IDS = Object.keys(CAUSES) as NoticeId[];
-// A closed notice comes back when its cause comes again: its close is forgotten once its cause changes (it went, or a
-// new one took its place).
+// A notice closed, or held by the bell, comes back when its cause comes again: its close or hold is forgotten once its
+// cause changes (it went, or a new one took its place).
 let causes = NOTICE_IDS.map((id) => noticeCause(androidUi.get(), id));
 androidUi.subscribe(() => {
 	const s = androidUi.get(), now = NOTICE_IDS.map((id) => noticeCause(s, id));
 	const changed = NOTICE_IDS.filter((_, i) => now[i] !== causes[i]);
 	causes = now;
-	if (s.bench.closed.some((id) => changed.includes(id))) androidUi.set({ bench: { ...s.bench, closed: s.bench.closed.filter((id) => !changed.includes(id)) } });
+	const { closed, bell } = s.bench, kept = (id: NoticeId) => !changed.includes(id);
+	if (!closed.every(kept) || !bell.every(kept)) androidUi.set({ bench: { ...s.bench, closed: closed.filter(kept), bell: bell.filter(kept) } });
 });
 /** The drawer's rows (android.ts, at each refresh). */
 export const uiPhones = (groups: readonly DrawerGroup[]) => androidUi.set((s) => ({ phones: { ...s.phones, groups } }));
